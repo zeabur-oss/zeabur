@@ -15,7 +15,7 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { resourceOf, unreadError } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import {
-  firstSample,
+  samplesSince,
   placeOf,
   recentRanges,
   startsLate,
@@ -32,6 +32,8 @@ import {
   total,
   type Amount,
   type HistoryState,
+  type Restart,
+  type Series,
   type ServiceMetrics,
 } from "@/model/usage"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -93,6 +95,7 @@ export function RecentHistory({
   lane,
   stops,
   limits,
+  created,
   notes = [],
   action,
 }: {
@@ -102,6 +105,8 @@ export function RecentHistory({
   stops: Happened[]
   /** What one replica is limited to. */
   limits: Amount
+  /** When it was created: it has no measurements from before that. */
+  created?: string | null
   /** What the history can't say. */
   notes?: (string | undefined)[]
   action?: ReactNode
@@ -115,7 +120,14 @@ export function RecentHistory({
           <LoadingRows label={t("common.loading")} rows={3} />
         </div>
       ) : metrics && (state === "installed" || state === "empty") ? (
-        <Lanes recent={recent} metrics={metrics} lane={lane} limits={limits} notes={notes} />
+        <Lanes
+          recent={recent}
+          metrics={metrics}
+          lane={lane}
+          limits={limits}
+          created={created}
+          notes={notes}
+        />
       ) : (
         <>
           <StoreUnread state={state} metrics={metrics} />
@@ -229,86 +241,41 @@ function Lanes({
   metrics,
   lane,
   limits,
+  created,
   notes,
 }: {
   recent: Recent
   metrics: ServiceMetrics
   lane: EventLane
   limits: Amount
+  created?: string | null
   notes: (string | undefined)[]
 }) {
   const t = useT()
   const { locale } = useI18n()
-  const f = useQuantityFormat()
   const [over, setOver] = useState<number>()
   const { times, cpu, memory } = seriesOf(metrics)
   const span: Span = { from: times[0] ?? 0, to: times.at(-1) ?? 1 }
   const words = t(`usage.rangeLong.${metrics.range}`)
-  const inSpan = (at: number) => at >= span.from && at <= span.to
   const events = lane.items.flatMap((item) => {
-    const at = item.at ? Date.parse(item.at) / 1000 : undefined
-    return at !== undefined && inSpan(at) ? [{ ...item, x: placeOf(span, at) }] : []
+    const x = item.at ? placeOf(span, Date.parse(item.at) / 1000) : -1
+    return x >= 0 && x <= 1 ? [{ ...item, x }] : []
   })
-  const restarts = (metrics.restarts ?? []).map((r) => ({ ...r, x: placeOf(span, r.at) }))
+  const restarts = metrics.restarts?.map((r) => ({ ...r, x: placeOf(span, r.at) }))
   const eventsFrom = startsLate(span, lane.since)
-  // A service younger than the range has no samples from before it: nothing is missing.
-  const young = !lane.since && lane.items.some((i) => i.at && inSpan(Date.parse(i.at) / 1000))
-  const samplesFrom = young ? undefined : startsLate(span, firstSample(metrics), 2 * metrics.step)
-  const pods = Math.max(podsAtEnd(memory), 1)
-  const index = over === undefined ? undefined : Math.round(over * (times.length - 1))
-  const overTime = index === undefined ? undefined : times[index]
-  const near = over === undefined ? [] : restarts.filter((r) => Math.abs(r.x - over) < 0.01)
-  const oom = restarts.filter((r) => r.oomKilled).length
+  const samplesFrom = samplesSince(span, metrics, created)
+  const at = over === undefined ? undefined : Math.round(over * (times.length - 1))
 
-  const plot = (until: string | undefined, children: ReactNode) => (
+  const plot = (from: string | undefined, children: ReactNode) => (
     <Plot
       marks={events.map((e) => e.x)}
       over={over}
-      unknown={until ? placeOf(span, Date.parse(until) / 1000) : undefined}
+      unknown={from ? placeOf(span, Date.parse(from) / 1000) : undefined}
       onOver={setOver}
     >
       {children}
     </Plot>
   )
-  const metric = (kind: "cpu" | "memory") => {
-    const series = kind === "cpu" ? cpu : memory
-    const { values } = total(series)
-    const format = kind === "cpu" ? f.cpu : f.memory
-    const limit = limits[kind] === undefined ? undefined : limits[kind] * pods
-    const now = values.findLast((v) => v !== null) ?? undefined
-    const shown = index === undefined ? now : (values[index] ?? undefined)
-    const label = t(kind === "cpu" ? "resources.cpu" : "resources.memory")
-    return (
-      <Lane
-        label={label}
-        value={
-          <>
-            {kind === "memory" && index === undefined && nearLimit(now, limit) ? (
-              <StatusDot health="warn" />
-            ) : null}
-            {shown === undefined ? "—" : format(shown)}
-          </>
-        }
-        detail={limit === undefined ? t("usage.noMax") : t("usage.maxWord", format(limit))}
-      >
-        {plot(
-          samplesFrom,
-          now === undefined ? (
-            <p className="py-3 type-body text-tertiary">{t("recent.noSamples", words)}</p>
-          ) : (
-            <Suspense fallback={<Skeleton className="h-20 w-full" />}>
-              <LaneChart
-                times={times}
-                values={values}
-                limits={limits[kind] === undefined ? undefined : limitOver(series, limits[kind])}
-                label={t("recent.laneLabel", label, words, format(now))}
-              />
-            </Suspense>
-          ),
-        )}
-      </Lane>
-    )
-  }
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3">
@@ -318,45 +285,31 @@ function Lanes({
           onChange={setRange}
           options={recentRanges.map((r) => ({ value: r, label: t(`usage.range.${r}`) }))}
         />
-        <p className="type-meta text-secondary tabular-nums">
-          {overTime === undefined
-            ? t("recent.latest")
-            : [
-                formatTime(new Date(overTime * 1000).toISOString(), locale),
-                ...near.map((r) => t(r.oomKilled ? "usage.markerOom" : "usage.markerRestart")),
-              ].join(t("common.sep"))}
-        </p>
+        <PointedAt
+          time={at === undefined ? undefined : times[at]}
+          over={over}
+          restarts={restarts}
+        />
       </div>
       <Lane label={lane.label}>
         {plot(eventsFrom, <EventMarks lane={lane} events={events} range={words} />)}
       </Lane>
-      <Lane
-        label={t("metric.restarts")}
-        value={metrics.restarts ? t("recent.times", restarts.length) : undefined}
-        detail={oom > 0 ? t("recent.oomTimes", oom) : undefined}
-      >
-        {plot(
-          samplesFrom,
-          metrics.restarts ? (
-            restarts.length > 0 ? (
-              <div className="h-12">
-                {restarts.map((r) => (
-                  <RestartMark key={`${r.pod}@${r.at}`} x={r.x} oom={r.oomKilled} />
-                ))}
-              </div>
-            ) : (
-              <p className="py-3 type-body text-tertiary">{t("recent.noRestarts", words)}</p>
-            )
-          ) : (
-            <p className="flex items-center gap-1.5 py-3 type-body text-tertiary">
-              {t("usage.restartsUnknown")}
-              <Hint label={t("usage.restartsUnknown")}>{t("usage.restartsUnknownHint")}</Hint>
-            </p>
-          ),
-        )}
-      </Lane>
-      {metric("memory")}
-      {metric("cpu")}
+      <RestartLane restarts={restarts} range={words}>
+        {(marks) => plot(samplesFrom, marks)}
+      </RestartLane>
+      {(["memory", "cpu"] as const).map((kind) => (
+        <MetricLane
+          key={kind}
+          kind={kind}
+          times={times}
+          series={kind === "cpu" ? cpu : memory}
+          limit={limits[kind]}
+          at={at}
+          range={words}
+        >
+          {(chart) => plot(samplesFrom, chart)}
+        </MetricLane>
+      ))}
       <Axis span={span} />
       <Notes
         notes={[
@@ -366,6 +319,153 @@ function Lanes({
         ]}
       />
     </>
+  )
+}
+
+/** What CPU or memory is called, and how its amounts are written. */
+export function useResource(kind: "cpu" | "memory") {
+  const t = useT()
+  const { cpu, memory } = useQuantityFormat()
+  return kind === "cpu"
+    ? { label: t("resources.cpu"), means: t("explain.cpu"), format: cpu }
+    : { label: t("resources.memory"), means: t("explain.memory"), format: memory }
+}
+
+/** A warning dot when memory is close to its limit; CPU at its limit only gets slower. */
+export function NearLimit({
+  kind,
+  used,
+  limit,
+}: {
+  kind: "cpu" | "memory"
+  used?: number
+  limit?: number
+}) {
+  return kind === "memory" && nearLimit(used, limit) ? <StatusDot health="warn" /> : null
+}
+
+type PlacedRestart = Restart & { x: number }
+
+/** The time pointed at, and why a replica started again there. */
+function PointedAt({
+  time,
+  over,
+  restarts = [],
+}: {
+  time?: number
+  over?: number
+  restarts?: PlacedRestart[]
+}) {
+  const t = useT()
+  const { locale } = useI18n()
+  const near = over === undefined ? [] : restarts.filter((r) => Math.abs(r.x - over) < 0.01)
+  return (
+    <p className="type-meta text-secondary tabular-nums">
+      {time === undefined
+        ? t("recent.latest")
+        : [
+            formatTime(new Date(time * 1000).toISOString(), locale),
+            ...near.map((r) => t(r.oomKilled ? "usage.markerOom" : "usage.markerRestart")),
+          ].join(t("common.sep"))}
+    </p>
+  )
+}
+
+function RestartLane({
+  restarts,
+  range,
+  children,
+}: {
+  /** Unset when the store does not count them. */
+  restarts?: PlacedRestart[]
+  range: string
+  children: (marks: ReactNode) => ReactNode
+}) {
+  const t = useT()
+  if (!restarts)
+    return (
+      <Lane label={t("metric.restarts")}>
+        {children(
+          <p className="flex items-center gap-1.5 py-3 type-body text-tertiary">
+            {t("usage.restartsUnknown")}
+            <Hint label={t("usage.restartsUnknown")}>{t("usage.restartsUnknownHint")}</Hint>
+          </p>,
+        )}
+      </Lane>
+    )
+  const oom = restarts.filter((r) => r.oomKilled).length
+  return (
+    <Lane
+      label={t("metric.restarts")}
+      value={t("recent.times", restarts.length)}
+      detail={oom > 0 ? t("recent.oomTimes", oom) : undefined}
+    >
+      {children(
+        restarts.length > 0 ? (
+          <div className="h-12">
+            {restarts.map((r) => (
+              <RestartMark key={`${r.pod}@${r.at}`} x={r.x} oom={r.oomKilled} />
+            ))}
+          </div>
+        ) : (
+          <p className="py-3 type-body text-tertiary">{t("recent.noRestarts", range)}</p>
+        ),
+      )}
+    </Lane>
+  )
+}
+
+function MetricLane({
+  kind,
+  times,
+  series,
+  limit: each,
+  at,
+  range,
+  children,
+}: {
+  kind: "cpu" | "memory"
+  times: number[]
+  series: Series[]
+  /** What one replica is limited to. */
+  limit?: number
+  /** The time pointed at, else the latest is said. */
+  at?: number
+  range: string
+  children: (chart: ReactNode) => ReactNode
+}) {
+  const t = useT()
+  const { label, format } = useResource(kind)
+  const { values } = total(series)
+  const limit = each && each * Math.max(podsAtEnd(series), 1)
+  const now = values.findLast((v) => v !== null) ?? undefined
+  const shown = at === undefined ? now : (values[at] ?? undefined)
+  return (
+    <Lane
+      label={label}
+      value={
+        <>
+          <NearLimit kind={kind} used={shown} limit={limit} />
+          {shown === undefined ? "—" : format(shown)}
+        </>
+      }
+      detail={limit === undefined ? t("usage.noMax") : t("usage.maxWord", format(limit))}
+    >
+      {children(
+        now === undefined ? (
+          <p className="py-3 type-body text-tertiary">{t("recent.noSamples", range)}</p>
+        ) : (
+          <Suspense fallback={<Skeleton className="h-20 w-full" />}>
+            <LaneChart
+              times={times}
+              values={values}
+              limits={each === undefined ? undefined : limitOver(series, each)}
+              label={t("recent.laneLabel", label, range, format(now))}
+            />
+          </Suspense>
+        ),
+      )}
+    </Lane>
   )
 }
 
@@ -425,7 +525,7 @@ function Plot({
       {unknown === undefined ? null : (
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 left-0 w-(--x) bg-surface-frame"
+          className="absolute inset-y-0 left-0 w-(--x) bg-surface-page"
           style={{ "--x": percent(unknown) }}
         />
       )}
@@ -452,16 +552,17 @@ function Plot({
 /** The words of an event show while they have this share of the axis to themselves. */
 const ROOM = 0.24
 
+type PlacedEvent = Happened & { x: number }
+
 function EventMarks({
   lane,
   events,
   range,
 }: {
   lane: EventLane
-  events: (Happened & { x: number })[]
+  events: PlacedEvent[]
   range: string
 }) {
-  const { locale } = useI18n()
   if (lane.failed)
     return (
       <p className="flex items-center gap-2 py-3 type-body text-secondary">
@@ -473,41 +574,64 @@ function EventMarks({
     return <p className="py-3 type-body text-tertiary">{lane.none ?? lane.empty(range)}</p>
   return (
     <ul className="h-12">
-      {events.map((event, i) => {
-        const next = events[i - 1]?.x ?? 1
-        const before = events[i + 1]?.x ?? 0
-        const right = next - event.x >= ROOM
-        const left = !right && event.x - before >= ROOM * 2
-        const when = event.at ? formatTime(event.at, locale) : ""
-        const [from, share] = left ? [event.x - ROOM, ROOM] : [event.x, right ? next - event.x : 0]
-        return (
-          <li
-            key={event.id}
-            className={cn(
-              "absolute inset-y-0 left-(--x) flex w-(--w) items-center",
-              left ? "justify-end" : !right && "justify-center",
-            )}
-            style={{ "--x": percent(from), "--w": percent(share) }}
-          >
-            <Tooltip content={`${event.title} ${when}`}>
-              <button
-                type="button"
-                onClick={event.onOpen}
-                aria-label={`${event.title} ${when}`}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-md px-1.5 py-1 type-meta font-medium text-main hover:bg-v2-surface-hover",
-                  left && "flex-row-reverse",
-                  right || left ? "max-w-full min-w-0" : "shrink-0",
-                )}
-              >
-                <StatusDot health={event.tone} className="shrink-0" />
-                {right || left ? <span className="truncate">{event.title}</span> : null}
-              </button>
-            </Tooltip>
-          </li>
-        )
-      })}
+      {events.map((event, i) => (
+        <EventMark
+          key={event.id}
+          event={event}
+          after={events[i - 1]?.x ?? 1}
+          before={events[i + 1]?.x ?? 0}
+        />
+      ))}
     </ul>
+  )
+}
+
+/** The side of its mark a label has room on, and the part of the axis it may take. */
+function roomFor(x: number, before: number, after: number) {
+  if (after - x >= ROOM) return { side: "right", from: x, share: after - x }
+  if (x - before >= ROOM * 2) return { side: "left", from: x - ROOM, share: ROOM }
+  return { from: x, share: 0 }
+}
+
+function EventMark({
+  event,
+  before,
+  after,
+}: {
+  event: PlacedEvent
+  /** Where the events next to it are. */
+  before: number
+  after: number
+}) {
+  const { locale } = useI18n()
+  const { side, from, share } = roomFor(event.x, before, after)
+  const when = event.at ? formatTime(event.at, locale) : ""
+  return (
+    <li
+      key={event.id}
+      className={cn(
+        "absolute inset-y-0 left-(--x) flex w-(--w) items-center",
+        side === "left" && "justify-end",
+        !side && "justify-center",
+      )}
+      style={{ "--x": percent(from), "--w": percent(share) }}
+    >
+      <Tooltip content={`${event.title} ${when}`}>
+        <button
+          type="button"
+          onClick={event.onOpen}
+          aria-label={`${event.title} ${when}`}
+          className={cn(
+            "flex items-center gap-1.5 rounded-md px-1.5 py-1 type-meta font-medium text-main hover:bg-v2-surface-hover",
+            side === "left" && "flex-row-reverse",
+            side ? "max-w-full min-w-0" : "shrink-0",
+          )}
+        >
+          <StatusDot health={event.tone} className="shrink-0" />
+          {side ? <span className="truncate">{event.title}</span> : null}
+        </button>
+      </Tooltip>
+    </li>
   )
 }
 

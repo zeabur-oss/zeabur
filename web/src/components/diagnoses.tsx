@@ -100,23 +100,31 @@ export function DiagnosisLine({ diagnoses }: { diagnoses?: Diagnosis[] }) {
 function rawRows(t: Translate, d: Diagnosis, service?: Service): RawRow[] {
   const pod = service?.pods.find((p) => p.name === d.pods[0])
   const container = pod?.containerStatuses?.find((c) => c.name === d.container)
-  const ended = container?.lastTermination ?? container?.terminated ?? undefined
   // Other service-wide kinds (traffic, quota, scheduling) show their evidence, not this reason.
-  const reason =
-    container?.waiting?.reason ??
-    ended?.reason ??
-    pod?.reason ??
-    (d.kind === "unexplained" ? service?.status.reason : undefined)
+  const whole = d.kind === "unexplained" ? service?.status.reason : undefined
   return [
-    ...(pod ? [[t("diagnosis.replica"), pod.name] as const] : []),
-    ...(reason ? [[t("problem.reason"), reason] as const] : []),
-    ...(ended ? [[t("diagnosis.exitCode"), String(ended.exitCode)] as const] : []),
-    ...(container && container.restarts > 0
-      ? [[t("metric.restarts"), String(container.restarts)] as const]
-      : []),
-    ...(ended?.message ? [[t("problem.message"), ended.message] as const] : []),
+    ...rawRow(t("diagnosis.replica"), pod?.name),
+    ...rawRow(t("problem.reason"), reasonOf(container) ?? pod?.reason ?? whole),
+    ...(container ? stopRows(t, container) : []),
   ]
 }
+
+const lastStop = (c: Schemas.ContainerStatusSummary) => c.lastTermination ?? c.terminated
+
+const reasonOf = (c?: Schemas.ContainerStatusSummary) =>
+  c && (c.waiting?.reason ?? lastStop(c)?.reason)
+
+function stopRows(t: Translate, container: Schemas.ContainerStatusSummary): RawRow[] {
+  const ended = lastStop(container)
+  return [
+    ...rawRow(t("diagnosis.exitCode"), ended?.exitCode),
+    ...rawRow(t("metric.restarts"), container.restarts || undefined),
+    ...rawRow(t("problem.message"), ended?.message),
+  ]
+}
+
+const rawRow = (label: string, value?: string | number | null): RawRow[] =>
+  value == null || value === "" ? [] : [[label, String(value)]]
 
 /** The diagnosis as plain text, for a ticket or a chat with whoever can fix it. */
 function diagnosisText(
@@ -264,8 +272,10 @@ function DiagnosisActions({
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
-  const planned = d.portFix != null || route?.fix != null
-  const button = buttonVariants({ variant: lead && !planned ? "default" : "outline", size: "sm" })
+  const button = buttonVariants({
+    variant: lead && !planned(d, route) ? "default" : "outline",
+    size: "sm",
+  })
   const action = diagnosisAction(d, logs)
   const pod = action.pod ?? d.pods[0]
   return (
@@ -296,6 +306,9 @@ function DiagnosisActions({
 
 /** Whether the replicas' logs can say more; they know nothing of a build or of the way to them. */
 const aboutReplicas = (d: Diagnosis) => d.remedy !== "setNetworking" && d.remedy !== "readBuild"
+
+const planned = (d: Diagnosis, route?: Schemas.RouteTraceView) =>
+  d.portFix != null || route?.fix != null
 
 /** The change the server already worked out, one click from its review. */
 function PlannedFix({

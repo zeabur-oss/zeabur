@@ -54,11 +54,23 @@ export const startsLate = ({ from, to }: Span, since: string | null | undefined,
   return at > from + slack && at <= to ? since : undefined
 }
 
-/** The time of the store's first sample in the range. */
-export const firstSample = (metrics: ServiceMetrics): string | undefined =>
-  (listItems(metrics.samples) ?? [])
+/** How long after a workload is made its first measurement may take. */
+const FIRST_SAMPLE = 15 * 60
+
+/** The time the store's measurements begin, when that is later than the axis does and than the
+ * workload was made. */
+export function samplesSince(
+  span: Span,
+  { samples, step }: Pick<ServiceMetrics, "samples" | "step">,
+  created?: string | null,
+): string | undefined {
+  const first = (listItems(samples) ?? [])
     .map((sample) => sample.timestamp)
     .reduce<string | undefined>((a, b) => (a === undefined || b < a ? b : a), undefined)
+  const slack = Math.max(2 * step, FIRST_SAMPLE)
+  if (first && created && seconds(first) <= seconds(created) + slack) return undefined
+  return startsLate(span, first, 2 * step)
+}
 
 export interface Stop {
   pod: string

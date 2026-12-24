@@ -30,14 +30,15 @@ test("a service that does not exist leads to its project", async ({ page }) => {
   await expect(page).toHaveURL(/\/projects\/shop$/)
 })
 
-test("a database that starts says so once", async ({ page }) => {
+test("a database that starts says so in its badge and in one headline", async ({ page }) => {
   await postgres(page, (db) => ({
     ...db,
     ready: 0,
     status: { health: "progress", word: "rollingOut" },
   }))
   const main = page.getByRole("main")
-  await expect(main.getByText(/^Starting/)).toHaveCount(1)
+  await expect(main.getByRole("heading", { name: "Starting" })).toHaveCount(1)
+  await expect(main.getByText(/^Starting/)).toHaveCount(2)
 })
 
 test("a database without a place for backups does not deny the ones listed", async ({ page }) => {

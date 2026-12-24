@@ -13,9 +13,15 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { isNotInstalled, unreadError } from "@/lib/status"
 import { datedReleases, lastStops, wentBack } from "@/model/recent"
 import { shortPodName, type Pod, type Service } from "@/model/service"
-import { measured, nearLimit, sumUsage, templateAmounts, type Amount } from "@/model/usage"
+import { measured, sumUsage, templateAmounts, type Amount } from "@/model/usage"
 import type { ServicePlace } from "@/routes/search"
-import { RecentHistory, type Happened, type Recent } from "@/routes/service/recent-history"
+import {
+  NearLimit,
+  RecentHistory,
+  useResource,
+  type Happened,
+  type Recent,
+} from "@/routes/service/recent-history"
 import { useReleaseWords } from "@/routes/service/release-words"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
@@ -36,7 +42,7 @@ export function useStops(
     title: t("recent.restarted", shortPodName(owner, { name: stop.pod })),
     meta: [
       stop.outOfMemory ? t("usage.markerOom") : t("recent.exitCode", stop.exitCode),
-      t("recent.times", stop.restarts),
+      t("recent.inAll", stop.restarts),
     ].join(t("common.sep")),
     tone: stop.outOfMemory ? "fail" : "warn",
     action:
@@ -90,6 +96,7 @@ export function ServiceHistory({
       }}
       stops={useStops(project, service, service.pods)}
       limits={templateAmounts(service).limits}
+      created={service.createdAt}
       notes={[wentBack(items) ? t("recent.wentBack") : undefined]}
       action={
         <More onClick={() => onTab(stored ? "usage" : "deployments")}>
@@ -114,7 +121,6 @@ export function UsageFacts({
   onTab?: OnTab
 }) {
   const t = useT()
-  const f = useQuantityFormat()
   const usage = useQuery(usageQuery(project))
   const error = usage.data ? unreadError(usage.data.pods) : undefined
   if (usage.isError || (error && !isNotInstalled(error)))
@@ -128,45 +134,60 @@ export function UsageFacts({
     )
   const sum = usage.data && sumUsage(measured({ pods }, usage.data))
   if (!sum?.pods) return null
-  const row = (kind: "memory" | "cpu") => {
-    const used = sum[kind]
-    if (used === undefined) return null
-    const format = kind === "cpu" ? f.cpu : f.memory
-    const limit = limits[kind] === undefined ? undefined : limits[kind] * sum.pods
-    return (
-      <Fact
-        label={
-          <Explain means={t(kind === "cpu" ? "explain.cpu" : "explain.memory")}>
-            {t(kind === "cpu" ? "resources.cpu" : "resources.memory")}
-          </Explain>
-        }
-        action={
-          kind === "memory" && onTab ? (
-            <More onClick={() => onTab("usage")}>{t("tab.usage")}</More>
-          ) : undefined
-        }
-      >
-        <span className="flex flex-wrap items-center gap-x-2 tabular-nums">
-          {kind === "memory" && nearLimit(used, limit) ? <StatusDot health="warn" /> : null}
-          {format(used)}
-          <span className="text-secondary">
-            {limit === undefined
-              ? t("usage.noMax")
-              : [t("usage.maxWord", format(limit)), t("usage.ofMax", f.percent(used / limit))].join(
-                  t("common.sep"),
-                )}
-          </span>
-          {sum.pods < pods.length ? (
-            <span className="text-secondary">{t("usage.sampledOf", sum.pods, pods.length)}</span>
-          ) : null}
-        </span>
-      </Fact>
-    )
-  }
+  return (["memory", "cpu"] as const).map((kind) => (
+    <UsageFact
+      key={kind}
+      kind={kind}
+      used={sum[kind]}
+      each={limits[kind]}
+      counted={sum.pods}
+      replicas={pods.length}
+      onTab={kind === "memory" ? onTab : undefined}
+    />
+  ))
+}
+
+/** What the measured replicas use together, against what they are limited to. */
+function UsageFact({
+  kind,
+  used,
+  each,
+  counted,
+  replicas,
+  onTab,
+}: {
+  kind: "memory" | "cpu"
+  used?: number
+  /** What one replica is limited to. */
+  each?: number
+  counted: number
+  replicas: number
+  onTab?: OnTab
+}) {
+  const t = useT()
+  const { percent } = useQuantityFormat()
+  const { label, means, format } = useResource(kind)
+  if (used === undefined) return null
+  const limit = each === undefined ? undefined : each * counted
   return (
-    <>
-      {row("memory")}
-      {row("cpu")}
-    </>
+    <Fact
+      label={<Explain means={means}>{label}</Explain>}
+      action={onTab ? <More onClick={() => onTab("usage")}>{t("tab.usage")}</More> : undefined}
+    >
+      <span className="flex flex-wrap items-center gap-x-2 tabular-nums">
+        <NearLimit kind={kind} used={used} limit={limit} />
+        {format(used)}
+        <span className="text-secondary">
+          {limit === undefined
+            ? t("usage.noMax")
+            : [t("usage.maxWord", format(limit)), t("usage.ofMax", percent(used / limit))].join(
+                t("common.sep"),
+              )}
+        </span>
+        {counted < replicas ? (
+          <span className="text-secondary">{t("usage.sampledOf", counted, replicas)}</span>
+        ) : null}
+      </span>
+    </Fact>
   )
 }

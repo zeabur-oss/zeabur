@@ -50,7 +50,7 @@ Nothing has been added to the cluster yet. If the domain is wrong, go back to th
 
 ## Open the address
 
-In the service's **Overview** tab, wait for the replicas to show `1/1` **Ready**. Then open **Networking** and click the domain. The browser displays the Nginx welcome page.
+In the service's **Overview** tab, wait for the state to show **Ready**. Then open **Networking** and click the domain. The browser displays the Nginx welcome page.
 
 If **This address only supports HTTP** appears below the domain, the cluster isn't configured to issue certificates automatically. Open the address with `http://`. For HTTPS, ask an administrator to configure a cert-manager issuer.
 
@@ -62,7 +62,7 @@ The screenshot uses another service, `talker`, to show the **Overview** tab. Use
 
 ## Verify the result
 
-- The service's **Overview** tab shows `1/1` **Ready**, and opening the address in a browser displays the Nginx welcome page.
+- The service's **Overview** tab shows **Ready**, and opening the address in a browser displays the Nginx welcome page.
 - You can also use kubectl to see the three objects you created, each with the label `app.kubernetes.io/name: web`:
 
 ```sh

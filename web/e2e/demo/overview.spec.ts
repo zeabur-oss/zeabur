@@ -188,5 +188,5 @@ test("an update on its way shows how far it is, under one headline", async ({ pa
   const word = await status(page).getByRole("heading").textContent()
   await expect(badge).toContainText(word ?? "")
   await expect(status(page)).toContainText("1 of 2 new replicas ready")
-  await expect(status(page).getByRole("meter")).toBeVisible()
+  await expect(status(page).getByRole("img", { name: "1 of 2 new replicas ready" })).toBeVisible()
 })

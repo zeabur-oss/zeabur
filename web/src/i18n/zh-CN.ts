@@ -957,6 +957,7 @@ export const zhCN: Messages = {
   "recent.noSamples": (range) => `最近 ${range}没有测量数据`,
   "recent.samplesSince": (time) => `重新启动、内存和 CPU 从 ${time} 开始有记录。`,
   "recent.times": (n) => `${n} 次`,
+  "recent.inAll": (n) => `共重新启动 ${n} 次`,
   "recent.oomTimes": (n) => `${n} 次内存不足`,
   "recent.latest": "当前数值",
   "recent.now": "现在",

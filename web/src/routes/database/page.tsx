@@ -22,7 +22,7 @@ import { InstallAlert } from "@/components/install-alert"
 import { CoverageRow, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
 import { DatabaseState } from "@/components/databases"
-import { CardRow, CardRows, Section } from "@/components/store-detail"
+import { CardRow, CardRows, CardSection } from "@/components/store-detail"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
@@ -431,9 +431,9 @@ function Backups({
       <BackupSetup project={project} database={database} pluginMissing={Boolean(pluginMissing)} />
       <Runs project={project} database={database} />
       {unknown ? null : (
-        <Section id="db-restore" title={t("db.restore.action")}>
+        <CardSection id="db-restore" title={t("db.restore.action")}>
           <Restore project={project} database={database} />
-        </Section>
+        </CardSection>
       )}
     </div>
   )
@@ -518,7 +518,7 @@ function Target({ project, database }: { project: string; database: Database }) 
       summary: turnOffSummary(t, database),
     })
   return (
-    <Section
+    <CardSection
       id="db-target"
       title={t("db.backup.destination")}
       action={
@@ -544,7 +544,7 @@ function Target({ project, database }: { project: string; database: Database }) 
         <TargetRows project={project} database={database} store={store} />
       )}
       {planner.dialog}
-    </Section>
+    </CardSection>
   )
 }
 
@@ -626,7 +626,7 @@ function Runs({ project, database }: { project: string; database: Database }) {
   if (!coverage) return null
   const schedule = database.backups.schedules.find((s) => !s.paused && !s.error)
   return (
-    <Section id="db-runs" title={t("db.backup.runs")}>
+    <CardSection id="db-runs" title={t("db.backup.runs")}>
       <ul className="flex flex-col">
         <CoverageRow
           coverage={coverage}
@@ -664,7 +664,7 @@ function Runs({ project, database }: { project: string; database: Database }) {
         }
       />
       {planner.dialog}
-    </Section>
+    </CardSection>
   )
 }
 
@@ -672,7 +672,7 @@ function SetUp({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const store = database.backups.store
   return (
-    <Section id="db-setup" title={t("db.backup.setUp")}>
+    <CardSection id="db-setup" title={t("db.backup.setUp")}>
       <div className="flex flex-col gap-1.5">
         {store && ownBackups(database) ? (
           <p className="text-sm text-muted-foreground">{t("db.backup.offBody")}</p>
@@ -689,7 +689,7 @@ function SetUp({ project, database }: { project: string; database: Database }) {
         <DocsLink page="cluster/s3-destinations">{t("db.backup.getBucket")}</DocsLink>
       </div>
       <BackupForm project={project} database={database} />
-    </Section>
+    </CardSection>
   )
 }
 

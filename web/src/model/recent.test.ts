@@ -4,16 +4,16 @@ import type { Schemas } from "@/api/client"
 import {
   datedReleases,
   failedRunOf,
-  firstSample,
   lastStops,
   placeOf,
+  samplesSince,
   sinceOf,
   startsLate,
   statefulSetOf,
   wentBack,
 } from "@/model/recent"
 import type { Pod } from "@/model/service"
-import { historyState, limitOver, type ServiceMetrics } from "@/model/usage"
+import { historyState, limitOver } from "@/model/usage"
 import { containerStatus, diagnosis, pod, service } from "@/test/fixtures"
 
 const release = (
@@ -67,10 +67,26 @@ describe("from when a history is known", () => {
     expect(startsLate(span, "2026-10-19T00:05:00Z", 600)).toBeUndefined()
   })
 
+  const metrics = (...times: string[]) => ({
+    step: 600,
+    samples: {
+      items: times.map((timestamp) => ({
+        metadata: { name: "web-1" },
+        timestamp,
+        usage: {},
+        window: "120s",
+      })),
+    },
+  })
+
   test("the store's history begins at its first sample of any replica", () => {
-    const at = (timestamp: string) => ({ timestamp })
-    const metrics = { samples: { items: [at(day(23)), at(day(21)), at(day(24))] } }
-    expect(firstSample(metrics as unknown as ServiceMetrics)).toBe(day(21))
+    const store = metrics(day(23), day(21), day(24))
+    expect(samplesSince(span, store, day(1))).toBe(day(21))
+    expect(samplesSince(span, metrics())).toBeUndefined()
+  })
+
+  test("nothing is missing from before the service was made", () => {
+    expect(samplesSince(span, metrics("2026-10-21T00:10:00Z"), day(21))).toBeUndefined()
   })
 })
 

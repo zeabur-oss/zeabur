@@ -1,7 +1,7 @@
 import { CopyText } from "@/components/copy-text"
 import { DocsLink } from "@/components/docs-link"
 import { useGate, useGateReason } from "@/components/gate"
-import { CardRow, CardRows, Section } from "@/components/store-detail"
+import { CardRow, CardRows, CardSection } from "@/components/store-detail"
 import { useT } from "@/i18n"
 import { outside, type Database } from "@/model/databases"
 
@@ -20,7 +20,7 @@ export function Outside({ project, database }: { project: string; database: Data
     </CardRow>
   )
   return (
-    <Section id="db-outside" title={t("db.outside.title")}>
+    <CardSection id="db-outside" title={t("db.outside.title")}>
       <p className="type-meta text-muted-foreground">{t("db.outside.steps")}</p>
       <CardRows>
         {row(t("db.outside.forward"), steps.forward)}
@@ -33,6 +33,6 @@ export function Outside({ project, database }: { project: string; database: Data
         <p className="type-meta text-warn-strong">{t("db.outside.refused", reason)}</p>
       ) : null}
       <DocsLink page="deploy/from-outside">{t("db.outside.docs")}</DocsLink>
-    </Section>
+    </CardSection>
   )
 }

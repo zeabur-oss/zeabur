@@ -43,15 +43,19 @@ css=0
 for f in $entry_css; do css=$((css + $(brotli_size "$f"))); done
 check "first-load CSS" "$css" 24576
 
-# The usage history's charts (shadcn/ui's Chart, Recharts) load on their own once a service page
-# shows history, never with the first page; their chunk has a budget of its own.
-charts=("$dist"/assets/history-chart-*.js)
-if [[ ! -e "${charts[0]}" ]]; then
-  echo "error: no history-chart chunk in $dist/assets" >&2
-  status=1
-else
-  chart=0
-  for f in "${charts[@]}"; do chart=$((chart + $(brotli_size "assets/${f##*/}"))); done
-  check "history chart (lazy)" "$chart" 102400
-fi
+# The charts of a service page (shadcn/ui's Chart, Recharts) load on their own once it shows
+# history, never with the first page: Recharts in a chunk the pages share, and each page's own.
+shared=0
+for f in "$dist"/assets/chart-????????.js; do
+  [[ -e "$f" ]] && shared=$((shared + $(brotli_size "assets/${f##*/}")))
+done
+for name in history-chart lane-chart; do
+  charts=("$dist/assets/$name"-*.js)
+  if [[ ! -e "${charts[0]}" ]]; then
+    echo "error: no $name chunk in $dist/assets" >&2
+    status=1
+  else
+    check "$name (lazy)" "$((shared + $(brotli_size "assets/${charts[0]##*/}")))" 102400
+  fi
+done
 exit $status

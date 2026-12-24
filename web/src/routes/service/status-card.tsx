@@ -140,6 +140,9 @@ export function Since({ of }: { of: Parameters<typeof sinceOf>[0] }) {
   )
 }
 
+const opens = (site: Schemas.RouteTraceView) =>
+  !site.address.includes("*") && site.status !== "failed" && site.domain?.setup !== "invalid"
+
 /** What people come for when nothing is wrong. */
 function NextStep({
   project,
@@ -170,13 +173,7 @@ function NextStep({
     )
   if (building(service) || said.rollout.as === "card") return null
   const [site] = addressesOf(routes).domains
-  const opens =
-    site &&
-    !site.address.includes("*") &&
-    site.status !== "failed" &&
-    site.domain?.setup !== "invalid" &&
-    !said.waiting.has(site.address)
-  if (opens)
+  if (site && opens(site) && !said.waiting.has(site.address))
     return (
       <a
         href={routeUrl(site)}

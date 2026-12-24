@@ -33,7 +33,7 @@ import {
   CardRows,
   Mono,
   RevealRow,
-  Section,
+  CardSection,
   useReveal,
   Warnings,
 } from "@/components/store-detail"
@@ -285,12 +285,12 @@ function Overview({
 function Connection({ project, store }: { project: string; store: ObjectStorage }) {
   const t = useT()
   return (
-    <Section id="s3-connect" title={t("db.connect")}>
+    <CardSection id="s3-connect" title={t("db.connect")}>
       <ConnectServices project={project} database={connectable(store)} />
       {store.connection ? (
         <Credentials project={project} c={store.connection} accessKey={store.accessKey?.id} />
       ) : null}
-    </Section>
+    </CardSection>
   )
 }
 
@@ -363,7 +363,7 @@ function Buckets({
           : [t(bucket.deletesContents ? "s3.deletesFiles" : "s3.keepsFiles", bucket.s3Name)],
     })
   return (
-    <Section
+    <CardSection
       id="s3-buckets"
       title={t("s3.buckets")}
       action={
@@ -429,7 +429,7 @@ function Buckets({
         <NewBucketDrawer project={project} store={store} onClose={() => setAdding(false)} />
       ) : null}
       {planner.dialog}
-    </Section>
+    </CardSection>
   )
 }
 
@@ -506,7 +506,7 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
       notes: [t("s3.revokeNote")],
     })
   return (
-    <Section
+    <CardSection
       id="s3-keys"
       title={t("s3.keys")}
       action={
@@ -537,7 +537,7 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
         <NewKeyDrawer project={project} store={store} onClose={() => setAdding(false)} />
       ) : null}
       {planner.dialog}
-    </Section>
+    </CardSection>
   )
 }
 

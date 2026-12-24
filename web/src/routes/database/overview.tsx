@@ -177,10 +177,8 @@ function Connection({ project, database }: { project: string; database: Database
   const revealed = useReveal(project, c.secretName)
   const secret = revealed.secret
   const password = secret?.values?.[c.passwordKey]?.value
-  const username =
-    c.username ?? (c.usernameKey ? secret?.values?.[c.usernameKey]?.value : undefined)
+  const username = c.username ?? secret?.values?.[c.usernameKey ?? ""]?.value
   const uri = connectionUri({ ...database, connection: { ...c, username } }, password)
-  const named = c.username || c.usernameKey
   return (
     <>
       <Fact label={t("trace.step.service")}>
@@ -192,24 +190,8 @@ function Connection({ project, database }: { project: string; database: Database
         <Revealed value={password} reveal={revealed} />
         {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
       </Fact>
-      {named ? (
-        <Fact label={t("db.username")}>
-          {username ? (
-            <Mono text={username} />
-          ) : (
-            <span className="text-secondary">{t("db.inSecret", c.secretName)}</span>
-          )}
-        </Fact>
-      ) : null}
-      {c.database ? (
-        <Fact label={t("db.database")}>
-          <Mono text={c.database} />
-        </Fact>
-      ) : database.engine === "mysql" ? (
-        <Fact label={t("db.database")}>
-          <span className="text-secondary">{t("db.noDatabase")}</span>
-        </Fact>
-      ) : null}
+      <Username named={username} inSecret={c.usernameKey ? c.secretName : undefined} />
+      <DatabaseName database={database} />
       <Fact label={t("db.uri")}>
         <Mono text={uri} />
         <CopyButton value={uri} of={t("db.uri")} />
@@ -220,6 +202,31 @@ function Connection({ project, database }: { project: string; database: Database
         </div>
       </Fact>
     </>
+  )
+}
+
+function Username({ named, inSecret }: { named?: string; inSecret?: string }) {
+  const t = useT()
+  if (!named && !inSecret) return null
+  return (
+    <Fact label={t("db.username")}>
+      {named ? (
+        <Mono text={named} />
+      ) : (
+        <span className="text-secondary">{t("db.inSecret", inSecret ?? "")}</span>
+      )}
+    </Fact>
+  )
+}
+
+function DatabaseName({ database }: { database: Database }) {
+  const t = useT()
+  const name = database.connection.database
+  if (!name && database.engine !== "mysql") return null
+  return (
+    <Fact label={t("db.database")}>
+      {name ? <Mono text={name} /> : <span className="text-secondary">{t("db.noDatabase")}</span>}
+    </Fact>
   )
 }
 
@@ -350,6 +357,7 @@ function Backups({
       }}
       stops={useStops(project, { kind: database.kind, name: database.name }, database.pods, false)}
       limits={limitsOf(database)}
+      created={database.createdAt}
     />
   )
 }

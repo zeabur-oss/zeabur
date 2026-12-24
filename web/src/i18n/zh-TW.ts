@@ -959,6 +959,7 @@ export const zhTW: Messages = {
   "recent.noSamples": (range) => `最近 ${range}沒有測量資料`,
   "recent.samplesSince": (time) => `重新啟動、記憶體和 CPU 從 ${time} 開始有紀錄。`,
   "recent.times": (n) => `${n} 次`,
+  "recent.inAll": (n) => `共重新啟動 ${n} 次`,
   "recent.oomTimes": (n) => `${n} 次記憶體不足`,
   "recent.latest": "目前數值",
   "recent.now": "現在",

@@ -47,7 +47,8 @@ export function Warnings({ events, onEvents }: { events: Event[]; onEvents: () =
   )
 }
 
-export function Section({
+/** A heading over a card of rows. */
+export function CardSection({
   id,
   title,
   action,

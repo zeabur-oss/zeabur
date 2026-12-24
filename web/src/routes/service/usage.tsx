@@ -54,6 +54,9 @@ const VIA_HINTS = {
   "service-proxy": { refused: "usage.proxyHint", tenancy: "usage.tenancyHint" },
 } as const
 
+/** How many replicas were measured, of how many. */
+type Sampled = [number, number]
+
 export function UsagePanel({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const usage = useQuery(usageQuery(project))
@@ -68,6 +71,8 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
   const counted = available && sum.pods > 0 ? sum.pods : replicas
   const scale = (value?: number) => (value === undefined ? undefined : value * counted)
   const noteRows = rows.map((row) => ({ row, notes: notesFor(row, requests, limits) }))
+  const sampled: Sampled | undefined =
+    available && sum.pods < replicas ? [sum.pods, replicas] : undefined
   const outOfMemory = noteRows.filter((r) => r.notes.some((n) => n.kind === "oom"))
   return (
     <Panel
@@ -90,14 +95,7 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
       }
     >
       <div className="flex flex-col" data-usage={state ?? "loading"}>
-        {outOfMemory.length > 0 ? (
-          <p className="flex items-center gap-2 border-b bg-warn-soft px-5 py-2 text-sm text-warn-strong">
-            <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden="true" />
-            {outOfMemory.length === 1
-              ? t("usage.outOfMemoryOne", outOfMemory[0]?.row.pod.name ?? "")
-              : t("usage.outOfMemoryMany", outOfMemory.length)}
-          </p>
-        ) : null}
+        <OutOfMemory pods={outOfMemory.map(({ row }) => row.pod.name)} />
         <div className="grid grid-cols-1 gap-x-8 gap-y-5 px-5 py-4 md:grid-cols-2">
           <TotalBlock
             title={t("resources.cpu")}
@@ -106,8 +104,7 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
             limit={scale(limits.cpu)}
             kind="cpu"
             replicas={replicas}
-            measuredPods={sum.pods}
-            showUsage={available}
+            sampled={sampled}
           />
           <TotalBlock
             title={t("resources.memory")}
@@ -116,37 +113,11 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
             limit={scale(limits.memory)}
             kind="memory"
             replicas={replicas}
-            measuredPods={sum.pods}
-            showUsage={available}
+            sampled={sampled}
           />
         </div>
         <VolumesBlock project={project} service={service} />
-        {state === "not-installed" ? (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
-            {t("usage.needsMetricsServer")}
-            <OpenComponentButton
-              id="metrics-server"
-              className="font-medium text-foreground hover:underline"
-            >
-              {t("usage.install")}
-            </OpenComponentButton>
-          </p>
-        ) : null}
-        {state === "refused" ? (
-          <div className="border-t px-5 py-3">
-            <Refused
-              refusal="unreadable"
-              what={t("usage.whatLive")}
-              missing={["list pods.metrics.k8s.io"]}
-              line
-            />
-          </div>
-        ) : null}
-        {state === "failed" ? (
-          <p className="border-t px-5 py-3 text-sm text-muted-foreground">
-            {t("usage.unavailable")}
-          </p>
-        ) : null}
+        <NotMeasured state={state} />
         {available ? (
           <ReplicaTable rows={noteRows} requests={requests} limits={limits} />
         ) : (
@@ -155,6 +126,53 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
       </div>
     </Panel>
   )
+}
+
+function OutOfMemory({ pods }: { pods: string[] }) {
+  const t = useT()
+  const [first] = pods
+  if (!first) return null
+  return (
+    <p className="flex items-center gap-2 border-b bg-warn-soft px-5 py-2 text-sm text-warn-strong">
+      <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden="true" />
+      {pods.length === 1
+        ? t("usage.outOfMemoryOne", first)
+        : t("usage.outOfMemoryMany", pods.length)}
+    </p>
+  )
+}
+
+/** Why nothing was measured. */
+function NotMeasured({ state }: { state?: ReturnType<typeof providerState> }) {
+  const t = useT()
+  if (state === "not-installed")
+    return (
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
+        {t("usage.needsMetricsServer")}
+        <OpenComponentButton
+          id="metrics-server"
+          className="font-medium text-foreground hover:underline"
+        >
+          {t("usage.install")}
+        </OpenComponentButton>
+      </p>
+    )
+  if (state === "refused")
+    return (
+      <div className="border-t px-5 py-3">
+        <Refused
+          refusal="unreadable"
+          what={t("usage.whatLive")}
+          missing={["list pods.metrics.k8s.io"]}
+          line
+        />
+      </div>
+    )
+  if (state === "failed")
+    return (
+      <p className="border-t px-5 py-3 text-sm text-muted-foreground">{t("usage.unavailable")}</p>
+    )
+  return null
 }
 
 /** How full each volume the service mounts is, or why that is not shown. */
@@ -228,8 +246,7 @@ function TotalBlock({
   limit,
   kind,
   replicas,
-  measuredPods,
-  showUsage,
+  sampled,
 }: {
   title: string
   used?: number
@@ -237,8 +254,8 @@ function TotalBlock({
   limit?: number
   kind: "cpu" | "memory"
   replicas: number
-  measuredPods: number
-  showUsage: boolean
+  /** Set when only some replicas were measured. */
+  sampled?: Sampled
 }) {
   const t = useT()
   const f = useFormat()
@@ -258,15 +275,10 @@ function TotalBlock({
           {title}
           {replicas > 1 ? ` ${t("usage.acrossPods", replicas)}` : ""}
         </span>
-        <TotalFigure used={showUsage ? used : undefined} limit={limit} fmt={fmt} />
+        <TotalFigure used={used} limit={limit} fmt={fmt} />
       </div>
-      <UsageBar used={showUsage ? used : undefined} request={request} limit={limit} label={label} />
-      <TotalFoot
-        request={request}
-        limit={limit}
-        fmt={fmt}
-        sampled={showUsage && measuredPods < replicas ? [measuredPods, replicas] : undefined}
-      />
+      <UsageBar used={used} request={request} limit={limit} label={label} />
+      <TotalFoot request={request} limit={limit} fmt={fmt} sampled={sampled} />
     </div>
   )
 }

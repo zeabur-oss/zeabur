@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import type { Schemas } from "@/api/client"
 import { Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
@@ -182,15 +183,12 @@ function LastDeployment({
   onTab: OnTab
 }) {
   const t = useT()
-  const words = useReleaseWords()
-  const released = !isTask(service.kind)
   const releases = useQuery({
     ...releasesQuery(project, service.kind, service.name),
-    enabled: released,
+    enabled: !isTask(service.kind),
   })
   const { image } = service
-  const current = releases.data?.items.find((r) => r.current) ?? releases.data?.items[0]
-  const again = releases.data && wentBack(releases.data.items) !== undefined
+  const current = currentOf(releases.data?.items)
   const known = current !== undefined || releases.isError
   if (!image && !known) return null
   return (
@@ -200,29 +198,59 @@ function LastDeployment({
       tall={known}
     >
       <span className="flex min-w-0 flex-col gap-1">
-        {current ? (
-          <button
-            type="button"
-            onClick={() => onTab("deployments")}
-            className="flex min-w-0 flex-wrap items-baseline gap-x-2 rounded text-left hover:underline"
-          >
-            {words(current) ?? t("deployments.unknown")}
-            {again ? null : <Ago iso={current.createdAt} className="text-secondary" />}
-          </button>
-        ) : releases.isError ? (
-          <span className="flex items-center gap-2 text-secondary">
-            <StatusDot health="warn" />
-            {t("recent.deploymentsFailed")}
-          </span>
+        {known ? (
+          <Deployed release={current} releases={releases.data?.items ?? []} onTab={onTab} />
         ) : null}
-        {image ? (
-          <span className="flex min-w-0 items-center gap-1.5 text-secondary">
-            <ImageRef image={image} />
-            <CopyButton value={image} of={t("overview.image")} />
-          </span>
-        ) : null}
+        <CopiedImage image={image} />
       </span>
     </Fact>
+  )
+}
+
+function CopiedImage({ image }: { image?: string | null }) {
+  const t = useT()
+  if (!image) return null
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-secondary">
+      <ImageRef image={image} />
+      <CopyButton value={image} of={t("overview.image")} />
+    </span>
+  )
+}
+
+const currentOf = (releases: Schemas.WorkloadRelease[] = []) =>
+  releases.find((r) => r.current) ?? releases[0]
+
+function Deployed({
+  release,
+  releases,
+  onTab,
+}: {
+  /** Unset when the releases could not be read. */
+  release?: Schemas.WorkloadRelease
+  releases: Schemas.WorkloadRelease[]
+  onTab: OnTab
+}) {
+  const t = useT()
+  const words = useReleaseWords()
+  if (!release)
+    return (
+      <span className="flex items-center gap-2 text-secondary">
+        <StatusDot health="warn" />
+        {t("recent.deploymentsFailed")}
+      </span>
+    )
+  return (
+    <button
+      type="button"
+      onClick={() => onTab("deployments")}
+      className="flex min-w-0 flex-wrap items-baseline gap-x-2 rounded text-left hover:underline"
+    >
+      {words(release) ?? t("deployments.unknown")}
+      {wentBack(releases) === undefined ? (
+        <Ago iso={release.createdAt} className="text-secondary" />
+      ) : null}
+    </button>
   )
 }
 

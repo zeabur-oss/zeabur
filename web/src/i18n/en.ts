@@ -1058,6 +1058,7 @@ export const en = {
   "recent.noSamples": (range: string) => `No measurements in the last ${range}`,
   "recent.samplesSince": (time: string) => `Restarts, memory and CPU are recorded from ${time} on.`,
   "recent.times": (n: number) => plural(n, "time", "times"),
+  "recent.inAll": (n: number) => `${plural(n, "restart", "restarts")} in all`,
   "recent.oomTimes": (n: number) => `${n} out of memory`,
   "recent.latest": "Latest values",
   "recent.now": "Now",
