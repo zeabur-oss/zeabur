@@ -2,11 +2,17 @@ import { describe, expect, test } from "bun:test"
 import { createElement, Fragment } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import { translator } from "@/i18n"
+import { translator, type Sentence } from "@/i18n"
 import { en } from "@/i18n/en"
 import type { Release } from "@/model/update-check"
 import type { Schemas } from "@/api/client"
-import { componentsBehind, eolItem, skewItem, updateItem } from "@/routes/cluster/attention"
+import {
+  componentsBehind,
+  eolItem,
+  nodeItems,
+  skewItem,
+  updateItem,
+} from "@/routes/cluster/attention"
 
 const t = translator(en)
 const release = (version: string): Release => ({
@@ -130,5 +136,38 @@ describe("version items", () => {
     const item = skewItem(t, { skew })
     expect(item?.members?.map((m) => m.label)).toStrictEqual(["a", "b"])
     expect(skewItem(t, { skew: skew.slice(0, 1) })?.members).toBe(undefined)
+  })
+})
+
+describe("node items", () => {
+  const says = (sentence: Sentence) => `${sentence.key} at ${sentence.params?.percent}%`
+  const at = (node: string) => ({ node, issues: [] })
+  const group = (over: Partial<Schemas.NodeIssueGroup>): Schemas.NodeIssueGroup => ({
+    kind: "reservedMemory",
+    health: "warn",
+    problem: false,
+    says: [
+      { key: "memory", params: { percent: "169" } },
+      { key: "cpu", params: { percent: "105" } },
+    ],
+    nodes: [at("a")],
+    ...over,
+  })
+
+  test("a server that is out of room is one item that says everything it has too little of", () => {
+    const [item, ...rest] = nodeItems(t, says, { attention: [group({})] })
+    expect(rest).toEqual([])
+    expect(item?.text).toContain("a ")
+    expect(item?.detail).toContain("Memory at 169%, cpu at 105%.")
+    expect(item?.members).toBeUndefined()
+  })
+
+  test("several servers are named", () => {
+    const [item] = nodeItems(t, says, { attention: [group({ nodes: [at("a"), at("b")] })] })
+    expect(item?.members?.map((m) => m.label)).toEqual(["a", "b"])
+  })
+
+  test("a group that is a problem is left to the problem list", () => {
+    expect(nodeItems(t, says, { attention: [group({ problem: true })] })).toEqual([])
   })
 })

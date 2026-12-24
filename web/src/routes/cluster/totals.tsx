@@ -10,19 +10,19 @@ import type { Health } from "@/model/service"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 
 /** What a node or the cluster can hold, 0 where the list leaves an amount out. */
-export const room = (list: Schemas.ResourceList) => ({
+const room = (list: Schemas.ResourceList) => ({
   cpu: millicoresOf(list) ?? 0,
   memory: memoryOf(list) ?? 0,
   pods: podsOf(list) ?? 0,
 })
-export const meterTone = {
+const meterTone = {
   ok: "ok",
   warn: "warn",
   fail: "over",
   progress: "ok",
   idle: "muted",
 } as const
-export const figureTone = (health: Health) =>
+const figureTone = (health: Health) =>
   health === "fail" ? "text-fail-strong" : health === "warn" ? "text-warn-strong" : undefined
 
 function Total({
@@ -103,7 +103,7 @@ function TotalCaption({ caption, bar }: { caption: string; bar: GaugeFill }) {
 
 /** The system reserve at the start of a bar over capacity, where the system's own use is drawn.
  * Nothing when there is no reserve, or when the bar is over what is allocatable. */
-export function ReserveHead({ share: reserve }: { share?: number }) {
+function ReserveHead({ share: reserve }: { share?: number }) {
   if (!reserve || reserve <= 0) return null
   return (
     <div

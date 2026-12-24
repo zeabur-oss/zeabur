@@ -45,13 +45,35 @@ export function groups(items: readonly NamespaceUsage[], resource: Resource): Gr
 export const together = (items: readonly NamespaceUsage[], resource: Resource) =>
   items.reduce((sum, i) => sum + lead(i, resource), 0)
 
-/** The namespace that uses the most, when any uses something. */
-export function largest(
-  items: readonly NamespaceUsage[],
+/** The whole cluster, and what is left of it once every group has its part. */
+export interface Whole {
+  /** What the shares are of; `undefined` when the nodes were not read. */
+  size?: number
+  /** The system and the components: the rest of what the nodes use, their own processes
+   * included. */
+  system: number
+  /** `undefined` when the nodes' use was not read. */
+  free?: number
+}
+
+/** Memory in use is over the capacity, as on a server's card, and everything else over what is
+ * allocatable. */
+export function wholeOf(
+  { projects, others, system }: Groups,
   resource: Resource,
-): NamespaceUsage | undefined {
-  const first = items.toSorted(byLead(resource))[0]
-  return first && lead(first, resource) > 0 ? first : undefined
+  measured: boolean,
+  totals?: Schemas.NodeTotals,
+): Whole {
+  const read = resource === "cpu" ? millicoresOf : memoryOf
+  const pods = together(system, resource)
+  if (!totals) return { system: pods }
+  const size = read(measured && resource === "memory" ? totals.capacity : totals.allocatable)
+  const taken = read(measured ? totals.usage : totals.requests)
+  if (!size) return { system: pods }
+  if (taken === undefined) return { size, system: pods }
+  const named = together(projects, resource) + together(others, resource)
+  const rest = Math.max(taken - named, pods)
+  return { size, system: rest, free: Math.max(size - named - rest, 0) }
 }
 
 export const shownName = (item: NamespaceUsage) => item.displayName ?? item.namespace

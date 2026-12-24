@@ -20,8 +20,8 @@ async function enrolAndSignIn(page: Page, link: string) {
 export async function signInAdmin(page: Page, link: string) {
   await enrolAndSignIn(page, link)
   await page.goto("/cluster")
-  const nodes = page.getByRole("region", { name: "Nodes" })
-  await expect(nodes.getByRole("list", { name: "Nodes" })).toBeVisible({ timeout: 30_000 })
+  const servers = page.getByRole("region", { name: "Servers" })
+  await expect(servers.getByRole("list", { name: "Servers" })).toBeVisible({ timeout: 30_000 })
 }
 
 /** Invites `username` with Zeabur's API from the page, as the interface does: plans the
