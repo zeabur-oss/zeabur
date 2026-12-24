@@ -667,12 +667,13 @@ export const projectProblemsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
-/** What is wrong in the cluster and in every project the person may read. */
+/** What is wrong in the cluster and in every project the person may read. The server reads every
+ * project for it, so it is read when the page opens and when the person comes back to the tab, not
+ * on a timer. */
 export const clusterProblemsQuery = queryOptions({
   queryKey: ["cluster", "problems"],
   queryFn: async ({ signal }) => await zeabur.listClusterProblems({ signal }),
-  refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
 })
 
 /** Same origin, so EventSource sends the cookie. */
