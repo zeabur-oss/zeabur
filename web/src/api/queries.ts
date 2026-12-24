@@ -319,6 +319,14 @@ export const capabilitiesQuery = queryOptions({
   retryOnMount: false,
 })
 
+/** Whether the installed components serve. */
+export const componentHealthQuery = queryOptions({
+  queryKey: ["cluster", "component-health"],
+  queryFn: async ({ signal }) => await zeabur.listComponentHealth({ signal }),
+  refetchInterval: CLUSTER_POLL,
+  refetchIntervalInBackground: false,
+})
+
 /** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({
