@@ -188,9 +188,10 @@ fn set(object: &mut Value, pointer: &str, value: Value) {
     }
 }
 
-/// Whether some or all running pods of `object` stay when its pod template changes: it is paused,
-/// or its update strategy leaves pods for a person to replace. The fields are those of the built-in
-/// workloads and of the database operators.
+/// Whether some or all running pods of `object` stay when its pod template changes.
+///
+/// It is paused, or its update strategy leaves pods for a person to replace. The fields are those
+/// of the built-in workloads and of the database operators.
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
