@@ -36,6 +36,7 @@ mod port;
 mod project;
 mod project_deletion;
 mod public_port;
+mod release_changes;
 pub mod releases;
 mod reload;
 mod route;
@@ -81,6 +82,7 @@ pub use project_deletion::{
     ProjectBackup, ProjectDeletion, ProjectObject, VolumeDeletion,
 };
 pub use public_port::public_service_name;
+pub use release_changes::Difference;
 pub use releases::{Release, ReleasePods};
 pub use rules::{EnvEdit, EnvValueFrom, FieldChange, LABEL_SERVICE, SERVICE_LABEL, service_labels};
 pub use tasks::{KEPT_RUNS_MAX, TASK_NAME_MAX};

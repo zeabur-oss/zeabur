@@ -218,6 +218,7 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::Probe { .. }
         | Change::Port { .. }
         | Change::SetServiceDisplayName { .. }
+        | Change::SetRootDisplayName { .. }
         | Change::ConfigReload { .. }
         | Change::Image { .. }
         | Change::ArchiveDigest { .. }

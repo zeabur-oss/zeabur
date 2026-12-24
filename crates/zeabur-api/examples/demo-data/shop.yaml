@@ -1277,10 +1277,8 @@ spec:
     spec:
       containers:
         - env:
-            - name: NODE_ENV
-              value: production
             - name: API_URL
-              value: http://api.shop.svc.cluster.local:8080
+              value: http://api:8080
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -1290,14 +1288,14 @@ spec:
                 name: web-config
             - configMapRef:
                 name: shared-config
-          image: ghcr.io/example/shop-web:1.3.9
+          image: ghcr.io/example/shop-web:1.4.1
           name: web
           ports:
             - containerPort: 3000
               name: http
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /
               port: http
           resources:
             limits:

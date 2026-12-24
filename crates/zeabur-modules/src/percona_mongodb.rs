@@ -298,7 +298,8 @@ fn app_user(users: &[User], name: &str) -> Option<AppUser> {
 }
 
 /// The backup `cluster` was made from. The operator makes the cluster empty and ready first, then
-/// its `PerconaServerMongoDBRestore` fills it, so the restore says how far it is.
+/// its `PerconaServerMongoDBRestore` fills it, so the restore says how far it is. Once one
+/// succeeded the cluster is filled; until then the newest try counts.
 #[expect(
     clippy::disallowed_types,
     reason = "takes the generic list (`crate::Reading::Objects`)"
@@ -309,21 +310,26 @@ fn restored(
     restores: &[DynamicObject],
 ) -> Option<databases::Restored> {
     let mut found = databases::restored(&cluster.metadata, state)?;
-    let filling = restores
+    let tries: Vec<_> = restores
         .iter()
         .filter_map(|r| try_parsed::<PerconaServerMongoDBRestore>(r).ok())
         .filter(|r| r.spec.cluster_name == cluster.metadata.name)
-        .min_by_key(|r| r.metadata.creation_timestamp.as_ref().map(|t| t.0));
-    let Some(filling) = filling else {
+        .map(|r| {
+            let state = r.status.and_then(|s| s.state);
+            (r.metadata.creation_timestamp.map(|t| t.0), state)
+        })
+        .collect();
+    if tries
+        .iter()
+        .any(|(_, state)| matches!(state, Some(BackupState::Ready)))
+    {
         return Some(found);
-    };
-    match filling.status.and_then(|s| s.state) {
-        Some(BackupState::Ready) => {}
-        Some(BackupState::Error | BackupState::Rejected) => {
-            found.stage = RestoreStage::Failed;
-        }
-        _ => found.stage = RestoreStage::Restoring,
     }
+    found.stage = match tries.iter().max_by_key(|(at, _)| *at) {
+        None => return Some(found),
+        Some((_, Some(BackupState::Error | BackupState::Rejected))) => RestoreStage::Failed,
+        Some(_) => RestoreStage::Restoring,
+    };
     Some(found)
 }
 
@@ -378,6 +384,8 @@ pub fn database(
         .and_then(|v| v.persistent_volume_claim.as_ref());
     let backups = backups_of(namespace, cluster, &parsed, &name, backups);
     Ok(Database {
+        display_name: databases::display_name(&cluster.metadata),
+        provenance: zeabur_graph::provenance(&cluster.metadata),
         group: None,
         origin: zeabur_model::ObjectReference::complete(
             "psmdb.percona.com/v1",
@@ -504,6 +512,21 @@ mod tests {
         assert_eq!(stage(&[restore("mongo", "ready")]), RestoreStage::Restored);
         assert_eq!(
             stage(&[restore("other", "running")]),
+            RestoreStage::Restored
+        );
+        let tried = |hour: u8, state: &str| {
+            let mut tried = restore("mongo", state);
+            tried.metadata.creation_timestamp = Some(
+                serde_json::from_value(json!(format!("2026-10-01T{hour:02}:00:00Z"))).unwrap(),
+            );
+            tried
+        };
+        assert_eq!(
+            stage(&[tried(1, "error"), tried(2, "running")]),
+            RestoreStage::Restoring
+        );
+        assert_eq!(
+            stage(&[tried(1, "error"), tried(2, "ready"), tried(3, "error")]),
             RestoreStage::Restored
         );
     }
