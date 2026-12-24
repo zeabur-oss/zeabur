@@ -45,8 +45,8 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
   try {
     await test.step("the Developer deploys an image with a port, a domain, a variable and a volume", async () => {
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
-      await developer.getByRole("button", { name: "New", exact: true }).click()
-      await developer.getByRole("menuitem", { name: "Docker image", exact: true }).click()
+      await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+      await developer.getByRole("button", { name: /^Docker image/ }).click()
       const drawer = developer.getByRole("dialog", { name: "Deploy an image" })
       await drawer.getByRole("textbox", { name: "Image" }).fill(image)
       await drawer.getByRole("textbox", { name: "Name" }).fill(name)
@@ -71,8 +71,8 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
     ]) {
       await test.step(`the Developer deploys ${image}, which Zeabur makes ${profile}`, async () => {
         await developer.goto(`/projects/${encodeURIComponent(baselineProject)}`)
-        await developer.getByRole("button", { name: "New", exact: true }).click()
-        await developer.getByRole("menuitem", { name: "Docker image", exact: true }).click()
+        await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+        await developer.getByRole("button", { name: /^Docker image/ }).click()
         const drawer = developer.getByRole("dialog", { name: "Deploy an image" })
         await drawer.getByRole("textbox", { name: "Image" }).fill(image)
         await drawer.getByRole("textbox", { name: "Name" }).fill(service)

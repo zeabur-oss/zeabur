@@ -402,10 +402,8 @@ test("shared-variables-use", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("image-form", async ({ page, shot }) => {
-  await page.goto("/projects/edge", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-image"]').click()
+  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-image-tile"]').click()
   await page
     .locator('[data-slot="dialog-content"] input')
     .first()
@@ -417,10 +415,8 @@ test("image-form", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("image-review", async ({ page, shot }) => {
-  await page.goto("/projects/edge", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-image"]').click()
+  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-image-tile"]').click()
   await page
     .locator('[data-slot="dialog-content"] input')
     .first()
@@ -439,10 +435,8 @@ test("image-review", async ({ page, shot }) => {
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1" } })
   test("git-form", async ({ page, shot }) => {
-    await page.goto("/projects/edge", { waitUntil: "networkidle" })
-    await expect(page.locator('[data-testid="add"]')).toBeVisible()
-    await page.locator('[data-testid="add"]').click()
-    await page.locator('[data-testid="add-git"]').click()
+    await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
+    await page.locator('[data-testid="add-git-tile"]').click()
     await page
       .locator('[data-slot="dialog-content"] input')
       .first()
@@ -454,10 +448,8 @@ test.describe(() => {
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1", ZEABUR_DEMO_GITHUB: "installed" } })
   test("git-github", async ({ page, shot }) => {
-    await page.goto("/projects/shop", { waitUntil: "networkidle" })
-    await expect(page.locator('[data-testid="add"]')).toBeVisible()
-    await page.locator('[data-testid="add"]').click()
-    await page.locator('[data-testid="add-git"]').click()
+    await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+    await page.locator('[data-testid="add-git-tile"]').click()
     await page.locator('[data-slot="dialog-content"] [data-slot="combobox-input"]').click()
     await page.locator('[data-slot="combobox-item"]').first().click()
     await expect(
@@ -468,10 +460,8 @@ test.describe(() => {
 })
 // Compose (docs/zh-TW/deploy/compose.mdx).
 test("compose-services", async ({ page, shot }) => {
-  await page.goto("/projects/edge", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-compose"]').click()
+  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-compose-tile"]').click()
   await page
     .locator('[data-slot="dialog-content"] textarea')
     .fill(
@@ -485,18 +475,14 @@ test("compose-services", async ({ page, shot }) => {
 })
 // Databases and object storage (docs/zh-TW/deploy/databases.mdx, object-storage.mdx).
 test("database-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-postgresql"]').click()
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-postgresql-tile"]').click()
   await page.locator('[data-slot="dialog-content"] [data-slot="checkbox"]').nth(2).click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("object-storage-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-object-storage"]').click()
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-object-storage-tile"]').click()
   await page.locator('[data-slot="dialog-content"] [data-slot="checkbox"]').nth(2).click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -584,29 +570,23 @@ test("domain-review", async ({ page, shot }) => {
 // Feature pages: what the reader chooses or checks (forms, review dialogs, results).
 // Deploy from an app template (docs/zh-TW/deploy/templates.mdx).
 test("template-list", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-template"]').click()
-  await page.locator('[data-slot="dialog-content"] input[type="search"]').fill("n8n")
+  await page.locator('main input[type="search"]').fill("n8n")
   await expect(page.locator('[data-testid="template-n8n-sqlite"]')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await shot({ clip: "main" })
 })
 test("template-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-template"]').click()
   await page.locator('[data-testid="template-miniflux"]').click()
   await expect(page.locator('[data-testid="template-guide"]')).toBeVisible()
   await expect(page.locator('[data-slot="dialog-content"] form')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("template-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-template"]').click()
   await page.locator('[data-testid="template-miniflux"]').click()
   await expect(page.locator('[data-slot="dialog-content"] form')).toBeVisible()
   await page.locator('[data-slot="dialog-footer"] button[type="submit"]').click()
@@ -617,10 +597,9 @@ test("template-review", async ({ page, shot }) => {
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1" } })
   test("upload-form", async ({ page, shot }) => {
-    await page.goto("/projects/shop", { waitUntil: "networkidle" })
+    await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
     await expect(page.locator("main h1")).toBeVisible()
-    await page.locator('[data-testid="add"]').click()
-    await page.locator('[data-testid="add-upload"]').click()
+    await page.locator('[data-testid="add-upload-tile"]').click()
     await expect(page.locator('[data-slot="dialog-content"] button').first()).toBeVisible()
     await shot({ clip: '[data-slot="dialog-content"]' })
   })
@@ -809,7 +788,7 @@ test("terminal-no-shell", async ({ page, shot }) => {
 })
 // YAML objects (docs/zh-TW/configure/objects-yaml.mdx).
 test("objects-create", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create/yaml", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
   await page
     .locator(".cm-content")
@@ -819,7 +798,7 @@ test("objects-create", async ({ page, shot }) => {
   await shot({ clip: "main" })
 })
 test("objects-create-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create/yaml", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
   await page
     .locator(".cm-content")

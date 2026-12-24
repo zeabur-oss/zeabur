@@ -587,6 +587,7 @@ export const zhTW: Messages = {
   "project.noRoleBody": "管理員可以在「成員」頁面指派此專案的角色給你。",
   "project.sections": "專案頁面",
   "project.entry.overview": "概覽",
+  "project.entry.create": "建立服務",
   "project.services": "服務",
   "project.events": "事件",
   "project.noServices": "還沒有服務",
@@ -2850,10 +2851,16 @@ export const zhTW: Messages = {
   "notify.thing.job": "測試用 Job",
   "notify.thing.rules": "Zeabur 的警示規則",
 
-  "add.button": "新增",
-  "add.inProject": (project) => `在 ${project} 新增`,
+  // 建立服務
+  "createService.search": "搜尋應用程式，或貼上 Git 網址、映像檔名稱",
+  "createService.code": "部署你的程式",
+  "createService.apps": "現成的應用程式",
+  "createService.nothing": (query) =>
+    `找不到「${query}」。想執行 Docker 映像檔，可以貼上名稱和版本，例如 acme/web:1.4。`,
+  "createService.yaml": "從 YAML 建立",
+  "createService.yamlHint": "貼上 Kubernetes YAML，建立任何物件。",
+  "createService.yamlOpen": "開啟編輯器",
   "add.image": "Docker 映像檔",
-  "add.database": "資料庫",
   "add.advanced": "進階",
   "add.yaml": "從 YAML 建立…",
   "add.imageTitle": "部署映像檔",
@@ -2936,13 +2943,8 @@ export const zhTW: Messages = {
   "add.compose": "Docker Compose",
   "add.template": "應用程式範本",
   "add.templateGuide": "使用說明",
-  "add.templatesTitle": "應用程式範本",
-  "add.templatesBody": (project) =>
-    `可以直接部署到 ${project} 的應用程式。建立前會先讓你確認要新增的物件。`,
-  "add.templateFilter": "篩選範本",
-  "add.templateNoMatch": (query) => `沒有符合「${query}」的範本。`,
   "add.templateNeeds": (cpu, memory) => `需要 ${cpu} CPU、${memory} 記憶體`,
-  "add.installFirst": (names) => `需要先安裝 ${names}`,
+  "add.installFirst": (names) => `需要 ${names}，目前還沒安裝`,
   "add.deployServices": "將部署的服務",
   "add.templateDefault": "使用範本預設值",
   "add.configureService": (name) => `設定 ${name}`,
@@ -2984,7 +2986,6 @@ export const zhTW: Messages = {
   "add.templateDeployed": "已部署在這個專案",
   "add.templateUpgradeBody":
     "Zeabur 會用這些值部署範本的最新版本。和範本不同的欄位會保留目前的值，除非你在下一步選擇範本的值。",
-  "add.templateBack": "所有範本",
   "add.templateMissingBody": (many) =>
     `此應用程式需要${many ? "這些元件" : "此元件"}才能執行。請先安裝到叢集，再回來部署。`,
   "add.templateUnknown": (names) =>
