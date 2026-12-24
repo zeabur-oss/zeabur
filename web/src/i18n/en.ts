@@ -417,9 +417,9 @@ export const en = {
   "cluster.disk": "Disk",
   "cluster.usedOf": (used: string, whole: string) => `${used} of ${whole} used`,
   "cluster.reservedShare": (share: string) => `${share} reserved`,
-  "cluster.diskState.not-configured": "Disk use is not shown: there is no metrics store.",
-  "cluster.diskState.unreadable": "Disk use is not shown: reading the metrics store was refused.",
-  "cluster.diskState.unavailable": "Disk use is not shown: the metrics store did not respond.",
+  "cluster.diskState.not-installed": "Disk use is not shown: there is no metrics store.",
+  "cluster.diskState.refused": "Disk use is not shown: reading the metrics store was refused.",
+  "cluster.diskState.failed": "Disk use is not shown: the metrics store did not respond.",
   "cluster.diskState.not-collected":
     "Disk use is not shown: the metrics store has no node-exporter filesystem metrics for these nodes.",
   "cluster.sortNodes": "Sort nodes",
@@ -539,9 +539,9 @@ export const en = {
   "clusterUsage.servicesUnreadable": "Couldn't read this project's services.",
   "clusterUsage.unknown.not-installed":
     "Use is unknown: metrics-server is not installed. The rows show what replicas reserve.",
-  "clusterUsage.unknown.unavailable":
+  "clusterUsage.unknown.failed":
     "Use is unknown: metrics-server did not respond. The rows show what replicas reserve.",
-  "clusterUsage.unknown.unreadable": "The rows show what replicas reserve.",
+  "clusterUsage.unknown.refused": "The rows show what replicas reserve.",
   "clusterUsage.whatUsage": "what replicas use",
   "clusterUsage.whatPods": "what each namespace uses",
   "clusterUsage.whatProjects": "which namespaces are projects",
@@ -1341,9 +1341,9 @@ export const en = {
     grows
       ? "When it is full, the app's writes fail. Free space in it, or set a larger size and apply."
       : "When it is full, the app's writes fail. Free space in it: its storage class can't grow it.",
-  "volume.state.not-configured": "Volume use is not shown: there is no metrics store.",
-  "volume.state.unreadable": "Volume use is not shown: reading the metrics store was refused.",
-  "volume.state.unavailable": "Volume use is not shown: the metrics store did not respond.",
+  "volume.state.not-installed": "Volume use is not shown: there is no metrics store.",
+  "volume.state.refused": "Volume use is not shown: reading the metrics store was refused.",
+  "volume.state.failed": "Volume use is not shown: the metrics store did not respond.",
   "volume.state.not-collected":
     "Volume use is not shown: the metrics store has no kubelet volume metrics for this service.",
   "storage.about":
@@ -4078,10 +4078,9 @@ export const en = {
   "settings.storeIsDefault": "(default)",
   "settings.storeChosen": "Set in Zeabur",
   "settings.storeState": "Status",
-  "settings.storeState.available": "Responding",
-  "settings.storeState.not-configured": "Not found",
-  "settings.storeState.unreadable": "No access",
-  "settings.storeState.unavailable": "Not responding",
+  "settings.storeState.installed": "Responding",
+  "settings.storeState.not-installed": "Not found",
+  "settings.storeState.failed": "Not responding",
   "settings.storeSave": "Save",
   "settings.storeReset": "Use the default",
   "settings.storeSaved": "Saved",

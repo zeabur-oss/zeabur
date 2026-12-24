@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { LogHistory, ProjectNamespace, ServiceMetrics } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { invite, member, planAndApply, signInAdmin } from "./members.ts"
 
@@ -26,9 +27,13 @@ const servicePage = (project: string) =>
 const shownName = async (page: Page, project: string) => {
   const namespace = (await (
     await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}/namespace`)
-  ).json()) as { displayName?: string }
+  ).json()) as ProjectNamespace
   return namespace.displayName ?? project
 }
+
+/** The code a list was not read with; undefined when it was. */
+const refusal = (list: LogHistory["lines"] | ServiceMetrics["samples"]) =>
+  "error" in list ? list.error.code : undefined
 
 test.beforeAll(() => {
   if (!adminLink) throw new Error("ZEABUR_E2E_ADMIN_LINK is not set")
@@ -106,7 +111,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     ).toBeVisible({ timeout: 30_000 })
     const namespace = (await (
       await developer.request.get(`/api/v1/projects/${encodeURIComponent(first)}/namespace`)
-    ).json()) as { displayName?: string; canChange: unknown; canAdopt: unknown }
+    ).json()) as ProjectNamespace
     expect(namespace).toMatchObject({
       displayName: name,
       canChange: { allowed: true },
@@ -131,9 +136,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     const history = await developer.request.get(
       `/api/v1/projects/${encodeURIComponent(first)}/services/deployment/${service}/logs/history`,
     )
-    expect(["available", "unavailable"]).toContain(
-      ((await history.json()) as { state: string }).state,
-    )
+    expect([undefined, 503]).toContain(refusal(((await history.json()) as LogHistory).lines))
 
     // Usage history goes through Zeabur Proxy too, held to the person's own project.
     const usage = async (project: string) =>
@@ -141,19 +144,14 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
         await developer.request.get(
           `/api/v1/projects/${encodeURIComponent(project)}/services/deployment/${service}/metrics`,
         )
-      ).json()) as {
-        state: string
-        source: { via: string }
-        errors: { code: number; details?: { kind: string; name: string } }[]
-      }
+      ).json()) as ServiceMetrics
     const own = await usage(first)
     expect(own.source.via).toBe("zeabur-proxy")
-    expect(["available", "unavailable"]).toContain(own.state)
+    expect([undefined, 503]).toContain(refusal(own.samples))
     const other = await usage(second)
-    expect(other.state).toBe("unreadable")
-    expect(other.errors.map((e) => [e.code, e.details?.kind, e.details?.name])).toEqual([
-      [403, "metrics.proxy.zeabur.com", second],
-    ])
+    expect(other.samples).toMatchObject({
+      error: { code: 403, details: { kind: "metrics.proxy.zeabur.com", name: second } },
+    })
     await developer.context().close()
   })
 
@@ -168,12 +166,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
 
     const namespace = (await (
       await viewer.request.get(`/api/v1/projects/${encodeURIComponent(second)}/namespace`)
-    ).json()) as {
-      readOnly?: boolean | null
-      canChange: unknown
-      canReadLogs: unknown
-      canReadSecrets: unknown
-    }
+    ).json()) as ProjectNamespace
     expect(namespace.readOnly).toBe(true)
     expect(namespace).toMatchObject({
       canChange: { allowed: false, denied: true },
@@ -219,10 +212,10 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
           await viewer.request.get(
             `/api/v1/projects/${encodeURIComponent(project)}/services/deployment/${service}/logs/history`,
           )
-        ).json()) as { state: string }
-      ).state
-    expect(await logHistory(second)).toBe("unreadable")
-    expect(await logHistory(first)).toBe("unreadable")
+        ).json()) as LogHistory
+      ).lines
+    expect(refusal(await logHistory(second))).toBe(403)
+    expect(refusal(await logHistory(first))).toBe(403)
 
     await viewer.goto("/cluster")
     const usage = viewer.getByRole("region", { name: "Resource usage" })

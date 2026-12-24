@@ -40,7 +40,7 @@ import {
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
-import { resourceOf } from "@/lib/status"
+import { providerState, resourceOf } from "@/lib/status"
 
 const ROWS_SHOWN = 8
 const SERVICES_SHOWN = 5
@@ -121,7 +121,7 @@ function scaleOf(data: ClusterUsage, resource: Resource, allocatable: Allocatabl
     Math.max(...data.items.map((i) => Math.max(lead(i, r), reserved(i, r))), 1)
   return {
     resource,
-    measured: data.metrics === "available",
+    measured: !data.usageError,
     top: { cpu: top("cpu"), memory: top("memory") },
     cluster: {
       cpu: millicoresOf(allocatable) || undefined,
@@ -198,9 +198,10 @@ function Summary({ data, scale }: { data: ClusterUsage; scale: Scale }) {
 function Notes({ data }: { data: ClusterUsage }) {
   const t = useT()
   const lines: string[] = []
-  if (data.metrics !== "available") lines.push(t(`clusterUsage.unknown.${data.metrics}`))
+  const usage = providerState(data.usageError)
+  if (usage !== "installed") lines.push(t(`clusterUsage.unknown.${usage}`))
   if (data.podScan === "partial") lines.push(t("cluster.partialPods", data.podsScanned))
-  const metricsRefused = data.metrics === "unreadable"
+  const metricsRefused = usage === "refused"
   const namespacesRefused = data.errors.some((e) => resourceOf(e) === "namespaces")
   return (
     <>

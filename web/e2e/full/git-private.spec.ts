@@ -5,6 +5,7 @@ import { join } from "node:path"
 
 import type { Page } from "@playwright/test"
 
+import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, signInAdmin, toast } from "./members.ts"
@@ -75,17 +76,9 @@ function removeKey(publicKey: string) {
   for (const id of keyIds(publicKey)) gh("repo", "deploy-key", "delete", String(id), "-R", ghRepo)
 }
 
-type ProjectView = {
-  services: {
-    name: string
-    status: { word: string; reason?: string }
-    pods: { name: string; ready: boolean }[]
-  }[]
-}
-
 const serviceOf = async (page: Page) => {
   const answer = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}`)
-  return ((await answer.json()) as ProjectView).services.find((s) => s.name === name)
+  return ((await answer.json()) as ProjectDocument).services.find((s) => s.name === name)
 }
 
 test("a Developer deploys a private repository with a deploy key", async ({ page, browser }) => {

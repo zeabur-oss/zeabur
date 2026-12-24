@@ -1858,7 +1858,7 @@ mod tests {
         );
         assert_eq!(node["limits"]["memory"], "1Gi");
         assert!(node.get("usage").is_none());
-        assert_eq!(list["metrics"], "not-installed");
+        assert_eq!(list["usageError"]["code"], 404);
         assert_eq!(list["podScan"], "complete");
         assert_eq!(list["totals"]["requests"]["cpu"], "250m");
 
@@ -1883,7 +1883,7 @@ mod tests {
         let list = get(&cluster, "/api/v1/cluster/nodes").await;
         assert_eq!(list["items"][0]["usage"]["cpu"], "480m");
         assert_eq!(list["items"][0]["usage"]["memory"], "1Gi");
-        assert_eq!(list["metrics"], "available");
+        assert!(list.get("usageError").is_none());
         assert_eq!(list["podScan"], "unreadable");
         assert!(list["items"][0].get("requests").is_none());
         assert_eq!(list["errors"][0]["details"]["kind"], "pods");
@@ -1893,8 +1893,8 @@ mod tests {
                 .insert("nodes.metrics.k8s.io".to_owned());
         });
         assert_eq!(
-            get(&cluster, "/api/v1/cluster/nodes").await["metrics"],
-            "unreadable"
+            get(&cluster, "/api/v1/cluster/nodes").await["usageError"]["details"]["kind"],
+            "nodes"
         );
         cluster.update(|s| {
             s.forbidden_resources.insert("nodes".to_owned());

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
 import { expect, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
@@ -627,9 +628,7 @@ const review = (page: Page) =>
 
 async function editorReplicas(page: Page): Promise<number | undefined> {
   const answer = await page.request.get(`/api/v1/projects/${namespace}`)
-  const body = (await answer.json()) as {
-    services: { kind: string; name: string; replicas?: { desired: number } }[]
-  }
+  const body = (await answer.json()) as ProjectDocument
   return body.services.find((s) => s.kind === "Deployment" && s.name === editor)?.replicas?.desired
 }
 
@@ -641,8 +640,13 @@ async function applyNow(page: Page, change: Record<string, unknown>) {
     data: { changes: [change] },
   })
   expect(plan.status()).toBe(200)
-  const { objects } = (await plan.json()) as { objects: Record<string, unknown>[] }
-  const writes = objects.map(({ target, write, fill, change }) => ({ target, write, fill, change }))
+  const { objects } = (await plan.json()) as PlanResponse
+  const writes = objects.map(({ target, write, fills, change }) => ({
+    target,
+    write,
+    fills,
+    change,
+  }))
   const applied = await page.request.post(`/api/v1/projects/${namespace}/apply`, {
     headers,
     data: { changes: [change], writes },

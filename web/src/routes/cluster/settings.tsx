@@ -30,6 +30,7 @@ import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { useT } from "@/i18n"
 import { nameSourceOf } from "@/lib/cluster-name"
+import { isRefused, providerState, type ProviderState } from "@/lib/status"
 import { DomainsSection } from "@/routes/cluster/domains"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { GitHubSettings } from "@/routes/cluster/github-app"
@@ -185,11 +186,10 @@ function NameForm({ setting, cluster }: { setting: NameSetting; cluster: Schemas
 type StoreSetting = Schemas.MetricsStoreSetting
 
 const storeHealth = {
-  available: "ok",
-  "not-configured": "warn",
-  unreadable: "idle",
-  unavailable: "fail",
-} as const satisfies Record<StoreSetting["state"], "ok" | "warn" | "idle" | "fail">
+  installed: "ok",
+  "not-installed": "warn",
+  failed: "fail",
+} as const satisfies Record<Exclude<ProviderState, "refused">, "ok" | "warn" | "fail">
 
 function MetricsStorePanel() {
   const t = useT()
@@ -227,6 +227,9 @@ function StoreForm({ setting }: { setting: StoreSetting }) {
     },
   })
   const { keeps, editable } = rightsOf(setting)
+  // Another failure of the store shows as its status.
+  const { error } = setting
+  const unread = error && isRefused(error) ? [...setting.errors, error] : setting.errors
   const changed = draft.trim() !== setting.service
   const isDefault = setting.service === setting.default
   const defaultMark = isDefault ? (
@@ -242,7 +245,7 @@ function StoreForm({ setting }: { setting: StoreSetting }) {
   )
   return (
     <div className="flex flex-col gap-4">
-      <UnreadKinds errors={setting.errors} />
+      <UnreadKinds errors={unread} />
       <Rows>
         <Row
           label={
@@ -283,20 +286,22 @@ function StoreForm({ setting }: { setting: StoreSetting }) {
 /** Whether the store answers, and the default it replaces. */
 function StoreState({ setting }: { setting: StoreSetting }) {
   const t = useT()
+  const { error } = setting
+  const state = providerState(error)
   return (
     <>
-      {setting.state === "unreadable" ? null : (
+      {state === "refused" ? null : (
         <Row label={t("settings.storeState")}>
-          <span className="flex flex-wrap items-center gap-2" data-store-state={setting.state}>
-            <StatusPill health={storeHealth[setting.state]} size="sm">
-              {t(`settings.storeState.${setting.state}`)}
+          <span className="flex flex-wrap items-center gap-2" data-store-state={state}>
+            <StatusPill health={storeHealth[state]} size="sm">
+              {t(`settings.storeState.${state}`)}
             </StatusPill>
             {setting.source === "setting" ? (
               <span className="text-xs text-muted-foreground">{t("settings.storeChosen")}</span>
             ) : null}
-            {setting.message ? (
+            {error ? (
               <span className="font-mono text-xs break-all text-muted-foreground" translate="no">
-                {setting.message}
+                {error.message}
               </span>
             ) : null}
           </span>

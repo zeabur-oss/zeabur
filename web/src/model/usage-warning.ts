@@ -1,6 +1,7 @@
 // When a container's usage or its last stop says its CPU or memory amounts need a look.
 import type { Schemas } from "@/api/client"
 import { parseAmount, type Dimension } from "@/lib/amount"
+import { listItems } from "@/lib/status"
 import type { Service } from "@/model/service"
 
 /** Each container's usage in its busiest pod, by container name: cores and bytes. */
@@ -10,7 +11,7 @@ export function busiest(
 ): Map<string, { cpu: number; memory: number }> {
   const pods = new Set(service.pods.map((p) => p.name))
   const most = new Map<string, { cpu: number; memory: number }>()
-  for (const pod of usage?.pods ?? []) {
+  for (const pod of listItems(usage?.pods) ?? []) {
     if (!pods.has(pod.pod)) continue
     for (const c of pod.containers) {
       const before = most.get(c.name)

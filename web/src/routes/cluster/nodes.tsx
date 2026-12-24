@@ -19,7 +19,7 @@ import {
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import {
@@ -47,6 +47,7 @@ import {
 } from "@/routes/cluster/totals"
 import { Meter, MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
 import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
+import { providerState } from "@/lib/status"
 
 type NodeView = Schemas.NodeView
 
@@ -208,7 +209,7 @@ function NodeSheet({
               key={node.id}
               node={node}
               skew={skew.find((s) => s.node === node.name)}
-              metrics={data.metrics}
+              measured={!data.usageError}
               thresholds={data.thresholds}
               columns={columns}
               disk={disk}
@@ -221,15 +222,24 @@ function NodeSheet({
   )
 }
 
+/** Why the disks do not show; nothing when they do. */
+function diskNote(t: Translate, data: Schemas.NodeList) {
+  const disk = providerState(data.diskError)
+  if (disk !== "installed") return t(`cluster.diskState.${disk}`)
+  return data.items.some((node) => node.disk) ? undefined : t("cluster.diskState.not-collected")
+}
+
 function Notes({ data }: { data: Schemas.NodeList }) {
   const t = useT()
-  const lines: string[] = []
-  if (data.metrics === "not-installed") lines.push(t("cluster.noMetrics"))
-  if (data.metrics === "unavailable") lines.push(t("cluster.metricsUnavailable"))
-  if (data.disk !== "available") lines.push(t(`cluster.diskState.${data.disk}`))
-  if (data.podScan === "partial") lines.push(t("cluster.partialPods", data.podsScanned))
+  const usage = providerState(data.usageError)
+  const lines = [
+    usage === "not-installed" && t("cluster.noMetrics"),
+    usage === "failed" && t("cluster.metricsUnavailable"),
+    diskNote(t, data),
+    data.podScan === "partial" && t("cluster.partialPods", data.podsScanned),
+  ].filter((line) => typeof line === "string")
   const podsRefused = data.podScan === "unreadable"
-  const metricsRefused = data.metrics === "unreadable"
+  const metricsRefused = usage === "refused"
   return (
     <>
       {lines.length > 0 ? (
@@ -401,14 +411,15 @@ function KubeletVersion({ version, skew }: { version: string; skew?: Schemas.Nod
 function NodeRow({
   node,
   skew,
-  metrics,
+  measured,
   thresholds,
   columns,
   disk,
 }: {
   node: NodeView
   skew?: Schemas.NodeSkew
-  metrics: Schemas.MetricsState
+  /** metrics-server was read. */
+  measured: boolean
   thresholds: Thresholds
   columns: string
   /** The list has a disk column. */
@@ -473,9 +484,7 @@ function NodeRow({
       </div>
       <NodeShellPods node={node.name} />
       <NodeDialog node={node.name} action={action} onClose={() => setAction(undefined)} />
-      {metrics === "available" && !node.usage ? (
-        <span className="sr-only">{t("cluster.noUsageYet")}</span>
-      ) : null}
+      {measured && !node.usage ? <span className="sr-only">{t("cluster.noUsageYet")}</span> : null}
     </li>
   )
 }

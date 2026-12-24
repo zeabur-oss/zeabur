@@ -9,13 +9,15 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_kube::{Cluster, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ResourceRef};
+use zeabur_model::Listed;
 use zeabur_model::gateway::Gateway;
 use zeabur_plan::Attachable;
 
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, list_read};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
+use crate::views::unread;
 
 /// A Gateway that accepts an `HTTPRoute` from the project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -44,26 +46,23 @@ pub struct ListenerView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectGateways {
-    /// Whether you may list the cluster's Gateways. When not, `gateways` is empty.
-    pub readable: bool,
-    /// The Gateways, by namespace and name.
-    pub gateways: Vec<GatewayView>,
+    /// The Gateways, by namespace and name; empty when Gateway API is not installed.
+    pub gateways: Listed<GatewayView>,
 }
 
 /// The Gateways that accept an `HTTPRoute` from `project`: empty when Gateway API is not installed,
-/// `None` when the person may not list them.
+/// or why they were not listed.
 pub(crate) async fn attachable<C: Cluster + ?Sized>(
     cluster: &C,
     project: &str,
-) -> Result<Option<Vec<Attachable>>, ApiError> {
+) -> Result<Vec<Attachable>, ClusterError> {
     let resource = ResourceRef::new("gateway.networking.k8s.io", "v1", "gateways", "Gateway");
-    let listed = match cluster.list_objects(&resource, None).await {
-        Ok(listed) => listed.unwrap_or_default(),
-        Err(error) if error.is_refused() => return Ok(None),
-        Err(error) => return Err(ApiError::from(error.into_problem("the Gateways"))),
-    };
+    let listed = cluster
+        .list_objects(&resource, None)
+        .await?
+        .unwrap_or_default();
     if listed.is_empty() {
-        return Ok(Some(Vec::new()));
+        return Ok(Vec::new());
     }
     let gateways: Vec<Gateway> = listed
         .iter()
@@ -79,7 +78,7 @@ pub(crate) async fn attachable<C: Cluster + ?Sized>(
         .flatten()
         .and_then(|n| n.metadata.labels)
         .unwrap_or_default();
-    Ok(Some(zeabur_plan::attachable(&gateways, project, &labels)))
+    Ok(zeabur_plan::attachable(&gateways, project, &labels))
 }
 
 /// The Gateways a new `HTTPRoute` of the project can attach to.
@@ -92,24 +91,31 @@ pub(crate) async fn list(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectGateways>, ApiError> {
-    let found = attachable(&*cluster, &project).await?;
+    let gateways = attachable(&*cluster, &project)
+        .await
+        .map(|gateways| gateways.into_iter().map(view).collect())
+        .map_err(|error| {
+            unread(
+                list_read("gateway.networking.k8s.io", "gateways", None),
+                error,
+            )
+        });
     Ok(Json(ProjectGateways {
-        readable: found.is_some(),
-        gateways: found
-            .unwrap_or_default()
+        gateways: gateways.into(),
+    }))
+}
+
+fn view(gateway: Attachable) -> GatewayView {
+    GatewayView {
+        namespace: gateway.namespace,
+        name: gateway.name,
+        listeners: gateway
+            .listeners
             .into_iter()
-            .map(|g| GatewayView {
-                namespace: g.namespace,
-                name: g.name,
-                listeners: g
-                    .listeners
-                    .into_iter()
-                    .map(|l| ListenerView {
-                        name: l.name,
-                        hostname: l.hostname,
-                    })
-                    .collect(),
+            .map(|listener| ListenerView {
+                name: listener.name,
+                hostname: listener.hostname,
             })
             .collect(),
-    }))
+    }
 }

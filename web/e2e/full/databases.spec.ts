@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { ObjectList, ProjectDocument } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 
@@ -90,9 +91,7 @@ async function claimsOf(page: Page, prefix: string): Promise<string[]> {
     `/api/v1/projects/${encodeURIComponent(project)}/objects?kinds=core/persistentvolumeclaims`,
   )
   expect(response.status()).toBe(200)
-  const list = (await response.json()) as {
-    items: { resource: string; group: string; items: { name: string }[] }[]
-  }
+  const list = (await response.json()) as ObjectList
   return list.items
     .filter((k) => k.group === "" && k.resource === "persistentvolumeclaims")
     .flatMap((k) => k.items.map((i) => i.name))
@@ -176,9 +175,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
             const answer = await developer.request.get(
               `/api/v1/projects/${encodeURIComponent(project)}`,
             )
-            const body = (await answer.json()) as {
-              services: { name: string; pods: { ready: boolean }[] }[]
-            }
+            const body = (await answer.json()) as ProjectDocument
             const pods = body.services.find((s) => s.name === service)?.pods ?? []
             // Old replicas leave once the new ones are ready; a new one stuck on the Secret stays.
             return pods.length > 0 && pods.every((pod) => pod.ready)
@@ -306,9 +303,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
             const answer = await developer.request.get(
               `/api/v1/projects/${encodeURIComponent(project)}`,
             )
-            const body = (await answer.json()) as {
-              services: { name: string; containers: { env: { name: string }[] }[] }[]
-            }
+            const body = (await answer.json()) as ProjectDocument
             const own = body.services.find((s) => s.name === service)
             return (own?.containers.flatMap((c) => c.env.map((e) => e.name)) ?? []).filter((n) =>
               db.variables.includes(n),

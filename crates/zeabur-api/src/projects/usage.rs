@@ -15,14 +15,12 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_model::{Health, ObjectReference};
-use zeabur_modules::Reading;
+use zeabur_model::{Health, Listed, ObjectReference};
 
 use crate::cluster::{disks, modules, node_health};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::views::{DiskState, MetricsState};
 
 /// What one container uses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -58,21 +56,17 @@ pub struct PodUsage {
 pub struct ProjectUsage {
     /// `projects/{project}/usage`.
     pub id: String,
-    /// Whether usage could be read.
-    pub state: MetricsState,
     /// The window CPU is averaged over, as metrics-server writes it (`15s`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<String>,
-    /// Every pod with a sample, by name. A running pod missing here has none yet.
-    pub pods: Vec<PodUsage>,
-    /// What could not be read.
-    pub errors: Vec<Status>,
+    /// Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
+    /// when metrics-server is not installed, a refusal, else that it did not answer.
+    pub pods: Listed<PodUsage>,
 }
 
 /// What each pod of a project uses now, from metrics-server: CPU in millicores and memory (the
 /// working set) in bytes, per pod and container. Approximate ("meant only for autoscaling
-/// purposes"). Always `200`: `state` says when metrics-server is not installed, the person may
-/// not read it (`unreadable` names the refusal), or it did not answer.
+/// purposes"). Always `200`: `pods` says why metrics-server was not read.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/usage", tag = "projects",
     operation_id = "getProjectUsage",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -88,31 +82,22 @@ pub(crate) async fn get(
         Some(&project),
     )
     .await;
-    let mut usage = ProjectUsage {
+    let samples = modules::measured(read, |objects| {
+        Ok(zeabur_modules::metrics_server::pod_usage(
+            &zeabur_modules::try_parsed_all(objects)?,
+        ))
+    });
+    let newest = samples
+        .iter()
+        .flatten()
+        .max_by(|a, b| a.sampled_at.cmp(&b.sampled_at));
+    let usage = ProjectUsage {
         id: format!("projects/{project}/usage"),
-        state: MetricsState::Available,
-        window: None,
-        pods: Vec::new(),
-        errors: Vec::new(),
+        window: newest.and_then(|pod| pod.window.clone()),
+        pods: samples
+            .map(|pods| pods.into_iter().map(|pod| view(&project, pod)).collect())
+            .into(),
     };
-    match read {
-        Ok(Reading::Objects(objects)) => match zeabur_modules::try_parsed_all(&objects) {
-            Ok(parsed) => {
-                let pods = zeabur_modules::metrics_server::pod_usage(&parsed);
-                if let Some(newest) = pods.iter().max_by(|a, b| a.sampled_at.cmp(&b.sampled_at)) {
-                    usage.window.clone_from(&newest.window);
-                }
-                usage.pods = pods.into_iter().map(|pod| view(&project, pod)).collect();
-            }
-            Err(_) => usage.state = MetricsState::Unavailable,
-        },
-        Ok(Reading::NotInstalled(_)) => usage.state = MetricsState::NotInstalled,
-        Ok(Reading::Refused(refusal)) => {
-            usage.state = MetricsState::Unreadable;
-            usage.errors.push(refusal);
-        }
-        Err(_) => usage.state = MetricsState::Unavailable,
-    }
     Ok(Json(usage))
 }
 
@@ -166,20 +151,19 @@ pub struct VolumeUsage {
 pub struct VolumeUsageList {
     /// `projects/{project}/volumes`.
     pub id: String,
-    /// Whether the metrics store could be read.
-    pub state: DiskState,
-    /// Every claim the store has values for, by claim.
-    pub items: Vec<VolumeUsage>,
-    /// The settings ConfigMap or the store, when the person may not read it.
+    /// Every claim the store has values for, by claim. Not read: `404` when there is no store, a
+    /// refusal, else that it did not answer.
+    pub volumes: Listed<VolumeUsage>,
+    /// The settings ConfigMap, when it could not be read.
     pub errors: Vec<Status>,
 }
 
 /// How full each volume of the project is, by claim, from the kubelets' volume metrics in the
 /// metrics store, as you. A kubelet measures a volume only while a pod on its node mounts it.
-/// Always `200` for a project's name: `state` says when there is no store, you may not read it
-/// (`get` on its `services/proxy`; `unreadable` names it), it did not answer, or it holds no
-/// values for the project. Reading the store is reading every project's metrics: see the
-/// description of `GET /api/v1/settings/metrics-store`.
+/// Always `200` for a project's name: `volumes` says why the store was not read, such as a
+/// missing `get` on its `services/proxy`, and is empty when it holds no values for the project.
+/// Reading the store is reading every project's metrics: see the description of `GET
+/// /api/v1/settings/metrics-store`.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/volumes", tag = "projects",
     operation_id = "getVolumeUsage",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -197,12 +181,8 @@ pub(crate) async fn volumes(
         )));
     }
     let asked = disks::ask(cluster.as_ref(), &state, &disks::volume_query(&project)).await;
-    let read = asked.disks(disks::volume_disks);
-    Ok(Json(VolumeUsageList {
-        id: format!("projects/{project}/volumes"),
-        state: read.state,
-        items: read
-            .disks
+    let volumes = asked.samples.map(|samples| {
+        disks::volume_disks(&samples)
             .into_iter()
             .map(|(claim, disk)| VolumeUsage {
                 claim,
@@ -211,7 +191,11 @@ pub(crate) async fn volumes(
                 used_bytes: disk.used_bytes,
                 available_bytes: disk.available_bytes,
             })
-            .collect(),
-        errors: asked.errors,
+            .collect()
+    });
+    Ok(Json(VolumeUsageList {
+        id: format!("projects/{project}/volumes"),
+        volumes: volumes.into(),
+        errors: asked.errors.into_iter().collect(),
     }))
 }

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import type { ServerFrame } from "../src/api/zeabur.ts"
+import type { ServerFrame, ToolsStatus } from "../src/api/zeabur.ts"
 import { expect, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
@@ -43,7 +43,7 @@ async function search(page: Page, words: string) {
 
 const toolsAvailable = async (page: Page) => {
   const response = await page.request.get(`/api/v1/projects/${namespace}/tools`)
-  return response.ok() && ((await response.json()) as { available: boolean }).available
+  return response.ok() && ((await response.json()) as ToolsStatus).available
 }
 
 test("a service's terminal lives on while the person moves between services", async ({ page }) => {
@@ -194,7 +194,7 @@ test("the cluster page opens the cluster's kubectl terminal", async ({ page }) =
   const response = await page.request.get("/api/v1/cluster/tools")
   const available =
     response.status() === 403 ||
-    (response.ok() && ((await response.json()) as { available: boolean }).available)
+    (response.ok() && ((await response.json()) as ToolsStatus).available)
   if (!available) {
     await expect(open).toHaveCount(0)
     return

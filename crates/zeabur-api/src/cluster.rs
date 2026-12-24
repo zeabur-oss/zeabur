@@ -103,7 +103,7 @@ use crate::query::{EventQuery, LimitParams};
 use crate::settings::cluster_name;
 use crate::views::{
     CapabilityList, Cluster, ClusterEventList, ClusterEventView, ClusterHealth, DiskUsage,
-    MetricsState, NodeList, NodeTotals, NodeView, PodScan, Taint, Upgrades,
+    NodeList, NodeTotals, NodeView, PodScan, Taint, Upgrades,
 };
 
 /// The most pods or events a cluster-wide read takes.
@@ -472,25 +472,6 @@ fn node_usage(objects: &[DynamicObject]) -> Result<Vec<(String, String, String)>
     )
 }
 
-/// Each node's usage, and whether it could be read; a refusal goes into `unreadable`.
-fn node_usage_read(
-    usage: Result<Reading<Status>, ClusterError>,
-    unreadable: &mut Vec<Status>,
-) -> (Option<BTreeMap<String, ResourceList>>, MetricsState) {
-    match usage {
-        Ok(Reading::Objects(objects)) => node_usage(&objects)
-            .map_or((None, MetricsState::Unavailable), |usage| {
-                (Some(usage_by_node(usage)), MetricsState::Available)
-            }),
-        Ok(Reading::NotInstalled(_)) => (None, MetricsState::NotInstalled),
-        Ok(Reading::Refused(refusal)) => {
-            unreadable.push(refusal);
-            (None, MetricsState::Unreadable)
-        }
-        Err(_) => (None, MetricsState::Unavailable),
-    }
-}
-
 /// Each node's pod memory for the split, when pods, their metrics and the namespaces were all
 /// read. A refusal of the pods' metrics or of namespaces goes into `unreadable`.
 fn pod_memory(
@@ -580,7 +561,10 @@ pub(crate) async fn nodes(
     let mut unreadable = Vec::new();
     let pods = optional(pods, list_read("", "pods", None), &mut unreadable)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's pods")))?;
-    let (usage, metrics) = node_usage_read(usage, &mut unreadable);
+    let (usage, usage_error) = match modules::measured(usage, node_usage) {
+        Ok(usage) => (usage_by_node(usage), None),
+        Err(error) => (BTreeMap::new(), Some(error)),
+    };
 
     let movable = movable_pods(cluster.as_ref(), &nodes, pods.as_ref(), &mut unreadable).await?;
     let mut sums: BTreeMap<String, (Amount, Amount, u64)> = BTreeMap::new();
@@ -599,11 +583,14 @@ pub(crate) async fn nodes(
     let pod_memory = pod_memory(pods.as_ref(), pod_usage, namespaces, &mut unreadable)?;
 
     let mut items: Vec<NodeView> = nodes.iter().map(node_view).collect();
-    let disk = asked.disks(|samples| disks::node_disks(samples, &nodes));
+    let (disks, disk_error) = match asked.samples {
+        Ok(samples) => (disks::node_disks(&samples, &nodes), None),
+        Err(error) => (BTreeMap::new(), Some(error)),
+    };
     unreadable.extend(asked.errors);
     let mut totals = NodeTotals::default();
     for item in &mut items {
-        item.disk = disk.disks.get(&item.name).copied();
+        item.disk = disks.get(&item.name).copied();
         totals.disk = disk_plus(totals.disk, item.disk);
         if pods.is_some() {
             let (requests, limits, count) = sums.get(&item.name).copied().unwrap_or_default();
@@ -617,7 +604,7 @@ pub(crate) async fn nodes(
                 item.pinned_pods = Some(counts.pinned);
             }
         }
-        item.usage = usage.as_ref().and_then(|u| u.get(&item.name).cloned());
+        item.usage = usage.get(&item.name).cloned();
         item.memory = memory_split::of(item, pod_memory.as_ref());
         totals.allocatable =
             plus(Some(totals.allocatable), Some(item.allocatable.clone())).unwrap_or_default();
@@ -635,8 +622,8 @@ pub(crate) async fn nodes(
         totals,
         pod_scan,
         pods_scanned,
-        metrics,
-        disk: disk.state,
+        usage_error,
+        disk_error,
         errors: unreadable,
         thresholds: node_health::THRESHOLDS,
         attention: judged.attention,

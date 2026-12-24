@@ -1,5 +1,6 @@
 import type { Browser, Page } from "@playwright/test"
 
+import type { ApplyResponse, PlanResponse, Problem, WhoAmI } from "../../src/api/zeabur.ts"
 import { expect } from "../fixtures.ts"
 import { authenticator, enrol, signInAtZeaburIdentity } from "./identity.ts"
 
@@ -50,12 +51,8 @@ export async function invite(page: Page, username: string, projects: Grant[]): P
   return link.url
 }
 
-/** A plan's planned objects, or a problem. */
-type Answer = {
-  objects?: { target: unknown; write: unknown; fill?: unknown; change?: unknown }[]
-  kind?: string
-  why?: { params?: Record<string, string> }
-}
+/** A plan, what an apply wrote, or a problem. */
+type Answer = Partial<PlanResponse & ApplyResponse & Problem>
 
 /** Plans `changes` in `project` and applies the plan, with Zeabur's API from the page. */
 export async function planAndApply(page: Page, project: string, changes: unknown[]) {
@@ -72,10 +69,10 @@ export async function planAndApply(page: Page, project: string, changes: unknown
       }
       const plan = await post("plan", { changes })
       if (plan.status !== 200) return { stage: "plan", ...plan }
-      const writes = (plan.body.objects ?? []).map(({ target, write, fill, change }) => ({
+      const writes = (plan.body.objects ?? []).map(({ target, write, fills, change }) => ({
         target,
         write,
-        fill,
+        fills,
         change,
       }))
       return { stage: "apply", ...(await post("apply", { changes, writes })) }
@@ -89,10 +86,7 @@ export async function member(browser: Browser, link: string, username: string, z
   const context = await browser.newContext({ baseURL: zeabur, locale: "en-US" })
   const page = await context.newPage()
   await enrolAndSignIn(page, link)
-  const whoami = (await (await page.request.get("/api/v1/whoami")).json()) as {
-    username: string
-    groups: string[]
-  }
+  const whoami = (await (await page.request.get("/api/v1/whoami")).json()) as WhoAmI
   expect(whoami.username).toBe(`zeabur:${username}`)
   expect(whoami.groups).not.toContain("zeabur:admins")
   return page

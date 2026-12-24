@@ -9,6 +9,7 @@
 import type { Schemas } from "@/api/client"
 import type { Pod, Service } from "@/model/service"
 import { memoryOf, millicoresOf, parseQuantity } from "@/lib/amount"
+import { listItems } from "@/lib/status"
 
 export type ProjectUsage = Schemas.ProjectUsage
 export type ServiceMetrics = Schemas.ServiceMetrics
@@ -80,7 +81,7 @@ export interface Measured {
 }
 
 export function measured(service: Service, usage?: ProjectUsage): Measured[] {
-  const byName = new Map((usage?.pods ?? []).map((p) => [p.pod, p]))
+  const byName = new Map((listItems(usage?.pods) ?? []).map((p) => [p.pod, p]))
   return service.pods.map((pod) => {
     const sample = byName.get(pod.name)
     return sample ? { pod, cpu: sample.cpuMillicores, memory: sample.memoryBytes } : { pod }
@@ -178,7 +179,7 @@ export function seriesOf(metrics: ServiceMetrics): {
     values[at] = value
     into.set(pod, values)
   }
-  for (const item of metrics.items) {
+  for (const item of listItems(metrics.samples) ?? []) {
     const at = Math.round((Date.parse(item.timestamp) / 1000 - start) / metrics.step)
     if (at < 0 || at >= times.length) continue
     const nanocores = item.usage.cpu === undefined ? undefined : parseQuantity(item.usage.cpu, -9)
@@ -242,7 +243,7 @@ export function serviceUsage(
   service: Service,
   usage?: ProjectUsage,
 ): (Amount & { pods: number; outOfMemory: boolean }) | undefined {
-  if (!hasUsage(service) || usage?.state !== "available") return undefined
+  if (!hasUsage(service) || !listItems(usage?.pods)) return undefined
   const sum = sumUsage(measured(service, usage))
   if (sum.pods === 0) return undefined
   return { ...sum, outOfMemory: service.pods.some((pod) => outOfMemory(pod) !== undefined) }

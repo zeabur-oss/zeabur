@@ -82,9 +82,7 @@ export const owner = (over: Partial<Schemas.Owner> = {}): Schemas.Owner => ({
 
 export const projectUsage = (over: Partial<Schemas.ProjectUsage> = {}): Schemas.ProjectUsage => ({
   id: "shop",
-  pods: [],
-  state: "available",
-  errors: [],
+  pods: { items: [] },
   ...over,
 })
 

@@ -46,7 +46,7 @@ import {
 } from "@zeabur-oss/design-system/components/empty"
 import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { resourceOf } from "@/lib/status"
+import { isNotInstalled, isRefused, resourceOf } from "@/lib/status"
 
 type Severity = "error" | "warn" | "info" | "debug"
 
@@ -398,16 +398,16 @@ function Snapshot({
   )
 }
 
-function HistoryRefused({ history }: { history: Schemas.LogHistory }) {
+function HistoryRefused({ error, via }: { error: Schemas.Status; via: Schemas.HistoryVia }) {
   const t = useT()
   return (
-    <div data-log-history="unreadable">
+    <div data-log-history="refused">
       <Refused
         refusal="unreadable"
         what={t("logs.whatHistory")}
-        missing={history.errors.map((e) => `get ${resourceOf(e)}`)}
+        missing={[`get ${resourceOf(error)}`]}
       >
-        <p className="type-meta text-muted-foreground">{t(HISTORY_HINTS[history.source.via])}</p>
+        <p className="type-meta text-muted-foreground">{t(HISTORY_HINTS[via])}</p>
       </Refused>
     </div>
   )
@@ -446,8 +446,9 @@ function History({
       {t("logs.refresh")}
     </Button>
   )
-  switch (data.state) {
-    case "not-installed":
+  if ("error" in data.lines) {
+    const { error } = data.lines
+    if (isNotInstalled(error))
       return (
         <Empty variant="outline" data-log-history="not-installed">
           <EmptyHeader>
@@ -456,32 +457,27 @@ function History({
           </EmptyHeader>
         </Empty>
       )
-    case "unreadable":
-      return <HistoryRefused history={data} />
-    case "unavailable":
-      return (
-        <Empty variant="outline" data-log-history="unavailable">
-          <EmptyHeader>
-            <EmptyTitle>{t("logs.historyUnavailable")}</EmptyTitle>
-            {data.message ? (
-              <EmptyDescription>
-                <span className="font-mono" translate="no">
-                  {data.message}
-                </span>
-              </EmptyDescription>
-            ) : null}
-          </EmptyHeader>
-          {refresh}
-        </Empty>
-      )
-    case "available":
-      break
+    if (isRefused(error)) return <HistoryRefused error={error} via={data.source.via} />
+    return (
+      <Empty variant="outline" data-log-history="failed">
+        <EmptyHeader>
+          <EmptyTitle>{t("logs.historyUnavailable")}</EmptyTitle>
+          <EmptyDescription>
+            <span className="font-mono" translate="no">
+              {error.message}
+            </span>
+          </EmptyDescription>
+        </EmptyHeader>
+        {refresh}
+      </Empty>
+    )
   }
+  const lines = data.lines.items
   const prefix = `${service.name}-`
   return (
     <LogView
-      lines={data.lines.map((line) => `${line.writtenAt} ${line.message}`)}
-      sources={data.lines.map((line) =>
+      lines={lines.map((line) => `${line.writtenAt} ${line.message}`)}
+      sources={lines.map((line) =>
         line.pod.startsWith(prefix) ? line.pod.slice(prefix.length) : line.pod,
       )}
       {...props}
