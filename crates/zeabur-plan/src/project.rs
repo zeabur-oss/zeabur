@@ -56,6 +56,7 @@ use zeabur_model::{
 };
 
 use crate::change::{Target, Warning};
+use crate::checks::ResourceRef;
 use crate::json::{ReadError, add, meta_of, pointer, remove, replace, test, value_of};
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, error, to_json, workload_json, workload_target,
@@ -184,14 +185,7 @@ impl Planner<'_> {
                 format!("A namespace named {name} already exists; adopt it instead."),
             ));
         }
-        let display_name = wanted(display_name);
-        validate(
-            display_name,
-            DISPLAY_NAME_MAX,
-            false,
-            "display_name",
-            "display name",
-        )?;
+        let display_name = checked_display_name(display_name)?;
         let namespace = to_json(&new_namespace(
             conventions,
             &name,
@@ -289,18 +283,32 @@ impl Planner<'_> {
         display_name: Option<&str>,
     ) -> Result<(), PlanError> {
         let found = self.editable_workload(workload)?;
-        let display_name = wanted(display_name);
-        validate(
-            display_name,
-            DISPLAY_NAME_MAX,
-            false,
-            "display_name",
-            "display name",
-        )?;
         let index = self.working(workload_target(found), workload_json(found)?);
+        self.display_name(index, &workload.name, display_name)
+    }
+
+    /// The title of what an operator runs lives on its owner root.
+    pub(crate) fn root_display_name(
+        &mut self,
+        resource: &ResourceRef,
+        name: &str,
+        display_name: Option<&str>,
+    ) -> Result<(), PlanError> {
+        let index = self.root(resource, name)?;
+        Self::refuse_managed(&meta_of(&self.current(index))?, &resource.resource, name)?;
+        self.display_name(index, name, display_name)
+    }
+
+    fn display_name(
+        &mut self,
+        index: usize,
+        name: &str,
+        display_name: Option<&str>,
+    ) -> Result<(), PlanError> {
+        let display_name = checked_display_name(display_name)?;
         self.set_annotations(
             index,
-            &workload.name,
+            name,
             [(
                 self.conventions.display_name_annotation.as_ref(),
                 display_name,
@@ -516,6 +524,24 @@ fn cpu_text(millicores: u64) -> String {
 /// A detail as asked: trimmed, and absent when blank.
 fn wanted(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|v| !v.is_empty())
+}
+
+/// The display name `value` gives a project or a service, without the spaces around it; `None`
+/// when that leaves nothing.
+///
+/// # Errors
+///
+/// `display_name_too_long` or `display_name_not_text`.
+pub fn checked_display_name(value: Option<&str>) -> Result<Option<&str>, PlanError> {
+    let name = wanted(value);
+    validate(
+        name,
+        DISPLAY_NAME_MAX,
+        false,
+        "display_name",
+        "display name",
+    )?;
+    Ok(name)
 }
 
 /// Refuses a detail longer than `max` characters, or with control characters (a description

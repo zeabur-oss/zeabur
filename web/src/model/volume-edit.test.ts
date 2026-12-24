@@ -57,6 +57,13 @@ describe("volume rows", () => {
     expect(problemsOf([added("n", "")]).size).toBe(0)
   })
 
+  test("a volume of unknown size can still change its mount", () => {
+    const row = { ...existing("/data", ""), readOnly: true }
+    expect(problemsOf([row]).size).toBe(0)
+    expect(changesOf([row], workload).map((c) => c.op)).toEqual(["editMount"])
+    expect(problemsOf([{ ...row, size: "0" }]).get("/data")).toBe("badSize")
+  })
+
   test("problems name the first thing to fix in each row", () => {
     const problems = problemsOf(
       [

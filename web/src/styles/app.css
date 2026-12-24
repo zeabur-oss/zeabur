@@ -15,11 +15,8 @@
   --grid-template-columns-side-nav: 10rem minmax(0, 1fr);
   --grid-template-columns-pairs: auto 1fr;
   --grid-template-columns-event: 0.75rem minmax(0, 1fr) auto;
-  --grid-template-columns-cluster-event: 0.5rem minmax(0, 2fr) minmax(0, 1fr) 3rem 6rem;
-  --grid-template-columns-cluster-event-phone: 0.5rem minmax(0, 1fr) auto;
-  --grid-template-columns-variable: minmax(10rem, 14rem) 1fr;
-  --grid-template-columns-variable-actions: minmax(10rem, 14rem) 1fr auto;
-  --grid-template-columns-variable-edit: minmax(10rem, 14rem) 1fr 4rem auto;
+  --grid-template-columns-variable: minmax(10rem, 14rem) minmax(0, 1fr) auto;
+  --grid-template-columns-variable-phone: minmax(0, 1fr) auto;
   --grid-template-columns-volume: minmax(0, 1fr) 7rem 7rem 7rem 1.75rem;
   --grid-template-columns-attention: minmax(12rem, 1.3fr) minmax(10rem, 1fr) minmax(10rem, 1fr) auto;
   --grid-template-columns-warning: minmax(10rem, 1fr) minmax(0, 2fr) auto;
@@ -34,6 +31,7 @@
   --grid-template-columns-invitation-phone: minmax(0, 1fr) auto;
   --grid-template-columns-record: 4rem minmax(0, 1fr) minmax(0, 1fr);
   --grid-template-columns-record-phone: 4rem minmax(0, 1fr);
+  --grid-template-columns-dns-record: 7rem minmax(0, 1fr) minmax(0, 1fr);
   --grid-template-columns-drain: minmax(0, 10rem) minmax(0, 1fr);
   --grid-template-columns-evicted: minmax(0, 1fr) auto;
   --translate-tooltip: calc(100% + 0.5rem);

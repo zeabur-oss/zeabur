@@ -492,7 +492,7 @@ paths:
           format: int64
       - name: namespace
         in: query
-        description: Only events in this namespace.
+        description: Only events about objects in this namespace.
         required: false
         schema:
           type: string
@@ -510,8 +510,8 @@ paths:
           type: string
       - name: text
         in: query
-        description: >-
-          Only events with this text in the object's name, the reason or the note (any
+        description: |-
+          Only events with this text in the object's kind or name, the reason or the note (any
           case).
         required: false
         schema:
@@ -786,26 +786,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClusterHealth"
         "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/incidents:
-    get:
-      tags:
-      - cluster
-      summary: |-
-        Every incident on the cluster: a component down or a node not ready, with the domains and
-        projects it reaches, as far as the person can list Ingresses and pods. Services are not named:
-        they are a project's, see `listProjectIncidents`.
-      operationId: listClusterIncidents
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IncidentList"
-        "401":
           content:
             application/problem+json:
               schema:
@@ -1203,6 +1183,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/problems:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        What is wrong in the whole cluster: with its components and nodes, and with the services of
+        every project the person may read.
+      operationId: listClusterProblems
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemList"
+        "401":
           content:
             application/problem+json:
               schema:
@@ -3084,32 +3083,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/incidents":
-    get:
-      tags:
-      - projects
-      summary: |-
-        What on the cluster's side is breaking this project's services: a component down or a node
-        not ready, with the services, domains and projects it reaches.
-      operationId: listProjectIncidents
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IncidentList"
         "403":
           content:
             application/problem+json:
@@ -5043,6 +5016,32 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/problems":
+    get:
+      tags:
+      - projects
+      summary: |-
+        What is wrong in this project: with its services, and with the parts of the cluster that
+        reach them. Services that fail the same way are one problem.
+      operationId: listProjectProblems
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemList"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/recommendations":
     get:
       tags:
@@ -6413,14 +6412,39 @@ components:
       enum:
       - domain
       - private
+    AffectedNode:
+      type: object
+      description: A node a problem is on.
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: Its name.
+        percent:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: >-
+            How full its memory or disk is, in whole percent, when the problem is about
+            that.
+          minimum: 0
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Since when, when known.
     AffectedService:
       type: object
-      description: A service an incident reaches.
+      description: A service a problem reaches.
       required:
       - id
       - project
       - kind
       - name
+      - restarts
       properties:
         id:
           type: string
@@ -6434,13 +6458,10 @@ components:
         project:
           type: string
           description: The project.
-        symptoms:
-          type: array
-          items:
-            $ref: "#/components/schemas/DiagnosisKind"
-          description: >-
-            The kinds of its diagnoses this incident explains, sorted; empty when it shows
-            none yet.
+        restarts:
+          type: integer
+          format: int32
+          description: Restarts, summed over its pods.
     AgentBuilder:
       type: object
       description: "The `agent` `ClusterBuilder`: whether it builds, and how its runs sign in to the model."
@@ -8827,6 +8848,32 @@ components:
             description: The workload.
       - type: object
         description: |-
+          Set the name shown for what an operator runs, a database or an object store: the
+          `zeabur.com/display-name` annotation on the operator's owner root. No operator Zeabur
+          knows restarts pods for it.
+        required:
+        - resource
+        - name
+        - op
+        properties:
+          displayName:
+            type:
+            - string
+            - "null"
+            description: The display name. Omit it or leave it blank to show the object's name again.
+            maxLength: 64
+          name:
+            type: string
+            description: Its name.
+          op:
+            type: string
+            enum:
+            - setRootDisplayName
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The root's resource.
+      - type: object
+        description: |-
           Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
           changes, or stop it: the workload's `reloader.stakater.com/auto` annotation (see the
           `reload` module).
@@ -9949,9 +9996,9 @@ components:
           type: array
           items:
             type: string
-          description: >-
-            The namespaces with events of the type asked for, whatever the other filters;
-            sorted.
+          description: |-
+            The namespaces of the objects with events of the type asked for, whatever the other
+            filters; sorted.
         partial:
           type: boolean
           description: |-
@@ -9976,8 +10023,8 @@ components:
             oneOf:
             - $ref: "#/components/schemas/ObjectReference"
               description: |-
-                The service the event is about: the workload itself, or the one its pod runs for. Absent
-                for any other object, and for a pod that is gone or may not be read.
+                The service the event is about: the workload itself, or the one its pod or `ReplicaSet`
+                runs for. Absent for any other object, and for one whose pods are gone or may not be read.
             - type: "null"
       description: One event of the whole cluster.
     ClusterHealth:
@@ -11498,6 +11545,7 @@ components:
       - kind
       - resource
       - name
+      - provenance
       - status
       - conditions
       - members
@@ -11548,6 +11596,11 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
         engine:
           $ref: "#/components/schemas/DatabaseEngine"
           description: The engine.
@@ -11618,6 +11671,9 @@ components:
           - string
           - "null"
           description: The member taking writes.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
         provider:
           type: string
           description: The provider (module id).
@@ -12206,6 +12262,11 @@ components:
           description: |-
             Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
             template's id otherwise.
+        main:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: Its main service, whose page a person opens.
+          - type: "null"
         releaseHistory:
           type: array
           items:
@@ -12230,6 +12291,11 @@ components:
           description: |-
             The template's `revision` it was rendered from; absent for an install that does not
             record it.
+        signIn:
+          oneOf:
+          - $ref: "#/components/schemas/SignIn"
+            description: The account its template made at the first start.
+          - type: "null"
         template:
           type: string
           description: The template's id (`miniflux`).
@@ -12246,7 +12312,7 @@ components:
           description: By template id, then by instance.
     Diagnosis:
       type: object
-      description: One explained failure of a service's container.
+      description: "One explained failure: of a service's container, or of the cluster under it."
       required:
       - kind
       - severity
@@ -12257,16 +12323,22 @@ components:
       - evidence
       - fault
       - remedy
-      - group
       properties:
         cause:
           $ref: "#/components/schemas/Message"
           description: The cause, in one sentence.
+        causedBy:
+          type:
+          - string
+          - "null"
+          description: |-
+            The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
+            knows it.
         container:
           type: string
           description: |-
             The container it is about; absent for what is about the service as a whole (traffic,
-            quota, scheduling, the fallback).
+            quota, scheduling, the fallback) or about the cluster.
         evidence:
           type: array
           items:
@@ -12278,16 +12350,6 @@ components:
         fix:
           $ref: "#/components/schemas/Message"
           description: What to do about it, in one sentence.
-        group:
-          $ref: "#/components/schemas/DiagnosisGroup"
-          description: What it shares with the diagnoses of other services that fail the same way.
-        incident:
-          type:
-          - string
-          - "null"
-          description: |-
-            The cluster incident this is a symptom of ([`Incident::id`]); set only in answers that
-            read the incidents too.
         kind:
           $ref: "#/components/schemas/DiagnosisKind"
           description: What kind of failure.
@@ -12318,22 +12380,6 @@ components:
         why:
           $ref: "#/components/schemas/Message"
           description: "Why: the rule that applies, with this occurrence's numbers where Zeabur knows them."
-    DiagnosisGroup:
-      type: object
-      description: What diagnoses of several services share when they fail the same way.
-      required:
-      - key
-      properties:
-        key:
-          type: string
-          description: |-
-            The same for diagnoses of one kind and cause whose values differ only where they name
-            the service itself (its container, pods, address, restart count).
-        sharedCause:
-          type: boolean
-          description: |-
-            The cause names the service only by its container, so a group can say it once, with
-            the container replaced by words for each service.
     DiagnosisKind:
       type: string
       description: What kind of failure a diagnosis explains.
@@ -12352,6 +12398,14 @@ components:
       - configMissing
       - podSecurity
       - buildFailed
+      - componentDown
+      - nodeNotReady
+      - nodeMemoryPressure
+      - nodeDiskPressure
+      - nodeNetworkUnavailable
+      - nodeMemoryFull
+      - nodeDiskFull
+      - nodePidPressure
       - unexplained
     DiagnosisSeverity:
       type: string
@@ -12941,7 +12995,9 @@ components:
         warning:
           oneOf:
           - $ref: "#/components/schemas/WarningKind"
-            description: What a `Warning` says went wrong; absent for a `Normal` event.
+            description: |-
+              What went wrong. Absent for a `Normal` event, except the one with which the kubelet waits
+              before it pulls an image again.
           - type: "null"
     Evidence:
       allOf:
@@ -14746,90 +14802,6 @@ components:
         source:
           $ref: "#/components/schemas/ValueSource"
           description: The imported ConfigMap or Secret.
-    Incident:
-      type: object
-      description: |-
-        One cause on the cluster's side with everything it reaches, told once instead of as a
-        separate problem of every service it breaks.
-      required:
-      - id
-      - kind
-      - cause
-      - why
-      - fix
-      - fault
-      - services
-      - domains
-      - projects
-      - evidence
-      properties:
-        cause:
-          $ref: "#/components/schemas/Message"
-          description: The cause, in one sentence.
-        domains:
-          type: array
-          items:
-            type: string
-          description: The public domains it reaches, sorted.
-        evidence:
-          type: array
-          items:
-            $ref: "#/components/schemas/Evidence"
-          description: The objects and fields it rests on.
-        fault:
-          $ref: "#/components/schemas/Fault"
-          description: Where it lies and who can fix it.
-        fix:
-          $ref: "#/components/schemas/Message"
-          description: What to do, and who does it.
-        id:
-          type: string
-          description: "`incidents/<kind>/<name>`, stable while the cause lasts, so diagnoses link to it."
-        kind:
-          $ref: "#/components/schemas/IncidentKind"
-          description: What kind of cause.
-        projects:
-          type: array
-          items:
-            type: string
-          description: The projects it reaches, sorted.
-        services:
-          type: array
-          items:
-            $ref: "#/components/schemas/AffectedService"
-          description: The services it reaches, sorted by id, as far as the reader could see them.
-        startedAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: Since when, when known.
-        why:
-          $ref: "#/components/schemas/Message"
-          description: What stops working because of it.
-    IncidentKind:
-      type: string
-      description: What kind of cluster-side cause an incident is.
-      enum:
-      - componentDown
-      - nodeNotReady
-    IncidentList:
-      type: object
-      description: The incidents found, and the reads that were refused.
-      required:
-      - items
-      - errors
-      properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: Reads the person was refused; incidents they would have shown are missing.
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/Incident"
-          description: The incidents, sorted by id.
     InputItemFormat:
       type: string
       description: What a string in an input's list is.
@@ -15368,6 +15340,53 @@ components:
         provider:
           type: string
           description: "`GitHub`, `Google`, or the upstream issuer of another provider."
+    ListedProblem:
+      type: object
+      description: "One line of a list of what is wrong: one cause, once, with everything it reaches."
+      required:
+      - id
+      - diagnosis
+      - services
+      properties:
+        diagnosis:
+          $ref: "#/components/schemas/Diagnosis"
+          description: The cause, how much it matters and what to do.
+        domains:
+          type: array
+          items:
+            type: string
+          description: The public domains it reaches, sorted.
+        id:
+          type: string
+          description: |-
+            `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+            `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
+        namesOne:
+          type: boolean
+          description: |-
+            The cause names one of several services in a way that does not hold for the others, so a
+            client says how many they are instead.
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AffectedNode"
+          description: The nodes it is on, worst first.
+        project:
+          type:
+          - string
+          - "null"
+          description: The project whose services cause it; absent for a cause in the cluster.
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/AffectedService"
+          description: The services it reaches, sorted by id, as far as the reader could see them.
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Since when, when known.
     Listed_ApiTokenView:
       oneOf:
       - type: object
@@ -20034,6 +20053,32 @@ components:
           format: int64
           description: The line of the change's YAML, from 1.
           minimum: 0
+    ProblemList:
+      type: object
+      description: What is wrong, and what could not be checked.
+      required:
+      - items
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: >-
+            Reads that failed or were refused; the problems they would have shown are
+            missing.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListedProblem"
+          description: "Each problem once: what stops a service first, then what reaches the most services."
+        unchecked:
+          type: array
+          items:
+            type: string
+          description: >-
+            The projects that could not be read, or not all of them. Only in the cluster's
+            list.
     Project:
       type: object
       description: >-
@@ -21425,6 +21470,27 @@ components:
           type: string
           format: date
           description: Its first release.
+    ReleaseDifference:
+      type: object
+      description: A setting that two releases of a workload have differently.
+      required:
+      - setting
+      properties:
+        current:
+          type:
+          - string
+          - "null"
+          description: Its value in the release that runs now; absent when the setting is not set.
+        setting:
+          $ref: "#/components/schemas/Message"
+          description: |-
+            The setting: `release.setting.<image|variable|…>`, with the `container` when the template
+            has several. `release.setting.field` names the `path` of a field without a name here.
+        this:
+          type:
+          - string
+          - "null"
+          description: Its value in this release; absent when the setting is not set.
     ReleaseInput:
       type: object
       description: An input of a release, and where a form reads and writes its value.
@@ -21543,6 +21609,8 @@ components:
       - setStorage
       - setSecurity
       - editObject
+      - seeComponents
+      - seeNodes
     Removal:
       type: object
       description: A field the plan removes.
@@ -22747,6 +22815,7 @@ components:
       required:
       - origin
       - name
+      - provenance
       - status
       - conditions
       - members
@@ -22785,6 +22854,11 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
         errors:
           type: array
           items:
@@ -22832,6 +22906,9 @@ components:
           description: |-
             The pods it owns, by name, along owner references; empty when they
             cannot be read.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
         readiness:
           oneOf:
           - $ref: "#/components/schemas/ObjectReadiness"
@@ -23062,6 +23139,13 @@ components:
               description: |-
                 Whether Keel moves it to new images, and which policies its images allow; absent for a
                 Job or CronJob. Whether Keel runs is the cluster's.
+            - type: "null"
+          podSecurity:
+            oneOf:
+            - $ref: "#/components/schemas/PodSecurityLevel"
+              description: |-
+                The security profile its template has the settings of, `restricted` or `baseline`; absent
+                when it has a mix of the two.
             - type: "null"
           pods:
             type: array
@@ -23448,6 +23532,22 @@ components:
       - starting
       - running
       - ended
+    SignIn:
+      type: object
+      description: |-
+        The first sign-in of an install: the account its template made at the first start. The
+        password can be another one since, when someone changed it in the application.
+      required:
+      - password
+      properties:
+        account:
+          type:
+          - string
+          - "null"
+          description: The email address of the account, when the template asks for it.
+        password:
+          $ref: "#/components/schemas/SecretKey"
+          description: The Secret key that holds the password.
     SignInChange:
       type: object
       description: A change of how admin accounts sign in. A field left out stays as it is.
@@ -23657,6 +23757,16 @@ components:
       - local
       - replicated
       - other
+    StoreEngine:
+      type: string
+      description: A database engine an operator runs.
+      enum:
+      - postgresql
+      - mongodb
+      - mysql
+      - mariadb
+      - dragonfly
+      - seaweedfs
     StoreFenceApply:
       type: object
       description: The writes a plan returned.
@@ -23963,6 +24073,15 @@ components:
       - template
       - revision
       properties:
+        displayName:
+          type:
+          - string
+          - "null"
+          description: |-
+            The name shown for the install's main service, as `setServiceDisplayName` sets it later.
+            It is the person's own setting: the saved release does not hold it, and an upgrade keeps
+            it. A template without a main service takes none.
+          maxLength: 64
         domain:
           type:
           - string
@@ -24143,6 +24262,11 @@ components:
       required:
       - name
       properties:
+        engine:
+          oneOf:
+          - $ref: "#/components/schemas/StoreEngine"
+            description: What it stores data with, when it is a database or object storage.
+          - type: "null"
         name:
           type: string
           description: The name of its workload or database object.
@@ -24263,6 +24387,13 @@ components:
         license:
           type: string
           description: The licence of the application and its images (SPDX).
+        main:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: |-
+              The workload that takes the name a person gives the deploy; absent for a template without
+              one, such as a database.
+          - type: "null"
         name:
           type: string
           description: The application's name (`Miniflux`).
@@ -25622,7 +25753,7 @@ components:
           description: An image with `sh` and `nc`.
     WarningKind:
       type: string
-      description: What a `Warning` event says went wrong, from its reason. An open set.
+      description: What an event says went wrong, from its reason. An open set.
       enum:
       - crashLoop
       - imagePull
@@ -25729,15 +25860,38 @@ components:
           - string
           - "null"
           description: Why it was made, from `kubernetes.io/change-cause`.
+        changed:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Message"
+          description: |-
+            What it changed from the release before it, the most telling first:
+            `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+            release, so the change is not known.
         createdAt:
           type:
           - string
           - "null"
           format: date-time
-          description: When it was made.
+          description: When its template was first used.
         current:
           type: boolean
           description: It is the template the workload runs now.
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReleaseDifference"
+          description: The settings it has differently from the release that runs now.
+        earlierRevisions:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: |-
+            The numbers it had before it was used again. `createdAt` is not the time it was last put in
+            use then.
         images:
           type: array
           items:

@@ -200,8 +200,8 @@ why. Add a row before introducing a new concept.
 | waiting for web to be ready (an address whose only failing hop is a cause said above) | 等待 web 就緒 | 等待 web 就绪 | Neutral, never red; the cause is said once |
 | this also means (what one cause also takes down) | 連帶影響 | 连带影响 | Inside the cause, never a card of its own |
 | deployment stuck | 部署卡住 | 部署卡住 | A rollout that never finishes by itself |
-| retrying (an event's `BackOff`) | 重試等待中 | 重试等待中 | An event's reason follows its plain word in a `Term` |
-| check failed (an event's `Unhealthy`) | 檢查未通過 | 检查未通过 | |
+| keeps restarting (an event's `BackOff` about a container) | 反覆重新啟動 | 反复重启 | Every reason with plain words is in `web/src/model/events.ts`. The words follow the name of what it happened to |
+| fails its health check (an event's `Unhealthy`) | 沒有通過健康檢查 | 没有通过健康检查 | |
 | suggestion (a gap to close) | 建議 | 建议 | |
 | errors in the app / settings to change / caused by the cluster (where a problem comes from, as a group title) | 應用程式出錯／需要調整設定／叢集造成的問題 | 应用出错／需要调整配置／集群造成的问题 | Group titles on Home; beside a single problem, a cause outside the service is a sentence, and the reader's own is not said |
 | this needs a cluster administrator (who must act, when it is not the reader) | 這需要叢集管理員處理 | 这需要集群管理员处理 | Leads the fix, with 複製診斷 as the primary action; never said when the reader can fix it |
@@ -241,7 +241,7 @@ translation format, no JSON or PO files.
 
 ## Server sentences
 
-Diagnoses, gaps, traces and incidents (`diagnosis.*`, `gap.*`, `trace.*`, `incident.*`) arrive
+Diagnoses, gaps and traces (`diagnosis.*`, `gap.*`, `trace.*`) arrive
 from the API as a key and parameters, not prose. Their words are TypeScript functions in
 `web/src/i18n/server/{en,zh-TW,zh-CN}.ts`, one per key, named `sentence.<key>` and taking the
 parameters as strings. Problem sentences (`sentence.problem.*`, `sentence.members.*`,

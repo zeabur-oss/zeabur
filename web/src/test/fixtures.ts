@@ -63,7 +63,6 @@ export const diagnosis = (over: Partial<Schemas.Diagnosis> = {}): Schemas.Diagno
   evidence: [],
   fault: { layer: "code", fixer: "you" },
   fix: { key: "fix" },
-  group: { key: "pod" },
   kind: "crashLoop",
   pods: [],
   remedy: "readLogs",
@@ -213,6 +212,7 @@ export const route = (over: Partial<Schemas.Route> = {}): Schemas.Route => ({
 })
 
 export const database = (over: Partial<Schemas.Database> = {}): Schemas.Database => ({
+  provenance: {},
   apiGroup: "postgresql.cnpg.io",
   apiGroupVersion: "v1",
   apiVersion: "postgresql.cnpg.io/v1",

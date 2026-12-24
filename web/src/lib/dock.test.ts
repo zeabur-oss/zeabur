@@ -2,13 +2,17 @@ import { beforeEach, describe, expect, test } from "bun:test"
 
 import {
   clearInput,
+  closePicker,
   closeTab,
   dock,
   isDockShortcut,
   openClusterKubectl,
   openDatabaseShell,
   openKubectl,
+  openPicker,
   openShell,
+  PICKER,
+  updateShell,
 } from "@/lib/dock"
 
 describe("the dock", () => {
@@ -33,27 +37,63 @@ describe("the dock", () => {
     expect(isDockShortcut(key({ ctrlKey: true, altKey: true }))).toBe(false)
   })
 
-  test("a service's terminal opens once; asking again shows it", () => {
-    openShell("shop", { kind: "Deployment", name: "api" })
+  const api = { kind: "Deployment", name: "api" }
+  const pods = () => dock.get().tabs.map((tab) => ("pod" in tab ? tab.pod : undefined))
+  const shown = () => dock.get().tabs.find((tab) => tab.id === dock.get().active)
+
+  test("a replica's terminal opens once; asking again shows it", () => {
+    openShell("shop", api, "api-1")
     openKubectl("shop")
-    openShell("shop", { kind: "Deployment", name: "api" }, "api-1")
-    const state = dock.get()
-    expect(state.open).toBe(true)
-    expect(state.tabs.map((tab) => tab.id)).toStrictEqual([
-      "shell:shop/Deployment/api",
-      "kubectl:shop",
-    ])
-    expect(state.active).toBe("shell:shop/Deployment/api")
-    expect(state.tabs[0]).toMatchObject({ pod: "api-1" })
+    openShell("shop", api, "api-1")
+    expect(dock.get().open).toBe(true)
+    expect(pods()).toStrictEqual(["api-1", undefined])
+    expect(shown()).toMatchObject({ kind: "shell", pod: "api-1" })
+  })
+
+  test("another replica of the service gets a terminal of its own", () => {
+    openShell("shop", api, "api-1")
+    openShell("shop", api, "api-2")
+    expect(pods()).toStrictEqual(["api-1", "api-2"])
+    expect(shown()).toMatchObject({ pod: "api-2" })
+  })
+
+  test("a replica left for another in its tab can be opened again", () => {
+    openShell("shop", api, "api-1")
+    updateShell(dock.get().tabs[0]?.id ?? "", { pod: "api-2" })
+    openShell("shop", api, "api-1")
+    expect(pods()).toStrictEqual(["api-2", "api-1"])
+    expect(new Set(dock.get().tabs.map((tab) => tab.id)).size).toBe(2)
+  })
+
+  test("asking for the service alone shows the terminal it has", () => {
+    openShell("shop", api, "api-1")
+    openShell("shop", api)
+    expect(pods()).toStrictEqual(["api-1"])
+  })
+
+  test("the picker gives way to the terminal chosen in it", () => {
+    openShell("shop", api, "api-1")
+    openPicker()
+    expect(dock.get()).toMatchObject({ picking: true, active: PICKER })
+    openShell("shop", api, "api-2")
+    expect(dock.get().picking).toBeFalsy()
+    expect(shown()).toMatchObject({ pod: "api-2" })
+  })
+
+  test("closing the picker shows a terminal again", () => {
+    openShell("shop", api, "api-1")
+    openPicker()
+    closePicker()
+    expect(dock.get().picking).toBe(false)
+    expect(shown()).toMatchObject({ pod: "api-1" })
   })
 
   test("a database's terminal is a shell tab that names the database", () => {
     const orders = { engine: "postgresql", kind: "Cluster", name: "orders" }
     openDatabaseShell("shop", orders)
     openDatabaseShell("shop", orders, "orders-2")
-    expect(dock.get().tabs).toStrictEqual([
+    expect(dock.get().tabs).toMatchObject([
       {
-        id: "shell:shop/Cluster/orders",
         kind: "shell",
         project: "shop",
         service: { kind: "Cluster", name: "orders" },
@@ -95,14 +135,15 @@ describe("the dock", () => {
   })
 
   test("closing shows the tab beside it and leaves the dock open after the last", () => {
-    openShell("shop", { kind: "Deployment", name: "api" })
+    openShell("shop", api)
     openShell("shop", { kind: "Deployment", name: "worker" })
     openKubectl("shop")
+    const [first, second] = dock.get().tabs.map((tab) => tab.id)
     closeTab("kubectl:shop")
-    expect(dock.get().active).toBe("shell:shop/Deployment/worker")
-    closeTab("shell:shop/Deployment/api")
-    expect(dock.get().active).toBe("shell:shop/Deployment/worker")
-    closeTab("shell:shop/Deployment/worker")
+    expect(dock.get().active).toBe(second)
+    closeTab(first ?? "")
+    expect(dock.get().active).toBe(second)
+    closeTab(second ?? "")
     expect(dock.get()).toMatchObject({ open: true, tabs: [], active: undefined })
   })
 })

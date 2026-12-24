@@ -82,7 +82,9 @@ async fn an_upgrade_keeps_a_changed_container_field_and_removes_a_dropped_one() 
     let deployments = Api::<Deployment>::namespaced(sandbox.admin().clone(), &ns);
     let secrets = Api::<Secret>::namespaced(sandbox.admin().clone(), &ns);
 
-    let installed = planned_and_applied(&app, &ns, change("template")).await;
+    let mut named = change("template");
+    named[0]["displayName"] = json!("Screenshots");
+    let installed = planned_and_applied(&app, &ns, named).await;
     let generated = secret_data(&secrets).await;
     assert!(
         generated
@@ -153,6 +155,11 @@ async fn an_upgrade_keeps_a_changed_container_field_and_removes_a_dropped_one() 
     );
     assert!(
         now["metadata"]["annotations"].get(OLD_FIELD).is_none(),
+        "{now}"
+    );
+    // The name the person gave is not the catalogue's, so the upgrade does not drop it.
+    assert_eq!(
+        now["metadata"]["annotations"]["zeabur.com/display-name"], "Screenshots",
         "{now}"
     );
 

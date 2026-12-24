@@ -185,30 +185,26 @@ export const AddressKind = {
 } as const
 
 /**
- * What kind of failure a diagnosis explains.
+ * A node a problem is on.
  */
-export type DiagnosisKind = (typeof DiagnosisKind)[keyof typeof DiagnosisKind]
-
-export const DiagnosisKind = {
-  crashLoop: "crashLoop",
-  runFailed: "runFailed",
-  outOfMemory: "outOfMemory",
-  imagePull: "imagePull",
-  probeFailure: "probeFailure",
-  wrongPort: "wrongPort",
-  unreachable: "unreachable",
-  routeNotAccepted: "routeNotAccepted",
-  domain: "domain",
-  quotaBlocked: "quotaBlocked",
-  unschedulable: "unschedulable",
-  configMissing: "configMissing",
-  podSecurity: "podSecurity",
-  buildFailed: "buildFailed",
-  unexplained: "unexplained",
-} as const
+export type AffectedNode = {
+  /** Its name. */
+  name: string
+  /**
+   * How full its memory or disk is, in whole percent, when the problem is about that.
+   * @minimum 0
+   * @nullable
+   */
+  percent?: number | null
+  /**
+   * Since when, when known.
+   * @nullable
+   */
+  since?: string | null
+}
 
 /**
- * A service an incident reaches.
+ * A service a problem reaches.
  */
 export type AffectedService = {
   /** Its id, `projects/<project>/services/<kind>/<name>`. */
@@ -219,8 +215,8 @@ export type AffectedService = {
   name: string
   /** The project. */
   project: string
-  /** The kinds of its diagnoses this incident explains, sorted; empty when it shows none yet. */
-  symptoms?: DiagnosisKind[]
+  /** Restarts, summed over its pods. */
+  restarts: number
 }
 
 /**
@@ -832,6 +828,14 @@ export type TemplateChangeInputs = { [key: string]: string }
  * A [`Change::Template`].
  */
 export type TemplateChange = {
+  /**
+   * The name shown for the install's main service, as `setServiceDisplayName` sets it later.
+   * It is the person's own setting: the saved release does not hold it, and an upgrade keeps
+   * it. A template without a main service takes none.
+   * @maxLength 64
+   * @nullable
+   */
+  displayName?: string | null
   /**
    * The domain, for a template that routes one.
    * @nullable
@@ -1909,6 +1913,19 @@ export type Change =
       op: "setServiceDisplayName"
       /** The workload. */
       workload: WorkloadRef
+    }
+  | {
+      /**
+       * The display name. Omit it or leave it blank to show the object's name again.
+       * @maxLength 64
+       * @nullable
+       */
+      displayName?: string | null
+      /** Its name. */
+      name: string
+      op: "setRootDisplayName"
+      /** The root's resource. */
+      resource: ResourceRef
     }
   | {
       /** On or off. */
@@ -4414,7 +4431,7 @@ export type ClusterCoverage =
     }
 
 /**
- * What a `Warning` event says went wrong, from its reason. An open set.
+ * What an event says went wrong, from its reason. An open set.
  */
 export type WarningKind = (typeof WarningKind)[keyof typeof WarningKind]
 
@@ -4470,7 +4487,10 @@ export type ClusterEventList = {
   items: ClusterEventView[]
   /** The kinds of the objects those events are about; sorted. */
   kinds: string[]
-  /** The namespaces with events of the type asked for, whatever the other filters; sorted. */
+  /**
+   * The namespaces of the objects with events of the type asked for, whatever the other
+   * filters; sorted.
+   */
   namespaces: string[]
   /**
    * `true` when the cluster holds more events than Zeabur read (5,000): older ones may be
@@ -6847,6 +6867,18 @@ export type PodSummary = {
 }
 
 /**
+ * Which tool manages an object, if any.
+ */
+export type Provenance = {
+  /**
+   * The `app.kubernetes.io/managed-by` label, verbatim.
+   * @nullable
+   */
+  managedBy?: string | null
+  tool?: Tool | null
+}
+
+/**
  * The backup a database was made from, as Zeabur noted it on the object when it planned the
  * restore.
  */
@@ -6933,6 +6965,11 @@ export type Database = {
    * @nullable
    */
   createdAt?: string | null
+  /**
+   * The name to show in place of `name`, from the object's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
   /** The engine. */
   engine: DatabaseEngine
   /**
@@ -6992,6 +7029,8 @@ export type Database = {
    * @nullable
    */
   primary?: string | null
+  /** Which tool manages the object, if any. */
+  provenance: Provenance
   /** The provider (module id). */
   provider: string
   readiness?: ObjectReadiness | null
@@ -7394,6 +7433,20 @@ export type DeployKeyRequest = {
 export type DeployedTemplateInputs = { [key: string]: string }
 
 /**
+ * The first sign-in of an install: the account its template made at the first start. The
+ * password can be another one since, when someone changed it in the application.
+ */
+export type SignIn = {
+  /**
+   * The email address of the account, when the template asks for it.
+   * @nullable
+   */
+  account?: string | null
+  /** The Secret key that holds the password. */
+  password: SecretKey
+}
+
+/**
  * A template deployed in a project, with what its install was given: the form of its upgrade
  * starts with these values.
  */
@@ -7410,6 +7463,7 @@ export type DeployedTemplate = {
    * template's id otherwise.
    */
   instance: string
+  main?: WorkloadRef | null
   /**
    * Older revisions that can be restored.
    * @items.minimum 0
@@ -7429,6 +7483,7 @@ export type DeployedTemplate = {
    * @nullable
    */
   revision?: string | null
+  signIn?: SignIn | null
   /** The template's id (`miniflux`). */
   template: string
 }
@@ -7486,20 +7541,35 @@ export type Fault = {
 }
 
 /**
- * What diagnoses of several services share when they fail the same way.
+ * What kind of failure a diagnosis explains.
  */
-export type DiagnosisGroup = {
-  /**
-   * The same for diagnoses of one kind and cause whose values differ only where they name
-   * the service itself (its container, pods, address, restart count).
-   */
-  key: string
-  /**
-   * The cause names the service only by its container, so a group can say it once, with
-   * the container replaced by words for each service.
-   */
-  sharedCause?: boolean
-}
+export type DiagnosisKind = (typeof DiagnosisKind)[keyof typeof DiagnosisKind]
+
+export const DiagnosisKind = {
+  crashLoop: "crashLoop",
+  runFailed: "runFailed",
+  outOfMemory: "outOfMemory",
+  imagePull: "imagePull",
+  probeFailure: "probeFailure",
+  wrongPort: "wrongPort",
+  unreachable: "unreachable",
+  routeNotAccepted: "routeNotAccepted",
+  domain: "domain",
+  quotaBlocked: "quotaBlocked",
+  unschedulable: "unschedulable",
+  configMissing: "configMissing",
+  podSecurity: "podSecurity",
+  buildFailed: "buildFailed",
+  componentDown: "componentDown",
+  nodeNotReady: "nodeNotReady",
+  nodeMemoryPressure: "nodeMemoryPressure",
+  nodeDiskPressure: "nodeDiskPressure",
+  nodeNetworkUnavailable: "nodeNetworkUnavailable",
+  nodeMemoryFull: "nodeMemoryFull",
+  nodeDiskFull: "nodeDiskFull",
+  nodePidPressure: "nodePidPressure",
+  unexplained: "unexplained",
+} as const
 
 /**
  * The port a container should use instead: the lowest its image declares.
@@ -7538,6 +7608,8 @@ export const Remedy = {
   setStorage: "setStorage",
   setSecurity: "setSecurity",
   editObject: "editObject",
+  seeComponents: "seeComponents",
+  seeNodes: "seeNodes",
 } as const
 
 /**
@@ -7551,14 +7623,20 @@ export const DiagnosisSeverity = {
 } as const
 
 /**
- * One explained failure of a service's container.
+ * One explained failure: of a service's container, or of the cluster under it.
  */
 export type Diagnosis = {
   /** The cause, in one sentence. */
   cause: Message
   /**
+   * The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
+   * knows it.
+   * @nullable
+   */
+  causedBy?: string | null
+  /**
    * The container it is about; absent for what is about the service as a whole (traffic,
-   * quota, scheduling, the fallback).
+   * quota, scheduling, the fallback) or about the cluster.
    */
   container?: string
   /** The status fields and events it rests on. */
@@ -7567,14 +7645,6 @@ export type Diagnosis = {
   fault: Fault
   /** What to do about it, in one sentence. */
   fix: Message
-  /** What it shares with the diagnoses of other services that fail the same way. */
-  group: DiagnosisGroup
-  /**
-   * The cluster incident this is a symptom of ([`Incident::id`]); set only in answers that
-   * read the incidents too.
-   * @nullable
-   */
-  incident?: string | null
   /** What kind of failure. */
   kind: DiagnosisKind
   /**
@@ -7917,18 +7987,6 @@ export type Port = {
    * @nullable
    */
   targetPort?: string | null
-}
-
-/**
- * Which tool manages an object, if any.
- */
-export type Provenance = {
-  /**
-   * The `app.kubernetes.io/managed-by` label, verbatim.
-   * @nullable
-   */
-  managedBy?: string | null
-  tool?: Tool | null
 }
 
 /**
@@ -8831,58 +8889,6 @@ export type ImageUpdates = {
 }
 
 /**
- * What kind of cluster-side cause an incident is.
- */
-export type IncidentKind = (typeof IncidentKind)[keyof typeof IncidentKind]
-
-export const IncidentKind = {
-  componentDown: "componentDown",
-  nodeNotReady: "nodeNotReady",
-} as const
-
-/**
- * One cause on the cluster's side with everything it reaches, told once instead of as a
- * separate problem of every service it breaks.
- */
-export type Incident = {
-  /** The cause, in one sentence. */
-  cause: Message
-  /** The public domains it reaches, sorted. */
-  domains: string[]
-  /** The objects and fields it rests on. */
-  evidence: Evidence[]
-  /** Where it lies and who can fix it. */
-  fault: Fault
-  /** What to do, and who does it. */
-  fix: Message
-  /** `incidents/<kind>/<name>`, stable while the cause lasts, so diagnoses link to it. */
-  id: string
-  /** What kind of cause. */
-  kind: IncidentKind
-  /** The projects it reaches, sorted. */
-  projects: string[]
-  /** The services it reaches, sorted by id, as far as the reader could see them. */
-  services: AffectedService[]
-  /**
-   * Since when, when known.
-   * @nullable
-   */
-  startedAt?: string | null
-  /** What stops working because of it. */
-  why: Message
-}
-
-/**
- * The incidents found, and the reads that were refused.
- */
-export type IncidentList = {
-  /** Reads the person was refused; incidents they would have shown are missing. */
-  errors: Status[]
-  /** The incidents, sorted by id. */
-  items: Incident[]
-}
-
-/**
  * The image to read.
  */
 export type InspectRequest = {
@@ -9020,6 +9026,40 @@ export type LinkedAccountView = {
   origin: ObjectReference
   /** `GitHub`, `Google`, or the upstream issuer of another provider. */
   provider: string
+}
+
+/**
+ * One line of a list of what is wrong: one cause, once, with everything it reaches.
+ */
+export type ListedProblem = {
+  /** The cause, how much it matters and what to do. */
+  diagnosis: Diagnosis
+  /** The public domains it reaches, sorted. */
+  domains?: string[]
+  /**
+   * `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+   * `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
+   */
+  id: string
+  /**
+   * The cause names one of several services in a way that does not hold for the others, so a
+   * client says how many they are instead.
+   */
+  namesOne?: boolean
+  /** The nodes it is on, worst first. */
+  nodes?: AffectedNode[]
+  /**
+   * The project whose services cause it; absent for a cause in the cluster.
+   * @nullable
+   */
+  project?: string | null
+  /** The services it reaches, sorted by id, as far as the reader could see them. */
+  services: AffectedService[]
+  /**
+   * Since when, when known.
+   * @nullable
+   */
+  since?: string | null
 }
 
 /**
@@ -11158,6 +11198,18 @@ export type PresetList = {
 }
 
 /**
+ * What is wrong, and what could not be checked.
+ */
+export type ProblemList = {
+  /** Reads that failed or were refused; the problems they would have shown are missing. */
+  errors: Status[]
+  /** Each problem once: what stops a service first, then what reaches the most services. */
+  items: ListedProblem[]
+  /** The projects that could not be read, or not all of them. Only in the cluster's list. */
+  unchecked?: string[]
+}
+
+/**
  * The kinds the project's resource list shows. Attribution covers every kind.
  */
 export type ResourceKind = (typeof ResourceKind)[keyof typeof ResourceKind]
@@ -11496,6 +11548,7 @@ export type Service = WorkloadSummary & {
   /** Its resource name, `projects/<project>/services/<kind>/<name>`; see [`crate::id`]. */
   id: string
   imageUpdates?: ImageUpdates | null
+  podSecurity?: PodSecurityLevel | null
   /** Its pods, sorted by name. */
   pods: PodSummary[]
   /** What it does for the project; see [`Service::role_now`]. */
@@ -12146,6 +12199,11 @@ export type SeaweedObjectStorage = {
    */
   createdAt?: string | null
   /**
+   * The name to show in place of `name`, from the object's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
+  /**
    * The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
    * only what needs it: the connection without a key it may be, a shown list without them.
    */
@@ -12177,6 +12235,8 @@ export type SeaweedObjectStorage = {
    * cannot be read.
    */
   pods: PodSummary[]
+  /** Which tool manages the object, if any. */
+  provenance: Provenance
   readiness?: ObjectReadiness | null
   /** Pods ready. */
   ready: number
@@ -12405,6 +12465,27 @@ export type Release = {
   minor: string
   /** Its first release. */
   releasedOn: string
+}
+
+/**
+ * A setting that two releases of a workload have differently.
+ */
+export type ReleaseDifference = {
+  /**
+   * Its value in the release that runs now; absent when the setting is not set.
+   * @nullable
+   */
+  current?: string | null
+  /**
+   * The setting: `release.setting.<image|variable|…>`, with the `container` when the template
+   * has several. `release.setting.field` names the `path` of a field without a name here.
+   */
+  setting: Message
+  /**
+   * Its value in this release; absent when the setting is not set.
+   * @nullable
+   */
+  this?: string | null
 }
 
 /**
@@ -12896,6 +12977,20 @@ export type SignInSetting = {
 export type SslipName = string
 
 /**
+ * A database engine an operator runs.
+ */
+export type StoreEngine = (typeof StoreEngine)[keyof typeof StoreEngine]
+
+export const StoreEngine = {
+  postgresql: "postgresql",
+  mongodb: "mongodb",
+  mysql: "mysql",
+  mariadb: "mariadb",
+  dragonfly: "dragonfly",
+  seaweedfs: "seaweedfs",
+} as const
+
+/**
  * The writes a plan returned.
  */
 export type StoreFenceApply = {
@@ -13001,6 +13096,7 @@ export type TemplateServiceRequests = { [key: string]: string }
  * A service of a template.
  */
 export type TemplateService = {
+  engine?: StoreEngine | null
   /** The name of its workload or database object. */
   name: string
   /**
@@ -13048,6 +13144,7 @@ export type TemplateView = {
   labels: TemplateViewLabels
   /** The licence of the application and its images (SPDX). */
   license: string
+  main?: WorkloadRef | null
   /** The application's name (`Miniflux`). */
   name: string
   /**
@@ -13497,12 +13594,26 @@ export type WorkloadRelease = {
    */
   changeCause?: string | null
   /**
-   * When it was made.
+   * What it changed from the release before it, the most telling first:
+   * `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+   * release, so the change is not known.
+   * @nullable
+   */
+  changed?: Message[] | null
+  /**
+   * When its template was first used.
    * @nullable
    */
   createdAt?: string | null
   /** It is the template the workload runs now. */
   current: boolean
+  /** The settings it has differently from the release that runs now. */
+  differences?: ReleaseDifference[]
+  /**
+   * The numbers it had before it was used again. `createdAt` is not the time it was last put in
+   * use then.
+   */
+  earlierRevisions?: number[]
   /** The images of its containers, in order. */
   images: string[]
   /** The ReplicaSet or ControllerRevision that holds it. */
@@ -13583,13 +13694,16 @@ export type ListClusterEventsParams = {
   type?: string
   /** Only events that last happened within this many seconds. */
   sinceSeconds?: number
-  /** Only events in this namespace. */
+  /** Only events about objects in this namespace. */
   namespace?: string
   /** Only events about objects of this kind (`Pod`, `Node`; any case). */
   kind?: string
   /** Only events with this reason (`BackOff`; any case). */
   reason?: string
-  /** Only events with this text in the object's name, the reason or the note (any case). */
+  /**
+   * Only events with this text in the object's kind or name, the reason or the note (any
+   * case).
+   */
   text?: string
   /**
    * The most events to return, newest first: 100 by default, at most 500 (a larger value is
@@ -14441,24 +14555,6 @@ export const getClusterHealth = async (
   })
 }
 
-export const getListClusterIncidentsUrl = () => {
-  return `/api/v1/cluster/incidents`
-}
-
-/**
- * @summary Every incident on the cluster: a component down or a node not ready, with the domains and
-projects it reaches, as far as the person can list Ingresses and pods. Services are not named:
-they are a project's, see `listProjectIncidents`.
- */
-export const listClusterIncidents = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IncidentList> => {
-  return zeaburFetch<IncidentList>(getListClusterIncidentsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetClusterIssuersUrl = () => {
   return `/api/v1/cluster/issuers`
 }
@@ -14708,6 +14804,23 @@ export const planClusterNotifications = async (
   return zeaburFetch<NotificationsPlan>(getPlanClusterNotificationsUrl(), {
     ...options,
     ...jsonRequestOptions("POST", notificationsPlanRequest, options?.headers),
+  })
+}
+
+export const getListClusterProblemsUrl = () => {
+  return `/api/v1/cluster/problems`
+}
+
+/**
+ * @summary What is wrong in the whole cluster: with its components and nodes, and with the services of
+every project the person may read.
+ */
+export const listClusterProblems = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProblemList> => {
+  return zeaburFetch<ProblemList>(getListClusterProblemsUrl(), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -15827,24 +15940,6 @@ export const inspectImage = async (
   })
 }
 
-export const getListProjectIncidentsUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/incidents`
-}
-
-/**
- * @summary What on the cluster's side is breaking this project's services: a component down or a node
-not ready, with the services, domains and projects it reaches.
- */
-export const listProjectIncidents = async (
-  project: ProjectName,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IncidentList> => {
-  return zeaburFetch<IncidentList>(getListProjectIncidentsUrl(project), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetProjectNamespaceUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/namespace`
 }
@@ -16910,6 +17005,24 @@ export const followPodLogs = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
   return zeaburFetch<unknown>(getFollowPodLogsUrl(project, pod, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListProjectProblemsUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/problems`
+}
+
+/**
+ * @summary What is wrong in this project: with its services, and with the parts of the cluster that
+reach them. Services that fail the same way are one problem.
+ */
+export const listProjectProblems = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProblemList> => {
+  return zeaburFetch<ProblemList>(getListProjectProblemsUrl(project), {
     ...options,
     method: "GET",
   })

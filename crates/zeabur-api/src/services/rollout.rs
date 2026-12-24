@@ -151,6 +151,14 @@ const fn stuck_by(kind: DiagnosisKind) -> Option<StuckReason> {
         | DiagnosisKind::RouteNotAccepted
         | DiagnosisKind::Domain
         | DiagnosisKind::BuildFailed
+        | DiagnosisKind::ComponentDown
+        | DiagnosisKind::NodeNotReady
+        | DiagnosisKind::NodeMemoryPressure
+        | DiagnosisKind::NodeDiskPressure
+        | DiagnosisKind::NodeNetworkUnavailable
+        | DiagnosisKind::NodeMemoryFull
+        | DiagnosisKind::NodeDiskFull
+        | DiagnosisKind::NodePidPressure
         | DiagnosisKind::Unexplained => None,
     }
 }
@@ -450,6 +458,9 @@ mod tests {
             images: Vec::new(),
             created_at: None,
             change_cause: None,
+            changed: None,
+            differences: Vec::new(),
+            earlier_revisions: Vec::new(),
             current: true,
             pods: ReleasePods {
                 ready: pods,

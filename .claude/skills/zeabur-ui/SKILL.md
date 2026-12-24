@@ -32,7 +32,7 @@ metadata:
   cluster, the person and admin rights; Home and Projects, then Cluster, Members and Settings
   under Manage; the chip's menu links Account), with no top bar; inside a project its own sidebar
   (`components/shell/project-sidebar.tsx`) replaces the global one. Home is "What needs you"
-  (incidents, then problems by origin, each with cause, fixer and fix). A project is one page:
+  (the server's list of problems, worst first, each with cause, fixer and fix). A project is one page:
   Needs attention, then its map or list (`?view`) with Activity, gaps behind "N suggestions". A
   service page is a header and eight segmented `Tabs` named as hosted Zeabur names them (Overview,
   Logs, Deployments, Usage, Networking, Variables, Files, Settings) in `max-w-content`; Settings is one

@@ -10,7 +10,7 @@
 //!    one of the displayed records. The admin's records override the Ingress status [k8s-ingress].
 //!    A CDN can hide both, so a mismatch is inconclusive.
 //! 3. **Controller.** The controller of the Ingress's class has a ready replica (see
-//!    [`crate::incidents`]); an `ingressClassName` no IngressClass has fails.
+//!    [`crate::problems`]); an `ingressClassName` no IngressClass has fails.
 //! 4. **Certificate.** For a host listed under `spec.tls`: cert-manager's `Certificate` for its
 //!    `secretName` is `Ready` [cert-manager-certificate]; one still being issued is unknown, not
 //!    failed. Without such a `Certificate`, the Secret is not checked further, and a missing one is
@@ -48,9 +48,9 @@ use zeabur_graph::Snapshot;
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{
-    AddressKind, CertificateCheck, Diagnosis, DiagnosisGroup, DiagnosisKind, DiagnosisSeverity,
-    DnsRecord, DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep,
-    HttpRouteExt, Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
+    AddressKind, CertificateCheck, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord,
+    DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt,
+    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
 };
 
 use crate::diagnose::fault::{fault, remedy, variant};
@@ -69,9 +69,9 @@ pub enum Resolved {
         /// Only IP addresses, for display.
         addresses: Vec<String>,
     },
-    /// The lookup failed, with the resolver's words.
+    /// The name has no address, with the resolver's words.
     NotFound(String),
-    /// No answer in time, or the lookup was not made.
+    /// No answer in time, the lookup failed, or it was not made.
     Unknown,
 }
 
@@ -93,9 +93,9 @@ impl Resolved {
         records: &[DnsRecord],
         wanted: &BTreeSet<String>,
     ) -> (DnsState, Vec<String>) {
-        // These are application states, not DNS response codes. The system
-        // resolver may report a lookup error without exposing the wire RCODE
-        // (RFC 1035 §4.1.1), so Missing does not prove NXDOMAIN.
+        // These are application states, not DNS response codes. Missing means the
+        // resolver answered that there is no address; a lookup that failed is
+        // Unknown, since it says nothing about the record.
         let Some(ips) = answer.and_then(Self::ips) else {
             return (
                 if matches!(answer, Some(Self::NotFound(_))) {
@@ -1193,8 +1193,8 @@ fn failed_hop(trace: &RouteTrace, hop: &Hop, service: &Service) -> Option<Diagno
     };
     let mut found = address_problem(kind, DiagnosisSeverity::Fail, sentence);
     found.evidence.clone_from(&hop.evidence);
-    found.incident =
-        (variant == Some("controllerDown")).then(|| "incidents/component/ingress".to_owned());
+    found.caused_by =
+        (variant == Some("controllerDown")).then(|| ComponentKind::IngressController.problem());
     Some(found)
 }
 
@@ -1270,13 +1270,12 @@ fn address_problem(
         pods: Vec::new(),
         fault: fault(kind, &cause),
         remedy: remedy(kind, &cause, &fix),
-        group: DiagnosisGroup::of(kind, &cause),
         cause,
         why: sentence("why"),
         fix,
         evidence: Vec::new(),
         last_seen_at: None,
-        incident: None,
+        caused_by: None,
         port_fix: None,
     }
 }

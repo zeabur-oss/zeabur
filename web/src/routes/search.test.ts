@@ -31,6 +31,8 @@ describe("the logs of the previous run", () => {
     expect(serviceSearch.parse({ tab: "logs", previous: true }).previous).toBe(true)
     expect(serviceSearch.parse({ tab: "usage", previous: true }).previous).toBeUndefined()
     expect(databaseSearch.parse({ tab: "logs", previous: "true" }).previous).toBe(true)
+    expect(serviceSearch.parse({ tab: "logs", previous: false }).previous).toBe(false)
+    expect(serviceSearch.parse({ tab: "logs" }).previous).toBeUndefined()
   })
 })
 
@@ -66,8 +68,8 @@ describe("database places", () => {
 
 describe("the cluster's events", () => {
   test("filters are kept; an unknown type falls back to warnings", () => {
-    const search = { type: "all", namespace: "shop", kind: "Pod", reason: "BackOff", q: "web" }
-    expect(clusterEventsSearch.parse(search)).toEqual(search as typeof search & { type: "all" })
+    const search = { type: "all", namespace: "shop", q: "web" } as const
+    expect(clusterEventsSearch.parse(search)).toEqual(search)
     expect(clusterEventsSearch.parse({ type: "nonsense" }).type).toBeUndefined()
   })
 })

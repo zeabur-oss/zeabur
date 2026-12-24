@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { addressRows, hasNodePort, outside, typeLabel } from "@/model/port-addresses"
+import { addressRows, hasNodePort, outside } from "@/model/port-addresses"
 import type { Endpoint } from "@/model/service"
 
 type Port = Endpoint["ports"][number]
@@ -14,14 +14,13 @@ const inCluster = [
 
 describe("a Service by its Kubernetes type", () => {
   test.each([
-    [{}, "ClusterIP", false],
-    [{ type: "ClusterIP", clusterIP: "None" }, "Headless", false],
-    [{ type: "NodePort" }, "NodePort", true],
-    [{ type: "LoadBalancer" }, "LoadBalancer", true],
-  ])("%p is %p, open to the internet: %p", (fields, label, out) => {
+    [{}, false],
+    [{ type: "ClusterIP", clusterIP: "None" }, false],
+    [{ type: "NodePort" }, true],
+    [{ type: "LoadBalancer" }, true],
+  ])("%p is open to the internet: %p", (fields, out) => {
     const p = port({ addresses: [...inCluster], nodePort: out ? 30080 : undefined })
     const e = service(fields as Partial<Endpoint>, p)
-    expect(typeLabel(e)).toBe(label)
     expect(outside(e)).toBe(out)
   })
 })

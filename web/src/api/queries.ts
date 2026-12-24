@@ -205,7 +205,7 @@ export const logsQuery = (project: string, pod: string, options: LogOptions) =>
     staleTime: 0,
   })
 
-const CLUSTER_POLL = 30_000
+export const CLUSTER_POLL = 30_000
 
 export const nodesQuery = queryOptions({
   queryKey: ["cluster", "nodes"],
@@ -258,7 +258,6 @@ export const clusterEventsQuery = ({
   type?: "all"
   namespace?: string
   kind?: string
-  reason?: string
   q?: string
 }) => {
   const params = { ...filters, type: type === "all" ? undefined : "warning", text: q, limit: 500 }
@@ -658,17 +657,19 @@ export const evidenceQuery = (project: string, kind: string, name: string) =>
     staleTime: 0,
   })
 
-export const projectIncidentsQuery = (project: string) =>
+/** What is wrong in a project: each cause once, ranked by the server. */
+export const projectProblemsQuery = (project: string) =>
   queryOptions({
-    queryKey: ["project", project, "incidents"],
-    queryFn: async ({ signal }) => await zeabur.listProjectIncidents(project, { signal }),
+    queryKey: ["project", project, "problems"],
+    queryFn: async ({ signal }) => await zeabur.listProjectProblems(project, { signal }),
     refetchInterval: POLL,
     refetchIntervalInBackground: false,
   })
 
-export const clusterIncidentsQuery = queryOptions({
-  queryKey: ["cluster", "incidents"],
-  queryFn: async ({ signal }) => await zeabur.listClusterIncidents({ signal }),
+/** What is wrong in the cluster and in every project the person may read. */
+export const clusterProblemsQuery = queryOptions({
+  queryKey: ["cluster", "problems"],
+  queryFn: async ({ signal }) => await zeabur.listClusterProblems({ signal }),
   refetchInterval: CLUSTER_POLL,
   refetchIntervalInBackground: false,
 })

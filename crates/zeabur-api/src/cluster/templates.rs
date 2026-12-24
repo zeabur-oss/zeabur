@@ -18,7 +18,7 @@ use zeabur_catalog::templates::{Reference, TemplateGroup, TemplateInput, Templat
 use zeabur_catalog::{Component, RenderError};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ServedResource;
-use zeabur_model::ResourceList;
+use zeabur_model::{ResourceList, WorkloadRef};
 
 use crate::cluster::capacity::Amount;
 use crate::cluster::catalog::Current;
@@ -57,6 +57,10 @@ pub struct TemplateView {
     pub requires: Vec<Requirement>,
     /// Its services.
     pub services: Vec<TemplateService>,
+    /// The workload that takes the name a person gives the deploy; absent for a template without
+    /// one, such as a database.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main: Option<WorkloadRef>,
     /// What its services request in all: what the scheduler must find free.
     pub requests: ResourceList,
     /// What a person gives or the browser generates.
@@ -263,6 +267,7 @@ fn view(
         revision: template.revision,
         labels: template.labels,
         services: template.services,
+        main: template.main,
         inputs: template.inputs,
         groups: template.groups,
         summary: template.summary,

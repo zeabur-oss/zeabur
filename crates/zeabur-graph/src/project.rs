@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, PodSpec, Probe, ResourceRequirements, Secret,
-    Service as KubeService,
+    SecurityContext, Service as KubeService,
 };
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
@@ -18,9 +18,9 @@ use zeabur_model::http_route::{
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
-    OpenedPort, PageServer, ProbeHandler, ProbeSummary, Probes, Project, Provenance, Resource,
-    ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls, RunAs, Service,
-    ServiceRole, WorkloadRef, WorkloadSelector,
+    OpenedPort, PageServer, PodSecurityLevel, ProbeHandler, ProbeSummary, Probes, Project,
+    Provenance, Resource, ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls,
+    RunAs, Service, ServiceRole, WorkloadRef, WorkloadSelector,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -206,6 +206,44 @@ fn run_as(spec: &PodSpec) -> Option<RunAs> {
             .or_else(|| pod.and_then(|p| p.run_as_non_root)),
     };
     (run_as != RunAs::default()).then_some(run_as)
+}
+
+/// The profile whose settings the pod and all its containers have, so that asking for it again
+/// would change nothing: `restricted`, `baseline`, or `None` for a mix of the two.
+fn security_profile(spec: &PodSpec) -> Option<PodSecurityLevel> {
+    let pod = spec.security_context.as_ref();
+    let non_root = pod.and_then(|c| c.run_as_non_root) == Some(true);
+    let confined = pod
+        .and_then(|c| c.seccomp_profile.as_ref())
+        .is_some_and(|p| matches!(p.type_.as_str(), "RuntimeDefault" | "Localhost"));
+    let contexts: Vec<_> = spec
+        .init_containers
+        .iter()
+        .flatten()
+        .chain(&spec.containers)
+        .map(|container| container.security_context.as_ref())
+        .collect();
+    let drops_all = |own: &SecurityContext| {
+        own.capabilities
+            .iter()
+            .flat_map(|c| c.drop.iter().flatten())
+            .any(|name| name == "ALL")
+    };
+    let strict = |own: &SecurityContext| {
+        own.allow_privilege_escalation == Some(false)
+            && own.run_as_non_root != Some(false)
+            && drops_all(own)
+            && own
+                .seccomp_profile
+                .as_ref()
+                .is_none_or(|p| p.type_ != "Unconfined")
+    };
+    if non_root && confined && contexts.iter().all(|own| own.is_some_and(strict)) {
+        return Some(PodSecurityLevel::Restricted);
+    }
+    let compatible = |own: &SecurityContext| own.run_as_non_root != Some(true) && !drops_all(own);
+    (!non_root && contexts.iter().all(|own| own.is_none_or(compatible)))
+        .then_some(PodSecurityLevel::Baseline)
 }
 
 /// A Kubernetes Service as an endpoint, as [`project`] lists it. It reads the Service alone, so
@@ -577,14 +615,7 @@ fn service(
             &pods,
             snapshot.now,
         ),
-        display_name: workload
-            .meta()
-            .annotations
-            .as_ref()
-            .and_then(|annotations| annotations.get(conventions.display_name_annotation.as_ref()))
-            .map(|name| name.trim())
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned),
+        display_name: zeabur_model::display_name(workload.meta().annotations.as_ref(), conventions),
         app_name: label(workload.meta().labels.as_ref(), "app.kubernetes.io/name")
             .filter(|name| *name != workload.name())
             .map(str::to_owned),
@@ -601,6 +632,7 @@ fn service(
             .and_then(zeabur_model::ConfigReload::from_annotations),
         image_updates: None,
         run_as: workload.pod_spec().and_then(run_as),
+        pod_security: workload.pod_spec().and_then(security_profile),
         selector: workload.selector().map(|selector| WorkloadSelector {
             match_labels: selector.match_labels.clone().unwrap_or_default(),
             expressions: selector
@@ -784,9 +816,9 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
 mod tests {
     use k8s_openapi::api::core::v1::PodSpec;
     use serde_json::json;
-    use zeabur_model::RunAs;
+    use zeabur_model::{PodSecurityLevel, RunAs};
 
-    use super::run_as;
+    use super::{run_as, security_profile};
 
     #[test]
     fn a_container_user_wins_over_the_pod_and_the_groups_come_along() {
@@ -809,5 +841,39 @@ mod tests {
             serde_json::from_value(json!({"containers": [{"name": "app", "image": "app"}]}))
                 .unwrap();
         assert_eq!(run_as(&plain), None);
+    }
+
+    #[test]
+    fn a_profile_is_named_only_when_the_pod_and_every_container_have_its_settings() {
+        let profile_with = |change: fn(&mut PodSpec)| {
+            let locked =
+                json!({"allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}});
+            let mut spec: PodSpec = serde_json::from_value(json!({
+                "securityContext": {"runAsNonRoot": true, "seccompProfile": {"type": "RuntimeDefault"}},
+                "initContainers": [{"name": "migrate", "image": "app", "securityContext": locked}],
+                "containers": [{"name": "app", "image": "app", "securityContext": locked}]
+            }))
+            .unwrap();
+            change(&mut spec);
+            security_profile(&spec)
+        };
+        assert_eq!(profile_with(|_| {}), Some(PodSecurityLevel::Restricted));
+        // The init container alone still drops every capability.
+        assert_eq!(
+            profile_with(|spec| {
+                spec.security_context = None;
+                spec.containers[0].security_context = None;
+            }),
+            None
+        );
+        assert_eq!(
+            profile_with(|spec| {
+                spec.security_context = None;
+                spec.init_containers = None;
+                spec.containers[0].security_context = None;
+            }),
+            Some(PodSecurityLevel::Baseline)
+        );
+        assert_eq!(profile_with(|spec| spec.security_context = None), None);
     }
 }

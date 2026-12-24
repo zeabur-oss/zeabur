@@ -8,7 +8,7 @@ type Rollout = Schemas.RolloutProgress
 type Route = Schemas.RouteTraceView
 
 /** The event reasons each kind of diagnosis already explains, on the objects it names. */
-const explains: Record<Diagnosis["kind"], readonly string[]> = {
+const explains: Partial<Record<Diagnosis["kind"], readonly string[]>> = {
   imagePull: ["Failed", "BackOff", "ErrImagePull", "ImagePullBackOff", "InspectFailed"],
   crashLoop: ["BackOff", "Unhealthy", "Killing"],
   outOfMemory: ["BackOff", "Unhealthy", "Killing", "OOMKilling"],
@@ -19,18 +19,13 @@ const explains: Record<Diagnosis["kind"], readonly string[]> = {
   configMissing: ["FailedMount", "Failed"],
   podSecurity: ["FailedCreate", "Failed"],
   wrongPort: ["Unhealthy", "Killing", "BackOff"],
-  unreachable: [],
-  routeNotAccepted: [],
-  domain: [],
-  buildFailed: [],
-  unexplained: [],
 }
 
 export function explainedBy(event: Event, diagnoses: Diagnosis[]): boolean {
   return diagnoses.some((d) => {
     if (d.evidence.some((o) => o.kind === "Event" && o.name === event.origin.name)) return true
     const about = event.regarding
-    if (!about || !explains[d.kind].includes(event.reason)) return false
+    if (!about || !explains[d.kind]?.includes(event.reason)) return false
     if (about.kind === "Pod" && d.pods.includes(about.name)) return true
     return d.evidence.some((o) => o.kind === about.kind && o.name === about.name)
   })
@@ -59,7 +54,7 @@ export interface Overview {
 }
 
 /** Whether the first hop that fails on the way to `route` is the replicas' readiness. */
-const stopsAtReady = (route: Route) =>
+export const stopsAtReady = (route: Pick<Route, "status" | "hops">) =>
   route.status === "failed" && route.hops.find((h) => h.status === "failed")?.step === "ready"
 
 /** No ready replica answers nothing, whatever a check from outside says. */
@@ -118,27 +113,6 @@ function rolloutShown(rollout: Rollout | undefined, diagnoses: Diagnosis[]): Rol
   if (!underway(rollout)) return { as: "none" }
   return { as: "line", label: lineLabel(rollout) }
 }
-
-/** Plain words for the event reasons people meet most; the reason itself stays beside them. */
-const eventWords = {
-  BackOff: "retrying",
-  Unhealthy: "checkFailed",
-  Killing: "stopping",
-  Failed: "failed",
-  FailedScheduling: "noRoom",
-  FailedMount: "mountFailed",
-  FailedCreate: "createFailed",
-  BackoffLimitExceeded: "gaveUp",
-  Evicted: "evicted",
-  OOMKilling: "outOfMemory",
-} as const
-
-export type EventWord = (typeof eventWords)[keyof typeof eventWords]
-
-export const eventWord = (reason: string | undefined): EventWord | undefined =>
-  reason && Object.hasOwn(eventWords, reason)
-    ? eventWords[reason as keyof typeof eventWords]
-    : undefined
 
 type Gap = Schemas.Gap
 

@@ -11,6 +11,7 @@ import { CopyButton, More } from "@/components/bits"
 import { useBrowserChecks } from "@/components/browser-check"
 import { Fact, Facts, Section, Sheet } from "@/components/section"
 import { ServiceIcon } from "@/components/service-icon"
+import { SignInFacts } from "@/components/sign-in"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
@@ -33,7 +34,7 @@ import type { ServicePlace } from "@/routes/search"
 import { Attention, Underway } from "@/routes/service/attention"
 import { Front, PrivateAddresses } from "@/routes/service/front"
 import { TaskRuns } from "@/routes/service/task-runs"
-import { UsageGlance } from "@/routes/service/usage"
+import { UsageGlance } from "@/routes/service/usage-glance"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type OnTab = (place: ServicePlace) => void
@@ -175,6 +176,7 @@ function ServiceFacts({
   return (
     <Facts>
       <PrivateAddresses routes={routes} />
+      <SignInFacts project={project} service={service} />
       {image ? (
         <Fact label={t("overview.image")} action={<ImageAction service={service} onTab={onTab} />}>
           <ImageRef image={image} />

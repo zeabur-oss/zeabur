@@ -26,14 +26,8 @@ import { CoverageRow, POINTS_SHOWN, PointList, useBackups } from "@/components/b
 import { DocsLink } from "@/components/docs-link"
 import { DatabaseState } from "@/components/databases"
 import { ReplicaCount, Started } from "@/components/pods"
-import {
-  CardRow,
-  CardRows,
-  RevealRow,
-  Section,
-  useReveal,
-  Warnings,
-} from "@/components/store-detail"
+import { useReveal } from "@/components/reveal"
+import { CardRow, CardRows, RevealRow, Section, Warnings } from "@/components/store-detail"
 import { Diagnoses } from "@/components/diagnoses"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
@@ -45,6 +39,13 @@ import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
+import { useStorage } from "@/components/storage-class"
+import {
+  useDatabaseFill,
+  VolumeFullNote,
+  VolumeUse,
+  VolumeUseMissing,
+} from "@/components/volume-use"
 import { useQuantityFormat } from "@/lib/quantity"
 import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
@@ -82,19 +83,27 @@ import {
   newBackupTarget,
   amountsOf,
   serverContainer,
+  storageFixed,
   targetProblems,
   type BackupTarget,
   type Database,
 } from "@/model/databases"
 import type { Gate } from "@/components/gate"
+import { canGrow } from "@/model/storage"
 import type { Event, Health } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
 import { FormButtons } from "@/routes/cluster/section"
 import { Outside } from "@/routes/database/outside"
 import { Restore, Restored } from "@/routes/database/restore"
-import { DatabaseSettings } from "@/routes/database/settings"
+import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
 import { databaseTabs, type DatabaseTab } from "@/routes/search"
-import { StoreMenu, StoreShell, useStorePage, type ShellTab } from "@/routes/store/shell"
+import {
+  StoreMenu,
+  StoreShell,
+  useStoreKind,
+  useStorePage,
+  type ShellTab,
+} from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -197,6 +206,11 @@ function Body({
   const terminalGate = gates("openTerminal")
   const restarter = usePlanner(project)
   const changeGate = gates("changeDatabases")
+  const renaming = databaseRenaming(database)
+  const kind = useStoreKind(
+    `${engineName(database.engine)}${database.version ? ` ${database.version}` : ""}`,
+    database,
+  )
   const restart = () =>
     restarter.plan({
       title: t("title.restart", database.name),
@@ -219,9 +233,9 @@ function Body({
     <StoreShell
       project={project}
       icon={<DatabaseIcon aria-hidden="true" className="size-5" />}
-      name={database.name}
+      renaming={renaming}
       state={<DatabaseState database={database} size="md" counts />}
-      kind={`${engineName(database.engine)}${database.version ? ` ${database.version}` : ""}`}
+      kind={kind}
       created={database.createdAt}
       updatedAt={updatedAt}
       failed={failed}
@@ -478,7 +492,7 @@ function Overview({
                 {database.version ?? "—"}
               </span>
             </SummaryCardFact>
-            <SummaryCardFact label={t("db.fact.storage")}>
+            <SummaryCardFact label={t("db.fact.storage")} className="items-start">
               <Storage project={project} database={database} />
             </SummaryCardFact>
             <SummaryCardFact label={t("db.fact.reserved")}>
@@ -505,9 +519,30 @@ function Overview({
   )
 }
 
+/** What the disks hold beside their size: a disk that fills up stops the database. */
+function Storage({ project, database }: { project: string; database: Database }) {
+  const storage = useStorage(project)
+  const { fill, missing } = useDatabaseFill(project, database.claims)
+  return (
+    <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+      <StorageSize project={project} database={database} />
+      {fill ? (
+        <>
+          <VolumeUse fill={fill} className="w-full max-w-64" />
+          <VolumeFullNote
+            fill={fill}
+            grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass)}
+          />
+        </>
+      ) : null}
+      <VolumeUseMissing reason={missing} />
+    </span>
+  )
+}
+
 /** The storage each replica has, linked to its volume, or to the objects of the database when
  * it has several. */
-function Storage({ project, database }: { project: string; database: Database }) {
+function StorageSize({ project, database }: { project: string; database: Database }) {
   const { amount } = useQuantityFormat()
   const text = storageOf(database, amount)
   const [claim, ...more] = database.claims

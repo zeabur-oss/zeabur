@@ -1,6 +1,6 @@
 // English: the source of every message key. The other locales are typed as `Messages`, so a key
 // missing there (or added there only) is a TypeScript error.
-import { weekdayName, type P } from "@/i18n/sentence-parts"
+import { didEn, weekdayName, type P } from "@/i18n/sentence-parts"
 import { core } from "@/i18n/en-core"
 import { serverEn } from "@/i18n/server/en"
 
@@ -49,7 +49,7 @@ const waitEn = (s: number) =>
       : plural(Math.ceil(s / 3600), "hour", "hours")
 
 export const en = {
-  // Diagnoses, gaps, traces and incidents: src/i18n/server
+  // Diagnoses, gaps and traces: src/i18n/server
   ...serverEn,
   // The shell: src/i18n/en-core.ts
   ...core,
@@ -72,6 +72,7 @@ export const en = {
   "common.status": "Status",
   "common.sep": ", ",
   /** Between a sentence and what follows it, such as a link. */
+  "common.dot": ", ",
   "common.gap": " ",
   /** Whole sentences, one after another. */
   "common.sentences": (sentences: (string | undefined)[]) => sentences.filter(Boolean).join(" "),
@@ -88,7 +89,6 @@ export const en = {
   "problem.raw": "Raw error",
   "problem.code": "HTTP status",
   "problem.reason": "Reason",
-  "problem.is": (name: string, word: string) => `${name}: ${word}`,
   "problem.message": "Message",
   "problem.title.bad-request": "The request is not valid",
   "problem.title.unauthenticated": "You are not signed in",
@@ -277,20 +277,17 @@ export const en = {
   "cluster.overview": "Overview",
   "clusterEvents.title": "Events",
   "clusterEvents.what": "the cluster's events",
-  "clusterEvents.reason": "Reason",
-  "clusterEvents.object": "Object",
-  "clusterEvents.count": "Count",
-  "clusterEvents.time": "Last seen",
-  "clusterEvents.anyNamespace": "All namespaces",
-  "clusterEvents.anyKind": "All kinds",
-  "clusterEvents.anyReason": "All reasons",
-  "clusterEvents.filter": "Filter events",
+  "clusterEvents.anyProject": "All projects",
+  "clusterEvents.project": "Project",
+  "clusterEvents.server": "Server",
+  "clusterEvents.servers": "Servers",
+  "clusterEvents.times": (n: number) => `${n} times`,
+  "clusterEvents.noneRead": "None of the events that were read match.",
+  "clusterEvents.filter": "Search services and messages",
   "clusterEvents.clear": "Clear filters",
   "clusterEvents.none": "No events.",
   "clusterEvents.noMatch": "No events match.",
-  "clusterEvents.kept":
-    "Kubernetes keeps events for one hour by default, so anything older is not listed here.",
-  "clusterEvents.total": (n: number) => (n === 1 ? "1 event." : `${n} events.`),
+  "clusterEvents.kept": "Kubernetes keeps events for about one hour.",
   "clusterEvents.newest": (shown: number, total: number) =>
     `Showing the newest ${shown} of ${total} events. Narrow the filters to find older ones.`,
   "clusterEvents.partial":
@@ -348,45 +345,6 @@ export const en = {
   "cluster.apiNotCovered": "The scheduler and controller manager are not checked here.",
   "cluster.leaseRenewed": "Running, lease renewed",
   "cluster.leaseStale": "May have stopped, lease last renewed",
-  "node.notReady": (n: number, node: string) =>
-    n === 1 ? `${node} is not ready` : `${n} nodes are not ready`,
-  "node.notReady.why":
-    "Services with replicas there are down until it is back or the replicas move.",
-  "node.notReady.fix":
-    "Check that the machine is running and its kubelet can reach the control plane.",
-  "node.memoryPressure": (n: number, node: string) =>
-    n === 1 ? `${node} is out of memory` : `${n} nodes are out of memory`,
-  "node.memoryPressure.why": "The kubelet is stopping replicas to free memory.",
-  "node.memoryPressure.fix":
-    "Stop or limit the services that use the most memory, or add memory to the server.",
-  "node.diskPressure": (n: number, node: string) =>
-    n === 1 ? `${node} is almost out of disk space` : `${n} nodes are almost out of disk space`,
-  "node.diskPressure.why":
-    "The kubelet is removing unused images and stopping replicas to free space; new replicas cannot start.",
-  "node.diskPressure.fix":
-    "Free space: delete old logs or volumes you no longer need, or grow the disk.",
-  "node.pidPressure": (n: number, node: string) =>
-    n === 1 ? `${node} is running out of processes` : `${n} nodes are running out of processes`,
-  "node.pidPressure.why": "New processes and replicas may fail to start.",
-  "node.pidPressure.fix":
-    "Find the service that starts too many processes, and restart or limit it.",
-  "node.networkUnavailable": (n: number, node: string) =>
-    n === 1 ? `${node} has no replica network` : `${n} nodes have no replica network`,
-  "node.networkUnavailable.why": "Replicas there cannot reach other replicas or services.",
-  "node.networkUnavailable.fix": "Check the network plugin on the node.",
-  "node.memoryFull": (n: number, node: string, share: string) =>
-    n === 1
-      ? `${node}: memory ${share} used`
-      : `${n} nodes have memory nearly full (up to ${share})`,
-  "node.memoryFull.warn": "When it fills up, services are stopped to free memory.",
-  "node.memoryFull.fail": "Services may be stopped for lack of memory at any moment.",
-  "node.memoryFull.fix":
-    "Set memory limits on the services that use the most, stop one you do not need, or add memory.",
-  "node.diskFull": (n: number, node: string, share: string) =>
-    n === 1 ? `${node}: disk ${share} full` : `${n} nodes have disks nearly full (up to ${share})`,
-  "node.diskFull.warn": "From 90% the kubelet stops replicas to free space.",
-  "node.diskFull.fail": "The kubelet is about to stop replicas to free space.",
-  "node.diskFull.fix": "Delete old logs or volumes you no longer need, or grow the disk.",
   "node.diskDocs": "How to free space",
   "node.diskDocsAnchor": "common-failures",
   "node.cordoned": (n: number, node: string) =>
@@ -613,18 +571,23 @@ export const en = {
     "A project is a Kubernetes namespace shown in Zeabur. Create one, or use an existing namespace below.",
   "projects.new": "New project",
   "projects.newBody":
-    "A project keeps related services and databases together. You review it before it's created.",
-  "projects.newWhat": "In Kubernetes, a project is a namespace with the Zeabur project label.",
-  "projects.newWhatLabel": "What a project is in Kubernetes",
+    "A project keeps related services and databases together. After you create it, you can add services.",
   "projects.newName": "Name",
-  "projects.newNameHint": "It becomes the namespace's name, which can't change later.",
-  "projects.newDisplayName": "Display name",
-  "projects.newDisplayNameHint": "Optional. Shown in place of the name.",
+  "projects.newNameExample": "For example: Online Shop",
+  "projects.create": "Create project",
+  "projects.clusterName": "Name in the cluster",
+  "projects.clusterNameHint":
+    "Lowercase letters, digits and hyphens. It is used in addresses and kubectl commands, and can't change later.",
+  "projects.clusterNameIs": "Its name in the cluster is",
+  "projects.clusterNameFixed": ", which can't change later.",
+  "projects.clusterNameChange": "Change",
+  "projects.nameUsed": (name: string) => `${name} is already in use. `,
   "projects.problem.empty": "Enter a name.",
   "projects.problem.invalid":
     "Use only lowercase letters, digits, and hyphens, and start and end with a letter or digit.",
   "projects.problem.long": "At most 63 characters.",
-  "projects.problem.taken": "A namespace of this name exists. Use the existing namespace instead.",
+  "projects.problem.taken": "This name is in use. Choose another one.",
+  "projects.problem.noClusterName": "Enter a name in Latin letters, such as online-shop.",
   "projects.planNew": (name: string) => `Create project ${name}`,
   "projects.rowMenu": (name: string) => `More for ${name}`,
   "projects.showSystem": "Show system namespaces",
@@ -708,7 +671,6 @@ export const en = {
   "attention.title": "Needs attention",
   "attention.ready": (ready: number, desired: number) => `${ready}/${desired} ready`,
   "attention.logsOf": (pod: string) => `Logs of ${pod}`,
-  "attention.eventsOf": (pod: string) => `Events of ${pod}`,
   "overview.healthy": "Healthy",
   "overview.failingCount": (n: number) => `${n} failing`,
   "overview.degradedCount": (n: number) => `${n} not ready`,
@@ -851,12 +813,12 @@ export const en = {
   "builds.rejected.token":
     "The Git host refused the access token. Check that it can still read the repository.",
   "builds.showKey": "Show deploy key",
-  "builds.defaultBranch": "default branch",
+  "builds.defaultBranch": "Default branch",
+  "builds.onBranch": (branch: string) => `Branch ${branch}`,
   "builds.suspended": "This Build is paused.",
   "builds.image": "Newest image",
-  "builds.auto": "Auto-deploy",
-  "builds.autoOn": "On. Each new build goes live as soon as it finishes.",
-  "builds.autoOff": "Off. New builds wait until you deploy them.",
+  "builds.autoOn": "new builds go live automatically",
+  "builds.autoOff": "new builds are deployed by hand",
   "builds.settings": "Build settings",
   "builds.notReady": "The build isn't ready",
   "builds.builder": "Builder",
@@ -897,9 +859,6 @@ export const en = {
   "builds.keelUnavailable":
     "Auto-deploy needs the Keel component, which this cluster doesn't have and can't install on its Kubernetes version.",
   "builds.keelMissing": "Auto-deploy needs the Keel component, which this cluster doesn't have.",
-  "imageUpdates.hint":
-    "Update this service to new versions of its image automatically. Each update restarts the service.",
-  "imageUpdates.versions": "Which versions",
   "imageUpdates.policy.other": (policy: string) => `Set outside Zeabur: ${policy}`,
   "imageUpdates.policy.off": "Off",
   "imageUpdates.policy.patch": "Patch releases only",
@@ -937,6 +896,7 @@ export const en = {
   "imageUpdates.utc": (when: string) => `Pick it in your time zone. Keel checks ${when}.`,
   "imageUpdates.window.weekly": (day: number, time: string) => `${weekdayEn(day)}s at ${time} UTC`,
   "imageUpdates.window.daily": (time: string) => `every day at ${time} UTC`,
+  "imageUpdates.keelLabel": "Keel isn't installed",
   "imageUpdates.keelMissing":
     "Automatic updates need the Keel component, which this cluster doesn't have.",
   "imageUpdates.keelUnavailable":
@@ -1064,11 +1024,9 @@ export const en = {
   "verdict.trouble.unreachable": (domain: string) => `${domain} can't be reached`,
   "verdict.reach.seeDetails": "See details",
   "domain.valid": "Valid configuration",
-  "domain.invalid": "Invalid configuration",
   "domain.pending": "Issuing certificate",
   "domain.elsewhere": "Points elsewhere",
   "domain.unknown": "Not confirmed",
-  "domain.dns.missing": (host: string) => `No DNS record found for ${host}.`,
   "domain.dns.elsewhere": (list: string) =>
     `DNS points to ${list}, not to the cluster. That's expected behind a CDN or proxy. Otherwise, change the record.`,
   "domain.dns.unknown": "Couldn't look up this domain from the cluster.",
@@ -1080,9 +1038,11 @@ export const en = {
     "Zeabur doesn't know the cluster's entry address. Ask your administrator which address to point it at.",
   "domain.wildcard": (wildcard: string) =>
     `${wildcard} already covers this name, so it needs no record of its own.`,
-  "domain.wildcardMissing": (wildcard: string) =>
-    `Ask your administrator to add the ${wildcard} record:`,
-  "domain.afterAdding": (host: string) => `After you add it, point ${host} here with this record:`,
+  "domain.afterAdding": "After you add it, add a record at your DNS provider too.",
+  "domain.noDns": "This domain needs no DNS setup.",
+  "domain.step.name":
+    "If the provider adds your main domain itself, enter only the part before it as the name.",
+  "domain.record.now": (list: string) => `Now ${list}`,
   "domain.record.type": "Type",
   "domain.record.name": "Name",
   "domain.record.value": "Value",
@@ -1096,6 +1056,45 @@ export const en = {
     "Let's Encrypt has a limit on new certificates for this domain and turned this one down for now.",
   "domain.cert.rateLimitedShared":
     "Let's Encrypt has a limit on new certificates for sslip.io, shared by everyone who uses it, and turned this one down for now. For a site people rely on, use your own domain.",
+  "domain.noRecord": "No DNS record found",
+  "domain.setUp": "Set up DNS",
+  "domain.record": "DNS record",
+  "domain.dnsOf": (host: string) => `DNS record for ${host}`,
+  "domain.record.copy": (field: string) => `Copy ${field.toLowerCase()}`,
+  "domain.step.add": (n: number): string =>
+    n === 1 ? "Add this record at your DNS provider" : "Add these records at your DNS provider",
+  "domain.step.change": (n: number): string =>
+    n === 1
+      ? "Change the record at your DNS provider to this one"
+      : "Change the records at your DNS provider to these",
+  "domain.step.proxied":
+    "If a CDN or proxy is in front of this domain, another address is normal and you can leave the record as it is.",
+  "domain.step.wildcard": (wildcard: string) =>
+    `Ask an administrator to point ${wildcard} here. It covers this name.`,
+  "domain.step.needs": (n: number): string =>
+    n === 1 ? "This record points the domain here" : "These records point the domain here",
+  "domain.step.found": (n: number): string =>
+    n === 1 ? "This record points the domain here" : "These records point the domain here",
+  "domain.result.missing": "No record found yet.",
+  "domain.result.stillMissing":
+    "Checked just now, and there is still no record. A new record can take a few minutes to appear.",
+  "domain.result.notYet": "The record does not point to this server yet.",
+  "domain.result.elsewhere": (list: string) => `The domain points to ${list} now.`,
+  "domain.result.unclear": (list: string) =>
+    `The domain points to ${list}. Zeabur OSS can't tell whether that is this cluster.`,
+  "domain.result.found": "Record found. The domain points here.",
+  "net.checkConnection": "Check connection",
+  "net.actionsFor": (host: string) => `Actions for ${host}`,
+  "net.menu.edit": "Edit domain",
+  "net.menu.certificate": "HTTPS certificate",
+  "net.menu.redirect": "Redirect",
+  "net.menu.pages": "Maintenance and error pages",
+  "net.menu.remove": "Remove domain",
+  "net.menu.removeWithRoute": (route: string) =>
+    `Remove domain and route ${route}, which has no other domains`,
+  "addr.openTitle": "Open to the internet",
+  "reach.anyIn": "Public domains and services in all projects",
+  "reach.anyOut": "All services and the internet",
   "domain.checkAgain": "Check again",
   "domain.checking": "Checking…",
   "pod.pods": "Replicas",
@@ -1143,17 +1142,24 @@ export const en = {
   "logs.gone": (pod: string) =>
     `${pod} no longer exists. Looking for the replica that took its place.`,
   "logs.container": "Container",
-  "logs.previous": "Previous",
-  "logs.timestamps": "Timestamps",
+  "logs.run": "Run",
+  "logs.run.current": "Current run",
+  "logs.run.previous": "Before the last restart",
+  "logs.run.last": (range: string) => `Last ${range}`,
+  "logs.everyReplica": "All replicas",
+  "logs.level": "Level",
+  "logs.options": "Log options",
+  "logs.openTerminal": "Open terminal",
+  "logs.timestamps": "Show time",
   "logs.wrap": "Wrap lines",
-  "logs.follow": "Follow",
-  "logs.following": "Following",
-  "logs.filter": "Filter lines",
+  "logs.follow": "Live updates",
+  "logs.following": "Updating live",
+  "logs.filter": "Search logs",
   "logs.filterHint": "Start with - to leave lines out.",
   "logs.error": "Error",
   "logs.warn": "Warning",
   "logs.info": "Info",
-  "logs.download": "Download",
+  "logs.download": "Download logs",
   "logs.lines": "Log lines",
   "logs.empty": "This replica hasn't written anything yet.",
   "logs.noMatch": "No lines match.",
@@ -1173,7 +1179,6 @@ export const en = {
   "logs.unavailableFix.removed":
     "Wait a moment and refresh. To keep logs past restarts, send them to a log store.",
   "logs.currentRun": "Show current run",
-  "logs.history": "History",
   "logs.historyHint":
     "Lines every replica wrote, also replicas since replaced, from the log store.",
   "logs.historyLatest": (n: number) => `Latest ${n} lines`,
@@ -1191,9 +1196,14 @@ export const en = {
   "dock.resize": "Terminal height",
   "dock.close": (name: string) => `Close ${name}`,
   "dock.count": (count: number) => (count === 1 ? "1 terminal" : `${count} terminals`),
-  "dock.emptyTitle": "No terminal open",
+  "dock.emptyTitle": "No project is open",
   "dock.emptyBody":
-    "The replica count at the top of a service's page lists its replicas, each with a Terminal button. You can also open one from search.",
+    "Open a project to choose a service and a replica. You can also open a terminal from search.",
+  "dock.new": "New terminal",
+  "dock.closeNew": "Close new terminal",
+  "dock.connect": "Connect",
+  "dock.inProject": (project: string) => `Project ${project}`,
+  "dock.notRunning": "Not running",
   "dock.gone": "This service is no longer in the project.",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
@@ -1270,59 +1280,29 @@ export const en = {
   "nodeShell.gone": "The session ended and its terminal replica was removed.",
 
   // Variables
-  "vars.title": "Variables",
-  "vars.about": "Settings the app reads when it starts, such as a database address or an API key.",
-  "vars.emptyTitle": "No variables yet",
-  "vars.emptyBody": "Add one to change a setting without building a new image.",
+  "vars.emptyBody": "No variables yet. Add one to change a setting without building a new image.",
   "vars.envGroup": "Environment variables",
   "vars.filter": "Filter variables",
   "vars.noMatch": "No variable matches.",
-  "vars.also": "Also ",
-  "vars.alsoSecrets": (n: number) => plural(n, "secret variable", "secret variables"),
-  "vars.alsoCluster": (n: number) => `${n} filled in by Kubernetes`,
-  "vars.secretGroup": "Secret variables",
-  "vars.fromCluster": "Filled in by Kubernetes",
+  "vars.fromCluster": "Provided by the system",
   "vars.reveal": (secret: string) => `Show values in ${secret}`,
   "vars.hide": (secret: string) => `Hide values in ${secret}`,
-  "vars.secretsHint": "About secret values",
-  "vars.revealHint":
-    "Zeabur fetches a value only when you reveal it, and keeps it on this page only.",
   "vars.revealAll": "Show secret values",
-  "vars.hideAll": "Hide secret values",
   "vars.lockedHint": "Your rights don't let you read secrets, so their values stay hidden.",
+  "vars.hideAll": "Hide secret values",
   "vars.view": "View",
   "vars.list": "List",
-  "vars.names": (service: string) => `Points to the service ${service}`,
-  "vars.atRuntime": "Set at runtime",
   "vars.allKeys": "All keys",
-  "vars.everyConfigKey": "Every key in this config file",
-  "vars.everySecretKey": "Every key in this secret",
-  "vars.everyKeyPrefixed": (what: string, prefix: string) =>
-    `${what}, with ${prefix} before each name`,
   "vars.keys": (n: number) => plural(n, "key", "keys"),
 
   // Networking
-  "net.path": "Path",
-  "net.publicTitle": "Public domains",
-  "net.publicAbout": "Anyone on the internet can open these addresses.",
-  "net.publicLead": (
-    domains: number,
-    service: string,
-    ready: number,
-    total: number,
-    plain: number,
-  ) =>
-    `${domains === 1 ? "1 domain routes" : `${domains} domains all route`} to ${service}${total > 0 ? ` (${ready}/${total} ready)` : ""}${plain > 0 ? `; ${plain} without HTTPS` : ""}.`,
+  "net.publicTitle": "Domains",
   "net.filter": "Filter domains",
   "net.noMatch": "No domain matches.",
   "net.noHttps": "No HTTPS",
-  "net.https": "HTTPS",
-  "net.routeMore": (host: string) => `Path, port and actions for ${host}`,
-  "net.publicEmpty": (name: string) => `${name} has no public domain yet`,
-  "net.publicEmptyBody": "Add a domain to open this service from a browser.",
+  "net.publicEmpty": "No domain. Only services in the cluster can connect.",
   "net.publicNeedsPrivate":
     "A domain sends requests to the service's private address, so it needs one first.",
-  "net.sendsTo": "Sends to",
   "net.privateEmpty": (name: string) => `${name} has no private address`,
   "net.privateEmptyBody":
     "Other services and its public domains can send it traffic only once it has one.",
@@ -1364,8 +1344,6 @@ export const en = {
     "Volume use is not shown: the metrics store has no kubelet volume metrics for this service.",
   "storage.about":
     "Files written to a volume stay when a replica restarts or moves to another node. Files anywhere else in the container are lost on restart.",
-  "storage.emptyTitle": (name: string) => `${name} has no volume`,
-  "storage.emptyBody": "Add one if the app must keep files, such as uploads or a database's data.",
   "storage.emptyJob": "To add one to a Job, edit its YAML.",
   "storage.bound": "Ready",
   "storage.pending": "Waiting for storage",
@@ -1376,18 +1354,12 @@ export const en = {
   "storage.scratch": "Scratch space, emptied when the replica is replaced",
   "storage.fromCluster": "Provided by Kubernetes",
   "storage.otherMounts": "Other mounts",
-  "storage.edit": "Edit",
+  "common.edit": "Edit",
   "storage.readOnly": "Read-only",
   "storage.delete": (path: string) => `Delete volume ${path}`,
   "storage.deleteSaid": (service: string, path: string, claim: string) =>
     `${service} stops mounting ${path}, and the volume (${claim}) is deleted with its data.`,
   "storage.writable": "Read and write",
-  "storage.status": "Status",
-  "storage.newPath": "Mount path of the new volume",
-  "storage.newVolume": "the new volume",
-  "storage.sizeOf": (path: string) => `Size of ${path}`,
-  "storage.pathOf": (path: string) => `Mount path of ${path}`,
-  "storage.readOnlyOf": (path: string) => `${path} read-only`,
   "storage.blocked": (n: number) => `Fix ${plural(n, "volume", "volumes")} to save.`,
   "storage.problem.badPath": "Enter an absolute path, such as /data.",
   "storage.problem.pathTaken": "Another mount uses this path.",
@@ -2141,9 +2113,6 @@ export const en = {
     `${name} becomes Strict: it runs as a non-root user and can't gain privileges. Its replicas are replaced.`,
   "confirm.securityBaseline": (name: string) =>
     `${name} becomes Compatible: it may run as root. Its replicas are replaced.`,
-  "title.security": (name: string) => `Security of ${name}`,
-  "security.hint":
-    "What the service's containers may do. Compatible runs any image; Strict suits an image that runs as a numeric non-root user.",
   "security.profile.restricted": "Strict",
   "security.profile.baseline": "Compatible",
   "security.about.restricted":
@@ -2151,7 +2120,6 @@ export const en = {
   "security.aboutBuilt":
     "Runs as a non-root user and can't gain privileges. Railpack builds run as user 1000; a Dockerfile needs a numeric user other than root, such as USER 1000.",
   "security.about.baseline": "May run as root, but still can't reach the host or gain privileges.",
-  "security.use": (profile: string) => `Use ${profile}`,
   "security.picked.restricted": (user: string) =>
     `The image runs as user ${user}, so Zeabur chose Strict.`,
   "security.picked.baseline":
@@ -2380,19 +2348,15 @@ export const en = {
   "title.env": (service: string) => `Variables for ${service}`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restartReplica": (replica: string) => `Restart replica ${replica}`,
+  "title.rename": (name: string) => `Rename ${name}`,
   "title.restart": (service: string) => `Restart ${service}`,
   "title.measure": (service: string) => `Measure the use of ${service}`,
-  "title.configReload": (service: string) => `Auto-restart ${service}`,
   "title.deployBuild": (service: string) => `Deploy the latest build to ${service}`,
   "title.rebuild": (build: string) => `Build ${build} again`,
-  "title.freshPlanOn": (build: string) => `Plan ${build} again on every build`,
-  "title.freshPlanOff": (build: string) => `Reuse the saved Dockerfile for ${build}`,
   "title.gitSource": (service: string) => `Build ${service} from Git`,
   "title.uploadSource": (service: string) => `Build ${service} from a folder`,
   "title.stopBuilding": (build: string) => `Stop building ${build} from source`,
   "title.buildOptions": (build: string) => `Change how ${build} is built`,
-  "title.autoUpdateOn": (service: string) => `Auto-deploy ${service}`,
-  "title.autoUpdateOff": (service: string) => `Stop auto-deploying ${service}`,
   "title.addDomain": (host: string) => `Add ${host}`,
   "title.addPrivate": (name: string) => `Add a private address to ${name}`,
   "title.renameDomain": (from: string, to: string) => `${from} → ${to}`,
@@ -2407,14 +2371,29 @@ export const en = {
   "yaml.notDeletable": "Kubernetes creates this kind itself; delete the object that owns it.",
   "title.rollback": (service: string, revision: number) => `Roll back ${service} to #${revision}`,
   "releases.none": "Each time the image or a setting changes, a new deployment shows up here.",
-  "deployments.now": "Now",
-  "deployments.earlier": "Earlier",
+  "deployments.title": "Deployments",
+  "deployments.unknown": "Change not recorded",
+  "deployments.unknownBody":
+    "The cluster no longer keeps the deployment before this one, so there is nothing to compare it with.",
+  "deployments.andMore": (n: number) => `and ${n} more`,
+  "deployments.firstUsed": "First used",
+  "deployments.setting": "Setting",
+  "deployments.this": "This version",
+  "deployments.running": "In use",
+  "deployments.notSet": "Not set",
+  "deployments.same": "The settings are the same as in the version in use.",
+  "deployments.yaml": "View YAML diff",
+  "deployments.rollbackTo": "Roll back to this version",
+  "deployments.rollback": "Roll back",
+  "deployments.noWarnings": "No recent warnings",
+  "deployments.seeLogs": "View logs",
+  "deployments.see": "See deployments",
+  "deployments.allEvents": "See all events",
+  "deployments.events": "Recent events",
+  "deployments.warningsUnread": "The history could not be read, so recent warnings may be missing",
   "releases.noneTask": "Jobs and CronJobs keep no releases.",
-  "releases.current": "Running",
+  "releases.current": "in use",
   "releases.compare": "Compare",
-  "releases.rollback": "Roll back",
-  "releases.diff": (from: number, to: number) => `#${from} → #${to}`,
-  "releases.same": "The two templates are the same.",
   "form.compute": "Compute",
   "form.health": "Health checks",
   "form.jobs": "Jobs run once. Change their template in YAML.",
@@ -2423,12 +2402,9 @@ export const en = {
   "form.notSet": "Not set",
   "form.cpuUnset": "Not set: nothing reserved. For example 0.25 cores.",
   "form.memoryUnset": "Not set: nothing reserved. For example 256 MiB.",
-  "form.noLimit": "Not set: no limit",
   "form.memoryRequest": "Reserved memory",
   "form.cpuLimit": "Maximum CPU",
   "form.memoryLimit": "Maximum memory",
-  "form.computeHint":
-    "The node sets the reserved amount aside for each replica. When a replica uses more memory than its maximum, its container restarts; CPU above the maximum is slowed down.",
   "form.suggestion": (cpu: string | undefined, memory: string | undefined) =>
     `Measured use suggests reserving ${[cpu, memory].filter(Boolean).join(" and ")}.`,
   "form.useSuggestion": "Use suggestion",
@@ -2467,7 +2443,6 @@ export const en = {
   "form.probePreset": (port: string) => `HTTP on ${port}`,
   "form.requestAboveLimit": "The reserved amount can't be more than the maximum.",
   "form.computeBlocked": "Fix compute to save.",
-  "form.probeBlocked": (probe: string) => `Fix the ${probe.toLowerCase()} to save.`,
   "form.size": "Size",
   "form.sizeHint": "A volume can grow but never shrink.",
   "form.readOnly": "Read-only",
@@ -2484,17 +2459,12 @@ export const en = {
   // Editing
   "edit.add": "Add",
   "edit.review": "Review changes",
-  "edit.cancel": "Cancel",
-  "edit.edit": (name: string) => `Edit ${name}`,
   "edit.remove": (name: string) => `Remove ${name}`,
-  "edit.removeWithRoute": (host: string, route: string) =>
-    `Remove ${host} and route ${route}, which has no other domain`,
+  "edit.cancel": "Cancel",
   "edit.undo": (name: string) => `Keep ${name}`,
-  "vars.edit": "Edit",
-  "vars.addRow": "Add a variable",
   "vars.pasteHint": "Paste NAME=value lines into a name to add them all.",
-  "vars.moveToSecret": (name: string) => `Move ${name} to a secret`,
-  "vars.moveBack": (name: string) => `Move ${name} back to the service`,
+  "vars.moveToSecret": "Move to a secret",
+  "vars.moveBack": "Move back to the service",
   "vars.moveLead":
     "The value is stored in the secret, and the service reads it from there. Only people who can read secrets see it. The variable keeps its place, so it still wins over the same name in config files and secrets the service reads in whole.",
   "vars.moveSecret": "Secret",
@@ -2508,14 +2478,10 @@ export const en = {
   "vars.moveReading": "Reading the secret's keys…",
   "vars.moveUnread": "Can't read this secret's keys, so the variable can't move into it.",
   "vars.secretExists": "A secret with this name already exists. Choose it above.",
-  "vars.editInSecret": "Edit in the secret",
-  "vars.editInConfig": "Edit in the config file",
   "vars.keyTaken": "Another variable or change already uses this key. Choose another key.",
   "vars.badSecretName":
     "Use lowercase letters, digits, hyphens and dots, and start and end with a letter or digit.",
   "vars.badKey": "Use letters, digits, hyphens, underscores and dots.",
-  "vars.dotenvRefs":
-    "Variables kept in a config file or secret are not in this text. Edit them in the list.",
   "vars.overriddenByEnv": "Not used: a variable set on the service has this name.",
   "vars.overriddenBy": (source: string) => `Not used: ${source}, read later, has this name.`,
   "vars.dotenv": "Variables as .env",
@@ -2524,11 +2490,22 @@ export const en = {
   "vars.unread": (lines: number[]) =>
     `${lines.length === 1 ? "Line" : "Lines"} ${new Intl.ListFormat("en").format(lines.map(String))} ${lines.length === 1 ? "is" : "are"} not NAME=value.`,
   "vars.blocked": (n: number) => `Fix ${plural(n, "name", "names")} to save.`,
-  "vars.edited": (n: number) => plural(n, "change", "changes"),
   "vars.state.added": "New",
   "vars.state.changed": "Changed",
   "vars.state.removed": "Removed",
   "vars.undo": "Undo",
+  "vars.editConfig": "Edit config file",
+  "vars.editSecret": "Edit secret",
+  "vars.options": "More options",
+  "vars.copyAll": "Copy all as .env",
+  "vars.goTo": (service: string) => `Go to ${service}`,
+  "vars.done": "Done",
+  "vars.keyNamed": (key: string) => `Key ${key}`,
+  "vars.editNamed": (name: string) => `Edit ${name}`,
+  "vars.elsewhere": "From config files, secrets and the system",
+  "vars.dotenvMulti":
+    "This service has several containers, so its variables are edited in the list.",
+  "vars.moveNamed": (name: string) => `Move ${name} to a secret`,
   "vars.namePlaceholder": "NAME",
   "vars.valueOf": (name: string) => `Value of ${name}`,
   "vars.problem.empty": "Enter a name.",
@@ -2567,10 +2544,8 @@ export const en = {
   "data.key": "Key",
   "data.readers": "Read by",
   "reload.switch": "Restart when its config files or secrets change",
-  "reload.hint":
-    "Changing this service's variables, image or resources redeploys it right away. A change to a config file or secret it uses only takes effect after a restart; turn this on to restart automatically.",
-  "reload.on":
-    "On: a change to a config file or secret it uses restarts it, whoever makes the change.",
+  "reload.hint": "Until it restarts, the service keeps using the old files and secrets.",
+  "reload.on": "The service restarts, whoever makes the change.",
   "reload.notInstalled":
     "Reloader isn't installed in this cluster, so nothing restarts yet. Ask a cluster administrator to install Stakater Reloader.",
   "reload.stopped":
@@ -2590,6 +2565,10 @@ export const en = {
   "data.noChanges": "No changes.",
   "net.addDomain": "Add domain",
   "net.addDomainLater": "The domain takes effect after you click Review changes and apply them.",
+  "net.addDomainBody": "Use this domain, or replace it with your own.",
+  "net.wholeDomain": "Enter a full domain, such as app.example.com",
+  "net.open": (host: string) => `Open ${host}`,
+  "net.menu.copy": "Copy domain",
   "net.domain": "Domain",
   "net.routeKind": "Route",
   "net.viaIngress": "Ingress (default)",
@@ -2637,10 +2616,8 @@ export const en = {
   "reach.planAllowIngress": (name: string) => `Let public domains reach ${name}`,
   "reach.planAllowFrom": (from: string, to: string) => `Let ${from} reach ${to}`,
   "reach.policies": "Rules",
-  "reach.noPolicies": "This project has no connection rules, so every connection is allowed.",
-  "reach.noneSelect": "No rule applies to this service, so every connection is allowed.",
-  "reach.in": "Incoming",
-  "reach.out": "Outgoing",
+  "reach.in": "Allow in",
+  "reach.out": "Allow out",
   "reach.otherProjects": "Other projects",
   "reach.dns": "DNS lookups",
   "reach.outside": "Outside the cluster",
@@ -3149,6 +3126,27 @@ export const en = {
   "createService.yaml": "Create from YAML",
   "createService.yamlHint": "Paste Kubernetes YAML to create any object.",
   "createService.yamlOpen": "Open editor",
+  "deploy.willBeCreated": "Will be created",
+  "deploy.name": "Name",
+  "deploy.domain": "Domain",
+  "deploy.domainReady": "You can use this one as it is, or enter your own.",
+  "deploy.domainOwn": "Point this domain's DNS at your cluster before people open it.",
+  "deploy.domainHttps": "Domain. Its HTTPS certificate is issued automatically.",
+  "deploy.domainHttp": "Domain, over HTTP only.",
+  "deploy.database": (engine: string) => `${engine}, used only by this app`,
+  "deploy.storage": "Object storage, used only by this app",
+  "deploy.helper": "Runs alongside the app",
+  "deploy.helpers": (n: number) => `${n} more services`,
+  "deploy.notes": "Good to know",
+  "deploy.yaml": "View YAML",
+  "deploy.yamlTitle": "YAML of this deployment",
+  "deploy.secretHint": "Saved as a secret in this project.",
+  "deploy.secretName": (label: string) => `Name of the secret for ${label}`,
+  "deploy.oneCopy": (name: string) =>
+    `This project already has ${name}, and it can hold only one. You can upgrade it here. To run another, deploy it in a different project.`,
+  "deploy.unknownTemplate": (id: string) => `There is no template called ${id}`,
+  "signIn.account": "Account",
+  "signIn.password": "Initial password",
   "add.image": "Docker image",
   "add.advanced": "Advanced",
   "add.yaml": "From YAML…",
@@ -3245,9 +3243,7 @@ export const en = {
   "add.deployServices": "Services to deploy",
   "add.templateDefault": "Template defaults",
   "add.configureService": (name: string) => `Configure ${name}`,
-  "add.browseObjects": "All objects",
   "add.serviceChanged": "The service list changed. Cancel and choose a service again.",
-  "add.allObjects": (n: number) => `All objects (${n})`,
   "add.identityError":
     "Keep the object’s API version, kind, name, namespace and template metadata.",
   "add.previousYaml": "Your previous YAML",
@@ -3266,11 +3262,10 @@ export const en = {
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
   "add.recordRelease": "Save deployment history",
   "add.recordNote":
-    "Save template settings and YAML edits in Secrets in this project. A ConfigMap lists the versions you can restore.",
+    "Keep the settings and YAML edits of each deployment, so you can go back to an earlier one.",
   "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
   "add.releaseAction": "Deployment action",
-  "add.replayNote":
-    "Zeabur reads the saved Secret and reapplies your YAML edits to the latest template.",
+  "add.replayNote": "An upgrade keeps the YAML edits you made.",
   "add.restoreTitle": (n: string) => `Restore settings from v${n}`,
   "add.restoreNote":
     "Zeabur reads the saved Secret and deploys those settings as a new version. This does not restore volume data or generated passwords.",
@@ -3292,7 +3287,7 @@ export const en = {
   "add.templateMissingBody": (many: boolean) =>
     `This app won't run without ${many ? "them" : "it"}. Install ${many ? "them" : "it"} on the cluster, then come back to deploy.`,
   "add.templateUnknown": (names: string) =>
-    `Zeabur can't tell whether ${names} is installed. If it isn't, the review says so.`,
+    `Zeabur can't tell whether ${names} is installed. If it isn't, Zeabur shows you before anything is deployed.`,
   "add.templateNoIssuer":
     "This app needs HTTPS, but Zeabur has no certificate issuer set. An administrator can set one with --cluster-issuer when starting Zeabur.",
   "plan.generated": (secrets: string) =>
@@ -3321,7 +3316,6 @@ export const en = {
     "Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.",
   "add.templateSecretHint":
     "Your key is saved as a secret in this project. Pick one or create it here.",
-  "add.templateRisks": (n: number) => `Before you deploy: ${plural(n, "thing", "things")} to know`,
   "add.templateRisksBody": "The template's author wrote these notes.",
   "add.templateRiskFix": "What to do",
   "add.composeTitle": "Import Docker Compose",
@@ -3637,7 +3631,7 @@ export const en = {
   "db.exportHint": (tool: string) =>
     `Runs ${tool} on the primary with your terminal access and downloads the dump it makes.`,
   "connect.action": "Connect to a service",
-  "connect.addToService": "Add a database connection",
+  "connect.addToService": "Connect a database",
   "connect.title": (database: string) => `Connect ${database} to services`,
   "connect.titleService": (service: string) => `Add a database connection to ${service}`,
   "connect.planTitle": (database: string, services: string) => `Connect ${database} to ${services}`,
@@ -4000,7 +3994,6 @@ export const en = {
   "usage.liveHint":
     "Approximate values from metrics-server, measured about every 15 seconds. Memory is the working set, the figure the kubelet acts on. The tick marks what each replica reserves (its request); the bar ends at its maximum (its limit) and is hatched when there is none.",
   "usage.cores": (n: string) => (n === "1" ? "1 core" : `${n} cores`),
-  "usage.coresUnit": "cores",
   "usage.usedWord": (v: string) => `${v} used`,
   "usage.reservedWord": (v: string) => `${v} reserved`,
   "usage.maxWord": (v: string) => `max ${v}`,
@@ -4008,6 +4001,10 @@ export const en = {
   "usage.noReserved": "nothing reserved",
   "usage.acrossPods": (n: number) => `of ${n} replicas`,
   "usage.ofMax": (pct: string) => `${pct} of max`,
+  "usage.together": (n: number) => `${n} replicas combined`,
+  "usage.shareOfMax": (pct: string, v: string) => `${pct} of max ${v}`,
+  "usage.maxEach": (v: string) => `max ${v} per replica`,
+  "usage.reservedEach": (v: string) => `${v} reserved per replica`,
   "usage.sampledOf": (a: number, b: number) => `${a}/${b} replicas measured`,
   "usage.perPodTemplate": (n: number, cpu: string, memory: string) =>
     `Each replica (×${n}): CPU ${cpu}, memory ${memory} (reserved / max)`,
@@ -4017,6 +4014,9 @@ export const en = {
     `${pod} last stopped because it went over its memory maximum. Raise the maximum if this happens again.`,
   "usage.outOfMemoryMany": (n: number) =>
     `${n} replicas last stopped because they went over their memory maximum. Raise the maximum if this happens again.`,
+  "usage.nearMax": (pod: string, pct: string) =>
+    `${pod} uses ${pct} of its memory maximum. If it goes over, the replica is restarted.`,
+  "usage.changeMax": "Change the maximum",
   "usage.needsMetricsServer": "Live usage needs metrics-server.",
   "usage.install": "Install",
   "usage.whatLive": "Seeing live usage",
@@ -4045,8 +4045,6 @@ export const en = {
   "usage.rangeLong.6h": "6 hours",
   "usage.rangeLong.24h": "24 hours",
   "usage.rangeLong.7d": "7 days",
-  "usage.reservedLine": "reserved",
-  "usage.maxLine": "max",
   "usage.chartLabel": (metric: string, range: string) => `${metric}, last ${range}`,
   "usage.noSampleShort": "No sample",
   "usage.replacedPods": (n: number) =>
@@ -4057,6 +4055,8 @@ export const en = {
   "usage.restartsUnknownHint":
     "The metrics store has no restart counts: it does not collect kube-state-metrics.",
   "usage.needsStore": "History needs a metrics store.",
+  "usage.needsStoreWhat":
+    "Then you can see how usage changed over the last 7 days, and when replicas restarted.",
   "usage.installVm": "Install VictoriaMetrics",
   "usage.chooseStore": "Choose another store",
   "usage.needsStoreHint": (service: string) =>
@@ -4070,7 +4070,8 @@ export const en = {
   "usage.noSeries": (name: string, range: string) => `No samples for ${name} in the last ${range}.`,
   "usage.noSeriesHint":
     "The store answered but holds nothing for these replicas: it may not collect this node's container metrics, or not keep data this long.",
-  "usage.source": "From",
+  "usage.source": "History is from",
+  "usage.liveSource": "Current values are from metrics-server",
   "usage.stepSeconds": (n: number) => `a point every ${n} s`,
   "usage.stepMinutes": (n: number) => `a point every ${n} min`,
   "usage.tenancy": "Who can see this",
@@ -4401,7 +4402,7 @@ export const en = {
   "sentence.members.notInstalled.fix": () =>
     "Install Zeabur Identity. If it's installed, start Zeabur with the namespace it runs in.",
   // Account and members end
-  // Sentences the server names by key (problems; diagnoses, gaps, traces and incidents are spread in
+  // Sentences the server names by key (problems; diagnoses, gaps and traces are spread in
   // above); `writeSentence` finds them under `sentence.<key>`.
   "sentence.problem.forbidden.fix.askForRule": (p: P) =>
     `Ask a cluster administrator for ${p.rule}, for example with a ClusterRole granting it and a ClusterRoleBinding to you.`,
@@ -4558,7 +4559,7 @@ export const en = {
   "trace.title": "Connection checks",
   "trace.reachable": "Reachable",
   "trace.unreachable": "Not reachable",
-  "trace.unverified": "Not verified from inside the cluster",
+  "trace.unverified": "Couldn't confirm that it can be reached",
   "browserCheck.checking": "Checking from your browser…",
   "browserCheck.reachable": "Reachable from your browser",
   "browserCheck.unreachable": "Not reachable from your browser",
@@ -4586,34 +4587,119 @@ export const en = {
   "trace.waiting": (name: string) => `Waiting for ${name} to be ready`,
   "trace.stopped": (name: string) => `${name} is scaled to 0`,
   "trace.noReplica": "No replica is ready",
-  "event.word.retrying": "Retrying",
-  "event.word.checkFailed": "Check failed",
-  "event.word.stopping": "Stopping",
-  "event.word.failed": "Failed",
-  "event.word.noRoom": "Waiting for room",
-  "event.word.mountFailed": "Can't mount volume",
-  "event.word.createFailed": "Can't create replica",
-  "event.word.gaveUp": "Gave up",
-  "event.word.evicted": "Moved off its machine",
-  "event.word.outOfMemory": "Out of memory",
+  "event.word.restarting": didEn("keeps restarting"),
+  "event.word.imagePull": didEn("cannot pull its image"),
+  "event.word.checkFailed": didEn("fails its health check"),
+  "event.word.stopping": didEn("is stopping"),
+  "event.word.failed": didEn("failed"),
+  "event.word.noServer": didEn("has no server to run on"),
+  "event.word.mountFailed": didEn("cannot mount a volume"),
+  "event.word.createFailed": didEn("cannot create a replica"),
+  "event.word.startFailed": didEn("cannot start a replica"),
+  "event.word.gaveUp": didEn("failed too many times and stopped"),
+  "event.word.tookTooLong": didEn("ran out of time"),
+  "event.word.evicted": didEn("was moved off its server"),
+  "event.word.outOfMemory": didEn("ran out of memory"),
+  "event.word.lowMemory": didEn("is low on memory"),
+  "event.word.lowDisk": didEn("is low on disk space"),
+  "event.word.notReady": didEn("is not ready"),
+  "event.word.ready": didEn("is ready"),
+  "event.word.closed": didEn("takes no new replicas"),
+  "event.word.open": didEn("takes new replicas again"),
+  "event.word.rebooted": didEn("was rebooted"),
+  "event.word.notCreated": didEn("could not be created"),
+  "event.word.created": didEn("was created"),
+  "event.word.waitsForReplica": didEn("waits for a replica to use it"),
+  "event.word.placed": didEn("was given a server"),
+  "event.word.pulling": didEn("is pulling its image"),
+  "event.word.pulled": didEn("has its image"),
+  "event.word.containerCreated": didEn("created a container"),
+  "event.word.containerStarted": didEn("started a container"),
+  "event.word.scaling": didEn("is changing its number of replicas"),
+  "event.word.replicaCreated": didEn("created a replica"),
+  "event.word.replicaRemoved": didEn("removed a replica"),
+  "event.word.runStarted": didEn("started a run"),
+  "event.word.runRemoved": didEn("removed an old run"),
+  "event.word.runEnded": didEn("ended a run"),
+  "event.word.completed": didEn("completed"),
   "changes.release": (revision: number) => `Release #${revision}`,
-  "changes.warnings": (n: number) => plural(n, "warning", "warnings"),
   "changes.others": (n: number) => plural(n, "other change", "other changes"),
   "changes.activity": "Recent activity",
-  "changes.seeEvents": "See events",
-  "settings.sections": "Settings of this service",
+  "common.on": "On",
+  "common.off": "Off",
+  "draft.fromTo": (what: string, before: string, after: string) => `${what} ${before} → ${after}`,
+  "draft.turnOn": (what: string) => `${what}: on`,
+  "draft.turnOff": (what: string) => `${what}: off`,
+  "draft.scales": (n: number) =>
+    `Applying runs ${plural(n, "replica", "replicas")}. Nothing else changes.`,
+  "draft.noRestart": "Applying doesn't restart the service.",
+  "settings.group.source": "Source and version",
+  "settings.group.compute": "Replicas and resources",
+  "settings.group.resources": "Resources",
+  "settings.group.storage": "Volumes and schedules",
+  "settings.group.run": "How it runs",
+  "settings.group.name": "Name",
+  "settings.group.nameAndDelete": "Name and deletion",
+  "settings.createdAt": "Created",
+  "settings.deleteHint": "A review shows what goes with it before anything is deleted.",
+  "yaml.back": "Back to settings",
+  "yaml.rowHint": "View or edit the Kubernetes configuration",
+  "yaml.open": "Open YAML",
+  "security.label": "Permissions at run time",
+  "security.profile.mixed": "Set in YAML",
+  "security.about.mixed": "Its YAML has only some of the settings of Strict.",
+  "images.version": "Version",
+  "images.versionHint": "The image tag, such as 1.5.0",
+  "images.digestHint": "Pinned to a digest, so it always runs this exact image",
+  "images.private": "Private image",
+  "images.privateHint":
+    "The cluster pulls the image with this login. All containers of the service share it.",
+  "images.noLogin": "No login needed",
+  "images.logins": (names: string) => `Signs in with ${names}`,
+  "images.addLogin": "Add login",
+  "images.editLogin": "Edit login",
+  "images.removeLogin": "Remove login",
+  "form.unlimited": "No limit",
+  "form.memoryLimitHint": "For each replica. A replica that goes over it restarts.",
+  "form.memoryLimitTask": "A run that goes over it fails.",
+  "form.cpuLimitHint": "Work above it is slowed down.",
+  "form.reserved": "Reserved resources",
+  "form.reservedEach": (amounts: string) => `${amounts} for each replica`,
+  "form.reservedNone": "Nothing reserved",
+  "form.reservedCpu": (amount: string) => `${amount}`,
+  "form.reservedMemory": (amount: string) => `${amount}`,
+  "form.reservedHint": "The node sets this much aside for each replica, whether it uses it or not.",
+  "form.probeOff": "Not set up",
+  "form.probeAsks": (how: string, port: string) => `${how} on port ${port}`,
+  "form.probeNow": (check: string, every: string, failures: string) =>
+    `${check}, every ${every} s, fails after ${failures} in a row`,
+  "storage.none": "No volumes. Files are lost when the service restarts.",
+  "storage.said.added": (path: string) => `Add volume ${path}`,
+  "storage.said.removed": (path: string) => `Unmount ${path}`,
+  "storage.said.changed": (path: string, changes: string) => `Volume ${path}: ${changes}`,
+  "storage.dropNew": "Don't add",
+  "storage.unmounts": "Unmounts when applied; its data stays",
+  "storage.unmount": "Unmount volume",
+  "storage.unmountHint":
+    "The service no longer sees these files. The volume and its data stay in the project.",
+  "storage.editTitle": (path: string) => `Edit volume ${path}`,
+  "buildSource.fromSource": "Build from source",
+  "stopBuilding.hint": "The service keeps the image it runs now.",
+  "stopBuilding.stop": "Stop building",
+  "buildOptions.title": "Build options",
+  "buildOptions.directory": (path: string) => `Folder ${path}`,
+  "buildOptions.dockerfile": (path: string) => `Dockerfile ${path}`,
+  "buildOptions.variables": (n: number) => `${plural(n, "build variable", "build variables")}`,
   "part.variables": "Variables",
   "part.networking": "Networking",
   "part.storage": "Storage",
   "part.display-name": "Display name",
-  "form.serviceNameHint": (name: string) =>
-    `Leave blank to use the app label or workload name. The Kubernetes name stays ${name}.`,
+  "form.nameHint":
+    "Changes only the name shown here. Domains, addresses and the Kubernetes name stay the same, and nothing restarts.",
   "confirm.serviceName": (name: string, title: string) =>
     `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
   "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,
   "part.compute": "Compute",
-  "buildSource.hint":
-    "Zeabur Builder can build this service from a Git repository or from a folder on your computer.",
   "buildSource.title": "Source",
   "buildSource.image":
     "The service runs an image now. Build it from Git or from a folder instead, and each new build goes live.",
@@ -4683,7 +4769,6 @@ export const en = {
     "Run a command from this service on a schedule, such as a nightly cleanup or a report.",
   "tasks.none": "No scheduled tasks",
   "tasks.noneHint": "Add one to run a command from this service at set times.",
-  "tasks.another": "Run another command on a schedule",
   "tasks.add": "Add scheduled task",
   "tasks.paused": "Paused",
   "tasks.badName": (max: number) =>
@@ -4722,7 +4807,6 @@ export const en = {
   "tasks.allRuns": (n: number) => `Show all ${n} runs`,
   "tasks.pauseTitle": (name: string) => `Pause ${name}`,
   "tasks.resumeTitle": (name: string) => `Resume ${name}`,
-  "tasks.scheduleBlocked": "Fix the schedule to save.",
   "tasks.settingsHint": "Changes apply from the next run.",
   "tasks.overlapSkips": "A run is still going, and this task is set to skip the new run.",
   "tasks.replaceStops": (runs: string) =>
@@ -4737,7 +4821,6 @@ export const en = {
     `${host} uses your certificate. It expires on ${date}; replace it before then.`,
   "warn.issuerShared": (route: string, issuer: string, hosts: string) =>
     `${issuer} also signs the certificates of ${hosts}: Ingress ${route} names one issuer for all its domains.`,
-  "domainCert.open": (host: string) => `Certificate of ${host}`,
   "domainCert.gateway":
     "This domain's certificate comes from the cluster's Gateway. An administrator changes it there",
   "domainCert.title": (host: string) => `Certificate of ${host}`,
@@ -4831,7 +4914,6 @@ export const en = {
   "issuers.staging": "Staging",
   "issuers.wildcards": "signs wildcard domains",
   "issuers.noWildcard": "no wildcard domains",
-  "domainAccess.open": (host: string) => `Redirect for ${host}`,
   "domainAccess.title": (host: string) => `Redirect for ${host}`,
   "domainAccess.planTitle": (host: string) => `Change the redirect for ${host}`,
   "domainAccess.lead": "Keep the service on this domain, or send visitors to another domain.",
@@ -4865,13 +4947,11 @@ export const en = {
   "domainAccess.protected": "Password protected",
   "domainAccess.theRedirect": "this domain's redirect",
   "ingressAccess.heading": "Password and allowed IPs",
-  "ingressAccess.open": (name: string) => `Password and allowed IPs for ${name}`,
   "ingressAccess.title": (name: string) => `Password and allowed IPs for ${name}`,
   "ingressAccess.planTitle": (name: string) => `Change the password and IP settings of ${name}`,
   "ingressAccess.lead": (hosts: string) => `They apply to every domain on this Ingress (${hosts}).`,
   "ingressAccess.leadNoHost": "They apply to every request this Ingress serves.",
   "ingressAccess.theList": "the allowed IPs",
-  "domainPages.open": (host: string) => `Maintenance and error pages for ${host}`,
   "domainPages.title": (host: string) => `Maintenance and error pages for ${host}`,
   "domainPages.planTitle": (host: string) => `Change the pages of ${host}`,
   "domainPages.lead":
@@ -4935,13 +5015,11 @@ export const en = {
   "ports.external": "External port",
   "ports.externalHint":
     "Clients on the internet connect to this port. Leave it empty to use the service port.",
-  "addr.title": "Addresses",
-  "addr.about":
-    "Where clients connect to this service, for each of its Kubernetes Services. Every Service has an address in the cluster. A NodePort Service also opens its ports on the nodes. A LoadBalancer Service also gets an address from a load balancer, if the cluster supports load balancers.",
+  "addr.title": "Private addresses",
   "addr.internet": "Open to the internet",
   "addr.opens": (from: string) => `Opens ${from} to the internet`,
-  "addr.project": "In this project",
-  "addr.cluster": "From another project in this cluster",
+  "addr.project": "Services in this project",
+  "addr.cluster": "Services in other projects",
   "addr.node": "On the nodes",
   "addr.loadBalancer": "Load balancer",
   "addr.nodePortOnly": (port: number) => `Node port ${port}`,
@@ -4981,8 +5059,6 @@ export const en = {
   "useShared.badVariable": "Use letters, digits and _, not starting with a digit.",
   "useShared.exists": (name: string) => `The container already has ${name}.`,
   "useShared.already": (container: string) => `${container} already reads every key of it.`,
-  "vars.removeReference": (name: string, source: string) => `Remove ${name}, read from ${source}`,
-  "vars.removeReferenceSaid": (service: string, name: string) => `Remove ${name} from ${service}.`,
   "vars.referenceKept": (source: string) =>
     `${source} stays, with all its keys; only this variable goes.`,
   "useShared.stop": (name: string) => `Stop reading ${name}`,
@@ -5002,14 +5078,23 @@ export const en = {
     `Port ${port} opens on the nodes' addresses. If another program on a node already uses it, the port stays closed.`,
   "warn.passwordOverHttp": (hosts: string) =>
     `${hosts} has no HTTPS, so the password crosses the network in plain text.`,
-  "form.healthHint":
-    "Checks the cluster runs on each replica: whether it takes traffic, whether to restart it, and when it has started.",
   "draft.add": "Add to changes",
   "draft.pendingHere": "has changes waiting for review",
   "draft.count": (n: number) => plural(n, "change pending", "changes pending"),
+  "draft.variables": (removed: string, added: string, changed: string) =>
+    sentenceCase(
+      new Intl.ListFormat("en").format(
+        [
+          removed && `remove ${removed}`,
+          changed && `change ${changed}`,
+          added && `add ${added}`,
+        ].filter(Boolean),
+      ),
+    ),
+  "draft.rolls": "Applying replaces the replicas one at a time.",
+  "draft.interrupts": "Applying interrupts the service briefly.",
+  "draft.nextRun": "Takes effect from the next run.",
   "draft.review": "Review changes",
-  "draft.none": "No changes yet",
-  "draft.save": "Save",
   "draft.leaveTitle": "Leave without saving?",
   "draft.leaveBody": (n: number) =>
     `${plural(n, "change has", "changes have")} not been applied. Leaving discards ${n === 1 ? "it" : "them"}.`,
@@ -5046,7 +5131,7 @@ export const en = {
     n === 1
       ? "1 project could not be checked; its problems are not listed here."
       : `${n} projects could not be checked; their problems are not listed here.`,
-  "home.incidentsUnchecked":
+  "problems.unchecked":
     "Zeabur couldn't read all of the cluster's state, so a problem may be missing here.",
   "home.lastKnown": "Last known",
   "home.adoptTitle": "Existing namespaces",
@@ -5064,15 +5149,13 @@ export const en = {
   "origin.zeabur.hint": "Zeabur itself causes it. Report it with the copied diagnosis.",
   "fixer.componentOwner": "This needs the component's owner.",
   "fixer.componentOwner.lead": "This needs the component's owner: ",
-  "incident.domains": (n: number) => plural(n, "domain", "domains"),
-  "incident.nodesNotReady": (n: number) => `${n} nodes are not ready`,
-  "incident.nodesNotReporting": (n: number) => `${n} nodes stopped reporting to the cluster`,
-  "incident.nodesNotReady.fix":
-    "Check the machines behind them: whether they are on, their network, and their node agent (kubelet). Drain and replace one that won't come back.",
-  "incident.services": (n: number) => plural(n, "service", "services"),
-  "incident.servicesIn": (n: number, projects: number) =>
+  "problems.domains": (n: number) => plural(n, "domain", "domains"),
+  "problems.services": (n: number) => plural(n, "service", "services"),
+  "problems.servicesIn": (n: number, projects: number) =>
     `${plural(n, "service", "services")} in ${plural(projects, "project", "projects")}`,
-  "incident.causedBy": "Caused by",
+  "problems.same": (n: number) =>
+    n === 1 ? "1 more service has the same problem." : `${n} more services have the same problem.`,
+  "problems.causedBy": "Caused by",
   "timeline.truncated": "Showing the newest 200 changes; older ones are left out.",
   "timeline.empty":
     "Nothing has changed lately. The cluster keeps events for about an hour and one write per tool.",
@@ -5097,6 +5180,56 @@ export const en = {
   "trace.fixTitle": (address: string) => `Fix the way to ${address}`,
   "rollout.rollBack": (name: string) => `Roll back ${name}`,
   "rollout.rollBackButton": "Roll back",
+  "sentence.release.changed.first": () => "First deployment",
+  "sentence.release.changed.image": () => "Image updated",
+  "sentence.release.changed.variables": (p: P) =>
+    `${plural(Number(p.count), "variable", "variables")} changed`,
+  "sentence.release.changed.command": () => "Start command changed",
+  "sentence.release.changed.healthCheck": () => "Health check changed",
+  "sentence.release.changed.resources": () => "CPU or memory changed",
+  "sentence.release.changed.ports": () => "Ports changed",
+  "sentence.release.changed.storage": () => "Mounts changed",
+  "sentence.release.changed.containers": () => "Containers added or removed",
+  "sentence.release.changed.order": () => "Order changed",
+  "sentence.release.changed.other": (p: P) =>
+    `${plural(Number(p.count), "setting", "settings")} changed`,
+  "sentence.release.changed.reloaded": () => "Restarted for a changed config file or secret",
+  "sentence.release.changed.restarted": () => "Restarted",
+  "sentence.release.setting.image": (p: P) => `Image${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variable": (p: P) =>
+    `Variable ${p.name}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variablesFrom": (p: P) =>
+    `Variables from config files and secrets${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.command": (p: P) =>
+    `Start command${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.args": (p: P) =>
+    `Start arguments${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.readiness": (p: P) =>
+    `Readiness check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.liveness": (p: P) =>
+    `Liveness check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.startup": (p: P) =>
+    `Startup check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.cpuRequest": (p: P) =>
+    `CPU reserved${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.cpuLimit": (p: P) =>
+    `CPU maximum${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.memoryRequest": (p: P) =>
+    `Memory reserved${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.memoryLimit": (p: P) =>
+    `Memory maximum${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.ports": (p: P) => `Ports${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.mount": (p: P) =>
+    `Mount ${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.volume": (p: P) =>
+    `Volume ${p.name}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.container": (p: P) => `Container ${p.name}`,
+  "sentence.release.setting.variableOrder": (p: P) =>
+    `Order of variables${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.initContainerOrder": () => "Order of init containers",
+  "sentence.release.setting.containerOrder": () => "Order of containers",
+  "sentence.release.setting.field": (p: P) =>
+    `Other setting ${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.timeline.release": (p: P) =>
     `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
   "sentence.timeline.write.zeabur": (p: P) => `Zeabur last changed ${p.fields || "it"}.`,
@@ -5134,7 +5267,9 @@ export const en = {
   "sentence.timeline.warning.failedCreate": (p: P) =>
     `${p.service} couldn't create a replica (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.other": (p: P) =>
-    `${p.reason} on ${p.service} (${plural(Number(p.count), "time", "times")}).`,
+    p.reason === "BackOff"
+      ? `${p.service} failed to start and was retried ${plural(Number(p.count), "time", "times")}.`
+      : `${p.reason} on ${p.service} (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.termination.oomKilled": (p: P) =>
     `${containerEn(p)} ran out of memory and was stopped.`,
   "sentence.timeline.termination.exited": (p: P) =>

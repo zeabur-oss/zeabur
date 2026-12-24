@@ -9,45 +9,51 @@ When a service has a problem, check the output in the **Logs** tab first. Then o
 
 - Viewing logs, events, and usage requires permission to read the project. Opening a terminal or using **Files** requires permission to run commands in replicas (`pods/exec`). Developers in the project have this permission.
 - All of these features require a running replica. If the replica count is 0 or the replicas haven't started, the screen shows **No replica is running**.
-- Log **History** and usage **History** require additional storage services in the cluster. See the sections below.
+- Logs from replaced replicas and usage **History** require additional storage services in the cluster. See the sections below.
 
 ## View logs
 
 Open the service's **Logs** tab to see output from one replica.
 
 - If the service has multiple replicas or containers, use the **Replica** and **Container** selectors at the top to switch between them.
-- **Follow** keeps receiving new lines. It pauses when you scroll up. Click **Jump to latest** to return to the bottom.
-- Enter text in **Filter lines** to keep only matching lines. Start with `-` to exclude matching lines, such as `-healthz`.
+- **Live updates** keeps receiving new lines. It pauses when you scroll up. Click **Jump to latest** to return to the bottom.
+- Enter text in **Search logs** to keep only matching lines. Start with `-` to exclude matching lines, such as `-healthz`.
 - Filter by log level: **Error**, **Warning**, or **Info**.
-- **Previous** shows output from before the container last crashed or restarted. Check here first when investigating a crash.
-- **Download** saves the current logs to a file.
+- The run selector shows the **Current run** or the one **Before the last restart**. A replica that keeps crashing opens on the run before the restart, because the error is there.
+- **⋯** holds **Show time**, **Wrap lines**, **Download logs**, and **Open terminal**.
 
 ![The service's Logs tab, with a replica selector at the top, output from one replica, and filters for errors, warnings, and info](../images/shots/service-logs.avif)
 
-When a replica is replaced, its logs disappear from the cluster. Use **History** to read logs from replaced replicas.
+When a replica is replaced, its logs disappear from the cluster. To read logs from replaced replicas, choose a time range such as **Last 24 hours** in the run selector.
 
-### History
+### Logs from replaced replicas
 
-**History** lists logs from all replicas, including those that have been replaced. It reads from a log storage service and requires a cluster administrator to enable `proxy.enabled` in Zeabur OSS's Helm chart. By default, it reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
+A time range lists logs from all replicas, including those that have been replaced. It reads from a log storage service and requires a cluster administrator to enable `proxy.enabled` in Zeabur OSS's Helm chart. By default, it reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
 
 ## View events
 
 Open the service's **Deployments** tab and switch to **Events**. It lists Kubernetes events, such as which node a replica was scheduled on, image downloads, failed health checks, and memory limit violations (OOMKilled), with the newest events first. Click **Warnings** to show only warnings.
 
-Kubernetes keeps events for about an hour. For older problems, check log **History**.
+Kubernetes keeps events for about an hour. For older problems, choose a time range in **Logs**.
 
 ## View usage
 
 Open the service's **Usage** tab:
 
-- **Current usage**: CPU and memory usage for each replica, alongside its reserved resources and maximums. A replica whose container last stopped because it went over its memory maximum (`OOMKilled`) is marked **Out of memory**, with a note above the table. This requires metrics-server in the cluster. If it isn't installed, click **Install** to see the commands to run on the server.
-- **History**: A usage chart over time, with markers for OOMKilled events and restarts. This requires Prometheus-compatible metrics storage, such as VictoriaMetrics or Prometheus. If none is installed, click **Install VictoriaMetrics**. If you already have one, click **Choose another store** and specify its Kubernetes Service.
+- **CPU** and **Memory** each show the current usage of all replicas and its share of the maximum, then a chart over time. The long-dashed line is the maximum, the dotted line is what is reserved, dots mark restarts, and triangles mark a replica that ran out of memory (`OOMKilled`). Point at one chart to see the same time in the other.
+- At the top, choose the time range, up to 7 days, and whether the charts show each replica or the total.
+- **Volumes** shows how full each mounted volume is. For a database that an operator runs, see **Storage** in its **Overview**.
+- **Replicas** lists the current usage of each replica, and marks one that ran out of memory or uses more memory than it reserves.
 
-Once a cluster administrator enables `proxy.enabled` in the Helm chart, Viewers and Developers can see **History** for their own projects. Zeabur Proxy checks that you're a member of the project and limits queries to that project's metrics. If the proxy isn't enabled, or you select another storage service in settings, Zeabur OSS reads the storage service directly. Anyone who can read it this way can see metrics for all projects, so only administrators have access.
+Current usage needs metrics-server in the cluster. Without it, the page still shows what is reserved and the maximum. Click **Install** to add it.
 
-![The service's Usage tab, with current CPU and memory usage for each replica at the top and a historical usage chart below](../images/shots/service-usage.avif)
+Charts, restart times, and volume usage need Prometheus-compatible metrics storage, such as VictoriaMetrics or Prometheus. If none is installed, the page shows current usage as bars. Click **Install VictoriaMetrics**, or if you already have a store, click **Choose another store** and specify its Kubernetes Service.
 
-If usage consistently exceeds reserved resources or a replica runs out of memory, adjust **Compute** in [Adjust replicas, resources, and health checks](./service-settings.mdx).
+Once a cluster administrator enables `proxy.enabled` in the Helm chart, Viewers and Developers can see the charts for their own projects. Zeabur Proxy checks that you're a member of the project and limits queries to that project's metrics. If the proxy isn't enabled, or you select another storage service in settings, Zeabur OSS reads the storage service directly. Anyone who can read it this way can see metrics for all projects, so only administrators have access.
+
+![The service's Usage tab, with one chart for CPU and one for memory, each with the current value, the reserved amount, the maximum, and restarts](../images/shots/service-usage.avif)
+
+If usage consistently exceeds reserved resources or a replica runs out of memory, adjust the settings under **Replicas and resources** as described in [Adjust replicas, resources, and health checks](./service-settings.mdx).
 
 ## Open a terminal
 
@@ -57,6 +63,8 @@ If usage consistently exceeds reserved resources or a replica runs out of memory
 ### Open the terminal
 
 Click the replica count at the top of the service's page, then click **Terminal** on a replica. The terminal opens at the bottom of the page and connects to that replica. You can also open it from **Logs** or search.
+
+To open a terminal in another service without leaving the page, click **Terminal** at the bottom of the sidebar. Choose the service or database, then click **Connect** on a replica. Click `+` beside the open terminals to add another one.
 
 </Step>
 <Step>
@@ -110,7 +118,7 @@ File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't ha
 
 ## Open a kubectl terminal
 
-To use kubectl or helm in the browser, select **Open kubectl terminal** from the terminal area at the bottom of the page or from search. Zeabur OSS starts a temporary container for you in the `zeabur-terminals` namespace. The kubectl and helm commands inside run as you, with your permissions, and default to the current project.
+To use kubectl or helm in the browser, click **Terminal** at the bottom of the sidebar, choose **kubectl**, and click **Connect**. You can also select **Open kubectl terminal** from search. Zeabur OSS starts a temporary container for you in the `zeabur-terminals` namespace. The kubectl and helm commands inside run as you, with your permissions, and default to the current project.
 
 If you open it outside a project, such as on the **Cluster** page, it opens a cluster-wide kubectl terminal. Check that the dialog title is **Open a kubectl terminal for the cluster**. It defaults to the `default` namespace, and you can work in any namespace you have permission to access.
 
@@ -122,9 +130,9 @@ These examples use the project `demo` and Deployment `web`.
 
 | Zeabur OSS action | kubectl |
 | --- | --- |
-| **Logs**, **Follow** | `kubectl -n demo logs deployment/web -f` |
+| **Logs**, **Live updates** | `kubectl -n demo logs deployment/web -f` |
 | Select a replica and container | `kubectl -n demo logs web-7c9d8b6f5-x2k4p -c web` |
-| **Previous** | `kubectl -n demo logs web-7c9d8b6f5-x2k4p --previous` |
+| **Before the last restart** | `kubectl -n demo logs web-7c9d8b6f5-x2k4p --previous` |
 | **Events** | `kubectl -n demo events --for deployment/web` |
 | **Current usage** | `kubectl -n demo top pod -l app.kubernetes.io/name=web` |
 | **Terminal** | `kubectl -n demo exec -it deployment/web -- sh` |
@@ -168,7 +176,7 @@ Set `name` under `subjects` to that person's Kubernetes username.
 
 ## Verify the result
 
-**Logs** shows the replica's output. With **Follow** enabled, new lines keep appearing. The terminal is connected once its prompt appears. In a debug container, the top of the panel shows **Connected to the debug container**.
+**Logs** shows the replica's output. With **Live updates** enabled, new lines keep appearing. The terminal is connected once its prompt appears. In a debug container, the top of the panel shows **Connected to the debug container**.
 
 ```sh
 kubectl -n demo get pod -l app.kubernetes.io/name=web -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.ephemeralContainers[*].name}{"\n"}{end}'
@@ -185,7 +193,7 @@ The first command lists each replica and its debug containers. Replicas where yo
 | **No replica is running** | The service's replica count is 0, or the replicas haven't started. Check **Overview** for the cause. |
 | **No previous run: the container hasn't restarted yet.** | The container hasn't crashed. Check the logs for the current run instead. |
 | **Log history isn't turned on** | Ask an administrator to enable `proxy.enabled` in the Helm chart. |
-| **History** stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
+| **History** of logs or usage stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
 | **Live usage requires metrics-server.** | Click **Install**, or ask an administrator to install metrics-server. |
 | **Closed after 15 minutes without input or output.** | Click **Reopen**. |
 | The terminal doesn't respond and says permission is required | Give the Role and RoleBinding shown on the screen to an administrator to apply. |

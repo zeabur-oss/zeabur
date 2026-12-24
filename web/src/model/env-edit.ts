@@ -46,12 +46,9 @@ export function rowState(row: EnvRow): RowState {
 }
 
 /** An added row nothing has been typed in. */
-const blank = (row: EnvRow) => !row.was && row.name.trim() === "" && row.value === ""
+export const isBlank = (row: EnvRow) => !row.was && row.name.trim() === "" && row.value === ""
 
-const live = (row: EnvRow) => !row.removed && !blank(row)
-
-export const editedCount = (rows: readonly EnvRow[]) =>
-  rows.filter((row) => !blank(row) && rowState(row) !== "same").length
+const live = (row: EnvRow) => !row.removed && !isBlank(row)
 
 /** What is wrong with each edited row's name; `taken` holds, by container, the names another
  * source (a database, Kubernetes) already sets. A row as stored has no problem. */
@@ -99,8 +96,7 @@ const keepsName = (row: EnvRow): EnvRow =>
   row.was && keepsNameOf(row) ? { ...row, name: row.was.name } : row
 
 /** Whether the row reads a key that was there before the editor opened, so it keeps its name. */
-export const keepsNameOf = (row: EnvRow) =>
-  row.from !== undefined && !row.moved && row.was !== undefined
+const keepsNameOf = (row: EnvRow) => row.from !== undefined && !row.moved && row.was !== undefined
 
 /** The `env` edits of each container that has any: removals first, then what is set. A row
  * moved into or out of a key keeps its place in `env`; a new value of a referenced key changes
@@ -131,6 +127,28 @@ export function changesOf(
     ]
     return changes.length > 0 ? [{ container, changes }] : []
   })
+}
+
+/** The variables `changes` edit, by what happens to each; nothing when they edit anything else. */
+export function variableEdits(
+  changes: readonly Schemas.Change[],
+  service: { containers: { name: string; env: { name: string }[] }[] },
+) {
+  if (changes.some(({ op }) => op !== "env" && op !== "create")) return undefined
+  const edits = changes.flatMap((change) => {
+    if (change.op !== "env") return []
+    const own = service.containers.find((c) => c.name === change.container) ?? service.containers[0]
+    const has = new Set(own?.env.map((env) => env.name))
+    return change.changes.map((edit) => ({ ...edit, had: has.has(edit.name) }))
+  })
+  if (edits.length === 0) return undefined
+  const named = (which: (edit: (typeof edits)[number]) => boolean) =>
+    edits.filter(which).map((edit) => edit.name)
+  return {
+    added: named((edit) => edit.op === "set" && !edit.had),
+    changed: named((edit) => edit.op === "set" && edit.had),
+    removed: named((edit) => edit.op === "remove"),
+  }
 }
 
 /** The keys to write, by object: the value of each row moved into a key. A removed or

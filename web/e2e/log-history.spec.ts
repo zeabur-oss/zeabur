@@ -27,11 +27,16 @@ async function stub(page: Page, body: LogHistory) {
   await answer(page, "getServiceLogHistory", [namespace, "deployment", service], body)
 }
 
+async function chooseRun(page: Page, name: string) {
+  const run = page.getByRole("combobox", { name: "Run" })
+  await run.click()
+  await page.getByRole("option", { name }).click()
+  await expect(run).toHaveText(name)
+}
+
 async function openHistory(page: Page) {
   await page.goto(logsPage)
-  const toggle = page.getByRole("button", { name: "History", exact: true })
-  await toggle.click()
-  await expect(toggle).toHaveAttribute("aria-pressed", "true")
+  await chooseRun(page, "Last hour")
   return page.getByRole("tabpanel", { name: "Logs" })
 }
 
@@ -45,7 +50,7 @@ test("without Zeabur Proxy, history says how it is turned on", async ({ page }) 
   await expect(logs).toContainText("install VictoriaLogs")
   // History is every replica's: no replica to pick, nothing to follow.
   await expect(logs.getByRole("button", { name: /^Replica / })).toHaveCount(0)
-  await expect(logs.getByRole("button", { name: "Follow" })).toHaveCount(0)
+  await expect(logs.getByRole("button", { name: "Live updates" })).toHaveCount(0)
 })
 
 test("history shows replaced replicas' lines, oldest first, and keeps the range", async ({
@@ -73,8 +78,7 @@ test("history shows replaced replicas' lines, oldest first, and keeps the range"
   await expect(logs.getByRole("button", { name: /^Error/ })).toContainText("1")
 
   const asked = page.waitForRequest((request) => request.url().includes("range=7d"))
-  await logs.getByRole("combobox", { name: "Range" }).click()
-  await page.getByRole("option", { name: "7d" }).click()
+  await chooseRun(page, "Last 7 days")
   await asked
 })
 
@@ -98,7 +102,7 @@ test("history in each state: not allowed, not answering, cut at the limit", asyn
   }
   await stub(page, logHistory({ error: down }))
   await page.reload()
-  await page.getByRole("button", { name: "History", exact: true }).click()
+  await chooseRun(page, "Last hour")
   await expect(logs).toContainText("The log store did not respond.")
   await expect(logs).toContainText("VictoriaLogs did not answer in 30 s")
 
@@ -115,7 +119,7 @@ test("history in each state: not allowed, not answering, cut at the limit", asyn
     ),
   )
   await page.reload()
-  await page.getByRole("button", { name: "History", exact: true }).click()
+  await chooseRun(page, "Last hour")
   await expect(logs).toContainText("Latest 2 lines")
 })
 

@@ -1,199 +1,230 @@
-import { useLocation } from "@tanstack/react-router"
-import { lazy, Suspense, useEffect, type ReactNode } from "react"
-
 import { useQuery } from "@tanstack/react-query"
+import { lazy, Suspense } from "react"
+import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import type { Schemas } from "@/api/client"
 import { buildsQuery } from "@/api/queries"
-import { Part as PartOf, PartNav } from "@/components/part-nav"
+import { GateNote, useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
-import { cn } from "@/lib/utils"
 import { useDraft } from "@/components/plan/draft"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
-import { useT } from "@/i18n"
+import { ManagedNote } from "@/components/rename"
+import {
+  GatedSettings,
+  ReadOnlySettings,
+  SettingButton,
+  SettingRow,
+  SettingRows,
+  SettingsGroup,
+  useReadOnly,
+} from "@/components/setting-rows"
+import { useI18n, useT } from "@/i18n"
+import { formatDate } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { buildsOf } from "@/model/builds"
 import { isTask, type Network, type Service } from "@/model/service"
+import { serviceSettingsSections } from "@/modules/service-settings"
 import { refusedPlaces } from "@/routes/project/data"
-import type { ServiceMode, SettingsPart } from "@/routes/search"
-import { StorageTab } from "@/routes/service/storage"
-import { ModeSwitch } from "@/routes/service/views"
+import type { ServiceMode } from "@/routes/search"
 import { YamlTab } from "@/routes/service/yaml"
+import { Button } from "@zeabur-oss/design-system/components/button"
 
-const DisplayName = lazy(() =>
-  import("@/routes/service/settings").then((m) => ({ default: m.DisplayNameSection })),
-)
-const Compute = lazy(() =>
-  import("@/routes/service/settings").then((m) => ({
-    default: m.ComputeSection,
-  })),
-)
-const BuildSection = lazy(() =>
-  import("@/routes/service/settings").then((m) => ({
-    default: m.BuildSection,
-  })),
-)
-const ImageSection = lazy(() =>
-  import("@/routes/service/image-settings").then((m) => ({ default: m.ImageSection })),
-)
-const ImageUpdates = lazy(() =>
-  import("@/routes/service/image-updates").then((m) => ({
-    default: m.ImageUpdatesSection,
-  })),
-)
-const Security = lazy(() =>
-  import("@/routes/service/security").then((m) => ({
-    default: m.SecuritySection,
-  })),
-)
-const Tasks = lazy(() =>
-  import("@/routes/service/tasks").then((m) => ({
-    default: m.TasksSection,
-  })),
-)
-const ScheduleSection = lazy(() =>
-  import("@/routes/service/tasks").then((m) => ({
-    default: m.ScheduleSection,
-  })),
-)
-const HealthChecks = lazy(() =>
-  import("@/routes/service/settings").then((m) => ({
-    default: m.HealthChecksSection,
-  })),
-)
+// One chunk for the rows: a chunk of its own for each moves shared code onto the first page load.
+const rows = () => import("@/routes/service/settings")
+const BuildRows = lazy(() => rows().then((m) => ({ default: m.BuildRows })))
+const ImageRows = lazy(() => rows().then((m) => ({ default: m.ImageRows })))
+const ImageUpdateRows = lazy(() => rows().then((m) => ({ default: m.ImageUpdateRows })))
+const ComputeRows = lazy(() => rows().then((m) => ({ default: m.ComputeRows })))
+const HealthCheckRows = lazy(() => rows().then((m) => ({ default: m.HealthCheckRows })))
+const StorageRows = lazy(() => rows().then((m) => ({ default: m.StorageRows })))
+const StorageBackups = lazy(() => rows().then((m) => ({ default: m.StorageBackups })))
+const ScheduleRow = lazy(() => rows().then((m) => ({ default: m.ScheduleRow })))
+const TaskRows = lazy(() => rows().then((m) => ({ default: m.TaskRows })))
+const SecurityRow = lazy(() => rows().then((m) => ({ default: m.SecurityRow })))
+const DisplayNameRow = lazy(() => rows().then((m) => ({ default: m.DisplayNameRow })))
 
-/** Display name, build, images, automatic updates, schedule, compute, health checks, storage, security and scheduled tasks, one under the other;
- * Images and build settings have their own review. */
-export function SettingsTab({
-  project,
-  service,
-  network,
-  unreadable,
-  mode,
-  onMode,
-}: {
+interface Props {
   project: string
   service: Service
   network: Network
   unreadable: Schemas.Status[]
   mode?: ServiceMode
   onMode: (mode?: ServiceMode) => void
-}) {
+  onDelete: () => void
+}
+
+/** Every setting of the service on one page, or its YAML. */
+export function SettingsTab(props: Props) {
+  const { project, service, mode, onMode } = props
   const t = useT()
   const draft = useDraft()
-  const hash = useLocation({ select: (l) => l.hash })
-  const data = useQuery(buildsQuery(project)).data
-  const builds = buildsOf(service, data?.builds)
-  const parts = partsOf(service, builds.length > 0)
-
-  useEffect(() => {
-    if (!hash || mode) return
-    document.getElementById(hash)?.scrollIntoView({ block: "start" })
-  }, [hash, mode])
-
   return (
-    <div className="flex flex-col gap-6">
-      <ModeSwitch tab="settings" mode={mode} onMode={onMode}>
-        {mode ? null : (
-          <PartNav
-            label={t("settings.sections")}
-            parts={parts}
-            name={(part) => t(`part.${part}`)}
-            mark={(part) => (draft?.parts.includes(part) ? <PendingMark /> : null)}
-          />
-        )}
-      </ModeSwitch>
-      {mode === "yaml" ? <YamlTab project={project} service={service} /> : null}
+    <>
+      {mode === "yaml" ? (
+        <div className="flex flex-col gap-4">
+          <Button variant="ghost" size="sm" className="self-start" onClick={() => onMode()}>
+            <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
+            {t("yaml.back")}
+          </Button>
+          <YamlTab project={project} service={service} />
+        </div>
+      ) : null}
       {/* Kept while the YAML shows, so edits typed here stay in the draft. */}
       <div key={draft?.generation} hidden={mode === "yaml"} className="flex min-w-0 flex-col gap-8">
         <Suspense fallback={<LoadingRows label={t("common.loading")} rows={4} />}>
-          <Part id="display-name">
-            <DisplayName key={service.displayName} project={project} service={service} />
-          </Part>
-          {parts.includes("build") ? (
-            <Part id="build">
-              <BuildSection
-                project={project}
-                service={service}
-                builds={builds}
-                keelWebhook={data?.keelWebhook ?? ""}
-              />
-            </Part>
-          ) : null}
-          {imageSections.map(([id, Section]) =>
-            parts.includes(id) ? (
-              <Part key={id} id={id}>
-                <Section project={project} service={service} />
-              </Part>
-            ) : null,
-          )}
-          {parts.includes("schedule") ? (
-            <Part id="schedule">
-              <ScheduleSection project={project} service={service} />
-            </Part>
-          ) : null}
-          <Part id="compute">
-            <Compute project={project} service={service} />
-          </Part>
-          {parts.includes("health-checks") ? (
-            <Part id="health-checks">
-              <HealthChecks project={project} service={service} network={network} />
-            </Part>
-          ) : null}
-          <Part id="storage">
-            <div className="flex flex-col gap-4">
-              <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.claims)} />
-              <StorageTab project={project} service={service} />
-            </div>
-          </Part>
-          {parts.includes("security") ? (
-            <Part id="security">
-              <Security project={project} service={service} />
-            </Part>
-          ) : null}
-          {parts.includes("tasks") ? (
-            <Part id="tasks">
-              <Tasks project={project} service={service} />
-            </Part>
-          ) : null}
+          <Settings {...props} />
         </Suspense>
       </div>
-    </div>
+    </>
   )
 }
 
-const imageSections = [
-  ["images", ImageSection, (service: Service) => service.kind !== "Job"],
-  // Built services deploy through their Build settings.
-  ["updates", ImageUpdates, (service: Service, built: boolean) => !built && service.imageUpdates],
-] as const
-
-function partsOf(service: Service, built: boolean): SettingsPart[] {
+function Settings({ project, service, network, unreadable, onMode, onDelete }: Props) {
+  const t = useT()
+  const gate = useGate(project, "changeServices")
+  const managed = service.provenance.tool ?? undefined
   const task = isTask(service.kind)
-  // A long-running service without a Build may connect a repository there.
-  return [
-    "display-name",
-    ...(built || !task ? (["build"] as const) : []),
-    ...imageSections.filter(([, , visible]) => visible(service, built)).map(([id]) => id),
-    ...(service.schedule ? (["schedule"] as const) : []),
-    "compute",
-    ...(task ? [] : (["health-checks"] as const)),
-    "storage",
-    // A Job's pod template can't change.
-    ...(service.kind === "Job" ? [] : (["security"] as const)),
-    ...(task ? [] : (["tasks"] as const)),
-  ]
+  return (
+    <ReadOnlySettings value={!!managed || !gate.open}>
+      {managed ? <ManagedNote tool={managed} /> : <GateNote gate={gate} />}
+      <Source project={project} service={service} />
+      <SettingsGroup title={t(task ? "settings.group.resources" : "settings.group.compute")}>
+        <SettingRows id="compute">
+          <ComputeRows project={project} service={service} />
+        </SettingRows>
+      </SettingsGroup>
+      {task ? null : (
+        <SettingsGroup title={t("form.health")}>
+          <SettingRows id="health-checks">
+            <HealthCheckRows project={project} service={service} network={network} />
+          </SettingRows>
+        </SettingsGroup>
+      )}
+      <SettingsGroup title={t("settings.group.storage")}>
+        <SettingRows id="storage">
+          <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.claims)} />
+          <GatedSettings project={project} action="changeStorage">
+            <StorageRows project={project} service={service} />
+          </GatedSettings>
+        </SettingRows>
+        <Schedules project={project} service={service} />
+      </SettingsGroup>
+      <StorageBackups project={project} service={service} />
+      <SettingsGroup title={t("settings.group.run")}>
+        {/* A Job's pod template can't change. */}
+        {service.kind === "Job" ? null : (
+          <SettingRows id="security">
+            {serviceSettingsSections
+              .filter((s) => s.applies(service))
+              .map(({ module, Section }) => (
+                <Section key={module} project={project} service={service} />
+              ))}
+            <SecurityRow project={project} service={service} />
+          </SettingRows>
+        )}
+        <YamlRow onOpen={() => onMode("yaml")} />
+      </SettingsGroup>
+      <NameAndDeletion service={service} onDelete={onDelete} />
+    </ReadOnlySettings>
+  )
 }
 
-function Part({ id, children }: { id: SettingsPart; children: ReactNode }) {
+/** Where the service's image comes from: its source and builds, the image and its registry, and
+ * which new versions it takes on its own. */
+function Source({ project, service }: { project: string; service: Service }) {
+  const t = useT()
+  const data = useQuery(buildsQuery(project)).data
+  const builds = buildsOf(service, data?.builds)
+  const built = builds.length > 0
+  const job = service.kind === "Job"
+  if (job && !built) return null
+  const build = (
+    <SettingRows key="build" id="build">
+      <BuildRows
+        project={project}
+        service={service}
+        builds={builds}
+        keelWebhook={data?.keelWebhook ?? ""}
+      />
+    </SettingRows>
+  )
+  const image = job ? null : (
+    <SettingRows key="images" id="images">
+      <ImageRows project={project} service={service} />
+    </SettingRows>
+  )
+  const updates = (
+    <SettingRows key="updates" id="updates">
+      <ImageUpdateRows service={service} />
+    </SettingRows>
+  )
+  return (
+    <SettingsGroup title={t("settings.group.source")}>
+      {/* Keyed, so the drawer that connects a source stays open when its first Build arrives. */}
+      {built ? [build, image] : [image, updates, isTask(service.kind) ? null : build]}
+    </SettingsGroup>
+  )
+}
+
+/** A CronJob's own schedule, or the tasks that run a service's image at set times. */
+function Schedules({ project, service }: { project: string; service: Service }) {
+  const gate = useGate(project, "changeServices")
+  if (service.schedule)
+    return (
+      <SettingRows id="schedule">
+        <ScheduleRow service={service} />
+      </SettingRows>
+    )
+  if (isTask(service.kind)) return null
+  return (
+    // A task is a CronJob of its own, so it can be added to a service that another tool manages.
+    <ReadOnlySettings value={!gate.open}>
+      <SettingRows id="tasks">
+        <TaskRows project={project} service={service} />
+      </SettingRows>
+    </ReadOnlySettings>
+  )
+}
+
+function YamlRow({ onOpen }: { onOpen: () => void }) {
   const t = useT()
   return (
-    <PartOf id={id} label={t(`part.${id}`)}>
-      {children}
-    </PartOf>
+    <ReadOnlySettings value={false}>
+      <SettingRow label="YAML" hint={t("yaml.rowHint")}>
+        <SettingButton onClick={onOpen}>{t("yaml.open")}</SettingButton>
+      </SettingRow>
+    </ReadOnlySettings>
   )
 }
 
-/** A pending edit's mark, beside a part's link or a tab. */
+function NameAndDeletion({ service, onDelete }: { service: Service; onDelete: () => void }) {
+  const { t, locale } = useI18n()
+  const readOnly = useReadOnly()
+  return (
+    <SettingsGroup title={t(readOnly ? "settings.group.name" : "settings.group.nameAndDelete")}>
+      <SettingRows id="display-name">
+        <DisplayNameRow key={service.displayName} service={service} />
+      </SettingRows>
+      {service.createdAt ? (
+        <ReadOnlySettings value>
+          <SettingRow
+            label={t("settings.createdAt")}
+            value={formatDate(service.createdAt, locale)}
+          />
+        </ReadOnlySettings>
+      ) : null}
+      {readOnly ? null : (
+        <SettingRow label={t("service.delete")} hint={t("settings.deleteHint")}>
+          <Button variant="secondary-destructive" size="sm" onClick={onDelete}>
+            {t("service.delete")}
+          </Button>
+        </SettingRow>
+      )}
+    </SettingsGroup>
+  )
+}
+
+/** A pending edit's mark on a tab. */
 export function PendingMark({ className }: { className?: string }) {
   const t = useT()
   return (
