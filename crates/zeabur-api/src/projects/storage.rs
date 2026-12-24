@@ -383,11 +383,7 @@ fn claim(
     ClaimStorage {
         origin: ObjectReference::complete("v1", "PersistentVolumeClaim", Some(project), &name),
         claim: name,
-        owned: claim
-            .metadata
-            .owner_references
-            .as_ref()
-            .is_some_and(|owners| !owners.is_empty()),
+        owned: !zeabur_graph::OwnerGraph::references(&claim.metadata).is_empty(),
         storage_class,
         capacity: claim
             .status
