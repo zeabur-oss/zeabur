@@ -13963,6 +13963,16 @@ export type GetPrivateAddressParams = {
   port: number
 }
 
+export type GetProjectTimelineParams = {
+  /**
+   * `true`: only what people and tools changed, without warnings, stops and the writes of the
+   * cluster's controllers.
+   */
+  changes?: boolean
+  /** Only the entries of this workload, as `Deployment/web`. */
+  workload?: string
+}
+
 const getHeaders = (
   ...sources: (
     | RequestInit["headers"]
@@ -17370,8 +17380,23 @@ export const getTerminalAccessRequest = async (
   })
 }
 
-export const getGetProjectTimelineUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
+export const getGetProjectTimelineUrl = (
+  project: ProjectName,
+  params?: GetProjectTimelineParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/timeline?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
 }
 
 /**
@@ -17380,9 +17405,10 @@ last write, warnings folded by reason and containers that stopped, for every wor
  */
 export const getProjectTimeline = async (
   project: ProjectName,
+  params?: GetProjectTimelineParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<Timeline> => {
-  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project), {
+  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project, params), {
     ...options,
     method: "GET",
   })

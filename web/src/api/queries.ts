@@ -644,7 +644,17 @@ export const serviceTimelineQuery = (project: string, kind: string, name: string
 export const projectTimelineQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "timeline"],
-    queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, { signal }),
+    queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, undefined, { signal }),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  })
+
+/** What people and tools changed in the project, or in one workload of it ("Deployment/web"). */
+export const projectChangesQuery = (project: string, workload?: string) =>
+  queryOptions({
+    queryKey: ["project", project, "timeline", "changes", workload],
+    queryFn: async ({ signal }) =>
+      await zeabur.getProjectTimeline(project, { changes: true, workload }, { signal }),
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
   })

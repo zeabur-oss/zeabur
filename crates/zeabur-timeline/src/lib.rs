@@ -676,6 +676,19 @@ pub fn of_workload(
     Ok(out)
 }
 
+impl TimelineEntry {
+    /// Whether a person or a tool changed the workload. Warnings and stops are no changes, and
+    /// the cluster's own controllers only carry out what others asked for.
+    #[must_use]
+    pub fn is_change(&self) -> bool {
+        matches!(self.kind, EntryKind::Release | EntryKind::Write)
+            && self
+                .writer
+                .as_ref()
+                .is_none_or(|writer| writer.tool != ManagerTool::Controller)
+    }
+}
+
 /// Newest first, then by kind, at most [`LIMIT`]; whether some were left out.
 #[must_use]
 pub fn newest(mut items: Vec<TimelineEntry>) -> (Vec<TimelineEntry>, bool) {

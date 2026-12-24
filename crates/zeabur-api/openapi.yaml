@@ -5636,6 +5636,20 @@ paths:
         required: true
         schema:
           $ref: "#/components/schemas/ProjectName"
+      - name: changes
+        in: query
+        description: |-
+          `true`: only what people and tools changed, without warnings, stops and the writes of the
+          cluster's controllers.
+        required: false
+        schema:
+          type: boolean
+      - name: workload
+        in: query
+        description: Only the entries of this workload, as `Deployment/web`.
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           content:

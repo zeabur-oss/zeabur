@@ -3,11 +3,6 @@ import type { Schemas } from "@/api/client"
 
 type Entry = Schemas.TimelineEntry
 
-/** Whether someone or a tool changed the service. Warnings and crashes are no changes, and the
- * cluster's own controllers only carry out what others asked for. */
-export const isChange = (entry: Entry) =>
-  (entry.kind === "release" || entry.kind === "write") && entry.writer?.tool !== "controller"
-
 export const workloadKey = ({ kind, name }: { kind: string; name: string }) => `${kind}/${name}`
 
 const DAY = 86_400_000

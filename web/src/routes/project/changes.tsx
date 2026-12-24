@@ -4,7 +4,7 @@ import { useMemo } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
-import { projectQuery, projectTimelineQuery } from "@/api/queries"
+import { projectQuery, projectChangesQuery } from "@/api/queries"
 import { useDatabases } from "@/components/databases"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -13,7 +13,7 @@ import { useI18n, useSentence, useT } from "@/i18n"
 import { databaseKind, databaseLink, serviceLink } from "@/lib/place"
 import { shownZone } from "@/lib/stores"
 import { workloadsOf } from "@/model/database-parts"
-import { daysOf, isChange, versionsOf, workloadKey } from "@/model/project-changes"
+import { daysOf, versionsOf, workloadKey } from "@/model/project-changes"
 import { serviceTitle } from "@/model/service"
 import { writerOf } from "@/routes/project/side"
 import { Row } from "@/routes/service/deployment-row"
@@ -60,9 +60,7 @@ export function ChangesPage() {
   const { service } = route.useSearch()
   const navigate = route.useNavigate()
   const named = useChanged(project)
-  const timeline = useQuery(projectTimelineQuery(project))
-  const all = timeline.data?.items.filter(isChange) ?? []
-  const shown = service ? all.filter((entry) => workloadKey(entry.workload) === service) : all
+  const timeline = useQuery(projectChangesQuery(project, service))
   const choices = [
     { value: "", label: t("projectChanges.allServices") },
     ...[...named]
@@ -88,7 +86,7 @@ export function ChangesPage() {
       {timeline.data ? (
         <>
           <Unread errors={timeline.data.errors} />
-          <Days project={project} entries={shown} named={named} />
+          <Days project={project} entries={timeline.data.items} named={named} />
           <p className="text-xs text-tertiary">
             {t(timeline.data.truncated ? "projectChanges.newestOnly" : "projectChanges.held")}
           </p>

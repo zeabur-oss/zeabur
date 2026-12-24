@@ -144,4 +144,24 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{project}");
         assert_eq!(project["items"], body["items"]);
     }
+
+    #[tokio::test]
+    async fn a_project_timeline_can_hold_only_the_changes_of_one_workload() {
+        let app = app(&cluster());
+        for (workload, expected) in [
+            ("Deployment/web", vec!["release", "release"]),
+            ("Deployment/api", vec![]),
+        ] {
+            let path = format!("/api/v1/projects/shop/timeline?changes=true&workload={workload}");
+            let (status, body) = send(&app, "GET", &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let kinds: Vec<&str> = body["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["kind"].as_str().unwrap())
+                .collect();
+            assert_eq!(kinds, expected, "{workload}");
+        }
+    }
 }
