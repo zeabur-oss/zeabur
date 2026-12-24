@@ -14,8 +14,9 @@
 //!   the program listens on, declared or not, so a number is only named when the containers declare
 //!   ports and none of them is it [k8s-service-ports]. Restartable init containers can supply a
 //!   named port on the Service's protocol [k8s-find-port].
-//! - **No ready pod.** A Service sends only to ready pods; with none ready it has no endpoint
-//!   [k8s-service].
+//!
+//! A Service with no ready pod is not told here: what keeps the pods from being ready is.
+//!
 //! - **Route not accepted.** A Gateway accepts an `HTTPRoute`, and resolves its backends, per
 //!   parent; `Accepted` or `ResolvedRefs` set to `False` means its requests do not reach the
 //!   Service [gateway-route-status].
@@ -34,7 +35,7 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
-    DiagnosisKind, Endpoint, Evidence, Health, HttpRouteExt, Message, ObjectReference, Service,
+    DiagnosisKind, Endpoint, Evidence, HttpRouteExt, Message, ObjectReference, Service,
     WorkloadKind,
 };
 
@@ -280,7 +281,7 @@ pub(super) fn unreachable(
     }
     let name = workload.name();
     let ports = declared(workload);
-    let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<Evidence>, when| {
+    let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<Evidence>| {
         let sentence = |part: &str| {
             params.iter().fold(
                 Message::new(&format!("diagnosis.unreachable.{part}.{cause}"))
@@ -294,7 +295,7 @@ pub(super) fn unreachable(
             "",
             (sentence("cause"), sentence("why"), sentence("fix")),
             evidence,
-            when,
+            None,
         );
     };
 
@@ -313,7 +314,6 @@ pub(super) fn unreachable(
                     .into_iter()
                     .map(|(_, origin)| origin.into())
                     .collect(),
-                None,
             );
         }
         return;
@@ -331,40 +331,19 @@ pub(super) fn unreachable(
                         ("ports", describe(&ports)),
                     ],
                     vec![port.origin.clone().into()],
-                    None,
                 );
             }
         }
     }
 
-    let wanted = service.workload.replicas.is_none_or(|r| r.desired > 0);
-    if wanted
-        && !service.pods.is_empty()
-        && !service.pods.iter().any(|pod| pod.ready)
-        && service.status.health != Health::Progress
-    {
-        add(
-            "noReadyEndpoints",
-            &[("endpoint", service.endpoint_names.join(", "))],
-            endpoints
-                .iter()
-                .map(|(e, _)| e.origin.clone().into())
-                .collect(),
-            None,
-        );
-    }
-
     for route in traffic.routes_to(service.endpoint_names.iter().map(String::as_str)) {
-        refused_route(&mut add, route);
+        refused_route(found, name, route);
     }
 }
 
 /// An `HTTPRoute` to the service that a parent did not accept, or whose backends it did not
 /// resolve.
-fn refused_route(
-    add: &mut impl FnMut(&str, &[(&str, String)], Vec<Evidence>, Option<k8s_openapi::jiff::Timestamp>),
-    route: &HttpRoute,
-) {
+fn refused_route(found: &mut Found, service: &str, route: &HttpRoute) {
     let route_name = route.metadata.name.as_deref().unwrap_or_default();
     let refused = route
         .status
@@ -377,13 +356,18 @@ fn refused_route(
         // found"); some leave it empty.
         let message = condition.message.as_deref().unwrap_or_default();
         let origin = ObjectReference::field("HTTPRoute", route_name, "status.parents".to_owned());
-        add(
-            "routeNotAccepted",
-            &[
-                ("route", route_name.to_owned()),
-                ("condition", condition.r#type.clone()),
-                ("reason", condition.reason.clone().unwrap_or_default()),
-            ],
+        let sentence = |part: &str| {
+            Message::new(&format!("diagnosis.routeNotAccepted.{part}"))
+                .with("service", service)
+                .with("route", route_name)
+                .with("condition", condition.r#type.as_str())
+                .with("reason", condition.reason.as_deref().unwrap_or_default())
+        };
+        found.add(
+            DiagnosisKind::RouteNotAccepted,
+            "",
+            "",
+            (sentence("cause"), sentence("why"), sentence("fix")),
             vec![if message.is_empty() {
                 origin.into()
             } else {

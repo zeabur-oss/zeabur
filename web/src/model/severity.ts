@@ -33,10 +33,6 @@ export function worstOf(healths: Iterable<Health>): Health {
   return worst
 }
 
-/** A problem's mark: its service's tone while that still serves, else red. */
-export const troubleTone = (health: Health): "fail" | "warn" =>
-  health === "warn" ? "warn" : "fail"
-
 /** Whether people reach a domain, as Overview and Networking say it. */
 export const reachHealth = {
   reachable: "ok",

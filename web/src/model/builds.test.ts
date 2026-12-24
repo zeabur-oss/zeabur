@@ -7,7 +7,6 @@ import {
   buildErrors,
   builtContainers,
   durationOf,
-  failureText,
   focusPhase,
   foldCached,
   notReadyMessage,
@@ -20,7 +19,6 @@ import {
   stepKind,
   takesNewBuilds,
   type Build,
-  type BuildRun,
 } from "@/model/builds"
 import { buildRun, container, projectBuilds, service as serviceOf } from "@/test/fixtures"
 
@@ -150,22 +148,6 @@ describe("shortSha", () => {
     expect(shortSha("3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345")).toBe("3f9a1c2")
     expect(shortSha(digest("a"))).toBe("aaaaaaa")
     expect(shortSha(undefined)).toBeUndefined()
-  })
-})
-
-describe("failureText", () => {
-  test("the build's problem comes before the run's words, and those before the resource's", () => {
-    const run = { message: "run said", reason: "RunReason" } as BuildRun
-    const ready = (said: { message?: string; reason?: string }) => [
-      { type: "Ready", status: "False", ...said },
-    ]
-    expect(failureText(build({ conditions: ready({ message: "build said" }) }), run)).toBe(
-      "run said",
-    )
-    expect(failureText(build({ conditions: ready({ reason: "BuildReason" }) }), undefined)).toBe(
-      "BuildReason",
-    )
-    expect(failureText(undefined, undefined)).toBeUndefined()
   })
 })
 

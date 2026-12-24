@@ -145,9 +145,13 @@ const fn stuck_by(kind: DiagnosisKind) -> Option<StuckReason> {
         DiagnosisKind::ConfigMissing => Some(StuckReason::ConfigMissing),
         DiagnosisKind::RunFailed => Some(StuckReason::RunFailed),
         DiagnosisKind::PodSecurity => Some(StuckReason::PodSecurity),
-        DiagnosisKind::ProbeFailure | DiagnosisKind::Unreachable | DiagnosisKind::Unexplained => {
-            None
-        }
+        DiagnosisKind::ProbeFailure
+        | DiagnosisKind::WrongPort
+        | DiagnosisKind::Unreachable
+        | DiagnosisKind::RouteNotAccepted
+        | DiagnosisKind::Domain
+        | DiagnosisKind::BuildFailed
+        | DiagnosisKind::Unexplained => None,
     }
 }
 
@@ -638,7 +642,7 @@ mod tests {
                 "reason": "ProgressDeadlineExceeded"}]}));
         let web = Workload::Deployment(&object);
         let diagnosis: Diagnosis = serde_json::from_value(json!({
-            "kind": "crashLoop", "container": "app", "pods": ["web-2-abcde"],
+            "kind": "crashLoop", "severity": "fail", "container": "app", "pods": ["web-2-abcde"],
             "cause": {"key": "diagnosis.crashLoop.cause.exitCode", "params": {}},
             "why": {"key": "w", "params": {}}, "fix": {"key": "f", "params": {}},
             "evidence": [], "group": {"key": "crashLoop"},

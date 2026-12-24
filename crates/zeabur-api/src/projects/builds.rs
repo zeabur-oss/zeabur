@@ -19,8 +19,11 @@ use zeabur_modules::zeabur_builder::phases::{
     self, BUILD_CONTAINER, BuildPhase, BuildRun, FETCH_CONTAINER, Logs, PLAN_CONTAINER,
 };
 use zeabur_modules::zeabur_builder::{
-    self, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS, RUN_LABEL, ZeaburBuilderBuild, ZeaburBuilderRun,
+    self, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS, RUN_LABEL, ZeaburBuilderBuild,
+    ZeaburBuilderProblem, ZeaburBuilderRun,
 };
+
+mod problems;
 
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
@@ -107,33 +110,49 @@ fn over_ssh(url: &str) -> bool {
             .is_some_and(|(host, _)| !host.is_empty() && !host.contains('/'))
 }
 
+/// The credentials the Git host rejected, from the `reason` a `Build` cannot build.
+fn rejected(build: &ZeaburBuilderBuild, reason: Option<&str>) -> Option<RejectedCredentials> {
+    (reason == Some("AuthFailed") && build.credentials.is_some()).then(|| {
+        if over_ssh(build.git_url.as_deref().unwrap_or_default()) {
+            RejectedCredentials::DeployKey
+        } else {
+            RejectedCredentials::Token
+        }
+    })
+}
+
+/// Whether the `Build`, for the `reason` it cannot build, or its `newest` run ran out of memory.
+fn out_of_memory(reason: Option<&str>, newest: Option<&ZeaburBuilderRun>) -> bool {
+    reason == Some("OutOfMemory")
+        || newest.is_some_and(|r| {
+            r.phase.as_deref() == Some("Failed") && r.reason.as_deref() == Some("OutOfMemory")
+        })
+}
+
+/// Why `build` cannot build. A run under way may clear it, so it does not count until the run
+/// ends.
+fn problem_of<'a>(
+    build: &'a ZeaburBuilderBuild,
+    newest: Option<&ZeaburBuilderRun>,
+) -> Option<&'a ZeaburBuilderProblem> {
+    build
+        .problem
+        .as_ref()
+        .filter(|_| newest.is_none_or(finished))
+}
+
 /// `build` with what its problem and its newest run in `runs` (newest first) say.
 /// Without a readable run list, a retry may already be clearing the reported problem.
 fn judged(build: ZeaburBuilderBuild, runs: Option<&[ProjectBuildRun]>) -> ProjectBuild {
     let newest = runs.and_then(|runs| runs.iter().map(|r| &r.run).find(|r| r.build == build.name));
-    // A run under way may clear the problem, so it does not count until the run ends.
-    let reason = build
-        .problem
-        .as_ref()
-        .filter(|_| runs.is_some() && newest.is_none_or(finished))
+    let reason = runs
+        .and_then(|_| problem_of(&build, newest))
         .and_then(|p| p.reason.as_deref());
-    let rejected_credentials =
-        (reason == Some("AuthFailed") && build.credentials.is_some()).then(|| {
-            if over_ssh(build.git_url.as_deref().unwrap_or_default()) {
-                RejectedCredentials::DeployKey
-            } else {
-                RejectedCredentials::Token
-            }
-        });
-    let out_of_memory = reason == Some("OutOfMemory")
-        || newest.is_some_and(|r| {
-            r.phase.as_deref() == Some("Failed") && r.reason.as_deref() == Some("OutOfMemory")
-        });
     ProjectBuild {
         env_secret: zeabur_plan::variables_name(&build.name),
+        rejected_credentials: rejected(&build, reason),
+        out_of_memory: out_of_memory(reason, newest),
         build,
-        rejected_credentials,
-        out_of_memory,
     }
 }
 
@@ -253,6 +272,7 @@ async fn sources(cluster: &dyn Cluster, project: &str, now: Timestamp) -> Source
     (builds, runs)
 }
 
+/// Gives the services that run a `Build`'s image the build's status and what is wrong with it.
 /// Keep workload diagnoses intact when either list is incomplete. A missing Builder
 /// installation is normal, but a missing run API alongside served Builds is partial.
 pub(crate) async fn apply_build_status(
@@ -267,7 +287,14 @@ pub(crate) async fn apply_build_status(
         (Err(status), _) | (_, Err(status)) => return Some(status),
     };
     for service in services {
-        zeabur_builder::built_image(service, &builds, &runs);
+        let failed = zeabur_builder::built_image(service, &builds, &runs);
+        problems::wrong_port(service, &builds, now);
+        if let Some(build) = failed {
+            let newest = runs.iter().find(|run| run.build == build.name);
+            let found = problems::build_failed(service, build, newest);
+            service.diagnoses.push(found);
+        }
+        service.diagnoses.sort_by_key(|d| d.severity);
     }
     None
 }

@@ -9,7 +9,9 @@ import { useLogsReadable } from "@/api/logs-access"
 import { evidenceQuery, projectIncidentsQuery, queryClient } from "@/api/queries"
 import { CopyText } from "@/components/copy-text"
 import { fixLead, originSentence } from "@/components/origin"
+import { usePlanner } from "@/components/plan/planner"
 import { Layers, Raw, type RawRow } from "@/components/problem"
+import { RouteChecks } from "@/components/route-trace"
 import { Entry, Section } from "@/components/section"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
@@ -17,10 +19,8 @@ import { openShell } from "@/lib/dock"
 import { serviceLink } from "@/lib/place"
 import { writeBundle } from "@/model/bundle"
 import { originOf } from "@/model/origin"
-import { isTask, statusOf, type Service } from "@/model/service"
-import { troubleTone } from "@/model/severity"
-import type { WrongPort } from "@/model/wrong-port"
-import { PortOfferButton, wrongPortWords } from "@/components/wrong-port"
+import { isTask, type Service } from "@/model/service"
+import { PortFixButton } from "@/components/wrong-port"
 import type { ServicePlace } from "@/routes/search"
 
 export type Diagnosis = Schemas.Diagnosis
@@ -57,15 +57,13 @@ export interface DiagnosisAction {
     | "diagnosis.action.storage"
     | "diagnosis.action.yaml"
     | "diagnosis.action.security"
+    | "overview.seeBuild"
   pod?: string
 }
 
-/** The step that fixes `d`, or its logs with `toLogs`; without `logs`, the events instead of the
- * logs. */
-export function diagnosisAction(d: Diagnosis, logs = true, toLogs = false): DiagnosisAction {
-  const action: DiagnosisAction = toLogs
-    ? { tab: "logs", label: "diagnosis.action.logs", pod: d.pods[0] }
-    : actionOf(d)
+/** The step that fixes `d`; without `logs`, the events instead of the logs. */
+export function diagnosisAction(d: Diagnosis, logs = true): DiagnosisAction {
+  const action = actionOf(d)
   return action.tab === "logs" && !logs
     ? { tab: "events", label: "diagnosis.action.events", pod: action.pod }
     : action
@@ -75,6 +73,7 @@ export function diagnosisAction(d: Diagnosis, logs = true, toLogs = false): Diag
 const remedyAction: Record<Schemas.Remedy, Omit<DiagnosisAction, "pod">> = {
   readLogs: { tab: "logs", label: "diagnosis.action.logs" },
   readEvents: { tab: "events", label: "diagnosis.action.events" },
+  readBuild: { tab: "deployments", label: "overview.seeBuild" },
   setMemory: { tab: "compute", label: "diagnosis.action.memory" },
   setRequests: { tab: "compute", label: "diagnosis.action.reservation" },
   setReplicas: { tab: "compute", label: "diagnosis.action.replicas" },
@@ -161,28 +160,26 @@ export function Diagnoses({
   )
 }
 
-export const diagnosisKey = (d: Diagnosis) => `${d.kind}/${d.container ?? ""}/${d.cause.key}`
+export const diagnosisKey = (d: Diagnosis) =>
+  [d.kind, d.container, d.cause.key, d.cause.params?.address].join("/")
 
 export function DiagnosisEntry({
   d,
   service,
   project,
   also,
-  wrongPort,
+  route,
 }: {
   d: Diagnosis
   service: Service
   project: string
   /** What the cause also takes down. */
   also?: ReactNode
-  /** The app doesn't listen on its port: said in place of its failing traffic check. */
-  wrongPort?: WrongPort
+  /** The address it is about. */
+  route?: Schemas.RouteTraceView
 }) {
   const t = useT()
   const write = useSentence()
-  const words = wrongPort
-    ? wrongPortWords(t, wrongPort)
-    : { cause: write(d.cause), why: write(d.why), fix: write(d.fix) }
   const raw = rawRows(t, d, service)
   const { origin, fixer } = originOf(d)
   const lead = fixLead(t, fixer)
@@ -202,20 +199,20 @@ export function DiagnosisEntry({
     />
   )
   return (
-    <Entry health={troubleTone(statusOf(service).health)} title={words.cause}>
+    <Entry health={d.severity} title={write(d.cause)}>
       {where ? <p className="text-secondary">{where}</p> : null}
       {d.incident ? <IncidentCause project={project} id={d.incident} /> : null}
       <Layers
-        why={words.why}
+        why={write(d.why)}
         also={also}
-        fix={words.fix}
+        fix={write(d.fix)}
         fixLead={lead}
         action={
           <DiagnosisActions
             d={d}
             service={service}
             project={project}
-            wrongPort={wrongPort}
+            route={route}
             copy={copy}
             copyFirst={lead !== undefined}
           />
@@ -225,6 +222,7 @@ export function DiagnosisEntry({
       >
         {raw.length > 0 ? <Raw rows={raw} /> : null}
       </Layers>
+      {route ? <RouteChecks route={route} /> : null}
     </Entry>
   )
 }
@@ -233,43 +231,98 @@ function DiagnosisActions({
   d,
   service,
   project,
-  wrongPort,
+  route,
   copy,
   copyFirst,
 }: {
   d: Diagnosis
   service: Service
   project: string
-  wrongPort?: WrongPort
+  route?: Schemas.RouteTraceView
   copy: ReactNode
   copyFirst: boolean
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
   const button = buttonVariants({ variant: "outline", size: "sm" })
-  const action = diagnosisAction(d, logs, wrongPort !== undefined)
+  const action = diagnosisAction(d, logs)
   const pod = action.pod ?? d.pods[0]
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {copyFirst ? copy : null}
-      {wrongPort?.offer ? (
-        <PortOfferButton project={project} service={service} offer={wrongPort.offer} />
-      ) : null}
+      <PlannedFix d={d} project={project} service={service} route={route} />
       <Link
         {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
         className={button}
       >
-        {wrongPort ? <FileTextIcon aria-hidden="true" data-icon="inline-start" /> : null}
+        {action.tab === "logs" ? (
+          <FileTextIcon aria-hidden="true" data-icon="inline-start" />
+        ) : null}
         {t(action.label)}
       </Link>
-      <LogsAndTerminal
-        project={project}
-        service={service}
-        pod={pod}
-        logs={logs && action.tab !== "logs"}
-      />
+      {aboutReplicas(d) ? (
+        <LogsAndTerminal
+          project={project}
+          service={service}
+          pod={pod}
+          logs={logs && action.tab !== "logs"}
+        />
+      ) : null}
       {copyFirst ? null : copy}
     </span>
+  )
+}
+
+/** Whether the replicas' logs can say more; they know nothing of a build or of the way to them. */
+const aboutReplicas = (d: Diagnosis) => d.remedy !== "setNetworking" && d.remedy !== "readBuild"
+
+/** The change the server already worked out, one click from its review. */
+function PlannedFix({
+  d,
+  project,
+  service,
+  route,
+}: {
+  d: Diagnosis
+  project: string
+  service: Service
+  route?: Schemas.RouteTraceView
+}) {
+  if (d.portFix) return <PortFixButton project={project} service={service} fix={d.portFix} />
+  if (!route?.fix) return null
+  return <RouteFixButton project={project} service={service} route={route} fix={route.fix} />
+}
+
+function RouteFixButton({
+  project,
+  service,
+  route,
+  fix,
+}: {
+  project: string
+  service: Service
+  route: Schemas.RouteTraceView
+  fix: NonNullable<Schemas.RouteTraceView["fix"]>
+}) {
+  const t = useT()
+  const planner = usePlanner(project)
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          void planner.plan({
+            title: t("trace.fixTitle", route.address),
+            changes: fix.changes,
+            service: { kind: service.kind, name: service.name },
+          })
+        }
+      >
+        {t("trace.fix")}
+      </Button>
+      {planner.dialog}
+    </>
   )
 }
 

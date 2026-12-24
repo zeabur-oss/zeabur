@@ -553,7 +553,14 @@ mod tests {
         assert_eq!(service["status"]["word"], "failed", "{service}");
         assert_eq!(service["status"]["health"], "fail");
         assert_eq!(service["status"]["reason"], "BuildFailed");
-        assert_eq!(service["diagnoses"], json!([]), "{service}");
+        let failed = &service["diagnoses"][0];
+        assert_eq!(failed["kind"], "buildFailed", "{service}");
+        assert_eq!(failed["cause"]["params"]["serving"], "false");
+        assert_eq!(
+            failed["why"]["params"]["message"],
+            "no branch or tag `main`"
+        );
+        assert_eq!(failed["remedy"], "readBuild");
         let (status, builds) =
             send(&app(&missing), "GET", "/api/v1/projects/shop/builds", None).await;
         assert_eq!(status, StatusCode::OK, "{builds}");
@@ -688,6 +695,11 @@ mod tests {
         assert_eq!(refused["status"]["health"], "fail", "{refused}");
         assert_eq!(refused["status"]["reason"], "BuildFailed");
         assert_eq!(refused["status"]["word"], "rolloutStuck");
+        assert_eq!(refused["diagnoses"][0]["kind"], "buildFailed", "{refused}");
+        assert_eq!(
+            refused["diagnoses"][0]["cause"]["params"]["serving"],
+            "true"
+        );
 
         let now = zeabur_kube::k8s_openapi::jiff::Timestamp::now().to_string();
         let slow = site(&running(Some(("ResolveFailed", &now)))).await;

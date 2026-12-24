@@ -3,6 +3,7 @@
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::health::Health;
 pub use crate::kernel::message::Message;
 use crate::source::Evidence;
 
@@ -21,10 +22,16 @@ pub enum DiagnosisKind {
     ImagePull,
     /// A liveness, readiness or startup probe keeps failing.
     ProbeFailure,
+    /// The program listens on another port than the one its readiness probe uses, which refuses
+    /// every connection.
+    WrongPort,
     /// Traffic cannot reach it: something sends to it by name but no Service selects its pods,
-    /// an `HTTPRoute` to it is not accepted, its Service has no ready pod, or a Service's
-    /// `targetPort` names no port of its containers.
+    /// or a Service's `targetPort` names no port of its containers.
     Unreachable,
+    /// The Gateway does not accept an `HTTPRoute` to it, or cannot resolve its backends.
+    RouteNotAccepted,
+    /// A domain has no DNS record, or its record points elsewhere.
+    Domain,
     /// A `ResourceQuota` keeps its pods from being created.
     QuotaBlocked,
     /// The scheduler finds no node for its pods.
@@ -35,9 +42,46 @@ pub enum DiagnosisKind {
     /// Pod Security keeps it from running: the kubelet does not start a container that must
     /// not run as root but would, or admission refuses its pods for the namespace's level.
     PodSecurity,
-    /// It is failing and no other diagnosis explains why: the fallback, so the raw reason is
-    /// never the only thing said.
+    /// The newest build of its image failed.
+    BuildFailed,
+    /// Too few of its replicas are ready and no other diagnosis explains why: the fallback, so
+    /// the raw reason is never the only thing said.
     Unexplained,
+}
+
+/// How much a diagnosis matters, worst first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum DiagnosisSeverity {
+    /// Something does not do its job.
+    Fail,
+    /// The service still serves.
+    Warn,
+}
+
+impl DiagnosisSeverity {
+    /// The severity of what is wrong with a service whose health is `health`.
+    #[must_use]
+    pub const fn of(health: Health) -> Self {
+        match health {
+            Health::Warn => Self::Warn,
+            Health::Fail | Health::Progress | Health::Ok | Health::Idle => Self::Fail,
+        }
+    }
+}
+
+/// The port a container should use instead: the lowest its image declares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PortFix {
+    /// The container.
+    pub container: String,
+    /// The port the service uses now.
+    pub from: u16,
+    /// The port its image declares.
+    pub to: u16,
 }
 
 /// One explained failure of a service's container.
@@ -47,6 +91,8 @@ pub enum DiagnosisKind {
 pub struct Diagnosis {
     /// What kind of failure.
     pub kind: DiagnosisKind,
+    /// How much it matters.
+    pub severity: DiagnosisSeverity,
     /// The container it is about; absent for what is about the service as a whole (traffic,
     /// quota, scheduling, the fallback).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -68,17 +114,13 @@ pub struct Diagnosis {
     pub fault: Fault,
     /// What to change, or read, to remove the cause.
     pub remedy: Remedy,
-    /// It only follows from another failure of the service: no ready replica, because none
-    /// starts.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub consequence: bool,
     /// The cluster incident this is a symptom of ([`Incident::id`]); set only in answers that
     /// read the incidents too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub incident: Option<String>,
-    /// The port a failing readiness check was refused on: nothing listens there.
+    /// For [`DiagnosisKind::WrongPort`], the port to use instead, when the image declares one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refused_port: Option<u16>,
+    pub port_fix: Option<PortFix>,
     /// What it shares with the diagnoses of other services that fail the same way.
     pub group: DiagnosisGroup,
 }
@@ -93,6 +135,8 @@ pub enum Remedy {
     ReadLogs,
     /// Read the events of the service and its pods.
     ReadEvents,
+    /// Read the build: its steps say which failed.
+    ReadBuild,
     /// Raise the container's memory limit.
     SetMemory,
     /// Lower the CPU or memory the containers reserve, so a node has room.

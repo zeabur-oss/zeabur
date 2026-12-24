@@ -167,9 +167,13 @@ mod tests {
             pairs(&[("service", "ok"), ("targetPort", "failed"), ("ready", "ok")])
         );
 
-        assert_eq!(trace["diagnoses"].as_array().unwrap().len(), 2, "{trace}");
+        // One mistake is told once, by the service, on however many addresses it shows.
+        assert_eq!(trace["diagnoses"], json!([]), "{trace}");
+        let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        let told = project["services"][0]["diagnoses"].as_array().unwrap();
+        assert_eq!(told.len(), 1, "{project}");
         assert_eq!(
-            trace["diagnoses"][0]["cause"]["key"],
+            told[0]["cause"]["key"],
             "diagnosis.unreachable.cause.targetPort"
         );
 
@@ -208,13 +212,7 @@ mod tests {
             .iter()
             .map(|d| d["cause"]["key"].as_str().unwrap())
             .collect();
-        assert_eq!(
-            causes,
-            [
-                "diagnosis.unreachable.cause.controllerDown",
-                "diagnosis.unreachable.cause.targetPort"
-            ]
-        );
+        assert_eq!(causes, ["diagnosis.unreachable.cause.controllerDown"]);
         assert_eq!(trace["diagnoses"][0]["fault"]["layer"], "component");
     }
 

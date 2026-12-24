@@ -493,9 +493,7 @@ fn component_incident(
 
 /// Whether a component being down explains `diagnosis`: a route its controller does not accept.
 fn explains_component(kind: ComponentKind, diagnosis: &zeabur_model::Diagnosis) -> bool {
-    kind == ComponentKind::IngressController
-        && diagnosis.kind == DiagnosisKind::Unreachable
-        && diagnosis.cause.key.ends_with(".routeNotAccepted")
+    kind == ComponentKind::IngressController && diagnosis.kind == DiagnosisKind::RouteNotAccepted
 }
 
 /// Whether `node`, not ready, explains `diagnosis` of a service with pods `on_node` there. A pod
@@ -515,11 +513,10 @@ fn explains_node(
             .map_or("", String::as_str);
         return node.tainted && NODE_DOWN_TAINTS.iter().any(|t| message.contains(t));
     }
-    let pods_there = diagnosis
+    diagnosis
         .pods
         .iter()
-        .any(|pod| on_node.contains(pod.as_str()));
-    pods_there || (diagnosis.consequence && !on_node.is_empty())
+        .any(|pod| on_node.contains(pod.as_str()))
 }
 
 fn node_of(pod: &k8s_openapi::api::core::v1::Pod) -> Option<&str> {
@@ -717,6 +714,7 @@ mod tests {
         let mut project = zeabur_graph::project(&snapshot);
         let crash = |pods: Vec<String>| zeabur_model::Diagnosis {
             kind: DiagnosisKind::CrashLoop,
+            severity: zeabur_model::DiagnosisSeverity::Fail,
             container: "web".to_owned(),
             pods,
             cause: Message::new("diagnosis.crashLoop.cause.exitCode"),
@@ -726,13 +724,12 @@ mod tests {
             last_seen_at: None,
             fault: Fault::new(FaultLayer::Code, Fixer::You),
             remedy: zeabur_model::Remedy::ReadLogs,
-            consequence: false,
             incident: None,
             group: zeabur_model::DiagnosisGroup::of(
                 DiagnosisKind::CrashLoop,
                 &Message::new("diagnosis.crashLoop.cause.exitCode"),
             ),
-            refused_port: None,
+            port_fix: None,
         };
         project.services[0].diagnoses = vec![crash(vec!["web-1".to_owned()])];
         let nodes = [NodeState {

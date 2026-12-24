@@ -12244,6 +12244,7 @@ components:
       description: One explained failure of a service's container.
       required:
       - kind
+      - severity
       - pods
       - cause
       - why
@@ -12256,11 +12257,6 @@ components:
         cause:
           $ref: "#/components/schemas/Message"
           description: The cause, in one sentence.
-        consequence:
-          type: boolean
-          description: |-
-            It only follows from another failure of the service: no ready replica, because none
-            starts.
         container:
           type: string
           description: |-
@@ -12301,16 +12297,19 @@ components:
           items:
             type: string
           description: The pods it was seen in, sorted.
-        refusedPort:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: "The port a failing readiness check was refused on: nothing listens there."
-          minimum: 0
+        portFix:
+          oneOf:
+          - $ref: "#/components/schemas/PortFix"
+            description: >-
+              For [`DiagnosisKind::WrongPort`], the port to use instead, when the image
+              declares one.
+          - type: "null"
         remedy:
           $ref: "#/components/schemas/Remedy"
           description: What to change, or read, to remove the cause.
+        severity:
+          $ref: "#/components/schemas/DiagnosisSeverity"
+          description: How much it matters.
         why:
           $ref: "#/components/schemas/Message"
           description: "Why: the rule that applies, with this occurrence's numbers where Zeabur knows them."
@@ -12339,12 +12338,22 @@ components:
       - outOfMemory
       - imagePull
       - probeFailure
+      - wrongPort
       - unreachable
+      - routeNotAccepted
+      - domain
       - quotaBlocked
       - unschedulable
       - configMissing
       - podSecurity
+      - buildFailed
       - unexplained
+    DiagnosisSeverity:
+      type: string
+      description: How much a diagnosis matters, worst first.
+      enum:
+      - fail
+      - warn
     DiskUsage:
       type: object
       description: A filesystem's size and use.
@@ -19654,6 +19663,27 @@ components:
       - cluster
       - node
       - loadBalancer
+    PortFix:
+      type: object
+      description: "The port a container should use instead: the lowest its image declares."
+      required:
+      - container
+      - from
+      - to
+      properties:
+        container:
+          type: string
+          description: The container.
+        from:
+          type: integer
+          format: int32
+          description: The port the service uses now.
+          minimum: 0
+        to:
+          type: integer
+          format: int32
+          description: The port its image declares.
+          minimum: 0
     PortProtocol:
       type: string
       description: The application protocol a Service port speaks.
@@ -21479,6 +21509,7 @@ components:
       enum:
       - readLogs
       - readEvents
+      - readBuild
       - setMemory
       - setRequests
       - setReplicas

@@ -67,6 +67,7 @@ export const diagnosis = (over: Partial<Schemas.Diagnosis> = {}): Schemas.Diagno
   kind: "crashLoop",
   pods: [],
   remedy: "readLogs",
+  severity: "fail",
   why: { key: "why" },
   ...over,
 })

@@ -47,7 +47,12 @@ Zeabur OSS reads the container status kubelet reports, the replica's scheduling 
 - A secret or config file is missing, or a key inside it is missing, so the container can't be created.
 - No node has enough resources, so the replica can't be scheduled.
 - ResourceQuota or Pod Security refuses to create the replica.
-- A caller reaches this service by name, but no Service selects its replicas; the Service's `targetPort` isn't the container's port; the Service has no ready replica.
+- A caller reaches this service by name, but no Service selects its replicas, or the Service's `targetPort` isn't the container's port.
+- The newest build failed.
+- An app built from source doesn't listen on the port Zeabur OSS sets in `PORT`.
+- A domain has no DNS record, or points somewhere other than the cluster.
+
+Each problem is listed once, even when it breaks several addresses. Problems of the service come first, then those of its addresses.
 
 Only recent failures count. Once a container has run normally for 10 minutes or longer, earlier restarts drop off the list. kubelet uses the same rule when it resets backoff.
 

@@ -168,7 +168,7 @@ function ProblemFacts({ service }: { service: Service }) {
     <>
       {first ? (
         <span>
-          {first.kind === "unexplained"
+          {originOf(first).origin === "unknown"
             ? word(statusOf(service))
             : t(`origin.${originOf(first).origin}`)}
         </span>

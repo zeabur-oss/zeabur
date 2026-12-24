@@ -1,9 +1,16 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { addressesOf, addressTroubles, reachOf } from "@/model/address-reach"
+import {
+  addressesOf,
+  brokenAddresses,
+  reachOf,
+  unreachedHere,
+  withoutReached,
+} from "@/model/address-reach"
 import type { BrowserCheck } from "@/model/browser-check"
 import type { Overview } from "@/model/overview"
+import { diagnosis } from "@/test/fixtures"
 
 type Route = Schemas.RouteTraceView
 type DomainCheck = Schemas.DomainCheck
@@ -62,43 +69,42 @@ describe("reachOf", () => {
   })
 })
 
-describe("addressTroubles", () => {
-  test("names what is wrong with each address, worst first", () => {
-    const troubles = addressTroubles(
-      [
-        route("cdn.example.com", "unknown", elsewhere),
-        route("shop.example.com", "ok"),
-        route("api.example.com", "failed"),
-        route("www.example.com", "unknown", missing),
-      ],
-      nothing,
-      none,
-    )
-    expect(troubles.map((t) => [t.route.address, t.what, t.tone])).toEqual([
-      ["www.example.com", "notSetUp", "fail"],
-      ["api.example.com", "unreachable", "fail"],
-      ["cdn.example.com", "elsewhere", "warn"],
-    ])
-  })
+test("an address that does not work is marked, unless it waits on the service", () => {
+  const routes = [
+    route("cdn.example.com", "unknown", elsewhere),
+    route("shop.example.com", "ok"),
+    route("api.example.com", "failed"),
+    route("www.example.com", "unknown", missing),
+    route("new.example.com", "unknown", issuing),
+  ]
+  expect([...brokenAddresses(routes, nothing, none)]).toEqual([
+    "cdn.example.com",
+    "api.example.com",
+    "www.example.com",
+  ])
+  const waiting: Overview["waiting"] = new Map([["api.example.com", "cause"]])
+  expect(brokenAddresses(routes, waiting, none).has("api.example.com")).toBe(false)
+})
 
-  test("a private address that fails is one too", () => {
-    const db = route("db.shop.svc.cluster.local", "failed", undefined, "private")
-    expect(addressTroubles([db], nothing, none).map((t) => t.what)).toEqual(["unreachable"])
-  })
+test("only this browser's own findings are added to the server's", () => {
+  const unchecked = route("shop.example.com", "unknown")
+  const failed = route("api.example.com", "failed")
+  const hosts = (waiting: Overview["waiting"]) =>
+    unreachedHere([unchecked, failed], waiting, browser("unreachable")).map((r) => r.address)
+  expect(hosts(nothing)).toEqual(["shop.example.com"])
+  expect(hosts(new Map([["shop.example.com", "noReplica"]]))).toEqual([])
+})
 
-  test("what only this browser cannot reach is a warning", () => {
-    const shop = route("shop.example.com", "unknown")
-    expect(addressTroubles([shop], nothing, browser("unreachable"))[0]?.tone).toBe("warn")
-  })
-
-  test("an address that waits on a cause said elsewhere is left out", () => {
-    const waiting: Overview["waiting"] = new Map([["shop.example.com", "cause"]])
-    expect(addressTroubles([route("shop.example.com", "failed")], waiting, none)).toEqual([])
-  })
-
-  test("a certificate being issued needs nobody", () => {
-    expect(addressTroubles([route("a.example.com", "unknown", issuing)], nothing, none)).toEqual([])
-  })
+test("a domain that points elsewhere is no problem once this browser reaches it", () => {
+  const about = (severity: Schemas.DiagnosisSeverity) =>
+    diagnosis({
+      kind: "domain",
+      severity,
+      cause: { key: "diagnosis.domain.cause.elsewhere", params: { address: "shop.example.com" } },
+    })
+  const found = [about("warn"), about("fail"), diagnosis()]
+  expect(withoutReached(found, none)).toEqual(found)
+  expect(withoutReached(found, browser("reachable"))).toEqual(found.slice(1))
 })
 
 test("a domain that works comes before one that does not, a wildcard last, private ones apart", () => {

@@ -102,24 +102,18 @@ export const serverZhTw = {
     `叢集中的其他服務無法連線到 ${p.service ?? ""}：此服務沒有私有位址（Service）。`,
   "sentence.diagnosis.unreachable.cause.targetPort": (p: P) =>
     `${p.endpoint ?? ""} 把流量轉送到連接埠 ${p.targetPort ?? ""}，但 ${p.service ?? ""} 的容器沒有宣告此連接埠${!p.ports || p.ports === "none" ? `` : `，宣告的是 ${p.ports ?? ""}`}。`,
-  "sentence.diagnosis.unreachable.cause.noReadyEndpoints": (p: P) =>
-    `${!p.endpoint || p.endpoint === "none" ? `${p.address ?? ""}` : `${p.endpoint ?? ""}`} 無處轉送流量：${p.service ?? ""} 沒有任何就緒的副本。`,
-  "sentence.diagnosis.unreachable.cause.routeNotAccepted": (p: P) =>
+  "sentence.diagnosis.routeNotAccepted.cause": (p: P) =>
     `送到 ${p.route ?? ""} 網域的請求無法到達 ${p.service ?? ""}：流量入口回報 ${p.condition ?? ""} ${p.reason ?? ""}。`,
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `路由以名稱 ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} 轉送流量，但只有同名的私有位址（Service）才能接收。` : `${p.from ?? ""} 以名稱 ${p.service ?? ""} 轉送流量，但只有同名的私有位址（Service）才能接收。`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
     "私有位址會轉送到自己指定的連接埠。用名稱指定時，必須是容器宣告的連接埠。",
-  "sentence.diagnosis.unreachable.why.noReadyEndpoints": () =>
-    "私有位址只會把流量轉送給通過就緒檢查的副本。",
-  "sentence.diagnosis.unreachable.why.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.why": () =>
     "網域的流量入口必須接受這條路由，並找到路由指定的位址，請求才會通過。",
   "sentence.diagnosis.unreachable.fix.noService": () =>
     "新增私有位址（Service），讓其他服務或網域可以把流量轉送到此服務。",
   "sentence.diagnosis.unreachable.fix.targetPort": () => "讓私有位址指向容器宣告的連接埠。",
-  "sentence.diagnosis.unreachable.fix.noReadyEndpoints": () =>
-    "找出為什麼沒有副本就緒：檢查服務的其他問題、就緒檢查和日誌。",
-  "sentence.diagnosis.unreachable.fix.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.fix": () =>
     "檢查路由使用的流量入口，以及路由指向的位址；路由的狀態會指出是哪一個有問題。",
   "sentence.diagnosis.unexplained.cause.waiting": (p: P) =>
     `${p.stuck === "true" ? `${p.service ?? ""} 的部署卡住了：新副本 ${p.pod ?? ""} 正在等待（${p.reason ?? ""}）。` : `${p.pod ?? ""} 未在執行：${p.container ?? ""} 正在等待（${p.reason ?? ""}）。`}`,
@@ -160,6 +154,54 @@ export const serverZhTw = {
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `開啟 ${p.pod ?? ""} 的事件和日誌。`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `開啟 ${p.service ?? ""} 的事件。`,
   "sentence.diagnosis.unexplained.fix.jobFailed": () => "依上方訊息排除問題，再重新執行此工作。",
+  "sentence.diagnosis.unexplained.cause.replicaFailure": (p: P) =>
+    `叢集無法建立 ${p.service ?? ""} 的副本。`,
+  "sentence.diagnosis.unexplained.why.replicaFailure": (p: P) =>
+    `叢集回報：「${p.message ?? ""}」。`,
+  "sentence.diagnosis.unexplained.fix.replicaFailure": () =>
+    "依訊息排除問題。叢集會自動重試，不需要重新啟動服務。",
+  "sentence.diagnosis.wrongPort.cause": (p: P) =>
+    `${p.container ?? ""} 沒有監聽連接埠 ${p.port ?? ""}。`,
+  "sentence.diagnosis.wrongPort.why": (p: P) =>
+    `Zeabur 把 PORT 設成 ${p.port ?? ""}，也會檢查這個連接埠。連線一直被拒絕，已經超過一分鐘。`,
+  "sentence.diagnosis.wrongPort.fix.none": () =>
+    "讓應用程式讀取 PORT，或改用實際監聽的連接埠，日誌通常會寫出是哪一個。如果只監聽 127.0.0.1，請改成監聽 0.0.0.0。",
+  "sentence.diagnosis.wrongPort.fix.declared": (p: P) =>
+    `映像檔宣告的連接埠是 ${p.to ?? ""}，可以改用它，或讓應用程式讀取 PORT。如果只監聽 127.0.0.1，請改成監聽 0.0.0.0。`,
+  "sentence.diagnosis.buildFailed.cause": (p: P) =>
+    p.serving === "true"
+      ? `${p.service ?? ""} 最新的建置失敗，上一個版本仍在執行。`
+      : `${p.service ?? ""} 建置失敗。`,
+  "sentence.diagnosis.buildFailed.why.deployKey": () => "Git 主機不接受部署金鑰。",
+  "sentence.diagnosis.buildFailed.why.token": () => "Git 主機不接受存取權杖。",
+  "sentence.diagnosis.buildFailed.why.outOfMemory": () => "建置時記憶體不足。",
+  "sentence.diagnosis.buildFailed.why.message": (p: P) => `建置工具回報：「${p.message ?? ""}」。`,
+  "sentence.diagnosis.buildFailed.why.none": () => "建置工具沒有說明原因。",
+  "sentence.diagnosis.buildFailed.fix.deployKey": () =>
+    "把金鑰加入儲存庫的部署金鑰，不要授予寫入權限。",
+  "sentence.diagnosis.buildFailed.fix.token": () => "確認權杖仍能讀取儲存庫。",
+  "sentence.diagnosis.buildFailed.fix.outOfMemory": () =>
+    "調高此專案的建置記憶體，或縮小建置的內容。",
+  "sentence.diagnosis.buildFailed.fix.steps": () => "開啟建置，查看是哪個步驟失敗。",
+  "sentence.diagnosis.domain.cause.missing": (p: P) => `${p.address ?? ""} 沒有 DNS 紀錄。`,
+  "sentence.diagnosis.domain.cause.elsewhere": (p: P) =>
+    `${p.address ?? ""} 指向 ${p.resolved ?? ""}，而不是此叢集。`,
+  "sentence.diagnosis.domain.cause.readAsAddress": (p: P) =>
+    `${p.address ?? ""} 指向 ${p.resolved ?? ""}，而不是此叢集。`,
+  "sentence.diagnosis.domain.why.missing": () => "瀏覽器要先從 DNS 查到伺服器的位址，才能連線。",
+  "sentence.diagnosis.domain.why.elsewhere": () => "如果前面有 CDN 或代理，這是正常的。",
+  "sentence.diagnosis.domain.why.readAsAddress": () =>
+    "sslip.io 把位址前面的數字也讀成位址的一部分。",
+  "sentence.diagnosis.domain.fix.missing": (p: P) =>
+    p.records
+      ? `在你的 DNS 服務商新增此紀錄：${p.records}`
+      : "向管理員確認叢集的入口位址，再到你的 DNS 服務商新增紀錄。",
+  "sentence.diagnosis.domain.fix.elsewhere": (p: P) =>
+    p.records
+      ? `如果沒有使用 CDN 或代理，請把紀錄改成：${p.records}`
+      : "如果沒有使用 CDN 或代理，請把紀錄改成叢集的入口位址。",
+  "sentence.diagnosis.domain.fix.readAsAddress": () =>
+    "讓名稱以英文字母結尾，或把位址中的點換成 -，例如 203-0-113-7。",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) =>
     `${p.container ?? ""} 反覆崩潰、重新啟動。`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>
@@ -432,12 +474,6 @@ export const serverZhTw = {
     "私有位址只會把流量轉送到標籤符合 selector 的副本。",
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 的標籤，或讓路由改指向 ${p.service ?? ""} 自己的私有位址。`,
-  "sentence.diagnosis.unreachable.cause.scaledToZero": (p: P) =>
-    `流量無法到達 ${p.service ?? ""}：副本數設為 0。`,
-  "sentence.diagnosis.unreachable.why.scaledToZero": () =>
-    "私有位址只會把流量轉送到執行中的副本，而目前設定不執行任何副本。",
-  "sentence.diagnosis.unreachable.fix.scaledToZero": (p: P) =>
-    `把 ${p.service ?? ""} 的副本數調到至少 1。`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此路徑不在任何磁碟區上，每次更換副本，資料都會遺失。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
