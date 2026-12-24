@@ -14,6 +14,14 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 
 const NEW = "\u0000new"
 
+/** A sign-in reads as an account and its password. Other keys keep the name the template uses. */
+const SIGN_IN = [
+  ["username", "db.username"],
+  ["password", "db.password"],
+] as const
+const signIn = (key: string) => SIGN_IN.findIndex(([name]) => name === key)
+const accountFirst = (keys: readonly string[]) => keys.toSorted((a, b) => signIn(a) - signIn(b))
+
 function secretChoices(
   input: TemplateInput,
   secrets: readonly ProjectSecret[],
@@ -62,7 +70,7 @@ export function SecretField({
       <SecretChoice {...props} />
       {fresh ? (
         <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
-          {(input.secretKeys ?? []).map((key) => (
+          {accountFirst(input.secretKeys ?? []).map((key) => (
             <SecretKeyField
               key={key}
               name={key}
@@ -130,20 +138,25 @@ function SecretKeyField({
   onChange: (value: string) => void
 }) {
   const t = useT()
+  const known = SIGN_IN.find(([key]) => key === name)
   return (
     <FormField
       className="last:odd:col-span-full"
       label={
-        <span className="font-mono" translate="no">
-          {name}
-        </span>
+        known ? (
+          t(known[1])
+        ) : (
+          <span className="font-mono" translate="no">
+            {name}
+          </span>
+        )
       }
       errors={empty ? [t("add.templateInputEmpty")] : []}
     >
       <Input
         size="sm"
-        type="password"
-        autoComplete="new-password"
+        type={name === "username" ? "text" : "password"}
+        autoComplete={name === "username" ? "off" : "new-password"}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
