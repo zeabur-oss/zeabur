@@ -186,7 +186,11 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     ]) {
       const reason = `You don't have permission to ${action} here. Ask a project admin.`
       // Base UI's tooltip popup carries no tooltip role; it opens outside the app's root.
-      const tip = viewer.locator("body > :not(#root)").getByText(reason, { exact: true })
+      // The replicas open there too, with the reason beside the button for a screen reader.
+      const tip = viewer
+        .locator("body > :not(#root)")
+        .getByText(reason, { exact: true })
+        .and(viewer.locator(":not(.sr-only)"))
       const button = (await place()).getByRole("button", { name, exact: true }).first()
       await expect(button).toBeDisabled({ timeout: 30_000 })
       const closed = button.locator("xpath=ancestor::span[@tabindex='0'][1]")
