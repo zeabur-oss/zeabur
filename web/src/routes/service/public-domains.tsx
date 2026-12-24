@@ -14,7 +14,13 @@ import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { hasTls } from "@/components/route-trace"
 import { useT } from "@/i18n"
-import { domainEntries, filterDomains, plainFirst, type DomainEntry } from "@/model/domains"
+import {
+  domainEntries,
+  filterDomains,
+  plainFirst,
+  traceOf,
+  type DomainEntry,
+} from "@/model/domains"
 import type { stagedDomains } from "@/model/draft"
 import { isLongList } from "@/model/lists"
 import { overviewOf } from "@/model/overview"
@@ -78,7 +84,7 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
     trace,
     choose: setChosen,
     of: ({ host, ingress }: DomainEntry) => ({
-      route: routes.find((r) => r.address === (host ?? "*") && r.via.name === ingress),
+      route: traceOf(routes, { host, ingress }),
       waiting: waiting.get(host ?? "*"),
       loading: trace.isPending,
       checkedAt: trace.dataUpdatedAt,

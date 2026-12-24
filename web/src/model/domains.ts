@@ -99,3 +99,15 @@ export const middlewareAddress = (name: string) => ({
   resource: "middlewares",
   name,
 })
+
+const byState = ["failed", "unknown", "ok"] as const
+
+/** How a domain stands. The server checks each Service a route sends the domain to by itself, so a
+ * broken one speaks for the domain. */
+export function traceOf<T extends Pick<Schemas.RouteTraceView, "address" | "via" | "status">>(
+  routes: T[],
+  { host, ingress }: Pick<DomainEntry, "host" | "ingress">,
+) {
+  const own = routes.filter((r) => r.address === (host ?? "*") && r.via.name === ingress)
+  return byState.map((state) => own.find((r) => r.status === state)).find((r) => r !== undefined)
+}

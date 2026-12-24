@@ -8,6 +8,7 @@ import {
   needsDns,
   plainFirst,
   recordsFor,
+  traceOf,
   wildcardFor,
 } from "@/model/domains"
 import type { PublicRoute } from "@/model/service"
@@ -171,4 +172,19 @@ describe("needsDns", () => {
     expect(needsDns(check({ dns: "pointsHere" }))).toBe(false)
     expect(needsDns(check({ dns: "elsewhere", readAsAddress: true }))).toBe(false)
   })
+})
+
+test("a domain with a broken path shows that path, whichever Service is checked first", () => {
+  const checked = (backend: string, status: Schemas.HopStatus, ingress = "web") => ({
+    address: "a.example.com",
+    via: { kind: "Ingress", name: ingress },
+    status,
+    backend,
+  })
+  const of = (...routes: ReturnType<typeof checked>[]) =>
+    traceOf(routes, { host: "a.example.com", ingress: "web" })?.backend
+  expect(of(checked("web", "ok"), checked("api", "failed"))).toBe("api")
+  expect(of(checked("web", "ok"), checked("api", "unknown"))).toBe("api")
+  expect(of(checked("web", "ok"), checked("docs", "failed", "docs"))).toBe("web")
+  expect(of()).toBeUndefined()
 })
