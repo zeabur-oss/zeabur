@@ -32,7 +32,8 @@ export function useDeploy(project: string, onDeployed: () => void) {
   const [deploying, setDeploying] = useState(false)
   const [refusal, setRefusal] = useState<Problem>()
 
-  const deploy = async (ask: PlanAsk) => {
+  /** Why it was refused, if it was. */
+  const deploy = async (ask: PlanAsk): Promise<Problem | undefined> => {
     setRefusal(undefined)
     setDeploying(true)
     try {
@@ -52,9 +53,13 @@ export function useDeploy(project: string, onDeployed: () => void) {
           onApplied,
         })
     } catch (error) {
-      setRefusal(toProblem(error))
+      const problem = toProblem(error)
+      setRefusal(problem)
+      return problem
+    } finally {
+      setDeploying(false)
     }
-    setDeploying(false)
+    return undefined
   }
   return { deploy, deploying, refusal, dialog: planner.dialog }
 }
