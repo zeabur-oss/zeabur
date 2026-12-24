@@ -18,7 +18,11 @@ async function scratch(page: Page, address: string, ...files: string[]) {
   await page.goto(address)
   await panel(page).getByRole("button", { name: "New", exact: true }).click()
   await item(page, "New folder").click()
-  await page.getByRole("textbox", { name: "New name" }).fill(name)
+  const field = page.getByRole("textbox", { name: "New name" })
+  await field.clear()
+  // One key at a time: the field must not select the name again after each.
+  await field.pressSequentially(name)
+  await expect(field).toHaveValue(name)
   await page.keyboard.press("Enter")
   await row(page, name).dblclick()
   await expect(path(page)).toContainText(name)

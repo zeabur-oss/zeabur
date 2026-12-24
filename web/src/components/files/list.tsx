@@ -177,10 +177,11 @@ function NameBox({
       onDoubleClick={(event) => event.stopPropagation()}
     >
       <Input
-        ref={(input) => {
-          input?.focus()
-          input?.setSelectionRange(0, stemOf(entry.name, entry.folder).length)
-        }}
+        ref={(input) => input?.focus()}
+        // Not in the ref, which React may attach again after each key.
+        onFocus={(event) =>
+          event.currentTarget.setSelectionRange(0, stemOf(entry.name, entry.folder).length)
+        }
         size="sm"
         mono
         aria-label={t("files.newName")}
