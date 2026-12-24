@@ -135,6 +135,15 @@ test("a failed install says why and what to check, and tries again from the same
   await expect.poll(() => applied.length).toBeGreaterThan(1)
 })
 
+test("an install that failed before the page opened still says why", async ({ page }) => {
+  const { drawer, applied } = await openLogs(page, (plan) =>
+    withLast(plan, { state: "failed", message: "The chart needs a newer Kubernetes." }),
+  )
+  await expect(drawer).toContainText("The chart needs a newer Kubernetes.")
+  await expect(drawer.getByRole("button", { name: "Install again" })).toBeVisible()
+  expect(applied).toHaveLength(0)
+})
+
 test("another tool's values stay until the person chooses Zeabur's", async ({ page }) => {
   const { drawer, applied } = await openLogs(page, (plan, request) => {
     const taken = JSON.stringify(request.postDataJSON()).includes(".spec.retentionPeriod")
@@ -158,6 +167,31 @@ test("another tool's values stay until the person chooses Zeabur's", async ({ pa
   await expect(drawer).toContainText("Changed by kubectl")
   expect(applied).toHaveLength(0)
   await drawer.getByRole("button", { name: "Use Zeabur's settings" }).click()
+  await expect(drawer.getByRole("status")).toContainText("You can close this")
+  expect(JSON.stringify(applied[0]?.postDataJSON())).toContain(".spec.retentionPeriod")
+})
+
+test("a setting taken over stays so when the next plan asks for something else", async ({
+  page,
+}) => {
+  const { drawer, applied } = await openLogs(page, (plan, request) => {
+    const taken = JSON.stringify(request.postDataJSON()).includes(".spec.retentionPeriod")
+    const [write, ...rest] = plan.steps.at(-1)?.writes ?? []
+    if (!write) return plan
+    const conflicts = [{ field: ".spec.retentionPeriod", manager: "kubectl", controller: false }]
+    const next = withLast(plan, {
+      state: request.url().endsWith("/apply") ? "waiting" : "pending",
+      writes: [{ ...write, conflicts, takeOver: taken }, ...rest],
+    })
+    if (!taken) return next
+    const databases = [{ namespace: "shop", name: "orders", members: 1 }]
+    const restarts = { type: "restarts" as const, component: "cloudnative-pg", databases }
+    return { ...next, warnings: [...next.warnings, restarts] }
+  })
+  await drawer.getByRole("button", { name: "Use Zeabur's settings" }).click()
+  await expect(drawer).toContainText("shop/orders")
+  expect(applied).toHaveLength(0)
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
   await expect(drawer.getByRole("status")).toContainText("You can close this")
   expect(JSON.stringify(applied[0]?.postDataJSON())).toContain(".spec.retentionPeriod")
 })

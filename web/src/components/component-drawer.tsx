@@ -125,23 +125,24 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
   const { id, displayName: name } = component
   const { job, install } = useJob(id)
   const [draft, setDraft] = useState<Values>(() => install?.values ?? {})
-  const [checked, setChecked] = useState<Plan>()
+  // The last plan checked, and what the person let Zeabur take over in it.
+  const [checked, setChecked] = useState<{ plan: Plan; takeOver: Schemas.TakeOver[] }>()
   const first = useFirstPlan(id, installed, manageable)
-  const plan = install?.plan ?? checked ?? first.data
+  const plan = install?.plan ?? checked?.plan ?? first.data
   const check = useMutation({
     mutationFn: (request: Pick<Install, "values" | "takeOver">) =>
       planComponent(id, { action: "install", ...request }),
     onSuccess: (next, request) => {
-      setChecked(next)
+      setChecked({ plan: next, takeOver: request.takeOver })
       if (!needsDecision(next, plan))
         startInstall({ id, name, action: "install", ...request }, next.catalogVersion)
     },
   })
   /** Plans with the values as they are, and starts when the plan asks for nothing new. */
   const submit = (seen: Plan) => {
-    setChecked(seen)
+    const taken = install?.takeOver ?? checked?.takeOver ?? []
+    setChecked({ plan: seen, takeOver: taken })
     dismissInstall(id)
-    const taken = install?.takeOver ?? []
     check.mutate({ values: draft, takeOver: [...taken, ...takeOverOf(conflictsOf(seen))] })
   }
   return {
@@ -298,7 +299,7 @@ function Standing({
   return (
     <>
       {error ? <Problem error={error} /> : null}
-      <Progress job={job} />
+      <Progress job={job} checked={plan} />
       {installed?.word === "down" ? <Down id={component.id} down={installed.down} /> : null}
       {plan && !job?.running ? (
         <Conflicts writes={conflictsOf(plan)} optional={Boolean(installed?.installation)} />
@@ -355,12 +356,12 @@ function PlanLoading() {
 }
 
 /** The install or removal of this tab: its steps while it runs, why it stopped, or what a removal
- * left. */
-function Progress({ job }: { job: Installing["job"] }) {
+ * left. `checked`: the plan that says how an earlier install stopped. */
+function Progress({ job, checked }: { job: Install | undefined; checked: Plan | undefined }) {
   const t = useT()
-  const plan = job?.plan
-  if (!job || !plan) return null
-  if (job.running) return <ComponentSteps plan={plan} />
+  const plan = job ? job.plan : checked
+  if (!plan) return null
+  if (job?.running) return <ComponentSteps plan={plan} />
   if (!plan.done) return <Failures plan={plan} />
   if (plan.action === "install") return null
   return (
