@@ -291,9 +291,10 @@ fn strategy(kind: WorkloadKind, object: &Value) -> Result<(Option<String>, bool)
     })
 }
 
-/// Whether a Service sends requests to a container without a readiness probe: Kubernetes counts it
-/// as ready as soon as it starts, sends it requests and stops an old pod. A container need not
-/// declare the port it listens on, so its ports say nothing.
+/// Whether a Service sends requests to a pod in which no container has a readiness probe:
+/// Kubernetes counts it as ready as soon as it starts, sends it requests and stops an old pod.
+/// One probe is enough to hold the whole pod back. A container need not declare the port it
+/// listens on, so its ports say nothing.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
@@ -306,7 +307,7 @@ fn takes_requests_unready(object: &Value, services: Option<&[Service]>) -> Resul
         services.is_none_or(|services| services.iter().any(selector))
             && list_at::<Container>(object, "/spec/template/spec/containers")?
                 .iter()
-                .any(|c| c.readiness_probe.is_none()),
+                .all(|c| c.readiness_probe.is_none()),
     )
 }
 
@@ -814,10 +815,11 @@ mod tests {
     /// The one Deployment rolled from an old template to `container`, in a namespace with a Service
     /// for `app`.
     fn rolled(app: &str, replicas: i32, strategy: &Value, container: &Value) -> Rollout {
+        let logs = json!({"name": "logs"});
         let body = |container: &Value| {
             json!({"spec": {"replicas": replicas, "strategy": strategy,
                 "template": {"metadata": {"labels": {"app": app}},
-                    "spec": {"containers": [container]}}}})
+                    "spec": {"containers": [container, logs]}}}})
         };
         let mut web = object("apps/v1", "Deployment", "web", create());
         web.before = Some(body(&json!({"name": "app", "image": "app:1"})));
