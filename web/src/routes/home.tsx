@@ -233,7 +233,7 @@ interface Problems {
   unchecked: number
   /** Some of the cluster could not be read. */
   partial: boolean
-  /** The list could not be read at all. */
+  /** The last read of the list failed: what shows is from an earlier one, if any. */
   failed: boolean
 }
 
@@ -258,7 +258,7 @@ function useProblems(adopted: ProjectItem[]): Problems {
     rolling: rollingIn(adopted),
     unchecked: problems.data?.unchecked?.length ?? 0,
     partial: (problems.data?.errors.length ?? 0) > 0 || problems.isError,
-    failed: problems.isError && !problems.data,
+    failed: problems.isError,
   }
 }
 
@@ -440,8 +440,8 @@ function kubernetesVersion(cluster?: Schemas.Cluster) {
 /** What Home could not check, so a quiet page is not read as a healthy one. */
 function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean }) {
   const t = useT()
-  // Without any list, the line under the title says it.
-  const partial = problems.partial && !problems.failed
+  // Without any problem, the line under the title says that the read failed.
+  const partial = problems.partial && !(problems.failed && problems.list.length === 0)
   if (problems.unchecked === 0 && !partial) return null
   return (
     <ul className={cn("flex flex-col gap-1 type-meta text-secondary", inset && "px-5 py-3")}>
