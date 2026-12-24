@@ -23,6 +23,7 @@ import { route as members } from "@/routes/members.route"
 import { route as objectStorage } from "@/routes/object-storage/page.route"
 import { route as problem } from "@/routes/problem.route"
 import { route as createObjects } from "@/routes/project/create.route"
+import { route as createService } from "@/routes/project/create-service.route"
 import { route as objects } from "@/routes/project/objects.route"
 import { route as project } from "@/routes/project/page.route"
 import { route as projectSettings } from "@/routes/project/settings.route"
@@ -56,7 +57,8 @@ import { route as settings } from "@/routes/settings.route"
 //                                              and where its alerts go
 //   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
 //                                              its YAML
-//   /projects/$project/create                  objects written as YAML, created through a plan
+//   /projects/$project/create                  every way to deploy a service, with one search
+//   /projects/$project/create/yaml             objects written as YAML, created through a plan
 //   /projects/$project/services/$kind/$name    one service: ?tab=logs|deployments|networking|
 //                                              variables|settings (Overview when absent), or a
 //                                              view from its menu (events, yaml); Settings'
@@ -89,6 +91,7 @@ export const router = createRouter({
     projects,
     project,
     objects,
+    createService,
     createObjects,
     projectSettings,
     service,

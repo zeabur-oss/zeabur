@@ -81,10 +81,10 @@ use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects};
+use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
 use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, id};
 
-use crate::error::{ApiError, Problems, list_read, project_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::{
@@ -378,6 +378,9 @@ pub(crate) async fn read(
     let (mut snapshot, mut unreadable) = snapshot(objects, now);
     owners::read(cluster, &mut snapshot).await;
     let mut projection = zeabur_graph::project(&snapshot);
+    if projection.services.is_empty() {
+        exists(cluster, project).await?;
+    }
     zeabur_graph::with_http_routes(&mut projection, &http_routes);
     for owner in &mut projection.owners {
         if zeabur_modules::backups::is_backup_kind(
@@ -439,6 +442,20 @@ pub(crate) async fn read(
     })
 }
 
+/// Refuses a project whose Namespace does not exist: a `list` in it answers with no items, as in
+/// an empty one. A Namespace that cannot be read for another reason passes, as its lists did.
+async fn exists(cluster: &dyn Cluster, project: &str) -> Result<(), ApiError> {
+    let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
+    match cluster.get_object(&namespaces, None, project).await {
+        Err(error) if error.is_not_found() => Err(read_problem(
+            error,
+            &format!("project {project}"),
+            get_read("", "namespaces", None, project),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Adds the node addresses of every node port, read with the person's own credential. Members may
 /// list nodes (`zeabur-member`), so this asks for no new right. Without a node port nothing is
 /// read. A refused list is returned, and the node ports stay without addresses.
@@ -470,7 +487,7 @@ async fn node_addresses(
 #[utoipa::path(get, path = "/api/v1/projects/{project}", tag = "projects",
     operation_id = "getProject",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = ProjectDocument), Problems<403>))]
+    responses((status = 200, body = ProjectDocument), Problems<403>, Problems<404>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

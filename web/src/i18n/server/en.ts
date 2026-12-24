@@ -514,6 +514,8 @@ export const serverEn = {
     `Make ${p.endpoint ?? ""}'s selector match ${p.service ?? ""}'s labels, or point the route at ${p.service ?? ""}'s own private address.`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which is on no volume; it's lost whenever the replica is replaced.`,
+  "sentence.gap.ephemeralData.statefulSet": (p: P) =>
+    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which no lasting volume holds; it's lost whenever the replica is replaced. This service can't get a volume after it's created: export the data, delete the service, then create it again with a volume at ${p.path ?? ""}.`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
     `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, on a volume that lasts only as long as the replica; it's lost whenever the replica is replaced.`,
 }

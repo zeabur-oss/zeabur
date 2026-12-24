@@ -16,6 +16,7 @@ import { Freshness } from "@/components/freshness"
 import { useI18n, useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { formatDate } from "@/lib/format"
+import { copyText } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 import type { Gate } from "@/components/gate"
 import {
@@ -184,11 +185,7 @@ export function StoreMenu({
   children?: ReactNode
 }) {
   const t = useT()
-  const copyName = () =>
-    navigator.clipboard.writeText(copy).then(
-      () => toast.success(t("common.copied")),
-      () => undefined,
-    )
+  const copyName = () => copyText(copy, () => toast.success(t("common.copied")))
   return (
     <Menu>
       <MenuTrigger

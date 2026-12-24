@@ -468,8 +468,9 @@ impl<'a> Planner<'a> {
             return Err(error(
                 ErrorKind::Invalid,
                 "stateful_set_volumes_fixed",
-                "A StatefulSet's volumeClaimTemplates cannot change after it is created; add \
-                 the volume to its manifest and recreate it.",
+                "A StatefulSet's volumeClaimTemplates cannot change after it is created. Save \
+                 the data first, then delete the StatefulSet and create it again with the volume \
+                 in its manifest.",
             ));
         }
         let target = Self::container(found, reference, container)?;
@@ -752,8 +753,9 @@ impl<'a> Planner<'a> {
             return Err(error(
                 ErrorKind::Invalid,
                 "stateful_set_volumes_fixed",
-                "A StatefulSet's volumeClaimTemplates cannot change after it is created; remove \
-                 the volume from its manifest and recreate it.",
+                "A StatefulSet's volumeClaimTemplates cannot change after it is created. Save \
+                 the data first, then delete the StatefulSet and create it again without the \
+                 volume in its manifest.",
             ));
         };
         let entry = format!("{container_pointer}/volumeMounts/{at}");

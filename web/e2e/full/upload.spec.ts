@@ -45,8 +45,8 @@ test("a Developer uploads a folder and the service runs it", async ({ page, brow
   try {
     await test.step("the Developer chooses the folder and applies the plan", async () => {
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
-      await developer.getByRole("button", { name: "New", exact: true }).click()
-      await developer.getByRole("menuitem", { name: "Upload a folder", exact: true }).click()
+      await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+      await developer.getByRole("button", { name: /^Upload a folder/ }).click()
       const drawer = developer.getByRole("dialog", { name: "Upload a folder" })
       await drawer.locator("input[type=file][webkitdirectory]").setInputFiles(await folder())
       await expect(drawer).toContainText("2 files")

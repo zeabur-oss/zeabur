@@ -17,7 +17,7 @@ import {
   type Coverage,
 } from "@/components/backups"
 import { useDatabases } from "@/components/databases"
-import { AddMenu } from "@/components/add/menu"
+import { CreateServiceButton } from "@/components/add/menu"
 import { Freshness } from "@/components/freshness"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { GapList } from "@/components/gaps"
@@ -198,7 +198,7 @@ function Header({ project, data, view }: { project: string; data: Project; view?
                   ]}
                 />
               ) : null}
-              <AddMenu project={project} />
+              <CreateServiceButton project={project} />
             </span>
           }
         />
