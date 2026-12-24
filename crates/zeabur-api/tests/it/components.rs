@@ -1473,10 +1473,10 @@ mod tests {
         let version = catalog_version();
         let tab = || apply_step(&app, "cert-manager", &version, &request, &step);
 
-        let (one, other) = tokio::join!(tab(), tab());
+        let answers = <[_; 2]>::from(tokio::join!(tab(), tab()));
 
         assert_eq!(written_kinds(&cluster), ["Namespace", "HelmChart"]);
-        for (status, applied) in [one, other] {
+        for (status, applied) in answers {
             assert_eq!(status, StatusCode::OK, "{applied}");
             assert_eq!(applied["plan"]["steps"][0]["state"], "waiting");
         }
