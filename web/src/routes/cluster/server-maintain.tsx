@@ -1,0 +1,339 @@
+// Preparing a server for work on its machine: whether its replicas stay or move, and what a move
+// does to each service. A move is `kubectl drain` in the cluster's kubectl terminal.
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { useState, type ReactNode } from "react"
+
+import type { Schemas } from "@/api/client"
+import { clusterToolsQuery } from "@/api/cluster-tools"
+import {
+  applyNodeMaintenance,
+  nodeDrainPreviewQuery,
+  nodeMaintenancePlanQuery,
+  nodesQuery,
+  refresh,
+} from "@/api/queries"
+import { Command } from "@/components/bits"
+import { useClusterAdmin } from "@/components/gate"
+import { LoadingRows } from "@/components/page"
+import { FormDrawer } from "@/components/plan/plan-drawer"
+import { Problem } from "@/components/problem"
+import { UnreadKinds } from "@/components/refused"
+import { Entry, FoldedRows, Sheet } from "@/components/section"
+import { useT, type Translate } from "@/i18n"
+import { openClusterKubectl } from "@/lib/dock"
+import { defaultDrain, drainCommand, validTimeout, type DrainOptions } from "@/model/drain"
+import type { Health } from "@/model/service"
+import { Button } from "@zeabur-oss/design-system/components/button"
+import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
+import { Input } from "@zeabur-oss/design-system/components/input"
+import { Label } from "@zeabur-oss/design-system/components/label"
+import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
+
+type Choice = "keep" | "move"
+
+/** Why the replicas of `node` cannot move; nothing when they can. */
+export function useMoveBlocker(node: string): { pending: boolean; reason?: string } {
+  const t = useT()
+  const admin = useClusterAdmin()
+  const tools = useQuery({ ...clusterToolsQuery, enabled: admin })
+  const nodes = useQuery(nodesQuery)
+  if (nodes.isPending || (admin && tools.isPending)) return { pending: true }
+  const elsewhere = nodes.data?.items.some(
+    (other) =>
+      other.name !== node &&
+      !other.cordoned &&
+      !other.issues.some((issue) => issue.kind === "notReady"),
+  )
+  if (!elsewhere) return { pending: false, reason: t("maint.move.noServer") }
+  if (!tools.data?.available) return { pending: false, reason: t("maint.move.noTerminal") }
+  return { pending: false }
+}
+
+export function MaintainDrawer({
+  node,
+  start,
+  onClose,
+}: {
+  node: Schemas.NodeView
+  start: Choice
+  onClose: () => void
+}) {
+  const t = useT()
+  const [choice, setChoice] = useState<Choice>(start)
+  const [options, setOptions] = useState<DrainOptions>(defaultDrain)
+  const blocker = useMoveBlocker(node.name)
+  const plan = useQuery(nodeMaintenancePlanQuery(node.name, "cordon"))
+  const keep = useMutation({
+    mutationFn: (planned: Schemas.MaintenancePlan) =>
+      applyNodeMaintenance(node.name, {
+        request: { action: "cordon" },
+        writes: planned.writes,
+      }),
+    onSuccess: onClose,
+    onSettled: () => void refresh(nodesQuery),
+  })
+  const move = (run: boolean) => {
+    openClusterKubectl({ command: drainCommand(node.name, options), run })
+    onClose()
+  }
+  const moving = choice === "move"
+  return (
+    <FormDrawer
+      title={t("maint.title.maintain", node.name)}
+      description={t("maint.lead.maintain")}
+      onClose={onClose}
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            {t("plan.cancel")}
+          </Button>
+          {moving ? (
+            <Button
+              size="sm"
+              disabled={
+                blocker.pending || blocker.reason !== undefined || !validTimeout(options.timeout)
+              }
+              onClick={() => move(true)}
+            >
+              {t("maint.move.run")}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={!plan.data || plan.isFetching}
+              loading={keep.isPending}
+              onClick={() => plan.data && keep.mutate(plan.data)}
+            >
+              {t("maint.start")}
+            </Button>
+          )}
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-6">
+        <RadioGroup
+          aria-label={t("maint.choice")}
+          value={choice}
+          onValueChange={(value) => setChoice(value === "move" ? "move" : "keep")}
+        >
+          <RadioOption
+            value="keep"
+            disabled={node.cordoned}
+            label={t("maint.keep")}
+            description={node.cordoned ? t("maint.keep.already") : t("maint.keep.hint")}
+          />
+          <RadioOption
+            value="move"
+            disabled={blocker.reason !== undefined}
+            label={t("maint.move")}
+            description={blocker.reason ?? t("maint.move.hint")}
+          />
+        </RadioGroup>
+        <WhileOff node={node.name} warnings={plan.data?.warnings ?? []} />
+        {plan.isError ? <Problem error={plan.error} /> : null}
+        {keep.isError ? <Problem error={keep.error} /> : null}
+        {moving ? (
+          <>
+            <Affected node={node.name} />
+            <DrainCommand
+              node={node.name}
+              options={options}
+              onChange={setOptions}
+              onFill={() => move(false)}
+            />
+          </>
+        ) : null}
+      </div>
+    </FormDrawer>
+  )
+}
+
+/** What stops with the machine, whichever way it is prepared. */
+function WhileOff({ node, warnings }: { node: string; warnings: Schemas.MaintenanceWarning[] }) {
+  const t = useT()
+  const [warning] = warnings.filter(
+    ({ type }) => type === "onlyNode" || type === "lastControlPlane",
+  )
+  if (!warning) return null
+  return (
+    <Sheet>
+      <Entry health="warn" title={t("maint.off")}>
+        <p className="text-pretty text-secondary">
+          {warning.type === "onlyNode"
+            ? t("maint.off.onlyNode", node)
+            : t("maint.off.lastControlPlane", node)}
+        </p>
+      </Entry>
+    </Sheet>
+  )
+}
+
+function DrawerSection({
+  title,
+  action,
+  children,
+}: {
+  title: string
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section aria-label={title} className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <h3 className="text-sm font-medium text-main">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+const SERVICES_SHOWN = 8
+
+/** The services a move touches: first those it hurts, by name, then the others in one line. */
+function Affected({ node }: { node: string }) {
+  const t = useT()
+  const preview = useQuery(nodeDrainPreviewQuery(node))
+  const services = preview.data?.services ?? []
+  const hurt = services.filter(({ effects }) => effects.length > 0)
+  const others = services.length - hurt.length
+  return (
+    <DrawerSection title={t("maint.affects")}>
+      {preview.isPending ? (
+        <LoadingRows label={t("maint.checking")} rows={3} />
+      ) : preview.isError ? (
+        <Problem error={preview.error} />
+      ) : (
+        <>
+          <Sheet>
+            <FoldedRows
+              items={hurt}
+              limit={SERVICES_SHOWN}
+              keyOf={({ workload: w }) => `${w.namespace}/${w.kind}/${w.name}`}
+            >
+              {({ workload, effects }) => (
+                <Entry
+                  health={effectHealth(effects)}
+                  title={
+                    <span translate="no">
+                      {workload.name}
+                      <span className="ml-2 font-normal text-secondary">{workload.namespace}</span>
+                    </span>
+                  }
+                >
+                  {effects.map((effect) => (
+                    <p key={effect.type} className="text-pretty text-secondary">
+                      {effectText(t, node, effect)}
+                    </p>
+                  ))}
+                </Entry>
+              )}
+            </FoldedRows>
+            {others > 0 ? (
+              <Entry health="ok" title={t("maint.others", others)}>
+                <p className="text-pretty text-secondary">{t("maint.others.stay")}</p>
+              </Entry>
+            ) : null}
+            {services.length === 0 ? (
+              <p className="px-5 py-4 type-body text-secondary">{t("maint.affects.none")}</p>
+            ) : null}
+          </Sheet>
+          <p className="type-meta text-pretty text-secondary">{t("maint.move.unchecked")}</p>
+          <UnreadKinds errors={preview.data.errors} />
+        </>
+      )}
+    </DrawerSection>
+  )
+}
+
+/** A short stop is what a move costs; anything else needs a look before it. */
+const effectHealth = (effects: Schemas.DrainEffect[]): Health =>
+  effects.every(({ type }) => type === "interrupted") ? "idle" : "warn"
+
+function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): string {
+  switch (effect.type) {
+    case "localVolume":
+      return t("maint.effect.localVolume", effect.claim, node)
+    case "noOtherNode":
+      return t("maint.effect.noOtherNode")
+    case "held":
+      return t("maint.effect.held", effect.budget, effect.disruptionsAllowed)
+    case "unmanaged":
+      return t("maint.effect.unmanaged")
+    case "interrupted":
+      return t("maint.effect.interrupted")
+  }
+}
+
+const FLAGS = {
+  ignoreDaemonsets: "--ignore-daemonsets",
+  deleteEmptydirData: "--delete-emptydir-data",
+  force: "--force",
+} as const
+
+function DrainCommand({
+  node,
+  options,
+  onChange,
+  onFill,
+}: {
+  node: string
+  options: DrainOptions
+  onChange: (options: DrainOptions) => void
+  onFill: () => void
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const timeoutOk = validTimeout(options.timeout)
+  return (
+    <DrawerSection
+      title={t("maint.command")}
+      action={
+        <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {t("maint.options")}
+        </Button>
+      }
+    >
+      <Command text={drainCommand(node, options)} />
+      {open ? (
+        <div className="flex flex-col gap-4">
+          {(["ignoreDaemonsets", "deleteEmptydirData", "force"] as const).map((key) => (
+            <div key={key} className="flex items-start gap-2">
+              <Checkbox
+                id={`drain-${key}`}
+                checked={options[key]}
+                onCheckedChange={(on) => onChange({ ...options, [key]: on === true })}
+              />
+              <div className="flex flex-col gap-0.5">
+                <Label htmlFor={`drain-${key}`}>{t(`maint.drain.${key}`)}</Label>
+                <code className="type-meta text-secondary" translate="no">
+                  {FLAGS[key]}
+                </code>
+              </div>
+            </div>
+          ))}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="drain-timeout">{t("maint.drain.timeout")}</Label>
+            <Input
+              id="drain-timeout"
+              className="w-32"
+              placeholder="5m"
+              value={options.timeout}
+              aria-invalid={!timeoutOk}
+              onChange={(event) => onChange({ ...options, timeout: event.target.value.trim() })}
+            />
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            disabled={!timeoutOk}
+            onClick={onFill}
+          >
+            {t("maint.drain.open")}
+          </Button>
+        </div>
+      ) : null}
+    </DrawerSection>
+  )
+}

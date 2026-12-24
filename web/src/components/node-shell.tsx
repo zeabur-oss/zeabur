@@ -34,7 +34,7 @@ export function NodeShells({ node, compact = false }: { node: string; compact?: 
     <>
       <Tooltip content={t("nodeShell.action")}>
         <Button
-          variant="ghost"
+          variant={compact ? "ghost" : "outline"}
           size={compact ? "icon-sm" : "sm"}
           aria-label={t("nodeShell.actionOn", node)}
           onClick={() => setOpening(true)}

@@ -347,12 +347,9 @@ export const en = {
   "node.diskDocs": "How to free space",
   "node.diskDocsAnchor": "common-failures",
   "node.cordoned": (n: number, node: string) =>
-    n === 1 ? `${node} is cordoned` : `${n} servers are cordoned`,
-  "node.cordoned.why": "New replicas are not placed there; the running ones stay.",
-  "node.cordoned.fix": (n: number, node: string) =>
-    n === 1
-      ? `To move what is left, select Move replicas off in ${node}'s menu. When the work is done, resume scheduling from the same menu.`
-      : "To move what is left, select Move replicas off in each server's menu. When the work is done, resume scheduling from the same menu.",
+    n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
+  "node.cordoned.why": "No new replicas are placed there. The running ones stay.",
+  "node.cordoned.fix": "When the work is done, end the maintenance on the server's page.",
   "node.noRoom": (n: number, node: string) =>
     n === 1
       ? `${node} may have no room for new replicas`
@@ -363,6 +360,14 @@ export const en = {
   "node.words": (words: string[]) => capital(words.join(", ").toLowerCase()),
   "node.view": (node: string) => `View ${node}`,
   "node.notFound": (node: string) => `The cluster has no server named ${node}.`,
+  "server.services": "Running services",
+  "server.services.ownProjects": "Only the projects you can open are shown.",
+  "server.services.none": "No service of a project runs here.",
+  "server.services.others": (n: number) =>
+    n === 1 ? "1 service outside projects" : `${n} services outside projects`,
+  "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
+  "server.replicasHere": (here: number, total: number) =>
+    `${here} of ${plural(total, "replica", "replicas")} on this server`,
   "node.yamlOf": (node: string) => `YAML of ${node}`,
   "node.address": "Internal address",
   "node.system": "System",
@@ -428,23 +433,22 @@ export const en = {
   "node.word.networkUnavailable": "No network",
   "node.word.memoryFull": "Memory nearly full",
   "node.word.diskFull": "Disk nearly full",
-  "node.word.cordoned": "Cordoned",
+  "node.word.cordoned": "In maintenance",
   "node.word.maintenance": "In maintenance",
   "node.word.draining": "Moving replicas off",
   "node.drainingLeft": (n: number) => `Moving replicas off, ${n} left`,
   "node.pinnedLeft": (n: number) =>
     n === 1
-      ? "1 replica stays: its data is only on this server"
-      : `${n} replicas stay: their data is only on this server`,
+      ? "1 replica stays, because its data is only on this server."
+      : `${n} replicas stay, because their data is only on this server.`,
   "node.maintenance": (n: number, node: string) =>
     n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
-  "node.maintenance.why": "No replica is left to move there, and no new one is placed there.",
-  "node.maintenance.fix": "When the maintenance is done, resume scheduling from the server's menu.",
+  "node.maintenance.why": "Its replicas have moved. You can turn the server off or remove it.",
+  "node.maintenance.fix": "When the work is done, end the maintenance on the server's page.",
   "node.draining": (n: number, node: string) =>
     n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} servers`,
   "node.draining.why": "Their services start them again on other servers.",
-  "node.draining.fix":
-    "If replicas stop moving, select Move replicas off in the server's menu again.",
+  "node.draining.fix": "If they stop moving, select Move replicas in the server's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
   "cluster.requestedOf": (requested: string, allocatable: string) =>
     `${requested} of ${allocatable} reserved`,
@@ -503,52 +507,81 @@ export const en = {
   "clusterUsage.whatProjects": "which namespaces are projects",
   "maint.actions": (node: string) => `Actions for ${node}`,
   "maint.yaml": "View YAML",
-  "maint.cordon": "Stop scheduling",
-  "maint.uncordon": "Resume scheduling",
-  "maint.title.cordon": (node: string) => `Stop scheduling on ${node}`,
-  "maint.title.uncordon": (node: string) => `Resume scheduling on ${node}`,
-  "maint.lead.cordon": (node: string) =>
-    `New replicas will not be placed on ${node}. The ones running there keep running.`,
-  "maint.lead.uncordon": (node: string) => `New replicas can be placed on ${node} again.`,
-  "maint.drain": "Move replicas off",
+  "maint.maintain": "Maintain",
+  "maint.title.maintain": (node: string) => `Maintain ${node}`,
+  "maint.lead.maintain":
+    "The server gets no new replicas during maintenance. End the maintenance when the work is done.",
+  "maint.choice": "What happens to the replicas",
+  "maint.keep": "Keep the replicas",
+  "maint.keep.hint":
+    "For a restart. The replicas stop while the server is off and start again with it.",
+  "maint.keep.already": "The server is already in maintenance, and the replicas left on it stay.",
+  "maint.move": "Move the replicas to other servers",
+  "maint.move.hint": "For a longer stop, or before you remove the server.",
+  "maint.move.noServer": "No other server takes new replicas now.",
+  "maint.move.noTerminal":
+    "The move runs in the kubectl terminal, which you cannot use in this cluster.",
+  "maint.move.run": "Move replicas",
+  "maint.move.first": "Move replicas first",
+  "maint.move.unchecked":
+    "Zeabur does not check whether the other servers have enough room. A replica that does not fit waits until there is room.",
+  "maint.start": "Start maintenance",
+  "maint.end": "End maintenance",
+  "maint.title.end": (node: string) => `End the maintenance of ${node}`,
+  "maint.lead.end": (node: string) =>
+    `${node} takes new replicas again. Replicas that moved to other servers stay there.`,
+  "maint.off": "You cannot deploy or change settings while the server is off",
+  "maint.off.onlyNode": (node: string) =>
+    `${node} is the cluster's only server. Every service stops with it, and so does Zeabur.`,
+  "maint.off.lastControlPlane": (node: string) =>
+    `Only ${node} manages the cluster. You may not be able to open Zeabur either.`,
+  "maint.affects": "What the move does",
+  "maint.affects.none": "No service runs here.",
+  "maint.checking": "Checking the services on this server",
+  "maint.effect.localVolume": (claim: string, node: string) =>
+    `Its volume ${claim} is only on ${node}. It cannot move, and stays stopped until the server is back.`,
+  "maint.effect.noOtherNode":
+    "No other server meets the server labels it needs. It stays stopped until one does.",
+  "maint.effect.held": (budget: string, n: number) =>
+    `The PodDisruptionBudget ${budget} lets ${n} of its replicas stop now, so the move waits for it.`,
+  "maint.effect.unmanaged":
+    "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
+  "maint.effect.interrupted": "All its replicas are here, so it stops for a short time.",
+  "maint.others": (n: number) => plural(n, "other service", "other services"),
+  "maint.others.stay": "Their replicas on other servers keep running.",
+  "maint.command": "Runs in the kubectl terminal",
+  "maint.options": "Change options",
   "maint.remove": "Remove server",
-  "maint.title.drain": (node: string) => `Move replicas off ${node}`,
   "maint.title.remove": (node: string) => `Remove ${node}`,
-  "maint.lead.drain": (node: string) =>
-    `This runs kubectl drain in the kubectl terminal. To check the command first, fill it in and press Enter yourself. kubectl stops scheduling on ${node}, then moves its replicas to other nodes.`,
   "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas, which run on every server",
   "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
   "maint.drain.force":
     "Also delete replicas that no controller manages; they are not created again",
   "maint.drain.timeout": "Stop waiting after (optional)",
-  "maint.drain.open": "Fill in kubectl terminal",
-  "maint.drain.run": "Run in kubectl terminal",
-  "maint.drain.checking": "Checking what could hold replicas here",
-  "maint.drain.refused":
-    "A PodDisruptionBudget does not let these replicas move now, so kubectl waits on them.",
-  "maint.drain.refusedBy": (budget: string, n: number) =>
-    `held by ${budget}, which allows ${n} disruptions now`,
-  "maint.drain.stuck":
-    "These replicas can be moved, but no other server can run them. They wait until a server can.",
-  "maint.drain.stuck.localVolume": (claim: string, volume: string) =>
-    `uses ${claim}, a volume (${volume}) stored only on this machine`,
-  "maint.drain.stuck.nodeSelector":
-    "requires server labels that no other server taking new replicas has",
-  "maint.drain.clear":
-    "No PodDisruptionBudget, volume or required server label holds a replica on this server.",
+  "maint.drain.open": "Fill in the command without running it",
   "maint.lead.remove": (node: string) =>
-    `${node} is deleted from the cluster. Replicas still on it start again on other servers. A K3s or RKE2 control-plane server also leaves etcd.`,
-  "maint.remove.after":
-    "Before you reinstall that machine, run sudo zeatend uninstall on it. For a server that Zeatend did not add, use the distribution's uninstall script.",
+    `${node} leaves the cluster. The services still on it start again on other servers where they can.`,
+  "maint.remove.confirm": (node: string) => `I understand what is lost. Remove ${node} anyway.`,
+  "maint.removed": "One step left",
+  "maint.removed.lead": (node: string) =>
+    `${node} has left the cluster. Uninstall Kubernetes on that machine, or it joins the cluster again when it restarts.`,
+  "maint.removed.unknown": (node: string) =>
+    `${node} has left the cluster. Uninstall Kubernetes on that machine the way it was installed, or it joins the cluster again when it restarts.`,
+  "maint.removed.zeatend": "If Zeatend set up the machine",
+  "maint.removed.distribution": "If you installed Kubernetes yourself",
+  "maint.removed.keeps": (node: string) => `The files in its volumes stay on ${node}.`,
+  "maint.removed.deletes":
+    "This also deletes the volumes on the machine. Copy what you need first.",
+  "maint.removed.done": "Done",
   "maint.warn.onlyNode": "This is the cluster's only server.",
   "maint.warn.lastControlPlane":
     "This is the last control-plane server. Without it, the cluster stops.",
   "maint.warn.fewControlPlanes": (n: number) =>
     `${n === 1 ? "1 control-plane server is" : `${n} control-plane servers are`} left after this. With fewer than three, one more failure stops the control plane.`,
   "maint.warn.podsLeft": (n: number) =>
-    `${n === 1 ? "1 replica still runs" : `${n} replicas still run`} here. Move them off first.`,
-  "maint.warn.localVolumes": (n: number) =>
-    `${n === 1 ? "1 replica uses a volume" : `${n} replicas use volumes`} stored only on this machine. They cannot start on another server, and the data stays here.`,
+    n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
+  "maint.warn.localVolumes": (services: string[]) =>
+    `The volumes of ${listEn(services)} are only on this machine. ${services.length === 1 ? "It does" : "They do"} not start on another server.`,
 
   // Projects
   "projects.title": "Projects",

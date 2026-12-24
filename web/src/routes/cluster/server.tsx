@@ -1,17 +1,18 @@
-// One server: how full it is, and the facts about it.
+// One server: what is wrong with it, how full it is, what runs on it, and the facts about it.
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import type { Schemas } from "@/api/client"
-import { nodesQuery, upgradesQuery } from "@/api/queries"
+import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { ClusterProblem } from "@/components/cluster-problem"
 import { NodeShellPods } from "@/components/node-shell"
 import { LoadingRows } from "@/components/page"
 import { Fact, Facts, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner } from "@/components/unreachable"
-import { useT } from "@/i18n"
+import { useSentence, useT } from "@/i18n"
 import { podsOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
@@ -24,6 +25,7 @@ import {
   nodeReserved,
   systemName,
 } from "@/model/node-health"
+import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
 import {
@@ -36,6 +38,7 @@ import {
   serverState,
   useFillText,
 } from "@/routes/cluster/server-parts"
+import { RunningServices } from "@/routes/cluster/server-services"
 import { Notes } from "@/routes/cluster/servers"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
@@ -91,21 +94,57 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
   return (
     <>
+      <Wrong node={node} data={data} />
       <div className="flex flex-col gap-3">
         <Room node={node} />
         {memoryPressure(node) ? (
           <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
         ) : null}
-        {node.cordoned && (node.pinnedPods ?? 0) > 0 ? (
-          <p className="type-meta text-secondary">{t("node.pinnedLeft", node.pinnedPods ?? 0)}</p>
-        ) : null}
         <Notes data={data} />
         <NodeShellPods node={node.name} />
       </div>
+      <RunningServices server={node.name} />
       <Section id="server-system" title={t("node.system")}>
         <SystemFacts node={node} />
       </Section>
     </>
+  )
+}
+
+/** The problems and the maintenance of this server, from the lists the cluster page shows. */
+function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
+  const t = useT()
+  const write = useSentence()
+  const here = (at: { name: string }) => at.name === node.name
+  const problems =
+    useQuery(clusterProblemsQuery).data?.items.filter((problem) => problem.nodes?.some(here)) ?? []
+  const items = nodeItems(t, write, {
+    attention: data.attention.flatMap((group) => {
+      const nodes = group.nodes.filter((at) => at.node === node.name)
+      return nodes.length > 0 ? [{ ...group, nodes }] : []
+    }),
+  })
+  if (problems.length + items.length === 0) return null
+  const pinned = node.cordoned ? (node.pinnedPods ?? 0) : 0
+  return (
+    <Sheet>
+      {problems.map((problem) => (
+        <ClusterProblem key={problem.id} problem={problem} on="server" />
+      ))}
+      {items.map((item) => (
+        <AttentionEntry
+          key={item.key}
+          item={{
+            ...item,
+            link: undefined,
+            detail: t("common.sentences", [
+              item.detail,
+              pinned > 0 ? t("node.pinnedLeft", pinned) : undefined,
+            ]),
+          }}
+        />
+      ))}
+    </Sheet>
   )
 }
 
