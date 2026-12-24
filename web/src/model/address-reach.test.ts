@@ -6,7 +6,7 @@ import {
   brokenAddresses,
   reachOf,
   unreachedHere,
-  withoutReached,
+  verdictOf,
 } from "@/model/address-reach"
 import type { BrowserCheck } from "@/model/browser-check"
 import type { Overview } from "@/model/overview"
@@ -95,16 +95,21 @@ test("only this browser's own findings are added to the server's", () => {
   expect(hosts(new Map([["shop.example.com", "noReplica"]]))).toEqual([])
 })
 
-test("a domain that points elsewhere is no problem once this browser reaches it", () => {
+test("a domain that points elsewhere is a problem unless this browser reaches it", () => {
   const about = (severity: Schemas.DiagnosisSeverity) =>
     diagnosis({
       kind: "domain",
       severity,
       cause: { key: "diagnosis.domain.cause.elsewhere", params: { address: "shop.example.com" } },
     })
-  const found = [about("warn"), about("fail"), diagnosis()]
-  expect(withoutReached(found, none)).toEqual(found)
-  expect(withoutReached(found, browser("reachable"))).toEqual(found.slice(1))
+  expect(verdictOf(about("warn"), browser("reachable"))).toBe("works")
+  expect(verdictOf(about("warn"), browser("unreachable"))).toBe("problem")
+  expect(verdictOf(about("fail"), browser("reachable"))).toBe("problem")
+  expect(verdictOf(diagnosis(), browser("reachable"))).toBe("problem")
+
+  expect(verdictOf(about("warn"), none)).toBe("checking")
+  const again = (): BrowserCheck => ({ state: "checking", last: "unreachable" })
+  expect(verdictOf(about("warn"), again)).toBe("problem")
 })
 
 test("a domain that works comes before one that does not, a wildcard last, private ones apart", () => {

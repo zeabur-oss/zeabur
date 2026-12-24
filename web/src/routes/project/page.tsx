@@ -16,6 +16,7 @@ import {
   useBackups,
   type Coverage,
 } from "@/components/backups"
+import { useVerdicts } from "@/components/browser-check"
 import { useDatabases } from "@/components/databases"
 import { CreateServiceButton } from "@/components/add/menu"
 import { Freshness } from "@/components/freshness"
@@ -38,6 +39,7 @@ import { useProjectSummary } from "@/lib/project-name"
 import { projectView, rememberProject } from "@/lib/stores"
 import { mapReadable } from "@/model/layout"
 import { suggestionsOf } from "@/model/overview"
+import { partial } from "@/model/problems"
 import { projectTitle } from "@/model/project"
 import { needsAttention, statusOf, type Project, type Service } from "@/model/service"
 import { projectHealth } from "@/model/service-rows"
@@ -273,7 +275,13 @@ function useProblems(project: string) {
   const services = useQuery(projectQuery(project)).data?.services ?? []
   // While an earlier answer shows, the page's banner says that the cluster does not answer.
   const failed = error !== null && !(data && isUnreachable(error))
-  return { problems: data?.items ?? [], services, unchecked: failed || !!data?.errors.length }
+  const found = data?.items ?? []
+  const verdict = useVerdicts(found.map((p) => p.diagnosis))
+  return {
+    problems: found.filter((p) => verdict(p.diagnosis) === "problem"),
+    services,
+    unchecked: failed || partial(data),
+  }
 }
 
 /** Needs attention: the server's list of what is wrong, then failing backups. `className` puts it

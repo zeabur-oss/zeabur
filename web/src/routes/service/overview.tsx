@@ -8,7 +8,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { CopyButton, More } from "@/components/bits"
-import { useBrowserChecks } from "@/components/browser-check"
+import { useBrowserChecks, useVerdicts } from "@/components/browser-check"
 import { Fact, Facts, Section, Sheet } from "@/components/section"
 import { ServiceIcon } from "@/components/service-icon"
 import { SignInFacts } from "@/components/sign-in"
@@ -16,7 +16,7 @@ import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
 import { serviceLink } from "@/lib/place"
-import { brokenAddresses, unreachedHere, withoutReached } from "@/model/address-reach"
+import { brokenAddresses, unreachedHere } from "@/model/address-reach"
 import { alertsFor, folded } from "@/model/alerts"
 import { isDomainEdge, neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
@@ -59,6 +59,8 @@ function useStanding(project: string, service: Service, events: Event[]) {
     events,
   )
   const browser = useBrowserChecks()
+  const unreachable = trace.data?.diagnoses ?? []
+  const verdict = useVerdicts(unreachable)
   const checks = (address: string) => {
     const route = routes.find((r) => r.kind === "domain" && r.address === address)
     return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
@@ -69,7 +71,7 @@ function useStanding(project: string, service: Service, events: Event[]) {
     said,
     problems: [
       ...(service.diagnoses ?? []),
-      ...withoutReached(trace.data?.diagnoses ?? [], checks),
+      ...unreachable.filter((d) => verdict(d) === "problem"),
     ],
     unreached: unreachedHere(routes, said.waiting, checks),
     broken: brokenAddresses(routes, said.waiting, checks),

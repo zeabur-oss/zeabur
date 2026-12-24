@@ -53,14 +53,21 @@ export const unreachedHere = (
     return as === "unreachable" && browser && !waiting.has(route.address)
   })
 
-/** The server's diagnoses without the domains that point elsewhere and that this browser reaches:
- * a CDN or a proxy in front brings people to the service. */
-export const withoutReached = (diagnoses: Diagnosis[], checks: Checks): Diagnosis[] =>
-  diagnoses.filter((d) => {
-    const address = d.cause.params?.address
-    if (d.kind !== "domain" || d.severity !== "warn" || address === undefined) return true
-    return checks(address)?.state !== "reachable"
-  })
+/** The domain that `d` says points elsewhere. A CDN or a proxy in front may bring people to the
+ * service all the same, which this browser can tell. */
+export const elsewhereIn = (d: Diagnosis): string | undefined =>
+  d.kind === "domain" && d.severity === "warn" ? d.cause.params?.address : undefined
+
+/** Whether `d` is a problem, given the browser's check of its domain. Until the first check ends
+ * nobody knows. */
+export function verdictOf(d: Diagnosis, checks: Checks): "problem" | "works" | "checking" {
+  const address = elsewhereIn(d)
+  if (address === undefined) return "problem"
+  const check = checks(address)
+  const said = !check || check.state === "checking" ? check?.last : check.state
+  if (!said) return "checking"
+  return said === "reachable" ? "works" : "problem"
+}
 
 /** The address a diagnosis is about, for its checks and the change that fixes it. */
 export function routeOf(d: Diagnosis, routes: Route[]): Route | undefined {

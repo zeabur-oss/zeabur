@@ -40,13 +40,13 @@ test("Home says that it could not check once a later read of the problems fails"
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")
-  await expect(state).not.toContainText("couldn't read all")
+  await expect(state).not.toContainText("couldn't check everything")
 
   await page.route(problems, (route) => route.abort())
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)
-    await expect(state).toContainText("couldn't read all", { timeout: 500 })
+    await expect(state).toContainText("couldn't check everything", { timeout: 500 })
   }).toPass()
 })
 
