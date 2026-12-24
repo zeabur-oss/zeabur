@@ -151,6 +151,7 @@ export const projectQuery = (project: string) =>
 const followers = new Set<unknown>([
   "alerts",
   "backups",
+  "builds",
   "databases",
   "events",
   "object-storage",
@@ -724,7 +725,7 @@ export const buildsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "builds"],
     queryFn: async ({ signal }) => await zeabur.getProjectBuilds(project, { signal }),
-    refetchInterval: 30_000,
+    refetchInterval: (query) => (query.state.data?.building ? POLL : false),
     refetchIntervalInBackground: false,
   })
 
