@@ -127,6 +127,14 @@ export function worstPod(service: Pick<Service, "pods">): Pod | undefined {
   )
 }
 
+/** Whether the error is in the log of the container's run before its last restart: the pod crashes
+ * and the run now is another one, or none yet. */
+export function failedBefore(pod: Pod, container?: string): boolean {
+  if (pod.cause !== "crashing" && pod.cause !== "outOfMemory") return false
+  const status = pod.containerStatuses?.find((c) => c.name === container)
+  return !!status?.lastTermination && !status.terminated
+}
+
 export const restartsOf = (service: Pick<Service, "pods">) =>
   service.pods.reduce((sum, pod) => sum + pod.restarts, 0)
 
