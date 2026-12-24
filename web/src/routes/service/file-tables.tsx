@@ -114,6 +114,7 @@ export function EntryTable({
   files,
   path,
   entries,
+  empty,
   onFolder,
   onFile,
   onDialog,
@@ -122,12 +123,15 @@ export function EntryTable({
   files: Files
   path: string
   entries: Entry[]
+  /** What shows when there are none. */
+  empty: ReactNode
   onFolder: (path: string) => void
   onFile: (name: string) => void
   onDialog: (dialog: Dialogs) => void
 }) {
   const t = useT()
   const size = useSize()
+  if (entries.length === 0) return empty
   return (
     <table className="my-1 w-full text-sm" aria-label={path}>
       <thead className="sr-only">

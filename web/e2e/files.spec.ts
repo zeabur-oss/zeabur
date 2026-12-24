@@ -8,22 +8,24 @@ import { expect, openReplicas, test } from "./fixtures.ts"
 const namespace = `${process.env.ZEABUR_E2E_NAMESPACE ?? "zeabur-e2e"}-files`
 const project = `/projects/${encodeURIComponent(namespace)}`
 
-const panel = (page: Page) => page.getByRole("dialog", { name: "Files", exact: true })
-const volumes = (page: Page) => panel(page).getByRole("table", { name: "Volumes" })
-const folder = (page: Page, path: string) => panel(page).getByRole("table", { name: path })
+const panel = (page: Page) => page.getByRole("tabpanel", { name: "Files", exact: true })
+const folder = (page: Page, path: string) =>
+  panel(page).getByRole("table", { name: path, exact: true })
+const mounts = (page: Page) => folder(page, "Mounted folders and files")
 
 async function openFiles(page: Page, service: string) {
   await page.goto(`${project}/services/Deployment/${service}`)
   const replicas = await openReplicas(page)
   await replicas
-    .getByRole("button", { name: /^Files of / })
+    .getByRole("link", { name: /^Files of / })
     .first()
     .click()
-  await expect(volumes(page)).toBeVisible({ timeout: 30_000 })
+  await expect(panel(page).getByRole("table")).toBeVisible({ timeout: 30_000 })
 }
 
-async function openVolume(page: Page, path: string) {
-  await volumes(page).getByRole("button", { name: path, exact: true }).click()
+async function goTo(page: Page, path: string) {
+  await panel(page).getByRole("button", { name: "Go to", exact: true }).click()
+  await page.getByRole("menuitem").filter({ hasText: path }).first().click()
 }
 
 async function rowAction(page: Page, path: string, name: string, action: string) {
@@ -37,32 +39,37 @@ test("a claim's files are listed, previewed, downloaded and changed after a conf
   page,
 }, info) => {
   await openFiles(page, "keeper")
-  const rows = volumes(page)
-  await expect(rows.getByRole("row", { name: /\/data/ })).toContainText("Disk keeper-data")
-  await expect(rows.getByRole("row", { name: /\/etc\/keeper\b(?!-)/ })).toContainText("Read-only")
-  await expect(rows.getByRole("row", { name: /\/scratch/ })).toContainText("Lost when replaced")
-
-  await openVolume(page, "/data")
+  await goTo(page, "/scratch")
+  await expect(panel(page)).toContainText("Files here are deleted when the replica is replaced.")
+  await goTo(page, "/data")
+  await expect(panel(page)).toContainText("From disk keeper-data.")
   const data = folder(page, "/data")
   await expect(data.getByRole("button", { name: "-odd name.txt", exact: true })).toBeVisible()
 
   await data.getByRole("button", { name: "hello.txt", exact: true }).click()
-  const preview = page.getByRole("dialog", { name: "hello.txt" })
-  await expect(preview).toContainText("zeabur-e2e-files")
+  await expect(panel(page).getByText("zeabur-e2e-files", { exact: true })).toBeVisible()
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    preview.getByRole("link", { name: "Download" }).click(),
+    panel(page).getByRole("link", { name: "Download" }).click(),
   ])
   expect(download.suggestedFilename()).toBe("hello.txt")
   expect(await readFile(await download.path(), "utf8")).toBe("zeabur-e2e-files\n")
-  await preview.getByRole("button", { name: "Close", exact: true }).click()
+  await panel(page).getByRole("button", { name: "Edit file", exact: true }).click()
+  await panel(page).getByRole("textbox", { name: "Contents of hello.txt" }).fill("edited\n")
+  await panel(page).getByRole("button", { name: "Save", exact: true }).click()
+  await expect(panel(page).getByText("edited", { exact: true })).toBeVisible()
+  await panel(page).getByRole("button", { name: "data", exact: true }).click()
 
-  await panel(page).getByRole("button", { name: "New folder", exact: true }).click()
+  const newFolder = async () => {
+    await panel(page).getByRole("button", { name: "Folder actions", exact: true }).click()
+    await page.getByRole("menuitem", { name: "New folder", exact: true }).click()
+  }
+  await newFolder()
   const create = page.getByRole("dialog", { name: "New folder" })
   await expect(create.getByRole("button", { name: "Create", exact: true })).toBeDisabled()
   await create.getByRole("button", { name: "Cancel", exact: true }).click()
   await expect(create).toBeHidden()
-  await panel(page).getByRole("button", { name: "New folder", exact: true }).click()
+  await newFolder()
   await create.getByRole("textbox", { name: "Folder name" }).fill("reports")
   await create.getByRole("button", { name: "Create", exact: true }).click()
   await expect(data.getByRole("button", { name: "reports", exact: true })).toBeVisible()
@@ -96,14 +103,12 @@ test("a Secret's files show their names only, and their contents stay behind the
   page,
 }) => {
   await openFiles(page, "keeper")
-  await openVolume(page, "/etc/keeper")
-  const secret = folder(page, "/etc/keeper")
-  await expect(secret.getByRole("row", { name: /token/ })).toContainText("hidden")
-  await expect(secret.getByRole("button", { name: "token", exact: true })).toHaveCount(0)
-  await expect(
-    panel(page).getByRole("button", { name: "Reveal in keeper-secret", exact: true }),
-  ).toBeVisible()
+  await goTo(page, "/etc/keeper")
+  await folder(page, "/etc/keeper").getByRole("button", { name: "token", exact: true }).click()
+  await expect(panel(page).getByText("The contents are hidden.")).toBeVisible()
   await expect(panel(page).getByText("zeabur-e2e-files-secret")).toHaveCount(0)
+  await panel(page).getByRole("button", { name: "Show contents", exact: true }).click()
+  await expect(panel(page).getByText("zeabur-e2e-files-secret")).toBeVisible()
 
   const document = (await (
     await page.request.get(`/api/v1/projects/${namespace}`)
@@ -121,11 +126,9 @@ test("a Secret's files show their names only, and their contents stay behind the
 
 test("a ConfigMap key mounted as a file opens as that file", async ({ page }) => {
   await openFiles(page, "keeper")
-  await openVolume(page, "/etc/nginx/nginx.conf")
+  await goTo(page, "/etc/nginx/nginx.conf")
   await expect(panel(page).getByText("events {}")).toBeVisible()
-  await expect(
-    panel(page).getByRole("button", { name: "Edit keeper-config", exact: true }),
-  ).toBeVisible()
+  await expect(panel(page)).toContainText("From config file keeper-config.")
   await expect(panel(page).getByText("Not a directory")).toHaveCount(0)
 })
 
@@ -133,11 +136,10 @@ test("a crashing container shows what it mounts and opens the Secret behind it",
   page,
 }) => {
   await openFiles(page, "crashing")
-  await expect(panel(page).getByText("Container crashing is not running")).toBeVisible()
-  await expect(volumes(page).getByRole("row", { name: /\/etc\/app\/token/ })).toContainText(
-    "keeper-secret/token",
-  )
-  await panel(page).getByRole("button", { name: "Reveal in keeper-secret", exact: true }).click()
+  await expect(panel(page).getByText("The replica is not running")).toBeVisible()
+  const token = mounts(page).getByRole("button", { name: /\/etc\/app\/token/ })
+  await expect(token).toContainText("keeper-secret")
+  await token.click()
   await expect(page.getByRole("dialog", { name: /keeper-secret/ })).toBeVisible()
 })
 
@@ -145,15 +147,14 @@ test("a distroless image's claim is read through a debug container", async ({ pa
   await openFiles(page, "distroless")
   const offer = panel(page)
   await expect(offer).toContainText("This image has no tar")
-  await expect(volumes(page).getByRole("row", { name: /\/data/ })).toContainText("Needs tar")
+  await expect(mounts(page).getByRole("row", { name: /\/data/ })).toBeVisible()
   await offer.getByRole("button", { name: "Add a debug container", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "Add a debug container" })
   // The review names the op as the terminal does.
   await dialog.getByRole("button", { name: "Open debug terminal", exact: true }).click()
-  await expect(offer).toContainText("read through debug container", { timeout: 60_000 })
-  await expect(volumes(page).getByRole("row", { name: /^\/ / })).toContainText(
-    "Not reachable from the debug container",
-  )
-  await openVolume(page, "/data")
+  await expect(offer).toContainText("through debug container", { timeout: 60_000 })
+  await mounts(page)
+    .getByRole("button", { name: /\/data/ })
+    .click()
   await expect(offer.getByText("Empty folder.")).toBeVisible()
 })

@@ -106,6 +106,15 @@ const editing: readonly Page[] = ["networking", "variables", "settings"]
 /** Tabs that show one replica and keep it when another of them opens. */
 const podTabs: readonly Page[] = ["logs", "deployments", "files"]
 
+/** Logs need the right to read them. A CronJob has no replica between two runs, so its Files show
+ * only when the row of a run that has one opened them. */
+const tabsOf = (service: Service, open: Page, logs: boolean) =>
+  serviceTabs.filter(
+    (tab) =>
+      (tab !== "logs" || logs) &&
+      (tab !== "files" || service.kind !== "CronJob" || open === "files"),
+  )
+
 const route = getRouteApi("/projects/$project/services/$kind/$name")
 
 const workloadResource: Record<Service["kind"], Schemas.ResourceRef> = {
@@ -262,11 +271,7 @@ function ServiceView({
         })
     : undefined
   const id = `${service.kind}/${service.name}`
-  // Between two runs a CronJob has no replica; the row of a run that has one still opens Files.
-  const files = service.kind !== "CronJob" || tab === "files"
-  const shown = serviceTabs.filter((value) =>
-    value === "logs" ? logs : value !== "files" || files,
-  )
+  const shown = tabsOf(service, tab, logs)
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
   const copyName = () =>

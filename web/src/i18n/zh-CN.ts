@@ -4681,6 +4681,7 @@ export const zhCN: Messages = {
   "env.pendingRestartDetail": (pod) => `此值在 ${pod} 启动后才变更。重新启动服务才会使用新的值。`,
   // ia:end
   // files:start
+  "files.stoppedContainer": (c) => `容器 ${c} 未运行`,
   "files.items": (n) => `${n.toLocaleString("zh-CN")} 个项目`,
   "files.replica": "副本",
   "files.container": "容器",
@@ -4705,7 +4706,6 @@ export const zhCN: Messages = {
   "files.hideContents": "隐藏内容",
   "files.contentsHidden": "内容已隐藏。",
   "files.note.readOnly": "这里的文件只能读取。",
-  "files.note.gap": "",
   "files.note.image": "容器重启后，这里的修改会丢失。需要保留的文件请存放在磁盘。",
   "files.note.emptyDir": "更换副本后，这里的文件会消失。",
   "files.note.other": "这里的文件存放在其他类型的卷中。",
@@ -4731,8 +4731,7 @@ export const zhCN: Messages = {
     "文件通过 pods/exec 读写，和终端需要的权限相同。集群管理员可以只在此项目中授予：",
   "files.roleLabel": "Role 与 RoleBinding",
   "files.noToolsTitle": "此镜像没有 tar",
-  "files.noToolsBody":
-    "文件的读写和 kubectl cp 一样通过 tar，而 distroless 镜像不含 tar。下列卷来自副本规格。",
+  "files.noToolsBody": "文件的读写和 kubectl cp 一样通过 tar，而 distroless 镜像不含 tar。",
   "files.addDebugBody":
     "可以在此副本加入调试容器（busybox）来读取副本的卷，但无法读取镜像本身的文件。调试容器会保留到副本替换为止。",
   "files.addDebug": "加入调试容器",

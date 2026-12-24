@@ -34,6 +34,18 @@ describe("the logs of the previous run", () => {
   })
 })
 
+describe("an open file", () => {
+  const open = { container: "web", path: "/app", file: "server.js" }
+  test("belongs to Files, and its path is a full one", () => {
+    expect(serviceSearch.parse({ tab: "files", pod: "web-1", ...open })).toMatchObject({
+      pod: "web-1",
+      ...open,
+    })
+    expect(serviceSearch.parse({ tab: "logs", ...open })).not.toHaveProperty("path")
+    expect(serviceSearch.parse({ tab: "files", ...open, path: "app" })).not.toHaveProperty("file")
+  })
+})
+
 describe("database places", () => {
   test("a tab, Settings' YAML view, and a pod where logs and events take one", () => {
     expect(databaseSearch.parse({ tab: "overview" })).toEqual({})

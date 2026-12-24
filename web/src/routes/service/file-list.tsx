@@ -17,13 +17,17 @@ import { isRefusal } from "@/components/refused"
 import { useT } from "@/i18n"
 import { FileBar, GoTo } from "@/routes/service/file-bar"
 import { FileCard, FileNote, Say } from "@/routes/service/file-card"
-import { mountOf, sourceOf, type Files } from "@/routes/service/file-paths"
+import { mountOf, sourceOf, type Entry, type Files, type Mount } from "@/routes/service/file-paths"
 import { RefusedFiles } from "@/routes/service/file-states"
 import { EntryTable, type Dialogs } from "@/routes/service/file-tables"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 
-const kernel = ["/proc", "/sys", "/dev"]
+const kernel = ["proc", "sys", "dev"]
+
+/** The top folder leaves out what the kernel shows as files. */
+const shownIn = (path: string, entries: Entry[]) =>
+  path === "/" ? entries.filter((e) => !kernel.includes(e.name)) : entries
 
 /** A list this long gets a filter. */
 const FILTERED = 12
@@ -53,14 +57,10 @@ export function FolderView({
     placeholderData: (previous) => previous,
   })
   const mount = mountOf(files.mounts, path)
-  const source = sourceOf(mount)
   const why = useGateReason()(useHereGate("openTerminal"))
   const writable = mount !== undefined && !mount.readOnly
   const upload = (chosen: File[]) => onDialog({ kind: "upload", files: chosen })
-  const picker = useFilePicker(upload)
-  const items = (list.data?.items ?? []).filter(
-    (e) => !(path === "/" && kernel.includes(`/${e.name}`)),
-  )
+  const items = shownIn(path, list.data?.items ?? [])
   const total = list.data?.totalSize ?? 0
   return (
     <>
@@ -68,40 +68,28 @@ export function FolderView({
         <FileCard>
           <FileBar whose={whose} path={path} onOpen={onOpen}>
             <GoTo files={files} onOpen={onOpen} />
-            {writable ? (
-              <>
-                <WriteButton why={why} label={t("files.uploadFiles")} onClick={picker.open} />
-                {picker.input}
-              </>
-            ) : null}
-            <FolderMenu
-              folder={writable && !why}
-              edit={source ? t("files.edit", source.name) : undefined}
-              onFolder={() => onDialog({ kind: "folder" })}
-              onEdit={() => source && onDialog({ kind: "editor", source })}
-            />
+            <FolderActions mount={mount} why={why} onFiles={upload} onDialog={onDialog} />
           </FileBar>
           {total > FILTERED || filter ? (
             <div className="px-3 py-2">
               <FilterField value={filter} onChange={setFilter} label={t("files.filter")} />
             </div>
           ) : null}
-          {list.isPending ? (
+          {list.isPending || list.isError ? (
             <div className="p-4">
-              <LoadingRows label={t("files.loading")} />
+              {list.isPending ? (
+                <LoadingRows label={t("files.loading")} />
+              ) : (
+                <FolderProblem error={list.error} project={place.project} />
+              )}
             </div>
-          ) : list.isError ? (
-            <div className="p-4">
-              <FolderProblem error={list.error} project={place.project} />
-            </div>
-          ) : items.length === 0 ? (
-            <Say>{t(deferred ? "files.noMatch" : "files.empty")}</Say>
           ) : (
             <EntryTable
               place={place}
               files={files}
               path={path}
               entries={items}
+              empty={<Say>{t(deferred ? "files.noMatch" : "files.empty")}</Say>}
               onFolder={onOpen}
               onFile={onFile}
               onDialog={onDialog}
@@ -115,42 +103,54 @@ export function FolderView({
   )
 }
 
-function FolderMenu({
-  folder,
-  edit,
-  onFolder,
-  onEdit,
+function FolderActions({
+  mount,
+  why,
+  onFiles,
+  onDialog,
 }: {
-  folder: boolean
-  /** The label that opens the editor of the object the folder is made from. */
-  edit?: string
-  onFolder: () => void
-  onEdit: () => void
+  mount?: Mount
+  /** Why the person may not write here. */
+  why?: string
+  onFiles: (files: File[]) => void
+  onDialog: (dialog: Dialogs) => void
 }) {
   const t = useT()
-  if (!folder && !edit) return null
+  const source = sourceOf(mount)
+  const picker = useFilePicker(onFiles)
+  const writable = mount !== undefined && !mount.readOnly
+  const menu = source ? (
+    <MenuItem onClick={() => onDialog({ kind: "editor", source })}>
+      <PencilSimpleIcon aria-hidden="true" />
+      {t("files.edit", source.name)}
+    </MenuItem>
+  ) : writable && !why ? (
+    <MenuItem onClick={() => onDialog({ kind: "folder" })}>
+      <FolderPlusIcon aria-hidden="true" />
+      {t("files.newFolder")}
+    </MenuItem>
+  ) : null
   return (
-    <Menu>
-      <MenuTrigger
-        render={<Button variant="outline" size="icon-sm" aria-label={t("files.folderActions")} />}
-      >
-        <DotsThreeIcon aria-hidden="true" />
-      </MenuTrigger>
-      <MenuContent align="end">
-        {folder ? (
-          <MenuItem onClick={onFolder}>
-            <FolderPlusIcon aria-hidden="true" />
-            {t("files.newFolder")}
-          </MenuItem>
-        ) : null}
-        {edit ? (
-          <MenuItem onClick={onEdit}>
-            <PencilSimpleIcon aria-hidden="true" />
-            {edit}
-          </MenuItem>
-        ) : null}
-      </MenuContent>
-    </Menu>
+    <>
+      {writable ? (
+        <>
+          <WriteButton why={why} label={t("files.uploadFiles")} onClick={picker.open} />
+          {picker.input}
+        </>
+      ) : null}
+      {menu ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button variant="outline" size="icon-sm" aria-label={t("files.folderActions")} />
+            }
+          >
+            <DotsThreeIcon aria-hidden="true" />
+          </MenuTrigger>
+          <MenuContent align="end">{menu}</MenuContent>
+        </Menu>
+      ) : null}
+    </>
   )
 }
 

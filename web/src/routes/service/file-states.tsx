@@ -54,20 +54,19 @@ export function Notice({
 /** A replica that does not run: the ConfigMaps and Secrets it mounts still open. */
 export function Stopped({
   files,
-  replica,
+  title,
   running,
   onEdit,
 }: {
   files: Files
-  /** What to call the replica; nothing when the service has only this one. */
-  replica?: string
+  /** Which replica or container does not run. */
+  title: string
   /** Shows a replica that runs. */
   running?: { name: string; open: () => void }
   onEdit: (source: Source) => void
 }) {
   const t = useT()
   const mounts = files.mounts.filter((m) => sourceOf(m) !== undefined)
-  const title = replica ? t("files.stoppedTitle", replica) : t("files.stoppedOnly")
   const reason = files.reader.reason
   return (
     <>

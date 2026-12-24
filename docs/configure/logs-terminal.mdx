@@ -3,7 +3,7 @@ title: View logs, events, and usage, and open a terminal
 description: View service logs and Kubernetes events, check CPU and memory usage, and open a terminal or browse files in a replica.
 ---
 
-When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, open the list of replicas at the top of the service's page and click **Terminal** on the replica. To view or edit files in a volume, click **Files** there.
+When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, open the list of replicas at the top of the service's page and click **Terminal** on the replica. To view or edit a replica's files, open the **Files** tab.
 
 ## Before you begin
 
@@ -95,14 +95,16 @@ If you don't have `pods/exec` permission, the terminal shows a Role and RoleBind
 
 ## Browse files
 
-Click the replica count at the top of the service's page, then click **Files** on a replica to browse its files. If the replica has several containers, select a **Container**. You can use **Upload**, **Download**, **New folder**, **Rename**, or **Delete**. Each location is labeled with its type:
+Open the service's **Files** tab to see a replica's files as your program sees them. It opens in the folder the program starts in, or on the disk for a database. Choose another replica or container at the start of the path, and use **Go to** to jump to a mounted folder.
+
+Upload files with **Upload files**, or drop them on the list. Click a file to view it, then click **Edit file** to change it. A row's menu has **Download**, **Rename**, and **Delete**, and **New folder** is in the menu next to **Upload files**. Mounted folders and files are labeled with their type:
 
 | Type | After the replica is replaced |
 | --- | --- |
 | Disk | Kept |
 | Scratch space | Deleted |
 | Image | Changes stay only in this container and disappear when it restarts |
-| Config file, secret | Read-only. Edit them in [Environment variables](./variables.mdx). |
+| Config file, secret | Kept, and shared by all replicas. Edits are reviewed before they're applied. |
 
 File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't have `tar`, click **Add a debug container** to read volumes through a debug container instead. It can't read files from the image itself.
 

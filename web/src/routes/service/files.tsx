@@ -74,7 +74,13 @@ export function FilesTab({
         container={container}
         service={service}
         at={at}
-        replica={pods.length > 1 ? shortPodName(service, pod) : undefined}
+        stopped={
+          containers.length > 1
+            ? t("files.stoppedContainer", container)
+            : pods.length > 1
+              ? t("files.stoppedTitle", shortPodName(service, pod))
+              : t("files.stoppedOnly")
+        }
         running={
           running && {
             name: shortPodName(service, running),
@@ -106,7 +112,7 @@ function Browser({
   container,
   service,
   at,
-  replica,
+  stopped,
   running,
   whose,
   onGo,
@@ -116,7 +122,8 @@ function Browser({
   container: string
   service: Service
   at: FilePlace
-  replica?: string
+  /** The sentence for a replica or container that does not run. */
+  stopped: string
   running?: { name: string; open: () => void }
   whose: ReactNode
   onGo: (place: FilePlace) => void
@@ -168,7 +175,7 @@ function Browser({
       )
     }
     if (data.reader.kind === "notRunning")
-      return framed(<Stopped files={data} replica={replica} running={running} onEdit={setEditor} />)
+      return framed(<Stopped files={data} title={stopped} running={running} onEdit={setEditor} />)
     const place: Place = { project, pod, container, via: data.reader.via ?? undefined }
     if (data.reader.kind === "none")
       return framed(
@@ -230,9 +237,8 @@ function Opened({
   onEdit: (source: Source) => void
 }) {
   const t = useT()
-  const [dialog, setDialog] = useState<Dialogs>()
+  const [dialog, setDialog] = useState<Exclude<Dialogs, { kind: "editor" }>>()
   const [uploads, setUploads] = useState<Upload[]>([])
-  const close = () => setDialog(undefined)
   return (
     <>
       {place.via ? (
@@ -272,28 +278,61 @@ function Opened({
           onDialog={(next) => (next.kind === "editor" ? onEdit(next.source) : setDialog(next))}
         />
       )}
-      {dialog?.kind === "rename" ? (
-        <RenameDialog place={place} path={dialog.path} onClose={close} />
-      ) : dialog?.kind === "delete" ? (
-        <DeleteDialog
+      {dialog ? (
+        <FileDialog
+          dialog={dialog}
           place={place}
           files={files}
-          entry={dialog.entry}
-          path={dialog.path}
-          onClose={close}
-        />
-      ) : dialog?.kind === "folder" ? (
-        <FolderDialog place={place} files={files} folder={path} onClose={close} />
-      ) : dialog?.kind === "upload" ? (
-        <PodUploadDialog
-          place={place}
-          files={files}
-          folder={path}
-          chosen={dialog.files}
-          onClose={close}
+          path={path}
+          onClose={() => setDialog(undefined)}
           onProgress={setUploads}
         />
       ) : null}
     </>
   )
+}
+
+/** The dialog a folder's action opened. */
+function FileDialog({
+  dialog,
+  place,
+  files,
+  path,
+  onClose,
+  onProgress,
+}: {
+  dialog: Exclude<Dialogs, { kind: "editor" }>
+  place: Place
+  files: Files
+  path: string
+  onClose: () => void
+  onProgress: (uploads: Upload[]) => void
+}) {
+  switch (dialog.kind) {
+    case "rename":
+      return <RenameDialog place={place} path={dialog.path} onClose={onClose} />
+    case "delete":
+      return (
+        <DeleteDialog
+          place={place}
+          files={files}
+          entry={dialog.entry}
+          path={dialog.path}
+          onClose={onClose}
+        />
+      )
+    case "folder":
+      return <FolderDialog place={place} files={files} folder={path} onClose={onClose} />
+    case "upload":
+      return (
+        <PodUploadDialog
+          place={place}
+          files={files}
+          folder={path}
+          chosen={dialog.files}
+          onClose={onClose}
+          onProgress={onProgress}
+        />
+      )
+  }
 }

@@ -4703,6 +4703,7 @@ export const zhTW: Messages = {
   "env.pendingRestartDetail": (pod) => `此值在 ${pod} 啟動後才變更。重新啟動服務才會使用新的值。`,
   // ia:end
   // files:start
+  "files.stoppedContainer": (c) => `容器 ${c} 未執行`,
   "files.items": (n) => `${n.toLocaleString("zh-TW")} 個項目`,
   "files.replica": "副本",
   "files.container": "容器",
@@ -4727,7 +4728,6 @@ export const zhTW: Messages = {
   "files.hideContents": "隱藏內容",
   "files.contentsHidden": "內容已隱藏。",
   "files.note.readOnly": "這裡的檔案只能讀取。",
-  "files.note.gap": "",
   "files.note.image": "容器重新啟動後，這裡的變更會消失。需要保留的檔案請存放在磁碟。",
   "files.note.emptyDir": "更換副本後，這裡的檔案會消失。",
   "files.note.other": "這裡的檔案存放在其他種類的磁碟區。",
@@ -4753,8 +4753,7 @@ export const zhTW: Messages = {
     "檔案透過 pods/exec 讀寫，和終端機需要的權限相同。叢集管理員可以只在此專案中授予：",
   "files.roleLabel": "Role 與 RoleBinding",
   "files.noToolsTitle": "此映像檔沒有 tar",
-  "files.noToolsBody":
-    "檔案的讀寫和 kubectl cp 一樣透過 tar，而 distroless 映像檔不含 tar。下列磁碟區來自副本規格。",
+  "files.noToolsBody": "檔案的讀寫和 kubectl cp 一樣透過 tar，而 distroless 映像檔不含 tar。",
   "files.addDebugBody":
     "可以在此副本加入除錯容器（busybox）來讀取副本的磁碟區，但無法讀取映像檔本身的檔案。除錯容器會保留到副本替換為止。",
   "files.addDebug": "加入除錯容器",

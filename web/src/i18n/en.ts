@@ -5196,6 +5196,7 @@ export const en = {
     `Changed after ${pod} started. Restart the service to use the new value.`,
   // ia:end
   // files:start
+  "files.stoppedContainer": (c: string) => `Container ${c} is not running`,
   "files.items": (n: number) => (n === 1 ? "1 item" : `${n.toLocaleString("en")} items`),
   "files.replica": "Replica",
   "files.container": "Container",
@@ -5220,7 +5221,6 @@ export const en = {
   "files.hideContents": "Hide contents",
   "files.contentsHidden": "The contents are hidden.",
   "files.note.readOnly": "Files here are read-only.",
-  "files.note.gap": " ",
   "files.note.image":
     "Changes here are lost when the container restarts. Keep files on a disk to save them.",
   "files.note.emptyDir": "Files here are deleted when the replica is replaced.",
@@ -5252,7 +5252,7 @@ export const en = {
   "files.roleLabel": "Role and RoleBinding",
   "files.noToolsTitle": "This image has no tar",
   "files.noToolsBody":
-    "Files are read and written with tar, as kubectl cp does, and distroless images leave it out. The volumes below come from the replica spec.",
+    "Files are read and written with tar, as kubectl cp does, and distroless images leave it out.",
   "files.addDebugBody":
     "A debug container (busybox) can be added to this replica to read its volumes, not the image's own files. It stays until the replica is replaced.",
   "files.addDebug": "Add a debug container",
