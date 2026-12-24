@@ -40,7 +40,7 @@ import {
 } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
 import { Domains } from "@/routes/service/addresses"
-import { Group } from "@/routes/service/group"
+import { Group } from "@/components/group"
 import { LogTail } from "@/routes/service/log-tail"
 import { useRecentHistory } from "@/routes/service/recent-history"
 import { useReleaseWords } from "@/routes/service/release-words"

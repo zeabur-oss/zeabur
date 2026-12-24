@@ -34,7 +34,7 @@ import {
   type Series,
   type ServiceMetrics,
 } from "@/model/usage"
-import { Group } from "@/routes/service/group"
+import { Group } from "@/components/group"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"

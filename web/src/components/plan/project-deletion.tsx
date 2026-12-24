@@ -9,25 +9,36 @@ import WarningIcon from "~icons/ph/warning"
 import type { Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
-import { CoverageRow, lastOf, useBackups, type Coverage } from "@/components/backups"
+import { CoverageState, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
 import { bounded } from "@/components/plan/groups"
 import type { PlanAsk } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { useT, type Translate } from "@/i18n"
+import { SettingsGroup } from "@/components/setting-rows"
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { useI18n, useT, type Translate } from "@/i18n"
+import { formatAgo } from "@/lib/format"
 import { backUpNowSummary } from "@/model/databases"
 import {
   backupFates,
   dataFate,
-  projectDeletionOf,
+  type DataFate,
   recentBackup,
   restoreAfterDeletion,
+  volumeFates,
 } from "@/model/project-deletion"
 import { scheduleOf } from "@/model/volume-backups"
+import { GroupRow } from "@/components/group"
 
 type DeletesProject = Extract<Schemas.PlanWarning, { type: "deletesProject" }>
 type Target = Schemas.BackupTarget
+
+const FATE_TEXT = {
+  deleted: "deletion.dataDeletedOf",
+  kept: "deletion.dataKept",
+  unknown: "deletion.dataUnknown",
+} as const satisfies Record<DataFate, string>
 
 function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): Coverage {
   const found = data?.coverage.find(
@@ -36,15 +47,14 @@ function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): C
   return found ?? { target, state: "unknown", scheduledBy: [], points: [], errors: [] }
 }
 
-function fateText(t: Translate, volume: Schemas.VolumeDeletion): string {
-  switch (dataFate(volume)) {
-    case "deleted":
-      return t("deletion.dataDeleted")
-    case "kept":
-      return volume.volume ? t("deletion.dataKept", volume.volume) : t("deletion.dataKeptUnbound")
-    case "unknown":
-      return t("deletion.dataUnknown")
-  }
+/** What happens to the data of the volumes: one sentence when all of it is deleted, else which is
+ * deleted, kept or not known. */
+function volumesText(t: Translate, volumes: Schemas.VolumeDeletion[]): string {
+  const fates = volumeFates(volumes)
+  if (fates.every(({ fate }) => fate === "deleted")) return t("deletion.dataDeleted")
+  return fates
+    .map(({ fate, claims }) => t(FATE_TEXT[fate], bounded(t, claims).text))
+    .join(t("common.gap"))
 }
 
 function backupNames(t: Translate, list: Schemas.BackupDeletion[]): string {
@@ -78,25 +88,34 @@ function BackupAlerts({ backups }: { backups: Schemas.BackupDeletion[] }) {
   )
 }
 
-function RestoreLine({ backups }: { backups: Schemas.BackupDeletion[] }) {
+/** How the project can come back, as a row; none when nothing of it is kept. */
+function RestoreRow({ project, backups }: { project: string; backups: Schemas.BackupDeletion[] }) {
   const t = useT()
+  const { locale } = useI18n()
+  const cluster = useBackups(project).data?.cluster
   switch (restoreAfterDeletion(backups)) {
-    case "project":
+    case "project": {
+      const at =
+        cluster?.type === "last" && cluster.outcome === "succeeded" ? cluster.at : undefined
       return (
-        <p className="type-meta text-muted-foreground">
-          {t("deletion.restore", t("clusterBackups.restoreGoneAction"))}
-          {t("common.gap")}
-          <Link to="/cluster/backups" className="text-foreground hover:underline">
+        <GroupRow
+          title={at ? t("deletion.restorableTo", formatAgo(at, locale)) : t("deletion.restorable")}
+          sub={t("deletion.restoreWhere")}
+        >
+          <Link
+            to="/cluster/backups"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
             {t("deletion.openBackups")}
           </Link>
-        </p>
+        </GroupRow>
       )
+    }
     case "s3":
       return (
-        <>
-          <p className="type-meta text-muted-foreground">{t("deletion.restoreFromS3")}</p>
+        <GroupRow title={t("deletion.s3Stays")} sub={t("deletion.restoreFromS3")}>
           <DocsLink page="configure/delete-project">{t("deletion.restoreSteps")}</DocsLink>
-        </>
+        </GroupRow>
       )
     case undefined:
       return null
@@ -107,32 +126,17 @@ function StayingBackups({ staying }: { staying: Schemas.BackupDeletion[] }) {
   const t = useT()
   if (staying.length === 0) return null
   return (
-    <>
-      <p className="type-meta text-muted-foreground">
-        {t("deletion.staysBackups", backupNames(t, staying))}
-      </p>
-      {staying.some((b) => b.kind === "volume") ? (
-        <p className="type-meta text-muted-foreground">{t("deletion.resticPassword")}</p>
-      ) : null}
-    </>
+    <p className="type-meta text-muted-foreground">
+      {t("deletion.staysBackups", backupNames(t, staying))}
+      {staying.some((b) => b.kind === "volume")
+        ? t("common.gap") + t("deletion.resticPassword")
+        : null}
+    </p>
   )
 }
 
-/** The plan's deletion of the project, when it has one. */
+/** The plan's deletion of the project. */
 export function ProjectDeletion({
-  project,
-  plan,
-  reopen,
-}: {
-  project: string
-  plan: Schemas.PlanResponse
-  reopen: (ask: PlanAsk) => void
-}) {
-  const deletion = projectDeletionOf(plan.warnings)
-  return deletion ? <Deletion project={project} deletion={deletion} reopen={reopen} /> : null
-}
-
-function Deletion({
   project,
   deletion,
   reopen,
@@ -181,64 +185,65 @@ function Deletion({
         .catch(setFailure)
     })
   }
+  const at = (kind: Target["kind"], name: string) => coverageOf(backups, { kind, name })
+  // A database's own volumes are backed up with it, and have no row in `backups`.
+  const covered = deletion.volumes.filter(
+    (v) =>
+      dataFate(v) !== "kept" &&
+      (!backups ||
+        backups.coverage.some((c) => c.target.kind === "volume" && c.target.name === v.claim)),
+  )
+  const stores = [
+    ...deletion.databases.map(({ name }) => {
+      const coverage = at("database", name)
+      return { key: `database/${name}`, name, coverage, action: databaseAction(name, coverage) }
+    }),
+    ...covered.map(({ claim }) => {
+      const coverage = at("volume", claim)
+      return {
+        key: `volume/${claim}`,
+        name: claim,
+        coverage,
+        action: volumeAction(claim, coverage),
+      }
+    }),
+  ].filter(({ coverage }) => !recentBackup(lastOf(coverage)))
+  const services = [...deletion.services, ...deletion.databases].map((s) => s.name)
   return (
-    <div className="mt-4 flex flex-col gap-4">
-      <section className="flex flex-col gap-1" aria-labelledby="deletion-goes">
-        <h3 id="deletion-goes" className="type-label">
-          {t("deletion.goes")}
-        </h3>
-        {deletion.services.length > 0 ? (
-          <p className="type-meta text-muted-foreground">
-            {t(
-              "deletion.services",
-              bounded(
-                t,
-                deletion.services.map((s) => s.name),
-              ).text,
-            )}
-          </p>
+    <div className="flex flex-col gap-4">
+      <Card variant="list">
+        {services.length > 0 ? (
+          <GroupRow
+            title={t("deletion.services", services.length)}
+            sub={<span translate="no">{bounded(t, services).text}</span>}
+          />
         ) : null}
-        {deletion.databases.length + deletion.volumes.length > 0 ? (
-          <ul className="flex flex-col">
-            {deletion.databases.map((d) => {
-              const coverage = coverageOf(backups, { kind: "database", name: d.name })
-              return (
-                <CoverageRow
-                  key={`${d.kind}/${d.name}`}
-                  coverage={coverage}
-                  detail={t("deletion.database", d.kind)}
-                  action={databaseAction(d.name, coverage)}
-                />
-              )
-            })}
-            {deletion.volumes.map((v) => {
-              const coverage = coverageOf(backups, { kind: "volume", name: v.claim })
-              return (
-                <CoverageRow
-                  key={v.claim}
-                  coverage={coverage}
-                  detail={fateText(t, v)}
-                  action={volumeAction(v.claim, coverage)}
-                />
-              )
-            })}
-          </ul>
+        {deletion.volumes.length > 0 ? (
+          <GroupRow
+            title={t("deletion.volumes", deletion.volumes.length)}
+            sub={volumesText(t, deletion.volumes)}
+          />
         ) : null}
-        {failure ? <Problem error={failure} /> : null}
+        <GroupRow title={t("deletion.config")} sub={t("deletion.configHint")} />
         {deletion.toolsPods.length > 0 ? (
-          <p className="type-meta text-muted-foreground">{t("deletion.toolsPods")}</p>
+          <GroupRow title={t("deletion.toolsPods")} sub={t("deletion.toolsPodsHint")} />
         ) : null}
-        <p className="type-meta text-muted-foreground">{t("deletion.addedLater")}</p>
-        <BackupAlerts backups={deletion.backups} />
-      </section>
-      <section className="flex flex-col gap-1" aria-labelledby="deletion-stays">
-        <h3 id="deletion-stays" className="type-label">
-          {t("deletion.stays")}
-        </h3>
-        <StayingBackups staying={staying} />
-        <p className="type-meta text-muted-foreground">{t("deletion.staysOutside")}</p>
-        <RestoreLine backups={deletion.backups} />
-      </section>
+        <RestoreRow project={project} backups={deletion.backups} />
+      </Card>
+      {stores.length > 0 ? (
+        <SettingsGroup title={t("deletion.notBackedUp")}>
+          {stores.map(({ key, name, coverage, action }) => (
+            <GroupRow key={key} title={name} mono>
+              <CoverageState coverage={coverage} />
+              {action}
+            </GroupRow>
+          ))}
+        </SettingsGroup>
+      ) : null}
+      {failure ? <Problem error={failure} /> : null}
+      <BackupAlerts backups={deletion.backups} />
+      <StayingBackups staying={staying} />
+      <p className="type-meta text-muted-foreground">{t("deletion.addedLater")}</p>
     </div>
   )
 }

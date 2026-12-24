@@ -124,5 +124,3 @@ export function settingsOf(form: ChannelForm): Settings {
       return { type: "ntfy", server: v("server"), topic: v("topic"), accessToken: v("accessToken") }
   }
 }
-
-export const statusHealth = { active: "ok", rejected: "fail", waiting: "idle" } as const

@@ -5,7 +5,7 @@ import { FactValue, OverviewFact } from "@/components/overview-card"
 import { Mono } from "@/components/reveal"
 import { useT } from "@/i18n"
 import { outside, type Database } from "@/model/databases"
-import { Group } from "@/routes/service/group"
+import { Group } from "@/components/group"
 
 /** How to reach the database from the person's computer: `kubectl port-forward`, `kubectl get
  * secret` and the connection string on the local port. */

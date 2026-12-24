@@ -6,7 +6,7 @@ import { Mono } from "@/components/reveal"
 import { useT } from "@/i18n"
 import type { Database } from "@/model/databases"
 import { Outside } from "@/routes/database/outside"
-import { Group } from "@/routes/service/group"
+import { Group } from "@/components/group"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
 export function ConnectionDrawer({

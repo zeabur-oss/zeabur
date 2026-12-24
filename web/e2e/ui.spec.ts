@@ -886,32 +886,31 @@ test("a readiness probe is set through a plan", async ({ page }) => {
   )
 })
 
-test("volumes are added, changed and removed from their rows in Settings", async ({ page }) => {
+test("disks are added, changed and unmounted from their rows in Settings", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#storage`)
   const part = page.locator("#storage")
-  await expect(part).toContainText("No volumes")
+  await expect(part).toContainText("No disk")
   for (const path of ["/e2e-data", "/e2e-cache"]) {
-    await part.getByRole("button", { name: "Add a volume" }).click()
-    const drawer = page.getByRole("dialog", { name: "Add a volume" })
+    await part.getByRole("button", { name: "Add disk" }).click()
+    const drawer = page.getByRole("dialog", { name: "Add disk" })
     await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
-    await drawer.getByRole("button", { name: "Add to changes" }).click()
-    await expect(drawer).toBeHidden()
+    await drawer.getByRole("button", { name: "Add disk" }).click()
+    await expect(drawer).toBeHidden({ timeout: 15_000 })
+    await expect(part.getByText(path)).toBeVisible({ timeout: 15_000 })
   }
-  await review(page)
-  await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", `${editor} gets a new`)
-  await expect(part.getByText("/e2e-cache")).toBeVisible({ timeout: 15_000 })
 
-  // k3d's local-path class cannot grow a claim, so the kept volume turns read-only instead.
+  // k3d's local-path class cannot grow a claim, so the kept disk turns read-only instead.
   await part.getByRole("button", { name: "Edit /e2e-data" }).click()
   const data = page.getByRole("dialog")
+  await data.getByRole("button", { name: "Advanced" }).click()
   await data.getByRole("switch", { name: "Read-only" }).click()
   await data.getByRole("button", { name: "Add to changes" }).click()
   await part.getByRole("button", { name: "Edit /e2e-cache" }).click()
   const cache = page.getByRole("dialog")
-  await cache.getByRole("button", { name: "Unmount volume" }).click()
+  await cache.getByRole("button", { name: "Unmount disk" }).click()
   await expect(part).toContainText("Unmounts when applied")
   await review(page)
-  await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", "stops mounting /e2e-cache")
+  await confirmPlan(page, `Save changes to ${editor}`, "Save disks", "stops mounting /e2e-cache")
   await expect(part.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
   await expect(part.getByText("/e2e-data")).toBeVisible()
   await expect(part).toContainText("Read-only")
@@ -1202,12 +1201,12 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   })
 
   await page.goto(`/projects/${other}/settings`)
-  await page.getByRole("textbox", { name: "Project name" }).fill("Adopted in a test")
-  await page.getByRole("button", { name: "Change icon" }).click()
-  await page.getByRole("button", { name: "Rocket" }).click()
-  await page.keyboard.press("Escape")
-  await page.getByRole("button", { name: "Save details" }).click()
-  await confirmPlan(page, `${other} details`, "Save details")
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  const drawer = page.getByRole("dialog", { name: "Name and description" })
+  await drawer.getByRole("textbox", { name: "Name", exact: true }).fill("Adopted in a test")
+  await drawer.getByRole("button", { name: "Rocket" }).click()
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(drawer).toHaveCount(0)
   await page.goto(`/projects/${other}`)
   await expect(page.getByRole("navigation", { name: "Project sections" })).toContainText(
     "Adopted in a test",
@@ -1216,12 +1215,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Remove", exact: true }).click()
-  await confirmPlan(
-    page,
-    `Stop showing ${other} as a project`,
-    "Stop showing as a project",
-    "Nothing in it is deleted.",
-  )
+  await confirmPlan(page, `Remove ${other} from Zeabur`, "Remove", "Services keep running")
   await page.goto("/projects")
   await openOthers(page)
   await expect(

@@ -1,9 +1,10 @@
 // Notifications: where a project's alerts go, or the cluster's. Each channel is a
 // VMAlertmanagerConfig and a Secret; every change is a plan.
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useId, useState } from "react"
+import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import DotsThreeIcon from "~icons/ph/dots-three"
+import PlusIcon from "~icons/ph/plus"
 import WarningIcon from "~icons/ph/warning"
 
 import { isStatus, type Schemas } from "@/api/client"
@@ -11,18 +12,19 @@ import {
   applyNotifications,
   notificationsQuery,
   notificationsPlanQuery,
+  queryClient,
   refresh as refreshQuery,
 } from "@/api/queries"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField } from "@/components/form-field"
-import { gateOf, GateTip, type Gate } from "@/components/gate"
-import { Frame } from "@/components/members/frame"
+import { GatedMenuItem, gateOf, GateTip, type Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
+import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
 import { permission, Refused, Unusable } from "@/components/refused"
-import { StatusDot, StatusPill } from "@/components/status"
-import { useT } from "@/i18n"
+import { StatusDot } from "@/components/status"
+import { useT, type Translate } from "@/i18n"
 import {
   FIELDS,
   formOf,
@@ -34,134 +36,155 @@ import {
   SECRET_FIELDS,
   settingsOf,
   STORED_FIELDS,
-  statusHealth,
   type ChannelForm,
   type ChannelKind,
   type Event,
   type Field,
 } from "@/model/notifications"
+import { GroupRow } from "@/components/group"
 import { Alert, AlertAction, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Input } from "@zeabur-oss/design-system/components/input"
-import { Label } from "@zeabur-oss/design-system/components/label"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
+import { Menu, MenuContent, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { isNotInstalled, isRefused } from "@/lib/status"
 
 type Data = Schemas.Notifications
 type Channel = Schemas.AlertmanagerChannel
 type Request = Schemas.NotificationsPlanRequest
+/** The changes shown before they are written. */
+type Reviewed = Extract<Request, { op: "rules" | "remove" }>
 
 const GROUP = "operator.victoriametrics.com"
 
 /** A project's channels, or the cluster's when `project` is absent. */
-export function Notifications({ project }: { project?: string }) {
+export function Notifications({ project, title }: { project?: string; title?: string }) {
   const t = useT()
   const query = useQuery(notificationsQuery(project))
   const data = query.data
-  if (query.isPending) return <LoadingRows label={t("notify.title")} rows={2} />
-  if (isRefused(data?.error) || (query.isError && isStatus(query.error, 403)))
-    return (
-      <Refused
-        refusal="unreadable"
-        what={t("notify.what")}
-        missing={[permission("list", "vmalertmanagerconfigs", GROUP)]}
-        line
-      />
-    )
-  if (query.isError) return <Problem error={query.error} />
-  if (data && isNotInstalled(data.error)) return <NotInstalled component={data.component} />
-  return data ? <Channels data={data} project={project} /> : null
+  if (data && !isRefused(data.error) && !isNotInstalled(data.error))
+    return <Channels data={data} project={project} title={title} />
+  return (
+    <Shell title={title}>
+      {query.isPending ? (
+        <LoadingRows label={t("notify.title")} rows={2} />
+      ) : data && isNotInstalled(data.error) ? (
+        <Card variant="list">
+          <GroupRow title={t("notify.notInstalled")} sub={t("notify.notInstalledBody")}>
+            {data.component ? (
+              <OpenComponentButton
+                id={data.component.id}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                {t("notify.install")}
+              </OpenComponentButton>
+            ) : null}
+          </GroupRow>
+        </Card>
+      ) : isRefused(data?.error) || isStatus(query.error, 403) ? (
+        <Refused
+          refusal="unreadable"
+          what={t("notify.what")}
+          missing={[permission("list", "vmalertmanagerconfigs", GROUP)]}
+          line
+        />
+      ) : (
+        <Problem error={query.error} />
+      )}
+    </Shell>
+  )
 }
 
-function NotInstalled({ component }: { component?: Schemas.ComponentRef | null }) {
-  const t = useT()
+/** The list with its title and action; without a title the page around it has one. */
+function Shell({
+  title,
+  action,
+  children,
+}: {
+  title?: string
+  action?: ReactNode
+  children: ReactNode
+}) {
   return (
-    <Empty variant="outline">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="empty" seed="notifications" />
-        </EmptyMedia>
-        <EmptyTitle>{t("notify.notInstalled")}</EmptyTitle>
-        <EmptyDescription>{t("notify.notInstalledBody")}</EmptyDescription>
-      </EmptyHeader>
-      {component ? (
-        <EmptyContent>
-          <OpenComponentButton id={component.id} className={buttonVariants({ size: "sm" })}>
-            {t("notify.install")}
-          </OpenComponentButton>
-        </EmptyContent>
+    <section aria-label={title} className="flex flex-col gap-3">
+      {title || action ? (
+        <div className="flex h-5 items-center justify-between gap-3">
+          <h2 className="type-body font-medium text-main">{title}</h2>
+          {action}
+        </div>
       ) : null}
-    </Empty>
+      {children}
+    </section>
   )
 }
 
 type Open =
   | { as: "add" }
   | { as: "edit"; channel: Channel }
-  | { as: "plan"; request: Request; title: string }
+  | { as: "plan"; request: Reviewed; title: string }
 
-function VerdictLine({ data }: { data: Data }) {
+/** Plans `request` and carries out exactly what the plan writes. */
+function useChange(project?: string) {
   const t = useT()
-  const v = data.verdict
-  return (
-    <p
-      className="flex min-w-0 flex-1 items-center gap-2 type-body font-medium text-main"
-      role="status"
-    >
-      <StatusDot health={v.health} />
-      {v.outcome === "none" ? t("notify.verdict.none") : t(`notify.verdict.${v.outcome}`, v.count)}
-    </p>
-  )
+  const refresh = () => void refreshQuery(notificationsQuery(project))
+  return useMutation({
+    mutationFn: async (request: Request) => {
+      const { writes } = await queryClient.query(notificationsPlanQuery(project, request))
+      return await applyNotifications(project, { request, writes })
+    },
+    onSuccess: (_, request) => {
+      if (request.op === "add") toast.success(t("notify.added", request.name))
+      if (request.op === "edit") toast.success(t("notify.saved", request.name))
+      if (request.op === "test") toast.success(t("notify.testSent", request.name))
+    },
+    onSettled: refresh,
+  })
 }
 
-function Channels({ data, project }: { data: Data; project?: string }) {
+function Channels({ data, project, title }: { data: Data; project?: string; title?: string }) {
   const t = useT()
   const ask = project ? "project" : "cluster"
   const change = gateOf("changeNotifications", data.canChange, ask)
   const test = gateOf("testNotifications", data.canTest, ask)
   const [open, setOpen] = useState<Open>()
+  const testing = useChange(project)
   const close = () => setOpen(undefined)
-  const plan = (request: Request, title: string) => setOpen({ as: "plan", request, title })
+  const plan = (request: Reviewed, name: string) => setOpen({ as: "plan", request, title: name })
+  const add = () => setOpen({ as: "add" })
+  // Channels that could not be read are not "no channels".
+  const none = data.channels.length === 0 && data.errors.length === 0
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <VerdictLine data={data} />
-        <GateTip gate={change}>
-          <Button size="sm" variant="outline" onClick={() => setOpen({ as: "add" })}>
-            {t("notify.add")}
-          </Button>
-        </GateTip>
-      </div>
-      {data.rules === "missing" || data.rules === "outdated" ? (
-        <Alert variant="warn" role="note">
-          <WarningIcon aria-hidden="true" />
-          <AlertDescription>{t(`notify.rules.${data.rules}`)}</AlertDescription>
-          <AlertAction>
+    <Shell
+      title={title}
+      action={
+        none ? undefined : (
+          <GateTip gate={change} className="ml-auto">
+            <Button size="xs" variant="ghost" className="ml-auto" onClick={add}>
+              <PlusIcon aria-hidden="true" data-icon="inline-start" />
+              {t("notify.add")}
+            </Button>
+          </GateTip>
+        )
+      }
+    >
+      <RulesNote
+        rules={data.rules}
+        gate={change}
+        onApply={() => plan({ op: "rules" }, t("notify.plan.rules"))}
+      />
+      {none ? (
+        <Card variant="list">
+          <GroupRow title={t("notify.none")} sub={t("notify.noneHint")}>
             <GateTip gate={change}>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => plan({ op: "rules" }, t("notify.plan.rules"))}
-              >
-                {t(`notify.rules.${data.rules}Apply`)}
+              <Button size="sm" variant="outline" onClick={add}>
+                {t("notify.add")}
               </Button>
             </GateTip>
-          </AlertAction>
-        </Alert>
-      ) : null}
-      {data.channels.length > 0 ? (
+          </GroupRow>
+        </Card>
+      ) : data.channels.length > 0 ? (
         <Card variant="list">
           {data.channels.map((channel) => (
             <ChannelRow
@@ -170,9 +193,8 @@ function Channels({ data, project }: { data: Data; project?: string }) {
               offered={data.events}
               change={change}
               test={test}
-              onTest={() =>
-                plan({ op: "test", name: channel.name }, t("notify.plan.test", channel.name))
-              }
+              testing={testing.isPending && nameOf(testing.variables) === channel.name}
+              onTest={() => testing.mutate({ op: "test", name: channel.name })}
               onEdit={() => setOpen({ as: "edit", channel })}
               onRemove={() =>
                 plan({ op: "remove", name: channel.name }, t("notify.plan.remove", channel.name))
@@ -181,73 +203,98 @@ function Channels({ data, project }: { data: Data; project?: string }) {
           ))}
         </Card>
       ) : null}
+      {testing.isError ? <Problem error={testing.error} /> : null}
       <Unusable errors={data.errors} />
-      {open ? (
-        <OpenDialog open={open} data={data} project={project} onClose={close} onPlan={plan} />
-      ) : null}
-    </div>
+      {open ? <OpenDialog open={open} data={data} project={project} onClose={close} /> : null}
+    </Shell>
   )
 }
 
-/** What to do, when Zeabur knows the reason; the operator's words when not. */
-function Reason({ reason, fix }: { reason: string; fix?: Schemas.AlertmanagerChannelFix | null }) {
+/** Zeabur's alert rules are not in the cluster, or an older version of them is. */
+function RulesNote({
+  rules,
+  gate,
+  onApply,
+}: {
+  rules: Data["rules"]
+  gate: Gate
+  onApply: () => void
+}) {
   const t = useT()
-  return fix ? (
-    <span className="type-meta text-fail-strong">{t(`notify.fix.${fix}`)}</span>
-  ) : (
-    <span className="type-meta break-words text-fail-strong" translate="no">
-      {reason}
-    </span>
+  if (rules !== "missing" && rules !== "outdated") return null
+  return (
+    <Alert variant="warn" role="note">
+      <WarningIcon aria-hidden="true" />
+      <AlertDescription>{t(`notify.rules.${rules}`)}</AlertDescription>
+      <AlertAction>
+        <GateTip gate={gate}>
+          <Button size="xs" variant="outline" onClick={onApply}>
+            {t(`notify.rules.${rules}Apply`)}
+          </Button>
+        </GateTip>
+      </AlertAction>
+    </Alert>
   )
 }
+
+const nameOf = (request: Request) => ("name" in request ? request.name : undefined)
 
 function OpenDialog({
   open,
   data,
   project,
   onClose,
-  onPlan,
 }: {
   open: Open
   data: Data
   project?: string
   onClose: () => void
-  onPlan: (request: Request, title: string) => void
 }) {
+  if (open.as === "plan")
+    return (
+      <PlanDialog project={project} request={open.request} title={open.title} onClose={onClose} />
+    )
+  return (
+    <ChannelDrawer
+      events={data.events}
+      channel={open.as === "edit" ? open.channel : undefined}
+      project={project}
+      onClose={onClose}
+    />
+  )
+}
+
+/** What a channel sends and where, or why it sends nothing. */
+function ChannelState({ channel, offered }: { channel: Channel; offered: Event[] }) {
   const t = useT()
-  switch (open.as) {
-    case "add":
-      return (
-        <ChannelDialog
-          events={data.events}
-          onClose={onClose}
-          onReview={(form) =>
-            onPlan(
-              { op: "add", name: form.name, events: form.events, settings: settingsOf(form) },
-              t("notify.plan.add", form.name),
-            )
-          }
-        />
-      )
-    case "edit":
-      return (
-        <ChannelDialog
-          events={data.events}
-          channel={open.channel}
-          onClose={onClose}
-          onReview={(form) =>
-            onPlan(
-              { op: "edit", name: form.name, events: form.events, settings: settingsOf(form) },
-              t("notify.plan.edit", form.name),
-            )
-          }
-        />
-      )
-    case "plan":
-      return (
-        <PlanDialog project={project} request={open.request} title={open.title} onClose={onClose} />
-      )
-  }
+  const kind = t(`notify.kind.${channel.kind}`)
+  const where = channel.target ? t("notify.where", kind, channel.target) : kind
+  if (channel.status === "rejected")
+    return (
+      <span className="wrap-anywhere">
+        {t("notify.cannotSend", where)}
+        {t("common.sep")}
+        {channel.fix ? (
+          t(`notify.fix.${channel.fix}`)
+        ) : (
+          <span translate="no">{channel.reason}</span>
+        )}
+      </span>
+    )
+  const events = offered
+    .filter((e) => channel.events.includes(e))
+    .map((e) => t(`notify.event.${e}`))
+  return (
+    <span className="wrap-anywhere">
+      {[
+        where,
+        channel.managed ? t("notify.eventList", events) : t("notify.unmanaged"),
+        ...(channel.status === "waiting" ? [t("notify.waiting")] : []),
+      ]
+        .filter(Boolean)
+        .join(t("common.sep"))}
+    </span>
+  )
 }
 
 function ChannelRow({
@@ -255,6 +302,7 @@ function ChannelRow({
   offered,
   change,
   test,
+  testing,
   onTest,
   onEdit,
   onRemove,
@@ -263,75 +311,63 @@ function ChannelRow({
   offered: Event[]
   change: Gate
   test: Gate
+  testing: boolean
   onTest: () => void
   onEdit: () => void
   onRemove: () => void
 }) {
   const t = useT()
-  const where = [t(`notify.kind.${channel.kind}`), channel.target]
-    .filter(Boolean)
-    .join(t("common.sep"))
-  const events = offered
-    .filter((e) => channel.events.includes(e))
-    .map((e) => t(`notify.event.${e}`))
-    .join(t("common.sep"))
+  const rejected = channel.status === "rejected"
   return (
-    <CardRow
-      label={
-        <span className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="min-w-0 truncate type-mono" translate="no">
-            {channel.name}
-          </span>
-          {channel.status === "active" ? null : (
-            <StatusPill health={statusHealth[channel.status]} size="sm">
-              {t(`notify.status.${channel.status}`)}
-            </StatusPill>
-          )}
-        </span>
-      }
-      description={
-        <span className="flex flex-col gap-0.5">
-          <span className="break-words">{where}</span>
-          <span className="type-meta text-muted-foreground">
-            {channel.managed ? events : t("notify.unmanaged")}
-          </span>
-          {channel.reason ? <Reason reason={channel.reason} fix={channel.fix} /> : null}
-        </span>
-      }
+    <GroupRow
+      title={<span translate="no">{channel.name}</span>}
+      sub={<ChannelState channel={channel} offered={offered} />}
+      lead={rejected ? <StatusDot health="fail" /> : undefined}
     >
       {channel.managed ? (
-        <span className="flex items-center gap-1">
-          <GateTip gate={change}>
-            <Button size="sm" variant="outline" onClick={onEdit}>
-              {t("notify.edit")}
-            </Button>
-          </GateTip>
-          <GateTip gate={test}>
-            <Button size="sm" variant="outline" onClick={onTest}>
-              {t("notify.test")}
-            </Button>
-          </GateTip>
-          <Menu>
+        <span className="flex shrink-0 items-center gap-1">
+          {rejected ? (
             <GateTip gate={change}>
-              <MenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("notify.more", channel.name)}
-                  />
-                }
-              >
-                <DotsThreeIcon aria-hidden="true" />
-              </MenuTrigger>
+              <Button size="sm" variant="outline" onClick={onEdit}>
+                {t("notify.again")}
+              </Button>
             </GateTip>
+          ) : (
+            <GateTip gate={test}>
+              <Button size="sm" variant="outline" loading={testing} onClick={onTest}>
+                {t("notify.test")}
+              </Button>
+            </GateTip>
+          )}
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t("notify.more", channel.name)}
+                />
+              }
+            >
+              <DotsThreeIcon aria-hidden="true" />
+            </MenuTrigger>
             <MenuContent align="end">
-              <MenuItem onClick={onRemove}>{t("notify.remove")}</MenuItem>
+              <GatedMenuItem gate={change} onClick={onEdit}>
+                {t("notify.edit")}
+              </GatedMenuItem>
+              {rejected ? (
+                <GatedMenuItem gate={test} onClick={onTest}>
+                  {t("notify.test")}
+                </GatedMenuItem>
+              ) : null}
+              <GatedMenuItem gate={change} onClick={onRemove}>
+                {t("notify.remove")}
+              </GatedMenuItem>
             </MenuContent>
           </Menu>
         </span>
       ) : null}
-    </CardRow>
+    </GroupRow>
   )
 }
 
@@ -339,105 +375,86 @@ function EventChoices({
   events,
   chosen,
   onChange,
-  error,
 }: {
   events: Event[]
   chosen: Event[]
   onChange: (events: Event[]) => void
-  error?: string
 }) {
   const t = useT()
-  const id = useId()
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset className="flex flex-col">
       <legend className="mb-2 type-body font-medium text-main">{t("notify.events")}</legend>
-      <ul className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+      <Card variant="list">
         {events.map((event) => (
-          <li key={event} className="flex min-h-8 min-w-0 items-center gap-2.5">
+          <label key={event} className="flex items-center gap-3 px-4 py-2.5 type-body text-main">
             <Checkbox
-              id={`${id}-${event}`}
               checked={chosen.includes(event)}
               onCheckedChange={(on) =>
                 onChange(on ? [...chosen, event] : chosen.filter((e) => e !== event))
               }
             />
-            <Label htmlFor={`${id}-${event}`} className="min-w-0 flex-1">
-              {t(`notify.event.${event}`)}
-            </Label>
-          </li>
+            {t(`notify.event.${event}`)}
+          </label>
         ))}
-      </ul>
-      {error ? <p className="type-meta text-destructive">{error}</p> : null}
+      </Card>
+      {chosen.length === 0 ? (
+        <p role="alert" className="mt-2 type-meta text-destructive">
+          {t("notify.noEvents")}
+        </p>
+      ) : null}
     </fieldset>
   )
 }
 
 /** Adds a channel, or with `channel` edits it: the name and kind stay, and a stored setting left
  * empty keeps its value. */
-function ChannelDialog({
+function ChannelDrawer({
   events,
   channel,
+  project,
   onClose,
-  onReview,
 }: {
   events: Event[]
   channel?: Channel
+  project?: string
   onClose: () => void
-  onReview: (form: ChannelForm) => void
 }) {
   const t = useT()
-  const formId = useId()
   const editing = channel !== undefined
   const [form, setForm] = useState(() => startForm(events, channel))
-  const [tried, setTried] = useState(false)
+  const save = useChange(project)
   const { needed, badName, ok } = checkForm(form, editing)
   const set = (field: Field, value: string) =>
     setForm((f) => ({ ...f, values: { ...f.values, [field]: value } }))
+  const submit = () => {
+    if (!ok || save.isPending) return
+    save.mutate(
+      {
+        op: editing ? "edit" : "add",
+        name: form.name,
+        events: form.events,
+        settings: settingsOf(form),
+      },
+      { onSuccess: onClose },
+    )
+  }
   return (
-    <Frame
-      title={channel ? t("notify.plan.edit", channel.name) : t("notify.addTitle")}
+    <FormDrawer
+      title={channel ? t("notify.plan.edit", channel.name) : t("notify.add")}
       onClose={onClose}
       footer={
-        <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            {t("plan.cancel")}
-          </Button>
-          <Button size="sm" type="submit" form={formId}>
-            {t("edit.review")}
-          </Button>
-        </>
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={submit}
+          disabled={!ok || save.isPending}
+          note={lacksOf(t, form, needed)}
+          label={t(editing ? "notify.action.edit" : "notify.add")}
+        />
       }
     >
-      <form
-        id={formId}
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault()
-          setTried(true)
-          if (ok) onReview(form)
-        }}
-      >
-        {editing ? null : (
-          <FormField
-            label={t("notify.name")}
-            hint={t("notify.nameHint", NAME_MAX)}
-            errors={tried && badName ? [t("notify.nameProblem")] : []}
-          >
-            <Input
-              size="sm"
-              value={form.name}
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={NAME_MAX}
-              placeholder="team-alerts"
-              onChange={(event) => setForm((f) => ({ ...f, name: event.target.value }))}
-            />
-          </FormField>
-        )}
+      <ReviewForm onReview={submit}>
         <FormField label={t("notify.sendTo")}>
           <Select
-            size="sm"
             className="w-full"
             disabled={editing}
             value={form.kind}
@@ -454,26 +471,45 @@ function ChannelDialog({
             field={field}
             optional={optional}
             kept={editing && STORED_FIELDS.includes(field)}
-            problem={tried && needed.includes(field) ? problemOf(field, editing) : undefined}
+            problem={needed.includes(field) ? problemOf(form, field, editing) : undefined}
             value={form.values[field] ?? ""}
             onChange={(value) => set(field, value)}
           />
         ))}
+        {editing ? null : (
+          <FormField
+            label={t("notify.name")}
+            hint={t("notify.nameHint", NAME_MAX)}
+            errors={form.name !== "" && badName ? [t("notify.nameProblem")] : []}
+          >
+            <Input
+              value={form.name}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={NAME_MAX}
+              placeholder="team-alerts"
+              onChange={(event) => setForm((f) => ({ ...f, name: event.target.value }))}
+            />
+          </FormField>
+        )}
         <EventChoices
           events={events}
           chosen={form.events}
           onChange={(chosen) => setForm((f) => ({ ...f, events: chosen }))}
-          error={tried && form.events.length === 0 ? t("notify.noEvents") : undefined}
         />
-        {editing ? null : (
-          <p className="type-meta text-muted-foreground">{t("notify.secretNote")}</p>
-        )}
-      </form>
-    </Frame>
+        {save.isError ? <Problem error={save.error} /> : null}
+      </ReviewForm>
+    </FormDrawer>
   )
 }
 
-/** What the form still needs before it can be reviewed. */
+/** The first thing not filled in yet, in words. */
+function lacksOf(t: Translate, form: ChannelForm, [first]: Field[]): string | undefined {
+  if (first) return t("notify.lacks", t(`notify.field.${first}`))
+  return form.name === "" ? t("notify.lacks", t("notify.name")) : undefined
+}
+
+/** What the form still needs before it can be saved. */
 function checkForm(form: ChannelForm, editing: boolean) {
   const needed = editing ? missingInEdit(form) : missing(form)
   const badName = nameProblem(form.name)
@@ -486,7 +522,9 @@ function startForm(events: Event[], channel?: Channel): ChannelForm {
     name: "",
     kind: "slack",
     values: {},
-    events: events.filter((e) => e.endsWith("-failed") || e === "crash-loop"),
+    events: events.filter(
+      (e) => e.endsWith("-failed") || e === "crash-loop" || e === "database-unhealthy",
+    ),
   }
 }
 
@@ -516,12 +554,11 @@ function ChannelField({
       errors={problem ? [t(problem)] : []}
     >
       <Input
-        size="sm"
         type={fieldType(field)}
         inputMode={field === "chatId" ? "numeric" : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder={kept ? t("notify.kept") : undefined}
+        placeholder={kept ? t("notify.kept") : EXAMPLES[`${kind}.${field}`]}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -536,18 +573,31 @@ function fieldType(field: Field) {
   return "text"
 }
 
-function hintOf(kind: ChannelKind, field: Field, t: ReturnType<typeof useT>) {
-  if (field === "webhookUrl") return t(`notify.hint.${kind as "slack"}`)
-  if (field === "server") return t("notify.hint.ntfyServer")
-  if (field === "smarthost") return t("notify.hint.smarthost")
-  if (field === "chatId") return t("notify.hint.chatId")
-  return undefined
+const EXAMPLES: Partial<Record<string, string>> = {
+  "slack.webhookUrl": "https://hooks.slack.com/services/…",
+  "discord.webhookUrl": "https://discord.com/api/webhooks/…",
+  "webhook.url": "https://",
 }
 
-/** Why a field the form still needs is wrong. */
-function problemOf(field: Field, editing: boolean) {
-  if (field === "chatId") return "notify.chatIdProblem"
-  return editing && field === "topic" ? "notify.topicWithServer" : "notify.required"
+function hintOf(kind: ChannelKind, field: Field, t: Translate) {
+  const from =
+    field === "webhookUrl"
+      ? t(`notify.hint.${kind as "slack"}`)
+      : field === "server"
+        ? t("notify.hint.ntfyServer")
+        : field === "smarthost"
+          ? t("notify.hint.smarthost")
+          : field === "chatId"
+            ? t("notify.hint.chatId")
+            : undefined
+  const hidden = SECRET_FIELDS.includes(field) ? t("notify.hint.hidden") : undefined
+  return [from, hidden].filter(Boolean).join(t("common.gap")) || undefined
+}
+
+/** Why a value typed into a field the form still needs is wrong; an empty field is only missing. */
+function problemOf(form: ChannelForm, field: Field, editing: boolean) {
+  if (field === "chatId" && form.values.chatId) return "notify.chatIdProblem"
+  return editing && field === "topic" && form.values.server ? "notify.topicWithServer" : undefined
 }
 
 /** What a change writes, and applying it; planning writes nothing. */
@@ -558,7 +608,7 @@ function PlanDialog({
   onClose,
 }: {
   project?: string
-  request: Request
+  request: Reviewed
   title: string
   onClose: () => void
 }) {
@@ -569,7 +619,6 @@ function PlanDialog({
     mutationFn: (planned: Schemas.NotificationsPlan) =>
       applyNotifications(project, { request, writes: planned.writes }),
     onSuccess: () => {
-      if (request.op === "test") toast.success(t("notify.testSent", request.name))
       refresh()
       onClose()
     },
@@ -589,20 +638,17 @@ function PlanDialog({
   )
 }
 
-function Planned({ request, writes }: { request: Request; writes: Schemas.ClusterWrite[] }) {
+function Planned({ request, writes }: { request: Reviewed; writes: Schemas.ClusterWrite[] }) {
   const t = useT()
   if (writes.length === 0) return <p>{t("notify.plan.nothing")}</p>
   const thing = ({ target }: Schemas.ClusterWrite) =>
     target.kind === "Secret"
       ? t("notify.thing.secret")
-      : target.kind === "Job"
-        ? t("notify.thing.job")
-        : request.op === "rules"
-          ? t("notify.thing.rules")
-          : t("notify.thing.channel", request.name)
+      : request.op === "rules"
+        ? t("notify.thing.rules")
+        : t("notify.thing.channel", request.name)
   return (
     <>
-      {request.op === "test" ? <p>{t("notify.plan.testHow")}</p> : null}
       <ul className="flex flex-col gap-1">
         {writes.map((write) => (
           <li key={`${write.target.kind}/${write.target.name}`}>
