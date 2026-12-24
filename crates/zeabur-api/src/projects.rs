@@ -88,7 +88,7 @@ use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
-use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, id};
+use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, StatusWord, WorkloadKind, id};
 
 use crate::error::{ApiError, Problems, get_read, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -288,9 +288,7 @@ async fn workloads_of(
             .chain(databases.iter().map(|d| d.state.health())),
     );
     let paused = health.services > 0
-        && services
-            .clone()
-            .all(|s| s.workload.replicas.is_some_and(|r| r.desired == 0))
+        && services.clone().all(at_rest)
         && databases
             .iter()
             .all(|d| d.state == zeabur_modules::databases::State::Paused);
@@ -302,6 +300,17 @@ async fn workloads_of(
         changed_at: changed.max(database_changed),
         errors,
     })
+}
+
+/// Whether nothing of it is meant to run: a suspended task, or a service scaled to zero. A
+/// Deployment whose rollout is paused keeps its replicas.
+fn at_rest(service: &zeabur_model::Service) -> bool {
+    match service.workload.kind {
+        WorkloadKind::CronJob | WorkloadKind::Job => service.status.word == StatusWord::Paused,
+        WorkloadKind::DaemonSet | WorkloadKind::Deployment | WorkloadKind::StatefulSet => {
+            service.workload.replicas.is_some_and(|r| r.desired == 0)
+        }
+    }
 }
 
 /// Whether another object controls it.

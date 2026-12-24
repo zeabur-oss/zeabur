@@ -9926,7 +9926,10 @@ export type ProjectWorkloads = {
   errors: Status[]
   /** How many of its services and databases are healthy, rolling out, warning or failing. */
   health: ProjectHealth
-  /** Nothing in it is meant to run: every service is scaled to zero and every database paused. */
+  /**
+   * Nothing in it is meant to run: every service is scaled to zero,
+   * every task suspended and every database paused.
+   */
   paused?: boolean
   /** Its services with their health: sorted by kind, then name, as in the project document. */
   services: ServiceSummary[]

@@ -21889,7 +21889,9 @@ components:
             failing.
         paused:
           type: boolean
-          description: "Nothing in it is meant to run: every service is scaled to zero and every database paused."
+          description: |-
+            Nothing in it is meant to run: every service is scaled to zero,
+            every task suspended and every database paused.
         services:
           type: array
           items:

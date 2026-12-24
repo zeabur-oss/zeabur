@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn projects_list_says_a_project_scaled_to_zero_is_paused() {
+    async fn projects_list_says_a_project_with_nothing_meant_to_run_is_paused() {
         let cluster = cluster();
         let paused = async || {
             let list = get(&cluster, "/api/v1/projects").await;
@@ -355,10 +355,23 @@ mod tests {
             let shop = s.objects.get_mut("shop").unwrap();
             shop.stateful_sets.clear();
             shop.daemon_sets.clear();
-            shop.cron_jobs.clear();
             shop.jobs.clear();
+            shop.cron_jobs = vec![
+                serde_json::from_value(json!({
+                    "metadata": {"name": "report", "namespace": "shop"},
+                    "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template": {"spec":
+                        {"containers": [{"name": "report", "image": "example/report:1"}]}}}}}
+                }))
+                .unwrap(),
+            ];
             for web in &mut shop.deployments {
                 web.spec.as_mut().unwrap().replicas = Some(0);
+            }
+        });
+        assert_eq!(paused().await, false, "a task still runs");
+        cluster.update(|s| {
+            for task in &mut s.objects.get_mut("shop").unwrap().cron_jobs {
+                task.spec.as_mut().unwrap().suspend = Some(true);
             }
         });
         assert_eq!(paused().await, true);
