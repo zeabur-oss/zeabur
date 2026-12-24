@@ -56,10 +56,16 @@ pub(super) async fn follow(
     let hosts = plan
         .unrouted_hosts(&routes.ingresses, &routes.http_routes)
         .map_err(plan_problem)?;
+    let written = |name: &str| {
+        plan.objects
+            .iter()
+            .any(|o| o.target.kind == PROBES.kind && o.target.name == name)
+    };
     let may_create = may(cluster, "create", project).await;
     let mut out = Vec::new();
     for check in &checks {
-        if !check.url.host_str().is_some_and(|h| hosts.contains(h)) {
+        // The request may delete or change the check itself.
+        if written(&check.name) || !check.url.host_str().is_some_and(|h| hosts.contains(h)) {
             continue;
         }
         out.push(Change::Delete {
@@ -75,7 +81,7 @@ pub(super) async fn follow(
         });
         if may_create && let Some((url, name)) = check.renamed(request) {
             // The new hostname may have a check already.
-            if checks.iter().all(|other| other.name != name) {
+            if !written(&name) && checks.iter().all(|other| other.name != name) {
                 out.push(created(project, &name, &url)?);
             }
         }

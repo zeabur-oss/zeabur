@@ -204,7 +204,14 @@ mod tests {
         let deleted = json!([{"op": "delete", "name": "web", "resource":
             {"group": "networking.k8s.io", "version": "v1", "resource": "ingresses"}}]);
         let hosts = ["shop.example.com", "www.example.com"];
-        for change in [&removed, &deleted] {
+        // The request may name the check too.
+        let mut both = deleted.as_array().unwrap().clone();
+        both.push(
+            json!({"op": "delete", "name": "shop.example.com", "resource":
+            {"group": "operator.victoriametrics.com", "version": "v1beta1",
+             "resource": "vmprobes"}}),
+        );
+        for change in [&removed, &deleted, &Value::from(both)] {
             let cluster = checked_shop(vec![ingress("web", &hosts)]);
             let app = TestApi::new(&cluster).with_clock(now).router();
             planned_and_applied(&app, "shop", change.clone()).await;

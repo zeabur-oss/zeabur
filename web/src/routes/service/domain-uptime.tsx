@@ -196,7 +196,6 @@ function Switch({ project, host, uptime, domain }: Shown & { project: string; ho
   const t = useT()
   const planner = usePlanner(project, undefined, true)
   const inProject = useGate(project, "changeDomains")
-  const gate = inProject.open ? gateOf("changeDomains", uptime.canChange, "project") : inProject
   const others = domain.check?.others ?? []
   const change = changeOf(uptime, domain)
   if (others.length > 0)
@@ -204,6 +203,11 @@ function Switch({ project, host, uptime, domain }: Shown & { project: string; ho
       <p className="type-meta text-secondary">{t("uptime.others", t("common.list", others))}</p>
     )
   if (!change) return null
+  // `canChange` is about creating a check; the review says when one can't be deleted.
+  const gate =
+    inProject.open && change.op === "create"
+      ? gateOf("changeDomains", uptime.canChange, "project")
+      : inProject
   const words =
     change.op === "delete"
       ? ({ title: "title.uptimeOff", button: "uptime.turnOff", variant: "secondary" } as const)
