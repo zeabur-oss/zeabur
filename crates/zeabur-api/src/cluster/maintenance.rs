@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume};
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_plan::Write;
 
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -210,9 +210,13 @@ async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<Removal
     removal_warnings(name, &nodes, pods)
 }
 
-async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> {
+/// The node `name` as the cluster stores it.
+pub(super) async fn find_node(
+    cluster: &dyn Cluster,
+    name: &str,
+) -> Result<DynamicObject, ApiError> {
     let resource = ResourceRef::new("", "v1", "nodes", "Node");
-    let object = cluster
+    cluster
         .find_object(&resource, None, name)
         .await
         .map_err(|e| {
@@ -227,8 +231,12 @@ async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> 
                 Kind::NotFound,
                 format!("There is no node {name}."),
             ))
-        })?;
-    object
+        })
+}
+
+async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> {
+    find_node(cluster, name)
+        .await?
         .try_parse::<Node>()
         .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem("a node")))
 }
