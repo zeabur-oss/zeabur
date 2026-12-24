@@ -4216,9 +4216,7 @@ paths:
     get:
       tags:
       - projects
-      summary: |-
-        Where each object of a project belongs: under a service, database or volume and on one of its
-        tabs, or in Other resources.
+      summary: The custom objects of a project that belong to no service, database or volume.
       operationId: getProjectPlacement
       parameters:
       - name: project
@@ -17916,7 +17914,7 @@ components:
           description: The Service.
     OtherResource:
       type: object
-      description: An object that belongs to no root.
+      description: An object that belongs to no service, database or volume.
       required:
       - object
       - apiVersion
@@ -18189,90 +18187,9 @@ components:
       - succeeded
       - failed
       - skipped
-    PlacedItem:
-      type: object
-      description: An object on a tab.
-      required:
-      - object
-      - rule
-      - run
-      - counts
-      properties:
-        counts:
-          type: boolean
-          description: |-
-            Whether it counts toward the tab's health: `false` for a run that is not the newest of its
-            kind on the tab.
-        object:
-          $ref: "#/components/schemas/LocalObjectRef"
-          description: The object.
-        parent:
-          oneOf:
-          - $ref: "#/components/schemas/LocalObjectRef"
-            description: |-
-              The object it names as its parent, when that is not the root, such as a volume of the
-              root that a backup schedule selects.
-          - type: "null"
-        readiness:
-          oneOf:
-          - $ref: "#/components/schemas/ObjectReadiness"
-            description: Its own readiness; `None` when Zeabur cannot judge it.
-          - type: "null"
-        rule:
-          $ref: "#/components/schemas/PlacementRule"
-          description: Why it is here.
-        run:
-          type: boolean
-          description: Whether it is a run, such as a one-off backup.
-        runs:
-          type: array
-          items:
-            $ref: "#/components/schemas/PlacedRun"
-          description: The runs it made, newest first; only the newest of each kind counts.
-    PlacedRoot:
-      type: object
-      description: A service, database or volume and its tabs.
-      required:
-      - object
-      - role
-      - health
-      - tabs
-      properties:
-        health:
-          $ref: "#/components/schemas/Health"
-          description: The worst health of its tabs; `Idle` when no tab has a known readiness.
-        object:
-          $ref: "#/components/schemas/LocalObjectRef"
-          description: The object.
-        role:
-          $ref: "#/components/schemas/RootRole"
-          description: What it is.
-        tabs:
-          type: array
-          items:
-            $ref: "#/components/schemas/Tab"
-          description: The tabs with objects, in [`Capability`] order.
-    PlacedRun:
-      type: object
-      description: A run an item made.
-      required:
-      - object
-      - counts
-      properties:
-        counts:
-          type: boolean
-          description: Whether it is the newest run of its kind, the one that counts.
-        object:
-          $ref: "#/components/schemas/LocalObjectRef"
-          description: The run.
-        readiness:
-          oneOf:
-          - $ref: "#/components/schemas/ObjectReadiness"
-            description: Its readiness; `None` when Zeabur cannot judge it.
-          - type: "null"
     PlacementCapability:
       type: string
-      description: A tab of a service, database or volume. Zeabur owns this list.
+      description: What a custom object does for its project. Zeabur owns this list.
       enum:
       - backups
       - domains
@@ -18282,7 +18199,7 @@ components:
     PlacementDocument:
       allOf:
       - $ref: "#/components/schemas/ProjectPlacement"
-        description: The roots and Other resources.
+        description: The resources and the columns of their kinds.
       - type: object
         required:
         - errors
@@ -18292,14 +18209,7 @@ components:
             items:
               $ref: "#/components/schemas/Status"
             description: The kinds the person could not read; their objects are missing.
-      description: The objects of a project, placed.
-    PlacementRule:
-      type: string
-      description: Why an object is on a tab.
-      enum:
-      - owner
-      - declared
-      - core
+      description: A project's Other resources.
     Plan:
       type: object
       description: What a plan will do.
@@ -20808,9 +20718,8 @@ components:
           description: The operator's module (`seaweedfs-operator`).
     ProjectPlacement:
       type: object
-      description: The objects of a project, placed.
+      description: The Other resources of a project.
       required:
-      - roots
       - other
       - columns
       properties:
@@ -20826,11 +20735,6 @@ components:
           items:
             $ref: "#/components/schemas/OtherResource"
           description: The objects that belong to no root, in object order.
-        roots:
-          type: array
-          items:
-            $ref: "#/components/schemas/PlacedRoot"
-          description: The services, databases and volumes, in object order.
     ProjectRecommendations:
       type: object
       description: What the recommender suggests for a project's workloads.
@@ -22231,13 +22135,6 @@ components:
       - stuck
       - paused
       - waitsForDeletion
-    RootRole:
-      type: string
-      description: What a root is.
-      enum:
-      - service
-      - database
-      - volume
     Route:
       type: object
       description: |-
@@ -23976,27 +23873,6 @@ components:
           items:
             $ref: "#/components/schemas/SystemUpgradeControllerPlan"
           description: The Plans, by namespace and name.
-    Tab:
-      type: object
-      description: One tab of a root.
-      required:
-      - capability
-      - health
-      - items
-      properties:
-        capability:
-          $ref: "#/components/schemas/PlacementCapability"
-          description: Which tab.
-        health:
-          $ref: "#/components/schemas/Health"
-          description: >-
-            The worst health of the items that count; `Idle` when none has a known
-            readiness.
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/PlacedItem"
-          description: The objects on it, in object order.
     TableColumnDefinition:
       type: object
       description: A column of a Table, as `meta.k8s.io/v1` `TableColumnDefinition` names it.

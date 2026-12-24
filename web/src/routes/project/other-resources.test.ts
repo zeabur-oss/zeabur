@@ -33,7 +33,6 @@ function renderEmpty(errors: Schemas.Status[]) {
   client.setQueryData(placementQuery("shop").queryKey, {
     columns: [],
     other: [],
-    roots: [],
     errors,
   })
   return renderToStaticMarkup(
