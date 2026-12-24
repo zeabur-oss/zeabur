@@ -144,8 +144,8 @@ pub(crate) struct UptimeParams {
     url: Vec<String>,
 }
 
-/// `text` as the exporter gets it, and the name its probe gets: the host, and the path where there
-/// is one.
+/// `text` as the exporter gets it, and the name its probe gets: the host, then what tells the URL
+/// from the host's `https` one.
 fn target(text: &str) -> Option<(String, String)> {
     let url = Url::parse(text).ok()?;
     let host = url.host_str().filter(|host| {
@@ -154,18 +154,19 @@ fn target(text: &str) -> Option<(String, String)> {
             && url.password().is_none()
             && !host.contains(['*', '[', '%'])
     })?;
+    let scheme = (url.scheme() == "http").then(|| "http".to_owned());
+    let port = url.port().map(|port| port.to_string());
     let path = url
         .path()
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|part| !part.is_empty())
+        .map(str::to_ascii_lowercase);
+    let name = std::iter::once(host.to_owned())
+        .chain(scheme)
+        .chain(port)
+        .chain(path)
         .collect::<Vec<_>>()
-        .join("-")
-        .to_ascii_lowercase();
-    let name = if path.is_empty() {
-        host.to_owned()
-    } else {
-        format!("{host}-{path}")
-    };
+        .join("-");
     (name.len() <= 253).then(|| (plain(url.as_str()).to_owned(), name))
 }
 
@@ -231,10 +232,11 @@ fn by_url(samples: Vec<PrometheusSample>) -> BTreeMap<String, f64> {
 async fn read_all(
     source: Source<'_>,
     queries: &blackbox::Queries,
+    now: i64,
     times: &[i64],
 ) -> Result<Readings, Missed> {
     let instant = async |promql: &str| {
-        let answer = ask(source, promql, times, None).await?;
+        let answer = ask(source, promql, &[now], None).await?;
         prometheus_api::samples(&answer)
             .map(by_url)
             .map_err(unexpected)
@@ -376,12 +378,13 @@ pub(crate) async fn get(
         Err(error) => return Err(ApiError::from(error.into_problem("the VMProbes"))),
     };
 
-    let times = blackbox::times((state.clock)().as_second());
+    let now = (state.clock)().as_second();
+    let times = blackbox::times(now);
     let queries = blackbox::queries(&project);
     let direct = Source::Store(store.read(cluster, state.store_http.as_ref()));
     let proxy = through_proxy(&state, handoff.as_ref(), store.source, &project);
     let (readings, _) = read(proxy, direct, |source| {
-        Box::pin(read_all(source, &queries, &times))
+        Box::pin(read_all(source, &queries, now, &times))
     })
     .await;
     let (readings, metrics_error) = match readings {
@@ -427,7 +430,7 @@ mod tests {
     use super::target;
 
     #[test]
-    fn a_probe_is_named_after_the_host_and_path_it_checks() {
+    fn each_url_of_a_host_has_a_probe_of_its_own() {
         let named = |url: &str| target(url);
         assert_eq!(
             named("https://Shop.example.com/"),
@@ -440,7 +443,7 @@ mod tests {
             named("http://shop.example.com:8080/api/v1/"),
             Some((
                 "http://shop.example.com:8080/api/v1".to_owned(),
-                "shop.example.com-api-v1".to_owned()
+                "shop.example.com-http-8080-api-v1".to_owned()
             ))
         );
         for url in [

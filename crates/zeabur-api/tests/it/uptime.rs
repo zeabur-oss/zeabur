@@ -3,6 +3,8 @@
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_core::problem::Status;
@@ -13,7 +15,9 @@ mod tests {
     use crate::common::{planned_and_applied, send};
     use crate::support::TestApi;
 
-    const NOW: i64 = 1_800_000_000;
+    /// 7 minutes into a step of the history, which ends at [`STEP`].
+    const NOW: i64 = STEP + 420;
+    const STEP: i64 = 1_800_000_000;
     const STORE: &str = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428";
     const SHOP: &str = "/api/v1/projects/shop/uptime?url=https%3A%2F%2Fshop.example.com%2F";
 
@@ -24,19 +28,19 @@ mod tests {
     /// `shop.example.com` answers now, failed an hour ago, and answered 99.5% of the checks.
     fn store(path: &str) -> Result<Value, Status> {
         let (_, query) = path.split_once('?').unwrap();
-        let query = form_urlencoded::parse(query.as_bytes())
-            .find(|(key, _)| key == "query")
-            .unwrap()
-            .1
-            .into_owned();
+        let params: BTreeMap<_, _> = form_urlencoded::parse(query.as_bytes())
+            .into_owned()
+            .collect();
+        let query = &params["query"];
         assert!(query.contains("{namespace=\"shop\"}"), "{query}");
         let metric = json!({"instance": "https://shop.example.com"});
         if path.contains("query_range") {
             return Ok(
                 json!({"status": "success", "data": {"resultType": "matrix", "result": [
-                {"metric": metric, "values": [[NOW - 3600, "0"], [NOW, "1"]]}]}}),
+                {"metric": metric, "values": [[STEP - 3600, "0"], [STEP, "1"]]}]}}),
             );
         }
+        assert_eq!(params["time"], NOW.to_string(), "{query}");
         let value = if query.contains("timestamp") {
             (NOW - 3600).to_string()
         } else if query.contains("probe_duration_seconds") {
