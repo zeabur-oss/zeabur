@@ -403,7 +403,8 @@ fn names_service(cause: &Message) -> bool {
 fn of_services(project: &Project, explained: &Explained) -> Vec<ListedProblem> {
     let mut found: BTreeMap<String, ListedProblem> = BTreeMap::new();
     for service in &project.services {
-        // An owned Job is a run of another service, which tells its failure.
+        // A Job with a controller is that object's run, not a service: a CronJob, a build and a
+        // backup each tell their own failure.
         if service.status.health == Health::Progress
             || zeabur_graph::OwnerGraph::is_owned_job(&service.workload)
         {

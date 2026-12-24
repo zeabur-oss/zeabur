@@ -276,16 +276,10 @@ function useProblems(project: string) {
 
 /** Needs attention: the server's list of what is wrong, then failing backups. `className` puts it
  * in a page column of its own, above the map. */
-function Problems({
-  project,
-  services,
-  className,
-}: {
-  project: string
-  services: Service[]
-  className?: string
-}) {
+function Problems({ project, className }: { project: string; className?: string }) {
   const { problems, unchecked } = useProblems(project)
+  // With the databases' own workloads, which the server's list names too.
+  const services = useQuery(projectQuery(project)).data?.services ?? []
   const backups = failingCoverage(useBackups(project).data?.coverage ?? [])
   const none = problems.length === 0 && backups.length === 0
   if (none && !unchecked) return null
@@ -423,7 +417,7 @@ function MapView({
   )
   return (
     <>
-      <Problems project={project} services={data.services} className="mb-4 shrink-0" />
+      <Problems project={project} className="mb-4 shrink-0" />
       <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.services)} />
       <ProjectMap project={project} data={data} selected={search.service} onSelect={select}>
         {wide ? (
@@ -478,7 +472,7 @@ function ListView({
   if (phone)
     return (
       <PageColumn gap="md" className="mb-12">
-        <Problems project={project} services={data.services} />
+        <Problems project={project} />
         {services}
         {resources}
         {activity}
@@ -486,7 +480,7 @@ function ListView({
     )
   return (
     <PageColumn gap="md" className="mb-12">
-      <Problems project={project} services={data.services} />
+      <Problems project={project} />
       {/* Activity sits under the services, so the two columns end close together. */}
       <div className="@container">
         <div className="overview-columns">
