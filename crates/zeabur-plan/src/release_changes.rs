@@ -1,14 +1,19 @@
 //! What differs between two pod templates of a workload, setting by setting, and the sentences that
 //! name a release by it.
 //!
+//! The settings themselves are compared, never their text. A short text shows a value, and the
+//! whole value shows where two short texts read the same.
+//!
 //! A value from a Secret or a ConfigMap shows as the reference the template holds, never as the
 //! value itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::{
-    Container, ContainerPort, EnvFromSource, EnvVar, PodTemplateSpec, Probe,
+    Container, ContainerPort, EnvFromSource, EnvVar, PodTemplateSpec, Probe, ResourceRequirements,
+    Volume, VolumeMount,
 };
+use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 use zeabur_model::Message;
@@ -137,7 +142,7 @@ fn changes(before: &PodTemplateSpec, after: &PodTemplateSpec) -> Vec<Changed> {
             (a, b) => {
                 out.container = None;
                 let image = |c: Option<&&Container>| c.and_then(|c| c.image.clone());
-                out.push(
+                out.add(
                     Topic::Containers,
                     Message::new("release.setting.container").with("name", name),
                     image(a),
@@ -169,18 +174,23 @@ struct Changes {
 }
 
 impl Changes {
-    /// Adds the change of one setting, when there is one.
-    fn push(
+    /// Adds the change of one setting, when there is one. `short` says a value in a few words.
+    fn push<T: PartialEq + Serialize>(
         &mut self,
         topic: Topic,
         setting: Message,
-        before: Option<String>,
-        after: Option<String>,
+        before: Option<&T>,
+        after: Option<&T>,
+        short: impl Fn(&T) -> String,
     ) {
         if before == after {
             return;
         }
-        self.add(topic, setting, before, after);
+        let (mut old, mut new) = (before.map(&short), after.map(&short));
+        if old == new {
+            (old, new) = (before.map(whole), after.map(whole));
+        }
+        self.add(topic, setting, old, new);
     }
 
     fn add(
@@ -202,26 +212,25 @@ impl Changes {
         });
     }
 
-    fn plain(&mut self, topic: Topic, key: &str, before: Option<String>, after: Option<String>) {
-        self.push(topic, Message::new(key), before, after);
+    /// Adds a change of the order of what both releases have.
+    fn order(&mut self, topic: Topic, path: &str, before: String, after: String) {
+        if before != after {
+            self.add(topic, field(path), Some(before), Some(after));
+        }
     }
 
     /// Compares two maps key by key; `setting` names a key.
-    fn each(
+    fn each<T: PartialEq + Serialize>(
         &mut self,
         topic: Topic,
-        before: &BTreeMap<String, String>,
-        after: &BTreeMap<String, String>,
+        before: &BTreeMap<String, T>,
+        after: &BTreeMap<String, T>,
         setting: impl Fn(&str) -> Message,
+        short: impl Fn(&T) -> String,
     ) {
         let keys: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
         for key in keys {
-            self.push(
-                topic,
-                setting(key),
-                before.get(key).cloned(),
-                after.get(key).cloned(),
-            );
+            self.push(topic, setting(key), before.get(key), after.get(key), &short);
         }
     }
 
@@ -244,8 +253,9 @@ impl Changes {
             self.push(
                 topic,
                 field(&format!("metadata.annotations.{key}")),
-                old.get(key).cloned(),
-                new.get(key).cloned(),
+                old.get(key),
+                new.get(key),
+                String::clone,
             );
         }
         let labels = |t: &PodTemplateSpec| {
@@ -254,32 +264,36 @@ impl Changes {
                 .and_then(|m| m.labels.clone())
                 .unwrap_or_default()
         };
-        self.each(Topic::Other, &labels(before), &labels(after), |key| {
-            field(&format!("metadata.labels.{key}"))
-        });
+        self.each(
+            Topic::Other,
+            &labels(before),
+            &labels(after),
+            |key| field(&format!("metadata.labels.{key}")),
+            String::clone,
+        );
     }
 
     fn containers(&mut self, before: &Container, after: &Container) {
-        self.plain(
+        self.push(
             Topic::Image,
-            "release.setting.image",
-            before.image.clone(),
-            after.image.clone(),
+            Message::new("release.setting.image"),
+            before.image.as_ref(),
+            after.image.as_ref(),
+            String::clone,
         );
         self.variables(before, after);
-        let words = |list: &Option<Vec<String>>| list.as_deref().map(command_text);
-        self.plain(
-            Topic::Command,
-            "release.setting.command",
-            words(&before.command),
-            words(&after.command),
-        );
-        self.plain(
-            Topic::Command,
-            "release.setting.args",
-            words(&before.args),
-            words(&after.args),
-        );
+        for (key, a, b) in [
+            ("release.setting.command", &before.command, &after.command),
+            ("release.setting.args", &before.args, &after.args),
+        ] {
+            self.push(
+                Topic::Command,
+                Message::new(key),
+                a.as_ref(),
+                b.as_ref(),
+                |words| command_text(words),
+            );
+        }
         for (key, a, b) in [
             (
                 "release.setting.readiness",
@@ -317,16 +331,22 @@ impl Changes {
                 "limits.memory" => Message::new("release.setting.memoryLimit"),
                 _ => field(&format!("resources.{key}")),
             },
+            |quantity| quantity.0.clone(),
         );
-        self.plain(
+        self.push(
             Topic::Ports,
-            "release.setting.ports",
-            ports(before),
-            ports(after),
+            Message::new("release.setting.ports"),
+            filled(before.ports.as_ref()),
+            filled(after.ports.as_ref()),
+            |ports| ports.iter().map(port).collect::<Vec<_>>().join(", "),
         );
-        self.each(Topic::Storage, &mounts(before), &mounts(after), |path| {
-            Message::new("release.setting.mount").with("path", path)
-        });
+        self.each(
+            Topic::Storage,
+            &mounts(before),
+            &mounts(after),
+            |path| Message::new("release.setting.mount").with("path", path),
+            text,
+        );
         let rest = |c: &Container| Container {
             name: String::new(),
             image: None,
@@ -337,7 +357,11 @@ impl Changes {
             readiness_probe: None,
             liveness_probe: None,
             startup_probe: None,
-            resources: None,
+            resources: c.resources.clone().map(|r| ResourceRequirements {
+                requests: None,
+                limits: None,
+                ..r
+            }),
             ports: None,
             volume_mounts: None,
             ..c.clone()
@@ -347,7 +371,7 @@ impl Changes {
 
     fn variables(&mut self, before: &Container, after: &Container) {
         let (mut old, mut new) = (variables(before), variables(after));
-        let reloader = |vars: &mut BTreeMap<String, String>| {
+        let reloader = |vars: &mut BTreeMap<String, EnvVar>| {
             vars.extract_if(.., |name, _| is_reloader_variable(name))
                 .collect::<Vec<_>>()
         };
@@ -355,44 +379,65 @@ impl Changes {
         if marked != marks {
             self.add(Topic::Reloaded, field("env"), None, None);
         }
-        self.each(Topic::Variables, &old, &new, |name| {
-            Message::new("release.setting.variable").with("name", name)
-        });
+        self.each(
+            Topic::Variables,
+            &old,
+            &new,
+            |name| Message::new("release.setting.variable").with("name", name),
+            variable_text,
+        );
         // A variable reads only those before it, so the same ones in another order can differ.
-        let order = |container: &Container| {
-            let shared = |name: &&str| old.contains_key(*name) && new.contains_key(*name);
-            let names = container.env.iter().flatten().map(|v| v.name.as_str());
-            names.filter(shared).collect::<Vec<_>>().join(", ")
-        };
+        let in_both = |name: &str| old.contains_key(name) && new.contains_key(name);
+        self.order(
+            Topic::Variables,
+            "env",
+            names(before.env.iter().flatten().map(|v| &v.name), in_both),
+            names(after.env.iter().flatten().map(|v| &v.name), in_both),
+        );
         self.push(
             Topic::Variables,
-            field("env"),
-            Some(order(before)),
-            Some(order(after)),
-        );
-        self.plain(
-            Topic::Variables,
-            "release.setting.variablesFrom",
-            sources(before),
-            sources(after),
+            Message::new("release.setting.variablesFrom"),
+            filled(before.env_from.as_ref()),
+            filled(after.env_from.as_ref()),
+            |list| list.iter().map(source).collect::<Vec<_>>().join(", "),
         );
     }
 
     fn pod(&mut self, before: &PodTemplateSpec, after: &PodTemplateSpec) {
-        let volumes = |t: &PodTemplateSpec| -> BTreeMap<String, String> {
+        // Init containers run one after the other.
+        let (old, new) = (containers(before), containers(after));
+        let in_both = |name: &str| old.contains_key(name) && new.contains_key(name);
+        let init = |t: &PodTemplateSpec| {
+            let list = t
+                .spec
+                .iter()
+                .flat_map(|s| s.init_containers.iter().flatten());
+            names(list.map(|c| &c.name), in_both)
+        };
+        self.order(
+            Topic::Other,
+            "spec.initContainers",
+            init(before),
+            init(after),
+        );
+        let volumes = |t: &PodTemplateSpec| -> BTreeMap<String, Volume> {
             t.spec
                 .iter()
                 .flat_map(|s| s.volumes.iter().flatten())
                 .map(|v| {
                     let mut source = v.clone();
                     source.name = String::new();
-                    (v.name.clone(), text(&source))
+                    (v.name.clone(), source)
                 })
                 .collect()
         };
-        self.each(Topic::Storage, &volumes(before), &volumes(after), |name| {
-            Message::new("release.setting.volume").with("name", name)
-        });
+        self.each(
+            Topic::Storage,
+            &volumes(before),
+            &volumes(after),
+            |name| Message::new("release.setting.volume").with("name", name),
+            text,
+        );
         let rest = |t: &PodTemplateSpec| {
             let mut spec = t.spec.clone().unwrap_or_default();
             spec.containers = Vec::new();
@@ -405,9 +450,13 @@ impl Changes {
 
     /// The fields without a name of their own, by path.
     fn fields<T: Serialize>(&mut self, at: &str, before: &T, after: &T) {
-        self.each(Topic::Other, &top(before), &top(after), |name| {
-            field(&format!("{at}{name}"))
-        });
+        self.each(
+            Topic::Other,
+            &top(before),
+            &top(after),
+            |name| field(&format!("{at}{name}")),
+            String::clone,
+        );
     }
 }
 
@@ -456,12 +505,30 @@ fn top<T: Serialize>(value: &T) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn variables(container: &Container) -> BTreeMap<String, String> {
+/// The names that `keep` accepts, in their order.
+fn names<'a>(all: impl Iterator<Item = &'a String>, keep: impl Fn(&str) -> bool) -> String {
+    all.filter(|name| keep(name))
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The whole value as JSON.
+fn whole<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+/// A list, when it has entries: an empty one is the same as none.
+fn filled<T>(list: Option<&Vec<T>>) -> Option<&Vec<T>> {
+    list.filter(|list| !list.is_empty())
+}
+
+fn variables(container: &Container) -> BTreeMap<String, EnvVar> {
     container
         .env
         .iter()
         .flatten()
-        .map(|v| (v.name.clone(), variable_text(v)))
+        .map(|v| (v.name.clone(), v.clone()))
         .collect()
 }
 
@@ -482,24 +549,16 @@ fn variable_text(variable: &EnvVar) -> String {
     }
 }
 
-fn sources(container: &Container) -> Option<String> {
-    let list: Vec<String> = container
-        .env_from
-        .iter()
-        .flatten()
-        .map(|from: &EnvFromSource| {
-            let prefix = from.prefix.as_deref().unwrap_or_default();
-            match (&from.secret_ref, &from.config_map_ref) {
-                (Some(secret), _) => format!("{prefix}Secret {}", secret.name),
-                (_, Some(map)) => format!("{prefix}ConfigMap {}", map.name),
-                (None, None) => text(from),
-            }
-        })
-        .collect();
-    (!list.is_empty()).then(|| list.join(", "))
+fn source(from: &EnvFromSource) -> String {
+    let prefix = from.prefix.as_deref().unwrap_or_default();
+    match (&from.secret_ref, &from.config_map_ref) {
+        (Some(secret), _) => format!("{prefix}Secret {}", secret.name),
+        (_, Some(map)) => format!("{prefix}ConfigMap {}", map.name),
+        (None, None) => text(from),
+    }
 }
 
-fn resources(container: &Container) -> BTreeMap<String, String> {
+fn resources(container: &Container) -> BTreeMap<String, Quantity> {
     let Some(resources) = &container.resources else {
         return BTreeMap::new();
     };
@@ -511,35 +570,26 @@ fn resources(container: &Container) -> BTreeMap<String, String> {
     .flat_map(|(of, list)| {
         list.iter()
             .flatten()
-            .map(move |(name, quantity)| (format!("{of}.{name}"), quantity.0.clone()))
+            .map(move |(name, quantity)| (format!("{of}.{name}"), quantity.clone()))
     })
     .collect()
 }
 
-fn ports(container: &Container) -> Option<String> {
-    let list: Vec<String> = container
-        .ports
-        .iter()
-        .flatten()
-        .map(|p: &ContainerPort| {
-            let protocol = p.protocol.as_deref().filter(|p| *p != "TCP");
-            let mut port = p.container_port.to_string();
-            if let Some(host) = p.host_port {
-                port = format!("{host}:{port}");
-            }
-            if let Some(protocol) = protocol {
-                port = format!("{port}/{protocol}");
-            }
-            match &p.name {
-                Some(name) => format!("{port} ({name})"),
-                None => port,
-            }
-        })
-        .collect();
-    (!list.is_empty()).then(|| list.join(", "))
+fn port(port: &ContainerPort) -> String {
+    let mut said = port.container_port.to_string();
+    if let Some(host) = port.host_port {
+        said = format!("{host}:{said}");
+    }
+    if let Some(protocol) = port.protocol.as_deref().filter(|p| *p != "TCP") {
+        said = format!("{said}/{protocol}");
+    }
+    match &port.name {
+        Some(name) => format!("{said} ({name})"),
+        None => said,
+    }
 }
 
-fn mounts(container: &Container) -> BTreeMap<String, String> {
+fn mounts(container: &Container) -> BTreeMap<String, VolumeMount> {
     container
         .volume_mounts
         .iter()
@@ -547,7 +597,7 @@ fn mounts(container: &Container) -> BTreeMap<String, String> {
         .map(|m| {
             let mut rest = m.clone();
             rest.mount_path = String::new();
-            (m.mount_path.clone(), text(&rest))
+            (m.mount_path.clone(), rest)
         })
         .collect()
 }
@@ -691,6 +741,37 @@ mod tests {
         );
         assert_eq!(changed.this.as_deref(), Some("A, B"));
         assert_eq!(changed.current.as_deref(), Some("B, A"));
+    }
+
+    #[test]
+    fn a_change_that_the_short_text_leaves_out_shows_the_whole_value() {
+        let secret = |optional: bool| {
+            json!({"env": [{"name": "A", "valueFrom":
+                {"secretKeyRef": {"name": "db", "key": "a", "optional": optional}}}]})
+        };
+        let from = |optional: bool| json!({"envFrom": [{"configMapRef": {"name": "app", "optional": optional}}]});
+        let port =
+            |ip: &str| json!({"ports": [{"containerPort": 80, "hostPort": 80, "hostIP": ip}]});
+        for (before, after, shown) in [
+            (secret(false), secret(true), "\"optional\":false"),
+            (from(false), from(true), "\"optional\":false"),
+            (port("127.0.0.1"), port("0.0.0.0"), "127.0.0.1"),
+        ] {
+            let changed = only(&template(&before), &template(&after));
+            assert_ne!(changed.this, changed.current);
+            assert!(changed.this.unwrap().contains(shown));
+        }
+    }
+
+    #[test]
+    fn init_containers_in_another_order_are_a_change() {
+        let with = |names: [&str; 2]| -> PodTemplateSpec {
+            let init = names.map(|name| json!({"name": name, "image": "i"}));
+            from_value(json!({"spec": {"initContainers": init, "containers": []}})).unwrap()
+        };
+        let changed = only(&with(["migrate", "seed"]), &with(["seed", "migrate"]));
+        assert_eq!(changed.setting.params["path"], "spec.initContainers");
+        assert_eq!(changed.this.as_deref(), Some("migrate, seed"));
     }
 
     #[test]
