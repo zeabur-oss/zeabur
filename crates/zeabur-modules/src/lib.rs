@@ -26,6 +26,7 @@ pub mod databases;
 pub mod dragonfly;
 pub mod falco;
 pub mod k8up;
+pub mod keda;
 pub mod longhorn;
 pub mod mariadb_operator;
 pub mod merge_patch;
@@ -159,6 +160,7 @@ pub fn modules() -> Vec<&'static Module> {
         &zeabur_builder::MODULE,
         &alertmanager::MODULE,
         &vertical_pod_autoscaler::MODULE,
+        &keda::MODULE,
         &blackbox_exporter::MODULE,
         &longhorn::MODULE,
     ]

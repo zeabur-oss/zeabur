@@ -1,5 +1,6 @@
-import type { Page } from "@playwright/test"
+import type { Page, Request } from "@playwright/test"
 
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 const installed = (page: Page) =>
@@ -52,10 +53,214 @@ test("a search finds a component by what it does, and its details open from the 
 
   await search.fill("postgres")
   await page.getByRole("button", { name: "PostgreSQL databases" }).click()
-  const details = page.getByRole("dialog", { name: "PostgreSQL databases" })
-  await expect(details).toContainText("CloudNativePG")
-  await details.getByRole("button", { name: "Install", exact: true }).click()
-  await expect(page.getByRole("dialog", { name: /^Install .*CloudNativePG$/ })).toBeVisible()
+  const drawer = page.getByRole("dialog", { name: "PostgreSQL databases" })
+  await expect(drawer).toContainText("CloudNativePG")
+  await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled()
+})
+
+type Plan = Schemas.ComponentPlan
+
+/** The demo's plan to install `id`. A test answers from it, so no request is open when it ends. */
+async function installPlan(page: Page, id: string): Promise<Plan> {
+  const response = await page.request.post(`/api/v1/cluster/components/${id}/plan`, {
+    data: { action: "install" },
+  })
+  expect(response.ok()).toBe(true)
+  return (await response.json()) as Plan
+}
+
+/** Search past logs, open to install. Every plan and apply of it answers as `changed` says; the
+ * applies are kept. */
+async function openLogs(page: Page, changed: (plan: Plan, request: Request) => Plan = (p) => p) {
+  const plan = await installPlan(page, "victoria-logs")
+  const applied: Request[] = []
+  await page.route("**/api/v1/cluster/components/victoria-logs/plan", (route) =>
+    route.fulfill({ json: changed(plan, route.request()) }),
+  )
+  await page.route("**/api/v1/cluster/components/victoria-logs/apply", (route) => {
+    applied.push(route.request())
+    return route.fulfill({ json: { plan: changed(plan, route.request()), writes: [] } })
+  })
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "Search past logs" }).click()
+  return { drawer: page.getByRole("dialog", { name: "Search past logs" }), applied }
+}
+
+/** The plan with the state of its last step. */
+const withLast = (plan: Plan, patch: Partial<Schemas.ComponentStep>): Plan => ({
+  ...plan,
+  steps: plan.steps.map((step, i) =>
+    i === plan.steps.length - 1 ? { ...step, ...patch } : { ...step, state: "ready" },
+  ),
+})
+
+test("install starts at once with the chosen values and goes on when the drawer closes", async ({
+  page,
+}) => {
+  const { drawer, applied } = await openLogs(page, (plan, request) =>
+    request.url().endsWith("/apply") ? withLast(plan, { state: "waiting" }) : plan,
+  )
+  await expect(drawer).toContainText("Needs more rights")
+  await drawer.getByRole("combobox").click()
+  await page.getByRole("option", { name: "30 days" }).click()
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect(drawer.getByRole("status")).toContainText("You can close this")
+  expect(JSON.stringify(applied[0]?.postDataJSON())).toContain('"30d"')
+
+  await drawer.getByRole("button", { name: "Close" }).click()
+  await expect(installed(page).filter({ hasText: "VictoriaLogs" })).toContainText("Installing")
+})
+
+test("a failed install says why and what to check, and tries again from the same place", async ({
+  page,
+}) => {
+  const { drawer, applied } = await openLogs(page, (plan, request) =>
+    request.url().endsWith("/apply")
+      ? withLast(plan, {
+          state: "failed",
+          chart: {
+            job: { name: "helm-install-logs", namespace: "kube-system", failure: "imagePull" },
+            workloads: 1,
+            readyWorkloads: 0,
+            deployedOutside: false,
+          },
+        })
+      : plan,
+  )
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect(drawer).toContainText("The installer could not pull its image")
+  await expect(drawer).toContainText("can reach the image registry")
+  await expect(drawer.getByRole("link", { name: "View logs" })).toBeVisible()
+  await drawer.getByRole("button", { name: "Install again" }).click()
+  await expect.poll(() => applied.length).toBeGreaterThan(1)
+})
+
+test("an install that failed before the page opened still says why", async ({ page }) => {
+  const { drawer, applied } = await openLogs(page, (plan) =>
+    withLast(plan, { state: "failed", message: "The chart needs a newer Kubernetes." }),
+  )
+  await expect(drawer).toContainText("The chart needs a newer Kubernetes.")
+  await expect(drawer.getByRole("button", { name: "Install again" })).toBeVisible()
+  expect(applied).toHaveLength(0)
+})
+
+test("another tool's values stay until the person chooses Zeabur's", async ({ page }) => {
+  const { drawer, applied } = await openLogs(page, (plan, request) => {
+    const taken = JSON.stringify(request.postDataJSON()).includes(".spec.retentionPeriod")
+    const [write, ...rest] = plan.steps.at(-1)?.writes ?? []
+    if (!write) return plan
+    const conflicts = [
+      {
+        field: ".spec.retentionPeriod",
+        manager: "kubectl",
+        controller: false,
+        now: "90d\n",
+        zeabur: "14d\n",
+      },
+    ]
+    return withLast(plan, {
+      state: request.url().endsWith("/apply") ? "waiting" : "pending",
+      writes: [{ ...write, conflicts, takeOver: taken }, ...rest],
+    })
+  })
+  await expect(drawer).toContainText("1 setting changed with another tool")
+  await expect(drawer).toContainText("Changed by kubectl")
+  expect(applied).toHaveLength(0)
+  await drawer.getByRole("button", { name: "Use Zeabur's settings" }).click()
+  await expect(drawer.getByRole("status")).toContainText("You can close this")
+  expect(JSON.stringify(applied[0]?.postDataJSON())).toContain(".spec.retentionPeriod")
+})
+
+test("a setting taken over stays so when the next plan asks for something else", async ({
+  page,
+}) => {
+  const { drawer, applied } = await openLogs(page, (plan, request) => {
+    const taken = JSON.stringify(request.postDataJSON()).includes(".spec.retentionPeriod")
+    const [write, ...rest] = plan.steps.at(-1)?.writes ?? []
+    if (!write) return plan
+    const conflicts = [{ field: ".spec.retentionPeriod", manager: "kubectl", controller: false }]
+    const next = withLast(plan, {
+      state: request.url().endsWith("/apply") ? "waiting" : "pending",
+      writes: [{ ...write, conflicts, takeOver: taken }, ...rest],
+    })
+    if (!taken) return next
+    const databases = [{ namespace: "shop", name: "orders", members: 1 }]
+    const restarts = { type: "restarts" as const, component: "cloudnative-pg", databases }
+    return { ...next, warnings: [...next.warnings, restarts] }
+  })
+  await drawer.getByRole("button", { name: "Use Zeabur's settings" }).click()
+  await expect(drawer).toContainText("shop/orders")
+  expect(applied).toHaveLength(0)
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect(drawer.getByRole("status")).toContainText("You can close this")
+  expect(JSON.stringify(applied[0]?.postDataJSON())).toContain(".spec.retentionPeriod")
+})
+
+test("a component that K3s installed says who updates it, without a button to change it", async ({
+  page,
+}) => {
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "Domain traffic" }).click()
+  const drawer = page.getByRole("dialog", { name: "Domain traffic" })
+  await expect(drawer).toContainText("Installed and updated by K3s")
+  await expect(drawer.getByRole("link", { name: /How to change it/ })).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Remove" })).toHaveCount(0)
+})
+
+test("a removal says what stops and which databases use the component", async ({ page }) => {
+  const response = await page.request.get("/api/v1/cluster/capabilities")
+  const list = (await response.json()) as Schemas.CapabilityList
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({
+      json: {
+        ...list,
+        items: list.items.map((capability) =>
+          capability.components.some((c) => c.id === "cloudnative-pg")
+            ? {
+                ...capability,
+                existing: true,
+                installations: [
+                  {
+                    component: "cloudnative-pg",
+                    displayName: "CloudNativePG",
+                    running: true,
+                    source: "zeabur",
+                  },
+                ],
+              }
+            : capability,
+        ),
+      },
+    }),
+  )
+  // The demo has no install to remove: its install plan stands in for the removal.
+  const plan = await installPlan(page, "cloudnative-pg")
+  await page.route("**/api/v1/cluster/components/cloudnative-pg/plan", (route) => {
+    const { action } = route.request().postDataJSON() as Schemas.ComponentRequest
+    return route.fulfill({ json: { ...plan, action, done: action === "install" } })
+  })
+  let answerUsers = () => {}
+  const asked = new Promise<void>((resolve) => {
+    answerUsers = resolve
+  })
+  await page.route("**/api/v1/cluster/components/cloudnative-pg/users", async (route) => {
+    await asked
+    await route.continue()
+  })
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "PostgreSQL databases" }).click()
+  const drawer = page.getByRole("dialog", { name: "PostgreSQL databases" })
+  const planned = page.waitForResponse(
+    (response) => response.request().postData()?.includes('"remove"') ?? false,
+  )
+  await drawer.getByRole("button", { name: "Remove" }).click()
+  await planned
+  const question = page.getByRole("dialog", { name: "Remove CloudNativePG" })
+  await expect(question.getByRole("button", { name: "Remove", exact: true })).toBeDisabled()
+  answerUsers()
+  await expect(question).toContainText("Databases keep running")
+  await expect(question).toContainText("databases use it")
+  await expect(question.getByRole("button", { name: "Remove", exact: true })).toBeEnabled()
 })
 
 test("without the catalog, the page says what still works", async ({ page }) => {
