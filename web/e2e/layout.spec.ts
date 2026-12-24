@@ -219,7 +219,7 @@ for (const width of [1440, 390, 1960]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto(`${project}/services/Deployment/${healthy}?tab=settings`)
     const settings = page.getByRole("tabpanel", { name: "Settings" })
-    await expect(settings.getByRole("region", { name: "Volumes and schedules" })).toBeVisible()
+    await expect(settings.getByRole("region", { name: "Disks and schedules" })).toBeVisible()
     const edges = await settings.getByRole("region").evaluateAll((groups) =>
       groups.map((group) => {
         const card = group.querySelector(":scope > :last-child")?.getBoundingClientRect()
