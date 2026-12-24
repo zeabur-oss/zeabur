@@ -1,5 +1,6 @@
 // The Storage section's editor: a service's volumes as rows to grow, move, protect, add and
 // remove, and the changes that carry them into one plan.
+import { claimOf } from "@/model/service"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { parseQuantity } from "@/lib/amount"
@@ -183,4 +184,26 @@ export function changesOf(
       })
   }
   return [...removes, ...mounts, ...sizes, ...adds]
+}
+
+export const rowId = (container: string, mountPath: string) => `${container}/${mountPath}`
+
+/** A disk as the cluster has it, to edit. */
+export const rowOf = (container: string, mount: Schemas.Mount, multi: boolean): VolumeRow => {
+  const was = {
+    mountPath: mount.mountPath,
+    size: mount.size ?? "",
+    readOnly: mount.readOnly ?? false,
+    claim: claimOf(mount),
+  }
+  return {
+    ...was,
+    id: rowId(container, mount.mountPath),
+    container: multi ? container : undefined,
+    was,
+    removed: false,
+    name: null,
+    claimName: null,
+    accessMode: "ReadWriteOnce",
+  }
 }

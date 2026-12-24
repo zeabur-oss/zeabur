@@ -1,0 +1,155 @@
+// The disks of a project: one for what each service mounts, one for each database, and the ones
+// that are left.
+import type { Schemas } from "@/api/client"
+import { listItems } from "@/lib/status"
+import { healthRank, claimsOf, type Claim, type Project, type Service } from "@/model/service"
+import { claimMounts, claimBehind, databaseFill, measuredBy, volumeFill } from "@/model/volume-use"
+import { diskOf, onlyServer, placeOf, sharesServer, type Disk } from "@/model/disk"
+import { classNamed, type ProjectStorage } from "@/model/storage"
+import type { Database } from "@/model/databases"
+
+type VolumeUsage = Schemas.VolumeUsage
+
+export type ProjectDisk = { key: string; disk: Disk } & (
+  | { kind: "service"; users: Service[]; container: string; mount: Schemas.Mount }
+  | { kind: "database"; database: Database }
+  /** `unused`: the server found nothing that refers to it, and everything that could was read. */
+  | { kind: "unused" | "other" }
+)
+
+export interface ProjectDisksSource {
+  /** Without the workloads of databases. */
+  project: Project
+  /** The claims of the whole project, database workloads included. */
+  whole: Project
+  storage?: ProjectStorage
+  databases: readonly Database[]
+  usage: readonly VolumeUsage[]
+  /** Whether every workload, database and claim that could hold or use a disk was read. */
+  complete: boolean
+}
+
+export function projectDisks(source: ProjectDisksSource): ProjectDisk[] {
+  const claims = new Map(claimsOf(source.whole).map((c) => [c.name, c]))
+  const stored = new Map((listItems(source.storage?.claims) ?? []).map((c) => [c.claim, c]))
+  const names = [...new Set([...claims.keys(), ...stored.keys()])]
+  const mounted = serviceDisks(source, names)
+  const covered = new Set(mounted.flatMap((d) => d.disk.claims))
+  const owned = source.databases.flatMap((database) => {
+    const mine = database.claims.filter((claim) => !covered.has(claim))
+    if (mine.length === 0) return []
+    for (const claim of mine) covered.add(claim)
+    return [databaseDisk(source, database, mine)]
+  })
+  const left = names
+    .filter((name) => !covered.has(name))
+    .map((name) => looseDisk(source, name, claims.get(name)))
+  return [...mounted, ...owned, ...left].toSorted(order)
+}
+
+/** One for each set of claims a service mounts; services that share one are its users. */
+function serviceDisks({ project, storage, usage }: ProjectDisksSource, names: string[]) {
+  const disks = new Map<string, ProjectDisk & { kind: "service" }>()
+  for (const service of project.services)
+    for (const { container, mount } of claimMounts(service)) {
+      const disk = diskOf(
+        storage,
+        service,
+        mount,
+        volumeFill(usage, measuredBy(mount), service.name),
+      )
+      // Replicas the storage read does not list are still the service's.
+      const behind = names.filter((name) => claimBehind(service, mount, name))
+      const claims = [...new Set([...disk.claims, ...behind])].toSorted()
+      const key = claims.join()
+      const shared = disks.get(key)
+      if (shared) shared.users.push(service)
+      else
+        disks.set(key, {
+          key,
+          kind: "service",
+          disk: { ...disk, claims },
+          users: [service],
+          container,
+          mount,
+        })
+    }
+  return [...disks.values()]
+}
+
+function databaseDisk(
+  { storage, usage }: ProjectDisksSource,
+  database: Database,
+  claims: string[],
+): ProjectDisk {
+  const stored = (listItems(storage?.claims) ?? []).filter((c) => claims.includes(c.claim))
+  const storageClass = classNamed(storage, database.storageClass ?? stored[0]?.storageClass)
+  return {
+    key: claims.join(),
+    kind: "database",
+    database,
+    disk: {
+      claims,
+      storageClass,
+      unlimited: sharesServer(stored, storageClass),
+      size: database.storage ?? undefined,
+      fill: databaseFill(usage, claims),
+      place: placeOf(stored, storageClass),
+    },
+  }
+}
+
+function looseDisk(
+  { storage, complete }: ProjectDisksSource,
+  name: string,
+  claim: Claim | undefined,
+): ProjectDisk {
+  const stored = listItems(storage?.claims)?.filter((c) => c.claim === name) ?? []
+  const storageClass = classNamed(storage, classOf(stored[0], claim))
+  return {
+    key: name,
+    kind: claim?.orphan && complete ? "unused" : "other",
+    disk: {
+      claims: [name],
+      storageClass,
+      unlimited: sharesServer(stored, storageClass),
+      size: sizeOf(stored[0], claim),
+      place: placeOf(stored, storageClass),
+    },
+  }
+}
+
+const classOf = (stored: Schemas.ClaimStorage | undefined, claim: Claim | undefined) =>
+  stored?.storageClass ?? claim?.storageClass
+
+const sizeOf = (stored: Schemas.ClaimStorage | undefined, claim: Claim | undefined) =>
+  stored?.capacity ?? claim?.size ?? undefined
+
+/** The name a person knows a disk by: its services', its database's, else its claim's. */
+export function diskName(shown: ProjectDisk, titleOf: (service: Service) => string): string {
+  if (shown.kind === "service") return shown.users.map(titleOf).join(", ")
+  if (shown.kind === "database") return shown.database.name
+  return shown.key
+}
+
+/** What needs someone first, what nothing uses last. */
+function order(a: ProjectDisk, b: ProjectDisk): number {
+  return (
+    Number(a.kind === "unused") - Number(b.kind === "unused") ||
+    healthRank[a.disk.fill?.health ?? "idle"] - healthRank[b.disk.fill?.health ?? "idle"] ||
+    a.key.localeCompare(b.key)
+  )
+}
+
+/** The disks that are full or close to it. One that shares its server's room is not full itself. */
+export const fullDisks = (disks: readonly ProjectDisk[]) =>
+  disks.filter(({ disk }) => !disk.unlimited && disk.fill?.health === "fail")
+
+/** The one server whose room every disk shares, when that is so. */
+export function sharedServer(disks: readonly ProjectDisk[]): string | undefined {
+  const server = onlyServer(disks[0]?.disk.place)
+  return server !== undefined &&
+    disks.every(({ disk }) => disk.unlimited && onlyServer(disk.place) === server)
+    ? server
+    : undefined
+}
