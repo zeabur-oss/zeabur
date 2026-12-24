@@ -146,7 +146,7 @@ pub(crate) struct UptimeParams {
 
 /// `text` as the exporter gets it, and the name its probe gets: the host, then what tells the URL
 /// from the host's `https` one.
-fn target(text: &str) -> Option<(String, String)> {
+pub(super) fn target(text: &str) -> Option<(String, String)> {
     let url = Url::parse(text).ok()?;
     let host = url.host_str().filter(|host| {
         matches!(url.scheme(), "http" | "https")

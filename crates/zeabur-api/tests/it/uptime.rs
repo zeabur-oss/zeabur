@@ -8,9 +8,10 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_core::problem::Status;
+    use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::MemoryCluster;
-    use zeabur_kube::{Identity, ServedResource};
+    use zeabur_kube::{Cluster as _, Identity, NamespaceObjects, ServedResource};
 
     use crate::common::{planned_and_applied, send};
     use crate::support::TestApi;
@@ -142,6 +143,95 @@ mod tests {
             .map(|step| step["up"].as_bool().unwrap())
             .collect();
         assert_eq!(steps, [false, true]);
+    }
+
+    /// The Ingress `name` of the shop, for `hosts`.
+    fn ingress(name: &str, hosts: &[&str]) -> Ingress {
+        let rules: Vec<Value> = hosts
+            .iter()
+            .map(|host| {
+                json!({"host": host, "http": {"paths": [{"path": "/", "pathType": "Prefix",
+                    "backend": {"service": {"name": "web", "port": {"number": 80}}}}]}})
+            })
+            .collect();
+        serde_json::from_value(json!({
+            "metadata": {"name": name, "namespace": "shop", "uid": name,
+                "resourceVersion": "5", "generation": 1},
+            "spec": {"rules": rules}
+        }))
+        .unwrap()
+    }
+
+    /// A shop whose Ingresses have these hosts, with a check for `shop.example.com` and a probe
+    /// a person wrote.
+    fn checked_shop(ingresses: Vec<Ingress>) -> MemoryCluster {
+        let cluster = cluster(vec![
+            probe("shop.example.com", &["https://shop.example.com"]),
+            probe("mine", &["https://shop.example.com"]),
+        ]);
+        cluster.update(|s| {
+            let shop = NamespaceObjects {
+                namespace: "shop".to_owned(),
+                ingresses,
+                ..NamespaceObjects::default()
+            };
+            s.objects.insert("shop".to_owned(), shop);
+        });
+        cluster
+    }
+
+    async fn probes(cluster: &MemoryCluster) -> Vec<String> {
+        cluster
+            .list_objects(
+                &zeabur_modules::blackbox_exporter::PROBES.resource(),
+                Some("shop"),
+            )
+            .await
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .filter_map(|object| object.metadata.name)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_domain_that_goes_takes_its_check_along() {
+        let route = json!({"kind": "Ingress", "name": "web"});
+        let removed =
+            json!([{"op": "removeDomain", "route": route, "hostname": "shop.example.com"}]);
+        let deleted = json!([{"op": "delete", "name": "web", "resource":
+            {"group": "networking.k8s.io", "version": "v1", "resource": "ingresses"}}]);
+        let hosts = ["shop.example.com", "www.example.com"];
+        for change in [&removed, &deleted] {
+            let cluster = checked_shop(vec![ingress("web", &hosts)]);
+            let app = TestApi::new(&cluster).with_clock(now).router();
+            planned_and_applied(&app, "shop", change.clone()).await;
+            assert_eq!(probes(&cluster).await, ["mine"], "{change}");
+        }
+
+        // Another route still has the host.
+        let cluster = checked_shop(vec![ingress("web", &hosts), ingress("api", &hosts)]);
+        let app = TestApi::new(&cluster).with_clock(now).router();
+        planned_and_applied(&app, "shop", removed).await;
+        assert_eq!(probes(&cluster).await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_renamed_domain_is_checked_at_its_new_name() {
+        let cluster = checked_shop(vec![ingress("web", &["shop.example.com"])]);
+        let app = TestApi::new(&cluster).with_clock(now).router();
+        let rename = json!([{"op": "renameDomain", "from": "shop.example.com",
+            "to": "store.example.com", "route": {"kind": "Ingress", "name": "web"}}]);
+        planned_and_applied(&app, "shop", rename).await;
+        let mut names = probes(&cluster).await;
+        names.sort();
+        assert_eq!(names, ["mine", "store.example.com"]);
+        let path = "/api/v1/projects/shop/uptime?url=https%3A%2F%2Fstore.example.com";
+        let body = uptime(&cluster, path).await;
+        assert_eq!(
+            body["domains"][0]["check"]["object"]["name"],
+            "store.example.com"
+        );
     }
 
     /// A person wrote this one, for two sites and with a `/` at the end.
