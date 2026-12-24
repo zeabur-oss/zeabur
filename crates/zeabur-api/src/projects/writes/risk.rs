@@ -11,11 +11,11 @@
 //!   pod or more; adopting a namespace, creating a project, its details and build limits, a rebuild
 //!   and an upload token.
 //! - high, with the reason the confirmation states: a restart that interrupts the service; scaling
-//!   to zero; removing a ConfigMap or Secret key; a rollback; any storage change (a claim cannot
-//!   shrink, a new or moved mount replaces the pods); a YAML edit, written as typed (a form's
-//!   spec-only edit is not); removing a domain; the project's own NetworkPolicy, which isolates the
-//!   project, one that isolates its pods, or an egress limit; opening a port to the internet;
-//!   deleting an object or a project.
+//!   to zero; removing a ConfigMap or Secret key; a rollback; a new volume that interrupts the
+//!   service, and any change of a volume it has (a claim cannot shrink, a moved mount hides the
+//!   files); a YAML edit, written as typed (a form's spec-only edit is not); removing a domain; the
+//!   project's own NetworkPolicy, which isolates the project, one that isolates its pods, or an
+//!   egress limit; opening a port to the internet; deleting an object or a project.
 //! - normal: everything else.
 //!
 //! [nng-confirmation]: https://www.nngroup.com/articles/confirmation-dialog/
@@ -46,7 +46,7 @@ pub enum RiskLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RiskReason {
-    /// A restart that interrupts the service, as its rollout's `downtime` says.
+    /// A restart or a new volume that interrupts the service, as its rollout's `downtime` says.
     Interrupts,
     /// Scaling to zero stops the workload.
     ScaleToZero,
@@ -54,7 +54,8 @@ pub enum RiskReason {
     DeletesKeys,
     /// A rollback.
     Rollback,
-    /// A storage change: a claim cannot shrink, and a new or moved mount replaces the pods.
+    /// A change of a volume the service has: a claim cannot shrink, and a moved mount hides its
+    /// files.
     Storage,
     /// A YAML edit, written as typed.
     YamlEdit,
@@ -76,7 +77,7 @@ pub enum RiskReason {
 pub struct RiskCause {
     /// The reason.
     pub reason: RiskReason,
-    /// For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+    /// For `interrupts`, the workloads that are interrupted; for `scaleToZero`, the
     /// stopped workloads; empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workloads: Vec<WorkloadRef>,
@@ -158,6 +159,9 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
                 weight(RiskLevel::Low)
             }
         }
+        Change::AddVolume { workload, .. } if interrupted.contains(&workload) => {
+            high_for(RiskReason::Interrupts, workload)
+        }
         Change::Scale {
             workload,
             replicas: 0,
@@ -181,7 +185,6 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         Change::PublicPort(port) if !port.remove => high(RiskReason::OpensPort),
         Change::Rollback { .. } => high(RiskReason::Rollback),
         Change::ExpandVolume { .. }
-        | Change::AddVolume { .. }
         | Change::EditMount { .. }
         | Change::RemoveVolume { .. }
         | Change::SwapClaim { .. } => high(RiskReason::Storage),
@@ -210,6 +213,7 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::Certificate(_)
         | Change::EnvImport(_)
         | Change::PublicPort(_)
+        | Change::AddVolume { .. }
         | Change::LabelVolume(_)
         | Change::Probe { .. }
         | Change::Port { .. }
@@ -460,6 +464,16 @@ mod tests {
             [RiskReason::Isolates]
         );
         assert_eq!(weigh(&[egress(false)], &[]).level, RiskLevel::Normal);
+    }
+
+    #[test]
+    fn a_new_volume_is_high_only_when_it_interrupts_the_service() {
+        let add = [change(json!({"op": "addVolume", "workload": workload(),
+            "volume": {"name": "data", "mountPath": "/data", "size": "1Gi"}}))];
+        assert_eq!(weigh(&add, &[]).level, RiskLevel::Normal);
+        let interrupts = weigh(&add, &[&api()]);
+        assert_eq!(interrupts.level, RiskLevel::High);
+        assert_eq!(reasons(&interrupts), [RiskReason::Interrupts]);
     }
 
     #[test]
