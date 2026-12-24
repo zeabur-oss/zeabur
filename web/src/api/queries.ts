@@ -327,6 +327,25 @@ export const componentHealthQuery = queryOptions({
   refetchIntervalInBackground: false,
 })
 
+/** What a component installs or removes, step by step. A form asks for it once. */
+export const componentPlanQuery = (
+  id: string,
+  request: Pick<Schemas.ComponentRequest, "action" | "takeOver">,
+) =>
+  queryOptions({
+    queryKey: ["cluster", "component-plan", id, request],
+    queryFn: ({ signal }) => zeabur.planComponent(id, request, { signal }),
+    ...reviewOnce,
+  })
+
+/** What in the projects uses an installed component. */
+export const componentUsersQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["cluster", "component-users", id],
+    queryFn: ({ signal }) => zeabur.listComponentUsers(id, { signal }),
+    retryOnMount: false,
+  })
+
 /** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({
@@ -793,6 +812,17 @@ export const recommendationsQuery = (project: string) =>
     // The recommender writes its first suggestion a while after an autoscaler is created.
     refetchInterval: (query) =>
       query.state.data?.measured.some((m) => m.containers.length === 0) ? 60_000 : false,
+    refetchIntervalInBackground: false,
+  })
+
+/** How KEDA scales the project's services. */
+export const scalingQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "scaling"],
+    queryFn: async ({ signal }) => await zeabur.getProjectScaling(project, { signal }),
+    staleTime: 60_000,
+    // KEDA answers a new rule after a moment, and a rule becomes active on its own.
+    refetchInterval: (query) => (query.state.data?.items.length ? 60_000 : false),
     refetchIntervalInBackground: false,
   })
 
