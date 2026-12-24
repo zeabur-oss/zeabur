@@ -304,14 +304,18 @@ fn items_of(volume: Option<&Volume>) -> Option<BTreeMap<String, String>> {
         return config.items.as_ref().map(by_path);
     }
     let sources = volume.projected.as_ref()?.sources.as_deref()?;
-    let (_, object, _) = classify(Some(volume));
+    let (kind, object, _) = classify(Some(volume));
+    // A ConfigMap and a Secret can have the same name.
     let items = sources.iter().find_map(|source| {
-        let secret = source.secret.as_ref().map(|s| (&s.name, &s.items));
-        let config = source.config_map.as_ref().map(|c| (&c.name, &c.items));
-        let (_, items) = secret
-            .or(config)
-            .filter(|(name, _)| Some(*name) == object.as_ref())?;
-        items.as_ref().map(by_path)
+        let (name, items) = if kind == FileMountKind::Secret {
+            source.secret.as_ref().map(|s| (&s.name, &s.items))?
+        } else {
+            source.config_map.as_ref().map(|c| (&c.name, &c.items))?
+        };
+        items
+            .as_ref()
+            .filter(|_| Some(name) == object.as_ref())
+            .map(by_path)
     });
     // A file of several sources may be made of any of them, so only the listed ones are known.
     items.or_else(|| (sources.len() > 1).then(BTreeMap::new))
@@ -734,7 +738,8 @@ mod tests {
                 "containers": [{"name": "web", "volumeMounts": [
                     {"name": "all", "mountPath": "/all"},
                     {"name": "picked", "mountPath": "/picked"},
-                    {"name": "mixed", "mountPath": "/mixed"}
+                    {"name": "mixed", "mountPath": "/mixed"},
+                    {"name": "same-name", "mountPath": "/same-name"}
                 ]}],
                 "volumes": [
                     {"name": "all", "configMap": {"name": "web-config"}},
@@ -744,6 +749,14 @@ mod tests {
                     {"name": "mixed", "projected": {"sources": [
                         {"configMap": {"name": "web-config"}},
                         {"configMap": {"name": "shared-config"}}
+                    ]}},
+                    {"name": "same-name", "projected": {"sources": [
+                        {"configMap": {"name": "app", "items": [
+                            {"key": "settings", "path": "config.json"}
+                        ]}},
+                        {"secret": {"name": "app", "items": [
+                            {"key": "token", "path": "token.txt"}
+                        ]}}
                     ]}}
                 ]
             }
@@ -760,6 +773,14 @@ mod tests {
             )]))
         );
         assert_eq!(items("/mixed"), Some(BTreeMap::new()));
+        // The mount is the Secret's, so the files of the ConfigMap are not given a key.
+        assert_eq!(
+            items("/same-name"),
+            Some(BTreeMap::from([(
+                "token.txt".to_owned(),
+                "token".to_owned()
+            )]))
+        );
     }
 
     #[test]
