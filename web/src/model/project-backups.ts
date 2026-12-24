@@ -187,6 +187,23 @@ export interface Outage {
   rows: (DatabaseRow | DiskRow)[]
 }
 
+/** The targets that none of `rows` is about. */
+export function unlisted(
+  coverage: readonly Schemas.BackupCoverage[],
+  rows: readonly (DatabaseRow | DiskRow)[],
+): Schemas.BackupCoverage[] {
+  const target = (kind: string, name: string, engine?: string | null) =>
+    [kind, engine ?? "", name].join("/")
+  const listed = new Set(
+    rows.map((row) =>
+      row.kind === "disk"
+        ? target("volume", row.claim)
+        : target("database", row.database.name, row.database.engine),
+    ),
+  )
+  return coverage.filter(({ target: t }) => !listed.has(target(t.kind, t.name, t.engine)))
+}
+
 /** Places where the backups of two or more are failing: one cause, said once. */
 export function outages(rows: (DatabaseRow | DiskRow)[]): Outage[] {
   const places = new Map<string, (DatabaseRow | DiskRow)[]>()

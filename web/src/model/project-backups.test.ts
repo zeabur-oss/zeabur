@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import type { Database } from "@/model/databases"
-import { backupRows, outages } from "@/model/project-backups"
+import { backupRows, outages, unlisted } from "@/model/project-backups"
 import type { ProjectDisk } from "@/model/project-disks"
 
 const AT = "2026-10-26T02:00:00Z"
@@ -79,4 +79,17 @@ test("backups failing to one place are one cause, and one alone stays on its row
   })
   expect(outages(rows)).toEqual([expect.objectContaining({ location: "r2", since: AT })])
   expect(outages(rows.slice(1))).toEqual([])
+})
+
+test("a failing target with a row of its own is not named again", () => {
+  const { coverage } = data([
+    { target: { kind: "database", name: "orders", engine: "postgresql" } },
+    { target: { kind: "volume", name: "files" } },
+    { target: { kind: "namespace", name: "shop" } },
+  ])
+  const rows = rowsOf({
+    databases: [database("orders", { state: "failing" })],
+    disks: [disk("files")],
+  })
+  expect(unlisted(coverage, rows).map((c) => c.target.name)).toEqual(["shop"])
 })

@@ -16,7 +16,7 @@ import { formatDayTime } from "@/lib/format"
 import { PHONE, useMedia } from "@/lib/media"
 import { suggestionsOf } from "@/model/overview"
 import { partial } from "@/model/problems"
-import { outages, type DatabaseRow, type DiskRow } from "@/model/project-backups"
+import { outages, unlisted, type DatabaseRow, type DiskRow } from "@/model/project-backups"
 import type { Project, Service } from "@/model/service"
 import { AttentionRow } from "@/routes/project/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
@@ -68,10 +68,7 @@ function useBackupLines(rows: (DatabaseRow | DiskRow)[], coverage: Coverage[]): 
   const failing = rows.filter((row) => row.failing)
   const disks = new Map(rows.flatMap((row) => (row.kind === "disk" ? [[row.claim, row]] : [])))
   // A failing target no failing row stands for, under the name the Data page gives it.
-  const others = coverage.filter((c) => {
-    const row = disks.get(c.target.name)
-    return c.target.kind !== "volume" || !row?.failing
-  })
+  const others = unlisted(coverage, failing)
   const found = [
     ...failing.filter((row) => !said.has(row)).map((row) => row.name),
     ...others
