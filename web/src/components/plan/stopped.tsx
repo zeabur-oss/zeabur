@@ -3,7 +3,7 @@
 import WarningCircleIcon from "~icons/ph/warning-circle"
 
 import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
-import { fallback } from "@/components/plan/shell"
+import { fallback, type After } from "@/components/plan/shell"
 import type { PlanAsk } from "@/components/plan/planner"
 import type { Reviewed } from "@/components/plan/replan"
 import { Problem } from "@/components/problem"
@@ -35,11 +35,13 @@ export interface Stopped {
   /** The plan the person confirmed. */
   plan: Reviewed
   problem: ProblemBody
+  /** What the page that asked does once the rest is applied. */
+  onApplied?: () => void
 }
 
 export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose: () => void }) {
   const t = useT()
-  const { project, ask, plan, problem } = stopped
+  const { project, ask, plan, problem, onApplied } = stopped
   const rest = restOf(ask.changes, plan, problem)
   const created = onlyCreates(ask.changes)
     ? cleanupOf(
@@ -47,9 +49,9 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
         plan.objects.map(({ target }) => target),
       )
     : []
-  const open = (...asked: [PlanAsk, Reviewed?, Uncertain?]) => {
+  const open = (asked: PlanAsk, reviewed?: Reviewed, after?: After) => {
     onClose()
-    fallback.open(project, ...asked)
+    fallback.open(project, asked, reviewed, after)
   }
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
@@ -78,7 +80,12 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
           {rest.changes.length > 0 ? (
             <Button
               size="sm"
-              onClick={() => open({ ...ask, changes: rest.changes }, plan, rest.uncertain)}
+              onClick={() =>
+                open({ ...ask, changes: rest.changes }, plan, {
+                  uncertain: rest.uncertain,
+                  onApplied,
+                })
+              }
             >
               {t("effects.review")}
             </Button>

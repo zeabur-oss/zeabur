@@ -153,6 +153,13 @@ describe("what is left to do", () => {
     )
     expect(rest.changes).toEqual([edit])
     expect(rest.uncertain).toBeUndefined()
+
+    // The plan names only the objects that a change creates.
+    const build: Schemas.Change = { op: "removeBuild", workload: edit.workload }
+    const mixed = plan(object("a", { change: 0 }), object("web"))
+    expect(restOf([build], mixed, problem({ applied: [written("a", "create")] })).changes).toEqual([
+      build,
+    ])
   })
 })
 

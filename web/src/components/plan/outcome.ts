@@ -80,7 +80,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
     if (effectsOf(problem)) {
       toast.dismiss(id)
       void refreshProject(project)
-      fallback.stopped({ project, ask, plan, problem })
+      fallback.stopped({ project, ask, plan, problem, onApplied: confirmed.onApplied })
       return
     }
     if (replansOn(problem)) {

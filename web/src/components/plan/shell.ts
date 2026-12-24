@@ -15,20 +15,20 @@ export interface Open {
   reviewed?: Reviewed
   /** The write of that plan whose answer was lost. */
   uncertain?: Uncertain
+  /** What the page that asked first does once the change is applied. */
+  onApplied?: () => void
 }
 
+/** What a plan made after an apply that stopped keeps of it. */
+export type After = Pick<Open, "uncertain" | "onApplied">
+
 let attempts = 0
-export const next = (
-  project: string,
-  ask: PlanAsk,
-  reviewed?: Reviewed,
-  uncertain?: Uncertain,
-): Open => ({
+export const next = (project: string, ask: PlanAsk, reviewed?: Reviewed, after?: After): Open => ({
   project,
   ask,
   attempt: ++attempts,
   reviewed,
-  uncertain,
+  ...after,
 })
 
 export const current = store<Open | null>(null)

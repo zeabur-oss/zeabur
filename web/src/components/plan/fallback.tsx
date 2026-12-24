@@ -33,7 +33,10 @@ export function PlanFallback() {
         reviewed={open.reviewed}
         uncertain={open.uncertain}
         onClose={fallback.close}
-        reopen={(ask, reviewed) => fallback.open(open.project, ask, reviewed)}
+        onApplied={open.onApplied}
+        reopen={(ask, reviewed) =>
+          fallback.open(open.project, ask, reviewed, { onApplied: open.onApplied })
+        }
       />
     </Suspense>
   )

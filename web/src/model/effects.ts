@@ -113,12 +113,11 @@ export function restOf(changes: readonly Schemas.Change[], plan: Planned, proble
     uncertain !== undefined && same(uncertain, object)
   const partsOf = (change: Schemas.Change, index: number): Part[] | undefined => {
     const objects = plan.objects.filter((object) => object.change === index)
-    const left = objects.filter((object) => !isDone(object))
-    if (objects.length > 0 && left.length === 0) return []
     const whole = [{ change, objects }]
-    if (change.op === "create" || !creations.has(change.op)) return whole
-    const untouched = !objects.some((object) => isDone(object) || isUncertain(object))
-    if (untouched) return whole
+    if (!creations.has(change.op)) return whole
+    const left = objects.filter((object) => !isDone(object))
+    const untouched = left.length === objects.length && !left.some(isUncertain)
+    if (untouched || (objects.length === 1 && left.length === 1)) return whole
     return eachCreated(left) ?? (left.length === objects.length ? whole : undefined)
   }
   // The plan does not say which change deletes an object, so only a request of nothing but

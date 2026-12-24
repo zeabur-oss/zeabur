@@ -195,6 +195,13 @@ test("a new plan says whether the change with the lost answer reached the cluste
   await page.unrouteAll()
   await (await saveVariable(page, false)).click()
   await expect(again).toContainText("Deployment api is as it was when you reviewed it")
+
+  // The page that asked learns that its edit is saved.
+  await page.unrouteAll()
+  await again.getByRole("button", { name: "Save variables", exact: true }).click()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
+  await expect(again).toBeHidden()
+  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeHidden()
 })
 
 test("a new plan that fails says there is still no way to tell", async ({ page }) => {
