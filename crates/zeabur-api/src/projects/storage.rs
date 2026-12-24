@@ -144,6 +144,10 @@ pub struct ClaimStorage {
     /// The size it has (`status.capacity.storage`), once bound. No limit where `ignoresSize`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capacity: Option<String>,
+    /// The size it asks for (`spec.resources.requests.storage`): larger than `capacity` while the
+    /// disk grows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requested: Option<String>,
     /// Its provisioner is known to ignore the size it asks for; absent when its provisioner is
     /// not known.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -382,6 +386,11 @@ fn claim(
             .as_ref()
             .and_then(|s| s.capacity.as_ref())
             .and_then(|c| c.get("storage"))
+            .map(|q| q.0.clone()),
+        requested: spec
+            .and_then(|s| s.resources.as_ref())
+            .and_then(|r| r.requests.as_ref())
+            .and_then(|r| r.get("storage"))
             .map(|q| q.0.clone()),
         ignores_size,
         volume: spec.and_then(|s| s.volume_name.clone()),

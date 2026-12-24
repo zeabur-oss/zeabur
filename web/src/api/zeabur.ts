@@ -3902,6 +3902,12 @@ export type ClaimStorage = {
    */
   pinned?: boolean | null
   /**
+   * The size it asks for (`spec.resources.requests.storage`): larger than `capacity` while the
+   * disk grows.
+   * @nullable
+   */
+  requested?: string | null
+  /**
    * `spec.storageClassName`; absent when it names none.
    * @nullable
    */

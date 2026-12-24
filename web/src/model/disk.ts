@@ -19,8 +19,9 @@ import { claimBehind, type VolumeFill } from "@/model/volume-use"
 type ClaimStorage = Schemas.ClaimStorage
 
 export type DiskPlace =
-  /** Several servers each keep a copy; `servers` when they are known and the same for all of it. */
-  | { kind: "copies"; wanted?: number; ready?: number; servers: string[] }
+  /** Several servers each keep a copy; `servers` when they are known and the same for all of it.
+   * `spread` is on how many servers the copies of the worst part are, when known. */
+  | { kind: "copies"; wanted?: number; ready?: number; spread?: number; servers: string[] }
   /** On this server only; several when each replica has its own. */
   | { kind: "servers"; servers: string[] }
   /** On one server, which is not known. */
@@ -116,6 +117,7 @@ function copiesPlace(
     kind: "copies",
     wanted: worst?.wanted,
     ready: worst?.ready,
+    spread: Math.min(...copied.map((c) => distinct(c.servers).length)),
     servers: same ? all : [],
   }
 }
@@ -123,7 +125,7 @@ function copiesPlace(
 /** Whether the data can still be used when one server fails; `undefined` when it is not known. */
 export function survivesOne(place: DiskPlace | undefined): boolean | undefined {
   if (!place || place.kind === "anywhere") return undefined
-  return place.kind === "copies" ? (place.ready ?? place.wanted ?? 2) > 1 : false
+  return place.kind === "copies" ? (place.spread ?? place.wanted ?? 2) > 1 : false
 }
 
 /** The one server that has the data, when it is known. */
@@ -166,14 +168,17 @@ export function placeOptions(storage: ProjectStorage | undefined): PlaceOption[]
   return [...options.values()].toSorted((a, b) => order[a.kind] - order[b.kind])
 }
 
-/** The claims behind a disk that are smaller than `size`: each replica's grows with the others. */
+/** The claims behind a disk that ask for less than `size`: each replica's grows with the others.
+ * One that is still growing asks for more than it has. */
 export function smallerClaims(
   storage: ProjectStorage | undefined,
   claims: readonly string[],
   size: string,
 ): string[] {
   const wanted = parseQuantity(size) ?? 0
-  const sizes = new Map((listItems(storage?.claims) ?? []).map((c) => [c.claim, c.capacity]))
+  const sizes = new Map(
+    (listItems(storage?.claims) ?? []).map((c) => [c.claim, c.requested ?? c.capacity]),
+  )
   const smaller = claims.filter((claim) => {
     const now = parseQuantity(sizes.get(claim) ?? "")
     return now === undefined || now < wanted
