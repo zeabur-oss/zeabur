@@ -358,6 +358,18 @@ impl Changes {
         self.each(Topic::Variables, &old, &new, |name| {
             Message::new("release.setting.variable").with("name", name)
         });
+        // A variable reads only those before it, so the same ones in another order can differ.
+        let order = |container: &Container| {
+            let shared = |name: &&str| old.contains_key(*name) && new.contains_key(*name);
+            let names = container.env.iter().flatten().map(|v| v.name.as_str());
+            names.filter(shared).collect::<Vec<_>>().join(", ")
+        };
+        self.push(
+            Topic::Variables,
+            field("env"),
+            Some(order(before)),
+            Some(order(after)),
+        );
         self.plain(
             Topic::Variables,
             "release.setting.variablesFrom",
@@ -667,6 +679,18 @@ mod tests {
             assert_ne!(changed.this, changed.current);
             assert!(changed.this.unwrap().contains(shown));
         }
+    }
+
+    #[test]
+    fn variables_in_another_order_are_a_change() {
+        let a = json!({"name": "A", "value": "1"});
+        let b = json!({"name": "B", "value": "$(A)"});
+        let changed = only(
+            &template(&json!({"env": [a, b]})),
+            &template(&json!({"env": [b, a]})),
+        );
+        assert_eq!(changed.this.as_deref(), Some("A, B"));
+        assert_eq!(changed.current.as_deref(), Some("B, A"));
     }
 
     #[test]
