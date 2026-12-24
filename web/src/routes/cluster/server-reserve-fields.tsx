@@ -9,6 +9,7 @@ import { kindName } from "@/i18n/kind-name"
 import {
   add,
   addable,
+  isTicked,
   listed,
   tick,
   unticked,
@@ -94,7 +95,7 @@ function Services({ services, form, onChange }: FormProps & { services: Service[
             {(service) => (
               <ServiceRow
                 service={service}
-                ticked={form.ticked.has(workloadKey(service.workload))}
+                ticked={isTicked(service, form)}
                 onTick={(on) => onChange(tick(form, service.workload, on))}
               />
             )}

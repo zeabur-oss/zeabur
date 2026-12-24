@@ -7,6 +7,8 @@ type Service = Schemas.ReservationService
 export const workloadKey = ({ namespace, kind, name }: Workload) => `${namespace}/${kind}/${name}`
 export const workloadName = ({ namespace, name }: Workload) => `${namespace}/${name}`
 
+type Mark = { key: string; value: string }
+
 export interface ReservationForm {
   who: "all" | "chosen"
   /** The services ticked, by `workloadKey`. */
@@ -16,19 +18,32 @@ export interface ReservationForm {
   /** The replicas of the others leave at once. */
   now: boolean
   /** A taint of the person's own; absent for the one Zeabur names after the server. */
-  mark: { key: string; value: string } | undefined
+  mark: Mark | undefined
+  /** `mark` before the person changes it. */
+  markNow: Mark | undefined
 }
 
 /** The form as the server is now. One that is open starts with what runs on it ticked. */
 export function reservationForm({ taint, services }: Schemas.Reservation): ReservationForm {
   const ticked = services.filter((s) => s.allowed || (!taint && s.here && !s.fixed))
+  const mark = taint && !taint.own ? { key: taint.key, value: taint.value } : undefined
   return {
     who: taint ? "chosen" : "all",
     ticked: new Set(ticked.map((s) => workloadKey(s.workload))),
     added: new Set(),
     now: taint?.now ?? false,
-    mark: taint && !taint.own ? { key: taint.key, value: taint.value } : undefined,
+    mark,
+    markNow: mark,
   }
+}
+
+/** Whether the service is to use the server. One that is not chosen here follows its own settings,
+ * which may not allow another taint. */
+export function isTicked({ workload, fixed, allowed }: Service, form: ReservationForm): boolean {
+  if (!fixed) return form.ticked.has(workloadKey(workload))
+  const { mark, markNow } = form
+  const sameMark = mark?.key === markNow?.key && mark?.value === markNow?.value
+  return fixed.type === "everywhere" || (allowed && sameMark)
 }
 
 /** The services with a row of their own: those added, those permitted already, the rest here. */
@@ -49,7 +64,7 @@ export const addable = (services: Service[], form: ReservationForm) =>
 
 /** The services on the server that are not to stay. */
 export const unticked = (services: Service[], form: ReservationForm) =>
-  services.filter((s) => s.here && !form.ticked.has(workloadKey(s.workload)))
+  services.filter((s) => s.here && !isTicked(s, form))
 
 export function tick(form: ReservationForm, workload: Workload, on: boolean): ReservationForm {
   const ticked = new Set(form.ticked)
@@ -69,9 +84,7 @@ export function reservationRequest(
   if (form.who === "all") return { type: "all" }
   return {
     type: "chosen",
-    services: services
-      .filter((s) => form.ticked.has(workloadKey(s.workload)))
-      .map((s) => s.workload),
+    services: services.filter((s) => isTicked(s, form)).map((s) => s.workload),
     now: form.now,
     taint: form.mark,
   }
