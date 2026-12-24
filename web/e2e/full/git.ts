@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { ProjectBuilds, ProjectDocument } from "../../src/api/zeabur.ts"
 import { expect } from "../fixtures.ts"
 import { toast } from "./members.ts"
 
@@ -30,7 +31,7 @@ export async function deleteService(
       const answer = await page.request.get(
         `/api/v1/projects/${encodeURIComponent(project)}/builds`,
       )
-      return ((await answer.json()) as { builds: { name: string }[] }).builds.map((b) => b.name)
+      return ((await answer.json()) as ProjectBuilds).builds.map((b) => b.name)
     })
     .not.toContain(service)
   const left = (resources: { kind: string; name: string }[]) =>
@@ -43,9 +44,7 @@ export async function deleteService(
     .poll(
       async () => {
         const answer = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}`)
-        return left(
-          ((await answer.json()) as { resources: { kind: string; name: string }[] }).resources,
-        )
+        return left(((await answer.json()) as ProjectDocument).resources)
       },
       { timeout: 60_000 },
     )

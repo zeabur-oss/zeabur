@@ -1,3 +1,4 @@
+import type { WhoAmI } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { authenticator, enrol, signInAtZeaburIdentity } from "./identity.ts"
 
@@ -38,7 +39,7 @@ test("a first admin enrols a passkey, signs in and acts with full rights", async
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible()
     const whoami = await page.request.get("/api/v1/whoami")
     expect(whoami.status()).toBe(200)
-    const you = (await whoami.json()) as { username: string; groups: string[] }
+    const you = (await whoami.json()) as WhoAmI
     expect(you.username).toBe("zeabur:admin")
     expect(you.groups).toContain("zeabur:admins")
     await expect(page.getByRole("button", { name: /, signed in as admin$/ })).toContainText("admin")

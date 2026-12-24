@@ -1,3 +1,4 @@
+import type { ProjectList } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
@@ -88,15 +89,12 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
         await expect
           .poll(
             async () => {
-              const list = (await (await developer.request.get("/api/v1/projects")).json()) as {
-                items: {
-                  name: string
-                  workloads?: { services?: { name: string; ready?: number }[] }
-                }[]
-              }
-              return list.items
-                .find((p) => p.name === baselineProject)
-                ?.workloads?.services?.find((s) => s.name === service)?.ready
+              const list = (await (
+                await developer.request.get("/api/v1/projects")
+              ).json()) as ProjectList
+              const workloads = list.items.find((p) => p.name === baselineProject)?.workloads
+              if (!workloads || "error" in workloads) return undefined
+              return workloads.services.find((s) => s.name === service)?.ready
             },
             { timeout: 180_000 },
           )
@@ -116,9 +114,7 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
       await expect
         .poll(
           async () => {
-            const list = (await (await page.request.get("/api/v1/projects")).json()) as {
-              items: { name: string }[]
-            }
+            const list = (await (await page.request.get("/api/v1/projects")).json()) as ProjectList
             return list.items.some((p) => p.name === baselineProject)
           },
           { timeout: 180_000 },
