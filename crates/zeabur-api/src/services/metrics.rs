@@ -265,7 +265,7 @@ async fn read_all(
 
 /// Zeabur Proxy as a way to the metrics store, when Zeabur has one and the store in use is the one
 /// the proxy reads.
-pub(super) fn through_proxy<'a>(
+pub(crate) fn through_proxy<'a>(
     state: &'a AppState,
     handoff: Option<&'a crate::access::Handoff>,
     store: SettingSource,

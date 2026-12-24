@@ -7,6 +7,7 @@ import CertificateIcon from "~icons/ph/certificate"
 import CopyIcon from "~icons/ph/copy"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import GlobeIcon from "~icons/ph/globe"
+import HeartbeatIcon from "~icons/ph/heartbeat"
 import HardHatIcon from "~icons/ph/hard-hat"
 import ListMagnifyingGlassIcon from "~icons/ph/list-magnifying-glass"
 import LockKeyIcon from "~icons/ph/lock-key"
@@ -28,6 +29,7 @@ import { cn } from "@/lib/utils"
 import { isGateway, needsDns, servedByTraefik, withAccess, type DomainEntry } from "@/model/domains"
 import { stagedSettings, type stagedDomains } from "@/model/draft"
 import type { Overview } from "@/model/overview"
+import type { UptimeState } from "@/model/uptime"
 import {
   endpointsOf,
   hostUrl,
@@ -54,6 +56,7 @@ import {
 const DomainAccess = lazy(() => import("@/routes/service/domain-access"))
 const IngressAccess = lazy(() => import("@/routes/service/ingress-access"))
 const DomainPages = lazy(() => import("@/routes/service/domain-pages"))
+const DomainUptime = lazy(() => import("@/routes/service/domain-uptime"))
 const DomainCertificate = lazy(() => import("@/routes/service/domain-certificate"))
 
 type Check = NonNullable<Schemas.RouteTraceView["domain"]>
@@ -75,6 +78,8 @@ interface RowProps {
   problem?: Schemas.Diagnosis
   /** Only this browser cannot reach it. */
   unreached: boolean
+  /** What the domain's uptime check says, when it has one. */
+  uptime?: UptimeState
   loading: boolean
   /** The person asked for a check, and it answered. */
   checked: boolean
@@ -219,7 +224,12 @@ function About(props: SettledProps & { words?: string; reachable: boolean; check
         <span role="status">{words ?? (loading ? t("domain.checking") : null)}</span>
         {reachable ? <CertificateNote certificate={check?.certificate} /> : null}
         {route ? <DomainWhy {...props} route={route} /> : null}
-        <Marks entry={entry} owner={owner} endpoints={endpointsOf(network, service)} />
+        <Marks
+          entry={entry}
+          owner={owner}
+          uptime={props.uptime}
+          endpoints={endpointsOf(network, service)}
+        />
       </p>
       <FailedHop route={waiting ? undefined : route} />
     </div>
@@ -250,30 +260,46 @@ function HostLink({ entry: { host, https } }: { entry: DomainEntry }) {
   )
 }
 
-/** What is set for the domain, after its state. */
-function Marks({
-  entry,
-  owner,
-  endpoints,
-}: {
-  entry: DomainEntry
-  owner?: Schemas.Route
-  endpoints: Endpoint[]
-}) {
-  const t = useT()
-  const { host, https } = entry
-  const set = [
+/** What is set for the domain, in words. */
+function settingWords(
+  t: Translate,
+  host: string | undefined,
+  owner: Schemas.Route | undefined,
+  uptime: UptimeState | undefined,
+) {
+  return [
     { on: owner?.redirects?.some((r) => r.host === host), word: t("domainAccess.redirects") },
     { on: owner?.errorPages, word: t("domainPages.withErrorPages") },
     { on: owner?.basicAuth, word: t("domainAccess.protected") },
     { on: owner?.ipAllow, word: t("domainAccess.allowed") },
+    { on: uptime && uptime !== "down", word: t("uptime.on") },
   ].flatMap(({ on, word }) => (on ? [word] : []))
+}
+
+/** What is set for the domain, after its state. */
+function Marks({
+  entry,
+  owner,
+  uptime,
+  endpoints,
+}: {
+  entry: DomainEntry
+  owner?: Schemas.Route
+  uptime?: UptimeState
+  endpoints: Endpoint[]
+}) {
+  const t = useT()
+  const { host, https } = entry
+  const set = settingWords(t, host, owner, uptime)
   return (
     <>
       {host && owner?.maintenance?.includes(host) ? (
         <span className="ml-3 text-warn-strong" data-testid="in-maintenance">
           {t("domainPages.inMaintenance")}
         </span>
+      ) : null}
+      {uptime === "down" ? (
+        <span className="ml-3 text-fail-strong">{t("uptime.failing")}</span>
       ) : null}
       {host && https === false ? (
         <span className="ml-3 text-warn-strong">{t("net.noHttps")}</span>
@@ -403,7 +429,7 @@ function DnsToggle({
   )
 }
 
-type Panel = "certificate" | "redirect" | "pages" | "access"
+type Panel = "uptime" | "certificate" | "redirect" | "pages" | "access"
 
 function RowMenu(props: SettledProps & { check?: Check }) {
   const { entry, owner } = props
@@ -446,7 +472,7 @@ function RowMenu(props: SettledProps & { check?: Check }) {
 
 function SettingsPanel({
   panel,
-  entry: { host },
+  entry: { host, https },
   ...rest
 }: Pick<RowProps, "entry" | "project" | "service" | "plan"> & {
   panel: Panel
@@ -457,6 +483,8 @@ function SettingsPanel({
   const drawer = { project, service, plan, route, onClose }
   if (panel === "access") return <IngressAccess {...drawer} />
   if (!host) return null
+  if (panel === "uptime")
+    return <DomainUptime project={project} host={host} https={https} onClose={onClose} />
   if (panel === "certificate") return <DomainCertificate {...drawer} host={host} />
   if (panel === "redirect") return <DomainAccess {...drawer} host={host} />
   return <DomainPages {...drawer} host={host} traefik={onTraefik(route)} />
@@ -497,7 +525,7 @@ function MenuItems(props: ItemsProps) {
 
 /** What anyone can do with the address. */
 function AddressItems(props: ItemsProps & { host: string }) {
-  const { host, route, check, checking, onCheck, onDns } = props
+  const { host, route, check, checking, onCheck, onDns, onPanel } = props
   const t = useT()
   return (
     <>
@@ -515,6 +543,12 @@ function AddressItems(props: ItemsProps & { host: string }) {
           {t("domain.record")}
         </MenuItem>
       ) : null}
+      {host.includes("*") ? null : (
+        <MenuItem data-testid="domain-uptime" onClick={() => onPanel("uptime")}>
+          <HeartbeatIcon aria-hidden="true" />
+          {t("net.menu.uptime")}
+        </MenuItem>
+      )}
       <MenuSeparator />
     </>
   )

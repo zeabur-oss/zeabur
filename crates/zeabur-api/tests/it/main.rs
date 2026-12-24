@@ -65,6 +65,7 @@ mod templates;
 mod terminal;
 mod timeline;
 mod trace;
+mod uptime;
 mod usage;
 #[cfg(test)]
 mod velero;
