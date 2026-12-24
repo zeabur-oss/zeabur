@@ -5881,9 +5881,9 @@ paths:
           $ref: "#/components/schemas/ProjectName"
       - name: url
         in: query
-        description: >-
-          A URL to report on, such as `https://shop.example.com`; repeat it for more, up
-          to 64.
+        description: |-
+          The address of a domain to report on, such as `https://shop.example.com`, without a path;
+          repeat it for more, up to 64.
         required: true
         schema:
           type: array

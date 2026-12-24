@@ -165,10 +165,12 @@ mod tests {
     /// A shop whose Ingresses have these hosts, with a check for `shop.example.com` and a probe
     /// a person wrote.
     fn checked_shop(ingresses: Vec<Ingress>) -> MemoryCluster {
-        let cluster = cluster(vec![
-            probe("shop.example.com", &["https://shop.example.com"]),
-            probe("mine", &["https://shop.example.com"]),
-        ]);
+        let url = "https://shop.example.com";
+        let ours = zeabur_modules::blackbox_exporter::probe("shop", "shop.example.com", url);
+        let mut ours = serde_json::to_value(ours).unwrap();
+        ours["metadata"]["namespace"] = json!("shop");
+        ours["metadata"]["resourceVersion"] = json!("3");
+        let cluster = cluster(vec![ours, probe("mine", &[url])]);
         cluster.update(|s| {
             let shop = NamespaceObjects {
                 namespace: "shop".to_owned(),

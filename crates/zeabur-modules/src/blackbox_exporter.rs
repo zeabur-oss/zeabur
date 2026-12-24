@@ -18,6 +18,7 @@ pub mod crd;
 use std::collections::BTreeMap;
 
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
+use zeabur_model::adapters::provenance::{MANAGED_BY_LABEL, managed_by};
 
 use self::crd::{VMProbe, VmProbeSpec, VmProbeStaticTargets, VmProbeTargets, VmProberSpec};
 use crate::prometheus_api::PrometheusRange;
@@ -54,6 +55,9 @@ pub const EXPORTER: (&str, &str) = (
     "blackbox-exporter-prometheus-blackbox-exporter",
 );
 
+/// Who manages the probes Zeabur makes, as [`MANAGED_BY_LABEL`] says it.
+const MANAGED_BY: &str = "zeabur";
+
 /// The exporter's port.
 const PORT: u16 = 9115;
 
@@ -70,11 +74,12 @@ pub fn running(exporter: &Deployment) -> bool {
         .is_some_and(|n| n > 0)
 }
 
-/// The probe that checks `url` every minute for project `namespace`. It is named `name`.
+/// The probe that checks `url` every minute for project `namespace`. It is named `name`,
+/// and labelled as Zeabur's ([`is_ours`]).
 #[must_use]
 pub fn probe(namespace: &str, name: &str, url: &str) -> VMProbe {
     let (exporter_namespace, service) = EXPORTER;
-    VMProbe::new(
+    let mut probe = VMProbe::new(
         name,
         VmProbeSpec {
             job_name: Some("uptime".to_owned()),
@@ -90,7 +95,15 @@ pub fn probe(namespace: &str, name: &str, url: &str) -> VMProbe {
                 }),
             },
         },
-    )
+    );
+    probe.metadata.labels = Some([(MANAGED_BY_LABEL.to_owned(), MANAGED_BY.to_owned())].into());
+    probe
+}
+
+/// Whether [`probe`] made `probe`, so it goes with its domain. One a person wrote does not say so.
+#[must_use]
+pub fn is_ours(probe: &VMProbe) -> bool {
+    managed_by(&probe.metadata) == Some(MANAGED_BY)
 }
 
 /// The URLs `probe` checks.
@@ -155,7 +168,8 @@ mod tests {
             json!({
                 "apiVersion": "operator.victoriametrics.com/v1beta1",
                 "kind": "VMProbe",
-                "metadata": {"name": "shop.example.com"},
+                "metadata": {"name": "shop.example.com",
+                    "labels": {"app.kubernetes.io/managed-by": "zeabur"}},
                 "spec": {
                     "jobName": "uptime",
                     "module": "http_2xx",

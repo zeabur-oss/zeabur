@@ -14328,7 +14328,10 @@ export type GetProjectTimelineParams = {
 }
 
 export type GetProjectUptimeParams = {
-  /** A URL to report on, such as `https://shop.example.com`; repeat it for more, up to 64. */
+  /**
+   * The address of a domain to report on, such as `https://shop.example.com`, without a path;
+   * repeat it for more, up to 64.
+   */
   url: string[]
 }
 

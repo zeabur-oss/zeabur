@@ -140,37 +140,36 @@ pub struct UptimeStep {
 #[derive(Debug, Default, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct UptimeParams {
-    /// A URL to report on, such as `https://shop.example.com`; repeat it for more, up to 64.
+    /// The address of a domain to report on, such as `https://shop.example.com`, without a path;
+    /// repeat it for more, up to 64.
     url: Vec<String>,
 }
 
-/// `text` as the exporter gets it, and the name its probe gets: the host, then what tells the URL
-/// from the host's `https` one.
+/// The address `text` as the exporter gets it, and the name its probe gets: the host, then what
+/// tells the address from the host's `https` one. `None` for anything but the address of a domain:
+/// a scheme, a host and a port.
 pub(super) fn target(text: &str) -> Option<(String, String)> {
     let url = Url::parse(text).ok()?;
     let host = url.host_str().filter(|host| {
         matches!(url.scheme(), "http" | "https")
             && url.username().is_empty()
             && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none()
             && !host.contains(['*', '[', '%'])
     })?;
     let scheme = (url.scheme() == "http").then(|| "http".to_owned());
     let port = url.port().map(|port| port.to_string());
-    let path = url
-        .path()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|part| !part.is_empty())
-        .map(str::to_ascii_lowercase);
     let name = std::iter::once(host.to_owned())
         .chain(scheme)
         .chain(port)
-        .chain(path)
         .collect::<Vec<_>>()
         .join("-");
     (name.len() <= 253).then(|| (plain(url.as_str()).to_owned(), name))
 }
 
-/// `url` without the `/` it may end with: one target, written two ways.
+/// `url` without the `/` it may end with: a domain's address, written two ways.
 fn plain(url: &str) -> &str {
     url.trim_end_matches('/')
 }
@@ -440,10 +439,10 @@ mod tests {
             ))
         );
         assert_eq!(
-            named("http://shop.example.com:8080/api/v1/"),
+            named("http://shop.example.com:8080"),
             Some((
-                "http://shop.example.com:8080/api/v1".to_owned(),
-                "shop.example.com-http-8080-api-v1".to_owned()
+                "http://shop.example.com:8080".to_owned(),
+                "shop.example.com-http-8080".to_owned()
             ))
         );
         for url in [
@@ -452,6 +451,8 @@ mod tests {
             "https://user:pw@shop.example.com",
             "https://*.example.com",
             "https://[::1]/",
+            "https://shop.example.com/api/",
+            "https://shop.example.com/?page=2",
         ] {
             assert_eq!(named(url), None, "{url}");
         }

@@ -12,7 +12,7 @@ use zeabur_kube::Cluster;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_modules::Reading;
 use zeabur_modules::blackbox_exporter::crd::VMProbe;
-use zeabur_modules::blackbox_exporter::{PROBES, probe, targets};
+use zeabur_modules::blackbox_exporter::{PROBES, is_ours, probe, targets};
 use zeabur_plan::{Change, Plan, PlanRequest, ResourceRef};
 
 use super::plan_problem;
@@ -83,24 +83,28 @@ pub(super) async fn follow(
     Ok(out)
 }
 
-/// A probe Zeabur made: it checks one URL and has the name Zeabur gives that URL's probe.
+/// A probe Zeabur made, for one URL.
 struct Check {
     name: String,
     url: Url,
 }
 
 impl Check {
-    /// `None` for a probe a person wrote, or one Helm, Argo CD, Flux or a controller manages.
+    /// `None` for a probe a person wrote, or one a tool or a controller manages.
     fn of(probe: &VMProbe) -> Option<Self> {
-        if detect_tool(&probe.metadata).is_some() || controller_of(&probe.metadata).is_some() {
+        if !is_ours(probe)
+            || detect_tool(&probe.metadata).is_some()
+            || controller_of(&probe.metadata).is_some()
+        {
             return None;
         }
         let [url] = targets(probe) else {
             return None;
         };
-        let (_, name) = target(url)?;
-        let url = Url::parse(url).ok()?;
-        (probe.metadata.name.as_deref() == Some(&name)).then_some(Self { name, url })
+        Some(Self {
+            name: probe.metadata.name.clone()?,
+            url: Url::parse(url).ok()?,
+        })
     }
 
     /// The URL and name of the check after `request` renames its hostname.
