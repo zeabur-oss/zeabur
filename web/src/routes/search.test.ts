@@ -26,6 +26,14 @@ describe("service places", () => {
   })
 })
 
+describe("the logs of the previous run", () => {
+  test("are asked for in the address, on Logs only", () => {
+    expect(serviceSearch.parse({ tab: "logs", previous: true }).previous).toBe(true)
+    expect(serviceSearch.parse({ tab: "usage", previous: true }).previous).toBeUndefined()
+    expect(databaseSearch.parse({ tab: "logs", previous: "true" }).previous).toBe(true)
+  })
+})
+
 describe("database places", () => {
   test("a tab, Settings' YAML view, and a pod where logs and events take one", () => {
     expect(databaseSearch.parse({ tab: "overview" })).toEqual({})
