@@ -16,6 +16,10 @@ export interface BackupTime {
 /** 03:00 UTC daily; weekly on Sunday. */
 export const DEFAULT_TIME: BackupTime = { weekly: false, day: 0, minute: 3 * 60 }
 
+/** 02:00 daily in the browser's time, for backups that are not set up yet. */
+export const newTime = (offset = browserOffset()): BackupTime =>
+  shiftTime({ weekly: false, day: 0, minute: 2 * 60 }, -offset)
+
 const mod = (n: number, m: number) => ((n % m) + m) % m
 
 /** The time as cron, with a seconds field first for CloudNativePG. */
@@ -66,12 +70,17 @@ export function clockMinute(value: string): number | undefined {
 export const utcWords = (t: Translate, time: BackupTime) =>
   t("backupTime.utc", time.weekly ? time.day : undefined, clock(time.minute))
 
-/** "Every Monday at 01:00 (Sun 17:00 UTC)": in the browser's time, then in UTC. */
-export function timeWords(t: Translate, time: BackupTime, offset = browserOffset()): string {
+/** "Every Monday at 01:00", `offset` minutes east of UTC. */
+export function localWords(t: Translate, time: BackupTime, offset: number): string {
   const local = shiftTime(time, offset)
-  const words = local.weekly
+  return local.weekly
     ? t("backupTime.weekly", local.day, clock(local.minute))
     : t("backupTime.daily", clock(local.minute))
+}
+
+/** "Every Monday at 01:00 (Sun 17:00 UTC)": in the browser's time, then in UTC. */
+export function timeWords(t: Translate, time: BackupTime, offset = browserOffset()): string {
+  const words = localWords(t, time, offset)
   return offset === 0
     ? t("backupTime.inUtc", words)
     : t("backupTime.both", words, utcWords(t, time))

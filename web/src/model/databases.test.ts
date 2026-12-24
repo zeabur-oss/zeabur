@@ -12,7 +12,6 @@ import {
   backupsForm,
   backupFieldsUnknown,
   backupsSummary,
-  isStalled,
   commands,
   connectionUri,
   createDatabase,
@@ -88,7 +87,7 @@ const postgres: Database = {
     usernameKey: "username",
     passwordKey: "password",
   },
-  backups: { schedules: [], runs: [], ready: false },
+  backups: { schedules: [], runs: [], ready: false, standing: { state: "off" } },
   object: {
     apiVersion: "postgresql.cnpg.io/v1",
     kind: "Cluster",
@@ -158,6 +157,7 @@ const target = {
   bucket: "backups",
   accessKey: "id",
   secretKey: "secret",
+  time: { weekly: false, day: 0, minute: 180 },
 }
 
 describe("a new database", () => {
@@ -691,22 +691,6 @@ describe("the review of a backup form", () => {
   })
 })
 
-describe("a stalled backup", () => {
-  const started = "2026-11-22T02:00:00Z"
-  const run = { name: "pg-1", outcome: "running", startedAt: started } as Schemas.BackupRun
-  const at = (minutes: number) => Date.parse(started) + minutes * 60_000
-
-  test("a PostgreSQL backup is stalled after an hour and one that just started is not", () => {
-    expect(isStalled(postgres, run, at(59))).toBe(false)
-    expect(isStalled(postgres, run, at(61))).toBe(true)
-  })
-
-  test("a finished backup and another engine's are never stalled", () => {
-    expect(isStalled(postgres, { ...run, outcome: "succeeded" }, at(600))).toBe(false)
-    expect(isStalled({ ...postgres, engine: "mongodb" }, run, at(600))).toBe(false)
-  })
-})
-
 describe("changing backups", () => {
   const store = (name: string, more = {}) => ({
     name,
@@ -730,7 +714,7 @@ describe("changing backups", () => {
       resource,
       name: "db",
       origin: { ...origin("Cluster", "db"), namespace: "shop" },
-      backups: { schedules: [], runs: [], ready: true, ...backups },
+      backups: { schedules: [], runs: [], ready: true, standing: { state: "ok" }, ...backups },
       object: { metadata: { name: "db", namespace: "shop" }, spec },
     }) satisfies Database
   const kept = { ...target, accessKey: "", secretKey: "" }
