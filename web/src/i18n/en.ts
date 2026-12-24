@@ -5467,11 +5467,10 @@ export const en = {
   "files.stoppedBody": "Its files can be browsed once it runs.",
   "files.changedMeanwhile":
     "The file changed after you opened it. Copy your text, then cancel to see the file as it is now.",
-  "files.note.readOnly": "Files here are read-only.",
-  "files.note.image":
-    "Changes here are lost when the container restarts. Keep files on a disk to save them.",
-  "files.note.emptyDir": "Files here are deleted when the replica is replaced.",
-  "files.note.other": "Files here are on another kind of volume.",
+  "files.note.readOnly": "read-only",
+  "files.note.image": "Changes here are lost on restart, so keep important files on a disk",
+  "files.note.emptyDir": "Files here are deleted when the replica is replaced",
+  "files.note.other": "Files here are on another kind of volume",
   "files.stoppedTitle": (replica: string) => `Replica ${replica} is not running`,
   "files.stoppedWhy": (title: string, reason: string) => `${title} (${reason})`,
   "files.seeReplica": (replica: string) => `View replica ${replica}`,
@@ -5479,11 +5478,9 @@ export const en = {
     `This file can't be edited here. Open ${name} to see all it holds.`,
   "files.viaDebug": (name: string) =>
     `The image has no tar, so only its volumes can be browsed, through debug container ${name}.`,
-  "files.note.claim": (name: string) =>
-    `From disk ${name}. Files here are kept when the replica is replaced.`,
-  "files.note.configMap": (name: string) =>
-    `From config file ${name}. All replicas share these files.`,
-  "files.note.secret": (name: string) => `From secret ${name}. All replicas share these files.`,
+  "files.note.claim": (name: string) => `On disk ${name}, kept when the replica is replaced`,
+  "files.note.configMap": (name: string) => `From config file ${name}, shared by all replicas`,
+  "files.note.secret": (name: string) => `From secret ${name}, shared by all replicas`,
   "files.notRunningTitle": "No replica is running",
   "files.notRunningBody":
     "Files are read through a running replica. Start one, or wait for the rollout; volumes keep their files meanwhile.",

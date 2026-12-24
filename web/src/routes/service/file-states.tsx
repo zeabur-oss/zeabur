@@ -48,7 +48,8 @@ export function Unread({
   onEdit: (source: Source) => void
 }) {
   const t = useT()
-  const [source] = mounts.flatMap((m) => sourceOf(m) ?? [])
+  const sources = mounts.flatMap((m) => sourceOf(m) ?? [])
+  const source = sources.find((s) => s.kind === "ConfigMap") ?? sources[0]
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 overflow-y-auto p-6 text-center text-sm text-secondary">
       <div className="flex max-w-prose flex-col gap-1">
@@ -64,7 +65,7 @@ export function Unread({
             </Button>
           ) : null}
           {source ? (
-            <Button size="sm" variant="ghost" onClick={() => onEdit(source)}>
+            <Button size="sm" variant="secondary" onClick={() => onEdit(source)}>
               {t("files.edit", source.name)}
             </Button>
           ) : null}

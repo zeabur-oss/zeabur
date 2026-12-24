@@ -52,7 +52,8 @@
 //! `ZEABUR_DEMO_K8UP=none` leaves it uninstalled. The cluster lists one S3 destination,
 //! `r2-backups`.
 //! lab's object store `files` answers through an in-memory S3 gateway, so its Files tab browses
-//! and changes bucket `uploads` (uploads in parts are not played).
+//! and changes buckets `uploads` and `products`, the second of more than one page (uploads in parts
+//! are not played).
 //!
 //! Alerting sends shop's deploy failures to Slack and the cluster's node alerts to Telegram; a
 //! second shop channel was rejected by Alertmanager. `ZEABUR_DEMO_ALERTING=none` leaves it
@@ -926,6 +927,12 @@ fn pod_files() -> BTreeMap<String, MemoryFiles> {
             "/app/config/app.yaml",
             "theme: light\nitemsPerPage: 24\ncheckout:\n  guest: true\n",
         )
+        .file("/app/src/handler.js", "export function handler(req, res) {\n  res.end(\"ok\")\n}\n")
+        .file("/app/public/logo.png", PIXEL)
+        .file("/data/uploads/ana.png", PIXEL)
+        .file("/data/uploads/ben.png", PIXEL)
+        .file("/data/import.csv", "sku,price\nA-100,42.50\nA-101,18.00\n")
+        .file("/data/video.mp4", vec![0_u8; 24_000_000])
         .file("/app/flags.json", "{\n  \"newCheckout\": true\n}\n")
         .file("/app/certs/client.crt", "hidden")
         .file("/app/certs/client.key", "hidden");
@@ -943,12 +950,25 @@ fn pod_files() -> BTreeMap<String, MemoryFiles> {
         );
     let mut redis = system();
     redis.file("/data/dump.rdb", vec![0_u8; 48_000]);
+    let mut mongo = system();
+    mongo
+        .file("/data/db/WiredTiger", "WiredTiger\nWiredTiger 12.0.0\n")
+        .file("/data/db/storage.bson", vec![0_u8; 114])
+        .file("/data/db/collection-0.wt", vec![0_u8; 36_000_000])
+        .file("/data/db/index-1.wt", vec![0_u8; 4_300_000])
+        .file(
+            "/data/db/journal/WiredTigerLog.0000000001",
+            vec![0_u8; 1_000_000],
+        );
     let mut pods: BTreeMap<String, MemoryFiles> = BTreeMap::from([
         ("shop/db-0".to_owned(), database),
         ("shop/redis-0".to_owned(), redis),
     ]);
     for pod in ["web-7c9d8-abcde", "web-7c9d8-fghij", "worker-84c2d-h7j6k"] {
         pods.insert(format!("shop/{pod}"), app.clone());
+    }
+    for member in 0..3 {
+        pods.insert(format!("shop/sessions-rs0-{member}"), mongo.clone());
     }
     pods
 }
@@ -1577,6 +1597,13 @@ fn state() -> State {
                 "spec": {"clusterRef": {"name": "files"}, "reclaimPolicy": "Delete"},
                 "status": {"phase": "Ready", "bucketName": "uploads",
                     "usage": {"sizeBytes": 734_003_200, "objectCount": 1284}}
+            })),
+            from(json!({
+                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "Bucket",
+                "metadata": {"name": "products", "namespace": "lab"},
+                "spec": {"clusterRef": {"name": "files"}, "reclaimPolicy": "Retain"},
+                "status": {"phase": "Ready", "bucketName": "products",
+                    "usage": {"sizeBytes": 96_468_992, "objectCount": 1340}}
             })),
             from(json!({
                 "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
@@ -4171,9 +4198,8 @@ const PIXEL: &[u8] = &[
     0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-/// Plays the S3 gateway of lab's `files` store for bucket `uploads`, in memory: listings by
-/// folder, reads, writes, copies and deletes. It takes any signature; uploads in parts are not
-/// played.
+/// Plays the S3 gateway of lab's `files` store, in memory: listings by folder in pages, reads,
+/// writes, copies and deletes. It takes any signature; uploads in parts are not played.
 async fn fake_s3() -> std::io::Result<String> {
     use std::fmt::Write as _;
     use std::sync::{Mutex, PoisonError};
@@ -4191,19 +4217,46 @@ async fn fake_s3() -> std::io::Result<String> {
 
     fn list(
         objects: &BTreeMap<String, (Vec<u8>, &str, &str)>,
+        bucket: &str,
         query: &BTreeMap<String, String>,
     ) -> String {
+        let below = format!("{bucket}/");
         let prefix = query.get("prefix").cloned().unwrap_or_default();
+        let after = query.get("continuation-token").cloned().unwrap_or_default();
+        let most = query
+            .get("max-keys")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(1000_usize);
+        let mut last = String::new();
+        let mut entries = 0_usize;
+        let mut more = false;
         let grouped = query.contains_key("delimiter");
         let mut contents = String::new();
         let mut folders = std::collections::BTreeSet::new();
-        for (key, (bytes, _, modified)) in objects.range(prefix.clone()..) {
-            let Some(rest) = key.strip_prefix(&prefix) else {
+        for (path, (bytes, _, modified)) in objects.range(format!("{below}{prefix}")..) {
+            let Some((key, rest)) = path
+                .strip_prefix(&below)
+                .and_then(|key| Some((key, key.strip_prefix(&prefix)?)))
+            else {
                 break;
             };
-            match rest.split_once('/').filter(|_| grouped) {
-                Some((folder, _)) => {
-                    folders.insert(format!("{prefix}{folder}/"));
+            let group = rest
+                .split_once('/')
+                .filter(|_| grouped)
+                .map(|(folder, _)| format!("{prefix}{folder}/"));
+            let entry = group.as_deref().unwrap_or(key);
+            if entry <= after.as_str() || entry == last {
+                continue;
+            }
+            if entries == most {
+                more = true;
+                break;
+            }
+            entries += 1;
+            entry.clone_into(&mut last);
+            match group {
+                Some(folder) => {
+                    folders.insert(folder);
                 }
                 None => {
                     let _ignored = write!(
@@ -4222,7 +4275,17 @@ async fn fake_s3() -> std::io::Result<String> {
                 escape(&folder)
             );
         }
-        format!("<ListBucketResult>{contents}<IsTruncated>false</IsTruncated></ListBucketResult>")
+        let token = if more {
+            format!(
+                "<NextContinuationToken>{}</NextContinuationToken>",
+                escape(&last)
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">{contents}<IsTruncated>{more}</IsTruncated>{token}</ListBucketResult>"
+        )
     }
 
     #[expect(
@@ -4241,7 +4304,8 @@ async fn fake_s3() -> std::io::Result<String> {
             form_urlencoded::parse(raw.unwrap_or_default().as_bytes())
                 .map(|(k, v)| (k.into_owned(), v.into_owned()))
                 .collect();
-        let key = path.split_once('/').map_or("", |(_, key)| key).to_owned();
+        let (bucket, name) = path.split_once('/').unwrap_or((path.as_str(), ""));
+        let key = format!("{bucket}/{name}");
         let mut objects = held.lock().unwrap_or_else(PoisonError::into_inner);
         let missing = || {
             (
@@ -4250,13 +4314,14 @@ async fn fake_s3() -> std::io::Result<String> {
             )
                 .into_response()
         };
-        match (method, key.as_str()) {
-            (Method::GET, "") => list(&objects, &query).into_response(),
+        match (method, name) {
+            (Method::GET, "") => list(&objects, bucket, &query).into_response(),
             (Method::POST, "") => {
                 let text = String::from_utf8_lossy(&body);
                 for part in text.split("<Key>").skip(1) {
                     if let Some((key, _)) = part.split_once("</Key>") {
-                        objects.remove(&key.replace("&lt;", "<").replace("&amp;", "&"));
+                        let key = key.replace("&lt;", "<").replace("&amp;", "&");
+                        objects.remove(&format!("{bucket}/{key}"));
                     }
                 }
                 "<DeleteResult></DeleteResult>".into_response()
@@ -4267,13 +4332,7 @@ async fn fake_s3() -> std::io::Result<String> {
                     .and_then(|v| v.to_str().ok())
                     .map(|source| {
                         form_urlencoded::parse(
-                            format!(
-                                "k={}",
-                                source
-                                    .trim_start_matches('/')
-                                    .trim_start_matches("uploads/")
-                            )
-                            .as_bytes(),
+                            format!("k={}", source.trim_start_matches('/')).as_bytes(),
                         )
                         .map(|(_, v)| v.into_owned())
                         .collect::<String>()
@@ -4314,13 +4373,13 @@ async fn fake_s3() -> std::io::Result<String> {
 
     let readme = b"# uploads\n\nFiles the storefront keeps: avatars people upload, monthly order exports\nand invoices. The storefront writes them; nothing here is edited by hand.\n";
     let orders = b"order,placed,total\n10421,2026-10-01,42.50\n10422,2026-10-01,18.00\n10423,2026-10-02,96.20\n";
-    let held: Objects = Arc::new(Mutex::new(BTreeMap::from([
+    let mut objects = BTreeMap::from([
         (
-            "README.md".to_owned(),
+            "uploads/README.md".to_owned(),
             (readme.to_vec(), "text/markdown", "2026-09-14T08:12:00.000Z"),
         ),
         (
-            "avatars/".to_owned(),
+            "uploads/avatars/".to_owned(),
             (
                 Vec::new(),
                 "binary/octet-stream",
@@ -4328,23 +4387,23 @@ async fn fake_s3() -> std::io::Result<String> {
             ),
         ),
         (
-            "avatars/ana.png".to_owned(),
+            "uploads/avatars/ana.png".to_owned(),
             (PIXEL.to_vec(), "image/png", "2026-10-20T16:40:00.000Z"),
         ),
         (
-            "avatars/ben.png".to_owned(),
+            "uploads/avatars/ben.png".to_owned(),
             (PIXEL.to_vec(), "image/png", "2026-10-22T11:05:00.000Z"),
         ),
         (
-            "exports/orders-2026-09.csv".to_owned(),
+            "uploads/exports/orders-2026-09.csv".to_owned(),
             (orders.repeat(40), "text/csv", "2026-10-01T00:05:00.000Z"),
         ),
         (
-            "exports/orders-2026-10.csv".to_owned(),
+            "uploads/exports/orders-2026-10.csv".to_owned(),
             (orders.to_vec(), "text/csv", "2026-10-26T00:05:00.000Z"),
         ),
         (
-            "invoices/2026/INV-1042.pdf".to_owned(),
+            "uploads/invoices/2026/INV-1042.pdf".to_owned(),
             (
                 [0x25, 0x50, 0x44, 0x46, 0xFF, 0x00].repeat(9000),
                 "application/pdf",
@@ -4352,14 +4411,21 @@ async fn fake_s3() -> std::io::Result<String> {
             ),
         ),
         (
-            "robots.txt".to_owned(),
+            "uploads/robots.txt".to_owned(),
             (
                 b"User-agent: *\nDisallow: /\n".to_vec(),
                 "text/plain",
                 "2026-09-14T08:12:00.000Z",
             ),
         ),
-    ])));
+    ]);
+    objects.extend((1..=1340).map(|n| {
+        (
+            format!("products/{n:04}.png"),
+            (PIXEL.to_vec(), "image/png", "2026-10-12T07:30:00.000Z"),
+        )
+    }));
+    let held: Objects = Arc::new(Mutex::new(objects));
     let router = axum::Router::new()
         .route("/{*path}", axum::routing::any(gateway))
         .with_state(held);

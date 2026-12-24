@@ -1,5 +1,5 @@
 import { openShellIn } from "@/lib/dock"
-import type { Service } from "@/model/service"
+import { shortPodName, type Service } from "@/model/service"
 import { PodFiles, type FilePlace } from "@/routes/service/pod-files"
 
 export type { FilePlace }
@@ -20,7 +20,7 @@ export function FilesTab({
   return (
     <PodFiles
       project={project}
-      kind={service.kind}
+      nameOf={(pod) => shortPodName(service, pod)}
       pods={service.pods}
       containersOf={(pod) => pod.containers.filter((c) => main.size === 0 || main.has(c))}
       database={Boolean(service.dataStore)}

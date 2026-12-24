@@ -140,6 +140,9 @@ interface TreeProps {
 
 export function Tree(props: TreeProps) {
   const t = useT()
+  const top = useInfiniteQuery(props.source.list("/"))
+  const folders = top.data?.pages.some((page) => page.items.some((e) => e.folder))
+  if (top.isSuccess && !folders) return null
   return (
     <div>
       <p className={heading}>{t("files.folders")}</p>

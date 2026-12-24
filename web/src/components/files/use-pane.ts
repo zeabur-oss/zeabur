@@ -14,6 +14,8 @@ interface Pane {
   find?: string
   /** The entry whose name is being typed. */
   naming?: string
+  /** What is made once its name is typed. */
+  draft?: Placed
   /** What was put here, which the pages read so far may not hold. */
   made: Placed[]
 }
@@ -52,12 +54,15 @@ const same = (a: At | undefined, b: At) => a?.folder === b.folder && a.file === 
 /** The places visited, read from the address as it changes, so that the browser's own Back moves
  * along them too. */
 export function useTrail(at: At) {
-  const [trail, setTrail] = useState({ places: [at], here: 0 })
-  const { places, here } = trail
+  const [{ places, here }, setTrail] = useState({ places: [at], here: 0 })
+  // On its way here, which is a step ahead even when the place before was the same.
+  const [next, setNext] = useState<At>()
   if (!same(places[here], at)) {
-    if (same(places[here - 1], at)) setTrail({ places, here: here - 1 })
-    else if (same(places[here + 1], at)) setTrail({ places, here: here + 1 })
+    const ahead = same(next, at)
+    setNext(undefined)
+    if (!ahead && same(places[here - 1], at)) setTrail({ places, here: here - 1 })
+    else if (!ahead && same(places[here + 1], at)) setTrail({ places, here: here + 1 })
     else setTrail({ places: [...places.slice(0, here + 1), at], here: here + 1 })
   }
-  return { back: places[here - 1], forward: places[here + 1] }
+  return { back: places[here - 1], forward: places[here + 1], visit: setNext }
 }

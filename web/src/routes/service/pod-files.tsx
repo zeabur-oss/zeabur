@@ -13,7 +13,7 @@ import { Problem } from "@/components/problem"
 import { isRefusal } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import { nameOf, parentOf } from "@/lib/paths"
-import { podRuns, shortPodName, type Pod } from "@/model/service"
+import { podRuns, type Pod } from "@/model/service"
 import { ContainerFiles, SourceEditor } from "@/routes/service/container-document"
 import { containerSource } from "@/routes/service/container-source"
 import {
@@ -34,8 +34,8 @@ export type FilePlace = Record<"pod" | "container" | "path" | "file", string | u
 
 interface PodFilesProps {
   project: string
-  /** The kind of the object the replicas belong to. */
-  kind: string
+  /** The short name of a replica. */
+  nameOf: (pod: Pod) => string
   pods: Pod[]
   /** The containers whose files are offered. */
   containersOf: (pod: Pod) => string[]
@@ -49,7 +49,7 @@ interface PodFilesProps {
 
 /** The files in the replicas of a service or a database, as its program sees them. */
 export function PodFiles(props: PodFilesProps) {
-  const { project, kind, containersOf, at, onGo } = props
+  const { project, nameOf: short, containersOf, at, onGo } = props
   const t = useT()
   const pods = [...props.pods.filter(podRuns), ...props.pods.filter((p) => !podRuns(p))]
   const pod = pods.find((p) => p.name === at.pod) ?? pods[0]
@@ -67,7 +67,6 @@ export function PodFiles(props: PodFilesProps) {
       </FilesFrame>
     )
   const running = pods.find((p) => podRuns(p) && p.name !== pod.name)
-  const short = (p: Pod) => shortPodName({ kind }, p)
   return (
     <Container
       key={`${pod.name}/${container}`}
@@ -91,7 +90,7 @@ export function PodFiles(props: PodFilesProps) {
       picker={
         pods.length > 1 || containers.length > 1 ? (
           <ReplicaPicker
-            kind={kind}
+            nameOf={short}
             pods={pods}
             pod={pod}
             containers={containers}

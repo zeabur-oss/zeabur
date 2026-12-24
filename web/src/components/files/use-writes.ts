@@ -194,24 +194,25 @@ export function useWrites(
     return taken ? "taken" : undefined
   }
 
-  /** Makes an empty file or folder under a free name and returns its path. */
-  const make = async (folder: string, kind: "file" | "folder"): Promise<string | undefined> => {
-    let made: string | undefined
+  /** A free name for a new file or folder. */
+  const nameFor = async (folder: string, isFolder: boolean) => {
+    const { has } = await namesIn(source, folder)
+    return await freeName(isFolder ? "new-folder" : "new-file.txt", isFolder, has)
+  }
+
+  /** Makes an empty file or folder; says when its name is taken. */
+  const make = async ({ path, folder: isFolder }: Placed): Promise<"taken" | undefined> => {
+    const folder = parentOf(path)
+    let taken = false
     await run(t("files.making"), async () => {
-      const names = await namesIn(source, folder)
-      const name = await freeName(
-        kind === "folder" ? "new-folder" : "new-file.txt",
-        kind === "folder",
-        names.has,
-      )
-      const path = join(folder, name)
-      await (kind === "folder"
+      taken = await (await namesIn(source, folder)).has(nameOf(path))
+      if (taken) return
+      await (isFolder
         ? source.makeFolder(path)
-        : source.write(path, new File([], name), { replace: false }))
-      made = path
-      onPlaced(folder, [{ path, folder: kind === "folder" }])
+        : source.write(path, new File([], nameOf(path)), { replace: false }))
+      onPlaced(folder, [{ path, folder: isFolder }])
     })
-    return made
+    return taken ? "taken" : undefined
   }
 
   const upload = async (files: File[], folder: string) => {
@@ -284,6 +285,7 @@ export function useWrites(
     },
     transfer,
     rename,
+    nameFor,
     make,
     upload,
     remove,

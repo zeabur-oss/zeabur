@@ -105,7 +105,7 @@ export function PathField({
   }
   const steps = [{ path: "/", name: "/" }, ...stepsOf(path)]
   return (
-    <div className="order-last flex h-8 min-w-0 basis-full items-center rounded-md bg-muted/60 px-1 @2xl:order-none @2xl:flex-1 @2xl:basis-0">
+    <div className="flex h-8 min-w-0 flex-1 items-center rounded-md bg-muted/60 px-1">
       {typed === undefined ? (
         <>
           <nav aria-label={t("files.location")} className="flex min-w-0 items-center">

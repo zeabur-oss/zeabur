@@ -36,7 +36,7 @@ function noteOf(t: Translate, mount: Mount | undefined): string | undefined {
         : t(lost ? "files.note.emptyDir" : "files.note.other")
   // A ConfigMap's and a Secret's files are read-only in every pod, and edited through the object.
   const readOnly = mount.readOnly && sourceOf(mount) === undefined
-  return readOnly ? `${note} ${t("files.note.readOnly")}` : note
+  return readOnly ? t("files.about", [note, t("files.note.readOnly")]) : note
 }
 
 /** The files of a container, read and changed through `exec`. */

@@ -39,8 +39,13 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 
 const views = persisted<View>("zeabur.files.view", z.enum(["list", "icons"]), "list")
 
-/** The folder's entries, those made here that its pages read so far leave out, and the search. */
-function useEntries(source: FileSource, folder: string, find: string | undefined, made: Placed[]) {
+/** The folder's entries, the one being made, those made here that its pages read so far leave out, and
+ * the search. */
+function useEntries(
+  source: FileSource,
+  folder: string,
+  { find, made, draft }: { find?: string; made: Placed[]; draft?: Placed },
+) {
   const text = useDeferredValue(find?.trim() ?? "")
   const list = useInfiniteQuery(source.list(folder))
   const below = useQuery({
@@ -50,11 +55,9 @@ function useEntries(source: FileSource, folder: string, find: string | undefined
   const pages = list.data?.pages ?? []
   const read = pages.flatMap((page) => page.items)
   const known = new Set(read.map((e) => e.path))
-  const added = list.hasNextPage
-    ? made
-        .filter((e) => !known.has(e.path))
-        .map((e): Listed => ({ ...e, name: nameOf(e.path), opens: true }))
-    : []
+  const added = [...(list.hasNextPage ? made : []), ...(draft ? [draft] : [])]
+    .filter((e) => !known.has(e.path))
+    .map((e): Listed => ({ ...e, name: nameOf(e.path), opens: true }))
   const here = [...read, ...added]
   const searching = text !== ""
   const wide = searching && source.find !== undefined
@@ -131,7 +134,7 @@ export function FileManager({
   const [tools, setTools] = useState<HTMLElement | null>(null)
   const { folder, file } = at
   const pane = usePane(folder)
-  const { selected, naming, find } = pane
+  const { selected, naming, find, draft } = pane
   const trail = useTrail(at)
   const [order, setOrder] = useState<Order>({ by: "name", down: false })
   const view = views.useValue()
@@ -140,7 +143,7 @@ export function FileManager({
   const [asked, setAsked] = useState<Asked>()
 
   const focus = () => box.current?.focus({ preventScroll: true })
-  const read = useEntries(source, folder, find, pane.made)
+  const read = useEntries(source, folder, pane)
   const rows = sorted(read.entries, order)
   const chosen = rows.filter((r) => selected.includes(r.path))
   const cursor = rows.findIndex((r) => r.path === selected.at(-1))
@@ -157,7 +160,14 @@ export function FileManager({
 
   const go = (next: At) => {
     if (next.folder === folder && next.file === file) pane.set({ selected: [], find: undefined })
-    else onGo(next)
+    else {
+      trail.visit(next)
+      onGo(next)
+    }
+    focus()
+  }
+  const step = (to: At) => {
+    onGo(to)
     focus()
   }
   const open = (entry: Listed) => {
@@ -192,8 +202,8 @@ export function FileManager({
       })
     },
     onMake: async (kind) => {
-      const made = await writes.make(folder, kind)
-      if (made) pane.set({ naming: made, find: undefined })
+      const path = join(folder, await writes.nameFor(folder, kind === "folder"))
+      pane.set({ draft: { path, folder: kind === "folder" }, naming: path, find: undefined })
     },
     onUpload: chooser.open,
     onAll: () => pane.set({ selected: rows.map((r) => r.path) }),
@@ -234,11 +244,11 @@ export function FileManager({
     },
     onEscape: () => pane.set({ selected: [], find: undefined }),
     onUp: path === "/" ? undefined : () => go({ folder: parentOf(path) }),
-    onBack: trail.back && (() => trail.back && go(trail.back)),
-    onForward: trail.forward && (() => trail.forward && go(trail.forward)),
+    onBack: trail.back && (() => trail.back && step(trail.back)),
+    onForward: trail.forward && (() => trail.forward && step(trail.forward)),
   })
 
-  const step = (by: 1 | -1) => {
+  const lookAt = (by: 1 | -1) => {
     const files = rows.filter((r) => !r.folder && r.opens)
     const next = files[files.findIndex((r) => r.path === only?.path) + by]
     if (next) goTo(rows.indexOf(next))
@@ -287,9 +297,13 @@ export function FileManager({
           onOpen={open}
           onMenu={menuOf}
           onNamed={async (entry, name) => {
-            const wrong = name ? await writes.rename(entry, name) : undefined
+            const wrong = draft
+              ? await writes.make({ ...draft, path: name ? join(folder, name) : draft.path })
+              : name
+                ? await writes.rename(entry, name)
+                : undefined
             if (wrong) return wrong
-            pane.set({ naming: undefined })
+            pane.set({ naming: undefined, draft: undefined })
             focus()
             return undefined
           }}
@@ -326,16 +340,18 @@ export function FileManager({
       <FilesFrame
         toolbar={
           <div className={toolbarRow}>
-            <span className="flex items-center gap-1 @2xl:hidden">
-              {picker}
-              <PlacesMenu title={placesTitle} places={places} named={!picker} />
-            </span>
+            {picker ? <span className="flex min-w-0 @2xl:hidden">{picker}</span> : null}
             <Moves
-              onBack={trail.back && (() => trail.back && go(trail.back))}
-              onForward={trail.forward && (() => trail.forward && go(trail.forward))}
+              onBack={trail.back && (() => trail.back && step(trail.back))}
+              onForward={trail.forward && (() => trail.forward && step(trail.forward))}
               onUp={path === "/" ? undefined : () => go({ folder: parentOf(path) })}
             />
-            <PathField source={source} at={at} dropping={dropping} onGo={go} />
+            <div className="order-last flex w-full min-w-0 items-center gap-1 @2xl:order-none @2xl:w-auto @2xl:flex-1">
+              <span className="flex @2xl:hidden">
+                <PlacesMenu title={placesTitle} places={places} named={!picker} />
+              </span>
+              <PathField source={source} at={at} dropping={dropping} onGo={go} />
+            </div>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <span ref={setTools} className="contents" />
               {file === undefined ? (
@@ -447,7 +463,7 @@ export function FileManager({
         <PreviewDialog
           source={source}
           entry={only}
-          onStep={step}
+          onStep={lookAt}
           onOpen={() => {
             setAsked(undefined)
             open(only)

@@ -17,7 +17,7 @@ export function DatabaseFiles({
   return (
     <PodFiles
       project={project}
-      kind={database.kind}
+      nameOf={(pod) => pod.name.replace(`${database.name}-`, "")}
       pods={database.pods}
       containersOf={(pod) =>
         pod.containers.length === 0 || pod.containers.includes(server) ? [server] : pod.containers

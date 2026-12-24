@@ -2,14 +2,14 @@ import CaretDownIcon from "~icons/ph/caret-down"
 
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
-import { podRuns, shortPodName, type Pod } from "@/model/service"
+import { podRuns, type Pod } from "@/model/service"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 /** Whose files are shown: the replica, and the container when it has several. */
 export function ReplicaPicker({
-  kind,
+  nameOf,
   pods,
   pod,
   containers,
@@ -17,8 +17,8 @@ export function ReplicaPicker({
   onPod,
   onContainer,
 }: {
-  /** Of the service or database the replicas belong to. */
-  kind: string
+  /** The short name of a replica. */
+  nameOf: (pod: Pod) => string
   pods: Pod[]
   pod: Pod
   containers: string[]
@@ -27,7 +27,6 @@ export function ReplicaPicker({
   onContainer: (container: string) => void
 }) {
   const t = useT()
-  const short = (p: Pod) => shortPodName({ kind }, p)
   return (
     <div className="flex max-w-full min-w-0 items-center gap-1 @2xl:flex-col @2xl:items-stretch">
       {pods.length > 1 ? (
@@ -45,7 +44,7 @@ export function ReplicaPicker({
           >
             <StatusDot health={pod.health} />
             <span className="truncate type-mono" translate="no">
-              {short(pod)}
+              {nameOf(pod)}
             </span>
             <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
           </MenuTrigger>
@@ -54,7 +53,7 @@ export function ReplicaPicker({
               <MenuItem key={p.name} onClick={() => onPod(p.name)}>
                 <StatusDot health={p.health} />
                 <span className="flex-1 type-mono" translate="no">
-                  {short(p)}
+                  {nameOf(p)}
                 </span>
                 <span className="type-meta" translate={podRuns(p) ? "no" : undefined}>
                   {podRuns(p) ? p.node : t("files.notRunning")}
