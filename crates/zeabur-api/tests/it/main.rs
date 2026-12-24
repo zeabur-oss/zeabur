@@ -17,6 +17,7 @@ mod bucket_files;
 mod certificates;
 mod change_events;
 mod change_impact;
+mod claims;
 mod cluster_name;
 mod cluster_tools;
 #[cfg(test)]

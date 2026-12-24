@@ -242,6 +242,10 @@ pub trait Cluster: Send + Sync {
     /// `pods`, so the list is short.
     fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>>;
 
+    /// The names of the PersistentVolumeClaims of every namespace, in pages of 500, stopping
+    /// after `limit`.
+    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims>;
+
     /// Events of every namespace, in pages of 500, stopping after `limit`.
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents>;
 
@@ -669,6 +673,24 @@ pub struct ContainerResources {
     /// An init container with `restartPolicy: Always`: a sidecar, which keeps running beside the
     /// regular containers.
     pub sidecar: bool,
+}
+
+/// One PersistentVolumeClaim, by its names.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ClaimName {
+    /// Its namespace.
+    pub namespace: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// The claims of the whole cluster, as far as they were read.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ClusterClaims {
+    /// The claims read.
+    pub claims: Vec<ClaimName>,
+    /// `true` when the limit stopped the read before the last page.
+    pub truncated: bool,
 }
 
 /// Events of the whole cluster, as far as they were read.
