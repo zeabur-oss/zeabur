@@ -11038,7 +11038,10 @@ export const RolloutAction = {
 export type Rollout = {
   /** What happens to its pods. */
   actions: RolloutAction[]
-  /** There is a moment with no pod serving (on a node, for a DaemonSet). */
+  /**
+   * Requests may fail while its pods are replaced: at some moment no pod serves (on a node, for
+   * a DaemonSet), or a new pod gets requests before it is ready, as it has no readiness probe.
+   */
   downtime: boolean
   /** The pod template fields that change, at most ten. */
   fields?: string[]
@@ -11096,7 +11099,7 @@ export const RiskLevel = {
 export type RiskReason = (typeof RiskReason)[keyof typeof RiskReason]
 
 export const RiskReason = {
-  fewPods: "fewPods",
+  interrupts: "interrupts",
   scaleToZero: "scaleToZero",
   deletesKeys: "deletesKeys",
   rollback: "rollback",
@@ -11115,8 +11118,8 @@ export type RiskCause = {
   /** The reason. */
   reason: RiskReason
   /**
-   * For `fewPods`, the restarted workloads with fewer than two ready pods; for
-   * `scaleToZero`, the stopped workloads; empty otherwise.
+   * For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+   * stopped workloads; empty otherwise.
    */
   workloads?: WorkloadRef[]
 }

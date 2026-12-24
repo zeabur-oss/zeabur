@@ -1795,6 +1795,7 @@ export const zhCN: Messages = {
   "plan.fact.changed": (n) => `更改 ${n} 项`,
   "plan.fact.added": (n) => `添加 ${n} 项`,
   "plan.fact.replicas": (from, to) => `${from} → ${to} 个副本`,
+  "plan.fact.rolls": "逐个替换副本",
   "plan.fact.staysUp": "服务不中断",
   "plan.fact.downBriefly": "会短暂中断",
   "plan.fact.stops": "停止服务",
@@ -1802,10 +1803,8 @@ export const zhCN: Messages = {
   "plan.outcome.stops.count": (n) => `${n} 个停止服务`,
   "plan.outcome.down.label": "重启时中断",
   "plan.outcome.down.count": (n) => `${n} 个短暂中断`,
-  "plan.outcome.notReady.label": "当前未就绪",
-  "plan.outcome.notReady.count": (n) => `${n} 个当前未就绪`,
-  "plan.outcome.single.label": "只有一个副本，可能中断几秒",
-  "plan.outcome.single.count": (n) => `${n} 个只有一个副本`,
+  "plan.outcome.rolls.label": "逐个替换副本",
+  "plan.outcome.rolls.count": (n) => `${n} 个逐个替换副本`,
   "plan.outcome.starts.label": "启动",
   "plan.outcome.starts.count": (n) => `${n} 个启动`,
   "plan.outcome.up.label": "不中断",
@@ -1817,7 +1816,7 @@ export const zhCN: Messages = {
   "plan.cost.dataStays": (n) =>
     n === 1 ? "卷上的数据会保留。" : `有卷的 ${n} 个服务，数据都会保留。`,
   "plan.cost.undo": "应用后，可在通知中点击“撤销”调回原来的副本数。",
-  "risk.fewPods": (names) => `${names} 的就绪副本少于两个，重启时可能中断几秒。`,
+  "risk.interrupts": (names) => `${names} 替换副本时可能短暂中断。`,
   "risk.scaleToZero": (names) => `${names} 会停止，在再次调高副本数之前不会提供服务。`,
   "risk.deletesKeys": "删除的值无法在此处恢复。",
   "risk.rollback": "目标版本之后对镜像、变量、资源等设置的更改都会撤销。",
@@ -1895,15 +1894,10 @@ export const zhCN: Messages = {
   "warn.egressOpened": (names: string) => `不再限制：${names} 可以把流量发送到任何地方。`,
   "warn.connectionsOpened": (pairs: string) => `恢复允许：${pairs}。`,
   // 确认
-  "confirm.restartSingle": (name, onlyOneReady) =>
-    `${name} ${onlyOneReady ? "当前只有一个副本就绪" : "只有一个副本"}，重启时可能中断几秒。`,
-  "confirm.restartNone": (name) => `${name} 当前没有就绪的副本，重启会替换全部副本。`,
   "confirm.restartRoot": (name) =>
     `${name} 的副本会逐个重启，主副本最后。只有一个副本的数据库在重启时会暂停服务。`,
-  "confirm.rolling": (name, pods) => `${name} 的 ${pods} 个副本会逐个替换，服务不会中断。`,
-  "confirm.rollingSingle": (name, onlyOneReady) =>
-    `${name} ${onlyOneReady ? "当前只有一个副本就绪" : "只有一个副本"}，替换时可能中断几秒。`,
-  "confirm.rollingNone": (name) => `${name} 的副本会全部替换。`,
+  "confirm.rolling": (name) => `${name} 的副本会逐个替换。`,
+  "confirm.interrupted": (name) => `${name} 替换副本时可能短暂中断。`,
   "confirm.env": (removed, added, changed, service) =>
     `在 ${service} ${[
       removed && `移除 ${removed}`,
@@ -4670,6 +4664,7 @@ export const zhCN: Messages = {
   "preview.domain": (host) => `域名 ${host} 会开始对外提供服务。`,
   "preview.pendingRestart": (name) => `${name} 重新启动前会继续使用旧的值。`,
   "preview.downtime": "会有短暂的时间没有副本提供服务。",
+  "preview.interrupts": "可能短暂中断。",
   "preview.dataLoss": "会丢失的数据",
   "preview.loss.claimDeleted": (claim, paths) =>
     `会删除卷 ${claim}${paths ? `，以及 ${paths} 里的数据` : ""}。`,

@@ -19,14 +19,14 @@ If a service is stuck, click **Restart** at the top of its page to replace its r
 
 Open the service and click **Restart** at the top of the page. The review screen is titled **Restart web** and states whether the service will be interrupted.
 
-![Restart web replaces two replicas one at a time to keep the service available](../images/shots/restart-review.avif)
+![Restart web replaces its replicas one at a time](../images/shots/restart-review.avif)
 
 </Step>
 <Step>
 
 ### Apply and wait for new replicas
 
-After you apply the change, Kubernetes replaces the replicas according to the service's update strategy. By default, a Deployment starts new replicas and waits for them to be ready before stopping the old ones. Services with only one replica or the `Recreate` strategy are briefly interrupted.
+After you apply the change, Kubernetes replaces the replicas according to the service's update strategy. By default, a Deployment starts new replicas and waits for them to be ready before stopping the old ones. Services without a traffic check, services with the `Recreate` strategy, and StatefulSets with one replica may be briefly interrupted.
 
 Check **Overview** for the number of new replicas that are ready. The restart is complete when all new replicas are ready and the old ones are gone.
 

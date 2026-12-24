@@ -114,7 +114,9 @@ export function PlanPreview({
                   {rollout.downtime && !stops(rollout) ? (
                     <span className="text-warn-strong">
                       {t("common.gap")}
-                      {t("preview.downtime")}
+                      {t(
+                        rollout.strategy === "Recreate" ? "preview.downtime" : "preview.interrupts",
+                      )}
                     </span>
                   ) : null}
                 </Line>

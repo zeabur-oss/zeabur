@@ -19,14 +19,14 @@ description: 重新啟動服務、回到之前的版本，或一次暫停、重�
 
 進入服務，按頁面上方的**重新啟動**。檢查畫面的標題是**重新啟動 web**，會寫出服務會不會中斷。
 
-![重新啟動 web 時逐一替換兩個副本，服務不中斷](../images/shots/restart-review.avif)
+![重新啟動 web 時逐一替換副本](../images/shots/restart-review.avif)
 
 </Step>
 <Step>
 
 ### 套用並等待新副本
 
-套用後，Kubernetes 依服務的更新方式換掉副本。Deployment 預設先啟動新副本，就緒後才停掉舊的。只有一個副本，或用了 `Recreate` 的服務，會短暫中斷。
+套用後，Kubernetes 依服務的更新方式換掉副本。Deployment 預設先啟動新副本，就緒後才停掉舊的。沒有就緒檢查、用了 `Recreate`，或只有一個副本的 StatefulSet，可能會短暫中斷。
 
 在**概覽**看新副本就緒的數量，全部就緒、舊副本消失就完成了。
 

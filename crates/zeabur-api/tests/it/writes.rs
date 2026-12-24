@@ -596,32 +596,33 @@ mod tests {
         );
     }
 
-    /// A restart is low risk while two pods are ready to keep serving, and high otherwise, with
-    /// the workload named.
+    /// A restart is low risk while the service keeps serving, and high otherwise, with the workload
+    /// named.
     #[tokio::test]
-    async fn a_restarts_risk_comes_from_the_ready_pods_the_plan_read() {
+    async fn a_restarts_risk_is_what_its_rollout_says() {
         let cluster = cluster();
         let app = app(&cluster);
         let restart = json!({"changes": [{"op": "restart",
             "workload": {"kind": "Deployment", "name": "web"}}]});
-        let few = plan(&app, &restart).await;
-        assert_eq!(few["risk"]["level"], "high", "{few}");
-        assert_eq!(
-            few["risk"]["reasons"],
-            json!([{"reason": "fewPods", "workloads": [{"kind": "Deployment", "name": "web"}]}])
-        );
+        let rolls = plan(&app, &restart).await;
+        assert_eq!(rolls["risk"], json!({"level": "low", "reasons": []}));
         cluster.update(|s| {
             let web = s.objects.get_mut("shop").and_then(|o| {
                 o.deployments
                     .iter_mut()
                     .find(|d| d.metadata.name.as_deref() == Some("web"))
             });
-            if let Some(web) = web {
-                web.status = serde_json::from_value(json!({"readyReplicas": 2})).ok();
+            if let Some(spec) = web.and_then(|web| web.spec.as_mut()) {
+                spec.replicas = Some(1);
+                spec.strategy = serde_json::from_value(json!({"type": "Recreate"})).ok();
             }
         });
-        let two = plan(&app, &restart).await;
-        assert_eq!(two["risk"], json!({"level": "low", "reasons": []}));
+        let stops = plan(&app, &restart).await;
+        assert_eq!(stops["risk"]["level"], "high", "{stops}");
+        assert_eq!(
+            stops["risk"]["reasons"],
+            json!([{"reason": "interrupts", "workloads": [{"kind": "Deployment", "name": "web"}]}])
+        );
     }
 
     #[tokio::test]

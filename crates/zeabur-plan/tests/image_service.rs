@@ -109,6 +109,20 @@ mod tests {
         assert!(created(&plan, "Ingress").is_none());
     }
 
+    /// A rolling restart drops no request: a new pod is ready before it gets one, and an old pod
+    /// serves until the Service has let go of it.
+    #[test]
+    fn a_service_with_a_port_restarts_without_dropping_requests() {
+        let plan = planned(with(|c| c.port = Some(8080)), None).unwrap();
+        let deployment = created(&plan, "Deployment").unwrap();
+        let container = &deployment["spec"]["template"]["spec"]["containers"][0];
+        assert!(container["readinessProbe"]["tcpSocket"].is_object());
+        assert_eq!(
+            container["lifecycle"],
+            json!({"preStop": {"sleep": {"seconds": 5}}})
+        );
+    }
+
     /// A new service starts from the starting values and sets no CPU limit, so an idle service
     /// reserves little and a busy one is not capped.
     #[test]

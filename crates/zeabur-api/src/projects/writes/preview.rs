@@ -104,7 +104,8 @@ pub struct Rollout {
     /// `RollingUpdate`, `Recreate` or `OnDelete`, for a roll.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strategy: Option<String>,
-    /// There is a moment with no pod serving (on a node, for a DaemonSet).
+    /// Requests may fail while its pods are replaced: at some moment no pod serves (on a node, for
+    /// a DaemonSet), or a new pod gets requests before it is ready, as it has no readiness probe.
     pub downtime: bool,
     /// The pod template fields that change, at most ten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -186,6 +187,17 @@ pub struct Preview {
     pub data_loss: Vec<DataLoss>,
     /// The fields it removes, by object then path.
     pub removals: Vec<Removal>,
+}
+
+impl Preview {
+    /// The workloads whose roll interrupts them.
+    pub(crate) fn interrupted(&self) -> Vec<&WorkloadRef> {
+        self.rollouts
+            .iter()
+            .filter(|r| r.downtime)
+            .map(|r| &r.workload)
+            .collect()
+    }
 }
 
 /// The workload a planned object is, when it is one.
@@ -278,6 +290,22 @@ fn strategy(kind: WorkloadKind, object: &Value) -> Result<(Option<String>, bool)
     })
 }
 
+/// Whether a container with a port has no readiness probe: Kubernetes counts it as ready as soon as
+/// it starts, sends it requests and stops an old pod.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn takes_requests_unready(object: &Value) -> Result<bool, ReadError> {
+    Ok(
+        list_at::<Container>(object, "/spec/template/spec/containers")?
+            .iter()
+            .any(|c| {
+                c.ports.as_ref().is_some_and(|p| !p.is_empty()) && c.readiness_probe.is_none()
+            }),
+    )
+}
+
 fn template_fields(object: &PlannedObject) -> Vec<String> {
     object
         .changes
@@ -323,7 +351,9 @@ fn rollouts(plan: &Plan) -> Result<Vec<Rollout>, ReadError> {
                 if before.pointer("/spec/template") != after.pointer("/spec/template") {
                     let (kind, downtime) = strategy(workload.kind, after)?;
                     rollout.actions.push(RolloutAction::Roll);
-                    rollout.downtime = downtime;
+                    let replaces =
+                        kind.as_deref() != Some("OnDelete") && rollout.replicas != Some(0);
+                    rollout.downtime = downtime || (replaces && takes_requests_unready(after)?);
                     rollout.fields = template_fields(object);
                     rollout.strategy = kind;
                 }
@@ -761,6 +791,35 @@ mod tests {
         };
         assert!(strategy(WorkloadKind::DaemonSet, &daemon_set(0)).unwrap().1);
         assert!(!strategy(WorkloadKind::DaemonSet, &daemon_set(1)).unwrap().1);
+    }
+
+    /// The one Deployment rolled from an old template to `container`.
+    fn rolled(replicas: i32, strategy: &Value, container: &Value) -> Rollout {
+        let body = |container: &Value| {
+            json!({"spec": {"replicas": replicas, "strategy": strategy,
+                "template": {"spec": {"containers": [container]}}}})
+        };
+        let mut web = object("apps/v1", "Deployment", "web", create());
+        web.before = Some(body(&json!({"name": "app", "image": "app:1"})));
+        web.after = Some(body(container));
+        rollouts(&plan_of(vec![web])).unwrap().remove(0)
+    }
+
+    /// As far as Kubernetes knows, a pod without a readiness probe is ready when it starts.
+    #[test]
+    fn a_roll_interrupts_a_service_that_has_no_readiness_probe() {
+        let rolling = json!({"type": "RollingUpdate",
+            "rollingUpdate": {"maxSurge": "25%", "maxUnavailable": "25%"}});
+        let unchecked = json!({"name": "app", "ports": [{"containerPort": 8080}]});
+        let mut checked = unchecked.clone();
+        checked["readinessProbe"] = json!({"tcpSocket": {"port": 8080}});
+        for replicas in [1, 2] {
+            assert!(rolled(replicas, &rolling, &unchecked).downtime);
+            assert!(!rolled(replicas, &rolling, &checked).downtime);
+        }
+        assert!(!rolled(1, &rolling, &json!({"name": "worker"})).downtime);
+        assert!(!rolled(0, &rolling, &unchecked).downtime);
+        assert!(rolled(2, &json!({"type": "Recreate"}), &checked).downtime);
     }
 
     #[test]

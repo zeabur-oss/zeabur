@@ -26,7 +26,7 @@ For how to use the tabs, see [View logs, events, and usage, and open a terminal]
 ## Before you start
 
 - You need permission to edit the service. If Helm, Argo CD, or Flux manages the service, these fields are read-only. Make changes in the original values or Git repository.
-- Changing any setting other than the replica count makes Zeabur OSS replace all replicas with the new settings. A service with only one replica may be unavailable for a few seconds during replacement.
+- Changing any setting other than the replica count makes Zeabur OSS replace all replicas with the new settings. See [Restart, roll back, and pause services](./restart-rollback.mdx) for when that interrupts the service.
 
 ## Compute resources
 

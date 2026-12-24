@@ -804,7 +804,7 @@ test("restart of a single pod is confirmed in full, then reported in a toast", a
   await page.locator("main header").first().getByRole("button", { name: "Restart" }).click()
   const dialog = page.getByRole("dialog", { name: `Restart ${editor}` })
   await expect(dialog.getByRole("note")).toContainText(
-    `${editor} has one replica, so it may be down for a few seconds while it restarts.`,
+    `The replicas of ${editor} are replaced one at a time.`,
   )
   await expect(dialog).not.toContainText("restartedAt")
   await dialog.getByRole("button", { name: "YAML", exact: true }).click()

@@ -56,7 +56,6 @@ use edits::edited_objects;
 use namespace::compute_namespace;
 pub(super) use namespace::node_capacity;
 use releases::releases_to_roll_back;
-use risk::ReadyPods;
 use secrets::secret_values;
 use serde::{Deserialize, Serialize};
 #[expect(
@@ -228,7 +227,7 @@ async fn storage_classes(
     }
 }
 
-/// Reads what a plan needs and computes it, with the ready pods of the workloads it restarts.
+/// Reads what a plan needs and computes it.
 async fn compute(
     cluster: &dyn Cluster,
     project: &str,
@@ -236,7 +235,7 @@ async fn compute(
     now: &str,
     read_at: Timestamp,
     settings: &Settings,
-) -> Result<(Plan, ReadyPods), ApiError> {
+) -> Result<Plan, ApiError> {
     let cluster_issuer = settings.domains.cluster_issuer.as_deref();
     let objects = cluster
         .namespace_objects(project)
@@ -311,32 +310,11 @@ async fn compute(
         .extend(network_policies_opened(cluster, &snapshot, &policies).await?);
     plan.warnings
         .extend(public_ports_blocked(cluster, &snapshot, request).await?);
-    Ok((plan, ready_pods(&snapshot, request)))
-}
-
-/// The ready pods of the workloads `request` restarts.
-fn ready_pods(snapshot: &zeabur_graph::Snapshot, request: &PlanRequest) -> ReadyPods {
-    let restarted: Vec<&zeabur_model::WorkloadRef> = request
-        .changes
-        .iter()
-        .filter_map(|c| {
-            if let Change::Restart { workload } = c {
-                Some(workload)
-            } else {
-                None
-            }
-        })
-        .collect();
-    zeabur_graph::workloads(snapshot)
-        .into_iter()
-        .filter(|w| restarted.contains(&&w.reference()))
-        .filter_map(|w| Some((w.reference(), zeabur_graph::replicas(w)?.ready)))
-        .collect()
+    Ok(plan)
 }
 
 /// [`compute`], or [`terminal::compute`] for a terminal's change. `now` is when the plan was
-/// made; `read_at` is the server's clock as the cluster is read. Only [`compute`] reads ready
-/// pods: the other plans restart nothing.
+/// made; `read_at` is the server's clock as the cluster is read.
 #[expect(
     clippy::too_many_arguments,
     reason = "one per part of the request and of the server"
@@ -351,51 +329,49 @@ async fn compute_any(
     settings: &Settings,
     catalog: &zeabur_catalog::Catalog,
     candidate: Option<&release_store::Candidate>,
-) -> Result<(Plan, ReadyPods), ApiError> {
-    let none = |plan| (plan, ReadyPods::new());
+) -> Result<Plan, ApiError> {
     made::refuse_unknown_restarts(request)?;
     match class_of(&request.changes).map_err(plan_problem)? {
         PlanClass::DebugContainer | PlanClass::ClusterTools => {
-            terminal::compute(planner, cluster, project, request, now)
-                .await
-                .map(none)
+            terminal::compute(planner, cluster, project, request, now).await
         }
-        PlanClass::ForceDeleteProject => project_deletion::compute_force(
-            cluster,
-            project,
-            request,
-            now,
-            project_deletion::zeabur_namespaces(settings),
-        )
-        .await
-        .map(none),
-        PlanClass::DeleteProject => project_deletion::compute(
-            planner,
-            cluster,
-            project,
-            request,
-            now,
-            read_at,
-            project_deletion::zeabur_namespaces(settings),
-        )
-        .await
-        .map(none),
+        PlanClass::ForceDeleteProject => {
+            project_deletion::compute_force(
+                cluster,
+                project,
+                request,
+                now,
+                project_deletion::zeabur_namespaces(settings),
+            )
+            .await
+        }
+        PlanClass::DeleteProject => {
+            project_deletion::compute(
+                planner,
+                cluster,
+                project,
+                request,
+                now,
+                read_at,
+                project_deletion::zeabur_namespaces(settings),
+            )
+            .await
+        }
         class @ (PlanClass::Namespace | PlanClass::CreateProject) => {
             let creating = class == PlanClass::CreateProject;
-            compute_namespace(cluster, project, request, now, creating)
-                .await
-                .map(none)
+            compute_namespace(cluster, project, request, now, creating).await
         }
-        PlanClass::UpgradeTemplate => template_upgrade::compute(
-            cluster,
-            catalog,
-            settings.domains.cluster_issuer.as_deref(),
-            project,
-            request,
-            candidate,
-        )
-        .await
-        .map(none),
+        PlanClass::UpgradeTemplate => {
+            template_upgrade::compute(
+                cluster,
+                catalog,
+                settings.domains.cluster_issuer.as_deref(),
+                project,
+                request,
+                candidate,
+            )
+            .await
+        }
         PlanClass::Objects => compute(cluster, project, request, now, read_at, settings).await,
     }
 }
@@ -468,7 +444,7 @@ async fn build_plan(
     } else {
         templates::place(&placements, &node_architectures(cluster.as_ref()).await)?
     };
-    let (mut plan, ready) = compute_any(
+    let mut plan = compute_any(
         &planner,
         cluster.as_ref(),
         project,
@@ -509,7 +485,7 @@ async fn build_plan(
     creations::warnings_without_secret_values(&mut plan);
     let from_yaml = creations::from_yaml(&opened);
     let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
-    let risk = risk::weigh(&request.changes, &ready);
+    let risk = risk::weigh(&request.changes, &preview.interrupted());
     let gaps = if from_yaml {
         creations::gaps(project, &plan)
     } else {
