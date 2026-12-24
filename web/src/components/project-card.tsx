@@ -273,7 +273,9 @@ function UseFact({
             whole={whole}
           />
         ) : (
-          <ShareBar />
+          <span className="min-w-0 flex-1">
+            <ShareBar />
+          </span>
         )}
         <span className="min-w-18 shrink-0 text-right whitespace-nowrap text-main tabular-nums">
           <Amount project={project} resource={resource} usage={usage} />

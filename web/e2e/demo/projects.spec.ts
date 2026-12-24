@@ -55,3 +55,21 @@ test("without metrics-server the page says how to see usage, and shows no empty 
     "Needs attention first",
   )
 })
+
+test("a project without a sample has empty bars beside their labels", async ({ page }) => {
+  await page.route("**/api/v1/cluster/project-usage", async (route) => {
+    const answer = await route.fetch()
+    const usage = (await answer.json()) as Schemas.ProjectsUsage
+    if ("error" in usage.namespaces) throw new Error("the demo server has metrics")
+    const items = usage.namespaces.items.filter((item) => item.namespace !== "shop")
+    await route.fulfill({ json: { ...usage, namespaces: { items } } })
+  })
+  await page.goto("/projects")
+  const shop = page.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "shop", exact: true }),
+  })
+  const label = await shop.getByText("Memory", { exact: true }).boundingBox()
+  const bar = await shop.locator('[data-slot="segmented-bar"]').last().boundingBox()
+  if (!label || !bar) throw new Error("the card shows a label and a bar")
+  expect(bar.x).toBeGreaterThanOrEqual(label.x + label.width)
+})
