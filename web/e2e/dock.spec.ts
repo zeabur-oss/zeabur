@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { ServerFrame, ToolsStatus } from "../src/api/zeabur.ts"
-import { expect, test } from "./fixtures.ts"
+import { expect, openReplicas, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // The terminal dock under every page. Runs where ui.spec.ts runs, with its variables. The kubectl
@@ -71,8 +71,8 @@ test("a service's terminal lives on while the person moves between services", as
 
   // The replica's Terminal shows the one already open.
   await page.getByRole("tab", { name: "Overview", exact: true }).click()
-  await page
-    .getByRole("region", { name: "Replicas" })
+  const replicas = await openReplicas(page)
+  await replicas
     .getByRole("button", { name: /^Terminal of / })
     .first()
     .click()

@@ -99,6 +99,10 @@ export function sumUsage(rows: Measured[]): Amount & { pods: number } {
   }
 }
 
+/** Whether a replica's memory is so close to its limit that a little more ends it. */
+export const nearLimit = (used?: number, limit?: number): boolean =>
+  used !== undefined && limit !== undefined && limit > 0 && used >= limit * 0.9
+
 export type Note =
   | { kind: "oom"; at?: string }
   | { kind: "memory-over-request" }

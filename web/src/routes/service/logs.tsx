@@ -101,16 +101,129 @@ export interface LogSource {
   shell?: (pod: string) => void
 }
 
+/** The replica whose logs show, and the choice of another. */
+function PodPicker({
+  pods,
+  pod,
+  onPodChange,
+}: {
+  pods: Pod[]
+  pod: Pod
+  onPodChange: (pod: string) => void
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={<Button variant="outline" size="sm" className="max-w-full justify-start" />}
+        aria-label={t("logs.podOf", pod.name)}
+      >
+        <StatusDot health={podHealth(pod)} />
+        <span className="truncate font-mono text-xs">{pod.name}</span>
+        <span className="text-muted-foreground tabular-nums">↻{pod.restarts}</span>
+        <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
+      </PopoverTrigger>
+      <PopoverContent className="w-80">
+        <ul className="flex flex-col">
+          {pods.map((p) => (
+            <li key={p.name}>
+              <button
+                type="button"
+                onClick={() => {
+                  onPodChange(p.name)
+                  setOpen(false)
+                }}
+                className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs hover:bg-muted"
+              >
+                <StatusDot health={podHealth(p)} />
+                <span className="truncate font-mono">{p.name}</span>
+                <span
+                  className={cn(
+                    "rounded px-1 type-nano font-medium",
+                    p.ready ? "bg-ok/12 text-ok" : "bg-fail/10 text-fail",
+                  )}
+                >
+                  {p.ready ? t("pod.ready") : (podReason(p) ?? t("pod.notReady"))}
+                </span>
+                <span className="ml-auto text-muted-foreground tabular-nums">
+                  {t("pod.restarts", p.restarts)}
+                </span>
+                {p.name === pod.name ? <CheckIcon className="size-3.5" aria-hidden="true" /> : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Which container's logs show, where there are several. */
+function ContainerPicker({
+  names,
+  chosen,
+  onChange,
+}: {
+  names: string[]
+  chosen?: string
+  onChange: (name: string) => void
+}) {
+  const t = useT()
+  if (names.length < 2 || !chosen) return null
+  return (
+    <Select
+      size="sm"
+      value={chosen}
+      onValueChange={onChange}
+      aria-label={t("logs.container")}
+      translate="no"
+      items={names.map((name) => ({ value: name, label: name }))}
+    />
+  )
+}
+
+function FollowToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  const t = useT()
+  return (
+    <Toggle variant="outline" size="sm" pressed={on} onPressedChange={onChange}>
+      {on ? <BroadcastFillIcon aria-hidden="true" /> : <BroadcastIcon aria-hidden="true" />}
+      {t("logs.follow")}
+    </Toggle>
+  )
+}
+
+/** Whether the stored logs show. They and the logs of the run before a restart exclude each other,
+ * and leaving either shows the current run. */
+function useHistory(previous: boolean, onPreviousChange: (previous: boolean) => void) {
+  const [history, setHistory] = useState(false)
+  const [was, setWas] = useState(previous)
+  if (previous !== was) {
+    setWas(previous)
+    if (previous) setHistory(false)
+  }
+  const show = (on: boolean) => {
+    setHistory(on)
+    if (on) onPreviousChange(false)
+  }
+  return [history, show] as const
+}
+
 export function LogsTab({
   project,
   source,
   pod: selectedPod,
   onPodChange,
+  previous,
+  onPreviousChange,
 }: {
   project: string
   source: LogSource
   pod?: string
   onPodChange: (pod: string) => void
+  /** The logs of the run before the last restart. */
+  previous: boolean
+  onPreviousChange: (previous: boolean) => void
 }) {
   const t = useT()
   const pods = source.pods
@@ -119,15 +232,13 @@ export function LogsTab({
   const containerNames = pod && pod.containers.length > 0 ? pod.containers : source.containers
   const [container, setContainer] = useState<string>()
   const chosen = container && containerNames.includes(container) ? container : containerNames[0]
-  const [previous, setPrevious] = useState(false)
-  const [history, setHistory] = useState(false)
+  const [history, showHistory] = useHistory(previous, onPreviousChange)
   const [range, setRange] = useState<Schemas.PrometheusRange>("1h")
   const [timestamps, setTimestamps] = useState(false)
   const [follow, setFollow] = useState(false)
   const [wrap, setWrap] = useState(false)
   const [filter, setFilter] = useState("")
   const [severity, setSeverity] = useState<Severity | "all">("all")
-  const [podOpen, setPodOpen] = useState(false)
 
   if (!pod) {
     return (
@@ -149,64 +260,10 @@ export function LogsTab({
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
+      {history ? null : <PodPicker pods={pods} pod={pod} onPodChange={onPodChange} />}
+      <ContainerPicker names={containerNames} chosen={chosen} onChange={setContainer} />
       {history ? null : (
-        <Popover open={podOpen} onOpenChange={setPodOpen}>
-          <PopoverTrigger
-            render={<Button variant="outline" size="sm" className="max-w-full justify-start" />}
-            aria-label={t("logs.podOf", pod.name)}
-          >
-            <StatusDot health={podHealth(pod)} />
-            <span className="truncate font-mono text-xs">{pod.name}</span>
-            <span className="text-muted-foreground tabular-nums">↻{pod.restarts}</span>
-            <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
-          </PopoverTrigger>
-          <PopoverContent className="w-80">
-            <ul className="flex flex-col">
-              {pods.map((p) => (
-                <li key={p.name}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onPodChange(p.name)
-                      setPodOpen(false)
-                    }}
-                    className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs hover:bg-muted"
-                  >
-                    <StatusDot health={podHealth(p)} />
-                    <span className="truncate font-mono">{p.name}</span>
-                    <span
-                      className={cn(
-                        "rounded px-1 type-nano font-medium",
-                        p.ready ? "bg-ok/12 text-ok" : "bg-fail/10 text-fail",
-                      )}
-                    >
-                      {p.ready ? t("pod.ready") : (podReason(p) ?? t("pod.notReady"))}
-                    </span>
-                    <span className="ml-auto text-muted-foreground tabular-nums">
-                      {t("pod.restarts", p.restarts)}
-                    </span>
-                    {p.name === pod.name ? (
-                      <CheckIcon className="size-3.5" aria-hidden="true" />
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </PopoverContent>
-        </Popover>
-      )}
-      {containerNames.length > 1 ? (
-        <Select
-          size="sm"
-          value={chosen}
-          onValueChange={setContainer}
-          aria-label={t("logs.container")}
-          translate="no"
-          items={containerNames.map((name) => ({ value: name, label: name }))}
-        />
-      ) : null}
-      {history ? null : (
-        <Toggle variant="outline" size="sm" pressed={previous} onPressedChange={setPrevious}>
+        <Toggle variant="outline" size="sm" pressed={previous} onPressedChange={onPreviousChange}>
           <ClockCounterClockwiseIcon aria-hidden="true" />
           {t("logs.previous")}
         </Toggle>
@@ -216,7 +273,7 @@ export function LogsTab({
           variant="outline"
           size="sm"
           pressed={history}
-          onPressedChange={setHistory}
+          onPressedChange={showHistory}
           title={t("logs.historyHint")}
         >
           <ClockClockwiseIcon aria-hidden="true" />
@@ -263,16 +320,7 @@ export function LogsTab({
         >
           <ClockIcon aria-hidden="true" />
         </Toggle>
-        {history ? null : (
-          <Toggle variant="outline" size="sm" pressed={follow} onPressedChange={setFollow}>
-            {follow ? (
-              <BroadcastFillIcon aria-hidden="true" />
-            ) : (
-              <BroadcastIcon aria-hidden="true" />
-            )}
-            {t("logs.follow")}
-          </Toggle>
-        )}
+        {history ? null : <FollowToggle on={follow} onChange={setFollow} />}
       </div>
       {source.shell ? (
         <Button variant="outline" size="sm" onClick={() => source.shell?.(pod.name)}>
@@ -321,7 +369,7 @@ export function LogsTab({
           project={project}
           pod={pod.name}
           options={options}
-          onCurrentRun={() => setPrevious(false)}
+          onCurrentRun={() => onPreviousChange(false)}
           {...viewProps}
         />
       )}

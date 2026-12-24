@@ -28,7 +28,7 @@ description: 重新啟動服務、回到之前的版本，或一次暫停、重�
 
 套用後，Kubernetes 依服務的更新方式換掉副本。Deployment 預設先啟動新副本，就緒後才停掉舊的。用了 `Recreate` 的服務，或只有一個副本的 StatefulSet，會短暫中斷。沒有[就緒檢查](./service-settings.mdx)時，新副本一啟動就會收到請求，部分請求可能失敗。
 
-在**概覽**看新副本就緒的數量，全部就緒、舊副本消失就完成了。
+按服務頁面上方的副本數，看新副本就緒的數量，全部就緒、舊副本消失就完成了。
 
 </Step>
 </Steps>
@@ -112,7 +112,7 @@ kubectl -n demo get deployment,statefulset -o custom-columns=NAME:.metadata.name
 
 ## 確認結果
 
-**部署紀錄**標**執行中**的修訂版本是目前的版本。**概覽**的副本數和就緒狀態反映重新啟動或暫停的結果，暫停的服務顯示 0 個副本。
+**部署紀錄**標**執行中**的修訂版本是目前的版本。服務頁面上方的副本數反映重新啟動或暫停的結果，暫停的服務顯示 0 個副本。
 
 ```sh
 kubectl -n demo rollout status deployment/web
