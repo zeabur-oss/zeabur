@@ -67,6 +67,9 @@ export const zhCN: Messages = {
   "common.all": "全部",
   "common.close": "关闭",
   "common.copy": "复制",
+  "copy.refused": "浏览器不允许复制",
+  "copy.selected": "下方文字已选中，请自行复制。",
+  "copy.text": "要复制的文字",
   "common.copied": "已复制",
   "common.status": "状态",
   "common.sep": "，",
@@ -577,6 +580,8 @@ export const zhCN: Messages = {
   "projects.filter": "筛选项目",
   "projects.noMatch": (query) => `没有匹配“${query}”的项目。`,
 
+  "project.notFound": (name) => `找不到项目 ${name}`,
+  "project.back": "返回项目",
   "project.noRole": (name) => `你没有 ${name} 的访问权限`,
   "project.noRoleBody": "管理员可以在“成员”页面为你分配此项目的角色。",
   "project.sections": "项目页面",
@@ -738,7 +743,7 @@ export const zhCN: Messages = {
   "service.moreTabs": "显示更多标签页",
   "service.views": "视图",
   "service.delete": "删除服务",
-  "service.notFound": "找不到此服务。",
+  "service.notFound": "找不到此服务",
   "service.created": (date) => `创建于 ${date}`,
   "tab.overview": "概览",
   "tab.logs": "日志",
@@ -2064,6 +2069,8 @@ export const zhCN: Messages = {
     name
       ? `之后 ${name} 只收发此规则和其他连接规则允许的流量，集群会拦截其余流量。`
       : "之后集群会拦截连接规则没有允许的流量。",
+  "confirm.isolatesProject":
+    "其他项目之后无法连接到此项目的服务。项目内的服务和 Zeabur 组件不受影响。",
   "confirm.delete": (name: string) => `删除 ${name}。删除后无法恢复。`,
   "confirm.deleteDatabase": (name: string) =>
     `删除 ${name} 及其中的数据，无法恢复。对象存储中的备份会保留。`,
@@ -3236,7 +3243,7 @@ export const zhCN: Messages = {
   "db.onOneNode": "此集群只有一个节点，副本数默认为 1。",
   "db.planCreate": (name) => `创建数据库 ${name}`,
   "db.notInstalled": (engine) => `此集群没有安装 ${engine}。`,
-  "db.notFound": "此项目中找不到此数据库。",
+  "db.notFound": "此项目中找不到此数据库",
   "db.state.ready": "就绪",
   "db.state.progressing": "正在启动",
   "db.state.degraded": "部分异常",
@@ -3337,7 +3344,7 @@ export const zhCN: Messages = {
   "s3.noOperator": "要创建对象存储，请先安装 SeaweedFS Operator。",
   "s3.refused": "你没有读取对象存储的权限。",
   "s3.empty": "还没有对象存储。",
-  "s3.notFound": "此项目中找不到此对象存储。",
+  "s3.notFound": "此项目中找不到此对象存储",
   "s3.bucketCount": (count) => `${count} 个存储桶`,
   "s3.delete": "删除对象存储",
   "s3.fact.parts": "组成部分",
@@ -3405,7 +3412,7 @@ export const zhCN: Messages = {
   "db.backup.noRun": "还没有备份",
   "db.backup.setUp": "设置备份",
   "db.backup.setUpBody":
-    "还没有备份。设置 S3 位置后，默认每天自动备份。密钥会保存为此项目的机密变量。",
+    "此数据库还没有存放备份的位置。设置 S3 位置后，默认每天自动备份。密钥会保存为此项目的机密变量。",
   "db.backup.getBucket": "没有 S3 存储桶？用 Cloudflare R2 或 Backblaze B2 申请",
   "githubApp.title": "GitHub App",
   "githubApp.body":

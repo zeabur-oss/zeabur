@@ -13,8 +13,9 @@
 //! - high, with the reason the confirmation states: a restart that interrupts the service; scaling
 //!   to zero; removing a ConfigMap or Secret key; a rollback; any storage change (a claim cannot
 //!   shrink, a new or moved mount replaces the pods); a YAML edit, written as typed (a form's
-//!   spec-only edit is not); removing a domain; a NetworkPolicy that isolates its pods or an egress
-//!   limit; opening a port to the internet; deleting an object or a project.
+//!   spec-only edit is not); removing a domain; the project's own NetworkPolicy, which isolates the
+//!   project, one that isolates its pods, or an egress limit; opening a port to the internet;
+//!   deleting an object or a project.
 //! - normal: everything else.
 //!
 //! [nng-confirmation]: https://www.nngroup.com/articles/confirmation-dialog/
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_model::WorkloadRef;
+use zeabur_model::kernel::isolation::PROJECT_POLICY;
 use zeabur_plan::Change;
 use zeabur_plan::json::{read, read_at};
 
@@ -60,6 +62,8 @@ pub enum RiskReason {
     RemovesDomain,
     /// A NetworkPolicy or egress limit that shuts pods off.
     Isolates,
+    /// The project's own NetworkPolicy, which keeps other projects out.
+    IsolatesProject,
     /// It opens a port to the internet.
     OpensPort,
     /// It deletes an object or a project, which cannot be taken back.
@@ -170,6 +174,9 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
             high(RiskReason::DeletesKeys)
         }
         Change::Create { object, .. } if isolates(object) => high(RiskReason::Isolates),
+        Change::Create { object, .. } if isolates_project(object) => {
+            high(RiskReason::IsolatesProject)
+        }
         Change::EgressLimit(limit) if limit.enabled => high(RiskReason::Isolates),
         Change::PublicPort(port) if !port.remove => high(RiskReason::OpensPort),
         Change::Rollback { .. } => high(RiskReason::Rollback),
@@ -261,10 +268,23 @@ fn isolates(object: &serde_json::Value) -> bool {
     egress || (ingress && spec.ingress.unwrap_or_default().is_empty())
 }
 
+/// Whether `object` is the project's own policy: it lets some pods in, but none of another project.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn isolates_project(object: &serde_json::Value) -> bool {
+    let is = |pointer: &str, value: &str| {
+        read_at::<String>(object, pointer).is_ok_and(|found| found.as_deref() == Some(value))
+    };
+    is("/kind", "NetworkPolicy") && is("/metadata/name", PROJECT_POLICY)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
     use zeabur_model::WorkloadKind;
+    use zeabur_model::kernel::isolation::{allow_from, project_policy};
 
     use super::*;
 
@@ -386,6 +406,24 @@ mod tests {
         let create =
             change(json!({"op": "create", "object": policy(json!({"podSelector": selector}))}));
         assert_eq!(reasons(&weigh(&[create], &[])), [RiskReason::Isolates]);
+    }
+
+    #[test]
+    fn the_projects_own_policy_isolates_the_project_and_one_that_lets_a_project_in_does_not() {
+        let create = |policy: NetworkPolicy| {
+            weigh(
+                &[Change::Create {
+                    object: serde_json::to_value(policy).unwrap(),
+                    yaml: None,
+                    generate: std::collections::BTreeMap::new(),
+                }],
+                &[],
+            )
+        };
+        let own = create(project_policy("shop"));
+        assert_eq!(own.level, RiskLevel::High);
+        assert_eq!(reasons(&own), [RiskReason::IsolatesProject]);
+        assert_eq!(reasons(&create(allow_from("shop", "blog"))), []);
     }
 
     #[test]

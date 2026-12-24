@@ -67,6 +67,9 @@ export const zhTW: Messages = {
   "common.all": "全部",
   "common.close": "關閉",
   "common.copy": "複製",
+  "copy.refused": "瀏覽器不允許複製",
+  "copy.selected": "下方文字已選取，請自行複製。",
+  "copy.text": "要複製的文字",
   "common.copied": "已複製",
   "common.status": "狀態",
   "common.sep": "，",
@@ -578,6 +581,8 @@ export const zhTW: Messages = {
   "projects.filter": "篩選專案",
   "projects.noMatch": (query) => `沒有符合「${query}」的專案。`,
 
+  "project.notFound": (name) => `找不到專案 ${name}`,
+  "project.back": "回到專案",
   "project.noRole": (name) => `你沒有 ${name} 的存取權`,
   "project.noRoleBody": "管理員可以在「成員」頁面指派此專案的角色給你。",
   "project.sections": "專案頁面",
@@ -739,7 +744,7 @@ export const zhTW: Messages = {
   "service.moreTabs": "顯示更多分頁",
   "service.views": "檢視方式",
   "service.delete": "刪除服務",
-  "service.notFound": "找不到此服務。",
+  "service.notFound": "找不到此服務",
   "service.created": (date) => `建立於 ${date}`,
   "tab.overview": "概覽",
   "tab.logs": "日誌",
@@ -2073,6 +2078,8 @@ export const zhTW: Messages = {
     name
       ? `之後 ${name} 只收發此規則和其他連線規則允許的流量，叢集會擋下其餘流量。`
       : "之後叢集會擋下連線規則沒有允許的流量。",
+  "confirm.isolatesProject":
+    "其他專案之後無法連線到此專案的服務。專案內的服務和 Zeabur 元件不受影響。",
   "confirm.delete": (name: string) => `刪除 ${name}。刪除後無法復原。`,
   "confirm.deleteDatabase": (name: string) =>
     `刪除 ${name} 和其中的資料，無法復原。物件儲存中的備份會保留。`,
@@ -3251,7 +3258,7 @@ export const zhTW: Messages = {
   "db.onOneNode": "此叢集只有一個節點，副本數預設為 1。",
   "db.planCreate": (name) => `建立資料庫 ${name}`,
   "db.notInstalled": (engine) => `此叢集沒有安裝 ${engine}。`,
-  "db.notFound": "此專案中找不到此資料庫。",
+  "db.notFound": "此專案中找不到此資料庫",
   "db.state.ready": "就緒",
   "db.state.progressing": "正在啟動",
   "db.state.degraded": "部分異常",
@@ -3351,7 +3358,7 @@ export const zhTW: Messages = {
   "s3.noOperator": "要建立物件儲存，請先安裝 SeaweedFS Operator。",
   "s3.refused": "你沒有讀取物件儲存的權限。",
   "s3.empty": "還沒有物件儲存。",
-  "s3.notFound": "此專案中找不到此物件儲存。",
+  "s3.notFound": "此專案中找不到此物件儲存",
   "s3.bucketCount": (count) => `${count} 個儲存貯體`,
   "s3.delete": "刪除物件儲存",
   "s3.fact.parts": "組成部分",
@@ -3419,7 +3426,7 @@ export const zhTW: Messages = {
   "db.backup.noRun": "還沒有備份",
   "db.backup.setUp": "設定備份",
   "db.backup.setUpBody":
-    "還沒有備份。設定 S3 位置後，預設每天自動備份。金鑰會存成此專案的機密變數。",
+    "此資料庫還沒有存放備份的位置。設定 S3 位置後，預設每天自動備份。金鑰會存成此專案的機密變數。",
   "db.backup.getBucket": "沒有 S3 儲存貯體？用 Cloudflare R2 或 Backblaze B2 申請",
   "githubApp.title": "GitHub App",
   "githubApp.body":

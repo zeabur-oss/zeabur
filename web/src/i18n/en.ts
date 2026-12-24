@@ -65,6 +65,9 @@ export const en = {
   "common.retry": "Try again",
   "common.all": "All",
   "common.copy": "Copy",
+  "copy.refused": "Your browser didn't allow copying",
+  "copy.selected": "The text below is selected, so you can copy it yourself.",
+  "copy.text": "Text to copy",
   "common.copied": "Copied",
   "common.status": "Status",
   "common.sep": ", ",
@@ -642,6 +645,8 @@ export const en = {
   "projects.noMatch": (query: string) => `No projects match “${query}”.`,
 
   // Project
+  "project.notFound": (name: string) => `There's no project named ${name}`,
+  "project.back": "Back to the project",
   "project.noRole": (name: string) => `You don't have access to ${name}`,
   "project.noRoleBody": "An admin can give you a role in it on the Members page.",
   "project.sections": "Project sections",
@@ -814,7 +819,7 @@ export const en = {
   "service.moreTabs": "Show more tabs",
   "service.views": "Views",
   "service.delete": "Delete service",
-  "service.notFound": "This service does not exist.",
+  "service.notFound": "This service doesn't exist",
   "service.created": (date: string) => `Created ${date}`,
   "tab.overview": "Overview",
   "tab.logs": "Logs",
@@ -2298,6 +2303,8 @@ export const en = {
     name
       ? `${name} then accepts and sends only what this and other policies allow; the cluster blocks the rest.`
       : "The cluster then blocks all traffic that no connection rule allows.",
+  "confirm.isolatesProject":
+    "Other projects can then no longer reach this project's services. Services in this project and Zeabur's components still can.",
   "confirm.delete": (name: string) => `Delete ${name}. This can't be undone.`,
   "confirm.deleteDatabase": (name: string) =>
     `Delete ${name} and its data for good. Backups in object storage are kept.`,
@@ -3581,7 +3588,7 @@ export const en = {
   "db.onOneNode": "This cluster has one node, so one replica.",
   "db.planCreate": (name: string) => `Create database ${name}`,
   "db.notInstalled": (engine: string) => `${engine} is not installed in this cluster.`,
-  "db.notFound": "This database is not in the project.",
+  "db.notFound": "This database isn't in the project",
   "db.state.ready": "Ready",
   "db.state.progressing": "Starting",
   "db.state.degraded": "Degraded",
@@ -3692,7 +3699,7 @@ export const en = {
   "s3.noOperator": "To create object storage, install the SeaweedFS Operator.",
   "s3.refused": "You don't have permission to read object storage.",
   "s3.empty": "No object storage yet.",
-  "s3.notFound": "This object storage is not in the project.",
+  "s3.notFound": "This object storage isn't in the project",
   "s3.bucketCount": (count: number) => (count === 1 ? "1 bucket" : `${count} buckets`),
   "s3.delete": "Delete object storage",
   "s3.fact.parts": "Parts",
@@ -3767,7 +3774,7 @@ export const en = {
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",
   "db.backup.setUpBody":
-    "No backups yet. Set an S3 location and this database is backed up every day by default. The keys are kept as a secret in this project.",
+    "This database has no place to store backups yet. Set an S3 location to back it up, every day by default. The keys are kept as a secret in this project.",
   "db.backup.getBucket": "No S3 bucket yet? Get one from Cloudflare R2 or Backblaze B2",
   "githubApp.title": "GitHub App",
   "githubApp.body":

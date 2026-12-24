@@ -15,10 +15,10 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import CopyIcon from "~icons/ph/copy"
 import TrashIcon from "~icons/ph/trash"
 
-import type { Schemas } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
-import { Column, LoadingRows } from "@/components/page"
+import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -39,6 +39,7 @@ import {
 } from "@zeabur-oss/design-system/components/menu"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT, writeSentence } from "@/i18n"
+import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
@@ -140,13 +141,17 @@ export function ServicePage() {
   if (view.isError)
     return (
       <Column>
-        <Problem error={view.error} />
+        {isStatus(view.error, 404) ? (
+          <MissingProject project={project} />
+        ) : (
+          <Problem error={view.error} />
+        )}
       </Column>
     )
   if (!service)
     return (
       <Column>
-        <p className="text-sm text-muted-foreground">{t("service.notFound")}</p>
+        <MissingIn project={project} title={t("service.notFound")} />
       </Column>
     )
   return <ServiceView project={project} service={service} data={view.data} />
@@ -274,18 +279,15 @@ function ServiceView({
   const shown = tabsOf(service, tab, logs)
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
-  const copyName = () =>
-    navigator.clipboard.writeText(id.toLowerCase()).then(
-      () => toast.success(t("common.copied")),
-      () => undefined,
-    )
+  const say = () => toast.success(t("common.copied"))
+  const copyName = () => copyText(id.toLowerCase(), say)
   const copyDiagnosis = async () => {
     try {
       const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
-      await navigator.clipboard.writeText(
+      await copyText(
         writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence)),
+        say,
       )
-      toast.success(t("common.copied"))
     } catch {
       toast.error(t("diagnosis.copyFailed"))
     }

@@ -39,7 +39,7 @@ import { FormField, NumberInput } from "@/components/form-field"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
 import { useNow } from "@/lib/page-visible"
-import { Column } from "@/components/page"
+import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
@@ -82,7 +82,6 @@ import {
   newBackupTarget,
   amountsOf,
   serverContainer,
-  dbWord,
   targetProblems,
   type BackupTarget,
   type Database,
@@ -105,7 +104,6 @@ import {
   SummaryCardFact,
   SummaryCardFacts,
   SummaryCardMain,
-  SummaryCardStatus,
   SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
 import { claimObjectLink, databaseKind } from "@/lib/place"
@@ -155,10 +153,7 @@ export function DatabasePage() {
   if (!database)
     return (
       <Column>
-        <p className="text-sm text-muted-foreground">{t("db.notFound")}</p>
-        <Link to="/projects/$project" params={{ project }} className="text-sm hover:underline">
-          {t("projectSettings.back")}
-        </Link>
+        <MissingIn project={project} title={t("db.notFound")} />
       </Column>
     )
   const operator = query.data.operators.find((o) => o.module === database.provider)
@@ -463,8 +458,8 @@ function Overview({
       <Restored project={project} database={database} />
       <SummaryCard>
         <SummaryCardMain>
-          <SummaryCardStatus tone={database.status.health}>
-            <SummaryCardWord>{t(dbWord(database.status))}</SummaryCardWord>
+          <div className="flex items-center gap-x-3">
+            <SummaryCardWord>{t("pod.pods")}</SummaryCardWord>
             <ReplicaCount
               project={project}
               pods={database.pods}
@@ -475,7 +470,7 @@ function Overview({
             >
               <More onClick={onSettings}>{t("overview.replicaSettings")}</More>
             </ReplicaCount>
-          </SummaryCardStatus>
+          </div>
           <Started pods={database.pods} created={database.createdAt} />
           <SummaryCardFacts>
             <SummaryCardFact label={t("db.fact.version")}>
