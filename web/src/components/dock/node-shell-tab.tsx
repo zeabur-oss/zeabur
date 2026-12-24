@@ -1,13 +1,20 @@
-import { useQuery } from "@tanstack/react-query"
-import { useEffect, useState } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 
-import { nodeShellsQuery, type NodeShell } from "@/api/node-shells"
+import {
+  nodeShellsQuery,
+  refreshNodeShells,
+  startNodeShell,
+  type NodeShell,
+} from "@/api/node-shells"
+import { nodesQuery } from "@/api/queries"
 import { EndedBar, Session } from "@/components/dock/session"
 import { LoadingRows } from "@/components/page"
 import { NodeShellDialog } from "@/components/node-shell"
 import { Problem } from "@/components/problem"
+import { nodeReady } from "@/components/server-state"
 import { useT } from "@/i18n"
-import type { DockTab } from "@/lib/dock"
+import { closeTab, setNodeShellPod, type DockTab } from "@/lib/dock"
 import { nodeShellUrl } from "@/model/node-shell"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -17,11 +24,80 @@ type NodeShellTabProps = {
   focus: number
 }
 
-/** A root shell on the node, once its pod runs. Ending the session removes the pod. */
+/** A root shell on the node: started once per ask, unless the tab's is still there. */
 export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
   const t = useT()
+  const { id, node, pod, asked } = tab
+  const start = useMutation({
+    mutationFn: () => startNodeShell(node, pod),
+    onSuccess: (started) => {
+      if ("pod" in started) setNodeShellPod(id, started.pod)
+    },
+    onSettled: refreshNodeShells,
+  })
+  const answered = useRef(0)
+  useEffect(() => {
+    if (answered.current === asked) return
+    answered.current = asked
+    start.mutate()
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- answers the ask, once per ask
+  }, [asked])
+
+  if (start.data && "review" in start.data)
+    return (
+      <NodeShellDialog
+        request={{ op: "open", node }}
+        onClose={() => {
+          start.reset()
+          if (!pod) closeTab(id)
+        }}
+        onApplied={(created) => setNodeShellPod(id, created)}
+      />
+    )
+  if (start.isError)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+        <Problem
+          error={start.error}
+          what={t("nodeShell.what")}
+          action={
+            <Button size="sm" variant="outline" onClick={() => start.mutate()}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
+      </div>
+    )
+  if (!pod) return <Starting node={node} />
+  return (
+    <ShellInPod
+      key={pod}
+      node={node}
+      pod={pod}
+      shown={shown}
+      focus={focus}
+      ended={<Ended pod={pod} onReopen={() => start.mutate()} />}
+    />
+  )
+}
+
+/** The shell in `pod`, once it runs. Ending the session removes the pod. */
+function ShellInPod({
+  node,
+  pod,
+  shown,
+  focus,
+  ended,
+}: {
+  node: string
+  pod: string
+  shown: boolean
+  focus: number
+  ended: ReactNode
+}) {
+  const t = useT()
   const list = useQuery(nodeShellsQuery)
-  const shell = list.data?.shells.find((s) => s.name === tab.pod)
+  const shell = list.data?.shells.find((s) => s.name === pod)
   const [attempt, setAttempt] = useState(0)
   // Once connected the screen stays, whatever becomes of the pod.
   const [entered, setEntered] = useState(false)
@@ -30,31 +106,43 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
     if (running) setEntered(true)
   }, [running])
 
-  if (entered || running)
+  if (list.data && (entered || running))
     return (
-      <Session
-        url={nodeShellUrl(window.location, tab.pod)}
-        attempt={attempt}
-        project={list.data?.namespace ?? ""}
-        shown={shown}
-        focus={focus}
-        grant={false}
-        ended={<Ended pod={tab.pod} />}
-        onReconnect={() => setAttempt(attempt + 1)}
-      />
+      <>
+        <p className="shrink-0 border-b border-main px-4 py-2 type-meta text-secondary">
+          {t("nodeShell.notice", node, list.data.deadlineSeconds / 60)}
+        </p>
+        <Session
+          url={nodeShellUrl(window.location, pod)}
+          attempt={attempt}
+          project={list.data.namespace}
+          shown={shown}
+          focus={focus}
+          grant={false}
+          ended={ended}
+          onReconnect={() => setAttempt(attempt + 1)}
+        />
+      </>
     )
-  if (list.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
   if (list.isError) return <Problem error={list.error} />
-  if (!shell || shell.phase === "ended") return <Ended pod={tab.pod} />
-  return <Starting node={tab.node} shell={shell} />
+  if (list.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
+  // The list read before the shell was started does not have it.
+  if (!shell && list.isFetching) return <Starting node={node} />
+  if (!shell || shell.phase === "ended") return ended
+  return <Starting node={node} shell={shell} />
 }
 
-function Starting({ node, shell }: { node: string; shell: NodeShell }) {
+function Starting({ node, shell }: { node: string; shell?: NodeShell }) {
   const t = useT()
+  const nodes = useQuery(nodesQuery)
+  const server = nodes.data?.items.find(({ name }) => name === node)
+  const answers = !server || nodeReady(server)
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-4 text-sm">
-      <output className="text-secondary">{t("nodeShell.starting", node)}</output>
-      {shell.reason && shell.reason !== "ContainerCreating" ? (
+      <output className={answers ? "text-secondary" : "text-warn-strong"}>
+        {t(answers ? "nodeShell.starting" : "nodeShell.noAnswer", node)}
+      </output>
+      {shell?.reason && shell.reason !== "ContainerCreating" ? (
         <p className="text-warn-strong">
           <span translate="no">{shell.reason}</span>
           {shell.message ? (
@@ -70,7 +158,7 @@ function Starting({ node, shell }: { node: string; shell: NodeShell }) {
 }
 
 /** The server deletes the pod when the session ends; one left behind is removed here. */
-function Ended({ pod }: { pod: string }) {
+function Ended({ pod, onReopen }: { pod: string; onReopen: () => void }) {
   const t = useT()
   const list = useQuery({ ...nodeShellsQuery, refetchOnMount: "always" })
   const [removing, setRemoving] = useState(false)
@@ -79,11 +167,15 @@ function Ended({ pod }: { pod: string }) {
     <>
       <EndedBar
         action={
-          left && !list.isFetching ? (
+          list.isFetching ? null : left ? (
             <Button size="sm" variant="outline" onClick={() => setRemoving(true)}>
               {t("nodeShell.remove")}
             </Button>
-          ) : null
+          ) : (
+            <Button size="sm" variant="outline" onClick={onReopen}>
+              {t("tools.reopen")}
+            </Button>
+          )
         }
       >
         {list.isFetching ? t("nodeShell.ended") : left ? t("nodeShell.left") : t("nodeShell.gone")}

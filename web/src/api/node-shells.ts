@@ -30,6 +30,22 @@ export const nodeShellPlanQuery = (request: NodeShellRequest) =>
     ...reviewOnce,
   })
 
+/** Starts a shell on the node, or finds `current` still there. A change to the namespace the shells
+ * run in is not made: it is a person's to review, in a plan of its own. */
+export async function startNodeShell(
+  node: string,
+  current: string | undefined,
+): Promise<{ pod: string } | { review: true }> {
+  if (current) {
+    const { shells } = await zeabur.getNodeShells()
+    if (shells.some((shell) => shell.name === current && shell.phase !== "ended"))
+      return { pod: current }
+  }
+  const { writes } = await zeabur.planNodeShell({ op: "open", node })
+  if (writes.some(({ write }) => write.type !== "create")) return { review: true }
+  return await zeabur.applyNodeShell({ writes })
+}
+
 export async function applyNodeShell(writes: Schemas.ClusterWrite[]) {
   return await zeabur.applyNodeShell({ writes })
 }

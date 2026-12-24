@@ -3,7 +3,8 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures"
 
 const dock = (page: Page) => page.getByRole("region", { name: "Terminal" })
-const services = (page: Page) => dock(page).getByRole("navigation", { name: "Services" })
+const services = (page: Page) =>
+  dock(page).getByRole("navigation", { name: "Where to open a terminal" })
 const connect = (page: Page) => dock(page).getByRole("button", { name: /Connect$/ })
 const openDock = (page: Page) =>
   page

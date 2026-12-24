@@ -1,0 +1,107 @@
+import type { Page } from "@playwright/test"
+
+import { expect, test } from "../fixtures"
+import { ownNodeShells } from "../node-shells"
+
+const dock = (page: Page) => page.getByRole("region", { name: "Terminal" })
+const places = (page: Page) =>
+  dock(page).getByRole("navigation", { name: "Where to open a terminal" })
+const openDock = (page: Page) => page.getByRole("button", { name: "Terminal", exact: true }).click()
+
+const PLAN = "**/api/v1/cluster/node-shells/plan"
+const APPLY = "**/api/v1/cluster/node-shells/apply"
+
+test.beforeEach(({ page }) => ownNodeShells(page))
+
+test("one press opens a server's terminal, and the page behind it stays", async ({ page }) => {
+  await page.goto("/cluster")
+  await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
+  await expect(dock(page).getByRole("tab", { name: "Server vps-3" })).toBeVisible()
+  await expect(dock(page)).toContainText("You are root on vps-3.")
+  await expect(dock(page)).toContainText("30 minutes")
+  await expect(page.getByRole("dialog")).toBeHidden()
+  await expect(page).toHaveURL(/\/cluster$/)
+})
+
+test("on the cluster's pages, the picker lists the servers at once", async ({ page }) => {
+  await page.goto("/cluster")
+  await openDock(page)
+  await expect(places(page).getByRole("button", { name: "Servers" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  )
+  await dock(page)
+    .getByRole("listitem")
+    .filter({ hasText: "vps-1" })
+    .getByRole("button", { name: /Connect$/ })
+    .click()
+  await expect(dock(page)).toContainText("You are root on vps-1.")
+})
+
+test("a server that does not answer is listed and cannot be connected to", async ({ page }) => {
+  await page.route("**/api/v1/cluster/nodes", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const node of body.items)
+      if (node.name === "vps-3")
+        node.issues = [{ id: "vps-3", kind: "notReady", health: "fail", values: {} }]
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto("/cluster")
+  await openDock(page)
+  const rows = dock(page).getByRole("listitem")
+  await expect(rows.filter({ hasText: "vps-1" }).getByRole("button")).toBeEnabled()
+  await expect(rows.filter({ hasText: "vps-3" }).getByRole("button")).toHaveCount(0)
+})
+
+test("a person who does not manage the cluster gets no server terminal", async ({ page }) => {
+  await page.route("**/api/v1/account", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), clusterAdmin: false } })
+  })
+  await page.goto("/projects/shop/services/Deployment/web")
+  await openDock(page)
+  await expect(places(page).getByRole("button", { name: "web" })).toBeVisible()
+  await expect(places(page).getByRole("button", { name: "Servers" })).toBeHidden()
+})
+
+test("a change to the namespace the terminals run in is reviewed first", async ({ page }) => {
+  await page.route(PLAN, async (route) => {
+    const response = await route.fetch()
+    const plan = await response.json()
+    const [first] = plan.writes
+    const namespace = {
+      ...first,
+      target: {
+        apiVersion: "v1",
+        kind: "Namespace",
+        plural: "namespaces",
+        namespace: "",
+        name: plan.namespace,
+      },
+      write: { type: "patch", operations: [] },
+    }
+    await route.fulfill({ response, json: { ...plan, writes: [namespace, ...plan.writes] } })
+  })
+  let applied = false
+  await page.route(APPLY, async (route) => {
+    applied = true
+    await route.abort()
+  })
+  await page.goto("/cluster")
+  await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
+  const review = page.getByRole("dialog", { name: "Open a server terminal on vps-3" })
+  await expect(review.getByRole("button", { name: "Open terminal" })).toBeEnabled()
+  expect(applied).toBe(false)
+  await review.getByRole("button", { name: "Cancel" }).click()
+  await expect(dock(page).getByRole("tab", { name: "Server vps-3" })).toBeHidden()
+})
+
+test("a terminal that could not start says why and can be tried again", async ({ page }) => {
+  await page.route(APPLY, (route) => route.abort(), { times: 1 })
+  await page.goto("/cluster")
+  await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
+  await dock(page).getByRole("button", { name: "Try again" }).click()
+  await expect(dock(page)).toContainText("You are root on vps-3.")
+})

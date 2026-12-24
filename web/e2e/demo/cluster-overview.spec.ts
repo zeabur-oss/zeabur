@@ -1,4 +1,5 @@
 import { expect, test } from "../fixtures"
+import { ownNodeShells } from "../node-shells"
 
 test("a server with several problems is one row that names them all", async ({ page }) => {
   await page.goto("/cluster")
@@ -13,6 +14,7 @@ test("a server with several problems is one row that names them all", async ({ p
 })
 
 test("a server's page, terminal and menu are each reached with the keyboard", async ({ page }) => {
+  await ownNodeShells(page)
   await page.goto("/cluster")
   const card = page
     .getByRole("list", { name: "Servers" })
@@ -23,12 +25,9 @@ test("a server's page, terminal and menu are each reached with the keyboard", as
   await page.keyboard.press("Tab")
   await expect(card.getByRole("button", { name: "Server terminal on vps-3" })).toBeFocused()
   await page.keyboard.press("Enter")
-  const terminal = page.getByRole("dialog", { name: "Open a server terminal on vps-3" })
-  await expect(terminal).toBeVisible()
-  await page.keyboard.press("Escape")
-  await expect(terminal).toBeHidden()
-  await expect(card.getByRole("button", { name: "Server terminal on vps-3" })).toBeFocused()
+  await expect(page.getByRole("region", { name: "Terminal" })).toContainText("root on vps-3")
 
+  await card.getByRole("button", { name: "Server terminal on vps-3" }).focus()
   await page.keyboard.press("Tab")
   await expect(card.getByRole("button", { name: "Actions for vps-3" })).toBeFocused()
   await page.keyboard.press("Enter")
