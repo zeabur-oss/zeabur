@@ -2411,6 +2411,35 @@ export type Attribution = {
 }
 
 /**
+ * The request kube-apiserver refused with `403`, as Zeabur made it.
+ *
+ * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
+ * the object (`details.kind`, `details.group`, `details.name`) but not the verb [api-conventions],
+ * and its message is not an interface, so these come from the request, not from the answer.
+ *
+ * [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
+ * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
+ */
+export type Denied = {
+  /** The API group; empty for the core group. */
+  group: string
+  /**
+   * The object's name.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * The object's namespace.
+   * @nullable
+   */
+  namespace?: string | null
+  /** The resource (plural, `deployments`). */
+  resource: string
+  /** The request verb (`create`, `patch`, …). */
+  verb: string
+}
+
+/**
  * One field that failed: a `meta/v1` `StatusCause`.
  */
 export type StatusCause = {
@@ -2451,6 +2480,7 @@ export type Status = {
    * @minimum 0
    */
   code: number
+  denied?: Denied | null
   details?: StatusDetails | null
   /** What happened, as kube-apiserver wrote it. */
   message: string
@@ -4082,6 +4112,17 @@ export type VeleroBackup = {
 }
 
 /**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVeleroBackup =
+  | {
+      items: VeleroBackup[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * The kind of failure Velero's last check of a location met, from its message.
  */
 export type VeleroLocationProblem =
@@ -4152,6 +4193,17 @@ export type VeleroLocation = {
 }
 
 /**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVeleroLocation =
+  | {
+      items: VeleroLocation[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * One restore.
  */
 export type VeleroRestore = {
@@ -4204,6 +4256,17 @@ export type VeleroRestore = {
    */
   warnings: number
 }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVeleroRestore =
+  | {
+      items: VeleroRestore[]
+    }
+  | {
+      error: Status
+    }
 
 /**
  * When backups run and what they take.
@@ -4269,17 +4332,31 @@ export type VeleroSchedule = {
 }
 
 /**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVeleroSchedule =
+  | {
+      items: VeleroSchedule[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * The cluster's backups as Velero keeps them.
  */
 export type ClusterBackups = {
   /** The newest backups, newest first, a hundred at most. */
-  backups: VeleroBackup[]
+  backups: ListedVeleroBackup
   /** Whether the person may create schedules in Velero's namespace. */
   canChange: AccessReview
   /** Whether the person may create restores in Velero's namespace. */
   canRestore: AccessReview
   error?: Status | null
-  /** What could not be read. */
+  /**
+   * What could not be read besides the lists: K8up's schedules, and Velero's volume backups,
+   * which the sizes come from.
+   */
   errors: Status[]
   /**
    * The S3 destination the main location's keys were copied from.
@@ -4287,22 +4364,23 @@ export type ClusterBackups = {
    */
   keysFrom?: string | null
   /** Where backups go. */
-  locations: VeleroLocation[]
+  locations: ListedVeleroLocation
   /** The namespace Velero's server works in; Velero's default when no server was found. */
   namespace: string
   /** The backup tools of the cluster: K8up for volumes and Velero for whole projects. */
   providers: BackupProvider[]
   /** The newest restores, newest first, a hundred at most. */
-  restores: VeleroRestore[]
+  restores: ListedVeleroRestore
   /** When they run. */
-  schedules: VeleroSchedule[]
+  schedules: ListedVeleroSchedule
   /** A Deployment of Velero's server is `Available`. Without one, no schedule runs. */
   serverAvailable: boolean
   /**
-   * How many backups there are.
+   * How many backups there are; absent when `backups` was not read.
    * @minimum 0
+   * @nullable
    */
-  totalBackups: number
+  totalBackups?: number | null
   /** What the Backups tab says first. */
   verdict: BackupVerdict
 }
@@ -4546,6 +4624,8 @@ export type RoleRule = {
   group: string
   /** The resources it reads. */
   resources: string[]
+  /** How it reads them (`get`, `list`). */
+  verbs: string[]
 }
 
 /**
@@ -4618,35 +4698,6 @@ export type ConnectionRef = {
   from: WorkloadRef
   /** The callee. */
   to: WorkloadRef
-}
-
-/**
- * The request kube-apiserver refused with `403`, as Zeabur made it.
- *
- * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
- * the object (`details.kind`, `details.group`, `details.name`) but not the verb [api-conventions],
- * and its message is not an interface, so these come from the request, not from the answer.
- *
- * [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
- * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
- */
-export type Denied = {
-  /** The API group; empty for the core group. */
-  group: string
-  /**
-   * The object's name.
-   * @nullable
-   */
-  name?: string | null
-  /**
-   * The object's namespace.
-   * @nullable
-   */
-  namespace?: string | null
-  /** The resource (plural, `deployments`). */
-  resource: string
-  /** The request verb (`create`, `patch`, …). */
-  verb: string
 }
 
 /**
@@ -8952,6 +9003,265 @@ export type LinkedAccountView = {
 }
 
 /**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedApiTokenView =
+  | {
+      items: ApiTokenView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedClaimStorage =
+  | {
+      items: ClaimStorage[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedInvitationView =
+  | {
+      items: InvitationView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * What the `agent` builder's planner reported for a run: where the Dockerfile came from, or why
+ * it stopped, and what the model used.
+ */
+export type PlanReport = {
+  /** Variables the build reads. */
+  buildVariables?: string[]
+  /**
+   * What the person must do, when it stopped.
+   * @nullable
+   */
+  detail?: string | null
+  /**
+   * `repository` (the repository's own), `previous` (the Dockerfile an earlier run saved) or
+   * `agent` (the model wrote it in this run); none when it stopped.
+   * @nullable
+   */
+  dockerfile?: string | null
+  /**
+   * Input tokens over every model call.
+   * @minimum 0
+   */
+  inputTokens?: number
+  /**
+   * The language, such as `Node.js`.
+   * @nullable
+   */
+  language?: string | null
+  /** Whether the model was called. */
+  modelCalled?: boolean
+  /**
+   * Output tokens over every model call.
+   * @minimum 0
+   */
+  outputTokens?: number
+  /**
+   * The port the app listens on, when the model wrote the Dockerfile.
+   * @minimum 0
+   * @nullable
+   */
+  port?: number | null
+  /** Variables the app reads when it starts. */
+  runtimeVariables?: string[]
+  /**
+   * Why it stopped without a Dockerfile, such as `ModelKeyMissing` or `NoAppFound`.
+   * @nullable
+   */
+  stopped?: string | null
+  /**
+   * Its version, such as `24.9`.
+   * @nullable
+   */
+  version?: string | null
+}
+
+/**
+ * A `BuildRun`.
+ */
+export type ZeaburBuilderRun = {
+  /** The `Build`. */
+  build: string
+  cacheStats?: CacheStats | null
+  /**
+   * When it was created.
+   * @nullable
+   */
+  createdAt?: string | null
+  /**
+   * The pushed manifest's digest.
+   * @nullable
+   */
+  digest?: string | null
+  /**
+   * When it finished.
+   * @nullable
+   */
+  finishedAt?: string | null
+  /**
+   * The ref the commit came from, such as `refs/heads/master`.
+   * @nullable
+   */
+  gitRef?: string | null
+  /**
+   * Details, at most 1 KiB of the Job's output.
+   * @nullable
+   */
+  message?: string | null
+  /** Its name, also its Job's and its pod's label. */
+  name: string
+  /**
+   * `Pending`, `Planning`, `Building`, `Succeeded`, `Failed` or `Cancelled`.
+   * @nullable
+   */
+  phase?: string | null
+  plan?: PlanReport | null
+  /**
+   * Why it waits or failed.
+   * @nullable
+   */
+  reason?: string | null
+  /**
+   * The commit.
+   * @nullable
+   */
+  revision?: string | null
+  /**
+   * When it started.
+   * @nullable
+   */
+  startedAt?: string | null
+  /** The tags pushed. */
+  tags: string[]
+  /**
+   * `webhook`, `poll` or `manual`.
+   * @nullable
+   */
+  trigger?: string | null
+}
+
+/**
+ * A run and the pod that ran it.
+ */
+export type ProjectBuildRun = ZeaburBuilderRun & {
+  /** The pod's containers, in the order they run (`fetch`, `plan`, `build`). */
+  containers: string[]
+  /** `ok` when it succeeded, `fail` when it failed, `progress` while it runs, else `idle`. */
+  health: Health
+  /**
+   * Its fetch, plan, build and push, without their output and steps
+   * (`GET /projects/{p}/build-runs/{run}/phases` has them).
+   */
+  phases: BuildPhase[]
+  /**
+   * Its pod, while it is there.
+   * @nullable
+   */
+  pod?: string | null
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedProjectBuildRun =
+  | {
+      items: ProjectBuildRun[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * One S3 destination, without its keys.
+ */
+export type S3Destination = {
+  /** The bucket. */
+  bucket: string
+  /**
+   * The CA certificates, in PEM, that the store's certificate chains to; empty to trust the
+   * system's.
+   */
+  caCert: string
+  /** The S3-compatible endpoint, `https://…`. */
+  endpoint: string
+  /** Its name. */
+  name: string
+  /** The ConfigMap. */
+  origin: ObjectReference
+  /** A folder in the bucket that backups go under; empty for the bucket's root. */
+  prefix: string
+  /** The region; empty when the service takes any. */
+  region: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedS3Destination =
+  | {
+      items: S3Destination[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
+ */
+export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
+
+export const StorageKind = {
+  local: "local",
+  replicated: "replicated",
+  other: "other",
+} as const
+
+/**
+ * A `StorageClass`.
+ */
+export type StorageClassView = {
+  /** `allowVolumeExpansion`: its claims may grow. */
+  allowExpansion: boolean
+  /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
+  default: boolean
+  /** What kind of disk it gives. */
+  kind: StorageKind
+  /** Its name. */
+  name: string
+  /** The `StorageClass`. */
+  origin: ObjectReference
+  /** `provisioner`. */
+  provisioner: string
+  /** `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`). */
+  reclaimPolicy: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedStorageClassView =
+  | {
+      items: StorageClassView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * An object of the namespace by API group, kind and name, as Kubernetes'
  * `TypedLocalObjectReference` names one.
  */
@@ -9386,11 +9696,6 @@ export type MemberView = MemberActions & {
   /** `members/<username>`. */
   id: string
   /**
-   * Pending setup links.
-   * @minimum 0
-   */
-  invitations: number
-  /**
    * The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
    * @nullable
    */
@@ -9444,7 +9749,7 @@ export type SetupLinks = {
  */
 export type MembersView = {
   /** API tokens, by name: machine accounts with the access of a member. */
-  apiTokens: ApiTokenView[]
+  apiTokens: ListedApiTokenView
   /** The roles a member can be given in a project, in the order to offer them. */
   assignableRoles: ProjectRole[]
   /** Whether the person may create invitations, as far as their rules tell. */
@@ -9457,9 +9762,9 @@ export type MembersView = {
   /** The role a new member gets in a project unless another is chosen. */
   defaultRole: ProjectRole
   /**
-   * What could not be read, which is left out of the members and invitations above: kinds the
-   * person may not read (invitations, grants, role bindings), and Zeabur Identity's objects
-   * whose shape Zeabur does not know.
+   * What could not be read besides the lists, which is left out of the members above: kinds the
+   * person may not read (grants, role bindings), and Zeabur Identity's objects whose shape
+   * Zeabur does not know.
    */
   errors: Status[]
   /** `members`. */
@@ -9467,7 +9772,7 @@ export type MembersView = {
   /** Whether Zeabur Identity is installed; when not, everything else is empty. */
   installed: boolean
   /** Pending invitations, soonest to expire first. */
-  invitations: InvitationView[]
+  invitations: ListedInvitationView
   /** Members, by user name. */
   items: MemberView[]
   /**
@@ -10469,61 +10774,6 @@ export type Plan = {
 }
 
 /**
- * What the `agent` builder's planner reported for a run: where the Dockerfile came from, or why
- * it stopped, and what the model used.
- */
-export type PlanReport = {
-  /** Variables the build reads. */
-  buildVariables?: string[]
-  /**
-   * What the person must do, when it stopped.
-   * @nullable
-   */
-  detail?: string | null
-  /**
-   * `repository` (the repository's own), `previous` (the Dockerfile an earlier run saved) or
-   * `agent` (the model wrote it in this run); none when it stopped.
-   * @nullable
-   */
-  dockerfile?: string | null
-  /**
-   * Input tokens over every model call.
-   * @minimum 0
-   */
-  inputTokens?: number
-  /**
-   * The language, such as `Node.js`.
-   * @nullable
-   */
-  language?: string | null
-  /** Whether the model was called. */
-  modelCalled?: boolean
-  /**
-   * Output tokens over every model call.
-   * @minimum 0
-   */
-  outputTokens?: number
-  /**
-   * The port the app listens on, when the model wrote the Dockerfile.
-   * @minimum 0
-   * @nullable
-   */
-  port?: number | null
-  /** Variables the app reads when it starts. */
-  runtimeVariables?: string[]
-  /**
-   * Why it stopped without a Dockerfile, such as `ModelKeyMissing` or `NoAppFound`.
-   * @nullable
-   */
-  stopped?: string | null
-  /**
-   * Its version, such as `24.9`.
-   * @nullable
-   */
-  version?: string | null
-}
-
-/**
  * What a person asks to change, as one plan.
  */
 export type PlanRequest = {
@@ -11358,90 +11608,6 @@ export type ProjectBuildPhases = {
 }
 
 /**
- * A `BuildRun`.
- */
-export type ZeaburBuilderRun = {
-  /** The `Build`. */
-  build: string
-  cacheStats?: CacheStats | null
-  /**
-   * When it was created.
-   * @nullable
-   */
-  createdAt?: string | null
-  /**
-   * The pushed manifest's digest.
-   * @nullable
-   */
-  digest?: string | null
-  /**
-   * When it finished.
-   * @nullable
-   */
-  finishedAt?: string | null
-  /**
-   * The ref the commit came from, such as `refs/heads/master`.
-   * @nullable
-   */
-  gitRef?: string | null
-  /**
-   * Details, at most 1 KiB of the Job's output.
-   * @nullable
-   */
-  message?: string | null
-  /** Its name, also its Job's and its pod's label. */
-  name: string
-  /**
-   * `Pending`, `Planning`, `Building`, `Succeeded`, `Failed` or `Cancelled`.
-   * @nullable
-   */
-  phase?: string | null
-  plan?: PlanReport | null
-  /**
-   * Why it waits or failed.
-   * @nullable
-   */
-  reason?: string | null
-  /**
-   * The commit.
-   * @nullable
-   */
-  revision?: string | null
-  /**
-   * When it started.
-   * @nullable
-   */
-  startedAt?: string | null
-  /** The tags pushed. */
-  tags: string[]
-  /**
-   * `webhook`, `poll` or `manual`.
-   * @nullable
-   */
-  trigger?: string | null
-}
-
-/**
- * A run and the pod that ran it.
- */
-export type ProjectBuildRun = ZeaburBuilderRun & {
-  /** The pod's containers, in the order they run (`fetch`, `plan`, `build`). */
-  containers: string[]
-  /** `ok` when it succeeded, `fail` when it failed, `progress` while it runs, else `idle`. */
-  health: Health
-  /**
-   * Its fetch, plan, build and push, without their output and steps
-   * (`GET /projects/{p}/build-runs/{run}/phases` has them).
-   */
-  phases: BuildPhase[]
-  /**
-   * Its pod, while it is there.
-   * @nullable
-   */
-  pod?: string | null
-}
-
-/**
  * A project's builds.
  */
 export type ProjectBuilds = {
@@ -11452,12 +11618,12 @@ export type ProjectBuilds = {
   builds: ProjectBuild[]
   component?: ComponentRef | null
   error?: Status | null
-  /** What could not be read. */
+  /** What could not be read besides the lists: the pods of the runs. */
   errors: Status[]
   /** Keel's webhook for new images, which a `newBuilds` update tells when a `Build` names none. */
   keelWebhook: string
   /** Their runs, newest first. */
-  runs: ProjectBuildRun[]
+  runs: ListedProjectBuildRun
 }
 
 /**
@@ -12005,48 +12171,14 @@ export type ProjectRecommendations = {
 }
 
 /**
- * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
- */
-export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
-
-export const StorageKind = {
-  local: "local",
-  replicated: "replicated",
-  other: "other",
-} as const
-
-/**
- * A `StorageClass`.
- */
-export type StorageClassView = {
-  /** `allowVolumeExpansion`: its claims may grow. */
-  allowExpansion: boolean
-  /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
-  default: boolean
-  /** What kind of disk it gives. */
-  kind: StorageKind
-  /** Its name. */
-  name: string
-  /** The `StorageClass`. */
-  origin: ObjectReference
-  /** `provisioner`. */
-  provisioner: string
-  /** `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`). */
-  reclaimPolicy: string
-}
-
-/**
  * A project's storage.
  */
 export type ProjectStorage = {
   /** The project's PersistentVolumeClaims, by name. */
-  claims: ClaimStorage[]
-  /** The cluster's `StorageClasses`, the default first; empty when they may not be listed. */
-  classes: StorageClassView[]
-  /**
-   * What could not be read: `storageclasses.storage.k8s.io`, `persistentvolumeclaims`,
-   * `persistentvolumes`.
-   */
+  claims: ListedClaimStorage
+  /** The cluster's `StorageClasses`, the default first. */
+  classes: ListedStorageClassView
+  /** What could not be read besides the lists: a PersistentVolume of a claim. */
   errors: Status[]
   /** `projects/{project}/storage`. */
   id: string
@@ -12435,29 +12567,6 @@ export type RuntimeAlerts = {
 }
 
 /**
- * One S3 destination, without its keys.
- */
-export type S3Destination = {
-  /** The bucket. */
-  bucket: string
-  /**
-   * The CA certificates, in PEM, that the store's certificate chains to; empty to trust the
-   * system's.
-   */
-  caCert: string
-  /** The S3-compatible endpoint, `https://…`. */
-  endpoint: string
-  /** Its name. */
-  name: string
-  /** The ConfigMap. */
-  origin: ObjectReference
-  /** A folder in the bucket that backups go under; empty for the bucket's root. */
-  prefix: string
-  /** The region; empty when the service takes any. */
-  region: string
-}
-
-/**
  * A destination's fields, and its keys.
  */
 export type S3DestinationFields = {
@@ -12498,10 +12607,8 @@ export type S3Destinations = {
   canChange: AccessReview
   /** Whether the person may read the keys, which copying them into a project needs. */
   canUseKeys: AccessReview
-  /** What could not be read. */
-  errors: Status[]
   /** The destinations, by name. */
-  items: S3Destination[]
+  destinations: ListedS3Destination
   /** The namespace they are kept in. */
   namespace: string
 }
@@ -13841,7 +13948,7 @@ export const getGetClusterBackupsUrl = () => {
 /**
  * @summary The cluster's backups through Velero: its locations with whether Velero reaches them, its
 schedules, and the newest hundred backups with how each went. Read as the person; Velero not
-installed is `state: not-installed`, and a refused read is named in `unreadable`.
+installed is the `error` `404`, and a refused list says so in its place.
  */
 export const getClusterBackups = async (
   options?: Parameters<typeof zeaburFetch>[1],
@@ -17081,8 +17188,8 @@ export const getGetProjectStorageUrl = (project: ProjectName) => {
 /**
  * @summary The `StorageClasses` a new volume of the project can use, and what each of its claims is
 on: the class, and the node its PersistentVolume is pinned to. Read as you: listing
-`StorageClasses` and getting PersistentVolumes are cluster-wide rights, and a refusal is named
-in `unreadable` instead of failing the answer.
+`StorageClasses` and getting PersistentVolumes are cluster-wide rights, and a refusal stands in
+its place instead of failing the answer.
  */
 export const getProjectStorage = async (
   project: ProjectName,
