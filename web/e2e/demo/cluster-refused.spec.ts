@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 
 import { expect, test } from "../fixtures"
 
@@ -38,8 +38,14 @@ test("without the right to read the components, the tab names it and the other t
   await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible()
 })
 
-/** Marks `resource` as refused in the answer to `path`, as the server does for one read of many. */
-const refuseOne = (page: Page, path: string, resource: { kind: string; group?: string }) =>
+/** Marks `resource` as refused in the answer to `path`, as the server does for one read of many.
+ * `empty` names the lists the refusal leaves empty. */
+const refuseOne = (
+  page: Page,
+  path: string,
+  resource: { kind: string; group?: string },
+  empty: string[] = [],
+) =>
   page.route(`**/api/v1/${path}`, async (route) => {
     if (route.request().method() !== "GET") return route.fallback()
     const response = await route.fetch()
@@ -51,7 +57,8 @@ const refuseOne = (page: Page, path: string, resource: { kind: string; group?: s
       message: `${resource.kind} is forbidden`,
       details: resource,
     }
-    await route.fulfill({ response, json: { ...answer, errors: [refusal] } })
+    const lists = Object.fromEntries(empty.map((name) => [name, []]))
+    await route.fulfill({ response, json: { ...answer, ...lists, errors: [refusal] } })
   })
 
 test("Backups name the one read that is refused", async ({ page }) => {
@@ -65,4 +72,29 @@ test("S3 destinations that may not be listed are not shown as none", async ({ pa
   await page.goto("/cluster/backups")
   const destinations = page.getByRole("region", { name: "S3 destinations" })
   await expect(destinations).toContainText("Seeing ConfigMaps needs more rights.")
+})
+
+/** Where `section` starts, from the top of the page. */
+const top = async (section: Locator) => (await section.boundingBox())?.y ?? Number.NaN
+
+test("a backup location that may not be read is not offered for setup", async ({ page }) => {
+  const refused = { kind: "backupstoragelocations", group: "velero.io" }
+  await refuseOne(page, "cluster/backups", refused, ["locations"])
+  await page.goto("/cluster/backups")
+  const location = page.getByRole("region", { name: "Where backups go" })
+  await expect(location).toContainText("a location couldn't be read")
+  await expect(location.getByRole("textbox")).toHaveCount(0)
+  const history = page.getByRole("region", { name: "Backups", exact: true })
+  expect(await top(history)).toBeLessThan(await top(location))
+})
+
+test("a backup schedule that may not be read is not offered for setup", async ({ page }) => {
+  const refused = { kind: "schedules", group: "velero.io" }
+  await refuseOne(page, "cluster/backups", refused, ["schedules"])
+  await page.goto("/cluster/backups")
+  const schedule = page.getByRole("region", { name: "Schedule" })
+  await expect(schedule).toContainText("a schedule couldn't be read")
+  await expect(schedule.getByRole("button", { name: "Review changes" })).toHaveCount(0)
+  const history = page.getByRole("region", { name: "Backups", exact: true })
+  expect(await top(history)).toBeLessThan(await top(schedule))
 })
