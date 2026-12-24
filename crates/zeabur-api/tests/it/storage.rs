@@ -187,6 +187,7 @@ mod tests {
             (&json!("local-path"), &json!(true), &json!("vps-3"))
         );
         assert_eq!(local["capacity"], "5Gi");
+        assert_eq!(local["requested"], "5Gi");
         let replicated = claims["files"];
         assert_eq!(replicated["pinned"], false);
         assert!(replicated.get("node").is_none());

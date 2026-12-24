@@ -71,12 +71,23 @@ const mount = (claimName: string, over: Partial<Schemas.Mount> = {}): Schemas.Mo
 describe("where a disk's data is", () => {
   test("a disk with copies names the servers that hold them, and outlives one", () => {
     const place = placeOf([copied("web-data", ["vps-3", "vps-1"])], longhorn)
-    expect(place).toEqual({ kind: "copies", wanted: 2, ready: 2, servers: ["vps-1", "vps-3"] })
+    expect(place).toEqual({
+      kind: "copies",
+      wanted: 2,
+      ready: 2,
+      spread: 2,
+      servers: ["vps-1", "vps-3"],
+    })
     expect(survivesOne(place)).toBe(true)
   })
 
   test("one usable copy of two does not outlive its server", () => {
     expect(survivesOne(placeOf([copied("web-data", ["vps-1"])], longhorn))).toBe(false)
+  })
+
+  test("two copies on one server are lost with it", () => {
+    const place = placeOf([copied("web-data", ["vps-1"], 2)], longhorn)
+    expect(survivesOne(place)).toBe(false)
   })
 
   test("replicas whose copies are on other servers name none for all", () => {
@@ -155,5 +166,8 @@ test("a larger size goes to every replica's disk that is still smaller", () => {
     [claim("data-db-0", { capacity: "10Gi" }), claim("data-db-1", { capacity: "20Gi" })],
   )
   expect(smallerClaims(read, ["data-db-0", "data-db-1"], "20Gi")).toEqual(["data-db-0"])
+  const growing = claim("data-db-1", { capacity: "10Gi", requested: "20Gi" })
+  const half = storage([longhorn], [claim("data-db-0", { capacity: "10Gi" }), growing])
+  expect(smallerClaims(half, ["data-db-0", "data-db-1"], "20Gi")).toEqual(["data-db-0"])
   expect(smallerClaims(undefined, ["data-db-0"], "20Gi")).toEqual(["data-db-0"])
 })

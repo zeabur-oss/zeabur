@@ -9843,6 +9843,13 @@ components:
           description: |-
             Whether the PersistentVolume may be used only on some nodes (a required node affinity);
             absent when it could not be read or there is none yet.
+        requested:
+          type:
+          - string
+          - "null"
+          description: |-
+            The size it asks for (`spec.resources.requests.storage`): larger than `capacity` while the
+            disk grows.
         storageClass:
           type:
           - string
