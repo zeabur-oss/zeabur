@@ -544,6 +544,7 @@ export const zhCN: Messages = {
   "projects.noOther": "每个 Namespace 都已是项目。",
   "projects.hidden": (n) => `你没有权限查看另外 ${n} 个项目。`,
   "projects.notRead": "无法读取",
+  "projects.partlyRead": "部分内容无法读取",
   "projects.filterOther": "筛选 Namespace",
   "projects.noOtherMatch": (query) => `没有匹配“${query}”的 Namespace。`,
   "projects.noneDenied": "请管理员新建项目，或授予你已有项目的访问权限。",

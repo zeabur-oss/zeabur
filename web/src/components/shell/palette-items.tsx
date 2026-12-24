@@ -11,6 +11,7 @@ import type { Translate } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { addressOf, objectKey } from "@/lib/objects"
 import type { Answers } from "@/model/pages"
+import { servicesIn } from "@/model/project"
 import { serviceTitle, domainsOf, serviceId, statusOf, type Service } from "@/model/service"
 
 export interface Item {
@@ -80,7 +81,7 @@ export function entryItems(e: Entries): Item[] {
 }
 
 function summaryItems({ t, groups, href }: Entries, summary: Summary): Item[] {
-  return (summary.services ?? []).map((s) => ({
+  return servicesIn(summary).map((s) => ({
     id: `service:${summary.name}/${serviceId(s)}`,
     group: groups.services,
     label: serviceTitle(s),

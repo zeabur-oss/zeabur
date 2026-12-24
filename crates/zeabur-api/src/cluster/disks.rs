@@ -80,7 +80,7 @@ impl Asked {
 /// The instant query `promql` of the metrics store, as the person.
 pub(crate) async fn ask(cluster: &dyn Cluster, state: &AppState, promql: &str) -> Asked {
     let store = metrics_store(cluster, &state.settings).await;
-    let mut unreadable: Vec<Status> = store.errors.clone().into_iter().collect();
+    let mut unreadable: Vec<Status> = store.stored.errors.clone().into_iter().collect();
     let encoded = form_urlencoded::Serializer::new(String::new())
         .append_pair("query", promql)
         .finish();

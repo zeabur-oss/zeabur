@@ -11,9 +11,16 @@ export type Listed<T> = { items: T[] } | { error: Status }
 export const listItems = <T>(list: Listed<T> | undefined): T[] | undefined =>
   list && "items" in list ? list.items : undefined
 
-/** Why the list was not read. */
-export const unreadError = <T>(list: Listed<T> | undefined): Status | undefined =>
-  list && "error" in list ? list.error : undefined
+/** An object from one read, as the server sends it: its fields, or why it was not read. */
+export type Loaded<T extends object> = T | { error: Status }
+
+/** What the read gave; `undefined` when it was not read. */
+export const loadedValue = <T extends object>(read: Loaded<T> | null | undefined): T | undefined =>
+  read && !("error" in read) ? read : undefined
+
+/** Why the list or the object was not read. */
+export const unreadError = (read: object | { error: Status } | null | undefined) =>
+  read && "error" in read ? (read.error as Status) : undefined
 
 export const isNotInstalled = (error: Read): boolean => error?.code === 404
 /** A 403, or a 401 when the cluster no longer accepts the credential. */

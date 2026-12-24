@@ -545,6 +545,7 @@ export const zhTW: Messages = {
   "projects.noOther": "每個 Namespace 都已是專案。",
   "projects.hidden": (n) => `你沒有權限檢視另外 ${n} 個專案。`,
   "projects.notRead": "無法讀取",
+  "projects.partlyRead": "部分內容無法讀取",
   "projects.filterOther": "篩選 Namespace",
   "projects.noOtherMatch": (query) => `沒有符合「${query}」的 Namespace。`,
   "projects.noneDenied": "請管理員新增專案，或授予你現有專案的存取權。",

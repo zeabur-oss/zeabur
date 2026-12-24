@@ -206,7 +206,7 @@ pub(crate) async fn set(
     write_key(
         cluster.as_ref(),
         &namespace,
-        stored.object.as_ref(),
+        &stored,
         CLUSTER_NAME_KEY,
         name.as_deref(),
     )

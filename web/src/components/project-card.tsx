@@ -17,10 +17,11 @@ import { StatusDot, StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { useSeen } from "@/lib/in-view"
 import type { ProjectSortKey, ProjectsSearch } from "@/routes/search"
+import { loadedValue } from "@/lib/status"
 import { projectsAsList } from "@/lib/stores"
 import { cn } from "@/lib/utils"
-import { compareProjects, matchesProject, restartsIn } from "@/model/project"
-import { domainsOf, hostUrl, type Domain, type Health, type Project } from "@/model/service"
+import { compareProjects, matchesProject, restartsIn, servicesIn, standing } from "@/model/project"
+import { domainsOf, hostUrl, type Domain, type Project } from "@/model/service"
 import {
   Empty,
   EmptyDescription,
@@ -71,16 +72,11 @@ function ProjectName({ project }: { project: ProjectItem }) {
 
 const quiet = "type-meta text-secondary"
 
-function worstOf(health: NonNullable<ProjectItem["health"]>): Health {
-  if (health.failing > 0) return "fail"
-  if (health.warning > 0) return "warn"
-  return health.progressing > 0 ? "progress" : "ok"
-}
-
 /** How many of the project's services are fine, or why that is not known. */
 function ProjectHealth({ project }: { project: ProjectItem }) {
   const t = useT()
-  const h = project.health
+  const state = standing(project)
+  const h = loadedValue(project.workloads)?.health
   if (project.deleting)
     return (
       <span className={cn("flex items-center gap-2", quiet)}>
@@ -88,18 +84,18 @@ function ProjectHealth({ project }: { project: ProjectItem }) {
         {t("project.deleting")}
       </span>
     )
-  if (!project.services || !h)
-    return <span className={quiet}>{project.read === "failed" ? t("projects.notRead") : "—"}</span>
+  if (state === "unread") return <span className={quiet}>{t("projects.notRead")}</span>
+  if (state === "partial") return <span className={quiet}>{t("projects.partlyRead")}</span>
+  if (!h || !state) return <span className={quiet}>—</span>
   if (h.services === 0) return <span className={quiet}>{t("home.noServices")}</span>
-  const health = worstOf(h)
   return (
     <span
       className={cn(
         "flex items-center gap-2 type-meta whitespace-nowrap tabular-nums",
-        health === "ok" ? "text-secondary" : "text-main",
+        state === "ok" ? "text-secondary" : "text-main",
       )}
     >
-      <StatusDot health={health} />
+      <StatusDot health={state} />
       {t("project.healthyOf", h.healthy, h.services)}
     </span>
   )
@@ -115,7 +111,7 @@ const troubles = [
 function ProjectTrouble({ project }: { project: ProjectItem }) {
   const t = useT()
   if (project.deleting) return null
-  const services = project.services ?? []
+  const services = servicesIn(project)
   for (const [health, words] of troubles) {
     const names = services.filter((s) => s.health === health).map((s) => s.name)
     const [first] = names
@@ -132,7 +128,7 @@ function ProjectTrouble({ project }: { project: ProjectItem }) {
 }
 
 const inTrouble = (project: ProjectItem) =>
-  !project.deleting && (project.services ?? []).some((s) => troubles.some(([h]) => h === s.health))
+  !project.deleting && servicesIn(project).some((s) => troubles.some(([h]) => h === s.health))
 
 function ProjectDescription({ project }: { project: ProjectItem }) {
   if (!project.description) return null

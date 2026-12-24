@@ -15528,6 +15528,16 @@ components:
         name:
           type: string
           description: The listener's name, a parent's `sectionName`.
+    Loaded_ProjectWorkloads:
+      oneOf:
+      - $ref: "#/components/schemas/ProjectWorkloads"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "An object that comes from one read: its fields, or why it was not read."
     LocalObjectRef:
       type: object
       description: |-
@@ -20778,13 +20788,6 @@ components:
           deleting:
             type: boolean
             description: Its namespace is being deleted (`Terminating`).
-          health:
-            oneOf:
-            - $ref: "#/components/schemas/ProjectHealth"
-              description: |-
-                How many of its services are healthy, rolling out, warning or failing. Only for adopted
-                projects, and absent when their workloads cannot be read.
-            - type: "null"
           id:
             type: string
             description: "`projects/<name>`."
@@ -20794,26 +20797,18 @@ components:
           origin:
             $ref: "#/components/schemas/ObjectReference"
             description: The namespace.
-          read:
-            oneOf:
-            - $ref: "#/components/schemas/WorkloadsRead"
-              description: How reading its workloads for `health` went. Only for adopted projects.
-            - type: "null"
-          services:
-            type:
-            - array
-            - "null"
-            items:
-              $ref: "#/components/schemas/ServiceSummary"
-            description: |-
-              Its services with their health, from the same read as `health`: sorted by kind, then
-              name, as in the project document. Only for adopted projects, and absent when their
-              workloads cannot be read.
           system:
             type: boolean
             description: |-
               The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
               adopted.
+          workloads:
+            oneOf:
+            - $ref: "#/components/schemas/Loaded_ProjectWorkloads"
+              description: |-
+                Its services and their health, or why its workloads were not read. Only for adopted
+                projects.
+            - type: "null"
       description: A project in the list.
     ProjectUsage:
       type: object
@@ -20845,6 +20840,31 @@ components:
           - string
           - "null"
           description: The window CPU is averaged over, as metrics-server writes it (`15s`).
+    ProjectWorkloads:
+      type: object
+      description: What a project in the list holds.
+      required:
+      - health
+      - services
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            What `health` does not count, because it could not be read: a kind of workload, the
+            pods, the builds or the databases.
+        health:
+          $ref: "#/components/schemas/ProjectHealth"
+          description: >-
+            How many of its services and databases are healthy, rolling out, warning or
+            failing.
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceSummary"
+          description: "Its services with their health: sorted by kind, then name, as in the project document."
     PrometheusRange:
       type: string
       description: How far back a history reaches.
@@ -25784,13 +25804,6 @@ components:
               description: A CronJob's schedule; absent for other kinds.
             - type: "null"
       description: A workload as lists show it.
-    WorkloadsRead:
-      type: string
-      description: How reading an adopted project's workloads for the list went.
-      enum:
-      - read
-      - refused
-      - failed
     WriteOp:
       type: string
       description: What a write does to its object.

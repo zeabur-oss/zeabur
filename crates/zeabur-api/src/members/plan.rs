@@ -1018,9 +1018,9 @@ pub(crate) async fn apply(
     }
     let issued = match requested {
         Some((name, seconds)) => {
-            let server = crate::settings::public_addresses::read(cluster, &state.settings)
-                .await
-                .api_server;
+            let (addresses, _) =
+                crate::settings::public_addresses::read(cluster, &state.settings).await;
+            let server = addresses.api_server;
             Some(
                 issue_token(cluster, name, seconds, server.as_deref(), applied.len())
                     .await
