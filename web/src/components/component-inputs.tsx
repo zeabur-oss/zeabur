@@ -1,58 +1,37 @@
-// The values a catalog component asks for before Zeabur installs it: the person's layer of each
-// chart release, and the value of each Secret key.
-import { lazy, Suspense, useState, type ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
+// What a catalog component asks for before Zeabur installs it: the settings that people choose, and
+// apart from them the rare ones and the chart's values as YAML.
+import { type ComponentProps, lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
 import { InputRow, NamespacesField, SwitchRow } from "@/components/input-field"
 import { Sheet } from "@/components/section"
+import { StorageClassField, useStorage } from "@/components/storage-class"
 import { useI18n, useT, type Translate } from "@/i18n"
 import {
-  entersList,
-  isLayer,
-  settingFields,
-  type Layer,
-  valueIn,
-  withValue,
-} from "@/model/component-settings"
-import { inputProblem, textOf, valueOf } from "@/model/inputs"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
+  type Fields,
+  givenLayer,
+  givenSecret,
+  hasMainFields,
+  isRare,
+  rowsOf,
+  type Values,
+} from "@/model/component-plan"
+import { isLayer, settingFields, type Layer, valueIn, withValue } from "@/model/component-settings"
+import { choicesOf, inputProblem, textOf, valueOf } from "@/model/inputs"
+import { classNamed } from "@/model/storage"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
 const MapInput = lazy(() => import("@/components/map-input").then((m) => ({ default: m.MapInput })))
 
-export type Values = Schemas.ComponentRequestValues
-
-/** What a plan asks for. */
-export type Fields = {
-  releases: Schemas.ComponentRelease[]
-  secrets: Schemas.ComponentSecret[]
+type InputsProps = {
+  fields: Fields
+  values: Values
+  /** Say what is wrong at each field. */
+  checked: boolean
+  onChange: (values: Values) => void
 }
-
-/** The plan's own arrays: the dialog compares them to tell a new plan. */
-export const fieldsOf = (plan: Fields): Fields => ({
-  releases: plan.releases,
-  secrets: plan.secrets,
-})
-
-export const isEmpty = (fields: Fields) =>
-  fields.releases.length === 0 && fields.secrets.length === 0
-
-export const isMissing = (fields: Fields) =>
-  fields.secrets.some((s) => s.state === "missing") ||
-  fields.releases.some((r) => r.problems.length > 0)
-
-const givenLayer = (values: Values, release: Schemas.ComponentRelease) =>
-  values[release.component]?.releases?.[release.release]
-
-const givenSecret = (values: Values, secret: Schemas.ComponentSecret) =>
-  values[secret.component]?.secrets?.[secret.key]
 
 const withLayer = (values: Values, release: Schemas.ComponentRelease, layer: unknown): Values => ({
   ...values,
@@ -74,46 +53,112 @@ const withSecret = (values: Values, secret: Schemas.ComponentSecret, value: stri
   },
 })
 
-/** The inputs that get a row; the YAML editor has a value inside a list. */
-const rowsOf = (release: Schemas.ComponentRelease) =>
-  release.inputs.filter(({ paths }) => !paths.some((path) => entersList(release.catalog, path)))
-
-/** Whether a form can show the release as fields, and not only as YAML. */
-const hasFields = (release: Schemas.ComponentRelease) =>
-  rowsOf(release).length > 0 || settingFields(release.schema).length > 0
-
-/** Something to set before an install without knowing the chart. */
-export const isOffered = (fields: Fields) =>
-  fields.secrets.some((s) => s.required) || fields.releases.some(hasFields)
-
-/** What the form says first: a key is missing, or the defaults are enough. */
-const introOf = (fields: Fields) => {
-  if (fields.secrets.some((s) => s.state === "missing")) return "components.fillRequired"
-  return isMissing(fields) ? undefined : "components.defaultsWork"
+/** The required keys and the settings of each component. */
+export function MainInputs({ fields, values, checked, onChange }: InputsProps) {
+  const required = fields.secrets.filter((s) => s.required)
+  const releases = fields.releases.filter(hasMainFields)
+  const components = [...new Set([...releases, ...required].map((f) => f.component))]
+  return components.map((component) => (
+    <section key={component} className="flex flex-col gap-2">
+      {components.length > 1 ? (
+        <h3 className="type-body font-medium text-main" translate="no">
+          {component}
+        </h3>
+      ) : null}
+      <Sheet>
+        <SecretRows
+          secrets={required.filter((s) => s.component === component)}
+          values={values}
+          checked={checked}
+          onChange={onChange}
+        />
+        {releases
+          .filter((r) => r.component === component)
+          .map((release) => (
+            <ReleaseFields
+              key={release.release}
+              release={release}
+              rare={false}
+              values={values}
+              checked={checked}
+              onChange={onChange}
+            />
+          ))}
+      </Sheet>
+    </section>
+  ))
 }
 
-/** The settings and required keys of each component, then the optional keys and every other value of
- * its charts as YAML, folded unless they are all there is or hold a problem. */
-export function InputsForm({
-  fields,
+/** The rare settings, the optional keys, and every other value of the charts as YAML. */
+export function OtherInputs({ fields, values, checked, onChange }: InputsProps) {
+  const t = useT()
+  const optional = fields.secrets.filter((s) => !s.required)
+  const releases = fields.releases.filter((r) => rowsOf(r).some(isRare))
+  return (
+    <>
+      {optional.length > 0 || releases.length > 0 ? (
+        <Sheet>
+          {releases.map((release) => (
+            <ReleaseFields
+              key={`${release.component}/${release.release}`}
+              release={release}
+              rare
+              values={values}
+              checked={checked}
+              onChange={onChange}
+            />
+          ))}
+          <SecretRows secrets={optional} values={values} checked={checked} onChange={onChange} />
+        </Sheet>
+      ) : null}
+      {fields.releases.map((release) => (
+        <FormField
+          key={`${release.component}/${release.release}`}
+          label={
+            fields.releases.length > 1
+              ? `${t("components.yaml")}${t("common.sep")}${release.release}`
+              : t("components.yaml")
+          }
+          hint={
+            release.inline
+              ? t("components.inputsHint", inputNames(release))
+              : t("components.releaseHint")
+          }
+          errors={checked ? problemsOfTheEditor(release, values) : []}
+        >
+          <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
+            <MapInput
+              label={release.release}
+              value={givenLayer(values, release) ?? release.layer}
+              onValue={(layer) => onChange(withLayer(values, release, layer))}
+            />
+          </Suspense>
+        </FormField>
+      ))}
+    </>
+  )
+}
+
+/** Whether the server refuses something that no field of `MainInputs` says. */
+export const isOtherRefused = (fields: Fields, values: Values) =>
+  fields.releases.some((release) => {
+    if (problemsOfTheEditor(release, values).length > 0) return true
+    const given = givenLayer(values, release) ?? release.layer
+    return (
+      isLayer(given) &&
+      rowsOf(release)
+        .filter(isRare)
+        .some((input) => fieldOf(release, given, input).problem)
+    )
+  })
+
+function SecretRows({
+  secrets,
   values,
   checked,
   onChange,
-  children,
-}: {
-  fields: Fields
-  values: Values
-  checked: boolean
-  onChange: (values: Values) => void
-  /** More for the folded part. */
-  children?: ReactNode
-}) {
-  const t = useT()
-  const offered = isOffered(fields)
-  const intro = introOf(fields)
-  const required = fields.secrets.filter((s) => s.required)
-  const optional = fields.secrets.filter((s) => !s.required)
-  const secretRow = (secret: Schemas.ComponentSecret) => (
+}: Omit<InputsProps, "fields"> & { secrets: Schemas.ComponentSecret[] }) {
+  return secrets.map((secret) => (
     <SecretRow
       key={`${secret.component}/${secret.key}`}
       secret={secret}
@@ -121,78 +166,7 @@ export function InputsForm({
       checked={checked}
       onChange={(value) => onChange(withSecret(values, secret, value))}
     />
-  )
-  const refused = checked && fields.releases.some((r) => problemsOfTheEditor(r, values).length > 0)
-  const [open, setOpen] = useState(!offered)
-  const components = [
-    ...new Set([...fields.releases.filter(hasFields), ...required].map((f) => f.component)),
-  ]
-  const named = components.length > 1
-  return (
-    <div className="flex flex-col gap-5">
-      {offered && intro ? <p className="type-body text-pretty text-secondary">{t(intro)}</p> : null}
-      {components.map((component) => {
-        const releases = fields.releases.filter((r) => r.component === component && hasFields(r))
-        return (
-          <section key={component} className="flex flex-col gap-2">
-            {named ? (
-              <h3 className="font-medium" translate="no">
-                {component}
-              </h3>
-            ) : null}
-            <Sheet>
-              {required.filter((s) => s.component === component).map(secretRow)}
-              {releases.map((release) => (
-                <ReleaseFields
-                  key={release.release}
-                  release={release}
-                  values={values}
-                  checked={checked}
-                  onChange={onChange}
-                />
-              ))}
-            </Sheet>
-          </section>
-        )
-      })}
-      <Collapsible open={open || refused} onOpenChange={setOpen}>
-        <CollapsibleTrigger variant="disclosure">
-          <CaretRightIcon aria-hidden="true" />
-          {t("components.advanced")}
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="flex flex-col gap-5 pt-3">
-            {optional.length > 0 ? <Sheet>{optional.map(secretRow)}</Sheet> : null}
-            {fields.releases.map((release) => (
-              <FormField
-                key={`${release.component}/${release.release}`}
-                label={
-                  fields.releases.length > 1
-                    ? `${t("components.yaml")}${t("common.sep")}${release.release}`
-                    : t("components.yaml")
-                }
-                hint={
-                  release.inline
-                    ? t("components.inputsHint", inputNames(release))
-                    : t("components.releaseHint")
-                }
-                errors={checked ? problemsOfTheEditor(release, values) : []}
-              >
-                <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
-                  <MapInput
-                    label={release.release}
-                    value={givenLayer(values, release) ?? release.layer}
-                    onValue={(layer) => onChange(withLayer(values, release, layer))}
-                  />
-                </Suspense>
-              </FormField>
-            ))}
-            {children}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
-  )
+  ))
 }
 
 function SecretRow({
@@ -242,19 +216,15 @@ function SecretRow({
   )
 }
 
-/** A row for each input of the release, else for each of its `settings` that a form draws,
- * editing its layer. */
+/** A row for each input of the release that is `rare` or not, else for each of its `settings` that
+ * a form draws, editing its layer. */
 function ReleaseFields({
   release,
+  rare,
   values,
   checked,
   onChange,
-}: {
-  release: Schemas.ComponentRelease
-  values: Values
-  checked: boolean
-  onChange: (values: Values) => void
-}) {
+}: Omit<InputsProps, "fields"> & { release: Schemas.ComponentRelease; rare: boolean }) {
   const given = givenLayer(values, release) ?? release.layer
   // A layer that is no map stays the YAML editor's to fix.
   if (!isLayer(given)) return null
@@ -296,20 +266,37 @@ function ReleaseFields({
         </div>
       )
     })
-  return rows.map((releaseInput) => {
-    const { input, paths } = releaseInput
-    const { text, fallback, problem } = fieldOf(release, given, releaseInput)
-    return (
-      <InputRow
-        key={input.name}
-        input={input}
-        value={text}
-        fallback={fallback}
-        problem={checked ? problem : undefined}
-        onChange={(next) => set(paths, next === "" ? undefined : valueOf(input.schema, next))}
-      />
-    )
-  })
+  return rows
+    .filter((row) => isRare(row) === rare)
+    .map((row) => {
+      const { input, paths } = row
+      const { text, fallback, problem } = fieldOf(release, given, row)
+      const Row = input.name === "storageClass" ? StorageClassRow : InputRow
+      return (
+        <Row
+          key={input.name}
+          input={input}
+          value={text}
+          fallback={fallback}
+          choices={choicesOf(input, text || fallback)}
+          problem={checked ? problem : undefined}
+          onChange={(next) => set(paths, next === "" ? undefined : valueOf(input.schema, next))}
+        />
+      )
+    })
+}
+
+/** The kinds of disk of the cluster. A class that the cluster does not list keeps a text field. */
+function StorageClassRow(props: ComponentProps<typeof InputRow>) {
+  // Every project reads the same classes, and every cluster has this namespace.
+  const storage = useStorage("kube-system")
+  const held = props.value || props.fallback
+  if (!classNamed(storage, held)) return <InputRow {...props} />
+  return (
+    <div className="px-5 py-4">
+      <StorageClassField storage={storage} value={held || undefined} onChange={props.onChange} />
+    </div>
+  )
 }
 
 /** The person's value of an input as text, the value that holds without it, and what is wrong. An
@@ -361,34 +348,3 @@ function hintOf(t: Translate, secret: Schemas.ComponentSecret, description: stri
   ]
   return t("common.sentences", parts)
 }
-
-/** Where each Secret key's value comes from. The steps show each release's layer. */
-export function InputsReview({ secrets }: { secrets: Schemas.ComponentSecret[] }) {
-  const t = useT()
-  if (secrets.length === 0) return null
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="type-meta font-medium text-muted-foreground">{t("components.values")}</h3>
-      <dl className="flex flex-col gap-1 text-sm">
-        {secrets.map((secret) => (
-          <div key={`${secret.component}/${secret.key}`} className="flex flex-wrap gap-x-4">
-            <dt className="font-mono break-all text-muted-foreground" translate="no">
-              {secret.key}
-            </dt>
-            <dd className="min-w-0 break-all whitespace-pre-wrap">{reviewOf(t, secret)}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  )
-}
-
-const reviews: Record<Schemas.InputState, (t: Translate) => string> = {
-  given: (t) => t("components.value.set"),
-  kept: (t) => t("components.value.kept"),
-  generated: (t) => t("components.value.generated"),
-  empty: (t) => t("components.value.empty"),
-  missing: (t) => t("components.value.empty"),
-}
-
-const reviewOf = (t: Translate, secret: Schemas.ComponentSecret) => reviews[secret.state](t)

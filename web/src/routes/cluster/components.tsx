@@ -5,10 +5,12 @@ import { getRouteApi } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isStatus, type Schemas } from "@/api/client"
-import { capabilitiesQuery, catalogQuery, componentHealthQuery } from "@/api/queries"
+import { isStatus } from "@/api/client"
+import { catalogQuery } from "@/api/queries"
+import { partNames, useComponentEntries } from "@/components/component-entries"
 import { useOpenComponent } from "@/components/component-installs"
 import { useComponentLoss, useComponentTitle } from "@/components/component-names"
+import { LogsLink } from "@/components/component-notices"
 import { FilterField } from "@/components/filter-field"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -16,23 +18,18 @@ import { ColumnNames, Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { type Locale, useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
-import { installs } from "@/lib/installs"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
   type ComponentEntry,
-  entriesOf,
+  type ComponentWord,
   idleMemory,
   installableOf,
   installedOf,
-  type Job,
   notHere,
-  partsOf,
 } from "@/model/component-list"
-import { ComponentDetails, LogsLink, nextStep } from "@/routes/cluster/component-details"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Section } from "@/routes/cluster/section"
-import type { ComponentsSearch } from "@/routes/search"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Empty,
@@ -43,27 +40,37 @@ import {
 
 const route = getRouteApi("/cluster/components")
 
+/** What a person does next about an installed component, by its state. */
+const nextStep: Partial<
+  Record<
+    ComponentWord,
+    "components.why" | "components.continue" | "components.applyChanges" | "components.update"
+  >
+> = {
+  installFailed: "components.why",
+  removeFailed: "components.why",
+  incomplete: "components.continue",
+  changed: "components.applyChanges",
+  update: "components.update",
+}
+
 type Installed = ReturnType<typeof installedOf>[number]
 
 export function ComponentsPage() {
   const t = useT()
-  const capabilities = useQuery(capabilitiesQuery)
-  if (capabilities.isError && isStatus(capabilities.error, 403))
+  const { entries, error, unread } = useComponentEntries()
+  if (error && isStatus(error, 403))
     return (
       <ClusterFrame tab="components">
-        <Forbidden
-          error={capabilities.error}
-          what={t("cluster.whatComponents")}
-          role="components"
-        />
+        <Forbidden error={error} what={t("cluster.whatComponents")} role="components" />
       </ClusterFrame>
     )
   return (
     <ClusterFrame tab="components">
-      {capabilities.data ? (
-        <Components list={capabilities.data} />
-      ) : capabilities.isError ? (
-        <Problem error={capabilities.error} />
+      {entries ? (
+        <Components entries={entries} unread={unread} />
+      ) : error ? (
+        <Problem error={error} />
       ) : (
         <LoadingRows label={t("common.loading")} rows={6} />
       )}
@@ -71,74 +78,37 @@ export function ComponentsPage() {
   )
 }
 
-/** The installs and removals of this tab, without the ones that ended well. */
-const useJobs = (): ReadonlyMap<string, Job> =>
-  new Map(
-    installs
-      .useValue()
-      .filter((i) => i.running || !i.plan?.done)
-      .map((i) => [i.id, { action: i.action, state: i.running ? "running" : "stopped" }]),
-  )
-
-/** Every component with its state, and whether the states could be read. */
-function useEntries(list: Schemas.Capability[]) {
-  const health = useQuery(componentHealthQuery)
-  const jobs = useJobs()
-  // A failed read leaves the last answer in `data`, which is no longer known to hold.
-  const known = health.isError ? undefined : health.data?.items
-  return { entries: entriesOf(list, known, jobs), unread: health.isError }
-}
-
-function Components({ list }: { list: Schemas.CapabilityList }) {
+function Components({ entries, unread }: { entries: ComponentEntry[]; unread: boolean }) {
   const { t, locale } = useI18n()
   const titleOf = useComponentTitle()
-  const { q = "", component } = route.useSearch()
+  const { q = "" } = route.useSearch()
   const navigate = route.useNavigate()
-  const { entries, unread } = useEntries(list.items)
-  const show = (patch: ComponentsSearch) =>
-    void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
-  const open = (id: string) => show({ component: id })
-
-  const partNames = (id: string) =>
-    entries.filter((e) => partsOf(id).includes(e.component.id)).map((e) => e.component.displayName)
+  const search = (value: string) =>
+    void navigate({ search: { q: value || undefined }, replace: true })
   const needle = q.trim().toLowerCase()
   const matches = (entry: ComponentEntry) =>
-    textOf(entry, titleOf(entry.component), locale, partNames(entry.component.id))
+    textOf(entry, titleOf(entry.component), locale, partNames(entries, entry.component.id))
       .toLowerCase()
       .includes(needle)
   const installed = installedOf(entries).filter(matches)
   const groups = installableOf(entries.filter(matches))
-  const opened = entries.find((e) => e.component.id === component)
 
   return (
     <>
       {entries.length > 0 ? (
-        <FilterField
-          value={q}
-          onChange={(value) => show({ q: value || undefined })}
-          label={t("components.search")}
-          slash
-        />
+        <FilterField value={q} onChange={search} label={t("components.search")} slash />
       ) : null}
       <InstalledSection
         entries={installed}
         memory={needle ? 0 : idleMemory(entries.filter((e) => e.installed?.installation))}
         unread={unread}
-        onOpen={open}
       />
       <Offline />
-      <InstallableSection groups={groups} onOpen={open} />
+      <InstallableSection groups={groups} />
       {needle && installed.length === 0 && groups.length === 0 ? (
-        <NoMatch onClear={() => show({ q: undefined })} />
+        <NoMatch onClear={() => search("")} />
       ) : null}
       <CatalogVersion />
-      {opened ? (
-        <ComponentDetails
-          entry={opened}
-          parts={partNames(opened.component.id)}
-          onClose={() => show({ component: undefined })}
-        />
-      ) : null}
     </>
   )
 }
@@ -148,12 +118,10 @@ function InstalledSection({
   entries,
   memory,
   unread,
-  onOpen,
 }: {
   entries: Installed[]
   memory: number
   unread: boolean
-  onOpen: (id: string) => void
 }) {
   const t = useT()
   const format = useQuantityFormat()
@@ -171,18 +139,12 @@ function InstalledSection({
       }
     >
       {unread ? <p className="type-meta text-secondary">{t("components.healthUnread")}</p> : null}
-      <InstalledList entries={entries} onOpen={onOpen} />
+      <InstalledList entries={entries} />
     </Section>
   )
 }
 
-function InstallableSection({
-  groups,
-  onOpen,
-}: {
-  groups: ReturnType<typeof installableOf>
-  onOpen: (id: string) => void
-}) {
+function InstallableSection({ groups }: { groups: ReturnType<typeof installableOf> }) {
   const t = useT()
   if (groups.length === 0) return null
   return (
@@ -204,7 +166,7 @@ function InstallableSection({
             <Sheet>
               <ul className="divide-y divide-v2-border">
                 {items.map((entry) => (
-                  <InstallableRow key={entry.component.id} entry={entry} onOpen={onOpen} />
+                  <InstallableRow key={entry.component.id} entry={entry} />
                 ))}
               </ul>
             </Sheet>
@@ -246,13 +208,13 @@ const textOf = (
   ].join(" ")
 
 /** The name of a row, which opens the component's details from anywhere on the row. */
-function RowTitle({ entry, onOpen }: { entry: ComponentEntry; onOpen: (id: string) => void }) {
-  const titleOf = useComponentTitle()
-  const title = titleOf(entry.component)
+function RowTitle({ entry }: { entry: ComponentEntry }) {
+  const title = useComponentTitle()(entry.component)
+  const open = useOpenComponent()
   return (
     <button
       type="button"
-      onClick={() => onOpen(entry.component.id)}
+      onClick={() => open(entry.component.id)}
       title={title}
       className="max-w-full truncate text-left text-sm font-medium text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
     >
@@ -261,13 +223,7 @@ function RowTitle({ entry, onOpen }: { entry: ComponentEntry; onOpen: (id: strin
   )
 }
 
-function InstalledList({
-  entries,
-  onOpen,
-}: {
-  entries: Installed[]
-  onOpen: (id: string) => void
-}) {
+function InstalledList({ entries }: { entries: Installed[] }) {
   const t = useT()
   return (
     <div className="@container">
@@ -281,7 +237,7 @@ function InstalledList({
         </ColumnNames>
         <ul aria-label={t("settings.installed")} className="divide-y divide-v2-border">
           {entries.map((entry) => (
-            <InstalledRow key={entry.component.id} entry={entry} onOpen={onOpen} />
+            <InstalledRow key={entry.component.id} entry={entry} />
           ))}
         </ul>
       </Sheet>
@@ -289,7 +245,7 @@ function InstalledList({
   )
 }
 
-function InstalledRow({ entry, onOpen }: { entry: Installed; onOpen: (id: string) => void }) {
+function InstalledRow({ entry }: { entry: Installed }) {
   const t = useT()
   const { memory } = useQuantityFormat()
   const lossOf = useComponentLoss()
@@ -301,7 +257,7 @@ function InstalledRow({ entry, onOpen }: { entry: Installed; onOpen: (id: string
     <li className="relative flex min-h-14 items-center gap-x-3 px-5 py-2.5 type-body hover:bg-v2-surface-hover @3xl:grid @3xl:grid-cols-component @3xl:gap-x-6">
       <StatusDot health={installed.health} className="@3xl:hidden" />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <RowTitle entry={entry} onOpen={onOpen} />
+        <RowTitle entry={entry} />
         <span className="max-w-full truncate type-meta text-secondary @3xl:hidden">
           {word}
           {t("common.sep")}
@@ -345,13 +301,7 @@ function RowAction({ entry: { component, installed } }: { entry: Installed }) {
   )
 }
 
-function InstallableRow({
-  entry,
-  onOpen,
-}: {
-  entry: ComponentEntry
-  onOpen: (id: string) => void
-}) {
+function InstallableRow({ entry }: { entry: ComponentEntry }) {
   const t = useT()
   const { memory } = useQuantityFormat()
   const install = useOpenComponent()
@@ -366,7 +316,7 @@ function InstallableRow({
   return (
     <li className="relative flex min-h-14 items-center gap-3 px-5 py-2.5 type-body hover:bg-v2-surface-hover">
       <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <RowTitle entry={entry} onOpen={onOpen} />
+        <RowTitle entry={entry} />
         <span className="max-w-full truncate type-meta text-secondary">
           <span translate="no">{component.displayName}</span>
           {note ? t("common.sep") : null}
