@@ -10,7 +10,7 @@
 //! # What changed before
 //!
 //! A change is never called the cause. The newest one came just before when it is at most
-//! [`CLOSE`] older than `since`, and nothing suggests that the replicas already failed when it was
+//! `CLOSE` older than `since`, and nothing suggests that the replicas already failed when it was
 //! made: either `since` is their first failure, or they are younger than the change.
 
 use axum::extract::State;
