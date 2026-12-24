@@ -25,9 +25,19 @@ pub struct MemoryFiles {
     pub nodes: BTreeMap<String, MemoryNode>,
     /// Paths whose writes are refused as on a read-only volume.
     pub read_only: Vec<String>,
+    /// The folder commands start in; `/` when absent.
+    pub working_dir: Option<String>,
+    /// The owner and permission bits of a file (`"999:999 600"`), by path; `0:0 644` when absent.
+    pub rights: BTreeMap<String, (String, String)>,
 }
 
 const MODIFIED: i64 = 1_760_000_000;
+
+/// Whether `path` is inside `folder`, which is empty for `/`.
+fn below(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
 
 impl MemoryFiles {
     /// Adds a file, and the folders above it.
@@ -148,6 +158,13 @@ impl MemoryFiles {
             .collect()
     }
 
+    fn rights_of(&self, path: &str) -> (String, String) {
+        self.rights
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| ("0:0".to_owned(), "644".to_owned()))
+    }
+
     fn writable(&self, path: &str) -> bool {
         !self.read_only.iter().any(|ro| {
             FilePath::parse(path)
@@ -188,6 +205,66 @@ impl MemoryFiles {
                     None => fail(format!("find: '{start}': No such file or directory")),
                 }
             }
+            [
+                "find",
+                start,
+                "-mindepth",
+                "1",
+                rest @ ..,
+                "-iname",
+                pattern,
+                "-print0",
+            ] => {
+                let folder = start.strip_suffix("/.").unwrap_or(start);
+                let pruned: Vec<&str> = rest.iter().filter_map(|a| a.strip_prefix("/.")).collect();
+                let text = pattern.trim_matches('*').replace('\\', "").to_lowercase();
+                let found: Vec<u8> = self
+                    .nodes
+                    .keys()
+                    .filter(|path| below(path, folder))
+                    .filter(|path| !pruned.iter().any(|p| path == p || below(path, p)))
+                    .filter(|path| {
+                        let name = path.rsplit('/').next().unwrap_or_default();
+                        name.to_lowercase().contains(&text)
+                    })
+                    .filter_map(|path| path.strip_prefix(folder))
+                    .flat_map(|rest| format!("{start}{rest}\0").into_bytes())
+                    .collect();
+                ok(found)
+            }
+            [
+                "find",
+                path,
+                "-type",
+                "f",
+                "-exec",
+                "stat",
+                "-c",
+                "%s",
+                "--",
+                "{}",
+                "+",
+            ] => {
+                let sizes: String = self
+                    .nodes
+                    .iter()
+                    .filter(|(at, _)| at == path || below(at, path))
+                    .filter_map(|(_, node)| match node {
+                        MemoryNode::File(data) => Some(format!("{}\n", data.len())),
+                        MemoryNode::Directory | MemoryNode::Link(_) => None,
+                    })
+                    .collect();
+                ok(sizes.into_bytes())
+            }
+            ["stat", "-c", "%u:%g %a", "--", path] => {
+                if self.node(path).is_none() {
+                    return fail(format!(
+                        "stat: can't stat '{path}': No such file or directory"
+                    ));
+                }
+                let (owner, mode) = self.rights_of(path);
+                ok(format!("{owner} {mode}\n").into_bytes())
+            }
             ["stat", rest @ ..] => {
                 let (follow, rest) = match rest {
                     ["-L", rest @ ..] => (true, rest),
@@ -211,6 +288,9 @@ impl MemoryFiles {
                 }
                 let code = i32::from(!err.is_empty());
                 (ExitStatus::Exited(code), out, err)
+            }
+            ["readlink", "-f", "--", "."] => {
+                ok(format!("{}\n", self.working_dir.as_deref().unwrap_or("/")).into_bytes())
             }
             ["readlink", "-f", "--", path] => self.resolve(path).map_or_else(
                 || (ExitStatus::Exited(1), Vec::new(), Vec::new()),
@@ -236,6 +316,20 @@ impl MemoryFiles {
                 let size = data.len() as u64;
                 let mut out = files::entry_header(member, flag, size, 0);
                 out.extend_from_slice(&data);
+                for (at, node) in &self.nodes {
+                    let (Some(rest), MemoryNode::File(data)) = (at.strip_prefix(&path), node)
+                    else {
+                        continue;
+                    };
+                    if !rest.starts_with('/') {
+                        continue;
+                    }
+                    let size = data.len() as u64;
+                    let name = format!("{member}{rest}");
+                    out.extend(files::entry_header(&name, tar::EntryType::Regular, size, 0));
+                    out.extend_from_slice(data);
+                    out.resize(out.len().next_multiple_of(512), 0);
+                }
                 out.extend(files::archive_end(size));
                 ok(out)
             }
@@ -278,26 +372,48 @@ impl MemoryFiles {
                     ok(Vec::new())
                 }
             }
-            ["mv", "--", from, to] => {
-                if !self.writable(from) || !self.writable(to) {
-                    return fail(format!("mv: can't rename '{from}': Read-only file system"));
-                }
-                let moved: Vec<(String, MemoryNode)> = self
-                    .nodes
-                    .iter()
-                    .filter(|(path, _)| {
-                        path.as_str() == *from
-                            || path.strip_prefix(*from).is_some_and(|r| r.starts_with('/'))
-                    })
-                    .map(|(p, n)| (p.clone(), n.clone()))
-                    .collect();
-                if moved.is_empty() {
+            ["chown", owner, "--", path] => {
+                let (_, mode) = self.rights_of(path);
+                self.rights
+                    .insert((*path).to_owned(), ((*owner).to_owned(), mode));
+                ok(Vec::new())
+            }
+            ["chmod", mode, "--", path] => {
+                let (owner, _) = self.rights_of(path);
+                self.rights
+                    .insert((*path).to_owned(), (owner, (*mode).to_owned()));
+                ok(Vec::new())
+            }
+            ["mv", "-f", "--", from, to] => {
+                let Some(node) = self.nodes.remove(*from) else {
                     return fail(format!(
                         "mv: can't rename '{from}': No such file or directory"
                     ));
+                };
+                let rights = self.rights_of(from);
+                self.rights.remove(*from);
+                self.rights.insert((*to).to_owned(), rights);
+                self.nodes.insert((*to).to_owned(), node);
+                ok(Vec::new())
+            }
+            [program @ "mv", "--", from, to] | [program @ "cp", "-a", "--", from, to] => {
+                let moves = *program == "mv";
+                if (moves && !self.writable(from)) || !self.writable(to) {
+                    return fail(format!("{program}: '{to}': Read-only file system"));
                 }
-                for (path, node) in moved {
-                    self.nodes.remove(&path);
+                let taken: Vec<(String, MemoryNode)> = self
+                    .nodes
+                    .iter()
+                    .filter(|(path, _)| path == from || below(path, from))
+                    .map(|(p, n)| (p.clone(), n.clone()))
+                    .collect();
+                if taken.is_empty() {
+                    return fail(format!("{program}: '{from}': No such file or directory"));
+                }
+                for (path, node) in taken {
+                    if moves {
+                        self.nodes.remove(&path);
+                    }
                     let rest = path.strip_prefix(*from).unwrap_or_default();
                     self.nodes.insert(format!("{to}{rest}"), node);
                 }
@@ -307,10 +423,8 @@ impl MemoryFiles {
                 if !self.writable(path) {
                     return fail(format!("rm: can't remove '{path}': Read-only file system"));
                 }
-                self.nodes.retain(|p, _| {
-                    p.as_str() != *path
-                        && !p.strip_prefix(*path).is_some_and(|r| r.starts_with('/'))
-                });
+                self.nodes
+                    .retain(|p, _| p.as_str() != *path && !below(p, path));
                 ok(Vec::new())
             }
             _ => (ExitStatus::CommandNotFound, Vec::new(), Vec::new()),

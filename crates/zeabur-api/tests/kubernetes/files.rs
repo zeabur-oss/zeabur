@@ -262,10 +262,11 @@ async fn odd_names_stay_whole(app: &Router, base: &str) {
         app,
         "POST",
         &format!("{base}/moves"),
-        Some(&json!({"path": "/data/reports/-rf", "name": "renamed -rf"})),
+        Some(&json!({"path": "/data/reports/-rf", "to": "/data/reports/renamed -rf"})),
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    folders_are_copied_searched_and_packed(app, base).await;
     let (status, _) = send(
         app,
         "DELETE",
@@ -297,6 +298,61 @@ async fn odd_names_stay_whole(app: &Router, base: &str) {
         .await;
         assert!(!names(&listing).contains(&"pwned".to_owned()), "{listing}");
     }
+}
+
+/// The copy, move across mounts, search and archive commands, with the image's own tools.
+async fn folders_are_copied_searched_and_packed(app: &Router, base: &str) {
+    let post = async |what: &str, body: Value| {
+        send(app, "POST", &format!("{base}/{what}"), Some(&body)).await
+    };
+    let copy = json!({"path": "/data/reports", "to": "/tmp/-copied"});
+    let (status, answer) = post("copies", copy.clone()).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    let (status, _) = post("copies", copy).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let back = json!({"path": "/tmp/-copied", "to": "/data/moved here"});
+    let (status, answer) = post("moves", back).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+
+    let (status, found) = send(
+        app,
+        "GET",
+        &format!(
+            "{base}/matches?{}",
+            query(&[("path", "/"), ("filter", "$(TOUCH")])
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    let mut folders: Vec<&str> = found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["folder"].as_str().unwrap())
+        .collect();
+    folders.sort_unstable();
+    assert_eq!(folders, ["/data/moved here", "/data/reports"], "{found}");
+
+    let request = Request::get(format!(
+        "{base}/archive?{}",
+        query(&[("path", "/data/moved here")])
+    ))
+    .body(Body::empty())
+    .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert!(bytes.windows(9).any(|w| w == b"a;b|c&d\0\0"));
+
+    let (status, _) = send(
+        app,
+        "DELETE",
+        &format!("{base}/entries?{}", query(&[("path", "/data/moved here")])),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
 /// A Secret's files: named, never read.
