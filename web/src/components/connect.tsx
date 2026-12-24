@@ -27,7 +27,7 @@ import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-export interface Choice {
+interface Choice {
   /** `kind/name` of each service picked. */
   picked: string[]
   /** As typed; the suggested name until then. */
@@ -130,13 +130,12 @@ function EngineOption({
   )
 }
 
-export function ConnectFields({
+function ConnectFields({
   database,
   targets,
   choice,
   onChange,
   fixed = false,
-  optional = false,
   tried = false,
 }: {
   database: Connectable
@@ -145,29 +144,17 @@ export function ConnectFields({
   onChange: (choice: Choice) => void
   /** The caller chose the service: no list. */
   fixed?: boolean
-  /** Picking none is fine (a new database). */
-  optional?: boolean
   tried?: boolean
 }) {
   const t = useT()
   const id = useId()
-  const { fresh: picked, name, problem } = namingOf(database, targets, choice)
-  const full = { ...choice, name, bucket: bucketOf(database, choice) }
-  const toggle = (key: string, on: boolean) =>
-    onChange({
-      ...choice,
-      picked: on ? [...choice.picked, key] : choice.picked.filter((k) => k !== key),
-    })
   return (
     <div className="flex flex-col gap-4">
       {fixed ? null : (
         <div className="flex flex-col gap-1.5">
           <span className="w-fit type-body font-medium text-main" id={`${id}-services`}>
-            {optional ? t("connect.action") : t("connect.services")}
+            {t("connect.services")}
           </span>
-          {optional ? (
-            <span className="type-body text-secondary">{t("connect.servicesHint")}</span>
-          ) : null}
           {targets.length === 0 ? (
             <p className="type-meta text-muted-foreground">{t("connect.noTargets")}</p>
           ) : (
@@ -184,7 +171,7 @@ export function ConnectFields({
                       id={`${id}-${key}`}
                       checked={already || choice.picked.includes(key)}
                       disabled={already}
-                      onCheckedChange={(on) => toggle(key, on)}
+                      onCheckedChange={(on) => onChange(toggled(choice, key, on))}
                     />
                     <Label htmlFor={`${id}-${key}`} className="min-w-0 flex-1">
                       <span className="truncate type-mono" translate="no">
@@ -203,55 +190,137 @@ export function ConnectFields({
           )}
         </div>
       )}
-      {picked.length > 0 ? (
-        <>
-          <FormField
-            label={t("connect.variable")}
-            errors={
-              (tried || choice.name !== undefined) && problem ? [nameProblemText(t, problem)] : []
-            }
-          >
-            <TrimmedInput
-              size="sm"
-              mono
-              value={name}
-              autoComplete="off"
-              spellCheck={false}
-              onValue={(name) => onChange({ ...choice, name })}
-            />
-          </FormField>
-          <EngineOption database={database} choice={choice} onChange={onChange} />
-          <div className="flex flex-col gap-1.5">
-            <span className="w-fit type-body font-medium text-main">{t("connect.adds")}</span>
-            <ul className="flex flex-col">
-              {picked.map((s) => (
-                <li
-                  key={keyOf(s)}
-                  className="flex flex-col gap-x-4 gap-y-0.5 border-t border-rule py-2 sm:flex-row"
-                >
-                  {picked.length > 1 || !fixed ? (
-                    <span
-                      className="shrink-0 type-meta text-muted-foreground sm:w-32"
-                      translate="no"
-                    >
-                      {s.name}
-                    </span>
-                  ) : null}
-                  <span className="min-w-0 type-mono wrap-anywhere" translate="no">
-                    {variablesFor(database, s, full)
-                      .map((e) => e.name)
-                      .join(", ")}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <p className="type-meta text-muted-foreground">
-              {connectNote(t, database, name, choice.extras)}
-            </p>
-          </div>
-        </>
-      ) : null}
+      <ConnectionVariables
+        database={database}
+        targets={targets}
+        choice={choice}
+        onChange={onChange}
+        named={!fixed}
+        tried={tried}
+      />
     </div>
+  )
+}
+
+interface ConnectionProps {
+  database: Connectable
+  targets: Service[]
+  choice: Choice
+  onChange: (choice: Choice) => void
+}
+
+const toggled = (choice: Choice, key: string, on: boolean): Choice => ({
+  ...choice,
+  picked: on ? [...choice.picked, key] : choice.picked.filter((k) => k !== key),
+})
+
+/** The variables the picked services get; nothing while none is picked. */
+export function ConnectionVariables({
+  database,
+  targets,
+  choice,
+  onChange,
+  named = true,
+  tried,
+}: ConnectionProps & {
+  /** Name the service even when it is the only one. */
+  named?: boolean
+  tried: boolean
+}) {
+  const t = useT()
+  const { fresh: picked, name, problem } = namingOf(database, targets, choice)
+  const full = { ...choice, name, bucket: bucketOf(database, choice) }
+  if (picked.length === 0) return null
+  return (
+    <>
+      <FormField
+        label={t("connect.variable")}
+        errors={
+          (tried || choice.name !== undefined) && problem ? [nameProblemText(t, problem)] : []
+        }
+      >
+        <TrimmedInput
+          size="sm"
+          mono
+          value={name}
+          autoComplete="off"
+          spellCheck={false}
+          onValue={(name) => onChange({ ...choice, name })}
+        />
+      </FormField>
+      <EngineOption database={database} choice={choice} onChange={onChange} />
+      <div className="flex flex-col gap-1.5">
+        <span className="w-fit type-body font-medium text-main">{t("connect.adds")}</span>
+        <ul className="flex flex-col">
+          {picked.map((s) => (
+            <li
+              key={keyOf(s)}
+              className="flex flex-col gap-x-4 gap-y-0.5 border-t border-rule py-2 sm:flex-row"
+            >
+              {picked.length > 1 || named ? (
+                <span className="shrink-0 type-meta text-muted-foreground sm:w-32" translate="no">
+                  {s.name}
+                </span>
+              ) : null}
+              <span className="min-w-0 type-mono wrap-anywhere" translate="no">
+                {variablesFor(database, s, full)
+                  .map((e) => e.name)
+                  .join(", ")}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="type-meta text-muted-foreground">
+          {connectNote(t, database, name, choice.extras)}
+        </p>
+      </div>
+    </>
+  )
+}
+
+/** The services that will use a database or store the form creates, picked in a row. */
+export function UsedBy({ database, targets, choice, onChange }: ConnectionProps) {
+  const t = useT()
+  const id = useId()
+  const { fresh: picked, name } = namingOf(database, targets, choice)
+  const names = t(
+    "common.list",
+    picked.map((s) => s.name),
+  )
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2">
+      <legend className="mb-2 type-body font-medium text-main">{t("connect.usedBy")}</legend>
+      {targets.length > 0 ? (
+        <div className="flex max-h-56 flex-wrap gap-x-5 gap-y-2 overflow-y-auto">
+          {targets.map((s) => {
+            const key = keyOf(s)
+            return (
+              <span key={key} className="flex min-w-0 items-center gap-2">
+                <Checkbox
+                  id={`${id}-${key}`}
+                  checked={choice.picked.includes(key)}
+                  onCheckedChange={(on) => onChange(toggled(choice, key, on))}
+                />
+                <label
+                  htmlFor={`${id}-${key}`}
+                  translate="no"
+                  className="min-w-0 type-body text-main"
+                >
+                  {s.name}
+                </label>
+              </span>
+            )
+          })}
+        </div>
+      ) : null}
+      <p className="type-meta text-secondary">
+        {targets.length === 0
+          ? t("connect.noTargets")
+          : picked.length > 0
+            ? t("connect.usedByPicked", names, name)
+            : t("connect.usedByHint")}
+      </p>
+    </fieldset>
   )
 }
 
@@ -394,8 +463,8 @@ export function useNewConnections(project: string, pending: Connectable) {
   const { fresh: picked, name, problem } = namingOf(pending, targets, choice)
   return {
     fieldProps: { database: pending, targets, choice, onChange: setChoice },
-    reset: () => setChoice((c) => newChoice(c.picked)),
     problem: picked.length > 0 ? problem : undefined,
+    any: picked.length > 0,
     changes: () =>
       connectChanges(pending, picked, { ...choice, name, bucket: bucketOf(pending, choice) }),
     notes: () =>

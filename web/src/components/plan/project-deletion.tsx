@@ -16,7 +16,7 @@ import type { PlanAsk } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT, type Translate } from "@/i18n"
-import { backUpNowSummary, canBackUpNow } from "@/model/databases"
+import { backUpNowSummary } from "@/model/databases"
 import {
   backupFates,
   dataFate,
@@ -155,7 +155,7 @@ function Deletion({
   const databaseAction = (name: string, coverage: Coverage): ReactNode => {
     const database = databases.find((d) => d.name === name)
     if (recentBackup(lastOf(coverage)) || !database) return null
-    if (!canBackUpNow(database.engine) || !database.backups.ready) return null
+    if (!database.backupAbilities?.onDemand || !database.backups.ready) return null
     return backUpButton(() => {
       setFailure(undefined)
       void zeabur
