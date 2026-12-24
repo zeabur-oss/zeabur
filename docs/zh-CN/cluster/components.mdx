@@ -185,6 +185,14 @@ kubectl delete helmchartconfig traefik -n kube-system
 
 随后 helm-controller 会用发行版原本的值重新升级 chart。
 
+## 解除封禁
+
+如果有访客打不开你的网站，可能是被 CrowdSec 封禁了。在组件页点击“拦截攻击”，面板会显示封禁功能是否正常，也会列出封禁中的地址、封禁原因和解除时间。
+
+点击地址旁的“解除封禁”，再选择多久之内不要再封禁它。访客一分钟内就能连上。
+
+Zeabur OSS 会用你的账号，在 CrowdSec 的 Pod 里运行它的 `cscli` 命令来读取和修改名单，所以你需要在 CrowdSec 的命名空间 `create` `pods/exec` 的权限。
+
 ## 移除组件
 
 要移除 Zeabur 开源版安装的组件，请点击组件，再点击**移除**。Zeabur 开源版会先列出哪些功能会停用、哪些数据库或服务正在使用它，以及会保留的内容，例如 CRD 和密钥。确认后再点击**移除**。Zeabur 开源版会按相反的顺序删除组件的对象。删除 Chart 后，helm-controller 会卸载这个 Chart。如果还有其他已安装的组件依赖这个组件，或者这个组件的自定义资源仍有对象在使用，Zeabur 开源版会拒绝移除，并列出具体是哪些。在使用的对象包括 Zeabur 开源版为其他组件写入的对象，以及在这个组件自身 Namespace 之外的对象。
