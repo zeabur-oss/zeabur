@@ -45,9 +45,9 @@ check "first-load CSS" "$css" 24576
 
 # The usage history's charts (shadcn/ui's Chart, Recharts) load on their own once a service page
 # shows history, never with the first page; their chunk has a budget of its own.
-charts=("$dist"/assets/history-chart-*.js)
+charts=("$dist"/assets/trend-chart-*.js)
 if [[ ! -e "${charts[0]}" ]]; then
-  echo "error: no history-chart chunk in $dist/assets" >&2
+  echo "error: no trend-chart chunk in $dist/assets" >&2
   status=1
 else
   chart=0

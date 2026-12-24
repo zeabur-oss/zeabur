@@ -4,7 +4,9 @@ import type { Schemas } from "@/api/client"
 import type { Pod, Service } from "@/model/service"
 import {
   colours,
+  historyState,
   measured,
+  nearLimit,
   notesFor,
   outOfMemory,
   podsAtEnd,
@@ -15,6 +17,7 @@ import {
   total,
   usageBar,
   type ProjectUsage,
+  type ServiceMetrics,
 } from "@/model/usage"
 import {
   container,
@@ -158,6 +161,12 @@ describe("live usage", () => {
     expect(over.map((n) => n.kind)).toStrictEqual(["memory-over-request"])
   })
 
+  test("a replica is near its maximum from 90%, and never without one", () => {
+    expect(nearLimit(231 * MiB, 256 * MiB)).toBe(true)
+    expect(nearLimit(200 * MiB, 256 * MiB)).toBe(false)
+    expect(nearLimit(200 * MiB)).toBe(false)
+  })
+
   test("the services table shows a service only with a measured replica", () => {
     expect(serviceUsage(web, usage([["web-1", 40, 255 * MiB]]))).toStrictEqual({
       cpu: 40,
@@ -193,6 +202,24 @@ describe("history", () => {
     expect(podsAtEnd(series)).toBe(1)
     expect(podsAtEnd([{ pod: "a", values: [1, null] }])).toBe(1)
     expect(podsAtEnd([])).toBe(0)
+  })
+
+  test("no store, a refused read, a failed read and no data are four states", () => {
+    const answered = (samples: ServiceMetrics["samples"]): ServiceMetrics => ({
+      id: "projects/shop/services/deployment/web/metrics",
+      source: { service: "observability/vm:8428", via: "service-proxy" },
+      range: "1h",
+      step: 15,
+      end: "2026-11-29T09:00:00Z",
+      samples,
+      errors: [],
+    })
+    const unread = (code: number) =>
+      historyState(answered({ error: { code, reason: "", message: "" } }), false)
+    expect([404, 403, 503].map(unread)).toStrictEqual(["not-installed", "refused", "failed"])
+    expect(historyState(answered({ items: [] }), false)).toBe("empty")
+    expect(historyState(undefined, true)).toBe("failed")
+    expect(historyState(undefined, false)).toBe("loading")
   })
 
   test("samples are placed on the range's steps, each pod a line, without a sample a gap", () => {

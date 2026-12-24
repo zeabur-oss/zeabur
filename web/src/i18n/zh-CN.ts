@@ -3622,7 +3622,6 @@ export const zhCN: Messages = {
   "usage.liveHint":
     "数值是近似值，来自 metrics-server，大约每 15 秒测量一次。内存是 working set，也就是 kubelet 判断时看的数字。刻度是每个副本的预留量（request），条的末端是上限（limit），没有上限时画成斜线。",
   "usage.cores": (n) => `${n} 核心`,
-  "usage.coresUnit": "核心",
   "usage.usedWord": (v) => `已用 ${v}`,
   "usage.reservedWord": (v) => `预留 ${v}`,
   "usage.maxWord": (v) => `上限 ${v}`,
@@ -3630,6 +3629,10 @@ export const zhCN: Messages = {
   "usage.noReserved": "没有预留量",
   "usage.acrossPods": (n) => `（${n} 个副本合计）`,
   "usage.ofMax": (pct) => `上限的 ${pct}`,
+  "usage.together": (n) => `${n} 个副本合计`,
+  "usage.shareOfMax": (pct, v) => `上限 ${v} 的 ${pct}`,
+  "usage.maxEach": (v) => `每个副本上限 ${v}`,
+  "usage.reservedEach": (v) => `每个副本预留 ${v}`,
   "usage.sampledOf": (a, b) => `已测量 ${a}/${b} 个副本`,
   "usage.perPodTemplate": (n, cpu, memory) =>
     `每个副本（×${n}）：CPU ${cpu}，内存 ${memory}（预留量 / 上限）`,
@@ -3639,6 +3642,8 @@ export const zhCN: Messages = {
     `${pod} 上次停止是因为内存用量超过上限。如果再次发生，请调高内存上限。`,
   "usage.outOfMemoryMany": (n) =>
     `${n} 个副本上次停止是因为内存用量超过上限。如果再次发生，请调高内存上限。`,
+  "usage.nearMax": (pod, pct) => `${pod} 的内存用量已达上限的 ${pct}。超过上限时，副本会重启。`,
+  "usage.changeMax": "调整上限",
   "usage.needsMetricsServer": "实时用量需要 metrics-server。",
   "usage.install": "安装",
   "usage.whatLive": "查看实时用量",
@@ -3663,8 +3668,6 @@ export const zhCN: Messages = {
   "usage.rangeLong.6h": "6 小时",
   "usage.rangeLong.24h": "24 小时",
   "usage.rangeLong.7d": "7 天",
-  "usage.reservedLine": "预留量",
-  "usage.maxLine": "上限",
   "usage.chartLabel": (metric, range) => `${metric}，最近 ${range}`,
   "usage.noSampleShort": "没有数据",
   "usage.replacedPods": (n) => `${n} 个已替换的副本（淡色）`,
@@ -3673,6 +3676,7 @@ export const zhCN: Messages = {
   "usage.restartsUnknown": "重启次数未知",
   "usage.restartsUnknownHint": "指标存储服务没有收集 kube-state-metrics，所以没有重启次数。",
   "usage.needsStore": "历史数据需要指标存储服务。",
+  "usage.needsStoreWhat": "安装后可以查看最近 7 天的用量变化，以及副本重启的时间。",
   "usage.installVm": "安装 VictoriaMetrics",
   "usage.chooseStore": "改用其他存储服务",
   "usage.needsStoreHint": (service) =>
@@ -3685,7 +3689,8 @@ export const zhCN: Messages = {
   "usage.noSeries": (name, range) => `最近 ${range} 没有 ${name} 的数据。`,
   "usage.noSeriesHint":
     "存储服务有响应，但没有这些副本的数据：可能没有收集此节点的容器指标，或没有保留这么久。",
-  "usage.source": "来源",
+  "usage.source": "历史数据来自",
+  "usage.liveSource": "当前用量来自 metrics-server",
   "usage.stepSeconds": (n) => `每 ${n} 秒一个数据点`,
   "usage.stepMinutes": (n) => `每 ${n} 分钟一个数据点`,
   "usage.tenancy": "谁可以查看",

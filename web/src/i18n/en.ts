@@ -4001,7 +4001,6 @@ export const en = {
   "usage.liveHint":
     "Approximate values from metrics-server, measured about every 15 seconds. Memory is the working set, the figure the kubelet acts on. The tick marks what each replica reserves (its request); the bar ends at its maximum (its limit) and is hatched when there is none.",
   "usage.cores": (n: string) => (n === "1" ? "1 core" : `${n} cores`),
-  "usage.coresUnit": "cores",
   "usage.usedWord": (v: string) => `${v} used`,
   "usage.reservedWord": (v: string) => `${v} reserved`,
   "usage.maxWord": (v: string) => `max ${v}`,
@@ -4009,6 +4008,10 @@ export const en = {
   "usage.noReserved": "nothing reserved",
   "usage.acrossPods": (n: number) => `of ${n} replicas`,
   "usage.ofMax": (pct: string) => `${pct} of max`,
+  "usage.together": (n: number) => `${n} replicas combined`,
+  "usage.shareOfMax": (pct: string, v: string) => `${pct} of max ${v}`,
+  "usage.maxEach": (v: string) => `max ${v} per replica`,
+  "usage.reservedEach": (v: string) => `${v} reserved per replica`,
   "usage.sampledOf": (a: number, b: number) => `${a}/${b} replicas measured`,
   "usage.perPodTemplate": (n: number, cpu: string, memory: string) =>
     `Each replica (×${n}): CPU ${cpu}, memory ${memory} (reserved / max)`,
@@ -4018,6 +4021,9 @@ export const en = {
     `${pod} last stopped because it went over its memory maximum. Raise the maximum if this happens again.`,
   "usage.outOfMemoryMany": (n: number) =>
     `${n} replicas last stopped because they went over their memory maximum. Raise the maximum if this happens again.`,
+  "usage.nearMax": (pod: string, pct: string) =>
+    `${pod} uses ${pct} of its memory maximum. If it goes over, the replica is restarted.`,
+  "usage.changeMax": "Change the maximum",
   "usage.needsMetricsServer": "Live usage needs metrics-server.",
   "usage.install": "Install",
   "usage.whatLive": "Seeing live usage",
@@ -4046,8 +4052,6 @@ export const en = {
   "usage.rangeLong.6h": "6 hours",
   "usage.rangeLong.24h": "24 hours",
   "usage.rangeLong.7d": "7 days",
-  "usage.reservedLine": "reserved",
-  "usage.maxLine": "max",
   "usage.chartLabel": (metric: string, range: string) => `${metric}, last ${range}`,
   "usage.noSampleShort": "No sample",
   "usage.replacedPods": (n: number) =>
@@ -4058,6 +4062,8 @@ export const en = {
   "usage.restartsUnknownHint":
     "The metrics store has no restart counts: it does not collect kube-state-metrics.",
   "usage.needsStore": "History needs a metrics store.",
+  "usage.needsStoreWhat":
+    "Then you can see how usage changed over the last 7 days, and when replicas restarted.",
   "usage.installVm": "Install VictoriaMetrics",
   "usage.chooseStore": "Choose another store",
   "usage.needsStoreHint": (service: string) =>
@@ -4071,7 +4077,8 @@ export const en = {
   "usage.noSeries": (name: string, range: string) => `No samples for ${name} in the last ${range}.`,
   "usage.noSeriesHint":
     "The store answered but holds nothing for these replicas: it may not collect this node's container metrics, or not keep data this long.",
-  "usage.source": "From",
+  "usage.source": "History is from",
+  "usage.liveSource": "Current values are from metrics-server",
   "usage.stepSeconds": (n: number) => `a point every ${n} s`,
   "usage.stepMinutes": (n: number) => `a point every ${n} min`,
   "usage.tenancy": "Who can see this",
