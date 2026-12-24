@@ -2,11 +2,10 @@ import { useQuery } from "@tanstack/react-query"
 import WarningFillIcon from "~icons/ph/warning-fill"
 
 import * as zeabur from "@/api/zeabur"
-import { listQuery, previewQuery, refreshFiles, type Place } from "@/api/files"
+import { listQuery, refreshFiles, type Place } from "@/api/files"
 import {
   Confirm,
   NameDialog,
-  Preview,
   putBytes,
   UploadDialog,
   useSize,
@@ -20,33 +19,11 @@ import {
   type Mount,
   type Entry,
   reader,
-  contentUrl,
   join,
   parentOf,
   nameOf,
   mountOf,
 } from "@/routes/service/file-paths"
-
-export function FilePreview({
-  place,
-  path,
-  onClose,
-}: {
-  place: Place
-  path: string
-  onClose: () => void
-}) {
-  const preview = useQuery(previewQuery(place, path))
-  return (
-    <Preview
-      name={nameOf(path)}
-      path={path}
-      href={contentUrl(place, path)}
-      preview={preview}
-      onClose={onClose}
-    />
-  )
-}
 
 /** Runs a write once, then reads the pod's files again. */
 const usePodWrite = (place: Place, onDone: () => void) =>
@@ -194,7 +171,7 @@ export function DeleteDialog({
 }
 
 /** One file, as raw bytes. */
-const send = (
+export const send = (
   place: Place,
   path: string,
   file: File,

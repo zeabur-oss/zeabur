@@ -1,118 +1,129 @@
 import { useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, useDeferredValue, useState } from "react"
-import CubeIcon from "~icons/ph/cube"
-import DownloadSimpleIcon from "~icons/ph/download-simple"
-import EyeIcon from "~icons/ph/eye"
-import LockSimpleIcon from "~icons/ph/lock-simple"
-import PencilSimpleIcon from "~icons/ph/pencil-simple"
-import WarningFillIcon from "~icons/ph/warning-fill"
+import { lazy, Suspense, useState, type ReactNode } from "react"
 
-import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
-import { filesQuery, listQuery, previewQuery, type Place } from "@/api/files"
-import { debugQuery, terminalAccessQuery } from "@/api/queries"
-import { Hint } from "@/components/bits"
-import { PreviewBody, UploadProgress, WriteActions, type Upload } from "@/components/file-manager"
-import { FilterField } from "@/components/filter-field"
+import { toProblem } from "@/api/client"
+import { filesQuery, type Place } from "@/api/files"
+import { UploadProgress, type Upload } from "@/components/file-manager"
 import { LoadingRows } from "@/components/page"
-import { useGateReason, useHereGate } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { isRefusal, permission, Refused } from "@/components/refused"
-import { YamlBlock } from "@/components/yaml"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
-import { Select } from "@zeabur-oss/design-system/components/select"
+import { isRefusal } from "@/components/refused"
 import { useT } from "@/i18n"
-import type { Service } from "@/model/service"
-import { MountTable, FolderHeader, type Dialogs, EntryTable } from "@/routes/service/file-tables"
+import { podRuns, shortPodName, type Service } from "@/model/service"
+import { FileBar, Whose } from "@/routes/service/file-bar"
+import { FileCard } from "@/routes/service/file-card"
 import {
-  FilePreview,
-  FolderDialog,
-  RenameDialog,
   DeleteDialog,
+  FolderDialog,
   PodUploadDialog,
+  RenameDialog,
 } from "@/routes/service/file-dialogs"
-import { type Files, type Mount, contentUrl, nameOf, mountOf } from "@/routes/service/file-paths"
+import { FolderView } from "@/routes/service/file-list"
+import {
+  join,
+  mountOf,
+  nameOf,
+  parentOf,
+  startFolder,
+  type Files,
+  type Source,
+} from "@/routes/service/file-paths"
+import { NoTools, Notice, RefusedFiles, Stopped } from "@/routes/service/file-states"
+import { MountTable, type Dialogs } from "@/routes/service/file-tables"
+import { FileView } from "@/routes/service/file-view"
 
 const DataEditor = lazy(() =>
   import("@/components/data-editor").then((m) => ({ default: m.DataEditor })),
 )
 
-const kernel = ["/proc", "/sys", "/dev"]
+/** All four are given, so going elsewhere clears the ones left out. */
+export type FilePlace = Record<"pod" | "container" | "path" | "file", string | undefined>
 
-/** The files in a service's replicas, one container at a time. */
-export function ReplicaFiles({
+/** The files in a service's replicas, as the program sees them. */
+export function FilesTab({
   project,
   service,
-  first,
+  at,
+  onGo,
 }: {
   project: string
   service: Service
-  /** The replica to show first. */
-  first: string
+  at: FilePlace
+  onGo: (place: FilePlace) => void
 }) {
   const t = useT()
-  const [asked, setAsked] = useState(first)
-  const pods = [
-    ...service.pods.filter((p) => p.phase === "Running"),
-    ...service.pods.filter((p) => p.phase !== "Running"),
-  ]
-  const pod = pods.find((p) => p.name === asked) ?? pods[0]
+  const pods = [...service.pods.filter(podRuns), ...service.pods.filter((p) => !podRuns(p))]
+  const pod = pods.find((p) => p.name === at.pod) ?? pods[0]
   const main = new Set(service.containers.filter((c) => !c.init).map((c) => c.name))
   const containers = (pod?.containers ?? []).filter((c) => main.size === 0 || main.has(c))
-  const [chosen, setChosen] = useState<string>()
-  const container = containers.find((c) => c === chosen) ?? containers[0]
-  if (!pod || !container) return <NotRunning />
+  const container = containers.find((c) => c === at.container) ?? containers[0]
+  if (!pod || !container)
+    return (
+      <FileCard>
+        <Notice title={t("files.notRunningTitle")}>
+          <p>{t("files.notRunningBody")}</p>
+        </Notice>
+      </FileCard>
+    )
+  const running = pods.find((p) => podRuns(p) && p.name !== pod.name)
   return (
-    <div className="flex flex-col gap-4">
-      {pods.length > 1 || containers.length > 1 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {pods.length > 1 ? (
-            <Select
-              size="sm"
-              value={pod.name}
-              items={pods.map((p) => ({ value: p.name, label: p.name }))}
-              onValueChange={setAsked}
-              aria-label={t("files.replica")}
-              translate="no"
-            />
-          ) : null}
-          {containers.length > 1 ? (
-            <Select
-              size="sm"
-              value={container}
-              items={containers.map((c) => ({ value: c, label: c }))}
-              onValueChange={setChosen}
-              aria-label={t("files.container")}
-              translate="no"
-            />
-          ) : null}
-        </div>
-      ) : null}
+    <div className="@container flex min-w-0 flex-col gap-3">
       <Browser
         key={`${pod.name}/${container}`}
         project={project}
         pod={pod.name}
         container={container}
+        service={service}
+        at={at}
+        replica={pods.length > 1 ? shortPodName(service, pod) : undefined}
+        running={
+          running && {
+            name: shortPodName(service, running),
+            open: () => onGo({ ...at, pod: running.name }),
+          }
+        }
+        whose={
+          <Whose
+            service={service}
+            pods={pods}
+            pod={pod}
+            containers={containers}
+            container={container}
+            onPod={(name) => onGo({ ...at, pod: name })}
+            onContainer={(name) =>
+              onGo({ pod: pod.name, container: name, path: undefined, file: undefined })
+            }
+          />
+        }
+        onGo={onGo}
       />
     </div>
   )
 }
 
-function NotRunning() {
-  const t = useT()
-  return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-dashed px-4 py-3 text-sm">
-      <p className="font-medium">{t("files.notRunningTitle")}</p>
-      <p className="text-muted-foreground">{t("files.notRunningBody")}</p>
-    </div>
-  )
-}
-
-function Browser({ project, pod, container }: { project: string; pod: string; container: string }) {
+function Browser({
+  project,
+  pod,
+  container,
+  service,
+  at,
+  replica,
+  running,
+  whose,
+  onGo,
+}: {
+  project: string
+  pod: string
+  container: string
+  service: Service
+  at: FilePlace
+  replica?: string
+  running?: { name: string; open: () => void }
+  whose: ReactNode
+  onGo: (place: FilePlace) => void
+}) {
   const t = useT()
   const [waiting, setWaiting] = useState(false)
+  // Kept here, so the editor stays open when the replica starts or stops meanwhile.
   const [editor, setEditor] = useState<Source>()
   const files = useQuery({
     ...filesQuery(project, pod, container),
@@ -123,218 +134,145 @@ function Browser({ project, pod, container }: { project: string; pod: string; co
       return waiting && kind === "none" ? 1500 : false
     },
   })
-  if (files.isPending) return <LoadingRows label={t("files.loading")} />
-  if (files.isError) {
-    const problem = toProblem(files.error)
-    if (isRefusal(problem)) return <RefusedFiles project={project} problem={problem} />
-    return <Problem problem={problem} />
-  }
   const data = files.data
-  if (data.reader.kind === "notRunning" || editor)
-    return <Stopped project={project} files={data} editor={editor} onEdit={setEditor} />
-  const place: Place = { project, pod, container, via: data.reader.via ?? undefined }
-  if (data.reader.kind === "none")
+  const path = at.path ?? (data && startFolder(data, Boolean(service.dataStore)))
+  const go = (next: string, file?: string) => onGo({ ...at, path: next, file })
+  const open = (next: string) => {
+    // A mount that is one file opens as the file.
+    const file = data?.mounts.some((m) => m.path === next && m.file)
+    return file ? go(parentOf(next), nameOf(next)) : go(next)
+  }
+  const framed = (children: ReactNode) => (
+    <FileCard>
+      <FileBar whose={whose} path={path} onOpen={open} />
+      {children}
+    </FileCard>
+  )
+  const body = () => {
+    if (files.isPending)
+      return framed(
+        <div className="p-4">
+          <LoadingRows label={t("files.loading")} />
+        </div>,
+      )
+    if (!data || path === undefined) {
+      const problem = toProblem(files.error)
+      return framed(
+        <div className="p-4">
+          {isRefusal(problem) ? (
+            <RefusedFiles project={project} problem={problem} />
+          ) : (
+            <Problem problem={problem} />
+          )}
+        </div>,
+      )
+    }
+    if (data.reader.kind === "notRunning")
+      return framed(<Stopped files={data} replica={replica} running={running} onEdit={setEditor} />)
+    const place: Place = { project, pod, container, via: data.reader.via ?? undefined }
+    if (data.reader.kind === "none")
+      return framed(
+        <NoTools
+          place={place}
+          files={data}
+          waiting={waiting}
+          onWaiting={() => setWaiting(true)}
+          onEdit={setEditor}
+        />,
+      )
     return (
-      <div className="flex flex-col gap-4">
-        <NoTools place={place} files={data} waiting={waiting} onWaiting={() => setWaiting(true)} />
-        <Card variant="list">
-          <FolderHeader mounts={data.mounts} onOpen={() => undefined} />
-          <MountTable files={data} onOpen={undefined} />
-        </Card>
-      </div>
+      <Opened
+        place={place}
+        files={data}
+        path={path}
+        file={at.file}
+        whose={whose}
+        onOpen={open}
+        onFile={(name) => go(path, name)}
+        onEdit={setEditor}
+      />
     )
-  return <Folders place={place} files={data} />
-}
-
-/** A ConfigMap or Secret behind a mount. */
-type Source = { kind: "ConfigMap" | "Secret"; name: string }
-
-/**
- * A container that is not running: its mounts, and the ConfigMaps and Secrets behind them. The
- * editor stays open over this view even when the container starts meanwhile.
- */
-function Stopped({
-  project,
-  files,
-  editor,
-  onEdit,
-}: {
-  project: string
-  files: Files
-  editor?: Source
-  onEdit: (source?: Source) => void
-}) {
-  const t = useT()
-  const sources = [
-    ...new Map(
-      files.mounts.flatMap((m) =>
-        (m.kind === "configMap" || m.kind === "secret") && m.object
-          ? [[`${m.kind}/${m.object}`, { secret: m.kind === "secret", name: m.object }] as const]
-          : [],
-      ),
-    ).values(),
-  ]
+  }
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed px-4 py-3 text-sm">
-        <p className="font-medium">
-          {files.reader.reason
-            ? t("files.stoppedTitleWhy", files.container, files.reader.reason)
-            : t("files.stoppedTitle", files.container)}
-        </p>
-        <p className="max-w-prose text-muted-foreground">{t("files.stoppedBody")}</p>
-        {sources.length > 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {sources.map(({ secret, name }) => (
-              <Button
-                key={`${secret}/${name}`}
-                variant="outline"
-                size="sm"
-                onClick={() => onEdit({ kind: secret ? "Secret" : "ConfigMap", name })}
-              >
-                {secret ? (
-                  <EyeIcon aria-hidden="true" data-icon="inline-start" />
-                ) : (
-                  <PencilSimpleIcon aria-hidden="true" data-icon="inline-start" />
-                )}
-                {secret ? t("files.reveal", name) : t("files.edit", name)}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      <Card variant="list">
-        <FolderHeader mounts={files.mounts} onOpen={() => undefined} />
-        <MountTable files={files} onOpen={undefined} />
-      </Card>
+    <>
+      {body()}
       {editor ? (
         <Suspense fallback={null}>
           <DataEditor
             project={project}
             kind={editor.kind}
             name={editor.name}
-            onClose={() => onEdit(undefined)}
+            onClose={() => setEditor(undefined)}
           />
         </Suspense>
       ) : null}
-    </div>
+    </>
   )
 }
 
-function RefusedFiles({ project, problem }: { project: string; problem: ProblemBody }) {
-  const t = useT()
-  const exec = problem.denied?.resource === "pods/exec"
-  const access = useQuery({ ...terminalAccessQuery(project), enabled: exec })
-  return (
-    <Refused refusal={problem} what={t("files.refusedWhat")}>
-      {exec ? (
-        <>
-          <p className="text-sm text-muted-foreground">{t("files.refusedRbac")}</p>
-          <YamlBlock yaml={access.data?.yaml ?? ""} label={t("files.roleLabel")} />
-        </>
-      ) : null}
-    </Refused>
-  )
-}
-
-/** The image has no tar: its volumes can be read through a debug container that mounts them. */
-function NoTools({
+function Opened({
   place,
   files,
-  waiting,
-  onWaiting,
+  path,
+  file,
+  whose,
+  onOpen,
+  onFile,
+  onEdit,
 }: {
   place: Place
   files: Files
-  waiting: boolean
-  onWaiting: () => void
+  path: string
+  file?: string
+  whose: ReactNode
+  onOpen: (path: string) => void
+  onFile: (name: string) => void
+  onEdit: (source: Source) => void
 }) {
   const t = useT()
-  const debug = useQuery({
-    ...debugQuery(place.project, place.pod, place.container),
-    enabled: waiting,
-    refetchInterval: (q) => (waiting && !q.state.data?.problem ? 1500 : false),
-  })
-  const { plan, dialog } = usePlanner(place.project, onWaiting, true)
-  const problem = waiting ? (debug.data?.problem ?? undefined) : undefined
-  const may = files.reader.canAddDebugContainer !== false
-  const start = () =>
-    plan({
-      title: t("files.addDebug"),
-      changes: [{ op: "debugContainer", pod: place.pod, container: place.container }],
-      quiet: true,
-    })
-  return (
-    <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed px-4 py-3 text-sm">
-      <p className="font-medium">{t("files.noToolsTitle")}</p>
-      <p className="max-w-prose text-muted-foreground">{t("files.noToolsBody")}</p>
-      {problem ? <Problem problem={problem} /> : null}
-      {!may ? (
-        <Refused
-          refusal="hint"
-          what={t("files.addDebugWhat")}
-          missing={[permission("patch", "pods/ephemeralcontainers")]}
-          line
-        />
-      ) : waiting && !problem ? (
-        <output className="text-muted-foreground">{t("files.debugStarting")}</output>
-      ) : (
-        <>
-          <p className="max-w-prose text-muted-foreground">{t("files.addDebugBody")}</p>
-          <Button variant="outline" size="sm" onClick={start}>
-            <CubeIcon aria-hidden="true" data-icon="inline-start" />
-            {t("files.addDebug")}
-          </Button>
-        </>
-      )}
-      {dialog}
-    </div>
-  )
-}
-
-function Folders({ place, files }: { place: Place; files: Files }) {
-  const t = useT()
-  const [path, setPath] = useState<string>()
-  const [filter, setFilter] = useState("")
   const [dialog, setDialog] = useState<Dialogs>()
   const [uploads, setUploads] = useState<Upload[]>([])
-  const open = (next: string | undefined) => {
-    setFilter("")
-    setPath(next)
-  }
   const close = () => setDialog(undefined)
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <>
       {place.via ? (
-        <p className="text-sm text-muted-foreground">
-          {t("files.viaDebug")}{" "}
-          <span className="font-mono" translate="no">
-            {place.via}
-          </span>
-        </p>
+        <p className="px-1 type-meta text-secondary">{t("files.viaDebug", place.via)}</p>
       ) : null}
       {uploads.length > 0 ? (
         <UploadProgress uploads={uploads} onDismiss={() => setUploads([])} />
       ) : null}
-      {path === undefined ? (
-        <Card variant="list">
-          <FolderHeader mounts={files.mounts} onOpen={open} />
-          <MountTable files={files} onOpen={open} />
-        </Card>
+      {place.via && mountOf(files.mounts, path)?.kind === "image" ? (
+        // The debug container has its own files, so only the volumes are the replica's.
+        <FileCard>
+          <FileBar whose={whose} path={path} onOpen={onOpen} />
+          <MountTable
+            mounts={files.mounts.filter((m) => m.kind !== "image")}
+            onOpen={(mount) => () => onOpen(mount.path)}
+          />
+        </FileCard>
+      ) : file ? (
+        <FileView
+          key={join(path, file)}
+          place={place}
+          files={files}
+          path={join(path, file)}
+          whose={whose}
+          onOpen={onOpen}
+          onEdit={onEdit}
+        />
       ) : (
-        <Opened
+        <FolderView
+          key={path}
           place={place}
           files={files}
           path={path}
-          filter={filter}
-          onFilter={setFilter}
-          onOpen={open}
-          onDialog={setDialog}
+          whose={whose}
+          onOpen={onOpen}
+          onFile={onFile}
+          onDialog={(next) => (next.kind === "editor" ? onEdit(next.source) : setDialog(next))}
         />
       )}
-      {dialog?.kind === "preview" ? (
-        <FilePreview place={place} path={dialog.path} onClose={close} />
-      ) : dialog?.kind === "rename" ? (
+      {dialog?.kind === "rename" ? (
         <RenameDialog place={place} path={dialog.path} onClose={close} />
       ) : dialog?.kind === "delete" ? (
         <DeleteDialog
@@ -344,9 +282,9 @@ function Folders({ place, files }: { place: Place; files: Files }) {
           path={dialog.path}
           onClose={close}
         />
-      ) : dialog?.kind === "folder" && path !== undefined ? (
+      ) : dialog?.kind === "folder" ? (
         <FolderDialog place={place} files={files} folder={path} onClose={close} />
-      ) : dialog?.kind === "upload" && path !== undefined ? (
+      ) : dialog?.kind === "upload" ? (
         <PodUploadDialog
           place={place}
           files={files}
@@ -355,227 +293,7 @@ function Folders({ place, files }: { place: Place; files: Files }) {
           onClose={close}
           onProgress={setUploads}
         />
-      ) : dialog?.kind === "editor" ? (
-        <Suspense fallback={null}>
-          <DataEditor
-            project={place.project}
-            kind={dialog.editor}
-            name={dialog.name}
-            onClose={close}
-          />
-        </Suspense>
       ) : null}
-    </div>
-  )
-}
-
-/** A folder, or the file a mount is when what it mounts is one file. */
-function Opened(props: Parameters<typeof Folder>[0]) {
-  const mount = mountOf(props.files.mounts, props.path)
-  if (mount?.file && mount.path === props.path)
-    return (
-      <MountedFile
-        place={props.place}
-        files={props.files}
-        mount={mount}
-        onOpen={props.onOpen}
-        onDialog={props.onDialog}
-      />
-    )
-  return <Folder {...props} />
-}
-
-/** A mount that is one file: the file itself, read-only. A Secret's stays behind its reveal. */
-function MountedFile({
-  place,
-  files,
-  mount,
-  onOpen,
-  onDialog,
-}: {
-  place: Place
-  files: Files
-  mount: Mount
-  onOpen: (path: string | undefined) => void
-  onDialog: (dialog: Dialogs) => void
-}) {
-  const t = useT()
-  const name = nameOf(mount.path)
-  const secret = mount.kind === "secret"
-  const download = secret ? undefined : (
-    <Button
-      variant="outline"
-      size="sm"
-      render={<a href={contentUrl(place, mount.path)} download={name} />}
-    >
-      <DownloadSimpleIcon aria-hidden="true" data-icon="inline-start" />
-      {t("files.download")}
-    </Button>
-  )
-  return (
-    <Card variant="list">
-      <FolderHeader mounts={files.mounts} path={mount.path} onOpen={onOpen} actions={download} />
-      <MountNotice mount={mount} onDialog={onDialog} />
-      {secret ? null : <MountedText place={place} path={mount.path} />}
-    </Card>
-  )
-}
-
-function MountedText({ place, path }: { place: Place; path: string }) {
-  const preview = useQuery(previewQuery(place, path))
-  return (
-    <div className="p-4">
-      <PreviewBody name={nameOf(path)} preview={preview} />
-    </div>
-  )
-}
-
-function Folder({
-  place,
-  files,
-  path,
-  filter,
-  onFilter,
-  onOpen,
-  onDialog,
-}: {
-  place: Place
-  files: Files
-  path: string
-  filter: string
-  onFilter: (value: string) => void
-  onOpen: (path: string | undefined) => void
-  onDialog: (dialog: Dialogs) => void
-}) {
-  const t = useT()
-  const deferred = useDeferredValue(filter)
-  const list = useQuery({
-    ...listQuery(place, path, deferred),
-    placeholderData: (previous) => previous,
-  })
-  const mount = mountOf(files.mounts, path)
-  const writable = mount !== undefined && !mount.readOnly
-  const role = useGateReason()(useHereGate("openTerminal"))
-  const why = writable ? role : t("files.readOnly")
-  const items = (list.data?.items ?? []).filter(
-    (e) => !(path === "/" && kernel.includes(`/${e.name}`)),
-  )
-  const total = list.data?.totalSize ?? 0
-  const capped = Boolean(list.data && (list.data.more || items.length < total))
-  const actions = (
-    <>
-      <WriteActions
-        why={why}
-        onFolder={() => onDialog({ kind: "folder" })}
-        onFiles={(files) => onDialog({ kind: "upload", files })}
-      />
     </>
-  )
-  return (
-    <Card variant="list">
-      <FolderHeader mounts={files.mounts} path={path} onOpen={onOpen} actions={actions} />
-      {mount ? <MountNotice mount={mount} onDialog={onDialog} /> : null}
-      {total > 12 || filter ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2">
-          <FilterField value={filter} onChange={onFilter} label={t("files.filter")} />
-        </div>
-      ) : null}
-      {list.isPending ? (
-        <div className="p-4">
-          <LoadingRows label={t("files.loading")} />
-        </div>
-      ) : list.isError ? (
-        <div className="p-4">
-          <FolderProblem error={list.error} project={place.project} />
-        </div>
-      ) : (
-        <EntryTable
-          place={place}
-          files={files}
-          mount={mount}
-          path={path}
-          entries={items}
-          onOpen={onOpen}
-          onDialog={onDialog}
-        />
-      )}
-      {list.data && items.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 type-meta text-muted-foreground">
-          {capped ? (
-            <Capped list={list.data} shown={items.length} />
-          ) : (
-            <span>{t("files.items", items.length)}</span>
-          )}
-        </div>
-      ) : null}
-    </Card>
-  )
-}
-
-function Capped({ list, shown }: { list?: Schemas.FileList; shown: number }) {
-  const t = useT()
-  if (!list) return null
-  return (
-    <span className="flex items-center gap-1 type-meta text-muted-foreground">
-      {list.more
-        ? t("files.shownOfMore", shown, list.totalSize)
-        : t("files.shownOf", shown, list.totalSize)}
-      <Hint label={t("files.shownOfHint", list.items.length)}>
-        {t("files.shownOfHint", list.items.length)}
-      </Hint>
-    </span>
-  )
-}
-
-function FolderProblem({ error, project }: { error: unknown; project: string }) {
-  const problem = toProblem(error)
-  if (isRefusal(problem)) return <RefusedFiles project={project} problem={problem} />
-  return <Problem problem={problem} />
-}
-
-/** One line under the path where the volume changes what the tab may do. */
-function MountNotice({ mount, onDialog }: { mount: Mount; onDialog: (dialog: Dialogs) => void }) {
-  const t = useT()
-  const object = mount.object ?? undefined
-  if ((mount.kind === "configMap" || mount.kind === "secret") && object) {
-    const secret = mount.kind === "secret"
-    return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/40 px-4 py-2.5 text-sm">
-        <LockSimpleIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1">
-          {secret ? t("files.secretNotice", object) : t("files.configMapNotice", object)}
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            onDialog({ kind: "editor", editor: secret ? "Secret" : "ConfigMap", name: object })
-          }
-        >
-          {secret ? (
-            <EyeIcon aria-hidden="true" data-icon="inline-start" />
-          ) : (
-            <PencilSimpleIcon aria-hidden="true" data-icon="inline-start" />
-          )}
-          {secret ? t("files.reveal", object) : t("files.edit", object)}
-        </Button>
-      </div>
-    )
-  }
-  const lost = mount.readOnly
-    ? undefined
-    : mount.kind === "image"
-      ? t("files.imageNotice")
-      : mount.lost
-        ? t("files.emptyDirNotice")
-        : undefined
-  if (!lost) return null
-  return (
-    <div className="px-4 py-2.5">
-      <Alert variant="warn" role="note">
-        <WarningFillIcon aria-hidden="true" />
-        <AlertDescription>{lost}</AlertDescription>
-      </Alert>
-    </div>
   )
 }

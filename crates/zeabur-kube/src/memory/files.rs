@@ -25,6 +25,10 @@ pub struct MemoryFiles {
     pub nodes: BTreeMap<String, MemoryNode>,
     /// Paths whose writes are refused as on a read-only volume.
     pub read_only: Vec<String>,
+    /// The folder commands start in; `/` when absent.
+    pub working_dir: Option<String>,
+    /// The owner and permission bits of a file (`"999:999 600"`), by path; `0:0 644` when absent.
+    pub rights: BTreeMap<String, (String, String)>,
 }
 
 const MODIFIED: i64 = 1_760_000_000;
@@ -148,6 +152,13 @@ impl MemoryFiles {
             .collect()
     }
 
+    fn rights_of(&self, path: &str) -> (String, String) {
+        self.rights
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| ("0:0".to_owned(), "644".to_owned()))
+    }
+
     fn writable(&self, path: &str) -> bool {
         !self.read_only.iter().any(|ro| {
             FilePath::parse(path)
@@ -188,6 +199,15 @@ impl MemoryFiles {
                     None => fail(format!("find: '{start}': No such file or directory")),
                 }
             }
+            ["stat", "-c", "%u:%g %a", "--", path] => {
+                if self.node(path).is_none() {
+                    return fail(format!(
+                        "stat: can't stat '{path}': No such file or directory"
+                    ));
+                }
+                let (owner, mode) = self.rights_of(path);
+                ok(format!("{owner} {mode}\n").into_bytes())
+            }
             ["stat", rest @ ..] => {
                 let (follow, rest) = match rest {
                     ["-L", rest @ ..] => (true, rest),
@@ -211,6 +231,9 @@ impl MemoryFiles {
                 }
                 let code = i32::from(!err.is_empty());
                 (ExitStatus::Exited(code), out, err)
+            }
+            ["readlink", "-f", "--", "."] => {
+                ok(format!("{}\n", self.working_dir.as_deref().unwrap_or("/")).into_bytes())
             }
             ["readlink", "-f", "--", path] => self.resolve(path).map_or_else(
                 || (ExitStatus::Exited(1), Vec::new(), Vec::new()),
@@ -277,6 +300,30 @@ impl MemoryFiles {
                     self.nodes.insert((*path).to_owned(), MemoryNode::Directory);
                     ok(Vec::new())
                 }
+            }
+            ["chown", owner, "--", path] => {
+                let (_, mode) = self.rights_of(path);
+                self.rights
+                    .insert((*path).to_owned(), ((*owner).to_owned(), mode));
+                ok(Vec::new())
+            }
+            ["chmod", mode, "--", path] => {
+                let (owner, _) = self.rights_of(path);
+                self.rights
+                    .insert((*path).to_owned(), (owner, (*mode).to_owned()));
+                ok(Vec::new())
+            }
+            ["mv", "-f", "--", from, to] => {
+                let Some(node) = self.nodes.remove(*from) else {
+                    return fail(format!(
+                        "mv: can't rename '{from}': No such file or directory"
+                    ));
+                };
+                let rights = self.rights_of(from);
+                self.rights.remove(*from);
+                self.rights.insert((*to).to_owned(), rights);
+                self.nodes.insert((*to).to_owned(), node);
+                ok(Vec::new())
             }
             ["mv", "--", from, to] => {
                 if !self.writable(from) || !self.writable(to) {

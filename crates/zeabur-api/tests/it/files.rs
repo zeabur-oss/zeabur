@@ -177,6 +177,33 @@ mod tests {
         assert_eq!(files["mounts"][4]["lost"], "restart");
     }
 
+    /// The browser opens where the program runs: the container says so, and the pod's spec does
+    /// while the container is not running.
+    #[tokio::test]
+    async fn the_folder_the_program_starts_in() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let (_, files) = send(&app, "GET", BASE, None).await;
+        assert_eq!(files["workingDir"], "/");
+
+        cluster.update(|s| {
+            s.files.get_mut("shop/web-1").unwrap().working_dir = Some("/app".to_owned());
+        });
+        let (_, files) = send(&app, "GET", BASE, None).await;
+        assert_eq!(files["workingDir"], "/app");
+
+        cluster.update(|s| {
+            let mut stopped = serde_json::to_value(pod()).unwrap();
+            stopped["spec"]["containers"][0]["workingDir"] = json!("/srv");
+            stopped["status"]["containerStatuses"][0]["state"] =
+                json!({"waiting": {"reason": "CrashLoopBackOff"}});
+            s.objects.get_mut("shop").unwrap().pods =
+                vec![serde_json::from_value(stopped).unwrap()];
+        });
+        let (_, files) = send(&app, "GET", BASE, None).await;
+        assert_eq!(files["workingDir"], "/srv");
+    }
+
     /// A container that keeps crashing still shows its mounts, so the Secret key that breaks its
     /// start can be found and edited; browsing waits until it runs.
     #[tokio::test]
@@ -451,6 +478,30 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let problem: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(problem["summary"]["key"], "files.tooLarge");
+    }
+
+    /// A database refuses to read its configuration once another user owns it, so a file that is
+    /// replaced keeps its owner and permission bits, and nothing is left beside it.
+    #[tokio::test]
+    async fn a_replaced_file_keeps_its_owner_and_permissions() {
+        let cluster = cluster();
+        let rights = ("999:999".to_owned(), "600".to_owned());
+        cluster.update(|s| {
+            let files = s.files.get_mut("shop/web-1").unwrap();
+            files
+                .rights
+                .insert("/data/report.csv".to_owned(), rights.clone());
+        });
+        let app = app(&cluster);
+        let (_, before) = list(&app, "/data").await;
+        let (status, _) = upload(&app, "/data/report.csv", "&replace=true", b"new".to_vec()).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(download(&app, "/data/report.csv").await.1, b"new");
+        cluster.update(|s| {
+            assert_eq!(s.files["shop/web-1"].rights["/data/report.csv"], rights);
+        });
+        let (_, after) = list(&app, "/data").await;
+        assert_eq!(names(&after), names(&before));
     }
 
     #[tokio::test]

@@ -20,6 +20,7 @@ use zeabur_kube::Cluster;
 use zeabur_kube::files::browse::{
     FileList, FileMountKind, FilePreview, FileReader, FileReaderKind, Files, LIMITS, MAX_ENTRIES,
     MAX_PREVIEW, MAX_TRANSFER, Scope, file_list, file_preview, mark_files, mounts_of,
+    working_dir_of,
 };
 use zeabur_kube::files::{self, EntryKind, Failure, FileError, FilePath, Target};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -371,6 +372,7 @@ pub(crate) async fn get(
         },
     };
     let mut mounts = mounts_of(&object, &container);
+    let mut working_dir = working_dir_of(&object, &container);
     let runs_in = match reader.kind {
         FileReaderKind::Container => Some(container.as_str()),
         FileReaderKind::DebugContainer => reader.via.as_deref(),
@@ -383,14 +385,23 @@ pub(crate) async fn get(
             pod: &pod,
             container: runs_in,
         };
-        mark_files(target, &mut mounts)
-            .await
-            .map_err(|e| file_problem(e, &pod, &project, runs_in, &FilePath::root()))?;
+        // A debug container starts in a folder of its own image.
+        let own = matches!(reader.kind, FileReaderKind::Container);
+        let (marked, started) = tokio::join!(mark_files(target, &mut mounts), async {
+            if own {
+                files::working_dir(target).await.ok()
+            } else {
+                None
+            }
+        });
+        marked.map_err(|e| file_problem(e, &pod, &project, runs_in, &FilePath::root()))?;
+        working_dir = started.or(working_dir);
     }
     Ok(Json(Files {
         mounts,
         pod,
         container,
+        working_dir: working_dir.map(|p| p.as_str().to_owned()),
         reader,
         limits: LIMITS,
     }))
@@ -575,11 +586,11 @@ pub(crate) async fn upload(
     };
     place.writable(&path)?;
     place.movable(&path)?;
-    match files::stat(place.target(), &path)
+    let replaces = match files::stat(place.target(), &path)
         .await
         .map_err(|e| place.problem(e, &path))?
     {
-        Some(stat) if stat.kind == EntryKind::File && query.replace => {}
+        Some(stat) if stat.kind == EntryKind::File && query.replace => true,
         Some(stat) if stat.kind == EntryKind::File => {
             return Err(place.problem(
                 FileError::Failed {
@@ -590,14 +601,17 @@ pub(crate) async fn upload(
             ));
         }
         Some(stat) => return Err(place.problem(FileError::NotAFile(stat.kind), &path)),
-        None => {}
-    }
+        None => false,
+    };
     let stream = body
         .into_data_stream()
         .map(|chunk| chunk.map(|b| b.to_vec()));
-    files::upload(place.target(), &folder, name, size, Box::pin(stream))
-        .await
-        .map_err(|e| place.problem(e, &path))?;
+    if replaces {
+        files::replace(place.target(), &path, size, Box::pin(stream)).await
+    } else {
+        files::upload(place.target(), &folder, name, size, Box::pin(stream)).await
+    }
+    .map_err(|e| place.problem(e, &path))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

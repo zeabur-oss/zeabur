@@ -157,6 +157,10 @@ pub struct Files {
     pub container: String,
     /// Its mounts, by path, the image's last.
     pub mounts: Vec<FileMount>,
+    /// The folder the program starts in, links resolved; absent when neither the container nor
+    /// the pod's spec says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
     /// How the files are reached.
     pub reader: FileReader,
     /// The limits.
@@ -324,6 +328,17 @@ pub fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
         lost: Some(FileLost::Restart),
     });
     mounts
+}
+
+/// The `workingDir` the pod's spec sets for `container`; the image's own is not in the spec.
+#[must_use]
+pub fn working_dir_of(pod: &Pod, container: &str) -> Option<FilePath> {
+    pod.spec
+        .iter()
+        .flat_map(|s| &s.containers)
+        .find(|c| c.name == container)
+        .and_then(|c| c.working_dir.as_deref())
+        .and_then(FilePath::parse)
 }
 
 /// The mount `path` is in: the deepest that holds it.

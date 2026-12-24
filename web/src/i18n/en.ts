@@ -5196,17 +5196,56 @@ export const en = {
     `Changed after ${pod} started. Restart the service to use the new value.`,
   // ia:end
   // files:start
+  "files.items": (n: number) => (n === 1 ? "1 item" : `${n.toLocaleString("en")} items`),
   "files.replica": "Replica",
-  "files.replicaLabel": "Replica",
   "files.container": "Container",
+  "files.root": "Top folder",
+  "files.goTo": "Go to",
+  "files.program": "Program",
+  "files.all": "All files",
+  "files.folderActions": "Folder actions",
+  "files.uploadFiles": "Upload files",
+  "files.dropHere": "Files, drop here to upload",
+  "files.foldersLeftOut": "Folders can't be uploaded. Open the folder and drop its files.",
+  "files.noMatch": "No file has this in its name.",
+  "files.notRunning": "Not running",
+  "files.stoppedOnly": "The replica is not running",
+  "files.stoppedSources": "Only config files and secrets can be opened for now.",
+  "files.stoppedBody": "Its files can be browsed once it runs.",
+  "files.mounts": "Mounted folders and files",
+  "files.editFile": "Edit file",
+  "files.changedMeanwhile":
+    "The file changed after you opened it. Copy your text, then cancel to see the file as it is now.",
+  "files.showContents": "Show contents",
+  "files.hideContents": "Hide contents",
+  "files.contentsHidden": "The contents are hidden.",
+  "files.note.readOnly": "Files here are read-only.",
+  "files.note.gap": " ",
+  "files.note.image":
+    "Changes here are lost when the container restarts. Keep files on a disk to save them.",
+  "files.note.emptyDir": "Files here are deleted when the replica is replaced.",
+  "files.note.other": "Files here are on another kind of volume.",
+  "files.stoppedTitle": (replica: string) => `Replica ${replica} is not running`,
+  "files.stoppedWhy": (title: string, reason: string) => `${title} (${reason})`,
+  "files.seeReplica": (replica: string) => `View replica ${replica}`,
+  "files.dropTo": (path: string) => `Release to upload to ${path}`,
+  "files.contents": (name: string) => `Contents of ${name}`,
+  "files.saved": (name: string) => `Saved ${name}`,
+  "files.leaveBody": (name: string) => `Your changes to ${name} are not saved.`,
+  "files.keyElsewhere": (name: string) =>
+    `This file can't be edited here. Open ${name} to see all it holds.`,
+  "files.viaDebug": (name: string) =>
+    `The image has no tar, so only its volumes can be browsed, through debug container ${name}.`,
+  "files.note.claim": (name: string) =>
+    `From disk ${name}. Files here are kept when the replica is replaced.`,
+  "files.note.configMap": (name: string) =>
+    `From config file ${name}. All replicas share these files.`,
+  "files.note.secret": (name: string) => `From secret ${name}. All replicas share these files.`,
+  "files.replicaLabel": "Replica",
   "files.notRunningTitle": "No replica is running",
   "files.notRunningBody":
     "Files are read through a running replica. Start one, or wait for the rollout; volumes keep their files meanwhile.",
   "files.loading": "Reading the files",
-  "files.stoppedTitle": (c: string) => `Container ${c} is not running`,
-  "files.stoppedTitleWhy": (c: string, why: string) => `Container ${c} is not running (${why})`,
-  "files.stoppedBody":
-    "Its files can be browsed once it runs. The mounts below come from the replica spec; a ConfigMap or Secret that keeps it from starting can be fixed here.",
   "files.refusedWhat": "browse files",
   "files.refusedRbac":
     "Files are read and written through pods/exec, the same right as the terminal. A cluster administrator can grant it in this project alone:",
@@ -5219,30 +5258,13 @@ export const en = {
   "files.addDebug": "Add a debug container",
   "files.addDebugWhat": "add a debug container",
   "files.debugStarting": "Starting the debug container…",
-  "files.viaDebug": "The image has no tar; its volumes are read through debug container",
-  "files.volumes": "Volumes",
   "files.location": "Location",
-  "files.path": "Path",
-  "files.what": "Kind",
-  "files.keeps": "Kept",
   "files.kind.claim": "Disk",
   "files.kind.configMap": "Config file",
   "files.kind.secret": "Secret",
   "files.kind.emptyDir": "Scratch",
   "files.kind.image": "Image",
   "files.kind.other": "Volume",
-  "files.kindHint.claim": "A disk: kept when replicas are replaced.",
-  "files.kindHint.configMap": "Files from a config file. Kubernetes always mounts it read-only.",
-  "files.kindHint.secret": "Files from a secret. Kubernetes always mounts it read-only.",
-  "files.kindHint.emptyDir":
-    "An emptyDir: kept while the replica runs, deleted when it is replaced.",
-  "files.kindHint.image": "The image's own files, outside any volume.",
-  "files.kindHint.other": "Another kind of volume.",
-  "files.readOnly": "Read-only",
-  "files.lostOnReplace": "Lost when replaced",
-  "files.lostOnRestart": "Lost on restart",
-  "files.notListed": "Needs tar",
-  "files.imageUnreachable": "Not reachable from the debug container",
   "files.up": "Up one folder",
   "files.name": "Name",
   "files.size": "Size",
@@ -5257,20 +5279,13 @@ export const en = {
   "files.delete": "Delete",
   "files.preview": "Preview",
   "files.empty": "Empty folder.",
-  "files.items": (n: number) => (n === 1 ? "1 item" : `${n.toLocaleString("en")} items`),
   "files.shownOf": (shown: number, total: number) =>
     `First ${shown.toLocaleString("en")} of ${total.toLocaleString("en")}, by name.`,
   "files.shownOfMore": (shown: number, total: number) =>
     `First ${shown.toLocaleString("en")} of more than ${total.toLocaleString("en")}, by name.`,
   "files.shownOfHint": (limit: number) =>
     `A folder lists at most ${limit.toLocaleString("en")} entries. Filter by name to find the rest; the filter runs in the container.`,
-  "files.configMapNotice": (name: string) =>
-    `These files are the keys of config file ${name}. Change them in its editor.`,
-  "files.secretNotice": (name: string) =>
-    `These files are the keys of secret ${name}. Their contents stay hidden here.`,
   "files.edit": (name: string) => `Edit ${name}`,
-  "files.reveal": (name: string) => `Reveal in ${name}`,
-  "files.hidden": "hidden",
   "files.emptyDirNotice":
     "Scratch space: files here are deleted when this replica is replaced (a restart, a rollout or a move to another node).",
   "files.imageNotice":

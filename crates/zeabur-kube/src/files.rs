@@ -382,6 +382,19 @@ pub fn resolve_command(path: &FilePath) -> Vec<String> {
     argv(&["readlink", "-f", "--", path.as_str()])
 }
 
+/// The folder a command starts in, links resolved: the program's own, from the image or the
+/// container's `workingDir`.
+#[must_use]
+pub fn working_dir_command() -> Vec<String> {
+    argv(&["readlink", "-f", "--", "."])
+}
+
+/// The owner, group and permission bits of `path`.
+#[must_use]
+pub fn rights_command(path: &FilePath) -> Vec<String> {
+    argv(&["stat", "-c", "%u:%g %a", "--", path.as_str()])
+}
+
 /// A tar archive of `path` alone on standard output, as `kubectl cp` reads a file
 /// (`tar cf - …`); links are archived as links, not followed.
 #[must_use]
@@ -416,6 +429,24 @@ pub fn make_dir_command(path: &FilePath) -> Vec<String> {
 #[must_use]
 pub fn rename_command(from: &FilePath, to: &FilePath) -> Vec<String> {
     argv(&["mv", "--", from.as_str(), to.as_str()])
+}
+
+/// Gives `path` to `owner` (`uid:gid`).
+#[must_use]
+pub fn owner_command(path: &FilePath, owner: &str) -> Vec<String> {
+    argv(&["chown", owner, "--", path.as_str()])
+}
+
+/// Sets the permission bits of `path`, in octal.
+#[must_use]
+pub fn mode_command(path: &FilePath, mode: &str) -> Vec<String> {
+    argv(&["chmod", mode, "--", path.as_str()])
+}
+
+/// Puts the file `from` in the place of the file `to`, in one step within a file system.
+#[must_use]
+pub fn swap_command(from: &FilePath, to: &FilePath) -> Vec<String> {
+    argv(&["mv", "-f", "--", from.as_str(), to.as_str()])
 }
 
 /// Deletes `path`, and everything in it when it is a folder.
@@ -893,6 +924,18 @@ pub async fn resolve(target: Target<'_>, path: &FilePath) -> Result<FilePath, Fi
     FilePath::parse(text).ok_or_else(|| FileError::Protocol(format!("readlink printed {text:?}")))
 }
 
+/// The folder the container's program starts in.
+///
+/// # Errors
+///
+/// When the command is missing or fails.
+pub async fn working_dir(target: Target<'_>) -> Result<FilePath, FileError> {
+    let output = succeed(target, &working_dir_command(), MAX_PATH + 1).await?;
+    let text = String::from_utf8_lossy(&output);
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    FilePath::parse(text).ok_or_else(|| FileError::Protocol(format!("readlink printed {text:?}")))
+}
+
 /// A file being read: its size, then its bytes as they arrive.
 pub struct Download {
     /// Its size in bytes.
@@ -1077,6 +1120,57 @@ pub async fn upload<E: std::fmt::Display>(
         ExitStatus::Exited(_) => written.and_then(|()| Err(FileError::failed(String::new()))),
         ExitStatus::Failed(message) => written.and_then(|()| Err(FileError::failed(message))),
     }
+}
+
+/// Writes `size` bytes of `body` in the place of the file `path`, which keeps its owner, group and
+/// permission bits.
+///
+/// The bytes go to a file beside it first, so a write that breaks off, or a full volume, leaves
+/// the old file as it was, and a program that reads it never sees half of it. A user who may not
+/// give the file to its owner becomes the owner.
+///
+/// # Errors
+///
+/// As [`upload`], and when the file does not exist.
+pub async fn replace<E: std::fmt::Display>(
+    target: Target<'_>,
+    path: &FilePath,
+    size: u64,
+    body: Pin<Box<dyn Stream<Item = Result<Vec<u8>, E>> + Send + '_>>,
+) -> Result<(), FileError> {
+    let folder = path.parent().unwrap_or_else(FilePath::root);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let name = format!(".zeabur-upload-{stamp}");
+    let beside = folder
+        .join(&name)
+        .ok_or_else(|| FileError::Protocol(format!("{folder} is too long a path")))?;
+    let rights = succeed(target, &rights_command(path), MAX_ERROR).await?;
+    let rights = String::from_utf8_lossy(&rights);
+    let (owner, mode) = rights
+        .trim()
+        .split_once(' ')
+        .ok_or_else(|| FileError::Protocol(format!("stat printed {rights:?}")))?;
+    let written = async {
+        upload(target, &folder, &name, size, body).await?;
+        match succeed(target, &owner_command(&beside, owner), 0).await {
+            Ok(_)
+            | Err(FileError::Failed {
+                failure: Failure::PermissionDenied,
+                ..
+            }) => {}
+            Err(error) => return Err(error),
+        }
+        succeed(target, &mode_command(&beside, mode), 0).await?;
+        succeed(target, &swap_command(&beside, path), 0).await
+    }
+    .await;
+    if written.is_err() {
+        // The write's own error says more than a failed clean-up.
+        let _cleaned = remove(target, &beside).await;
+    }
+    written.map(drop)
 }
 
 /// Makes the folder `path`.

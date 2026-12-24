@@ -28,3 +28,45 @@ export function mountOf(mounts: Mount[], path: string): Mount | undefined {
     .filter((m) => within(path, m.path))
     .reduce<Mount | undefined>((a, m) => (!a || m.path.length > a.path.length ? m : a), undefined)
 }
+
+/** `/` and each folder on the way to `path`. */
+export function foldersOf(path: string): { path: string; name: string }[] {
+  let at = "/"
+  return path
+    .split("/")
+    .filter(Boolean)
+    .map((name) => {
+      at = join(at, name)
+      return { path: at, name }
+    })
+}
+
+/** Where the files open: a database at its disk, anything else where its program starts. */
+export function startFolder(files: Files, database: boolean): string {
+  const disk = files.mounts.find((m) => m.kind === "claim" && !m.file)
+  if (database && disk) return disk.path
+  // The debug container does not reach the image, so `/` shows what it does reach.
+  return files.reader.kind === "container" ? (files.workingDir ?? "/") : "/"
+}
+
+/** The ConfigMap or Secret behind a mount, for its editor. */
+export interface Source {
+  kind: "ConfigMap" | "Secret"
+  name: string
+}
+
+export function sourceOf(mount: Mount | undefined): Source | undefined {
+  if (!mount?.object) return undefined
+  if (mount.kind === "configMap") return { kind: "ConfigMap", name: mount.object }
+  if (mount.kind === "secret") return { kind: "Secret", name: mount.object }
+  return undefined
+}
+
+/** The key a file of a ConfigMap's or Secret's mount is made of, unless the mount renames it. */
+export const keyOf = (mount: Mount, path: string) =>
+  mount.path === path && mount.subPath ? mount.subPath : path.slice(mount.path.length + 1)
+
+/** A text area ends every line with `\n`; a file written with `\r\n` keeps its own ends. */
+export const toLineFeeds = (text: string) => text.replaceAll("\r\n", "\n")
+export const withLineEndsOf = (original: string, text: string) =>
+  original.includes("\r\n") ? text.replaceAll("\n", "\r\n") : text

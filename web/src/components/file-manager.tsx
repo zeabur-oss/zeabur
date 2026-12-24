@@ -44,7 +44,7 @@ export const row =
 export const opener =
   "flex max-w-full min-w-0 items-center gap-2 rounded-sm text-left hover:underline disabled:no-underline"
 
-function WriteButton({
+export function WriteButton({
   why,
   label,
   icon,
@@ -53,7 +53,7 @@ function WriteButton({
 }: {
   why?: string
   label: string
-  icon: ReactNode
+  icon?: ReactNode
   primary?: boolean
   onClick: () => void
 }) {
@@ -64,9 +64,11 @@ function WriteButton({
       disabled={Boolean(why)}
       onClick={onClick}
     >
-      <span aria-hidden="true" data-icon="inline-start" className="contents">
-        {icon}
-      </span>
+      {icon ? (
+        <span aria-hidden="true" data-icon="inline-start" className="contents">
+          {icon}
+        </span>
+      ) : null}
       {label}
     </Button>
   )
@@ -282,19 +284,25 @@ export function EntryTableHead() {
   )
 }
 
-export function FileTableHead() {
-  const t = useT()
-  return (
-    <thead className={thead}>
-      <tr>
-        <th className={`${head} sm:w-1/2 sm:pl-4`}>{t("files.path")}</th>
-        <th className={head}>{t("files.what")}</th>
-        <th className={`${head} sm:pr-4 text-right`}>
-          <span className="sr-only">{t("files.keeps")}</span>
-        </th>
-      </tr>
-    </thead>
-  )
+/** The browser's file picker: `open` shows it, and `input` goes in the page. */
+export function useFilePicker(onFiles: (files: File[]) => void) {
+  const picker = useRef<HTMLInputElement>(null)
+  return {
+    open: () => picker.current?.click(),
+    input: (
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          const chosen = [...(event.target.files ?? [])]
+          event.target.value = ""
+          if (chosen.length > 0) onFiles(chosen)
+        }}
+      />
+    ),
+  }
 }
 
 /** New folder and Upload, with the file picker Upload opens. */
@@ -308,7 +316,7 @@ export function WriteActions({
   onFiles: (files: File[]) => void
 }) {
   const t = useT()
-  const picker = useRef<HTMLInputElement>(null)
+  const picker = useFilePicker(onFiles)
   return (
     <>
       <WriteButton
@@ -322,19 +330,9 @@ export function WriteActions({
         label={t("files.upload")}
         icon={<UploadSimpleIcon />}
         primary
-        onClick={() => picker.current?.click()}
+        onClick={picker.open}
       />
-      <input
-        ref={picker}
-        type="file"
-        multiple
-        hidden
-        onChange={(event) => {
-          const chosen = [...(event.target.files ?? [])]
-          event.target.value = ""
-          if (chosen.length > 0) onFiles(chosen)
-        }}
-      />
+      {picker.input}
     </>
   )
 }

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
@@ -13,13 +13,12 @@ import { useLogsReadable } from "@/api/logs-access"
 import { usageQuery } from "@/api/queries"
 import { More } from "@/components/bits"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
-import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { plainReason, StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { openShell } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
-import { podLogsLink, podObjectLink } from "@/lib/place"
+import { podLogsLink, podObjectLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
   healthRank,
@@ -36,7 +35,6 @@ import {
 import { measured, nearLimit, templateAmounts, type Measured } from "@/model/usage"
 import type { ServicePlace } from "@/routes/search"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import {
   Popover,
@@ -44,10 +42,6 @@ import {
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
-
-const ReplicaFiles = lazy(() =>
-  import("@/routes/service/files").then((m) => ({ default: m.ReplicaFiles })),
-)
 
 const DOTS = 5
 
@@ -63,7 +57,6 @@ export function ReplicasMenu({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const [files, setFiles] = useState<string>()
   const planner = usePlanner(project)
   const { ready, desired } = replicaCounts(service)
   const pods = service.pods.toSorted((a, b) => healthRank[a.health] - healthRank[b.health])
@@ -122,7 +115,6 @@ export function ReplicasMenu({
               service={service}
               pods={pods}
               onLeave={leave()}
-              onFiles={(pod) => leave(() => setFiles(pod))()}
               onRestart={(pod) => leave(() => restart(pod))()}
             />
             {statusOf(service).unchecked ? (
@@ -137,21 +129,6 @@ export function ReplicasMenu({
         </PopoverContent>
       </Popover>
       {planner.dialog}
-      <Drawer
-        open={files !== undefined}
-        onOpenChange={(next) => {
-          if (!next) setFiles(undefined)
-        }}
-        title={t("tab.files")}
-        closeLabel={t("common.close")}
-        size="xl"
-      >
-        {files ? (
-          <Suspense fallback={<LoadingRows label={t("files.loading")} />}>
-            <ReplicaFiles project={project} service={service} first={files} />
-          </Suspense>
-        ) : null}
-      </Drawer>
     </>
   )
 }
@@ -174,14 +151,12 @@ function ReplicaList({
   service,
   pods,
   onLeave,
-  onFiles,
   onRestart,
 }: {
   project: string
   service: Service
   pods: Pod[]
   onLeave: () => void
-  onFiles: (pod: string) => void
   onRestart: (pod: Pod) => void
 }) {
   const t = useT()
@@ -214,7 +189,6 @@ function ReplicaList({
                 service={service}
                 pod={pod}
                 onLeave={onLeave}
-                onFiles={() => onFiles(pod.name)}
                 onRestart={() => onRestart(pod)}
               />
             </div>
@@ -325,14 +299,12 @@ function ReplicaActions({
   service,
   pod,
   onLeave,
-  onFiles,
   onRestart,
 }: {
   project: string
   service: Service
   pod: Pod
   onLeave: () => void
-  onFiles: () => void
   onRestart: () => void
 }) {
   const t = useT()
@@ -371,9 +343,14 @@ function ReplicaActions({
           </Button>
         </GateTip>
       ) : null}
-      <Button variant="ghost" size="xs" aria-label={t("pod.filesOf", pod.name)} onClick={onFiles}>
+      <Link
+        {...serviceLink(project, service, { tab: "files", pod: pod.name })}
+        onClick={onLeave}
+        className={buttonVariants({ variant: "ghost", size: "xs" })}
+        aria-label={t("pod.filesOf", pod.name)}
+      >
         {t("tab.files")}
-      </Button>
+      </Link>
       <Menu>
         <MenuTrigger
           render={

@@ -52,6 +52,28 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+          volumeMounts:
+            - mountPath: /app/config
+              name: files
+            - mountPath: /app/certs
+              name: certs
+            - mountPath: /app/flags.json
+              name: flags
+              subPath: flags.json
+            - mountPath: /tmp
+              name: tmp
+      volumes:
+        - configMap:
+            name: web-files
+          name: files
+        - name: certs
+          secret:
+            secretName: web-certs
+        - configMap:
+            name: web-flags
+          name: flags
+        - emptyDir: {}
+          name: tmp
 status:
   availableReplicas: 2
   conditions:
@@ -210,6 +232,28 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+          volumeMounts:
+            - mountPath: /app/config
+              name: files
+            - mountPath: /app/certs
+              name: certs
+            - mountPath: /app/flags.json
+              name: flags
+              subPath: flags.json
+            - mountPath: /tmp
+              name: tmp
+      volumes:
+        - configMap:
+            name: worker-files
+          name: files
+        - name: certs
+          secret:
+            secretName: worker-certs
+        - configMap:
+            name: worker-flags
+          name: flags
+        - emptyDir: {}
+          name: tmp
 status:
   availableReplicas: 1
   observedGeneration: 3
@@ -469,7 +513,29 @@ spec:
   containers:
     - image: example
       name: web
+      volumeMounts:
+        - mountPath: /app/config
+          name: files
+        - mountPath: /app/certs
+          name: certs
+        - mountPath: /app/flags.json
+          name: flags
+          subPath: flags.json
+        - mountPath: /tmp
+          name: tmp
   nodeName: vps-1
+  volumes:
+    - configMap:
+        name: web-files
+      name: files
+    - name: certs
+      secret:
+        secretName: web-certs
+    - configMap:
+        name: web-flags
+      name: flags
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -531,7 +597,29 @@ spec:
   containers:
     - image: example
       name: web
+      volumeMounts:
+        - mountPath: /app/config
+          name: files
+        - mountPath: /app/certs
+          name: certs
+        - mountPath: /app/flags.json
+          name: flags
+          subPath: flags.json
+        - mountPath: /tmp
+          name: tmp
   nodeName: vps-3
+  volumes:
+    - configMap:
+        name: web-files
+      name: files
+    - name: certs
+      secret:
+        secretName: web-certs
+    - configMap:
+        name: web-flags
+      name: flags
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -655,7 +743,29 @@ spec:
   containers:
     - image: example
       name: worker
+      volumeMounts:
+        - mountPath: /app/config
+          name: files
+        - mountPath: /app/certs
+          name: certs
+        - mountPath: /app/flags.json
+          name: flags
+          subPath: flags.json
+        - mountPath: /tmp
+          name: tmp
   nodeName: vps-3
+  volumes:
+    - configMap:
+        name: worker-files
+      name: files
+    - name: certs
+      secret:
+        secretName: worker-certs
+    - configMap:
+        name: worker-flags
+      name: flags
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -692,7 +802,29 @@ spec:
   containers:
     - image: example
       name: worker
+      volumeMounts:
+        - mountPath: /app/config
+          name: files
+        - mountPath: /app/certs
+          name: certs
+        - mountPath: /app/flags.json
+          name: flags
+          subPath: flags.json
+        - mountPath: /tmp
+          name: tmp
   nodeName: vps-1
+  volumes:
+    - configMap:
+        name: worker-files
+      name: files
+    - name: certs
+      secret:
+        secretName: worker-certs
+    - configMap:
+        name: worker-flags
+      name: flags
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -729,7 +861,14 @@ spec:
   containers:
     - image: example
       name: db
+      volumeMounts:
+        - mountPath: /data
+          name: data
   nodeName: vps-3
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: data-db-0
 status:
   containerStatuses:
     - image: example
@@ -759,7 +898,14 @@ spec:
   containers:
     - image: example
       name: redis
+      volumeMounts:
+        - mountPath: /data
+          name: data
   nodeName: vps-1
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: data-redis-0
 status:
   containerStatuses:
     - image: example
@@ -1009,6 +1155,72 @@ data:
 metadata:
   name: web-config
   namespace: shop
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  app.yaml: |
+    theme: light
+    itemsPerPage: 24
+    checkout:
+      guest: true
+metadata:
+  name: web-files
+  namespace: shop
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  flags.json: |
+    {
+      "newCheckout": true
+    }
+metadata:
+  name: web-flags
+  namespace: shop
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-certs
+  namespace: shop
+type: Opaque
+data:
+  client.crt: ""
+  client.key: ""
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  app.yaml: |
+    theme: light
+    itemsPerPage: 24
+    checkout:
+      guest: true
+metadata:
+  name: worker-files
+  namespace: shop
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  flags.json: |
+    {
+      "newCheckout": true
+    }
+metadata:
+  name: worker-flags
+  namespace: shop
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: worker-certs
+  namespace: shop
+type: Opaque
+data:
+  client.crt: ""
+  client.key: ""
 ---
 apiVersion: v1
 kind: ConfigMap

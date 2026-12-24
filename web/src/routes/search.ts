@@ -10,6 +10,7 @@ export const serviceTabs = [
   "usage",
   "networking",
   "variables",
+  "files",
   "settings",
 ] as const
 export type ServiceTab = (typeof serviceTabs)[number]
@@ -95,7 +96,16 @@ interface ServiceSearch {
   range?: Range
   /** Per replica when absent. */
   split?: Split
+  /** Files: the container; the replica's first when absent. */
+  container?: string
+  /** Files: the open folder; where the program starts when absent. */
+  path?: string
+  /** Files: the name of the open file in `path`. */
+  file?: string
 }
+
+const openFile = ({ container, path, file }: Pick<ServiceSearch, "container" | "path" | "file">) =>
+  path?.startsWith("/") ? { container, path, file } : { container }
 
 export const serviceSearch = z.pipe(
   z.object({
@@ -105,14 +115,18 @@ export const serviceSearch = z.pipe(
     previous: flag,
     range: choice(ranges),
     split: choice(splits),
+    container: text,
+    path: text,
+    file: text,
   }),
-  z.transform(({ tab, mode, pod, previous, range, split }): ServiceSearch => ({
+  z.transform(({ tab, mode, pod, previous, range, split, ...files }): ServiceSearch => ({
     tab: tab === "overview" ? undefined : tab,
     mode: mode && tab === serviceModes[mode] ? mode : undefined,
     pod,
     previous: tab === "logs" ? previous : undefined,
     range,
     split,
+    ...(tab === "files" ? openFile(files) : undefined),
   })),
 )
 

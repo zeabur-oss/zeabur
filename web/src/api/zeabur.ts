@@ -8326,6 +8326,12 @@ export type Files = {
   pod: string
   /** How the files are reached. */
   reader: FileReader
+  /**
+   * The folder the program starts in, links resolved; absent when neither the container nor
+   * the pod's spec says.
+   * @nullable
+   */
+  workingDir?: string | null
 }
 
 /**

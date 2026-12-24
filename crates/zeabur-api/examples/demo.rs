@@ -81,13 +81,14 @@
 //! `ZEABUR_DEMO_RKE2=1` makes the cluster an RKE2 one: the nodes have addresses and a location,
 //! and the control plane runs as static pods.
 //!
-//! The `web` pods have no shell, so their terminal offers a debug container, which starts a moment
-//! after it is added, as do tools pods and node shells. With `ZEABUR_DEMO_RKE2=1`, `vps-2` also has
-//! a node shell Bob left behind, which ended when its time ran out; a node shell's terminal is the
-//! in-memory cluster's echo shell, with a root prompt. `ZEABUR_DEMO_TOOLS=1` hands the session a
-//! made-up token, so the kubectl terminal is offered: a project's, and the whole cluster's from the
-//! Cluster page's header. `ZEABUR_DEMO_EDITED=1` adds Trivy Operator's `HelmChart` as Zeabur wrote
-//! it, with `.spec.version` changed by kubectl, so its plan shows the field conflict.
+//! The `error-pages` pod has no shell, so its terminal offers a debug container, which starts
+//! a moment after it is added, as do tools pods and node shells. With `ZEABUR_DEMO_RKE2=1`, `vps-2`
+//! also has a node shell Bob left behind, which ended when its time ran out; a node shell's
+//! terminal is the in-memory cluster's echo shell, with a root prompt. `ZEABUR_DEMO_TOOLS=1` hands
+//! the session a made-up token, so the kubectl terminal is offered: a project's, and the whole
+//! cluster's from the Cluster page's header. `ZEABUR_DEMO_EDITED=1` adds Trivy Operator's
+//! `HelmChart` as Zeabur wrote it, with `.spec.version` changed by kubectl, so its plan shows the
+//! field conflict.
 //!
 //! Node maintenance: `vps-3` holds Zeabur itself, a bare pod (`lab/debug-toolbox`) and `shop`'s
 //! `db-0` on a local-path volume pinned to it, so the node list counts what a drain would move and
@@ -122,7 +123,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::memory::{MemoryCluster, PrinterColumn, State};
+use zeabur_kube::memory::{MemoryCluster, MemoryFiles, PrinterColumn, State};
 use zeabur_kube::{
     Cluster, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
@@ -879,6 +880,76 @@ fn demo_components() -> Vec<DynamicObject> {
     components
 }
 
+/// A client certificate and its key, as text that says it is neither.
+fn demo_certificate() -> BTreeMap<String, Vec<u8>> {
+    ["client.crt", "client.key"]
+        .map(|name| {
+            let text =
+                format!("-----BEGIN DEMO-----\nThe demo has no real {name}.\n-----END DEMO-----\n");
+            (name.to_owned(), text.into_bytes())
+        })
+        .into()
+}
+
+/// What the pods of `shop` hold: a Node.js program in `/app` with its mounted files, and a
+/// database's disk.
+fn pod_files() -> BTreeMap<String, MemoryFiles> {
+    let system = || {
+        let mut files = MemoryFiles::default();
+        for folder in ["bin", "dev", "home", "lib", "proc", "sys", "usr", "var"] {
+            files.directory(&format!("/{folder}"));
+        }
+        files
+            .directory("/tmp")
+            .file("/etc/hosts", "127.0.0.1  localhost\n::1        localhost\n")
+            .file("/etc/resolv.conf", "nameserver 10.43.0.10\n");
+        files
+    };
+    let mut app = system();
+    app.working_dir = Some("/app".to_owned());
+    app.directory("/app/node_modules")
+        .directory("/app/src")
+        .file("/app/public/index.html", "<!doctype html>\n<title>Shop</title>\n<div id=\"root\"></div>\n")
+        .file("/app/public/favicon.ico", vec![0_u8; 15_406])
+        .file(
+            "/app/package.json",
+            "{\n  \"name\": \"web\",\n  \"version\": \"1.4.2\",\n  \"scripts\": {\n    \"start\": \"node server.js\"\n  }\n}\n",
+        )
+        .file(
+            "/app/server.js",
+            "import { createServer } from \"node:http\"\n\nconst port = process.env.PORT ?? 3000\n\ncreateServer(handler).listen(port, () => {\n  console.log(`listening on ${port}`)\n})\n",
+        )
+        .file(
+            "/app/config/app.yaml",
+            "theme: light\nitemsPerPage: 24\ncheckout:\n  guest: true\n",
+        )
+        .file("/app/flags.json", "{\n  \"newCheckout\": true\n}\n")
+        .file("/app/certs/client.crt", "hidden")
+        .file("/app/certs/client.key", "hidden");
+    let mut database = system();
+    database
+        .file("/data/PG_VERSION", "18\n")
+        .file(
+            "/data/postgresql.conf",
+            "listen_addresses = '*'\nmax_connections = 100\nshared_buffers = 128MB\n",
+        )
+        .directory("/data/base")
+        .file(
+            "/data/pg_wal/000000010000000000000004",
+            vec![0_u8; 2_000_000],
+        );
+    let mut redis = system();
+    redis.file("/data/dump.rdb", vec![0_u8; 48_000]);
+    let mut pods: BTreeMap<String, MemoryFiles> = BTreeMap::from([
+        ("shop/db-0".to_owned(), database),
+        ("shop/redis-0".to_owned(), redis),
+    ]);
+    for pod in ["web-7c9d8-abcde", "web-7c9d8-fghij", "worker-84c2d-h7j6k"] {
+        pods.insert(format!("shop/{pod}"), app.clone());
+    }
+    pods
+}
+
 fn state() -> State {
     let namespace = |name: &str, adopted: bool| -> Namespace {
         let labels = if adopted {
@@ -1593,6 +1664,8 @@ fn state() -> State {
                     ),
                 ]),
             ),
+            ("shop/web-certs".to_owned(), demo_certificate()),
+            ("shop/worker-certs".to_owned(), demo_certificate()),
             (
                 "shop/shared-keys".to_owned(),
                 BTreeMap::from([
@@ -3857,7 +3930,8 @@ async fn main() -> std::io::Result<()> {
                 .get_or_insert_with(|| format!("node-{name}"));
         }
         s.without_shell
-            .extend(["shop/web-7c9d8-abcde", "shop/web-7c9d8-fghij"].map(str::to_owned));
+            .insert("shop/error-pages-5d4f7-k2m9x".to_owned());
+        s.files = pod_files();
         DISKS.get_or_init(|| disks(&mut s.objects));
     });
     if std::env::var("ZEABUR_DEMO_FORBID")

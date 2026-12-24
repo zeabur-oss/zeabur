@@ -6,6 +6,7 @@ import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
 import ChartBarIcon from "~icons/ph/chart-bar"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
+import FolderIcon from "~icons/ph/folder"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import GearSixIcon from "~icons/ph/gear-six"
 import GlobeIcon from "~icons/ph/globe"
@@ -25,13 +26,8 @@ import { Problem } from "@/components/problem"
 import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
+import { LeaveDialog } from "@/components/leave-dialog"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@zeabur-oss/design-system/components/dialog"
 import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
 import { usePresence } from "@zeabur-oss/design-system/components/presence"
 import {
@@ -67,6 +63,7 @@ import {
 } from "@/routes/search"
 import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
+import { FilesTab, type FilePlace } from "@/routes/service/files"
 import { NetworkingTab } from "@/routes/service/networking"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
@@ -83,6 +80,7 @@ const tabIcons: Record<Page, Icon> = {
   usage: ChartBarIcon,
   networking: GlobeIcon,
   variables: BracketsCurlyIcon,
+  files: FolderIcon,
   settings: GearSixIcon,
 }
 
@@ -104,6 +102,9 @@ const tabOfPart: Record<DraftPart, Page> = {
 
 /** Tabs whose forms keep what was typed while another tab is shown. */
 const editing: readonly Page[] = ["networking", "variables", "settings"]
+
+/** Tabs that show one replica and keep it when another of them opens. */
+const podTabs: readonly Page[] = ["logs", "deployments", "files"]
 
 const route = getRouteApi("/projects/$project/services/$kind/$name")
 
@@ -178,8 +179,11 @@ function ServiceView({
         ...previous,
         tab: next === "overview" ? undefined : next,
         mode: undefined,
-        pod: next === "logs" || next === "deployments" ? previous.pod : undefined,
+        pod: podTabs.includes(next) ? previous.pod : undefined,
         previous: undefined,
+        container: undefined,
+        path: undefined,
+        file: undefined,
       }),
       hash: "",
     })
@@ -193,6 +197,14 @@ function ServiceView({
       search: (previous) => ({ ...previous, pod: pod || undefined }),
       replace: true,
     })
+  const at: FilePlace = {
+    pod: search.pod,
+    container: search.container,
+    path: search.path,
+    file: search.file,
+  }
+  const openFiles = (place: FilePlace) =>
+    void navigate({ search: (previous) => ({ ...previous, ...place }) })
   const setPrevious = (previous: boolean) =>
     void navigate({ search: previousSearch(previous), replace: true })
   const unreadable = data.errors
@@ -250,7 +262,11 @@ function ServiceView({
         })
     : undefined
   const id = `${service.kind}/${service.name}`
-  const shown = serviceTabs.filter((value) => value !== "logs" || logs)
+  // Between two runs a CronJob has no replica; the row of a run that has one still opens Files.
+  const files = service.kind !== "CronJob" || tab === "files"
+  const shown = serviceTabs.filter((value) =>
+    value === "logs" ? logs : value !== "files" || files,
+  )
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
   const copyName = () =>
@@ -335,6 +351,7 @@ function ServiceView({
         />
       </div>
     ),
+    files: () => <FilesTab project={project} service={service} at={at} onGo={openFiles} />,
     settings: () => (
       <SettingsTab
         project={project}
@@ -422,7 +439,9 @@ function ServiceView({
         {deleter.dialog}
         {reviewer.dialog}
         {leaving.status === "blocked" ? (
-          <LeaveDialog count={draft.count} onStay={leaving.reset} onLeave={leaving.proceed} />
+          <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
+            {t("draft.leaveBody", draft.count)}
+          </LeaveDialog>
         ) : null}
       </StoreShell>
     </DraftProvider>
@@ -544,35 +563,5 @@ function PendingChanges({
         }
       />
     </div>
-  )
-}
-
-function LeaveDialog({
-  count,
-  onStay,
-  onLeave,
-}: {
-  count: number
-  onStay: () => void
-  onLeave: () => void
-}) {
-  const t = useT()
-  return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onStay())}>
-      <DialogContent variant="compact">
-        <div className="flex flex-col gap-2 px-5 pt-4 pb-3">
-          <DialogTitle>{t("draft.leaveTitle")}</DialogTitle>
-          <DialogDescription>{t("draft.leaveBody", count)}</DialogDescription>
-        </div>
-        <div className="flex justify-end gap-2 border-t px-5 py-3">
-          <Button variant="ghost" size="sm" onClick={onStay}>
-            {t("draft.stay")}
-          </Button>
-          <Button variant="destructive" size="sm" onClick={onLeave}>
-            {t("draft.leave")}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }

@@ -13459,6 +13459,13 @@ components:
         reader:
           $ref: "#/components/schemas/FileReader"
           description: How the files are reached.
+        workingDir:
+          type:
+          - string
+          - "null"
+          description: |-
+            The folder the program starts in, links resolved; absent when neither the container nor
+            the pod's spec says.
     Fill:
       oneOf:
       - type: object
