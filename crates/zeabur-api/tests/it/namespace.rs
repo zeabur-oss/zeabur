@@ -332,11 +332,8 @@ mod tests {
     /// A project is read-only when its rules review has no write verb; an incomplete or failed
     /// review leaves it unknown.
     #[tokio::test]
-    async fn the_namespace_says_whether_the_project_is_read_only_and_the_role() {
+    async fn the_namespace_says_whether_the_project_is_read_only() {
         let cluster = cluster();
-        cluster.update(|s| {
-            s.refused_rights.insert("create rolebindings".to_owned());
-        });
         let uri = "/api/v1/projects/shop/namespace";
         let app = app(&cluster);
         let shown = |rules: Option<AccessRules>| {
@@ -346,15 +343,12 @@ mod tests {
             async {
                 let (status, body) = send(&app, "GET", uri, None).await;
                 assert_eq!(status, StatusCode::OK, "{body}");
-                (body["readOnly"].clone(), body["role"].clone())
+                body["readOnly"].clone()
             }
         };
 
         let viewer = viewer_rules();
-        assert_eq!(
-            shown(Some(viewer.clone())).await,
-            (json!(true), json!("viewer"))
-        );
+        assert_eq!(shown(Some(viewer.clone())).await, json!(true));
         cluster.update(|s| {
             s.refused_rights.insert("get pods/log".to_owned());
         });
@@ -367,16 +361,13 @@ mod tests {
         assert_eq!(logs["canReadSecrets"], json!({"allowed": true}));
         let mut developer = viewer.clone();
         developer.rules.push(rule(&["patch"], "apps"));
-        assert_eq!(
-            shown(Some(developer)).await,
-            (json!(false), json!("developer"))
-        );
+        assert_eq!(shown(Some(developer)).await, json!(false));
         let incomplete = AccessRules {
             incomplete: true,
             ..viewer
         };
-        assert_eq!(shown(Some(incomplete)).await, (Value::Null, Value::Null));
-        assert_eq!(shown(None).await, (Value::Null, Value::Null));
+        assert_eq!(shown(Some(incomplete)).await, Value::Null);
+        assert_eq!(shown(None).await, Value::Null);
     }
 
     /// Cluster actions are cluster-wide access reviews: every right in `kube-system`, as a

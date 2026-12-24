@@ -425,20 +425,12 @@ pub(crate) async fn read(
     unreadable.extend(nodes_unreadable);
     unreadable.extend(build_error);
     unreadable.extend(policy_unreadable);
-    let health = ProjectHealth::count(
-        projection
-            .services
-            .iter()
-            .filter(|s| !zeabur_graph::OwnerGraph::is_owned_job(&s.workload))
-            .map(|s| s.status.health),
-    );
     let extensions = ProjectExtensions {
         network_policy: network_policy?,
     };
     Ok(ProjectRead {
         document: ProjectDocument {
             id: id::project(project),
-            health,
             project: projection,
             errors: unreadable,
             extensions,

@@ -140,7 +140,6 @@ pub(crate) async fn read(
     let (checks, failing) = parse(&body.map_err(refused)?);
     Ok(ClusterHealth {
         id: "cluster/health".to_owned(),
-        ready: failing.is_empty(),
         checks,
         failing,
         leaders,

@@ -1773,12 +1773,6 @@ mod tests {
         sorted.sort();
         assert_eq!(names(&capabilities), sorted);
         assert!(capabilities["catalogueCommit"].is_string());
-        let items = capabilities["items"].as_array().unwrap();
-        let counted = |keep: fn(&Value) -> bool| items.iter().filter(|c| keep(c)).count();
-        assert_eq!(
-            capabilities["installed"],
-            counted(|c| c["existing"] == true)
-        );
         assert!(capabilities.get("recommended").is_none(), "{capabilities}");
 
         cluster.update(|s| {
@@ -1974,7 +1968,6 @@ mod tests {
     async fn health_names_only_the_failing_checks_and_a_refusal_is_its_own_403() {
         let cluster = with_nodes();
         let health = get(&cluster, "/api/v1/cluster/health").await;
-        assert_eq!(health["ready"], true);
         assert_eq!(health["failing"], json!([]));
         assert_eq!(health["leaders"], json!([]));
 
@@ -1984,7 +1977,6 @@ mod tests {
                 .to_owned();
         });
         let health = get(&cluster, "/api/v1/cluster/health").await;
-        assert_eq!(health["ready"], false);
         assert_eq!(health["checks"], 3);
         assert_eq!(
             health["failing"],

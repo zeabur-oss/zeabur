@@ -295,11 +295,9 @@ pub(crate) async fn capabilities(
                 components::zeaburs_outdated(cluster.as_ref(), installation).await?;
         }
     }
-    let installed = capabilities.iter().filter(|c| c.existing).count();
     Ok(Json(CapabilityList {
         catalogue_commit,
         items: capabilities,
-        installed,
     }))
 }
 
@@ -586,11 +584,9 @@ pub(crate) async fn nodes(
 
     let movable = movable_pods(cluster.as_ref(), &nodes, pods.as_ref(), &mut unreadable).await?;
     let mut sums: BTreeMap<String, (Amount, Amount, u64)> = BTreeMap::new();
-    let mut unscheduled = 0;
     if let Some(pods) = &pods {
         for pod in &pods.pods {
             let Some(node) = &pod.node_name else {
-                unscheduled += 1;
                 continue;
             };
             let (requests, limits) = capacity::pod_amounts(pod);
@@ -639,7 +635,6 @@ pub(crate) async fn nodes(
         totals,
         pod_scan,
         pods_scanned,
-        unscheduled_pods: unscheduled,
         metrics,
         disk: disk.state,
         errors: unreadable,

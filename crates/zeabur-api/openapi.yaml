@@ -8096,15 +8096,10 @@ components:
       required:
       - catalogueCommit
       - items
-      - installed
       properties:
         catalogueCommit:
           type: string
           description: Zeabur Catalog's commit.
-        installed:
-          type: integer
-          description: How many capabilities exist.
-          minimum: 0
         items:
           type: array
           items:
@@ -9997,7 +9992,6 @@ components:
         `crate::cluster::health`).
       required:
       - id
-      - ready
       - checks
       - failing
       - leaders
@@ -10021,9 +10015,6 @@ components:
           description: |-
             The leader leases of kube-scheduler and kube-controller-manager that exist and may be
             read, in that order.
-        ready:
-          type: boolean
-          description: Every check passed.
     ClusterIssuers:
       type: object
       description: The cluster's `ClusterIssuers`.
@@ -16857,7 +16848,6 @@ components:
       - totals
       - podScan
       - podsScanned
-      - unscheduledPods
       - metrics
       - disk
       - errors
@@ -16899,10 +16889,6 @@ components:
         totals:
           $ref: "#/components/schemas/NodeTotals"
           description: Totals over every node.
-        unscheduledPods:
-          type: integer
-          description: Pods not yet placed on a node.
-          minimum: 0
         worst:
           type:
           - string
@@ -20514,7 +20500,6 @@ components:
       - type: object
         required:
         - id
-        - health
         - errors
         - extensions
         properties:
@@ -20528,9 +20513,6 @@ components:
             description: >-
               What the integrations add, by module; a module whose API is not served adds
               nothing.
-          health:
-            $ref: "#/components/schemas/ProjectHealth"
-            description: How many of its services are in each state, and the worst.
           id:
             type: string
             description: "`projects/<name>`."
@@ -20787,13 +20769,6 @@ components:
             description: |-
               You may write nothing in the project: the namespace's rules review has no write verb.
               Absent when the review failed or is incomplete.
-          role:
-            oneOf:
-            - $ref: "#/components/schemas/AccountRole"
-              description: >-
-                Your role in the project, from your rights there; absent when they could not be
-                read.
-            - type: "null"
           system:
             type: boolean
             description: Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted.

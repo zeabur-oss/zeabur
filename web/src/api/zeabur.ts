@@ -3611,11 +3611,6 @@ export type Capability = {
 export type CapabilityList = {
   /** Zeabur Catalog's commit. */
   catalogueCommit: string
-  /**
-   * How many capabilities exist.
-   * @minimum 0
-   */
-  installed: number
   /** Each capability, sorted by name: existing (with evidence) or not (with what to install). */
   items: Capability[]
 }
@@ -4547,8 +4542,6 @@ export type ClusterHealth = {
    * read, in that order.
    */
   leaders: LeaderLease[]
-  /** Every check passed. */
-  ready: boolean
 }
 
 /**
@@ -10302,11 +10295,6 @@ export type NodeList = {
   /** Totals over every node. */
   totals: NodeTotals
   /**
-   * Pods not yet placed on a node.
-   * @minimum 0
-   */
-  unscheduledPods: number
-  /**
    * The node the totals would hide: the worst one, when there is more than one node and its
    * worst issue takes services down.
    * @nullable
@@ -11895,41 +11883,6 @@ export type ProjectExtensions = {
 }
 
 /**
- * How many of a project's services are in each state, for lists that show a project's health
- * without its whole document.
- */
-export type ProjectHealth = {
-  /**
-   * Services failing ([`Health::Fail`]).
-   * @minimum 0
-   */
-  failing: number
-  /**
-   * Services that are fine: [`Health::Ok`] or [`Health::Idle`].
-   * @minimum 0
-   */
-  healthy: number
-  /**
-   * Services rolling out ([`Health::Progress`]).
-   * @minimum 0
-   */
-  progressing: number
-  /**
-   * Services (workloads, without the Jobs another object controls); the projects list counts
-   * databases as services too.
-   * @minimum 0
-   */
-  services: number
-  /**
-   * Services with too few ready replicas ([`Health::Warn`]).
-   * @minimum 0
-   */
-  warning: number
-  /** The worst health of any service; [`Health::Ok`] when every one is fine or there are none. */
-  worst: Health
-}
-
-/**
  * A project: its services, the resources they use and how they relate, read as the person.
  *
  * The one document a client needs for a project: the service, variables and objects views are
@@ -11940,8 +11893,6 @@ export type ProjectDocument = Project & {
   errors: Status[]
   /** What the integrations add, by module; a module whose API is not served adds nothing. */
   extensions: ProjectExtensions
-  /** How many of its services are in each state, and the worst. */
-  health: ProjectHealth
   /** `projects/<name>`. */
   id: string
 }
@@ -11988,6 +11939,41 @@ export type ProjectInstallation = {
 export type ProjectGitHubApp = {
   /** The installations, by account. */
   installations: ProjectInstallation[]
+}
+
+/**
+ * How many of a project's services are in each state, for lists that show a project's health
+ * without its whole document.
+ */
+export type ProjectHealth = {
+  /**
+   * Services failing ([`Health::Fail`]).
+   * @minimum 0
+   */
+  failing: number
+  /**
+   * Services that are fine: [`Health::Ok`] or [`Health::Idle`].
+   * @minimum 0
+   */
+  healthy: number
+  /**
+   * Services rolling out ([`Health::Progress`]).
+   * @minimum 0
+   */
+  progressing: number
+  /**
+   * Services (workloads, without the Jobs another object controls); the projects list counts
+   * databases as services too.
+   * @minimum 0
+   */
+  services: number
+  /**
+   * Services with too few ready replicas ([`Health::Warn`]).
+   * @minimum 0
+   */
+  warning: number
+  /** The worst health of any service; [`Health::Ok`] when every one is fine or there are none. */
+  worst: Health
 }
 
 /**
@@ -12148,7 +12134,6 @@ export type ProjectNamespace = ProjectDetails &
      * @nullable
      */
     readOnly?: boolean | null
-    role?: AccountRole | null
     /** Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted. */
     system: boolean
   }

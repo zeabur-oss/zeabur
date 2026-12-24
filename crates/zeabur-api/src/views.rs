@@ -207,8 +207,6 @@ pub enum InstallMethod {
 pub struct ClusterHealth {
     /// `cluster/health`.
     pub id: String,
-    /// Every check passed.
-    pub ready: bool,
     /// How many checks ran.
     pub checks: usize,
     /// The checks that failed, in the API server's order.
@@ -355,8 +353,6 @@ pub struct ProjectList {
 pub struct ProjectDocument {
     /// `projects/<name>`.
     pub id: String,
-    /// How many of its services are in each state, and the worst.
-    pub health: ProjectHealth,
     /// The projection.
     #[serde(flatten)]
     pub project: Project,
@@ -523,8 +519,6 @@ pub struct CapabilityList {
     pub catalogue_commit: String,
     /// Each capability, sorted by name: existing (with evidence) or not (with what to install).
     pub items: Vec<zeabur_catalog::Capability>,
-    /// How many capabilities exist.
-    pub installed: usize,
 }
 
 /// A node taint.
@@ -736,8 +730,6 @@ pub struct NodeList {
     pub pod_scan: PodScan,
     /// How many unfinished pods were read.
     pub pods_scanned: usize,
-    /// Pods not yet placed on a node.
-    pub unscheduled_pods: usize,
     /// Whether usage could be read.
     pub metrics: MetricsState,
     /// Whether the nodes' disks could be read.

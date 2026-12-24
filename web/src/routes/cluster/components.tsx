@@ -94,9 +94,8 @@ const icons: Record<string, Icon> = {
 
 type Filter = "all" | "installed" | "attention"
 
-const NO_CAPABILITIES: Pick<Schemas.CapabilityList, "items" | "installed"> = {
+const NO_CAPABILITIES: Pick<Schemas.CapabilityList, "items"> = {
   items: [],
-  installed: 0,
 }
 
 /** One card: a component of a capability, what is installed of it, and what it needs. */
