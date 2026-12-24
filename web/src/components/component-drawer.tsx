@@ -16,6 +16,7 @@ import { Conflicts, Failures, LogsLink, Warnings } from "@/components/component-
 import { Leftovers, RemovalDialog } from "@/components/component-removal"
 import { ComponentSteps } from "@/components/component-steps"
 import { ComponentUsers } from "@/components/component-users"
+import { CrowdSec } from "@/components/crowdsec"
 import { DocsLink } from "@/components/docs-link"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -261,8 +262,8 @@ function Body({
     <>
       <Standing entry={entry} install={install} />
       <Purpose component={component} />
-      {installation && (install.foreign || buttonOf(installation) === undefined) ? (
-        <ManagedElsewhere installation={installation} />
+      {installation ? (
+        <InPlace id={component.id} installation={installation} foreign={install.foreign} />
       ) : null}
       <Settings install={install} fresh={!installation} nameOf={nameOf} />
       {installation ? <InUse id={component.id} /> : null}
@@ -291,6 +292,26 @@ function Body({
 /** What the component does now: the services it reports on, or the ones that use it. */
 function InUse({ id }: { id: string }) {
   return id === "trivy-operator" ? <VulnerableServices /> : <ComponentUsers id={id} />
+}
+
+/** Who manages an installed component, and what it does right now. */
+function InPlace({
+  id,
+  installation,
+  foreign,
+}: {
+  id: string
+  installation: Schemas.Installation
+  foreign: boolean
+}) {
+  return (
+    <>
+      {foreign || buttonOf(installation) === undefined ? (
+        <ManagedElsewhere installation={installation} />
+      ) : null}
+      {id === "crowdsec" ? <CrowdSec /> : null}
+    </>
+  )
 }
 
 /** What is wrong, under way or to decide; nothing for a component that is fine. */

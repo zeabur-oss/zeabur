@@ -174,6 +174,8 @@ macro_rules! handlers {
             cluster::catalog::get,
             cluster::component_health::list,
             cluster::component_users::list,
+            cluster::crowdsec::get,
+            cluster::crowdsec::allow,
             cluster::components::plan,
             cluster::components::apply,
             cluster::backups::get,

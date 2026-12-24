@@ -26,6 +26,7 @@ mod component_health;
 mod component_users;
 mod components;
 mod creations;
+mod crowdsec;
 mod database_changes;
 mod databases;
 mod deploy_from_git;
