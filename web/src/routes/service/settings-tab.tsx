@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, type ReactNode } from "react"
+import { lazy, Suspense } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import type { Schemas } from "@/api/client"

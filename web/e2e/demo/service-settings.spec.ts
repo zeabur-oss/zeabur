@@ -129,7 +129,8 @@ test("a link to one setting opens the page there", async ({ page }) => {
 test("the drawer that connects a source stays open when the service gets its first Build", async ({
   page,
 }) => {
-  const { promise: arrives, resolve: arrive } = Promise.withResolvers<void>()
+  let arrive = () => {}
+  const arrives = new Promise<void>((resolve) => (arrive = resolve))
   await page.route("**/api/v1/projects/lab/builds", async (route) => {
     await arrives
     await route.continue()
