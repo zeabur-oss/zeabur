@@ -333,6 +333,9 @@ export const zhCN: Messages = {
   "node.words": (words) => words.join("，"),
   "node.view": (node) => `查看 ${node}`,
   "node.notFound": (node) => `集群中没有名为 ${node} 的服务器。`,
+  "server.noNew": "不会放入新的副本",
+  "server.kept": "运行中的副本会留在上面。",
+  "server.leaving": (n) => `还有 ${n} 个副本正在迁移到其他服务器。`,
   "server.services": "运行中的服务",
   "server.services.ownProjects": "只显示你能打开的项目。",
   "server.services.none": "这台服务器上没有项目的服务。",
@@ -502,9 +505,11 @@ export const zhCN: Messages = {
     `卷 ${claim} 只在 ${node} 上，无法迁移，服务器恢复前会停止运行。`,
   "maint.effect.noOtherNode": "其他服务器都没有它要求的标签，要等到有符合的服务器才会启动。",
   "maint.effect.held": (budget, n) =>
-    `PodDisruptionBudget ${budget} 目前只允许中断 ${n} 个副本，迁移时会在这里等待。`,
+    `PodDisruptionBudget ${budget} 目前${n === 0 ? "不允许中断任何副本" : `只允许中断 ${n} 个副本`}，迁移时会在这里等待。`,
   "maint.effect.unmanaged": "删除后不会重建。除非在选项中允许删除，否则命令会停在这里。",
   "maint.effect.interrupted": "所有副本都在这台服务器上，会短暂中断。",
+  "maint.brief": (n) => `${n} 个服务会短暂中断`,
+  "maint.brief.why": "所有副本都在这台服务器上，会在其他服务器重新启动。",
   "maint.others": (n) => `其他 ${n} 个服务`,
   "maint.others.stay": "在其他服务器上的副本会继续运行。",
   "maint.command": "会在 kubectl 终端中运行",
@@ -518,7 +523,7 @@ export const zhCN: Messages = {
   "maint.drain.open": "只填入命令，不运行",
   "maint.lead.remove": (node) =>
     `${node} 会离开集群。还在上面的服务如果能在其他服务器运行，就会重新启动。`,
-  "maint.remove.confirm": (node) => `我了解会失去什么，仍要移除 ${node}。`,
+  "maint.remove.confirm": (node) => `我了解这些影响，仍要移除 ${node}。`,
   "maint.removed": "还有一个步骤",
   "maint.removed.lead": (node) =>
     `${node} 已从集群移除。请在那台主机上卸载 Kubernetes，否则重启后会再次加入集群。`,

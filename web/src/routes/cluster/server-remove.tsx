@@ -6,11 +6,11 @@ import { useState } from "react"
 import type { Schemas } from "@/api/client"
 import { applyNodeMaintenance, nodeMaintenancePlanQuery, nodesQuery, refresh } from "@/api/queries"
 import { Command } from "@/components/bits"
+import { PlanFrame } from "@/components/cluster-plan"
 import { Consequence, Frame } from "@/components/members/frame"
-import { LoadingRows } from "@/components/page"
-import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { store } from "@/lib/stores"
+import { cn } from "@/lib/utils"
 import { useMoveBlocker } from "@/routes/cluster/server-maintain"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
@@ -45,6 +45,9 @@ function warningText(t: Translate, warning: Schemas.MaintenanceWarning): string 
   }
 }
 
+const needsConfirmation = ({ warnings }: Schemas.MaintenancePlan) =>
+  warnings.some(({ type }) => NEEDS_CONFIRMATION.has(type))
+
 export function RemoveDialog({
   node,
   onMove,
@@ -59,10 +62,9 @@ export function RemoveDialog({
   const navigate = useNavigate()
   const [confirmed, setConfirmed] = useState(false)
   const plan = useQuery(nodeMaintenancePlanQuery(node, "remove"))
-  const { reason: cannotMove, pending } = useMoveBlocker(node)
   const apply = useMutation({
-    mutationFn: (planned: Schemas.MaintenancePlan) =>
-      applyNodeMaintenance(node, { request: { action: "remove" }, writes: planned.writes }),
+    mutationFn: ({ writes }: Schemas.MaintenancePlan) =>
+      applyNodeMaintenance(node, { request: { action: "remove" }, writes }),
     onSuccess: (_, planned) => {
       removed.set(planned)
       onClose()
@@ -70,66 +72,75 @@ export function RemoveDialog({
     },
     onSettled: () => void refresh(nodesQuery),
   })
-  const ready = plan.isFetching ? undefined : plan.data
-  const warnings = ready?.warnings ?? []
-  const confirm = warnings.some(({ type }) => NEEDS_CONFIRMATION.has(type))
-  const podsLeft = warnings.some(({ type }) => type === "podsLeft")
+  const podsLeft = plan.data?.warnings.some(({ type }) => type === "podsLeft")
   return (
-    <Frame
+    <PlanFrame
       title={t("maint.title.remove", node)}
+      plan={plan}
+      apply={apply}
+      action={t("maint.remove")}
+      destructive
+      ready={(data) => data !== undefined && (confirmed || !needsConfirmation(data))}
+      wide={false}
+      other={podsLeft ? <MoveFirst node={node} onMove={onMove} /> : null}
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            {t("plan.cancel")}
-          </Button>
-          {podsLeft && !pending && cannotMove === undefined ? (
-            <Button variant="outline" size="sm" onClick={onMove}>
-              {t("maint.move.first")}
-            </Button>
-          ) : null}
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={!ready || (confirm && !confirmed)}
-            loading={apply.isPending}
-            onClick={() => ready && apply.mutate(ready)}
-          >
-            {t("maint.remove")}
-          </Button>
-        </>
-      }
     >
-      {plan.isPending || plan.isFetching ? (
-        <LoadingRows label={t("plan.planning")} rows={3} />
-      ) : plan.isError ? (
-        <Problem error={plan.error} />
-      ) : (
-        <>
-          <p className="text-pretty">{t("maint.lead.remove", node)}</p>
-          {warnings.length > 0 ? (
-            <Consequence>
-              <ul className="flex flex-col gap-1">
-                {warnings.map((warning) => (
-                  <li key={warning.type}>{warningText(t, warning)}</li>
-                ))}
-              </ul>
-            </Consequence>
-          ) : null}
-          {confirm ? (
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id="confirm-remove"
-                checked={confirmed}
-                onCheckedChange={(on) => setConfirmed(on === true)}
-              />
-              <Label htmlFor="confirm-remove">{t("maint.remove.confirm", node)}</Label>
-            </div>
-          ) : null}
-        </>
+      {(data) => (
+        <Consequences
+          plan={data}
+          confirmed={needsConfirmation(data) ? confirmed : undefined}
+          onConfirm={setConfirmed}
+        />
       )}
-      {apply.isError ? <Problem error={apply.error} /> : null}
-    </Frame>
+    </PlanFrame>
+  )
+}
+
+function MoveFirst({ node, onMove }: { node: string; onMove: () => void }) {
+  const t = useT()
+  const { pending, reason } = useMoveBlocker(node)
+  if (pending || reason !== undefined) return null
+  return (
+    <Button variant="outline" size="sm" onClick={onMove}>
+      {t("maint.move.first")}
+    </Button>
+  )
+}
+
+/** What the removal does; `confirmed` is absent when it needs no second confirmation. */
+function Consequences({
+  plan: { node, warnings },
+  confirmed,
+  onConfirm,
+}: {
+  plan: Schemas.MaintenancePlan
+  confirmed: boolean | undefined
+  onConfirm: (confirmed: boolean) => void
+}) {
+  const t = useT()
+  return (
+    <>
+      <p className="text-pretty">{t("maint.lead.remove", node)}</p>
+      {warnings.length > 0 ? (
+        <Consequence>
+          <ul className="flex flex-col gap-1">
+            {warnings.map((warning) => (
+              <li key={warning.type}>{warningText(t, warning)}</li>
+            ))}
+          </ul>
+        </Consequence>
+      ) : null}
+      {confirmed === undefined ? null : (
+        <div className="flex items-start gap-2">
+          <Checkbox
+            id="confirm-remove"
+            checked={confirmed}
+            onCheckedChange={(on) => onConfirm(on === true)}
+          />
+          <Label htmlFor="confirm-remove">{t("maint.remove.confirm", node)}</Label>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -159,7 +170,7 @@ export function RemovedServer() {
             <h3 className="text-sm font-medium">{t(`maint.removed.${by}`)}</h3>
           ) : null}
           <Command text={command} />
-          <p className="type-meta text-secondary">
+          <p className={cn("type-meta", deletesVolumes ? "text-warn-strong" : "text-secondary")}>
             {deletesVolumes ? t("maint.removed.deletes") : t("maint.removed.keeps", node)}
           </p>
         </div>

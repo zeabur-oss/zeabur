@@ -21,7 +21,7 @@ import { NotMeasured } from "@/routes/cluster/server-parts"
 type NodeService = Schemas.NodeService
 
 const ROWS_SHOWN = 12
-const COLUMNS = "@xl:grid-cols-server-services"
+const COLUMNS = "@lg:grid-cols-server-services"
 
 const keyOf = ({ workload: w }: NodeService) => `${w.namespace}/${w.kind}/${w.name}`
 
@@ -56,7 +56,7 @@ function Services({ data }: { data: Schemas.NodeServices }) {
       <Sheet>
         {projects.length > 0 ? (
           <>
-            <ColumnNames className={cn("hidden @xl:grid", COLUMNS)}>
+            <ColumnNames className={cn("hidden @lg:grid", COLUMNS)}>
               <span>{t("table.service")}</span>
               <span>{t("projects.adopted")}</span>
               <span>{t("cluster.pods")}</span>
@@ -130,16 +130,17 @@ function ServiceRow({ item }: { item: NodeService }) {
           {workload.name}
         </span>
       )}
-      <span className="truncate text-secondary @max-xl:row-start-2" translate="no">
+      <span className="truncate text-secondary @max-lg:row-start-2" translate="no">
         {workload.namespace}
       </span>
-      <span className="text-main tabular-nums @max-xl:col-start-2 @max-xl:row-start-2 @max-xl:text-right @max-xl:text-secondary">
+      <span className="text-main tabular-nums @max-lg:col-start-2 @max-lg:row-start-2 @max-lg:text-right @max-lg:text-secondary">
         <span aria-hidden="true">
+          <span className="@lg:hidden">{t("cluster.pods")} </span>
           {replicas === total ? replicas : t("server.replicasOf", replicas, total)}
         </span>
         <span className="sr-only">{t("server.replicasHere", replicas, total)}</span>
       </span>
-      <span className="text-right text-main tabular-nums @max-xl:col-start-2 @max-xl:row-start-1">
+      <span className="text-right text-main tabular-nums @max-lg:col-start-2 @max-lg:row-start-1">
         {used === undefined ? <NotMeasured /> : memory(used)}
       </span>
     </div>

@@ -84,16 +84,25 @@ export function ServerLink({ name, className }: { name: string; className?: stri
 
 /** The terminal and the menu, over the link that covers the card or row. The server's own page
  * also has the main action as a button. */
-export function ServerActions({ node, compact }: { node: NodeView; compact?: boolean }) {
+export function ServerActions({
+  node,
+  compact,
+  onPage = false,
+}: {
+  node: NodeView
+  compact?: boolean
+  /** On the server's own page. */
+  onPage?: boolean
+}) {
   const [open, setOpen] = useState<NodeOpen>()
   const close = () => setOpen(undefined)
   return (
-    <div className={cn("relative flex shrink-0 items-center", !compact && "gap-2")}>
-      <NodeShells node={node.name} compact={compact} />
-      {compact ? null : <MaintainButton node={node} onOpen={setOpen} />}
+    <div className={cn("relative flex shrink-0 items-center", onPage && "gap-2")}>
+      <NodeShells node={node.name} compact={compact} variant={onPage ? "outline" : "ghost"} />
+      {onPage ? <MaintainButton node={node} onOpen={setOpen} /> : null}
       <NodeMenu
         node={node}
-        main={compact ? undefined : node.cordoned ? "end" : "maintain"}
+        main={onPage ? (node.cordoned ? "end" : "maintain") : undefined}
         onOpen={setOpen}
       />
       {open === "yaml" ? (

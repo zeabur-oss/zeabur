@@ -360,6 +360,10 @@ export const en = {
   "node.words": (words: string[]) => capital(words.join(", ").toLowerCase()),
   "node.view": (node: string) => `View ${node}`,
   "node.notFound": (node: string) => `The cluster has no server named ${node}.`,
+  "server.noNew": "No new replicas are placed here",
+  "server.kept": "The running ones stay.",
+  "server.leaving": (n: number) =>
+    `${plural(n, "replica is", "replicas are")} still moving to other servers.`,
   "server.services": "Running services",
   "server.services.ownProjects": "Only the projects you can open are shown.",
   "server.services.none": "No service of a project runs here.",
@@ -543,10 +547,13 @@ export const en = {
   "maint.effect.noOtherNode":
     "No other server meets the server labels it needs. It stays stopped until one does.",
   "maint.effect.held": (budget: string, n: number) =>
-    `The PodDisruptionBudget ${budget} lets ${n} of its replicas stop now, so the move waits for it.`,
+    `The PodDisruptionBudget ${budget} lets ${n === 0 ? "none" : n} of its replicas stop now, so the move waits for it.`,
   "maint.effect.unmanaged":
     "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
   "maint.effect.interrupted": "All its replicas are here, so it stops for a short time.",
+  "maint.brief": (n: number) =>
+    n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
+  "maint.brief.why": "All their replicas are on this server. They start again on another one.",
   "maint.others": (n: number) => plural(n, "other service", "other services"),
   "maint.others.stay": "Their replicas on other servers keep running.",
   "maint.command": "Runs in the kubectl terminal",
@@ -561,7 +568,7 @@ export const en = {
   "maint.drain.open": "Fill in the command without running it",
   "maint.lead.remove": (node: string) =>
     `${node} leaves the cluster. The services still on it start again on other servers where they can.`,
-  "maint.remove.confirm": (node: string) => `I understand what is lost. Remove ${node} anyway.`,
+  "maint.remove.confirm": (node: string) => `I understand the effects. Remove ${node} anyway.`,
   "maint.removed": "One step left",
   "maint.removed.lead": (node: string) =>
     `${node} has left the cluster. Uninstall Kubernetes on that machine, or it joins the cluster again when it restarts.`,
@@ -581,7 +588,7 @@ export const en = {
   "maint.warn.podsLeft": (n: number) =>
     n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
   "maint.warn.localVolumes": (services: string[]) =>
-    `The volumes of ${listEn(services)} are only on this machine. ${services.length === 1 ? "It does" : "They do"} not start on another server.`,
+    `The volumes of ${listEn(services)} are only on this machine. ${services.length === 1 ? "It" : "They"} cannot start on another server.`,
 
   // Projects
   "projects.title": "Projects",

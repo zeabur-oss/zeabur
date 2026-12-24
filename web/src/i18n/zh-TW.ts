@@ -334,6 +334,9 @@ export const zhTW: Messages = {
   "node.words": (words) => words.join("，"),
   "node.view": (node) => `檢視 ${node}`,
   "node.notFound": (node) => `叢集中沒有名為 ${node} 的伺服器。`,
+  "server.noNew": "不會放入新的副本",
+  "server.kept": "執行中的副本會留在上面。",
+  "server.leaving": (n) => `還有 ${n} 個副本正在移到其他伺服器。`,
   "server.services": "執行中的服務",
   "server.services.ownProjects": "只顯示你能開啟的專案。",
   "server.services.none": "這台伺服器上沒有專案的服務。",
@@ -503,9 +506,11 @@ export const zhTW: Messages = {
     `磁碟區 ${claim} 只在 ${node} 上，無法移動，伺服器恢復前會停止運作。`,
   "maint.effect.noOtherNode": "其他伺服器都沒有它要求的標籤，要等到有符合的伺服器才會啟動。",
   "maint.effect.held": (budget, n) =>
-    `PodDisruptionBudget ${budget} 目前只允許中斷 ${n} 個副本，移走時會在這裡等待。`,
+    `PodDisruptionBudget ${budget} 目前${n === 0 ? "不允許中斷任何副本" : `只允許中斷 ${n} 個副本`}，移走時會在這裡等待。`,
   "maint.effect.unmanaged": "刪除後不會重建。除非在選項中允許刪除，否則指令會停在這裡。",
   "maint.effect.interrupted": "所有副本都在這台伺服器上，會短暫中斷。",
+  "maint.brief": (n) => `${n} 個服務會短暫中斷`,
+  "maint.brief.why": "所有副本都在這台伺服器上，會在其他伺服器重新啟動。",
   "maint.others": (n) => `其他 ${n} 個服務`,
   "maint.others.stay": "在其他伺服器上的副本會繼續運作。",
   "maint.command": "會在 kubectl 終端機執行",
@@ -519,7 +524,7 @@ export const zhTW: Messages = {
   "maint.drain.open": "只填入指令，不執行",
   "maint.lead.remove": (node) =>
     `${node} 會離開叢集。還在上面的服務若能在其他伺服器執行，就會重新啟動。`,
-  "maint.remove.confirm": (node) => `我了解會失去什麼，仍要移除 ${node}。`,
+  "maint.remove.confirm": (node) => `我了解這些影響，仍要移除 ${node}。`,
   "maint.removed": "還有一個步驟",
   "maint.removed.lead": (node) =>
     `${node} 已從叢集移除。請在那台主機上解除安裝 Kubernetes，否則重新開機後會再次加入叢集。`,

@@ -151,6 +151,7 @@ function EndDialog({ node, onClose }: { node: string; onClose: () => void }) {
       plan={plan}
       apply={apply}
       action={t("maint.end")}
+      wide={false}
       onClose={onClose}
     >
       {() => <p className="text-pretty">{t("maint.lead.end", node)}</p>}

@@ -22,7 +22,6 @@ import { Entry, FoldedRows, Sheet } from "@/components/section"
 import { useT, type Translate } from "@/i18n"
 import { openClusterKubectl } from "@/lib/dock"
 import { defaultDrain, drainCommand, validTimeout, type DrainOptions } from "@/model/drain"
-import type { Health } from "@/model/service"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -190,13 +189,17 @@ function DrawerSection({
 
 const SERVICES_SHOWN = 8
 
-/** The services a move touches: first those it hurts, by name, then the others in one line. */
+const nameOf = ({ workload: w }: Schemas.DrainedService) => `${w.namespace}/${w.name}`
+
+/** The services a move touches: first those that need a look, one by one, then those that only stop
+ * for a short time, then the others. */
 function Affected({ node }: { node: string }) {
   const t = useT()
   const preview = useQuery(nodeDrainPreviewQuery(node))
   const services = preview.data?.services ?? []
-  const hurt = services.filter(({ effects }) => effects.length > 0)
-  const others = services.length - hurt.length
+  const brief = services.filter(({ effects }) => isBrief(effects))
+  const hurt = services.filter(({ effects }) => effects.length > 0 && !isBrief(effects))
+  const others = services.length - hurt.length - brief.length
   return (
     <DrawerSection title={t("maint.affects")}>
       {preview.isPending ? (
@@ -213,7 +216,7 @@ function Affected({ node }: { node: string }) {
             >
               {({ workload, effects }) => (
                 <Entry
-                  health={effectHealth(effects)}
+                  health="warn"
                   title={
                     <span translate="no">
                       {workload.name}
@@ -229,6 +232,14 @@ function Affected({ node }: { node: string }) {
                 </Entry>
               )}
             </FoldedRows>
+            {brief.length > 0 ? (
+              <Entry health="idle" title={t("maint.brief", brief.length)}>
+                <p className="text-pretty text-secondary">{t("maint.brief.why")}</p>
+                <p className="max-h-40 overflow-y-auto type-meta text-secondary" translate="no">
+                  {t("common.list", brief.map(nameOf))}
+                </p>
+              </Entry>
+            ) : null}
             {others > 0 ? (
               <Entry health="ok" title={t("maint.others", others)}>
                 <p className="text-pretty text-secondary">{t("maint.others.stay")}</p>
@@ -246,9 +257,9 @@ function Affected({ node }: { node: string }) {
   )
 }
 
-/** A short stop is what a move costs; anything else needs a look before it. */
-const effectHealth = (effects: Schemas.DrainEffect[]): Health =>
-  effects.every(({ type }) => type === "interrupted") ? "idle" : "warn"
+/** A short stop is all the move costs it. */
+const isBrief = (effects: Schemas.DrainEffect[]) =>
+  effects.length > 0 && effects.every(({ type }) => type === "interrupted")
 
 function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): string {
   switch (effect.type) {
