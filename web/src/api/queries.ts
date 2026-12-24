@@ -330,6 +330,25 @@ export const componentHealthQuery = queryOptions({
   refetchIntervalInBackground: false,
 })
 
+/** What a component installs or removes, step by step. A form asks for it once. */
+export const componentPlanQuery = (
+  id: string,
+  request: Pick<Schemas.ComponentRequest, "action" | "takeOver">,
+) =>
+  queryOptions({
+    queryKey: ["cluster", "component-plan", id, request],
+    queryFn: ({ signal }) => zeabur.planComponent(id, request, { signal }),
+    ...reviewOnce,
+  })
+
+/** What in the projects uses an installed component. */
+export const componentUsersQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["cluster", "component-users", id],
+    queryFn: ({ signal }) => zeabur.listComponentUsers(id, { signal }),
+    retryOnMount: false,
+  })
+
 /** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({

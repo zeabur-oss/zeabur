@@ -346,12 +346,9 @@ export const en = {
   "node.diskDocs": "How to free space",
   "node.diskDocsAnchor": "common-failures",
   "node.cordoned": (n: number, node: string) =>
-    n === 1 ? `${node} is cordoned` : `${n} servers are cordoned`,
-  "node.cordoned.why": "New replicas are not placed there; the running ones stay.",
-  "node.cordoned.fix": (n: number, node: string) =>
-    n === 1
-      ? `To move what is left, select Move replicas off in ${node}'s menu. When the work is done, resume scheduling from the same menu.`
-      : "To move what is left, select Move replicas off in each server's menu. When the work is done, resume scheduling from the same menu.",
+    n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
+  "node.cordoned.why": "No new replicas are placed there. The running ones stay.",
+  "node.cordoned.fix": "When the work is done, end the maintenance on the server's page.",
   "node.noRoom": (n: number, node: string) =>
     n === 1
       ? `${node} may have no room for new replicas`
@@ -362,6 +359,20 @@ export const en = {
   "node.words": (words: string[]) => capital(words.join(", ").toLowerCase()),
   "node.view": (node: string) => `View ${node}`,
   "node.notFound": (node: string) => `The cluster has no server named ${node}.`,
+  "server.noNew": "No new replicas are placed here",
+  "server.kept": "The running ones stay.",
+  "server.leaving": (n: number) =>
+    `${plural(n, "replica is", "replicas are")} still moving to other servers.`,
+  "server.services": "Running services",
+  "server.services.ownProjects": "Only the projects you can open are shown.",
+  "server.services.partial":
+    "The cluster has more replicas than Zeabur reads at once, so some services can be missing.",
+  "server.services.none": "No service of a project runs here.",
+  "server.services.others": (n: number) =>
+    n === 1 ? "1 service outside projects" : `${n} services outside projects`,
+  "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
+  "server.replicasHere": (here: number, total: number) =>
+    `${here} of ${plural(total, "replica", "replicas")} on this server`,
   "node.yamlOf": (node: string) => `YAML of ${node}`,
   "node.address": "Internal address",
   "node.system": "System",
@@ -427,23 +438,23 @@ export const en = {
   "node.word.networkUnavailable": "No network",
   "node.word.memoryFull": "Memory nearly full",
   "node.word.diskFull": "Disk nearly full",
-  "node.word.cordoned": "Cordoned",
+  "node.word.cordoned": "In maintenance",
   "node.word.maintenance": "In maintenance",
   "node.word.draining": "Moving replicas off",
   "node.drainingLeft": (n: number) => `Moving replicas off, ${n} left`,
   "node.pinnedLeft": (n: number) =>
     n === 1
-      ? "1 replica stays: its data is only on this server"
-      : `${n} replicas stay: their data is only on this server`,
+      ? "1 replica stays, because its data is only on this server. It stops while the server is off."
+      : `${n} replicas stay, because their data is only on this server. They stop while the server is off.`,
   "node.maintenance": (n: number, node: string) =>
     n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
-  "node.maintenance.why": "No replica is left to move there, and no new one is placed there.",
-  "node.maintenance.fix": "When the maintenance is done, resume scheduling from the server's menu.",
+  "node.maintenance.why": "The replicas that can move are on other servers.",
+  "node.maintenance.off": "You can turn the server off or remove it.",
+  "node.maintenance.fix": "When the work is done, end the maintenance on the server's page.",
   "node.draining": (n: number, node: string) =>
     n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} servers`,
   "node.draining.why": "Their services start them again on other servers.",
-  "node.draining.fix":
-    "If replicas stop moving, select Move replicas off in the server's menu again.",
+  "node.draining.fix": "If they stop moving, select Move replicas in the server's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
   "cluster.requestedOf": (requested: string, allocatable: string) =>
     `${requested} of ${allocatable} reserved`,
@@ -500,52 +511,90 @@ export const en = {
   "clusterUsage.whatProjects": "which namespaces are projects",
   "maint.actions": (node: string) => `Actions for ${node}`,
   "maint.yaml": "View YAML",
-  "maint.cordon": "Stop scheduling",
-  "maint.uncordon": "Resume scheduling",
-  "maint.title.cordon": (node: string) => `Stop scheduling on ${node}`,
-  "maint.title.uncordon": (node: string) => `Resume scheduling on ${node}`,
-  "maint.lead.cordon": (node: string) =>
-    `New replicas will not be placed on ${node}. The ones running there keep running.`,
-  "maint.lead.uncordon": (node: string) => `New replicas can be placed on ${node} again.`,
-  "maint.drain": "Move replicas off",
+  "maint.maintain": "Maintain",
+  "maint.title.maintain": (node: string) => `Maintain ${node}`,
+  "maint.lead.maintain":
+    "The server gets no new replicas during maintenance. End the maintenance when the work is done.",
+  "maint.choice": "What happens to the replicas",
+  "maint.keep": "Keep the replicas",
+  "maint.keep.hint":
+    "For a restart. The replicas stop while the server is off and start again with it.",
+  "maint.keep.already": "The server is already in maintenance, and the replicas left on it stay.",
+  "maint.move": "Move the replicas to other servers",
+  "maint.move.hint": "For a longer stop, or before you remove the server.",
+  "maint.move.noServer": "No other server takes new replicas now.",
+  "maint.move.noTerminal":
+    "The move runs in the kubectl terminal, which you cannot use in this cluster.",
+  "maint.move.run": "Move replicas",
+  "maint.move.first": "Move replicas first",
+  "maint.move.unchecked":
+    "Zeabur does not check whether the other servers have enough CPU and memory left. A replica that does not fit waits until there is enough.",
+  "maint.start": "Start maintenance",
+  "maint.end": "End maintenance",
+  "maint.title.end": (node: string) => `End the maintenance of ${node}`,
+  "maint.lead.end": (node: string) =>
+    `${node} takes new replicas again. Replicas that moved to other servers stay there.`,
+  "maint.off": "You cannot deploy or change settings while the server is off",
+  "maint.off.onlyNode": (node: string) =>
+    `${node} is the cluster's only server. Every service stops with it, and so does Zeabur.`,
+  "maint.off.lastControlPlane": (node: string) =>
+    `Only ${node} manages the cluster. You may not be able to open Zeabur either.`,
+  "maint.off.noMajority": (node: string) =>
+    `More than half of the servers that manage the cluster must be running. Without ${node}, too few are left, and you may not be able to open Zeabur either.`,
+  "maint.affects": "Effects on your services",
+  "maint.affects.none": "No service runs here.",
+  "maint.checking": "Checking the services on this server",
+  "maint.effect.localVolume": (claim: string, node: string) =>
+    `Its volume ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
+  "maint.effect.noOtherNode":
+    "No other server meets the server labels it needs. It stays stopped until one does.",
+  "maint.effect.held": (budget: string, n: number) =>
+    `The PodDisruptionBudget ${budget} lets ${n === 0 ? "none" : n} of its replicas stop now, so the move waits for it.`,
+  "maint.effect.unmanaged":
+    "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
+  "maint.effect.interrupted":
+    "No other server has a ready replica of it, so it stops for a short time.",
+  "maint.brief": (n: number) =>
+    n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
+  "maint.brief.why":
+    "No other server has a ready replica of them. They start again on another server.",
+  "maint.others": (n: number) => plural(n, "other service", "other services"),
+  "maint.others.stay": "Their replicas on other servers keep running.",
+  "maint.others.unknown":
+    "Zeabur could not read every replica in the cluster, so some of these may stop for a short time.",
+  "maint.command": "Runs in the kubectl terminal",
+  "maint.options": "Change options",
   "maint.remove": "Remove server",
-  "maint.title.drain": (node: string) => `Move replicas off ${node}`,
   "maint.title.remove": (node: string) => `Remove ${node}`,
-  "maint.lead.drain": (node: string) =>
-    `This runs kubectl drain in the kubectl terminal. To check the command first, fill it in and press Enter yourself. kubectl stops scheduling on ${node}, then moves its replicas to other nodes.`,
-  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas, which run on every server",
+  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas on this server",
   "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
   "maint.drain.force":
     "Also delete replicas that no controller manages; they are not created again",
   "maint.drain.timeout": "Stop waiting after (optional)",
-  "maint.drain.open": "Fill in kubectl terminal",
-  "maint.drain.run": "Run in kubectl terminal",
-  "maint.drain.checking": "Checking what could hold replicas here",
-  "maint.drain.refused":
-    "A PodDisruptionBudget does not let these replicas move now, so kubectl waits on them.",
-  "maint.drain.refusedBy": (budget: string, n: number) =>
-    `held by ${budget}, which allows ${n} disruptions now`,
-  "maint.drain.stuck":
-    "These replicas can be moved, but no other server can run them. They wait until a server can.",
-  "maint.drain.stuck.localVolume": (claim: string, volume: string) =>
-    `uses ${claim}, a volume (${volume}) stored only on this machine`,
-  "maint.drain.stuck.nodeSelector":
-    "requires server labels that no other server taking new replicas has",
-  "maint.drain.clear":
-    "No PodDisruptionBudget, volume or required server label holds a replica on this server.",
+  "maint.drain.open": "Fill in the command without running it",
   "maint.lead.remove": (node: string) =>
-    `${node} is deleted from the cluster. Replicas still on it start again on other servers. A K3s or RKE2 control-plane server also leaves etcd.`,
-  "maint.remove.after":
-    "Before you reinstall that machine, run sudo zeatend uninstall on it. For a server that Zeatend did not add, use the distribution's uninstall script.",
+    `${node} leaves the cluster. The services still on it start again on other servers where they can.`,
+  "maint.remove.confirm": (node: string) => `I understand the effects. Remove ${node} anyway.`,
+  "maint.removed": "One step left",
+  "maint.removed.lead": (node: string) =>
+    `${node} has left the cluster. Uninstall Kubernetes on that machine, or it joins the cluster again when it restarts.`,
+  "maint.removed.unknown": (node: string) =>
+    `${node} has left the cluster. Uninstall Kubernetes on that machine the way it was installed, or it joins the cluster again when it restarts.`,
+  "maint.removed.zeatend": "If Zeatend set up the machine",
+  "maint.removed.distribution": "If you installed Kubernetes yourself",
+  "maint.removed.keeps": (node: string) => `The files in its volumes stay on ${node}.`,
+  "maint.removed.deletes":
+    "This also deletes the volumes on the machine. Copy what you need first.",
+  "maint.removed.done": "Done",
   "maint.warn.onlyNode": "This is the cluster's only server.",
   "maint.warn.lastControlPlane":
     "This is the last control-plane server. Without it, the cluster stops.",
   "maint.warn.fewControlPlanes": (n: number) =>
     `${n === 1 ? "1 control-plane server is" : `${n} control-plane servers are`} left after this. With fewer than three, one more failure stops the control plane.`,
   "maint.warn.podsLeft": (n: number) =>
-    `${n === 1 ? "1 replica still runs" : `${n} replicas still run`} here. Move them off first.`,
-  "maint.warn.localVolumes": (n: number) =>
-    `${n === 1 ? "1 replica uses a volume" : `${n} replicas use volumes`} stored only on this machine. They cannot start on another server, and the data stays here.`,
+    n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
+  "maint.warn.localVolumes": (services: string[]) =>
+    `The volumes of ${listEn(services)} are only on this machine. ${services.length === 1 ? "It" : "They"} cannot start on another server.`,
 
   // Projects
   "projects.title": "Projects",
@@ -1624,6 +1673,8 @@ export const en = {
   "component.down.system-upgrade-controller": "Kubernetes upgrades don't start.",
   "component.down.external-secrets": "Secrets stay as they are and aren't synced.",
   "component.down.database": "Databases keep running, but can't be created, changed or backed up.",
+  "component.down.tailscale-operator": "Services can't be reached through Tailscale.",
+  "component.down.victoria-metrics": "Usage history stops, and no notifications are sent.",
   "components.group.network": "Network",
   "components.group.observability": "Watch your services",
   "components.group.deploy": "Deployments",
@@ -1673,14 +1724,8 @@ export const en = {
   "components.majorUpdate": "Major version",
   "components.updateTo": (version: string) => `Update to ${version}`,
   "components.applyChanges": "Apply changes",
-  "components.manage": "Manage",
-  "components.unstarted": (steps: string) =>
-    `${steps} has not started. Select Continue to install it.`,
-  "components.outdatedNote":
-    "This Zeabur version changed what it adds to this component. Apply changes writes it.",
   "components.installing": "Installing…",
   "components.removing": "Removing…",
-  "components.hide": "Hide",
   "components.progress": (step: number, steps: number) => `Step ${step} of ${steps}`,
   "components.installingCount": (n: number) => `Installing ${n} component${n === 1 ? "" : "s"}`,
   "components.workingCount": (n: number) => `Working on ${n} component${n === 1 ? "" : "s"}`,
@@ -1689,12 +1734,9 @@ export const en = {
   "components.stopped": "Stopped",
   "components.installDone": "Installed",
   "components.installStopped": "Stopped. Open it to see why.",
-  "components.installed": "Installed, and every health check passes.",
   "components.removed": "Removed.",
   "components.untested": (name: string) =>
     `Zeabur Catalog has not tested ${name} on a cluster like this one.`,
-  "components.privileged": (name: string, level: string) =>
-    `${name} runs pods that need the ${level} Pod Security level.`,
   "components.someNodes": (name: string, others: string, selected: boolean) =>
     selected
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
@@ -1704,17 +1746,20 @@ export const en = {
   "components.restartStops": "one member, so it stops for a short time",
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
-  "components.conflicts":
-    "Other tools changed these fields. Zeabur writes this object only after you take the fields over, which replaces their values with Zeabur's.",
-  "components.takingOver": "Zeabur takes these fields over and writes its values.",
-  "components.conflictOwner": (manager: string) => `set by ${manager}`,
-  "components.conflictNow": "Current value",
-  "components.conflictZeabur": "Zeabur's value",
+  "components.conflicts": (n: number) =>
+    `${plural(n, "setting", "settings")} changed with another tool`,
+  "components.conflictOwner": (manager: string, object: string) =>
+    `Changed by ${manager}, in ${object}`,
+  "components.conflictOptional":
+    "An update changes them to Zeabur's settings. It keeps working without the update.",
+  "components.conflictNow": "Now",
+  "components.conflictZeabur": "After",
   "components.conflictController": (managers: string) =>
-    `${managers} writes these fields back when it syncs, so Zeabur's values won't stay. Change them in the repository it syncs from, or install the component with Flux or Argo CD as described below.`,
-  "components.takeOver": "Take over fields",
+    `${managers} will change these values back`,
+  "components.takeOver": "Use Zeabur's settings",
   "components.steps": "Steps",
-  "components.rewrite": (name: string) => `Keeps running, without the settings ${name} added.`,
+  "components.rewrite": (kept: string, name: string) =>
+    `${kept} keeps running. Only the settings ${name} added are removed.`,
   "components.op.apply": "Update",
   "components.op.delete": "Delete",
   "components.checks": "Health checks",
@@ -1736,7 +1781,6 @@ export const en = {
   "components.chart.anchor": "troubleshoot-an-installation",
   "components.chart.help": "Troubleshoot the installation",
   "components.chart.deployed": "Deployed",
-  "components.chart.incomplete": "Incomplete",
   "components.chart.job": "Install job",
   "components.chart.release": "Helm release",
   "components.chart.revision": (revision: number) => `revision ${revision}`,
@@ -1752,13 +1796,6 @@ export const en = {
     "Installed components and services aren't affected. You can install or update components once the connection is back.",
   "components.catalogInMemory": (error: string) =>
     `kept in memory only, so a restart downloads it again: ${error}`,
-  "components.packaged": (by: string, chart: string) =>
-    `A built-in ${by} component. To change its settings, create a HelmChartConfig named ${chart}.`,
-  "components.packagedHow": "Example",
-  "components.valuesWhere":
-    "To change its values, use Manage or the spec.values of its HelmChartConfig. Zeabur writes its HelmChart again.",
-  "components.valuesHow": "How",
-  "components.valuesAnchor": "change-a-components-values",
   "components.memoryIdle": (idle: string) => `Uses about ${idle} of memory when idle.`,
   "components.memoryBuild": (total: string, idle: string) =>
     `Uses about ${total} of memory with one build running, ${idle} when idle.`,
@@ -1767,32 +1804,20 @@ export const en = {
   "components.memoryWork": (total: string, idle: string) =>
     `Uses about ${total} of memory while it works, ${idle} when idle.`,
   "components.packagedAnchor": "change-settings-of-built-in-components",
-  "components.values": "Values",
   "components.required": "Required",
   "components.needsValue": "Fill this in.",
   "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
   "components.generatedSecret": "Leave it empty and Zeabur makes a random value.",
-  "components.defaultsWork":
-    "The defaults are enough to install. You can change these settings later.",
-  "components.fillRequired": "Fill in the required fields first.",
-  "components.advanced": "Advanced",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
   "components.notSet": "Default",
   "components.onePerLine": "One per line.",
   "components.badItem": (item: string) => `“${item}” is not in the right format.`,
-  "components.next": "Next",
-  "components.check": "Review changes",
-  "components.changeValues": "Change values",
   "components.noNamespaces": "No namespaces to choose from.",
   "components.releaseHint":
     "Override other values of the Helm chart in YAML. They are kept in the cluster's HelmChartConfig, where kubectl can change them too.",
   "components.inputsHint": (names: string) =>
     `Values of the inputs ${names}, in YAML, such as storageClass: fast. Zeabur patches the release's objects with them and keeps them in an annotation on those objects.`,
-  "components.value.set": "Set",
-  "components.value.kept": "Kept from the last install",
-  "components.value.generated": "Random, made by Zeabur",
-  "components.value.empty": "Not set",
   "components.unsupported.contributesWithoutChart":
     "Zeabur can't install this because it changes other components' settings but has no Helm chart of its own.",
   "components.unsupported.newerRelease":
@@ -1800,6 +1825,66 @@ export const en = {
   "components.unsupported.unreadable":
     "This version of Zeabur can't read this component in Zeabur Catalog. Update Zeabur first.",
   "components.howToInstall": "How to install",
+  "components.for.d": (n: number) => plural(n, "day", "days"),
+  "components.for.w": (n: number) => plural(n, "week", "weeks"),
+  "components.for.y": (n: number) => plural(n, "year", "years"),
+  "components.view": "View",
+  "components.users": "Used by",
+  "components.usersUnread": "Couldn't read which services use it.",
+  "components.usersUnknown": "Zeabur can't tell which services use it.",
+  "components.usedBy.services": (n: number) =>
+    `${plural(n, "service", "services")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.databases": (n: number) =>
+    `${plural(n, "database", "databases")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.disks": (n: number) =>
+    `${plural(n, "disk", "disks")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.stores": (n: number) =>
+    `${plural(n, "object store", "object stores")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.objects": (n: number) =>
+    `${plural(n, "setting", "settings")} ${n === 1 ? "uses" : "use"} it`,
+  "components.detail.willAlso": "Also installs",
+  "components.bundled": (by: string) => `Installed and updated by ${by}`,
+  "components.bundledNext": (chart?: string) =>
+    chart
+      ? `It updates with Kubernetes. To change its settings, create a HelmChartConfig named ${chart}.`
+      : "It updates with Kubernetes.",
+  "components.byHelm": (by: string) => `Installed with ${by}`,
+  "components.notOurs": "Not installed by Zeabur",
+  "components.helmNext": "Update and remove it the way it was installed.",
+  "components.howToChange": "How to change it",
+  "components.other": "Other settings and YAML",
+  "components.otherRefused":
+    "A value in Other settings and YAML can't be used. Correct it to continue.",
+  "components.installSteps": "Install steps",
+  "components.removalSteps": "Removal steps",
+  "components.back": "Back",
+  "components.useSettings": "Apply",
+  "components.save": "Save changes",
+  "components.reinstall": "Install again",
+  "components.installingHere": "Installing. You can close this.",
+  "components.removingHere": "Removing. You can close this.",
+  "components.calm": "Running services aren't affected",
+  "components.rights": "Needs more rights",
+  "components.rightsAll": (name: string) =>
+    `${name}'s containers can get full rights on the servers.`,
+  "components.rightsMore": (name: string) =>
+    `${name}'s containers have fewer limits than Kubernetes recommends, but can't get full rights on the servers.`,
+  "components.conflictControllerNext":
+    "Change the repository it syncs, or install this component with Flux or Argo CD.",
+  "components.stepFailed": (name: string) => `${name} failed to install`,
+  "components.checkFailed": (name: string) => `${name} failed a health check`,
+  "components.chart.check.imagePull":
+    "Check that the servers can reach the image registry, then install again.",
+  "components.chart.check.fieldConflict":
+    "Find the tool that sets these fields in the logs, remove them there, then install again.",
+  "components.chart.check.timeout":
+    "Check that the servers have enough CPU, memory and disk space, then install again.",
+  "components.chart.check.chartNotFound":
+    "Check that the servers can reach the Helm chart's repository, then install again.",
+  "components.chart.check.gone": "Install again to see why it fails.",
+  "components.chart.check.unreadable": "Look for the cause in the logs, then install again.",
+  "components.chart.check.other": "Look for the cause in the logs, then install again.",
+  "components.chart.outsideNext": "It may work again. Installing again writes Zeabur's settings.",
   "settings.homepage": "Home page",
   "settings.opensInNewTab": "(opens in a new tab)",
   // Objects and YAML

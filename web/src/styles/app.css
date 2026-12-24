@@ -23,6 +23,8 @@
   --grid-template-columns-server-meters: auto minmax(0, 1fr) auto;
   --grid-template-columns-server-list: minmax(0, 1.4fr) minmax(0, 1.4fr) repeat(3, minmax(0, 1fr))
     4rem;
+  --grid-template-columns-server-services: minmax(0, 2fr) minmax(0, 2fr) 5rem 5rem;
+  --grid-template-columns-server-services-narrow: minmax(0, 1fr) auto;
   --grid-template-columns-component: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr) 5rem 7.5rem;
   --grid-template-columns-project: minmax(0, 5fr) minmax(0, 4fr) 6rem 6rem 7rem;
   --grid-template-columns-project-plain: minmax(0, 5fr) minmax(0, 4fr) 7rem;
