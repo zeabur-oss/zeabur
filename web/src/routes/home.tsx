@@ -1,13 +1,13 @@
-import { useQueries, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 
-import { isStatus, isUnreachable, type Schemas } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import {
-  clusterIncidentsQuery,
+  CLUSTER_POLL,
+  clusterProblemsQuery,
   clusterQuery,
   nodesQuery,
-  projectQuery,
   projectsQuery,
   upgradesQuery,
 } from "@/api/queries"
@@ -16,13 +16,12 @@ import { LoadingRows } from "@/components/page"
 import { NewProjectButton } from "@/components/new-project"
 import { Problem } from "@/components/problem"
 import { FoldedRows, PageState, Section, Sheet } from "@/components/section"
-import { IncidentEntry, isTakenDown, takenDown } from "@/components/incident"
-import { groupIncidents, type IncidentGroup } from "@/model/incidents"
-import { ProblemEntry } from "@/components/problem-row"
-import { StatusDot, useStatusWord } from "@/components/status"
+import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
+import { ServiceProblem } from "@/components/problem-row"
+import { StatusDot } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
-import { useT } from "@/i18n"
+import { useT, writeSentence } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
 import { serviceLink } from "@/lib/place"
 import { loadedValue } from "@/lib/status"
@@ -35,16 +34,8 @@ import {
   projectTitle,
   readable,
   servicesIn,
-  standing,
 } from "@/model/project"
-import {
-  byHealth,
-  healthRank,
-  needsAttention,
-  statusOf,
-  type Health,
-  type Service,
-} from "@/model/service"
+import { healthRank, type Health } from "@/model/service"
 import { ProjectCells } from "@/components/project-card"
 import { AttentionEntry, useAttention, type ClusterItem } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
@@ -66,7 +57,7 @@ const OFFERED = 5
 export function HomePage() {
   const t = useT()
   const reach = useReachability()
-  const projects = useQuery(projectsQuery)
+  const projects = useQuery({ ...projectsQuery, refetchInterval: CLUSTER_POLL })
   const items = readable(projects.data?.items ?? [])
   const adopted = items.filter((p) => p.adopted)
   const problems = useProblems(adopted)
@@ -219,113 +210,64 @@ function LastKnown() {
   )
 }
 
-interface Found {
+interface Rolling {
   project: string
-  service: Service
+  service: Schemas.ServiceSummary
 }
 
-interface ListedProblem {
-  key: string
-  health: Health
-  /** The project whose service it is; absent for a cause in the cluster. */
-  project?: string
-  incident?: IncidentGroup
-  item?: ClusterItem
-  service?: Service
-}
+/** A problem of the server's list, or a cluster notice that cannot wait. */
+type Row = { key: string; health: Health } & (
+  | { problem: Schemas.ListedProblem }
+  | { item: ClusterItem }
+)
 
 interface Problems {
   /** Still reading what the list is made of. */
   pending: boolean
-  /** Cluster warnings that take nothing down yet: a count and a link. */
+  /** Cluster notices that break nothing: a count and a link. */
   notices: number
-  /** Every problem once, worst first; a cause in the cluster leads the services it reaches. */
-  list: ListedProblem[]
-  rolling: Found[]
+  /** What needs a person, worst first. */
+  list: Row[]
+  rolling: Rolling[]
   /** Projects that could not be read, or not all of them: their problems are not listed. */
   unchecked: number
-  /** The cluster-wide causes could not all be read. */
-  incidentsUnchecked: boolean
+  /** Some of the cluster could not be read. */
+  partial: boolean
+  /** The list could not be read at all. */
+  failed: boolean
 }
 
-/** Every problem once: a cause in the cluster shows once, with the services it takes down. */
 function useProblems(adopted: ProjectItem[]): Problems {
-  const attention = useAttention()
-  const nodesRead = useQuery(nodesQuery)
-  const incidentList = useQuery(clusterIncidentsQuery)
-  const incidents = incidentList.data?.items ?? []
-  const { found, pending, unchecked } = useTroubledServices(adopted)
-  const { broken, rolling } = serviceProblems(found, takenDown(incidents))
-  const { nodes, notices } = clusterProblems(attention.items, incidents)
+  const { items } = useAttention()
+  const nodes = useQuery(nodesQuery)
+  const problems = useQuery(clusterProblemsQuery)
+  const open = items.filter((i) => i.health === "fail" || i.health === "warn")
+  const lifted = open.filter((i) => i.lift)
   const list = [
-    ...groupIncidents(incidents).map((incident): ListedProblem => ({
-      key: incident.key,
-      health: "fail",
-      incident,
-    })),
-    ...nodes.map((item): ListedProblem => ({ key: item.key, health: item.health, item })),
-    ...broken.map(({ project, service }): ListedProblem => ({
-      key: `${project}/${service.id}`,
-      health: statusOf(service).health,
-      project,
-      service,
+    ...lifted.map((item): Row => ({ key: item.key, health: item.health, item })),
+    ...(problems.data?.items ?? []).map((problem): Row => ({
+      key: problem.id,
+      health: problem.diagnosis.severity,
+      problem,
     })),
   ].toSorted((a, b) => healthRank[a.health] - healthRank[b.health])
   return {
-    pending: pending || incidentList.isPending || nodesRead.isPending,
-    notices,
+    pending: problems.isPending || nodes.isPending,
+    notices: open.length - lifted.length,
     list,
-    rolling,
-    unchecked,
-    incidentsUnchecked:
-      (incidentList.data?.errors.length ?? 0) > 0 ||
-      (incidentList.isError && !isUnreachable(incidentList.error)),
+    rolling: rollingIn(adopted),
+    unchecked: problems.data?.unchecked?.length ?? 0,
+    partial: (problems.data?.errors.length ?? 0) > 0 || problems.isError,
+    failed: problems.isError && !problems.data,
   }
 }
 
-function useTroubledServices(adopted: ProjectItem[]) {
-  const troubled = adopted.filter((p) =>
-    servicesIn(p).some((s) => s.health !== "ok" && s.health !== "idle"),
+const rollingIn = (projects: ProjectItem[]): Rolling[] =>
+  projects.flatMap((p) =>
+    servicesIn(p)
+      .filter((service) => service.health === "progress")
+      .map((service) => ({ project: p.name, service })),
   )
-  const unread = adopted.filter((p) => ["unread", "partial"].includes(standing(p) ?? "ok"))
-  const documents = useQueries({
-    queries: troubled.map((p) => projectQuery(p.name)),
-  })
-  return {
-    found: documents.flatMap((d, i) =>
-      (d.data?.services ?? []).map((service) => ({ project: troubled[i]?.name ?? "", service })),
-    ),
-    pending: documents.some((d) => d.isPending),
-    unchecked: unread.length + documents.filter((d) => d.isError).length,
-  }
-}
-
-function serviceProblems(found: Found[], down: ReturnType<typeof takenDown>) {
-  const reached = ({ project, service }: Found) =>
-    isTakenDown(down, project, service) || service.diagnoses?.some((d) => d.incident)
-  const rolling = found.filter((f) => statusOf(f.service).health === "progress")
-  const broken = found.filter((f) => {
-    const status = statusOf(f.service)
-    return status.health !== "progress" && needsAttention(status) && !reached(f)
-  })
-  return { broken: broken.toSorted(byFound), rolling: rolling.toSorted(byFound) }
-}
-
-function clusterProblems(items: ClusterItem[], incidents: Schemas.Incident[]) {
-  const reported = new Set(
-    incidents.filter((i) => i.kind === "nodeNotReady").map((i) => i.cause.params?.node),
-  )
-  const explained = (item: ClusterItem) =>
-    item.nodes.length > 0 && item.nodes.every((node) => reported.has(node))
-  const open = items.filter((i) => (i.health === "fail" || i.health === "warn") && !explained(i))
-  const nodes = open.filter((i) => i.problem || i.lift)
-  return { nodes, notices: open.length - nodes.length }
-}
-
-const byFound = (a: Found, b: Found) =>
-  byHealth(a.service, b.service) ||
-  a.project.localeCompare(b.project) ||
-  a.service.name.localeCompare(b.service.name)
 
 function StateLine({
   adopted,
@@ -363,21 +305,28 @@ function StateLine({
 function homeState(
   t: ReturnType<typeof useT>,
   adopted: ProjectItem[],
-  { list, rolling, unchecked }: Problems,
+  { list, rolling, unchecked, failed }: Problems,
 ): { text?: string; health: Health } {
   const [first] = list
   if (first) {
-    const only = list.length === 1 ? first.item : undefined
-    return {
-      text: only ? t("home.state.node", only.text) : t("home.state.problems", list.length),
-      health: first.health,
-    }
+    return { text: rowState(t, list), health: first.health }
   }
+  if (failed) return { text: t("problems.unchecked"), health: "warn" }
   if (unchecked > 0) return { text: t("home.state.unchecked", unchecked), health: "warn" }
   if (adopted.length === 0) return { text: t("home.state.empty"), health: "idle" }
   if (rolling.length > 0) return { health: "progress" }
   const services = adopted.reduce((n, p) => n + (loadedValue(p.workloads)?.health.services ?? 0), 0)
   return { text: t("home.state.fine", services, adopted.length), health: "ok" }
+}
+
+/** One problem of the cluster says itself; several, or a service's, are counted. */
+function rowState(t: ReturnType<typeof useT>, list: Row[]) {
+  const [only, ...more] = list
+  if (only && more.length === 0) {
+    if ("item" in only) return t("home.state.node", only.item.text)
+    if (!only.problem.project) return writeSentence(t, only.problem.diagnosis.cause)
+  }
+  return t("home.state.problems", list.length)
 }
 
 const titleOf = (projects: ProjectItem[], name: string) =>
@@ -392,14 +341,14 @@ function ProblemsSection({ problems, adopted }: { problems: Problems; adopted: P
   return (
     <Section id="home-problems" title={t("attention.title")} count={problems.list.length}>
       <FoldedRows items={problems.list} limit={PROBLEMS_SHOWN} keyOf={(p) => p.key}>
-        {({ incident, item, service, project = "" }) =>
-          incident ? (
-            <IncidentEntry group={incident} />
-          ) : item ? (
-            <AttentionEntry item={item} />
-          ) : service ? (
-            <ProblemEntry project={project} title={titleOf(adopted, project)} service={service} />
-          ) : null
+        {(row) =>
+          "item" in row ? (
+            <AttentionEntry item={row.item} />
+          ) : row.problem.project ? (
+            <ServiceProblem problem={row.problem} title={titleOf(adopted, row.problem.project)} />
+          ) : (
+            <ClusterProblem problem={row.problem} on="home" />
+          )
         }
       </FoldedRows>
       <Unchecked problems={problems} inset />
@@ -421,13 +370,11 @@ function RollingSection({ problems, adopted }: { problems: Problems; adopted: Pr
   )
 }
 
-function RollingRow({ project, title, service }: Found & { title: string }) {
+function RollingRow({ project, title, service }: Rolling & { title: string }) {
   const t = useT()
-  const word = useStatusWord()
-  const status = statusOf(service)
   return (
     <div className="relative flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 px-5 py-2.5 hover:bg-v2-surface-hover">
-      <StatusDot health={status.health} />
+      <StatusDot health={service.health} />
       <Link
         {...serviceLink(project, service)}
         className="min-w-0 truncate text-sm font-medium text-main after:absolute after:inset-0"
@@ -439,9 +386,9 @@ function RollingRow({ project, title, service }: Found & { title: string }) {
         {title}
       </span>
       <span className="ml-auto type-meta whitespace-nowrap text-secondary">
-        {status.desired === undefined
-          ? word(status)
-          : t("attention.ready", status.ready ?? 0, status.desired)}
+        {service.desired == null
+          ? t("status.rollingOut")
+          : t("attention.ready", service.ready ?? 0, service.desired)}
       </span>
     </div>
   )
@@ -493,7 +440,9 @@ function kubernetesVersion(cluster?: Schemas.Cluster) {
 /** What Home could not check, so a quiet page is not read as a healthy one. */
 function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean }) {
   const t = useT()
-  if (problems.unchecked === 0 && !problems.incidentsUnchecked) return null
+  // Without any list, the line under the title says it.
+  const partial = problems.partial && !problems.failed
+  if (problems.unchecked === 0 && !partial) return null
   return (
     <ul className={cn("flex flex-col gap-1 type-meta text-secondary", inset && "px-5 py-3")}>
       {problems.unchecked > 0 ? (
@@ -505,10 +454,9 @@ function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean })
           </Link>
         </li>
       ) : null}
-      {problems.incidentsUnchecked ? (
-        <li className="flex items-center gap-2">
-          <StatusDot health="idle" />
-          {t("home.incidentsUnchecked")}
+      {partial ? (
+        <li>
+          <ProblemsUnchecked />
         </li>
       ) : null}
     </ul>

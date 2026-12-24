@@ -6,7 +6,7 @@ import TerminalWindowIcon from "~icons/ph/terminal-window"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { evidenceQuery, projectIncidentsQuery, queryClient } from "@/api/queries"
+import { evidenceQuery, projectProblemsQuery, queryClient } from "@/api/queries"
 import { CopyText } from "@/components/copy-text"
 import { fixLead, originSentence } from "@/components/origin"
 import { usePlanner } from "@/components/plan/planner"
@@ -26,18 +26,18 @@ import type { ServicePlace } from "@/routes/search"
 export type Diagnosis = Schemas.Diagnosis
 
 /** The cluster problem behind a symptom, which fixing the service itself does not cure. */
-function IncidentCause({ project, id }: { project: string; id: string }) {
+function ClusterCause({ project, id }: { project: string; id: string }) {
   const t = useT()
   const write = useSentence()
-  const incidents = useQuery(projectIncidentsQuery(project))
-  const incident = incidents.data?.items.find((i) => i.id === id)
-  if (!incident) return null
+  const problems = useQuery(projectProblemsQuery(project))
+  const problem = problems.data?.items.find((p) => p.id === id)
+  if (!problem) return null
   return (
     <p className="type-meta text-muted-foreground">
-      {t("incident.causedBy")}
+      {t("problems.causedBy")}
       {t("common.colon")}
       <Link to="/" className="text-foreground hover:underline">
-        {write(incident.cause)}
+        {write(problem.diagnosis.cause)}
       </Link>
     </p>
   )
@@ -69,8 +69,11 @@ export function diagnosisAction(d: Diagnosis, logs = true): DiagnosisAction {
     : action
 }
 
-/** Where each remedy is done: its tab, and the button that opens it. */
-const remedyAction: Record<Schemas.Remedy, Omit<DiagnosisAction, "pod">> = {
+/** Where each remedy of a service is done: its tab, and the button that opens it. */
+const remedyAction: Record<
+  Exclude<Schemas.Remedy, "seeComponents" | "seeNodes">,
+  Omit<DiagnosisAction, "pod">
+> = {
   readLogs: { tab: "logs", label: "diagnosis.action.logs" },
   readEvents: { tab: "events", label: "diagnosis.action.events" },
   readBuild: { tab: "deployments", label: "overview.seeBuild" },
@@ -86,15 +89,10 @@ const remedyAction: Record<Schemas.Remedy, Omit<DiagnosisAction, "pod">> = {
 }
 
 function actionOf(d: Diagnosis): DiagnosisAction {
-  const action = remedyAction[d.remedy]
+  // A service's own diagnosis is never done on the cluster's pages.
+  const remedy = d.remedy === "seeComponents" || d.remedy === "seeNodes" ? "readEvents" : d.remedy
+  const action = remedyAction[remedy]
   return action.tab === "logs" || action.tab === "events" ? { ...action, pod: d.pods[0] } : action
-}
-
-export function DiagnosisLine({ diagnoses }: { diagnoses?: Diagnosis[] }) {
-  const write = useSentence()
-  const first = diagnoses?.[0]
-  if (!first) return null
-  return <span className="type-meta text-foreground">{write(first.cause)}</span>
 }
 
 function rawRows(t: Translate, d: Diagnosis, service?: Service): RawRow[] {
@@ -201,7 +199,7 @@ export function DiagnosisEntry({
   return (
     <Entry health={d.severity} title={write(d.cause)}>
       {where ? <p className="text-secondary">{where}</p> : null}
-      {d.incident ? <IncidentCause project={project} id={d.incident} /> : null}
+      {d.causedBy ? <ClusterCause project={project} id={d.causedBy} /> : null}
       <Layers
         why={write(d.why)}
         also={also}

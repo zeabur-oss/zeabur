@@ -378,36 +378,100 @@ export const serverEn = {
     `The volume (${p.claim ?? ""}) has no usable copy of its data, so no service can mount it.`,
   "sentence.gap.databaseWithoutBackup": (p: P) =>
     `Database ${p.database ?? ""} has no backup schedule.`,
-  "sentence.incident.componentDown.cause.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.ingressController": (p: P) =>
     `The ingress controller ${p.workload ?? ""} is down: none of its replicas is ready.`,
-  "sentence.incident.componentDown.cause.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.certManager": (p: P) =>
     `cert-manager is down: no replica of ${p.workload ?? ""} is ready.`,
-  "sentence.incident.componentDown.cause.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.clusterDns": (p: P) =>
     `Cluster DNS is down: no replica of ${p.workload ?? ""} is ready.`,
-  "sentence.incident.componentDown.cause.metricsServer": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.metricsServer": (p: P) =>
     `metrics-server is down: no replica of ${p.workload ?? ""} is ready.`,
-  "sentence.incident.componentDown.why.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.why.ingressController": (p: P) =>
     `The ingress controller brings requests for public domains to the services they route to; while it is down, ${Number(p.domains) === 1 ? `${p.domains ?? ""} domain` : `${p.domains ?? ""} domains`} and ${Number(p.services) === 1 ? `${p.services ?? ""} service` : `${p.services ?? ""} services`} get no requests from outside the cluster.`,
-  "sentence.incident.componentDown.why.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.why.certManager": (p: P) =>
     `cert-manager issues and renews the certificates domains ask it for; while it is down, the certificates of ${Number(p.domains) === 1 ? `${p.domains ?? ""} domain` : `${p.domains ?? ""} domains`} are neither issued nor renewed, and browsers refuse a certificate once it expires.`,
-  "sentence.incident.componentDown.why.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.why.clusterDns": (p: P) =>
     `Services find each other by name through cluster DNS; while it is down, ${Number(p.services) === 1 ? `${p.services ?? ""} service that calls` : `${p.services ?? ""} services that call`} another by name can't reach it.`,
-  "sentence.incident.componentDown.why.metricsServer": () =>
+  "sentence.diagnosis.componentDown.why.metricsServer": () =>
     "metrics-server measures what each replica uses; while it is down, usage figures are missing and autoscaling stops.",
-  "sentence.incident.componentDown.fix.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.ingressController": (p: P) =>
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
-  "sentence.incident.componentDown.fix.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.certManager": (p: P) =>
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
-  "sentence.incident.componentDown.fix.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.clusterDns": (p: P) =>
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
-  "sentence.incident.componentDown.fix.metricsServer": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.metricsServer": (p: P) =>
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
-  "sentence.incident.nodeNotReady.cause": (p: P) =>
-    `${p.status === "Unknown" ? `Node ${p.node ?? ""} stopped reporting to the cluster` : `Node ${p.node ?? ""} is not ready`}${!p.reason || p.reason === "none" ? `` : ` (${p.reason ?? ""})`}.`,
-  "sentence.incident.nodeNotReady.why": (p: P) =>
-    `A node that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere. ${Number(p.pods) === 1 ? `${p.pods ?? ""} replica runs` : `${p.pods ?? ""} replicas run`} on it, from ${Number(p.services) === 1 ? `${p.services ?? ""} service` : `${p.services ?? ""} services`}.`,
-  "sentence.incident.nodeNotReady.fix": (p: P) =>
-    `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its node agent (kubelet). If it won't come back, drain it and replace it.`,
+  "sentence.diagnosis.nodeSilent.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes stopped reporting to the cluster.`
+      : `Node ${p.node ?? ""} stopped reporting to the cluster.`,
+  "sentence.diagnosis.nodeSilent.why": () =>
+    "A node that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
+  "sentence.diagnosis.nodeSilent.fix": (p: P) =>
+    Number(p.nodes) > 1
+      ? `Check the machines behind them: whether they are on, their network, and their node agent (kubelet). Drain and replace one that won't come back.`
+      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its node agent (kubelet). If it won't come back, drain it and replace it.`,
+  "sentence.diagnosis.nodeNotReady.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes are not ready.`
+      : `Node ${p.node ?? ""} is not ready.`,
+  "sentence.diagnosis.nodeNotReady.why": () =>
+    "A node that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
+  "sentence.diagnosis.nodeNotReady.fix": (p: P) =>
+    Number(p.nodes) > 1
+      ? `Check the machines behind them: whether they are on, their network, and their node agent (kubelet). Drain and replace one that won't come back.`
+      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its node agent (kubelet). If it won't come back, drain it and replace it.`,
+  "sentence.diagnosis.nodeMemoryPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes are out of memory.`
+      : `${p.node ?? ""} is out of memory.`,
+  "sentence.diagnosis.nodeMemoryPressure.why": () =>
+    "The kubelet is stopping replicas to free memory.",
+  "sentence.diagnosis.nodeMemoryPressure.fix": () =>
+    "Stop or limit the services that use the most memory, or add memory to the server.",
+  "sentence.diagnosis.nodeDiskPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes are almost out of disk space.`
+      : `${p.node ?? ""} is almost out of disk space.`,
+  "sentence.diagnosis.nodeDiskPressure.why": () =>
+    "The kubelet is removing unused images and stopping replicas to free space; new replicas cannot start.",
+  "sentence.diagnosis.nodeDiskPressure.fix": () =>
+    "Free space: delete old logs or volumes you no longer need, or grow the disk.",
+  "sentence.diagnosis.nodePidPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes are running out of processes.`
+      : `${p.node ?? ""} is running out of processes.`,
+  "sentence.diagnosis.nodePidPressure.why": () => "New processes and replicas may fail to start.",
+  "sentence.diagnosis.nodePidPressure.fix": () =>
+    "Find the service that starts too many processes, and restart or limit it.",
+  "sentence.diagnosis.nodeNetworkUnavailable.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes have no replica network.`
+      : `${p.node ?? ""} has no replica network.`,
+  "sentence.diagnosis.nodeNetworkUnavailable.why": () =>
+    "Replicas there cannot reach other replicas or services.",
+  "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "Check the network plugin on the node.",
+  "sentence.diagnosis.nodeMemoryFull.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes have memory nearly full (up to ${p.percent ?? ""}%).`
+      : `${p.node ?? ""} uses ${p.percent ?? ""}% of its memory.`,
+  "sentence.diagnosis.nodeMemoryFull.why": (p: P): string =>
+    p.severity === "fail"
+      ? "Services may be stopped for lack of memory at any moment."
+      : "When it fills up, services are stopped to free memory.",
+  "sentence.diagnosis.nodeMemoryFull.fix": () =>
+    "Set memory limits on the services that use the most, stop one you do not need, or add memory.",
+  "sentence.diagnosis.nodeDiskFull.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes have disks nearly full (up to ${p.percent ?? ""}%).`
+      : `${p.node ?? ""} uses ${p.percent ?? ""}% of its disk.`,
+  "sentence.diagnosis.nodeDiskFull.why": (p: P): string =>
+    p.severity === "fail"
+      ? "The kubelet is about to stop replicas to free space."
+      : "From 90% the kubelet stops replicas to free space.",
+  "sentence.diagnosis.nodeDiskFull.fix": () =>
+    "Delete old logs or volumes you no longer need, or grow the disk.",
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} resolves.`,
   "sentence.trace.dns.notFound": (p: P) =>
     `${p.host ?? ""} doesn't resolve from inside the cluster; DNS elsewhere may still answer, so Zeabur can't tell.`,

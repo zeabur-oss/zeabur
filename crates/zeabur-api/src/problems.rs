@@ -1,6 +1,8 @@
-//! What is wrong ([`zeabur_gaps::problems`]) in one project or in the whole cluster: each cause
-//! once, ranked, with the services, nodes and domains it reaches. Every page that lists problems
-//! shows one of these two answers, so they agree on what is wrong and how bad it is.
+//! What is wrong ([`zeabur_gaps::problems`]) in one project or in the whole cluster.
+//!
+//! Each cause is told once, ranked, with the services, nodes and domains it reaches. Every page
+//! that lists problems shows one of these two answers, so they agree on what is wrong and how bad
+//! it is.
 //!
 //! The lists are their own read, not part of the polled project document: they need cluster-wide
 //! lists (Deployments, `DaemonSets`, Nodes, `IngressClasses`) a document should not pay for every
@@ -22,7 +24,7 @@ use zeabur_gaps::Reach;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
-use zeabur_model::{AffectedNode, DiagnosisKind, DiagnosisSeverity, Health, ListedProblem};
+use zeabur_model::{AffectedNode, DiagnosisKind, DiagnosisSeverity, ListedProblem};
 
 use crate::cluster::node_health::{NodeIssueGroup, NodeIssueKind};
 use crate::error::{ApiError, Problems, list_of, list_read};
@@ -257,10 +259,6 @@ fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
         | NodeIssueKind::ReservedMemory
         | NodeIssueKind::ReservedCpu => return None,
     };
-    let severity = match group.health {
-        Health::Fail => DiagnosisSeverity::Fail,
-        _ => DiagnosisSeverity::Warn,
-    };
     let nodes = group
         .issues
         .iter()
@@ -270,7 +268,13 @@ fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
             since: None,
         })
         .collect();
-    zeabur_gaps::node_problem(kind, name, severity, nodes, Vec::new())
+    zeabur_gaps::node_problem(
+        kind,
+        name,
+        DiagnosisSeverity::of(group.health),
+        nodes,
+        Vec::new(),
+    )
 }
 
 /// `share` in whole percent.

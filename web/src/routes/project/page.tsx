@@ -6,8 +6,8 @@ import ListBulletsIcon from "~icons/ph/list-bullets"
 import LightbulbIcon from "~icons/ph/lightbulb"
 import TreeStructureIcon from "~icons/ph/tree-structure"
 
-import type { Schemas } from "@/api/client"
-import { projectGapsQuery, projectIncidentsQuery, projectQuery } from "@/api/queries"
+import { isUnreachable, type Schemas } from "@/api/client"
+import { projectGapsQuery, projectProblemsQuery, projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import {
   CoverageState,
@@ -21,7 +21,7 @@ import { AddMenu } from "@/components/add/menu"
 import { Freshness } from "@/components/freshness"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { GapList } from "@/components/gaps"
-import { IncidentRow, isTakenDown, takenDown } from "@/components/incident"
+import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
 import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
@@ -36,7 +36,6 @@ import { useHistoryIndex, useLocationText } from "@/lib/history"
 import { PHONE, useMedia, WIDE } from "@/lib/media"
 import { useProjectSummary } from "@/lib/project-name"
 import { projectView, rememberProject } from "@/lib/stores"
-import { groupProblems, type ProblemGroup } from "@/model/attention"
 import { mapReadable } from "@/model/layout"
 import { suggestionsOf } from "@/model/overview"
 import { projectTitle } from "@/model/project"
@@ -268,8 +267,15 @@ function Suggestions({ project, data }: { project: string; data: Project }) {
   )
 }
 
-/** Needs attention: incidents, services by cause and failing backups, each once. `className`
- * puts it in a page column of its own, above the map. */
+function useProblems(project: string) {
+  const { data, error } = useQuery(projectProblemsQuery(project))
+  // The page has a banner of its own for a cluster that does not answer.
+  const refused = error !== null && !isUnreachable(error)
+  return { problems: data?.items ?? [], unchecked: refused || !!data?.errors.length }
+}
+
+/** Needs attention: the server's list of what is wrong, then failing backups. `className` puts it
+ * in a page column of its own, above the map. */
 function Problems({
   project,
   services,
@@ -279,30 +285,33 @@ function Problems({
   services: Service[]
   className?: string
 }) {
-  const incidents = useQuery(projectIncidentsQuery(project)).data?.items ?? []
-  const down = takenDown(incidents)
-  const groups = groupProblems(services.filter((s) => !isTakenDown(down, project, s)))
+  const { problems, unchecked } = useProblems(project)
   const backups = failingCoverage(useBackups(project).data?.coverage ?? [])
-  if (groups.length === 0 && incidents.length === 0 && backups.length === 0) return null
-  const card = (
-    <ProblemsCard project={project} incidents={incidents} groups={groups} backups={backups} />
+  const none = problems.length === 0 && backups.length === 0
+  if (none && !unchecked) return null
+  const card = none ? (
+    <ProblemsUnchecked />
+  ) : (
+    <ProblemsCard
+      project={project}
+      problems={problems}
+      services={services}
+      backups={backups}
+      unchecked={unchecked}
+    />
   )
   return className ? <PageColumn className={className}>{card}</PageColumn> : card
 }
 
-function ProblemsCard({
-  project,
-  incidents,
-  groups,
-  backups,
-}: {
+interface ProblemsProps {
   project: string
-  incidents: Schemas.Incident[]
-  groups: ProblemGroup[]
+  problems: Schemas.ListedProblem[]
+  services: Service[]
   backups: Coverage[]
-}) {
+}
+
+function ProblemsCard({ unchecked, ...list }: ProblemsProps & { unchecked: boolean }) {
   const t = useT()
-  const broken = groups.reduce((sum, g) => sum + g.services.length, 0) + backups.length
   return (
     <section aria-labelledby="project-problems">
       <Card variant="list">
@@ -312,51 +321,54 @@ function ProblemsCard({
               {t("attention.title")}
             </h2>
             <span className="ml-2.5 type-meta font-normal text-muted-foreground">
-              {broken + incidents.length}
+              {list.problems.length + list.backups.length}
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <ProblemList project={project} incidents={incidents} groups={groups} backups={backups} />
+          <ProblemList {...list} />
+          {unchecked ? (
+            <div className="border-t border-rule px-4 py-3">
+              <ProblemsUnchecked />
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </section>
   )
 }
 
-function ProblemList({
-  project,
-  incidents,
-  groups,
-  backups,
-}: {
-  project: string
-  incidents: Schemas.Incident[]
-  groups: ProblemGroup[]
-  backups: Coverage[]
-}) {
+function ProblemList({ project, problems, services, backups }: ProblemsProps) {
   const t = useT()
   const phone = useMedia(PHONE)
   const [all, setAll] = useState(false)
   const limit = phone ? PROBLEMS_SHOWN_PHONE : PROBLEMS_SHOWN
-  const shown = all || groups.length <= limit + 1 ? groups : groups.slice(0, limit)
+  const shown = all || problems.length <= limit + 1 ? problems : problems.slice(0, limit)
   return (
     <>
       <ul className="flex flex-col">
-        {incidents.map((incident) => (
-          <IncidentRow key={incident.id} incident={incident} showProject={false} />
-        ))}
-        {shown.map((group) => (
-          <ProblemGroupRow key={group.key} project={project} group={group} />
-        ))}
+        {shown.map((problem) =>
+          problem.project ? (
+            <ProblemGroupRow
+              key={problem.id}
+              project={project}
+              problem={problem}
+              services={services.filter((s) => problem.services.some(({ id }) => id === s.id))}
+            />
+          ) : (
+            <li key={problem.id} className="border-t border-rule first:border-t-0">
+              <ClusterProblem problem={problem} on="project" />
+            </li>
+          ),
+        )}
         {backups.map((c) => (
           <BackupProblemRow key={`${c.target.kind}/${c.target.name}`} coverage={c} />
         ))}
       </ul>
-      {shown.length < groups.length || all ? (
+      {shown.length < problems.length || all ? (
         <div className="border-t border-rule px-2 py-1.5">
           <Button variant="ghost" size="xs" onClick={() => setAll(!all)}>
-            {all ? t("services.showFewer") : t("services.showAll", groups.length)}
+            {all ? t("services.showFewer") : t("services.showAll", problems.length)}
           </Button>
         </div>
       ) : null}

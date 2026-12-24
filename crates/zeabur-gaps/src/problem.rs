@@ -332,9 +332,9 @@ pub fn problems(
     let mut out: Vec<ListedProblem> = Vec::new();
     let mut explained = BTreeSet::new();
     for cause in causes.into_values().chain(
-        [silent, not_ready]
+        nodes_not_ready(&silent, projects)
             .into_iter()
-            .filter_map(|nodes| nodes_not_ready(&nodes, projects)),
+            .chain(nodes_not_ready(&not_ready, projects)),
     ) {
         explained.extend(cause.explained);
         out.push(cause.problem);
@@ -682,6 +682,9 @@ fn component_down(
     }
 }
 
+/// The cause of a service that fails while no pod, condition or event says why.
+const NO_REASON: &str = "diagnosis.unexplained.cause.none";
+
 /// Whether a component being down explains `diagnosis`: a route its controller does not accept.
 fn explains_component(kind: ComponentKind, diagnosis: &Diagnosis) -> bool {
     kind == ComponentKind::IngressController && diagnosis.kind == DiagnosisKind::RouteNotAccepted
@@ -690,7 +693,8 @@ fn explains_component(kind: ComponentKind, diagnosis: &Diagnosis) -> bool {
 /// Whether `node`, not ready, explains `diagnosis` of a service with pods `on_node` there. A pod
 /// the scheduler cannot place is explained only while the node carries the `not-ready` or
 /// `unreachable` taint and the scheduler's message names that taint, so a missing claim or a
-/// placement rule is not read as the outage.
+/// placement rule is not read as the outage. A failure with no reason of its own is explained too:
+/// Kubernetes only marks the pods of a silent node not ready, and says nothing of their containers.
 fn explains_node(diagnosis: &Diagnosis, node: &NodeState, on_node: &BTreeSet<&str>) -> bool {
     if diagnosis.kind == DiagnosisKind::Unschedulable {
         let message = diagnosis
@@ -699,6 +703,9 @@ fn explains_node(diagnosis: &Diagnosis, node: &NodeState, on_node: &BTreeSet<&st
             .get("message")
             .map_or("", String::as_str);
         return node.tainted && NODE_DOWN_TAINTS.iter().any(|t| message.contains(t));
+    }
+    if diagnosis.cause.key == NO_REASON {
+        return !on_node.is_empty();
     }
     diagnosis
         .pods
@@ -1035,6 +1042,31 @@ mod tests {
         assert!(!explains_node(&taint, &node("node-b", "False"), &nowhere));
         assert!(explains_node(&taint, &tainted, &nowhere));
         assert!(!explains_node(&claim, &tainted, &nowhere));
+    }
+
+    #[test]
+    fn a_failure_without_a_reason_is_explained_by_the_node_its_pods_are_on() {
+        let unexplained = |cause: &str| {
+            diagnosis(
+                DiagnosisKind::Unexplained,
+                Message::new(&format!("diagnosis.unexplained.cause.{cause}")),
+                Message::new("diagnosis.unexplained.why.noEvent"),
+                &[],
+            )
+        };
+        let silent = node("node-b", "Unknown");
+        let there = BTreeSet::from(["db-0"]);
+        assert!(explains_node(&unexplained("none"), &silent, &there));
+        assert!(!explains_node(
+            &unexplained("none"),
+            &silent,
+            &BTreeSet::new()
+        ));
+        assert!(!explains_node(
+            &unexplained("replicaFailure"),
+            &silent,
+            &there
+        ));
     }
 
     /// `shop()` with one service for each of `diagnoses`, named `a`, `b`, …
