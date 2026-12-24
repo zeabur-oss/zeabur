@@ -149,7 +149,7 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
     return body
   })
   await page.goto(servicePage)
-  await expect(page.locator("main header").first()).toContainText("Keeps crashing")
+  await expect(page.getByRole("region", { name: "Status" })).toContainText("Keeps crashing")
   const replicas = await openReplicas(page)
   await expect(
     replicas.getByText("Restarted 5 times, last 4 minutes ago after exit code 1"),

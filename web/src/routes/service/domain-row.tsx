@@ -38,7 +38,9 @@ import {
   type PublicRoute,
   type Service,
 } from "@/model/service"
+import { waitingWords } from "@/routes/service/addresses"
 import { HostDialog } from "@/routes/service/domain-form"
+import { DomainWhy } from "@/routes/service/domain-why"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,
@@ -70,6 +72,9 @@ interface RowProps {
   /** The way to this domain, once it is read. */
   route?: Schemas.RouteTraceView
   waiting: ReturnType<Overview["waiting"]["get"]>
+  problem?: Schemas.Diagnosis
+  /** Only this browser cannot reach it. */
+  unreached: boolean
   loading: boolean
   /** The person asked for a check, and it answered. */
   checked: boolean
@@ -213,6 +218,7 @@ function About(props: SettledProps & { words?: string; reachable: boolean; check
       <p className="text-xs text-secondary">
         <span role="status">{words ?? (loading ? t("domain.checking") : null)}</span>
         {reachable ? <CertificateNote certificate={check?.certificate} /> : null}
+        {route ? <DomainWhy {...props} route={route} /> : null}
         <Marks entry={entry} owner={owner} endpoints={endpointsOf(network, service)} />
       </p>
       <FailedHop route={waiting ? undefined : route} />
@@ -590,16 +596,6 @@ function CertificateItem({
       </span>
     </MenuItem>
   )
-}
-
-function waitingWords(
-  t: Translate,
-  waiting: RowProps["waiting"],
-  name: string,
-): string | undefined {
-  if (waiting === "cause") return t("trace.waiting", name)
-  if (waiting === "stopped") return t("trace.stopped", name)
-  return waiting === "noReplica" ? t("trace.noReplica") : undefined
 }
 
 /** A domain the draft adds. */

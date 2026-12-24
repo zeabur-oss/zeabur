@@ -336,6 +336,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await header.getByRole("button", { name: "More", exact: true }).click()
   // The menu holds actions; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
+    /^Refresh/,
     "Copy diagnosis",
     "Copy name for kubectl",
     "Delete service",
@@ -343,7 +344,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await page.keyboard.press("Escape")
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
-  await expect(overview.getByRole("term").filter({ hasText: "Image" })).toBeVisible()
+  await expect(overview.getByRole("term").filter({ hasText: "Last deployment" })).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
@@ -885,32 +886,31 @@ test("a readiness probe is set through a plan", async ({ page }) => {
   )
 })
 
-test("volumes are added, changed and removed from their rows in Settings", async ({ page }) => {
+test("disks are added, changed and unmounted from their rows in Settings", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#storage`)
   const part = page.locator("#storage")
-  await expect(part).toContainText("No volumes")
+  await expect(part).toContainText("No disk")
   for (const path of ["/e2e-data", "/e2e-cache"]) {
-    await part.getByRole("button", { name: "Add a volume" }).click()
-    const drawer = page.getByRole("dialog", { name: "Add a volume" })
+    await part.getByRole("button", { name: "Add disk" }).click()
+    const drawer = page.getByRole("dialog", { name: "Add disk" })
     await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
-    await drawer.getByRole("button", { name: "Add to changes" }).click()
-    await expect(drawer).toBeHidden()
+    await drawer.getByRole("button", { name: "Add disk" }).click()
+    await expect(drawer).toBeHidden({ timeout: 15_000 })
+    await expect(part.getByText(path)).toBeVisible({ timeout: 15_000 })
   }
-  await review(page)
-  await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", `${editor} gets a new`)
-  await expect(part.getByText("/e2e-cache")).toBeVisible({ timeout: 15_000 })
 
-  // k3d's local-path class cannot grow a claim, so the kept volume turns read-only instead.
+  // k3d's local-path class cannot grow a claim, so the kept disk turns read-only instead.
   await part.getByRole("button", { name: "Edit /e2e-data" }).click()
   const data = page.getByRole("dialog")
+  await data.getByRole("button", { name: "Advanced" }).click()
   await data.getByRole("switch", { name: "Read-only" }).click()
   await data.getByRole("button", { name: "Add to changes" }).click()
   await part.getByRole("button", { name: "Edit /e2e-cache" }).click()
   const cache = page.getByRole("dialog")
-  await cache.getByRole("button", { name: "Unmount volume" }).click()
+  await cache.getByRole("button", { name: "Unmount disk" }).click()
   await expect(part).toContainText("Unmounts when applied")
   await review(page)
-  await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", "stops mounting /e2e-cache")
+  await confirmPlan(page, `Save changes to ${editor}`, "Save disks", "stops mounting /e2e-cache")
   await expect(part.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
   await expect(part.getByText("/e2e-data")).toBeVisible()
   await expect(part).toContainText("Read-only")
@@ -966,12 +966,14 @@ test("an object's YAML is edited and planned", async ({ page }) => {
 
 test("a crash-looping service says why, with its fix and evidence", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${failing}`)
-  const diagnosis = page
+  const status = page
     .getByRole("tabpanel", { name: "Overview" })
-    .getByRole("region", { name: "Needs attention" })
-  await expect(diagnosis).toContainText(`${failing} keeps crashing and restarting.`, {
+    .getByRole("region", { name: "Status" })
+  await expect(status).toContainText(`${failing} keeps crashing and restarting.`, {
     timeout: 60_000,
   })
+  await status.getByRole("button", { name: "Why and what to do" }).click()
+  const diagnosis = page.getByRole("dialog", { name: `${failing} keeps crashing and restarting.` })
   await expect(diagnosis).toContainText(/It has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
   await diagnosis
