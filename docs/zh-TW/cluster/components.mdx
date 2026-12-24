@@ -38,7 +38,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 **進階設定**裡，元件的每個 chart 有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 會把這些值寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，Zeabur OSS 再次安裝元件時會保留。如果你在表單裡存了同一個鍵，會以表單的值為準。必填的 Secret 值在表單上方各有一欄，選填的收在這裡，下方都有 Zeabur Catalog 的說明。
 
-**進階設定**上方的設定，改的是和 YAML 欄位同一份設定值。是非設定是開關；Namespace 清單（例如 SeaweedFS Operator 的 `watchNamespaces`）會列出各個 Namespace 讓你勾選。按**恢復預設值**會改回 Zeabur Catalog 的值。
+**進階設定**上方的設定，改的是和 YAML 欄位同一份設定值。是非設定是開關；Namespace 清單（例如 SeaweedFS Operator 的 `watchNamespaces`）會列出各個 Namespace 讓你勾選；其他清單（例如 CrowdSec 永不封鎖的位址）是文字欄位，每行填一個。按**恢復預設值**會改回 Zeabur Catalog 的值。
 
 元件的命名空間會設成 Zeabur Catalog 為元件宣告的 Pod Security 等級。如果命名空間裡已有 Pod 不符合這個等級，例如共用命名空間裡其他元件的 Pod，命名空間會維持原本的等級，步驟裡的這個物件會顯示叢集的警告。
 
