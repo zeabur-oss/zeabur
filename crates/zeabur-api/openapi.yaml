@@ -480,6 +480,29 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/components/{id}/users":
+    get:
+      tags:
+      - cluster
+      summary: What uses component `id`, in every namespace, read as the person.
+      operationId: listComponentUsers
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComponentUsers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/config-reload:
     get:
       tags:
@@ -11264,6 +11287,45 @@ components:
       - behind-major
       - ahead
       - unknown
+    ComponentUser:
+      type: object
+      description: One object that uses a component.
+      required:
+      - namespace
+      - name
+      - kind
+      properties:
+        database:
+          oneOf:
+          - $ref: "#/components/schemas/UserDatabase"
+            description: What runs it, for a database.
+          - type: "null"
+        kind:
+          type: string
+          description: Its kind (`Cluster`, `Deployment`).
+        name:
+          type: string
+          description: Its name.
+        namespace:
+          type: string
+          description: Its namespace.
+    ComponentUsers:
+      type: object
+      description: What uses a component.
+      required:
+      - known
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentUser"
+          description: The users, by namespace and name.
+        known:
+          type: boolean
+          description: >-
+            Zeabur knows what uses this component. When false, `items` is empty and says
+            nothing.
     ComponentWarning:
       oneOf:
       - type: object
@@ -26071,6 +26133,23 @@ components:
           - $ref: "#/components/schemas/ResourceList"
             description: In use; absent unless `metrics` is `available`.
           - type: "null"
+    UserDatabase:
+      type: object
+      description: What runs a database, with the fields of `Database`.
+      required:
+      - engine
+      - provider
+      - unmanaged
+      properties:
+        engine:
+          $ref: "#/components/schemas/DatabaseEngine"
+          description: Its engine.
+        provider:
+          type: string
+          description: The provider (module id).
+        unmanaged:
+          type: boolean
+          description: Zeabur shows it and cannot create or change it.
     Value: {}
     ValueSource:
       type: object

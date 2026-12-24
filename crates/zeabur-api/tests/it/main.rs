@@ -24,6 +24,7 @@ mod cluster_tools;
 #[path = "../common/mod.rs"]
 mod common;
 mod component_health;
+mod component_users;
 mod components;
 mod creations;
 mod database_changes;

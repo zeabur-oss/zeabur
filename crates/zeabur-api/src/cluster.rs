@@ -60,6 +60,7 @@ pub mod capacity;
 pub mod catalog;
 pub mod claims;
 pub mod component_health;
+pub mod component_users;
 pub mod components;
 pub mod config_reload;
 pub(crate) mod disks;
