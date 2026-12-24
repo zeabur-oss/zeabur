@@ -13,7 +13,7 @@ You need a kubeconfig with permission to manage the objects installed by Zeabur 
 
 1. Connect to the target cluster with kubectl and check the context and current permissions. On a K3s or RKE2 server, you can use `/etc/rancher/k3s/k3s.yaml` (K3s) or `/etc/rancher/rke2/rke2.yaml` (RKE2), which root manages. Don't share these admin credentials with regular members.
 2. Record how Zeabur OSS was installed, its release name, and its namespace. The Helm examples below use release `zeabur` and namespace `zeabur`. Replace them with the actual names for your installation.
-3. Close any open container terminals, kubectl terminals, and node terminals, and apply or discard any reviewed changes. Removing Zeabur OSS disconnects these sessions and invalidates changes you haven't applied.
+3. Close any open container terminals, kubectl terminals, and server terminals, and apply or discard any reviewed changes. Removing Zeabur OSS disconnects these sessions and invalidates changes you haven't applied.
 4. Removal also stops the Zeabur Identity the chart installed, so nobody can sign in with its accounts. If members still need cluster access, arrange another way to sign in and [replacement RBAC and admission policies](#member-permissions-and-admission-policies) first. Removal deletes the member roles provided by the chart and the member bindings created by Zeabur OSS.
 5. Back up important data with your existing backup tools. Check that the secrets, destinations, and controllers needed to restore it are still available. This process doesn't delete application volumes.
 
@@ -130,7 +130,7 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 
 ### Terminal objects
 
-After closing terminals, list any remaining tools replicas and node terminal replicas. All tools replicas are in the `zeabur-terminals` namespace, which is deleted along with them when the chart is removed:
+After closing terminals, list any remaining tools replicas and server terminal replicas. All tools replicas are in the `zeabur-terminals` namespace, which is deleted along with them when the chart is removed:
 
 ```sh
 kubectl get pods --namespace zeabur-terminals -l zeabur.com/tools
@@ -145,7 +145,7 @@ kubectl delete pod <pod-name> --namespace <namespace>
 
 Tools replicas stop on their own when they reach their maximum runtime, but after Zeabur OSS is removed, nothing deletes their objects. Debug containers stay until the original replica is replaced. Restarting an application just to remove a debug container interrupts that replica. You can wait until the next deployment instead.
 
-Deleting a node terminal replica doesn't undo changes made to the host through that terminal.
+Deleting a server terminal replica doesn't undo changes made to the host through that terminal.
 
 ### S3 destinations
 

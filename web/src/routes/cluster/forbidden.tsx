@@ -3,9 +3,11 @@ import CheckIcon from "~icons/ph/check"
 import CopyIcon from "~icons/ph/copy"
 import WarningIcon from "~icons/ph/warning"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { isStatus, isUnreachable, toProblem, type Schemas } from "@/api/client"
 import { clusterRoleQuery } from "@/api/queries"
+import { Problem } from "@/components/problem"
 import { permission, Refused } from "@/components/refused"
+import { NotRead } from "@/components/unreachable"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
 import { useCopied } from "@/lib/copy"
@@ -57,5 +59,27 @@ export function Forbidden({
         </Button>
       </div>
     </Refused>
+  )
+}
+
+/** Why a list did not load: the cluster is away, the person may not read it, or it failed. */
+export function NotListed({
+  error,
+  what,
+  resource,
+}: {
+  error: Error
+  what: string
+  resource: "nodes" | "pods"
+}) {
+  if (isUnreachable(error)) return <NotRead />
+  if (!isStatus(error, 403)) return <Problem error={error} />
+  return (
+    <Forbidden
+      error={error}
+      what={what}
+      missing={[{ group: "", resources: [resource], verbs: ["list"] }]}
+      role="overview"
+    />
   )
 }

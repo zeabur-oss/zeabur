@@ -42,6 +42,7 @@ pub(crate) mod risk;
 mod secrets;
 mod template_upgrade;
 pub(crate) mod terminal;
+mod uptime_checks;
 mod volumes;
 
 use std::sync::Arc;
@@ -227,8 +228,27 @@ async fn storage_classes(
     }
 }
 
-/// Reads what a plan needs and computes it.
+/// The plan of `request` with what follows from it: the checks of the domains it removes.
 async fn compute(
+    cluster: &dyn Cluster,
+    project: &str,
+    request: &PlanRequest,
+    now: &str,
+    read_at: Timestamp,
+    settings: &Settings,
+) -> Result<Plan, ApiError> {
+    let plan = compute_changes(cluster, project, request, now, read_at, settings).await?;
+    let follow = uptime_checks::follow(cluster, project, request, &plan).await?;
+    if follow.is_empty() {
+        return Ok(plan);
+    }
+    let mut request = request.clone();
+    request.changes.extend(follow);
+    compute_changes(cluster, project, &request, now, read_at, settings).await
+}
+
+/// Reads what a plan needs and computes it.
+async fn compute_changes(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,

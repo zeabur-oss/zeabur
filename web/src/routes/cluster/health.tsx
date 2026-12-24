@@ -24,15 +24,15 @@ type ClusterHealth = Schemas.ClusterHealth
 const troubled = (health: ClusterHealth) =>
   health.failing.length > 0 || health.leaders.some((lease) => !lease.current)
 
-/** The API server when it is fine: one row under the nodes. */
+/** The API server when it is fine: one row under the servers. */
 export function ApiServerRow() {
   const t = useT()
   const health = useQuery(clusterHealthQuery).data
   if (!health || troubled(health)) return null
   return (
-    <div className="px-5 py-3.5">
+    <Sheet>
       <Collapsible>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 px-5 py-3.5">
           <StatusDot health="ok" />
           <span className="text-sm font-medium text-main">{t("cluster.apiServer")}</span>
           <span className="type-meta text-secondary">{t("cluster.apiReady")}</span>
@@ -48,7 +48,7 @@ export function ApiServerRow() {
           </div>
         </CollapsibleContent>
       </Collapsible>
-    </div>
+    </Sheet>
   )
 }
 
