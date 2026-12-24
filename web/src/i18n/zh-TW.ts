@@ -1380,6 +1380,7 @@ export const zhTW: Messages = {
   "components.state.waiting": "進行中",
   "components.state.ready": "就緒",
   "components.state.failed": "失敗",
+  "components.waitsFor": (what) => `正在等待 ${what}`,
   "components.chart.failure.imagePull": "安裝工作無法拉取映像檔",
   "components.chart.failure.fieldConflict": "安裝工作要修改的欄位由其他工具管理",
   "components.chart.failure.timeout": "安裝逾時",

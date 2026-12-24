@@ -30,6 +30,7 @@ mod tests {
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Node;
     use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::recording::Recording;
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
     use zeabur_telemetry::Feature;
 
@@ -390,24 +391,58 @@ mod tests {
         action: &str,
         version: &str,
     ) -> (StatusCode, Value) {
-        send(
-            app,
-            "POST",
-            &format!("/api/v1/cluster/components/{id}/{verb}"),
-            Some(&json!({"action": action, "catalogVersion": version})),
-        )
-        .await
+        component(app, id, verb, version, json!({"action": action})).await
+    }
+
+    /// Asks `verb` of a component. An `apply` goes as the page sends it: it reads the plan, then
+    /// names the plan's next step as reviewed.
+    async fn component(
+        app: &Router,
+        id: &str,
+        verb: &str,
+        version: &str,
+        request: Value,
+    ) -> (StatusCode, Value) {
+        let path = |verb| format!("/api/v1/cluster/components/{id}/{verb}");
+        if verb != "apply" {
+            return send(app, "POST", &path(verb), Some(&request)).await;
+        }
+        let (status, plan) = send(app, "POST", &path("plan"), Some(&request)).await;
+        if status != StatusCode::OK {
+            return (status, plan);
+        }
+        let step = reviewed(&plan, plan["next"].as_str().unwrap_or("none"));
+        apply_step(app, id, version, &request, &step).await
+    }
+
+    /// The step `id` of `plan`, as someone who read the plan names it.
+    fn reviewed(plan: &Value, id: &str) -> Value {
+        let steps = plan["steps"].as_array().unwrap();
+        let writes = steps
+            .iter()
+            .find(|s| s["id"] == id)
+            .map_or_else(|| json!([]), |s| s["writes"].clone());
+        json!({"id": id, "writes": writes})
+    }
+
+    async fn apply_step(
+        app: &Router,
+        id: &str,
+        version: &str,
+        request: &Value,
+        step: &Value,
+    ) -> (StatusCode, Value) {
+        let mut body = request.clone();
+        body["catalogVersion"] = json!(version);
+        body["step"] = step.clone();
+        let path = format!("/api/v1/cluster/components/{id}/apply");
+        send(app, "POST", &path, Some(&body)).await
     }
 
     /// An install of Velero with `values`.
     async fn velero(app: &Router, verb: &str, values: &Value) -> (StatusCode, Value) {
-        send(
-            app,
-            "POST",
-            &format!("/api/v1/cluster/components/velero/{verb}"),
-            Some(&json!({"action": "install", "catalogVersion": catalog_version(), "values": values})),
-        )
-        .await
+        let request = json!({"action": "install", "values": values});
+        component(app, "velero", verb, &catalog_version(), request).await
     }
 
     const CLOUD: &str = "[default]\naws_access_key_id=a\naws_secret_access_key=b\n";
@@ -661,6 +696,7 @@ mod tests {
         );
         let (_, applied) = call(&app, "apply", "remove", &catalog_version()).await;
         assert_eq!(applied["plan"]["done"], true, "{applied}");
+        assert_eq!(applied["written"][0]["verb"], "delete", "{applied}");
         assert!(dynamic(&cluster, "HelmChart", "cert-manager").is_none());
         let namespaces = cluster.inspect(|s| s.namespaces.len()).unwrap();
         assert_eq!(namespaces, 1, "the namespace stays");
@@ -1017,18 +1053,12 @@ mod tests {
     }
 
     async fn taking_over(app: &Router, verb: &str, version: &str) -> (StatusCode, Value) {
-        send(
-            app,
-            "POST",
-            &format!("/api/v1/cluster/components/cert-manager/{verb}"),
-            Some(&json!({
-                "action": "install",
-                "catalogVersion": version,
-                "takeOver": [{"kind": "HelmChart", "name": "cert-manager",
-                              "namespace": "kube-system", "fields": [".spec.version"]}],
-            })),
-        )
-        .await
+        let request = json!({
+            "action": "install",
+            "takeOver": [{"kind": "HelmChart", "name": "cert-manager",
+                          "namespace": "kube-system", "fields": [".spec.version"]}],
+        });
+        component(app, "cert-manager", verb, version, request).await
     }
 
     #[tokio::test]
@@ -1373,10 +1403,9 @@ mod tests {
             assert_eq!(error["applied"][0]["name"], writes[0].target.name);
             assert!(error["applied"][0]["uid"].is_string());
             assert_eq!(error["applied"].as_array().unwrap().len(), 1);
-            assert_eq!(
-                error["detail"].as_str().unwrap().contains("dry run"),
-                dry_run
-            );
+            assert_eq!(error["failed"]["object"]["name"], "cert-manager");
+            assert_eq!(error["failed"]["dryRun"], dry_run);
+            assert_eq!(error.get("unknown"), None);
         }
     }
 
@@ -1403,6 +1432,102 @@ mod tests {
         let (status, applied) = call(&app, "apply", "remove", &catalog_version()).await;
 
         assert_eq!(status, StatusCode::OK, "{applied}");
+    }
+
+    /// The kinds written so far, in order.
+    fn written_kinds(cluster: &MemoryCluster) -> Vec<String> {
+        cluster
+            .inspect(|s| s.writes.iter().map(|w| w.target.kind.clone()).collect())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn reading_the_plan_never_writes_the_step_that_is_due() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let (_, applied) = call(&app, "apply", "install", &catalog_version()).await;
+        let step = &applied["plan"]["steps"][0];
+        assert_eq!(step["state"], "waiting");
+        assert_eq!(
+            step["waitsFor"],
+            json!({"kind": "HelmChart", "namespace": "kube-system", "name": "cert-manager"})
+        );
+        assert_eq!(applied["plan"].get("next"), None, "nothing is due");
+
+        chart_installed(&cluster);
+        let before = written_kinds(&cluster);
+        for _ in 0..3 {
+            let (_, plan) = call(&app, "plan", "install", "").await;
+            assert_eq!(plan["next"], "cert-manager/issuers");
+        }
+        assert_eq!(written_kinds(&cluster), before);
+    }
+
+    #[tokio::test]
+    async fn a_step_two_tabs_ask_for_is_written_once() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let request = json!({"action": "install"});
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        let step = reviewed(&plan, "cert-manager/cert-manager");
+        let version = catalog_version();
+        let tab = || apply_step(&app, "cert-manager", &version, &request, &step);
+
+        let (one, other) = tokio::join!(tab(), tab());
+
+        assert_eq!(written_kinds(&cluster), ["Namespace", "HelmChart"]);
+        for (status, applied) in [one, other] {
+            assert_eq!(status, StatusCode::OK, "{applied}");
+            assert_eq!(applied["plan"]["steps"][0]["state"], "waiting");
+        }
+
+        // A tab left behind asks for it again once a later step is due.
+        chart_installed(&cluster);
+        let (_, late) = tab().await;
+        assert_eq!(late["written"], json!([]));
+        assert_eq!(late["plan"]["next"], "cert-manager/issuers");
+        assert!(dynamic(&cluster, "ClusterIssuer", "letsencrypt").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_install_goes_on_after_a_lost_answer_and_a_restart() {
+        let cluster = cluster();
+        // The namespace has the chart's name: its answer is lost, and the chart is not sent.
+        let lossy = Recording::new(cluster.clone()).losing_answers_to("cert-manager");
+        let first = TestApi::new(&lossy)
+            .signed_in(TOKEN)
+            .with_catalog(Arc::new(Api::default()))
+            .router();
+        let (status, problem) = call(&first, "apply", "install", &catalog_version()).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
+        assert_eq!(problem["unknown"]["kind"], "Namespace", "{problem}");
+        assert_eq!(problem["failed"]["dryRun"], false);
+        assert_eq!(written_kinds(&cluster), ["Namespace"]);
+
+        let restarted = app(&cluster, false);
+        let (_, plan) = call(&restarted, "plan", "install", "").await;
+        assert_eq!(plan["next"], "cert-manager/cert-manager");
+        let (status, applied) = call(&restarted, "apply", "install", &catalog_version()).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert!(dynamic(&cluster, "HelmChart", "cert-manager").is_some());
+    }
+
+    #[tokio::test]
+    async fn a_write_the_review_did_not_list_is_refused() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        let mut step = reviewed(&plan, "cert-manager/cert-manager");
+        (step["writes"].as_array_mut().unwrap()).retain(|w| w["kind"] != "HelmChart");
+        let request = json!({"action": "install"});
+
+        let (status, problem) =
+            apply_step(&app, "cert-manager", &catalog_version(), &request, &step).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        let detail = problem["detail"].as_str().unwrap();
+        assert!(detail.contains("HelmChart cert-manager"), "{detail}");
+        assert_eq!(written_kinds(&cluster), Vec::<String>::new());
     }
 
     #[tokio::test]

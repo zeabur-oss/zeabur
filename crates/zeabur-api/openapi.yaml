@@ -349,10 +349,10 @@ paths:
       tags:
       - cluster
       summary: |-
-        Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
-        each write's result and the plan after it. `409` when Zeabur has read another catalog release
-        than the plan's; `422` while a required Secret key has no value or a release's values fail its
-        schema.
+        Writes the step the request names, dry run first, and answers with each object written and the
+        plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
+        read another catalog release than the plan's, or the step has a write the review did not list;
+        `422` while a required Secret key has no value or a release's values fail its schema.
       operationId: applyComponent
       parameters:
       - name: id
@@ -364,7 +364,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ComponentRequest"
+              $ref: "#/components/schemas/ComponentStepRequest"
         required: true
       responses:
         "200":
@@ -6886,6 +6886,32 @@ components:
         ownership:
           $ref: "#/components/schemas/Ownership"
           description: Owned, shared or orphan.
+    Awaited:
+      type: object
+      description: The object that a step or check waits for.
+      required:
+      - kind
+      properties:
+        kind:
+          type: string
+          description: Its kind.
+        name:
+          type:
+          - string
+          - "null"
+          description: Its name; absent for a check that selects its objects by label and finds none.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: Its namespace, where it has one and exists.
+        reason:
+          type:
+          - string
+          - "null"
+          description: |-
+            The kstatus reason, such as `JobRunning`; absent while nothing can be judged, as for a
+            `HelmChart` whose Job helm-controller has not created.
     BackupCoverage:
       type: object
       description: One target's coverage across providers.
@@ -10384,8 +10410,8 @@ components:
         written:
           type: array
           items:
-            $ref: "#/components/schemas/ObjectWritten"
-          description: Each object written, in order; empty when no step was due.
+            $ref: "#/components/schemas/AppliedObject"
+          description: Each object written, in order; empty when the step was not the next one.
     ComponentCheck:
       type: object
       description: |-
@@ -10419,6 +10445,11 @@ components:
           type: integer
           format: int64
           description: How long it may take once every step is ready, in seconds.
+        waitsFor:
+          oneOf:
+          - $ref: "#/components/schemas/Awaited"
+            description: What it waits for, while it is `waiting`.
+          - type: "null"
     ComponentMemory:
       type: object
       description: "The memory a component uses: its measured idle use plus one unit of its heaviest work."
@@ -10482,6 +10513,13 @@ components:
           description: |-
             What a removal leaves, as the catalog lists it (`customresourcedefinitions`,
             `secrets/<name>`).
+        next:
+          type:
+          - string
+          - "null"
+          description: |-
+            The `id` of the step that `apply` may write now. Absent while the plan is done, waits,
+            needs a value or has failed.
         releases:
           type: array
           items:
@@ -10589,13 +10627,6 @@ components:
         action:
           $ref: "#/components/schemas/ComponentAction"
           description: Install or remove.
-        catalogVersion:
-          type:
-          - string
-          - "null"
-          description: |-
-            For `apply`: the catalog release the plan was made from; `409` when Zeabur has read
-            another since.
         takeOver:
           type: array
           items:
@@ -10657,6 +10688,7 @@ components:
       type: object
       description: "One step: a release's objects."
       required:
+      - id
       - component
       - release
       - state
@@ -10670,6 +10702,11 @@ components:
         component:
           type: string
           description: The component.
+        id:
+          type: string
+          description: >-
+            Names the step in `next` and in `apply`. It stays the same while the plan is
+            carried out.
         message:
           type:
           - string
@@ -10681,11 +10718,34 @@ components:
         state:
           $ref: "#/components/schemas/StepState"
           description: How far it has come.
+        waitsFor:
+          oneOf:
+          - $ref: "#/components/schemas/Awaited"
+            description: What it waits for, while it is `waiting`.
+          - type: "null"
         writes:
           type: array
           items:
             $ref: "#/components/schemas/ObjectWrite"
           description: What it writes or deletes.
+    ComponentStepRequest:
+      allOf:
+      - $ref: "#/components/schemas/ComponentRequest"
+        description: "What was planned: the same as `plan` was asked."
+      - type: object
+        required:
+        - catalogVersion
+        - step
+        properties:
+          catalogVersion:
+            type: string
+            description: >-
+              The catalog release the plan was made from; `409` when Zeabur has read another
+              since.
+          step:
+            $ref: "#/components/schemas/ReviewedStep"
+            description: The step to write.
+      description: Which step of a reviewed plan to write.
     ComponentUpgrade:
       type: string
       description: The installed version against the tested one. An open set.
@@ -17894,40 +17954,6 @@ components:
           - string
           - "null"
           description: The object as it is written, YAML; absent for a deletion.
-    ObjectWritten:
-      type: object
-      description: What one write of `apply` left on the cluster.
-      required:
-      - kind
-      - name
-      properties:
-        generation:
-          type:
-          - integer
-          - "null"
-          format: int64
-          description: "`metadata.generation` after the write, for the kinds that keep one."
-        kind:
-          type: string
-          description: The object's kind.
-        name:
-          type: string
-          description: Its name.
-        namespace:
-          type:
-          - string
-          - "null"
-          description: Its namespace, for a namespaced object.
-        resourceVersion:
-          type:
-          - string
-          - "null"
-          description: "`metadata.resourceVersion` after the write, when the cluster answered with the object."
-        uid:
-          type:
-          - string
-          - "null"
-          description: "`metadata.uid` after the write; absent for a deletion."
     OpenedPort:
       type: object
       description: The Service port that a public port opens.
@@ -21920,6 +21946,43 @@ components:
             $ref: "#/components/schemas/SecretValue"
           propertyNames:
             type: string
+    ReviewedObject:
+      type: object
+      description: An object that a step writes, as the person reviewed it.
+      required:
+      - op
+      - kind
+      - name
+      properties:
+        kind:
+          type: string
+          description: The object's kind.
+        name:
+          type: string
+          description: Its name.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: Its namespace, as the plan showed it.
+        op:
+          $ref: "#/components/schemas/WriteOp"
+          description: What the write does.
+    ReviewedStep:
+      type: object
+      description: A step as the person reviewed it.
+      required:
+      - id
+      - writes
+      properties:
+        id:
+          type: string
+          description: The step's `id`.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewedObject"
+          description: The writes the reviewed plan listed for it; `409` when it now has another.
     ReviewedWrite:
       type: object
       description: One write of a plan, sent back to `apply` as the plan returned it.

@@ -2432,6 +2432,30 @@ export type Attribution = {
 }
 
 /**
+ * The object that a step or check waits for.
+ */
+export type Awaited = {
+  /** Its kind. */
+  kind: string
+  /**
+   * Its name; absent for a check that selects its objects by label and finds none.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * Its namespace, where it has one and exists.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The kstatus reason, such as `JobRunning`; absent while nothing can be judged, as for a
+   * `HelmChart` whose Job helm-controller has not created.
+   * @nullable
+   */
+  reason?: string | null
+}
+
+/**
  * The request kube-apiserver refused with `403`, as Zeabur made it.
  *
  * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
@@ -5284,6 +5308,7 @@ export type ComponentCheck = {
   state: StepState
   /** How long it may take once every step is ready, in seconds. */
   timeoutSeconds: number
+  waitsFor?: Awaited | null
 }
 
 /**
@@ -5672,6 +5697,8 @@ export type ComponentStep = {
   chart?: ChartState | null
   /** The component. */
   component: string
+  /** Names the step in `next` and in `apply`. It stays the same while the plan is carried out. */
+  id: string
   /**
    * Why it failed.
    * @nullable
@@ -5681,6 +5708,7 @@ export type ComponentStep = {
   release: string
   /** How far it has come. */
   state: StepState
+  waitsFor?: Awaited | null
   /** What it writes or deletes. */
   writes: ObjectWrite[]
 }
@@ -5759,6 +5787,12 @@ export type ComponentPlan = {
    * `secrets/<name>`).
    */
   leftovers: string[]
+  /**
+   * The `id` of the step that `apply` may write now. Absent while the plan is done, waits,
+   * needs a value or has failed.
+   * @nullable
+   */
+  next?: string | null
   /** The chart releases of the components it installs, in order; none for a removal. */
   releases: ComponentRelease[]
   /**
@@ -5773,43 +5807,13 @@ export type ComponentPlan = {
 }
 
 /**
- * What one write of `apply` left on the cluster.
- */
-export type ObjectWritten = {
-  /**
-   * `metadata.generation` after the write, for the kinds that keep one.
-   * @nullable
-   */
-  generation?: number | null
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /**
-   * Its namespace, for a namespaced object.
-   * @nullable
-   */
-  namespace?: string | null
-  /**
-   * `metadata.resourceVersion` after the write, when the cluster answered with the object.
-   * @nullable
-   */
-  resourceVersion?: string | null
-  /**
-   * `metadata.uid` after the write; absent for a deletion.
-   * @nullable
-   */
-  uid?: string | null
-}
-
-/**
  * What `apply` wrote, and the plan as it is after the writes.
  */
 export type ComponentApplied = {
   /** The plan after the writes, as `plan` answers it. */
   plan: ComponentPlan
-  /** Each object written, in order; empty when no step was due. */
-  written: ObjectWritten[]
+  /** Each object written, in order; empty when the step was not the next one. */
+  written: AppliedObject[]
 }
 
 /**
@@ -5854,12 +5858,6 @@ export type ComponentRequest = {
   /** Install or remove. */
   action: ComponentAction
   /**
-   * For `apply`: the catalog release the plan was made from; `409` when Zeabur has read
-   * another since.
-   * @nullable
-   */
-  catalogVersion?: string | null
-  /**
    * The fields Zeabur takes over from other field managers, by object: a write whose
    * `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
    */
@@ -5869,6 +5867,43 @@ export type ComponentRequest = {
    * `apply`. A release or Secret key left out keeps what is on the cluster.
    */
   values?: ComponentRequestValues
+}
+
+/**
+ * An object that a step writes, as the person reviewed it.
+ */
+export type ReviewedObject = {
+  /** The object's kind. */
+  kind: string
+  /** Its name. */
+  name: string
+  /**
+   * Its namespace, as the plan showed it.
+   * @nullable
+   */
+  namespace?: string | null
+  /** What the write does. */
+  op: WriteOp
+}
+
+/**
+ * A step as the person reviewed it.
+ */
+export type ReviewedStep = {
+  /** The step's `id`. */
+  id: string
+  /** The writes the reviewed plan listed for it; `409` when it now has another. */
+  writes: ReviewedObject[]
+}
+
+/**
+ * Which step of a reviewed plan to write.
+ */
+export type ComponentStepRequest = ComponentRequest & {
+  /** The catalog release the plan was made from; `409` when Zeabur has read another since. */
+  catalogVersion: string
+  /** The step to write. */
+  step: ReviewedStep
 }
 
 /**
@@ -14260,19 +14295,19 @@ export const getApplyComponentUrl = (id: string) => {
 }
 
 /**
- * @summary Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
-each write's result and the plan after it. `409` when Zeabur has read another catalog release
-than the plan's; `422` while a required Secret key has no value or a release's values fail its
-schema.
+ * @summary Writes the step the request names, dry run first, and answers with each object written and the
+plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
+read another catalog release than the plan's, or the step has a write the review did not list;
+`422` while a required Secret key has no value or a release's values fail its schema.
  */
 export const applyComponent = async (
   id: string,
-  componentRequest: ComponentRequest,
+  componentStepRequest: ComponentStepRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ComponentApplied> => {
   return zeaburFetch<ComponentApplied>(getApplyComponentUrl(id), {
     ...options,
-    ...jsonRequestOptions("POST", componentRequest, options?.headers),
+    ...jsonRequestOptions("POST", componentStepRequest, options?.headers),
   })
 }
 

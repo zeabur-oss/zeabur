@@ -223,8 +223,8 @@ impl Cluster for PersonCluster<'_> {
     }
 }
 
-/// What the engine sends for `write`; `None` for one it does not send: an object whose kind the
-/// cluster does not serve, or that is already gone.
+/// The engine's `write` as a request, to name it in a problem; `None` for one the engine does not
+/// send: an object whose kind the cluster does not serve, or that is already gone.
 #[must_use]
 pub fn request(write: &Write) -> Option<WriteRequest> {
     let place = write.place.as_ref()?;

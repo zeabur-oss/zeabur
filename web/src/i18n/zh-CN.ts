@@ -1377,6 +1377,7 @@ export const zhCN: Messages = {
   "components.state.waiting": "进行中",
   "components.state.ready": "就绪",
   "components.state.failed": "失败",
+  "components.waitsFor": (what) => `正在等待 ${what}`,
   "components.chart.failure.imagePull": "安装任务无法拉取镜像",
   "components.chart.failure.fieldConflict": "安装任务需要修改的字段由其他工具管理",
   "components.chart.failure.timeout": "安装超时",

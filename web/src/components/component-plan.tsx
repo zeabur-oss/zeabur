@@ -382,7 +382,8 @@ function useApplying(
 ) {
   const install = installOf(installs.useValue(), id)
   const mine = install && runs(install, action, values, takeOver) ? install : undefined
-  const start = (version: string) => startInstall({ id, name, action, values, takeOver }, version)
+  const start = (reviewed: Schemas.ComponentPlan) =>
+    startInstall({ id, name, action, values, takeOver }, reviewed)
   return {
     shown: mine?.plan ?? planned,
     running: mine?.running ?? false,
@@ -435,7 +436,7 @@ function Footer({
   plan?: Schemas.ComponentPlan
   running: boolean
   onClose: () => void
-  onStart: (version: string) => void
+  onStart: (plan: Schemas.ComponentPlan) => void
   onCheck?: () => void
   /** The form of a first install, which has no changes to check yet. */
   first?: boolean
@@ -494,7 +495,7 @@ function StartButton({
   plan?: Schemas.ComponentPlan
   running: boolean
   label: string
-  onStart: (version: string) => void
+  onStart: (plan: Schemas.ComponentPlan) => void
 }) {
   return (
     <Button
@@ -502,7 +503,7 @@ function StartButton({
       variant={install ? (recoveredOutside(plan) ? "outline" : "default") : "destructive"}
       disabled={!plan || running}
       loading={running}
-      onClick={() => plan && onStart(plan.catalogVersion)}
+      onClick={() => plan && onStart(plan)}
     >
       {label}
     </Button>
@@ -576,10 +577,9 @@ function PlanBody({
           <h3 className="type-meta font-medium text-muted-foreground">{t("components.steps")}</h3>
         )}
         <ol className="flex flex-col">
-          {plan.steps.map((step, i) => (
+          {plan.steps.map((step) => (
             <Step
-              // A removal can write a release again first and delete it last.
-              key={`${i}/${step.component}/${step.release}`}
+              key={step.id}
               step={step}
               singleFailure={singleFailure}
               removing={plan.action === "remove" ? name : undefined}
@@ -703,7 +703,18 @@ function StepHeading({
         )}
       </div>
       {singleFailure ? null : <StepMessage message={summary} />}
+      <WaitsFor awaited={step.waitsFor} />
     </>
+  )
+}
+
+/** The object that a step or check in progress waits for. */
+function WaitsFor({ awaited }: { awaited?: Schemas.Awaited | null }) {
+  const t = useT()
+  if (!awaited) return null
+  const what = [kindName(t, awaited.kind), awaited.name].filter(Boolean).join(" ")
+  return (
+    <p className="type-meta break-words text-muted-foreground">{t("components.waitsFor", what)}</p>
   )
 }
 
@@ -898,6 +909,7 @@ function Check({ check }: { check: Schemas.ComponentCheck }) {
           {check.message}
         </p>
       ) : null}
+      <WaitsFor awaited={check.waitsFor} />
       {late || check.state === "failed" ? (
         <p className="type-meta text-pretty text-muted-foreground">{check.advice}</p>
       ) : null}

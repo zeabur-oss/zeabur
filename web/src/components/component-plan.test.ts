@@ -44,7 +44,9 @@ const render = (client: QueryClient, element: ReactElement) =>
 const removed = componentPlan({
   action: "remove",
   done: true,
-  steps: [{ component: "velero", release: "velero", state: "ready", writes: [] }],
+  steps: [
+    { id: "velero/velero", component: "velero", release: "velero", state: "ready", writes: [] },
+  ],
   leftovers: ["customresourcedefinition/backups.velero.io"],
 })
 
@@ -102,6 +104,7 @@ function failedInstall(deployedOutside: boolean) {
   const plan = componentPlan({
     steps: [
       {
+        id: "velero/velero",
         component: "velero",
         release: "velero",
         state: "failed",
@@ -154,4 +157,36 @@ test("an external recovery keeps the failed install visible alongside the curren
   expect(markup).toContain("Incomplete")
   expect(markup).toContain("The installer could not pull its image")
   expect(markup).toContain("Workloads")
+})
+
+test("a step in progress names what it waits for", () => {
+  installs.set([
+    {
+      id: "velero",
+      name: "Velero",
+      action: "install",
+      values: {},
+      takeOver: [],
+      plan: componentPlan({
+        steps: [
+          {
+            id: "velero/velero",
+            component: "velero",
+            release: "velero",
+            state: "waiting",
+            waitsFor: { kind: "Job", namespace: "kube-system", name: "helm-install-velero" },
+            writes: [],
+          },
+        ],
+      }),
+      running: true,
+    },
+  ])
+  const dialog = createElement(ComponentPlan, {
+    id: "velero",
+    name: "Velero",
+    installed: false,
+    onClose() {},
+  })
+  expect(render(new QueryClient(), dialog)).toContain("Waiting for Job helm-install-velero")
 })

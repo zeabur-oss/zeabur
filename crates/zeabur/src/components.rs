@@ -304,7 +304,8 @@ mod tests {
         let steps: Vec<_> = steps
             .iter()
             .map(|(release, state)| {
-                json!({"component": "cert-manager", "release": release, "state": state,
+                json!({"id": format!("cert-manager/{release}"), "component": "cert-manager",
+                       "release": release, "state": state,
                        "message": "image pull failed", "writes": []})
             })
             .collect();

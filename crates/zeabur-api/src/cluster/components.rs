@@ -189,13 +189,13 @@ pub struct ReviewedStep {
     /// The step's `id`.
     pub id: String,
     /// The writes the reviewed plan listed for it; `409` when it now has another.
-    pub writes: Vec<ReviewedWrite>,
+    pub writes: Vec<ReviewedObject>,
 }
 
-/// A write as the person reviewed it.
+/// An object that a step writes, as the person reviewed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ReviewedWrite {
+pub struct ReviewedObject {
     /// What the write does.
     pub op: WriteOp,
     /// The object's kind.
@@ -207,7 +207,7 @@ pub struct ReviewedWrite {
     pub namespace: Option<String>,
 }
 
-impl ReviewedWrite {
+impl ReviewedObject {
     fn of(write: &ObjectWrite) -> Self {
         Self {
             op: write.op,
@@ -656,7 +656,7 @@ impl ComponentPlan {
         let step = self.next_step()?;
         Some(ReviewedStep {
             id: step.id.clone(),
-            writes: step.writes.iter().map(ReviewedWrite::of).collect(),
+            writes: step.writes.iter().map(ReviewedObject::of).collect(),
         })
     }
 
@@ -1659,14 +1659,11 @@ fn read_problem(error: EngineClusterError, what: &str) -> ApiError {
 /// [`crate::writes::run()`] answers one.
 async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObject>, ApiError> {
     let stopped = match apply_next(&PersonCluster::new(cluster), plan).await {
-        Ok(applied) => return Ok(applied.written.iter().map(written).collect()),
+        Ok(applied) => return Ok(written(writes_of(plan, applied.step), &applied.written)),
         Err(ApplyError::Missing(missing)) => return Err(refusal(&missing)),
         Err(ApplyError::Stopped(stopped)) => *stopped,
     };
-    let writes = plan
-        .steps
-        .get(stopped.step)
-        .map_or(&[][..], |step| step.writes.as_slice());
+    let writes = writes_of(plan, Some(stopped.step));
     let failed = |write: &Write| write.place.as_ref() == Some(&stopped.place);
     let confirmed = |write: &Write| {
         let place = write.place.as_ref();
@@ -1697,7 +1694,7 @@ async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObj
         cluster,
         &steps,
         Stopped {
-            applied: stopped.written.iter().map(written).collect(),
+            applied: written(writes, &stopped.written),
             step: at,
             dry_run: stopped.dry_run,
             verb,
@@ -1711,19 +1708,28 @@ async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObj
     Err(ApiError::from(problem))
 }
 
-/// An object the engine wrote, as every apply answers one.
-fn written(object: &EngineWritten) -> AppliedObject {
-    let place = &object.place;
-    AppliedObject {
-        verb: "patch".to_owned(),
-        api_version: place.resource.api_version.clone(),
-        kind: place.resource.kind.clone(),
-        namespace: place.namespace.clone(),
-        name: place.name.clone(),
-        resource_version: object.written.resource_version.clone(),
-        uid: object.written.uid.clone(),
-        generation: object.written.generation,
-    }
+fn writes_of(plan: &Plan, step: Option<usize>) -> &[Write] {
+    step.and_then(|at| plan.steps.get(at))
+        .map_or(&[], |step| &step.writes)
+}
+
+/// The `writes` of a step that kube-apiserver confirmed, as every apply answers them.
+fn written(writes: &[Write], confirmed: &[EngineWritten]) -> Vec<AppliedObject> {
+    let deletes = |place: &Place| {
+        (writes.iter()).any(|w| w.place.as_ref() == Some(place) && matches!(w.op, Op::Delete(_)))
+    };
+    (confirmed.iter())
+        .map(|EngineWritten { place, written }| AppliedObject {
+            verb: if deletes(place) { "delete" } else { "patch" }.to_owned(),
+            api_version: place.resource.api_version.clone(),
+            kind: place.resource.kind.clone(),
+            namespace: place.namespace.clone(),
+            name: place.name.clone(),
+            resource_version: written.resource_version.clone(),
+            uid: written.uid.clone(),
+            generation: written.generation,
+        })
+        .collect()
 }
 
 /// Why there is no plan, in Zeabur's words.
