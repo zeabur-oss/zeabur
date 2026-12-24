@@ -241,9 +241,7 @@ function Affected({ node }: { node: string }) {
               </Entry>
             ) : null}
             {others > 0 ? (
-              <Entry health="ok" title={t("maint.others", others)}>
-                <p className="text-pretty text-secondary">{t("maint.others.stay")}</p>
-              </Entry>
+              <Others count={others} known={preview.data.podScan === "complete"} />
             ) : null}
             {services.length === 0 ? (
               <p className="px-5 py-4 type-body text-secondary">{t("maint.affects.none")}</p>
@@ -254,6 +252,18 @@ function Affected({ node }: { node: string }) {
         </>
       )}
     </DrawerSection>
+  )
+}
+
+/** The services with nothing against the move. Without every replica read, a stop is not ruled out. */
+function Others({ count, known }: { count: number; known: boolean }) {
+  const t = useT()
+  return (
+    <Entry health={known ? "ok" : "idle"} title={t("maint.others", count)}>
+      <p className="text-pretty text-secondary">
+        {known ? t("maint.others.stay") : t("maint.others.unknown")}
+      </p>
+    </Entry>
   )
 }
 

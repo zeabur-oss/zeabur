@@ -12803,9 +12803,7 @@ components:
             enum:
             - unmanaged
       - type: object
-        description: >-
-          Every replica is on this node, so the service stops until the new ones are
-          ready.
+        description: No replica on another node is ready, so the service stops until a new one is.
         required:
         - type
         properties:
@@ -12823,6 +12821,7 @@ components:
       description: What draining a node would do to the services on it now.
       required:
       - services
+      - podScan
       - errors
       properties:
         errors:
@@ -12830,6 +12829,11 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: Reads the person was refused; what they would show is left out.
+        podScan:
+          $ref: "#/components/schemas/PodScan"
+          description: |-
+            How much of the pods on the other nodes were read. Unless `complete`, no service has the
+            `interrupted` effect, and whether it stops is not known.
         services:
           type: array
           items:

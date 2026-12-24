@@ -115,10 +115,10 @@ fn count(node: &str, pods: &[ClusterPod]) -> BTreeMap<NodeWorkload, Count> {
     counts
 }
 
-/// The unfinished replicas of each workload that are not on `node`.
+/// The ready replicas of each workload that are not on `node`.
 pub(super) fn elsewhere(node: &str, pods: &[ClusterPod]) -> BTreeMap<NodeWorkload, u64> {
     let mut counts = BTreeMap::new();
-    for pod in pods.iter().filter(|p| unfinished(p)) {
+    for pod in pods.iter().filter(|p| unfinished(p) && p.ready) {
         if pod.node_name.as_deref().is_some_and(|name| name != node) {
             *counts.entry(NodeWorkload::of(pod)).or_default() += 1;
         }

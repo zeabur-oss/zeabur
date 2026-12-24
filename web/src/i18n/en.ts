@@ -552,12 +552,16 @@ export const en = {
     `The PodDisruptionBudget ${budget} lets ${n === 0 ? "none" : n} of its replicas stop now, so the move waits for it.`,
   "maint.effect.unmanaged":
     "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
-  "maint.effect.interrupted": "All its replicas are here, so it stops for a short time.",
+  "maint.effect.interrupted":
+    "No other server has a ready replica of it, so it stops for a short time.",
   "maint.brief": (n: number) =>
     n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
-  "maint.brief.why": "All their replicas are on this server. They start again on another one.",
+  "maint.brief.why":
+    "No other server has a ready replica of them. They start again on another server.",
   "maint.others": (n: number) => plural(n, "other service", "other services"),
   "maint.others.stay": "Their replicas on other servers keep running.",
+  "maint.others.unknown":
+    "Zeabur could not read every replica in the cluster, so some of these may stop for a short time.",
   "maint.command": "Runs in the kubectl terminal",
   "maint.options": "Change options",
   "maint.remove": "Remove server",

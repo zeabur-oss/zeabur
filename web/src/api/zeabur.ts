@@ -7911,6 +7911,11 @@ export type DrainedService = {
 export type DrainPreview = {
   /** Reads the person was refused; what they would show is left out. */
   errors: Status[]
+  /**
+   * How much of the pods on the other nodes were read. Unless `complete`, no service has the
+   * `interrupted` effect, and whether it stops is not known.
+   */
+  podScan: PodScan
   /** Each service a drain would move, the ones it hurts first. */
   services: DrainedService[]
 }
