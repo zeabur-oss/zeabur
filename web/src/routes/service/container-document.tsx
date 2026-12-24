@@ -164,10 +164,17 @@ function KeyDocument({
   const key = keyOf(mount, path)
   const { data, value, why } = useKeyValue(project, object, key, visible)
   const draft = useDraft()
-  const { plan, dialog } = usePlanner(project, draft.drop, true)
+  const [reviewed, setReviewed] = useState({ text: "", file: "" })
+  const { plan, dialog } = usePlanner(
+    project,
+    () => draft.saved(reviewed.text, reviewed.file),
+    true,
+  )
   const href = source.download({ path, name: nameOf(path), folder: false, opens: true })
   const save = (original: string, text: string) => {
     if (key === undefined) return
+    const file = withLineEndsOf(original, text)
+    setReviewed({ text, file })
     void plan({
       title: t("title.data", kindName(t, kind), name),
       changes: [
@@ -175,7 +182,7 @@ function KeyDocument({
           op: "data",
           kind,
           name,
-          changes: [{ key, op: "set", value: withLineEndsOf(original, text) }],
+          changes: [{ key, op: "set", value: file }],
         },
       ],
     })
