@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { otherPolicies, reachEdit, reachOf } from "@/model/project-reach"
+import { oneChangeEach, otherPolicies, reachEdit, reachOf } from "@/model/project-reach"
 
 const none = { policies: [], projectPolicy: false, allowedNamespaces: [] }
 const some = {
@@ -44,4 +44,19 @@ test("a rule for several projects keeps letting the others in when one goes", ()
     allow: ["ci"],
   })
   expect(reachEdit(some, reachOf(some))).toEqual({ isolate: false, remove: [], allow: [] })
+})
+
+test("a policy that is removed and made again under its name is edited", () => {
+  const resource = { group: "networking.k8s.io", version: "v1", resource: "networkpolicies" }
+  const remove = (name: string) => ({ op: "delete" as const, resource, name })
+  const make = (name: string) => ({
+    op: "create" as const,
+    object: { apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy", metadata: { name } },
+  })
+  const [blog, ci] = ["zeabur-allow-from-blog", "zeabur-allow-from-ci"]
+  expect(oneChangeEach([remove(blog), remove("tools"), make(blog), make(ci)])).toEqual([
+    { op: "edit", resource, name: blog, yaml: JSON.stringify(make(blog).object) },
+    remove("tools"),
+    make(ci),
+  ])
 })

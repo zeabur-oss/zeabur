@@ -11,6 +11,7 @@ import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-dra
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import {
+  oneChangeEach,
   otherPolicies,
   reachEdit,
   reachOf,
@@ -36,7 +37,7 @@ async function changesOf(project: string, { isolate, remove, allow }: ReachEdit)
     ...(isolate ? [zeabur.getIsolationChanges(project)] : []),
     ...allow.map((from) => zeabur.getAllowChanges(project, { from })),
   ])
-  return drafts.flatMap((draft) => draft.changes)
+  return oneChangeEach(drafts.flatMap((draft) => draft.changes))
 }
 
 /** Which other projects may connect to this one. */

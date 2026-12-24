@@ -68,3 +68,18 @@ export function reachEdit(now: Reach, next: ReachChoice): ReachEdit {
     allow: wanted.filter((name) => !open.has(name)),
   }
 }
+
+/** One plan cannot delete and create the same object: a policy that lets another project in too,
+ * under the name that the new one gets, is edited to what the new one says. */
+export function oneChangeEach(changes: readonly Schemas.Change[]): Schemas.Change[] {
+  const made = new Map(
+    changes.flatMap((c) => (c.op === "create" && c.object ? [[c.object.metadata?.name, c]] : [])),
+  )
+  const removed = new Set(changes.flatMap((c) => (c.op === "delete" ? [c.name] : [])))
+  return changes.flatMap((c): Schemas.Change[] => {
+    if (c.op === "create") return removed.has(c.object?.metadata?.name ?? "") ? [] : [c]
+    const next = c.op === "delete" ? made.get(c.name) : undefined
+    if (c.op !== "delete" || !next) return [c]
+    return [{ op: "edit", resource: c.resource, name: c.name, yaml: JSON.stringify(next.object) }]
+  })
+}
