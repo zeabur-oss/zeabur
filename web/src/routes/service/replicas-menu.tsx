@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/copy"
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
@@ -311,11 +312,7 @@ function ReplicaActions({
   const logs = useLogsReadable(project)
   const terminal = useGate(project, "openTerminal")
   const change = useGate(project, "changeServices")
-  const copyName = () =>
-    navigator.clipboard.writeText(pod.name).then(
-      () => toast.success(t("common.copied")),
-      () => undefined,
-    )
+  const copyName = () => copyText(pod.name, () => toast.success(t("common.copied")))
   return (
     <span className="-mr-2 ml-auto flex shrink-0 items-center">
       {logs ? (
