@@ -232,7 +232,12 @@ function FixActions({
   const planned = cause.portFix != null || route?.fix != null
   return (
     <>
-      <LogsButton project={project} cause={cause} onTab={onTab} />
+      {/* A failing schedule may have to stop, or run again after a fix. */}
+      {service.schedule ? (
+        <TaskActions project={project} service={service} />
+      ) : (
+        <LogsButton project={project} cause={cause} onTab={onTab} />
+      )}
       {goBack && !planned ? (
         <RollBack project={project} service={service} rollout={goBack} look={nextStep} />
       ) : (

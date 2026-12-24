@@ -112,15 +112,18 @@ pub(crate) fn next(schedule: &str, zone: &TimeZone, now: Timestamp) -> Option<Ti
             hours
                 .iter()
                 .flat_map(|&hour| minutes.iter().map(move |&minute| (hour, minute)))
-                .filter_map(|(hour, minute)| {
+                .flat_map(|(hour, minute)| {
                     let time = zone.to_ambiguous_timestamp(date.at(hour, minute, 0, 0));
                     // The clocks skip this time on that day, so the controller does not run then.
                     if matches!(time.offset(), AmbiguousOffset::Gap { .. }) {
-                        return None;
+                        return [None, None];
                     }
-                    time.earlier().ok()
+                    // The controller runs both times when the clocks repeat an hour.
+                    [time.clone().earlier().ok(), time.later().ok()]
                 })
-                .find(|&at| at > now)
+                .flatten()
+                .filter(|&at| at > now)
+                .min()
         })
 }
 
@@ -171,6 +174,27 @@ mod tests {
             after("2026-03-08T05:00:00Z", "30 2 * * *", &new_york).as_deref(),
             Some("2026-03-09T06:30:00Z")
         );
+    }
+
+    #[test]
+    fn a_time_the_clocks_repeat_runs_twice() {
+        let new_york = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+        for (now, schedule, expected) in [
+            ("2026-11-01T05:00:00Z", "30 1 * * *", "2026-11-01T05:30:00Z"),
+            ("2026-11-01T05:45:00Z", "30 1 * * *", "2026-11-01T06:30:00Z"),
+            // The first 01:30 comes before the second 01:00.
+            (
+                "2026-11-01T05:15:00Z",
+                "0,30 1 * * *",
+                "2026-11-01T05:30:00Z",
+            ),
+        ] {
+            assert_eq!(
+                after(now, schedule, &new_york).as_deref(),
+                Some(expected),
+                "{now}"
+            );
+        }
     }
 
     #[test]
