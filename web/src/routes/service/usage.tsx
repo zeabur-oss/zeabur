@@ -586,12 +586,12 @@ function HistorySource({ history }: { history: ServiceMetrics }) {
             {service}
           </span>
         </span>
-        <span>
+        <span className="inline-flex items-center gap-1.5">
           {history.step < 60
             ? t("usage.stepSeconds", history.step)
             : t("usage.stepMinutes", history.step / 60)}
+          <Hint label={t("usage.tenancy")}>{t(VIA_HINTS[via].tenancy)}</Hint>
         </span>
-        <Hint label={t("usage.tenancy")}>{t(VIA_HINTS[via].tenancy)}</Hint>
       </p>
       {history.restarts ? null : (
         <p className="flex items-center gap-1.5">

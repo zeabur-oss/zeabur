@@ -56,6 +56,25 @@ test("no store, a store that does not answer and an empty range each say so", as
   await expect(reason).toContainText("No samples for web in the last 7 days.")
 })
 
+test("a replica close to its memory maximum is named, with the way to change it", async ({
+  page,
+}) => {
+  await page.route("**/projects/shop/usage", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as Schemas.ProjectUsage
+    if ("error" in body.pods) throw new Error("the demo has no live usage")
+    const items = body.pods.items.map((p) =>
+      p.pod === "web-7c9d8-abcde" ? { ...p, memoryBytes: 243 * 2 ** 20 } : p,
+    )
+    await route.fulfill({ response, json: { ...body, pods: { items } } })
+  })
+  await page.goto(web)
+  const main = page.getByRole("main")
+  await expect(main).toContainText("web-7c9d8-abcde uses 95% of its memory maximum.")
+  await main.getByRole("link", { name: "Change the maximum" }).click()
+  await expect(page).toHaveURL(/tab=settings.*#compute$/)
+})
+
 test("a database shows how full its disk is, and says when that cannot be read", async ({
   page,
 }) => {
