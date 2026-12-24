@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
+import type { Schemas } from "@/api/client"
 import {
   changesOf,
-  editedCount,
   fromDotenv,
   parseDotenv,
   pastedLines,
@@ -10,6 +10,7 @@ import {
   problemsOf,
   quote,
   toDotenv,
+  variableEdits,
   type EnvRow,
 } from "@/model/env-edit"
 
@@ -86,7 +87,6 @@ describe("changesOf", () => {
       },
       { container: "sidecar", changes: [{ name: "SIDE", op: "set", value: "s" }] },
     ])
-    expect(editedCount(rows)).toBe(5)
   })
 
   test("a name removed and set again is only set", () => {
@@ -153,4 +153,20 @@ describe("text and paste", () => {
     ])
     expect(pastedLines("JUST_A_NAME")).toBeUndefined()
   })
+})
+
+test("the edits of a draft name each variable that is added, changed or removed", () => {
+  const service = { containers: [{ name: "app", env: [{ name: "A" }, { name: "B" }] }] }
+  const edit = {
+    op: "env",
+    workload: { kind: "Deployment", name: "web" },
+    changes: [
+      { op: "set", name: "A", value: "2" },
+      { op: "remove", name: "B" },
+      { op: "set", name: "C", value: "1" },
+    ],
+  } satisfies Schemas.Change
+  expect(variableEdits([edit], service)).toEqual({ added: ["C"], changed: ["A"], removed: ["B"] })
+  const scale = { op: "scale", workload: edit.workload, replicas: 2 } satisfies Schemas.Change
+  expect(variableEdits([edit, scale], service)).toBeUndefined()
 })

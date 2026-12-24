@@ -1,12 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import LockSimpleIcon from "~icons/ph/lock-simple"
-import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
-
 import * as zeabur from "@/api/zeabur"
 import { useT, type Translate } from "@/i18n"
-import type { EnvRow, KeyRef } from "@/model/env-edit"
-import { expands, moveTarget } from "@/model/env-sources"
+import type { KeyRef } from "@/model/env-edit"
+import { moveTarget } from "@/model/env-sources"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Dialog,
@@ -19,74 +16,11 @@ import {
 } from "@zeabur-oss/design-system/components/dialog"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 const NEW = "\u0000new"
 
-/** Moves a row's value into a Secret key, or a row that reads a key back into `env`. */
-export function MoveButton({
-  row,
-  project,
-  secrets,
-  suggested,
-  taken,
-  known,
-  onMove,
-}: {
-  row: EnvRow
-  project: string
-  /** The project's Secrets. */
-  secrets: string[]
-  /** The name offered for a new Secret. */
-  suggested: string
-  /** Keys another variable reads or another edit writes. */
-  taken: readonly KeyRef[]
-  /** The value moving back, when known. */
-  known: string | undefined
-  onMove: (from: KeyRef | undefined) => void
-}) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const name = row.name.trim() || row.was?.name || ""
-  const value = row.from ? known : row.value
-  const blocked =
-    value === undefined ? t("vars.moveHidden") : expands(value) ? t("vars.moveExpands") : undefined
-  const label = row.from ? t("vars.moveBack", name) : t("vars.moveToSecret", name)
-  const button = (
-    <Button
-      variant="muted"
-      size="icon-xs"
-      aria-label={label}
-      disabled={blocked !== undefined}
-      onClick={() => (row.from ? onMove(undefined) : setOpen(true))}
-    >
-      {row.from ? <LockSimpleIcon aria-hidden="true" /> : <LockSimpleOpenIcon aria-hidden="true" />}
-    </Button>
-  )
-  return (
-    <>
-      <Tooltip content={blocked ?? label}>
-        {blocked ? <span tabIndex={0}>{button}</span> : button}
-      </Tooltip>
-      {open ? (
-        <MoveDialog
-          project={project}
-          variable={name}
-          secrets={secrets}
-          suggested={suggested}
-          taken={taken}
-          onClose={() => setOpen(false)}
-          onMove={(from) => {
-            setOpen(false)
-            onMove(from)
-          }}
-        />
-      ) : null}
-    </>
-  )
-}
-
-function MoveDialog({
+/** Asks for the Secret key a variable's value moves into. */
+export function MoveDialog({
   project,
   variable,
   secrets,
@@ -123,7 +57,7 @@ function MoveDialog({
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader closeLabel={t("common.close")}>
-          <DialogTitle>{t("vars.moveToSecret", variable)}</DialogTitle>
+          <DialogTitle>{t("vars.moveNamed", variable)}</DialogTitle>
           <DialogDescription>{t("vars.moveLead")}</DialogDescription>
         </DialogHeader>
         <DialogBody>

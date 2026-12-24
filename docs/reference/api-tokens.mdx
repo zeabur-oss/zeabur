@@ -215,7 +215,7 @@ curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -X PATCH \
 
 ### Set a variable
 
-This changes a variable under **Set directly** on the service's **Variables** tab. New replicas start with the new value.
+This changes a variable under **Environment variables** on the service's **Variables** tab. New replicas start with the new value.
 
 ```sh
 kubectl set env deployment/web -c web LOG_LEVEL=debug
