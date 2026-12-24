@@ -2784,7 +2784,7 @@ export const zhTW: Messages = {
   "clusterBackups.setup.title": "開啟備份",
   "clusterBackups.setup.body": "每天把所有專案存到叢集外，誤刪或伺服器故障時可以還原。",
   "clusterBackups.setup.installs": (time, days) =>
-    `會安裝 Velero，每天 ${time} 備份，保留 ${days} 天`,
+    `會安裝 Velero，備份時間：${time}，保留 ${days} 天`,
   "clusterBackups.project.label": "叢集備份",
   "clusterBackups.project.lastFailed": (ago) => `${ago}的備份沒有完成，請開啟備份檢視原因。`,
   "clusterBackups.project.last": (ago) => `${ago}隨叢集備份過。`,

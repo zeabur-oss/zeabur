@@ -2775,7 +2775,7 @@ export const zhCN: Messages = {
   "clusterBackups.setup.title": "开启备份",
   "clusterBackups.setup.body": "每天把所有项目存到集群外，误删或服务器故障时可以还原。",
   "clusterBackups.setup.installs": (time, days) =>
-    `会安装 Velero，每天 ${time} 备份，保留 ${days} 天`,
+    `会安装 Velero，备份时间：${time}，保留 ${days} 天`,
   "clusterBackups.project.label": "集群备份",
   "clusterBackups.project.lastFailed": (ago) => `${ago}的备份没有完成，请打开备份查看原因。`,
   "clusterBackups.project.last": (ago) => `${ago}随集群备份过。`,

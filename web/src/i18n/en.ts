@@ -3047,7 +3047,7 @@ export const en = {
   "clusterBackups.setup.body":
     "Every project is saved outside the cluster each day, so a mistake or a broken server can be undone.",
   "clusterBackups.setup.installs": (time: string, days: number) =>
-    `Installs Velero, backs up daily at ${time}, keeps ${days} days`,
+    `Installs Velero. ${time}, kept for ${days} days`,
   "clusterBackups.project.label": "Cluster backups",
   "clusterBackups.project.lastFailed": (ago: string) =>
     `The last backup, ${ago}, didn't finish. Open backups to see why.`,
