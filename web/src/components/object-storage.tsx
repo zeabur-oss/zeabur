@@ -1,32 +1,17 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
-import WarningIcon from "~icons/ph/warning"
+import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
-import { objectStorageQuery, templatesQuery } from "@/api/queries"
-import { ConnectFields, useNewConnections } from "@/components/connect"
-import { NameField } from "@/components/form-field"
-import { parseQuantity } from "@/lib/amount"
-import { useTyped } from "@/lib/typed"
-import { useGate } from "@/components/gate"
-import { OpenButton } from "@/components/store-detail"
-import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { useCreateStep } from "@/components/plan/planner"
+import { objectStorageQuery } from "@/api/queries"
+import { useOpenAdd } from "@/components/add/open-add"
+import { GateTip, useGate } from "@/components/gate"
 import { StatusPill } from "@/components/status"
-import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
 import { objectStorageLink } from "@/lib/place"
-import { nameProblem, dbWord } from "@/model/databases"
-import {
-  bucketProblem,
-  createObjectStorage,
-  newObjectStorage,
-  pendingObjectStorage,
-  type ObjectStorage,
-} from "@/model/object-storage"
-import { chosenClass } from "@/model/storage"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
+import { dbWord } from "@/model/databases"
+import { type ObjectStorage } from "@/model/object-storage"
+import { Button } from "@zeabur-oss/design-system/components/button"
 import { isNotInstalled, isRefused } from "@/lib/status"
 
 type Data = Schemas.ProjectObjectStorage
@@ -94,7 +79,7 @@ export function ObjectStorageNotes({ data }: { data: Data }) {
   )
 }
 
-/** "New object storage", and its form, when the operator is installed. */
+/** Opens the form of new object storage, when the operator is installed. */
 export function NewObjectStorageButton({
   project,
   data,
@@ -105,97 +90,15 @@ export function NewObjectStorageButton({
   size?: "xs" | "sm"
 }) {
   const t = useT()
+  const open = useOpenAdd()
   const gate = useGate(project, "changeObjectStorage")
   if (data.error) return null
   return (
-    <OpenButton
-      gate={gate}
-      label={t("s3.new")}
-      size={size}
-      form={(close) => (
-        <NewObjectStorageDrawer
-          project={project}
-          taken={data.items.map((s) => s.name)}
-          onClose={close}
-        />
-      )}
-    />
-  )
-}
-
-export function NewObjectStorageDrawer({
-  project,
-  taken,
-  onClose,
-}: {
-  project: string
-  taken: string[]
-  onClose: () => void
-}) {
-  const t = useT()
-  const [form, set] = useTyped(newObjectStorage(useQuery(templatesQuery).data?.items))
-  const [bucket, setBucket] = useState("uploads")
-  const [tried, setTried] = useState(false)
-  const step = useCreateStep(project, onClose, objectStorageLink(project, form))
-  const storage = useStorage(project)
-  const buckets = bucket ? [bucket] : []
-  const full = { ...form, storage: form.storage.trim(), buckets }
-  const connections = useNewConnections(project, pendingObjectStorage(full, project))
-  const nameIssue = nameProblem(form.name, taken)
-  const bucketIssue = bucket ? bucketProblem(bucket, []) : undefined
-  const storageBad = parseQuantity(full.storage) === undefined
-  const review = () => {
-    setTried(true)
-    if (nameIssue || bucketIssue || storageBad || connections.problem) return
-    step.plan({
-      title: t("s3.planCreate", form.name),
-      changes: [...createObjectStorage(full), ...connections.changes()],
-      notes: connections.notes(),
-    })
-  }
-  return (
-    <PlanDrawer
-      step={step}
-      onClose={onClose}
-      title={t("s3.new")}
-      description={t("s3.newBody")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} />}
-    >
-      <ReviewForm onReview={review}>
-        <NameField
-          label={t("db.field.name")}
-          error={tried && nameIssue ? t(`s3.name.${nameIssue}`) : undefined}
-          value={form.name}
-          onChange={(name) => set({ name })}
-        />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <StorageSizeField
-            label={t("s3.field.storage")}
-            storage={storage}
-            storageClass={form.storageClass}
-            value={form.storage}
-            bad={tried && storageBad}
-            onChange={(value) => set({ storage: value })}
-          />
-          <NameField
-            label={t("s3.field.bucket")}
-            hint={t("s3.bucketHint")}
-            error={tried && bucketIssue ? t(`s3.bucket.${bucketIssue}`) : undefined}
-            value={bucket}
-            onChange={setBucket}
-          />
-        </div>
-        <StorageClassField
-          storage={storage}
-          value={form.storageClass}
-          onChange={(name) => set({ storageClass: chosenClass(storage, name) })}
-        />
-        <Alert variant="warn">
-          <WarningIcon aria-hidden="true" />
-          <AlertDescription>{t("s3.oneCopy")}</AlertDescription>
-        </Alert>
-        <ConnectFields {...connections.fieldProps} optional tried={tried} />
-      </ReviewForm>
-    </PlanDrawer>
+    <GateTip gate={gate}>
+      <Button variant="outline" size={size} onClick={() => open(project, "objectStorage")}>
+        <PlusIcon aria-hidden="true" data-icon="inline-start" />
+        {t("s3.new")}
+      </Button>
+    </GateTip>
   )
 }

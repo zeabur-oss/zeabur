@@ -22,6 +22,7 @@ import TranslateIcon from "~icons/ph/translate"
 import { logsReadable } from "@/api/logs-access"
 import { namespaceQuery, projectQuery, projectsQuery, toolsQuery } from "@/api/queries"
 import { useAddChoices, type AddChoices } from "@/components/add/menu"
+import { useOpenAdd } from "@/components/add/open-add"
 import { usePages } from "@/components/gate"
 import {
   entryItems,
@@ -32,7 +33,6 @@ import {
   type Item,
 } from "@/components/shell/palette-items"
 import { localeName, locales, useI18n, useT, type Translate } from "@/i18n"
-import { openAdd } from "@/lib/adding"
 import { dock, openKubectl, openShell, toggleDock } from "@/lib/dock"
 import { serviceLink, usePlace } from "@/lib/place"
 import { palette, recent, remember } from "@/lib/stores"
@@ -75,6 +75,7 @@ export function PaletteBody() {
   const recents = recent.useValue()
   const tools = useQuery({ ...toolsQuery(place.project ?? ""), enabled: !!place.project })
   const adds = useAddChoices(place.project)
+  const openAdd = useOpenAdd()
 
   const items: Item[] = []
   const g = {
@@ -162,6 +163,7 @@ export function PaletteBody() {
         project,
         adds,
         router.buildLocation({ to: "/projects/$project/create", params: { project } }).href,
+        openAdd,
       ),
     )
   if (project)
@@ -338,6 +340,7 @@ function addItems(
   project: string,
   adds: AddChoices,
   pageHref: string,
+  openAdd: ReturnType<typeof useOpenAdd>,
 ): Item[] {
   const items: Item[] = []
   if (!adds.none)

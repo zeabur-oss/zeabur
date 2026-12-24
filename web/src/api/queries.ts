@@ -854,6 +854,28 @@ export const imageInspectionQuery = (project: string, body: Schemas.InspectReque
     retry: false,
   })
 
+/** A Compose file as the services it describes. Kept only while its form is open, as the files may
+ * hold passwords. */
+export const composeConversionQuery = (project: string, body: Schemas.ComposeRequest) =>
+  queryOptions({
+    queryKey: ["compose", project, body],
+    queryFn: async ({ signal }) => await zeabur.convertCompose(project, body, { signal }),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+
+/** Whether a public repository's folder has a `Dockerfile` and the ports it declares; no
+ * `dockerfile` in the answer when the server could not look. A `POST`, since an address may hold a
+ * token. */
+export const sourceInspectionQuery = (project: string, body: Schemas.InspectSourceRequest) =>
+  queryOptions({
+    queryKey: ["project", project, "git-source", body],
+    queryFn: async ({ signal }) => await zeabur.inspectGitSource(project, body, { signal }),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+
 /** The role to ask an administrator for so a cluster page may list what it reads. `warning` opens
  * the YAML as comments when the role reads Secrets. */
 export const clusterRoleQuery = (role: Schemas.ClusterRole, warning: string) =>

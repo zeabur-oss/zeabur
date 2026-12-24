@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import { templateReadmeQuery } from "@/api/queries"
+import { LinkButton, quietLink } from "@/components/add/deploy-layout"
 import { Readme } from "@/components/add/template-readme"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { useI18n, useT } from "@/i18n"
@@ -15,8 +16,6 @@ import {
   summaryWords,
   type AppTemplate,
 } from "@/model/app-templates"
-
-const link = "type-body text-secondary hover:text-main"
 
 export function TemplateLinks({
   template,
@@ -63,14 +62,6 @@ export function TemplateLinks({
   )
 }
 
-export function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" onClick={onClick} className={link}>
-      {children}
-    </button>
-  )
-}
-
 function DrawerLink({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
@@ -92,7 +83,7 @@ function OutLink({ href, children }: { href: string; children: string }) {
       href={href}
       target="_blank"
       rel="noreferrer noopener"
-      className={`inline-flex items-center gap-1 ${link}`}
+      className={`inline-flex items-center gap-1 ${quietLink}`}
     >
       {children}
       <ArrowSquareOutIcon className="size-3" aria-hidden="true" />

@@ -2,6 +2,7 @@ import { useState } from "react"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
 import GitBranchIcon from "~icons/ph/git-branch"
 
+import { useAfterRead } from "@/components/add/create-form"
 import { Note, PathFields, useOfferedMethods, type Shown } from "@/components/add/built-service"
 import { FolderDrop, useFolder } from "@/components/add/folder-drop"
 import {
@@ -12,7 +13,6 @@ import {
   RepositoryFields,
   useDeployKeyReveal,
   useGitSource,
-  useReviewAfterRead,
 } from "@/components/add/git-source-fields"
 import { gitEntry, useGitChoice } from "@/components/add/menu"
 import { useGitHubSource } from "@/components/add/repository-field"
@@ -264,18 +264,18 @@ function Connect({
     dockerfile: pathProblem(form.dockerfile),
   }
   const withKey = git.access === "deployKey"
-  const reveal = useDeployKeyReveal(project, service.name)
+  const reveal = useDeployKeyReveal(project)
   const [applied, setApplied] = useState(false)
   const planner = usePlanner(
     project,
     () => {
       if (!withKey) return onClose()
       setApplied(true)
-      reveal.mutate()
+      reveal.mutate(service.name)
     },
     true,
   )
-  const review = useReviewAfterRead(git, () => {
+  const { run: review } = useAfterRead(git.problems.url === "pending", () => {
     setTried(true)
     if (Object.values(problems).some(Boolean)) return
     planner.plan({
@@ -294,17 +294,8 @@ function Connect({
 
   return (
     <ReviewForm onReview={review}>
-      <RepositoryFields
-        git={git}
-        shown={shown}
-        aside={
-          <MethodSelect
-            project={project}
-            value={form.method}
-            onChange={(method) => set({ method })}
-          />
-        }
-      />
+      <RepositoryFields git={git} shown={shown} />
+      <MethodSelect project={project} value={form.method} onChange={(method) => set({ method })} />
       {/* A Build's paths stay as its options above set them. */}
       {build ? null : (
         <PathFields

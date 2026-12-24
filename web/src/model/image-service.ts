@@ -74,6 +74,21 @@ export function hasTag(image: string): boolean {
   return value.includes("@") || (value.split("/").at(-1) ?? "").includes(":")
 }
 
+/** An image as its two fields take it: the name, and the tag after its last `:`. A digest stays in
+ * the name. */
+export function imageParts(image: string): { repository: string; tag: string } {
+  const value = image.trim()
+  const colon = value.lastIndexOf(":")
+  return value.includes("@") || colon <= value.lastIndexOf("/")
+    ? { repository: value, tag: "" }
+    : { repository: value.slice(0, colon), tag: value.slice(colon + 1) }
+}
+
+/** The reference the two fields make. A tag or digest typed with the name wins over the tag's own
+ * field. */
+export const joinImage = (repository: string, tag: string) =>
+  repository && tag && !hasTag(repository) ? `${repository}:${tag}` : repository
+
 /** A name for the service from its image, as a DNS label, with `-2`, `-3`… past those taken. */
 export function nameFromImage(image: string, taken: readonly string[]): string {
   const base =
@@ -109,6 +124,14 @@ export function portProblem(port: string): "invalid" | undefined {
   const n = Number(port.trim())
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? undefined : "invalid"
 }
+
+/** What is wrong with the port of a service that is, or is not, on the internet: one that is needs
+ * a port. */
+export const servedPortProblem = (
+  port: string,
+  publicUrl: boolean,
+): "missing" | "invalid" | undefined =>
+  publicUrl && port.trim() === "" ? "missing" : portProblem(port)
 
 export function hostProblem(host: string): "empty" | "invalid" | undefined {
   const value = host.trim()
