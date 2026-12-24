@@ -9,7 +9,7 @@ The sections below say where each screen is, what it reads, and how to query the
 
 ## Home: which services are down
 
-**Needs attention** on **Home** lists every current problem, worst first, each with its cause and the next step.
+**Needs attention** on **Home** lists every current problem, worst first, each with its cause and the next step. Services in one project that fail for the same reason share one row. The project page and **Cluster** → **Overview** show the same problems, limited to that project or to the cluster.
 
 ![Home lists each problem with its cause and the next step](../images/shots/home-problems.avif)
 
@@ -22,6 +22,7 @@ If the cause is on the cluster side, Home lists it once, with the services and d
 | Cluster DNS has no ready replica | A workload with `k8s-app: kube-dns` | Services that call other services by name |
 | metrics-server has no ready replica | A workload with `app.kubernetes.io/name: metrics-server` | Usage numbers and autoscaling stop |
 | A node isn't ready or has stopped reporting | The node's `Ready` status is `False` or `Unknown` | Services with a replica on this node |
+| A node is short of memory, disk, or processes, or its network isn't set up | The node reports pressure, or its memory or disk is nearly full | New replicas may not start there, and running ones may be stopped |
 
 Query the same data with kubectl:
 
@@ -88,7 +89,7 @@ kubectl -n shop get deploy -o custom-columns=NAME:.metadata.name,MEMORY:.spec.te
 
 ## Needs attention on the cluster
 
-**Needs attention** on **Cluster** → **Overview** gives admins one place to see what affects the whole cluster rather than one project. For example, the Kubernetes version is nearing the end of support, a server is running out of memory or disk, a node isn't ready, or an installed component has a new version. When nothing is wrong, it shows **Nothing needs attention.**
+**Needs attention** on **Cluster** → **Overview** gives admins one place to see what affects the whole cluster rather than one project. For example, the Kubernetes version is nearing the end of support, a server is running out of memory or disk, a node isn't ready, or an installed component is down or has a new version. Problems come first, then maintenance. When nothing is wrong, it shows **Nothing needs attention.**
 
 Query the same data with kubectl:
 

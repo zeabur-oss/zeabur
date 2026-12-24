@@ -30,6 +30,26 @@ test("a service that does not exist leads to its project", async ({ page }) => {
   await expect(page).toHaveURL(/\/projects\/shop$/)
 })
 
+test("Home says that it could not check once a later read of the problems fails", async ({
+  page,
+}) => {
+  await page.clock.install()
+  const problems = "**/api/v1/cluster/problems"
+  const none: Schemas.ProblemList = { items: [], errors: [], unchecked: [] }
+  await page.route(problems, async (route) => await route.fulfill({ json: none }))
+  await page.goto("/")
+  const state = page.getByRole("region", { name: "Status" })
+  await expect(state).toContainText("rolling out")
+  await expect(state).not.toContainText("couldn't read all")
+
+  await page.route(problems, (route) => route.abort())
+  // The failed read is retried a few times before it counts.
+  await expect(async () => {
+    await page.clock.runFor(10_000)
+    await expect(state).toContainText("couldn't read all", { timeout: 500 })
+  }).toPass()
+})
+
 test("a database that starts says so once", async ({ page }) => {
   await postgres(page, (db) => ({
     ...db,

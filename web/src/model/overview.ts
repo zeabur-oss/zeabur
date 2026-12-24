@@ -8,7 +8,7 @@ type Rollout = Schemas.RolloutProgress
 type Route = Schemas.RouteTraceView
 
 /** The event reasons each kind of diagnosis already explains, on the objects it names. */
-const explains: Record<Diagnosis["kind"], readonly string[]> = {
+const explains: Partial<Record<Diagnosis["kind"], readonly string[]>> = {
   imagePull: ["Failed", "BackOff", "ErrImagePull", "ImagePullBackOff", "InspectFailed"],
   crashLoop: ["BackOff", "Unhealthy", "Killing"],
   outOfMemory: ["BackOff", "Unhealthy", "Killing", "OOMKilling"],
@@ -19,18 +19,13 @@ const explains: Record<Diagnosis["kind"], readonly string[]> = {
   configMissing: ["FailedMount", "Failed"],
   podSecurity: ["FailedCreate", "Failed"],
   wrongPort: ["Unhealthy", "Killing", "BackOff"],
-  unreachable: [],
-  routeNotAccepted: [],
-  domain: [],
-  buildFailed: [],
-  unexplained: [],
 }
 
 export function explainedBy(event: Event, diagnoses: Diagnosis[]): boolean {
   return diagnoses.some((d) => {
     if (d.evidence.some((o) => o.kind === "Event" && o.name === event.origin.name)) return true
     const about = event.regarding
-    if (!about || !explains[d.kind].includes(event.reason)) return false
+    if (!about || !explains[d.kind]?.includes(event.reason)) return false
     if (about.kind === "Pod" && d.pods.includes(about.name)) return true
     return d.evidence.some((o) => o.kind === about.kind && o.name === about.name)
   })

@@ -246,12 +246,6 @@ export const needsAttention = (status: Status) =>
 
 export const healthRank: Record<Health, number> = { fail: 0, warn: 1, progress: 2, ok: 3, idle: 4 }
 
-export function byHealth(a: Service, b: Service): number {
-  return (
-    healthRank[statusOf(a).health] - healthRank[statusOf(b).health] || a.name.localeCompare(b.name)
-  )
-}
-
 export interface Domain {
   host: string
   ingress: string
