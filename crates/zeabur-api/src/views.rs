@@ -29,8 +29,8 @@ use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{
-    AccessReview, Endpoint, Health, ObjectReference, Project, ProjectDetails, ProjectHealth,
-    ResourceList, Route, Service, WorkloadKind,
+    AccessReview, Health, ObjectReference, Project, ProjectDetails, ProjectHealth, ResourceList,
+    WorkloadKind,
 };
 
 /// kube-apiserver's answer to `request`, which failed, naming the resource in `details` as
@@ -374,26 +374,6 @@ pub struct ProjectExtensions {
     /// cluster's network plugin enforces them is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network_policy: Option<zeabur_modules::network_policy::Reachability>,
-}
-
-/// One service of a project, as the project document holds it, with the details of its own
-/// endpoints and routes.
-///
-/// In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
-/// `routeNames` name its own; here they are only the service's, so the document stays the size of
-/// one workload.
-#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ServiceDocument {
-    /// The service.
-    #[serde(flatten)]
-    pub service: Service,
-    /// The Kubernetes Services selecting its pods, in the order of `endpointNames`.
-    pub endpoints: Vec<Endpoint>,
-    /// The Ingresses routing to them, in the order of `routeNames`.
-    pub routes: Vec<Route>,
-    /// Kinds the person could not list.
-    pub errors: Vec<Status>,
 }
 
 /// One event about an object.

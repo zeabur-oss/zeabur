@@ -203,13 +203,7 @@ mod tests {
             json!({"op": "add", "path": "/metadata/annotations/reloader.stakater.com~1auto",
                    "value": "true"})
         );
-        let (_, service) = send(
-            &app,
-            "GET",
-            "/api/v1/projects/shop/services/deployment/web",
-            None,
-        )
-        .await;
-        assert_eq!(service["configReload"]["auto"], true);
+        let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(project["services"][0]["configReload"]["auto"], true);
     }
 }

@@ -5126,42 +5126,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/services/{kind}/{name}":
-    get:
-      tags:
-      - services
-      summary: |-
-        One service (workload) of a project, cut from the project document: for deep links and scripts.
-        The web interface reads the project document instead.
-      operationId: getService
-      parameters:
-      - name: project
-        in: path
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: kind
-        in: path
-        description: deployment, statefulset, daemonset, job or cronjob; any case
-        required: true
-        schema:
-          type: string
-      - name: name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ServiceDocument"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/services/{kind}/{name}/evidence":
     get:
       tags:
@@ -23347,38 +23311,6 @@ components:
                 `diagnoses`.
             - type: "null"
       description: "A workload and what it uses: what people think of as \"a service\"."
-    ServiceDocument:
-      allOf:
-      - $ref: "#/components/schemas/Service"
-        description: The service.
-      - type: object
-        required:
-        - endpoints
-        - routes
-        - errors
-        properties:
-          endpoints:
-            type: array
-            items:
-              $ref: "#/components/schemas/Endpoint"
-            description: The Kubernetes Services selecting its pods, in the order of `endpointNames`.
-          errors:
-            type: array
-            items:
-              $ref: "#/components/schemas/Status"
-            description: Kinds the person could not list.
-          routes:
-            type: array
-            items:
-              $ref: "#/components/schemas/Route"
-            description: The Ingresses routing to them, in the order of `routeNames`.
-      description: |-
-        One service of a project, as the project document holds it, with the details of its own
-        endpoints and routes.
-
-        In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
-        `routeNames` name its own; here they are only the service's, so the document stays the size of
-        one workload.
     ServiceMetrics:
       type: object
       description: A service's CPU, memory and restarts over a range, one sample per pod and time.

@@ -75,8 +75,9 @@ mod tests {
         web.metadata.annotations = Some(BTreeMap::from([("other".to_owned(), "kept".to_owned())]));
         cluster.update(|s| s.objects.get_mut("shop").unwrap().deployments = vec![web]);
         let app = app(&cluster);
-        let read = "/api/v1/projects/shop/services/deployment/service-123";
-        let (_, initial) = send(&app, "GET", read, None).await;
+        let read = "/api/v1/projects/shop";
+        let (_, document) = send(&app, "GET", read, None).await;
+        let initial = &document["services"][0];
         assert_eq!(initial["appName"], "cache");
         assert!(initial.get("displayName").is_none());
 
@@ -91,9 +92,12 @@ mod tests {
         );
         assert_eq!(object["changes"][0]["after"], "Session cache");
 
-        let (_, service) = send(&app, "GET", read, None).await;
+        let (_, document) = send(&app, "GET", read, None).await;
         let (_, projects) = send(&app, "GET", "/api/v1/projects", None).await;
-        for view in [&service, &projects["items"][0]["services"][0]] {
+        for view in [
+            &document["services"][0],
+            &projects["items"][0]["services"][0],
+        ] {
             assert_eq!(view["id"], initial["id"]);
             assert_eq!(view["name"], "service-123");
             assert_eq!(view["displayName"], "Session cache");
@@ -101,7 +105,8 @@ mod tests {
         }
 
         crate::common::planned_and_applied(&app, "shop", json!([rename("service-123", " ")])).await;
-        let (_, reset) = send(&app, "GET", read, None).await;
+        let (_, document) = send(&app, "GET", read, None).await;
+        let reset = &document["services"][0];
         assert!(reset.get("displayName").is_none());
         assert_eq!(reset["appName"], "cache");
     }

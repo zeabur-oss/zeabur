@@ -331,14 +331,6 @@ pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Sta
     (snapshot, unreadable)
 }
 
-pub(crate) async fn document_of(
-    cluster: &dyn Cluster,
-    project: &str,
-    now: Timestamp,
-) -> Result<ProjectDocument, ApiError> {
-    Ok(read(cluster, project, now).await?.document)
-}
-
 /// One read of a project: the document and what it was made from.
 pub(crate) struct ProjectRead {
     pub(crate) document: ProjectDocument,

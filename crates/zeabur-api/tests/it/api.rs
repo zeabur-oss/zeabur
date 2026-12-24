@@ -471,9 +471,9 @@ mod tests {
     }
 
     /// The project document lists each Kubernetes Service and Ingress once and a service names
-    /// its own; the service document carries the details of those it names.
+    /// its own.
     #[tokio::test]
-    async fn a_service_is_cut_from_the_document_with_its_kind_in_any_case() {
+    async fn a_service_names_its_endpoints_and_routes_in_the_project_document() {
         let cluster = cluster();
         cluster.update(|s| {
             let shop = s.objects.get_mut("shop").unwrap();
@@ -502,29 +502,6 @@ mod tests {
         assert_eq!(document["endpoints"][0]["ports"][0]["targetPort"], "http");
         assert_eq!(document["routes"][0]["hostnames"], json!(["shop.example"]));
         assert_eq!(document.get("relations"), None);
-        for kind in ["deployment", "Deployment", "DEPLOYMENT"] {
-            let service = get(
-                &cluster,
-                &format!("/api/v1/projects/shop/services/{kind}/web"),
-            )
-            .await;
-            assert_eq!(service["id"], "projects/shop/services/deployment/web");
-            assert_eq!(service["errors"], json!([]));
-            let mut expected = document["services"][0].clone();
-            expected["errors"] = json!([]);
-            expected["endpoints"] = document["endpoints"].clone();
-            expected["routes"] = document["routes"].clone();
-            assert_eq!(service, expected);
-        }
-        for uri in [
-            "/api/v1/projects/shop/services/deployment/missing",
-            "/api/v1/projects/shop/services/statefulset/web",
-            "/api/v1/projects/shop/services/replicaset/web",
-        ] {
-            let (status, _, body) = call(app(&cluster), "GET", uri).await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
-            assert_eq!(json(&body)["type"], "/problems/not-found");
-        }
     }
 
     #[tokio::test]
@@ -1614,7 +1591,6 @@ mod tests {
         for uri in [
             "/api/v1/projects",
             "/api/v1/projects/shop",
-            "/api/v1/projects/shop/services/deployment/web",
             "/api/v1/projects/shop/configmaps",
             "/api/v1/projects/shop/objects",
         ] {
@@ -2394,7 +2370,6 @@ mod tests {
         own::<zeabur_api::gaps::GapList>(&mut expected);
         own::<ProjectList>(&mut expected);
         own::<ProjectDocument>(&mut expected);
-        own::<ServiceDocument>(&mut expected);
         own::<EventList>(&mut expected);
         own::<LogSnapshot>(&mut expected);
         own::<ConfigMapList>(&mut expected);

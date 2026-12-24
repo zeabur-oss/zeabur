@@ -12957,23 +12957,6 @@ export type ServerFrame =
     }
 
 /**
- * One service of a project, as the project document holds it, with the details of its own
- * endpoints and routes.
- *
- * In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
- * `routeNames` name its own; here they are only the service's, so the document stays the size of
- * one workload.
- */
-export type ServiceDocument = Service & {
-  /** The Kubernetes Services selecting its pods, in the order of `endpointNames`. */
-  endpoints: Endpoint[]
-  /** Kinds the person could not list. */
-  errors: Status[]
-  /** The Ingresses routing to them, in the order of `routeNames`. */
-  routes: Route[]
-}
-
-/**
  * A service's CPU, memory and restarts over a range, one sample per pod and time.
  */
 export type ServiceMetrics = {
@@ -17251,26 +17234,6 @@ export const revealSecret = async (
   return zeaburFetch<RevealedSecret>(getRevealSecretUrl(project, name), {
     ...options,
     method: "POST",
-  })
-}
-
-export const getGetServiceUrl = (project: ProjectName, kind: string, name: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}`
-}
-
-/**
- * @summary One service (workload) of a project, cut from the project document: for deep links and scripts.
-The web interface reads the project document instead.
- */
-export const getService = async (
-  project: ProjectName,
-  kind: string,
-  name: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ServiceDocument> => {
-  return zeaburFetch<ServiceDocument>(getGetServiceUrl(project, kind, name), {
-    ...options,
-    method: "GET",
   })
 }
 
