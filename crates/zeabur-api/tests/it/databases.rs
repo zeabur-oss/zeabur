@@ -434,6 +434,30 @@ mod tests {
         assert!(named(&answer, "mysql").get("unmanaged").is_none());
     }
 
+    /// What Zeabur can do follows the engine, and a database it does not manage has none of it.
+    #[tokio::test]
+    async fn each_database_says_what_its_backups_can_do_and_how_they_stand() {
+        let (status, answer) = send(
+            &app(&cluster()),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(
+            named(&answer, "mysql")["backupAbilities"],
+            json!({"onDemand": false, "anyTime": false, "keeps": "everything", "folder": false})
+        );
+        assert_eq!(
+            named(&answer, "maria")["backups"]["standing"]["state"],
+            "off"
+        );
+        for name in ["cache", "events"] {
+            assert!(named(&answer, name).get("backupAbilities").is_none());
+        }
+    }
+
     /// A refused read of the backup Jobs leaves the databases listed, and says their backups
     /// could not be read.
     #[tokio::test]
@@ -459,6 +483,11 @@ mod tests {
         assert_eq!(crate::read_error(moco), "");
         assert_eq!(moco["backupsError"]["reason"], "Forbidden");
         let mysql = named(&answer, "mysql");
+        assert_eq!(mysql["backups"]["standing"]["state"], "unknown");
+        assert_eq!(
+            mysql["backups"]["standing"]["errors"][0]["reason"],
+            "Forbidden"
+        );
         assert_eq!(mysql["backups"]["runs"], json!([]));
         assert_eq!(
             mysql["backups"]["schedules"][0]["name"],

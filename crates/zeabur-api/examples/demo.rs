@@ -1338,8 +1338,16 @@ fn state() -> State {
                     "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("pg")},
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie",
-                    "storage": {"size": "5Gi"}},
+                    "storage": {"size": "5Gi"},
+                    "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                        "parameters": {"barmanObjectName": "pg-backups"}}]},
                 "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
+                    "conditions": [
+                        {"type": "ContinuousArchiving", "status": "True", "message": "",
+                            "reason": "ContinuousArchivingSuccess",
+                            "lastTransitionTime": minutes_ago(60 * 24 * 7)},
+                        {"type": "Ready", "status": "True", "message": "", "reason": "ClusterIsReady",
+                            "lastTransitionTime": minutes_ago(60 * 24 * 7)}],
                     "instanceNames": ["pg-1"],
                     "currentPrimary": "pg-1", "writeService": "pg-rw"}
             })),
@@ -1398,6 +1406,14 @@ fn state() -> State {
                 "metadata": {"name": "mysql-app-setup", "namespace": "lab"},
                 "status": {"conditions": [{"type": "Complete", "status": "True"}],
                     "completionTime": "2026-09-21T10:03:00Z"}
+            })),
+            from(json!({
+                "apiVersion": "batch/v1", "kind": "Job",
+                "metadata": {"name": "moco-backup-mysql-29356020", "namespace": "lab",
+                    "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
+                        "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000002",
+                        "controller": true}]},
+                "status": {"startTime": "2026-10-26T03:00:00Z", "completionTime": "2026-10-26T03:00:44Z"}
             })),
             from(json!({
                 "apiVersion": "batch/v1", "kind": "Job",
@@ -1525,6 +1541,7 @@ fn state() -> State {
         .chain(api_tokens())
         .chain(velero())
         .chain(k8up())
+        .chain(pg_backups())
         .chain(alerting())
         .chain(cluster_issuers())
         .chain(edited_chart())
@@ -1838,6 +1855,48 @@ fn k8up_served() -> Vec<ServedResource> {
     .into_iter()
     .map(|(resource, kind)| ServedResource::readable("k8up.io", "v1", resource, kind, true))
     .collect()
+}
+
+/// The backups of lab's PostgreSQL: its log archived all the time, and one every night for a week.
+fn pg_backups() -> Vec<DynamicObject> {
+    // Last night at 02:00 UTC, seven hours before the time of the screenshots.
+    let nights_ago = |night: i64| 60 * (7 + 24 * night);
+    let labels = json!({"zeabur.com/database": "pg"});
+    let store = from(json!({
+        "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+        "metadata": {"name": "pg-backups", "namespace": "lab", "labels": labels,
+            "creationTimestamp": minutes_ago(nights_ago(7))},
+        "spec": {"retentionPolicy": "7d", "configuration": {
+            "destinationPath": "s3://acme-backups/lab/pg",
+            "endpointURL": "https://4f1c.r2.cloudflarestorage.com",
+            "s3Credentials": {
+                "accessKeyId": {"name": "pg-backups-s3", "key": "ACCESS_KEY_ID"},
+                "secretAccessKey": {"name": "pg-backups-s3", "key": "SECRET_ACCESS_KEY"}}}},
+        "status": {"serverRecoveryWindow": {"pg": {
+            "firstRecoverabilityPoint": minutes_ago(nights_ago(6)),
+            "lastSuccessfulBackupTime": minutes_ago(nights_ago(0))}}}
+    }));
+    let schedule = from(json!({
+        "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+        "metadata": {"name": "pg-backups", "namespace": "lab", "labels": labels},
+        "spec": {"schedule": "0 0 2 * * *", "cluster": {"name": "pg"}, "method": "plugin",
+            "pluginConfiguration": {"name": "barman-cloud.cloudnative-pg.io"}}
+    }));
+    let backup = |night: i64| {
+        let started = nights_ago(night);
+        from(json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": format!("pg-backups-{night}"), "namespace": "lab", "labels": labels,
+                "creationTimestamp": minutes_ago(started)},
+            "spec": {"cluster": {"name": "pg"}, "method": "plugin"},
+            "status": {"phase": "completed", "startedAt": minutes_ago(started),
+                "stoppedAt": minutes_ago(started - 2), "backupId": format!("backup-{night}")}
+        }))
+    };
+    [store, schedule]
+        .into_iter()
+        .chain((0..7).map(backup))
+        .collect()
 }
 
 /// A nightly schedule of shop's Redis volume, kept 7 days and 4 weeks; last night's backup

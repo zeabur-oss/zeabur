@@ -226,6 +226,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         },
         app: user,
         backups: Backups::default(),
+        backup_abilities: None,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(cluster),
         pods: Vec::new(),

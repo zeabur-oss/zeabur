@@ -6647,6 +6647,31 @@ export type DatabaseAppUser = {
 }
 
 /**
+ * How many backups of a database are kept, as its operator counts them.
+ */
+export type DatabaseBackupKeeps = (typeof DatabaseBackupKeeps)[keyof typeof DatabaseBackupKeeps]
+
+export const DatabaseBackupKeeps = {
+  days: "days",
+  count: "count",
+  everything: "everything",
+} as const
+
+/**
+ * What Zeabur can do with the backups of an engine.
+ */
+export type DatabaseBackupAbilities = {
+  /** The log is archived too, so a time between two backups can be restored. */
+  anyTime: boolean
+  /** The folder in the bucket can be chosen. */
+  folder: boolean
+  /** How old backups go. */
+  keeps: DatabaseBackupKeeps
+  /** A backup can start on request, not only on the schedule. */
+  onDemand: boolean
+}
+
+/**
  * Why a database cannot archive its write-ahead log.
  */
 export type DatabaseArchiveFailure = {
@@ -6669,17 +6694,58 @@ export type DatabaseArchiveFailure = {
 }
 
 /**
- * The times a new database can recover to.
+ * Whether a database is still being backed up.
  */
-export type DatabaseRecoveryWindow = {
-  /** The earliest time: when the oldest backup in the store finished. */
-  earliestAt: string
+export type DatabaseBackupState = (typeof DatabaseBackupState)[keyof typeof DatabaseBackupState]
+
+export const DatabaseBackupState = {
+  ok: "ok",
+  failing: "failing",
+  stalled: "stalled",
+  waiting: "waiting",
+  unscheduled: "unscheduled",
+  off: "off",
+  notInstalled: "notInstalled",
+  unknown: "unknown",
+} as const
+
+/**
+ * How a database's backups stand.
+ */
+export type DatabaseBackupStanding = {
   /**
-   * The newest time is this many seconds before now: the archive may not hold the most
-   * recent writes yet.
-   * @minimum 0
+   * Any time from this one to `restorable_to` can be restored; absent when only the times of
+   * backups can.
+   * @nullable
    */
-  lagSeconds: number
+  anyTimeFrom?: string | null
+  /** What did not read, while `state` is `unknown`. */
+  errors?: Status[]
+  /**
+   * Since when it is not backed up, while `state` is `failing`.
+   * @nullable
+   */
+  failingSince?: string | null
+  /**
+   * Why, in the provider's words.
+   * @nullable
+   */
+  message?: string | null
+  /**
+   * When the next scheduled backup starts, for a schedule that runs daily or weekly.
+   * @nullable
+   */
+  nextAt?: string | null
+  /**
+   * The newest time its data can be restored to; absent when it cannot be restored, or that is
+   * not known.
+   * @nullable
+   */
+  restorableTo?: string | null
+  /** The names of its backups that have stalled. */
+  stalled?: string[]
+  /** Whether it is still being backed up. */
+  state: DatabaseBackupState
 }
 
 /**
@@ -6732,11 +6798,15 @@ export type DatabaseBackups = {
    * backups and the operator restarting the members with them.
    */
   ready: boolean
-  recoveryWindow?: DatabaseRecoveryWindow | null
   /** Its backups, newest first. */
   runs: BackupRun[]
   /** The schedules that back it up. */
   schedules: BackupSchedule[]
+  /**
+   * How they stand, worked out by [`crate::database_standing::standing`] when the project's
+   * databases are listed.
+   */
+  standing: DatabaseBackupStanding
   store?: DatabaseBackupStore | null
 }
 
@@ -6847,6 +6917,17 @@ export type PodSummary = {
 }
 
 /**
+ * How far a restore into a new database is.
+ */
+export type DatabaseRestoreStage = (typeof DatabaseRestoreStage)[keyof typeof DatabaseRestoreStage]
+
+export const DatabaseRestoreStage = {
+  restoring: "restoring",
+  restored: "restored",
+  failed: "failed",
+} as const
+
+/**
  * The backup a database was made from, as Zeabur noted it on the object when it planned the
  * restore.
  */
@@ -6858,6 +6939,8 @@ export type DatabaseRestored = {
   backup?: string | null
   /** The database the backup is of. */
   from: string
+  /** How far the restore is. */
+  stage: DatabaseRestoreStage
   /**
    * When the backup was taken.
    * @nullable
@@ -6917,6 +7000,7 @@ export type Database = {
   /** The object's `apiVersion`. */
   apiVersion: string
   app?: DatabaseAppUser | null
+  backupAbilities?: DatabaseBackupAbilities | null
   /** Its backups. */
   backups: DatabaseBackups
   /**
@@ -13409,6 +13493,12 @@ export type VolumeRestores = {
   error?: Status | null
   /** What could not be read. A K8up object that does not read leaves out only itself. */
   errors: Status[]
+  /**
+   * The claim this one was restored from, while that one is still there: a service that moved
+   * to this claim can go back to it.
+   * @nullable
+   */
+  restoredFrom?: string | null
   /** The restores of the claim's backups, newest first. */
   restores: VolumeRestore[]
   /**

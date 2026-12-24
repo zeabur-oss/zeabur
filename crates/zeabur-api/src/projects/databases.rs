@@ -34,6 +34,7 @@ use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::group::group_with;
 use zeabur_modules::Read;
+use zeabur_modules::database_standing::{Abilities, standing};
 use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PROVIDERS};
 
 use crate::error::{ApiError, Problems};
@@ -129,6 +130,16 @@ pub(crate) async fn read(
     } = read_found(cluster, catalogue, project, |_| true)
         .await
         .map_err(failed)?;
+    for database in &mut items {
+        let unread = operators
+            .iter()
+            .find(|o| o.module == database.provider)
+            .and_then(|o| o.backups_error.as_ref());
+        database.backups.standing = standing(database, unread, now);
+        if !database.unmanaged {
+            database.backup_abilities = Abilities::of(database.engine);
+        }
+    }
     if !items.is_empty() {
         let members = Members::read(cluster, project, now).await.map_err(failed)?;
         for database in &mut items {

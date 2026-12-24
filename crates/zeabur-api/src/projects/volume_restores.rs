@@ -50,6 +50,10 @@ pub struct VolumeRestores {
     pub snapshots: Vec<SnapshotView>,
     /// The restores of the claim's backups, newest first.
     pub restores: Vec<RestoreView>,
+    /// The claim this one was restored from, while that one is still there: a service that moved
+    /// to this claim can go back to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restored_from: Option<String>,
     /// What could not be read. A K8up object that does not read leaves out only itself.
     pub errors: Vec<Status>,
 }
@@ -73,6 +77,26 @@ async fn k8up_objects(
     .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))
 }
 
+/// The claim that a restore made `claim` from, when it is still there.
+async fn origin(
+    cluster: &dyn Cluster,
+    project: &str,
+    claim: &str,
+) -> Result<Option<String>, zeabur_kube::ClusterError> {
+    let find = |name: String| async move {
+        cluster
+            .find::<PersistentVolumeClaim>(Some(project), &name)
+            .await
+    };
+    let Some(from) = find(claim.to_owned())
+        .await?
+        .and_then(|c| c.metadata.annotations?.remove(RESTORED_FROM))
+    else {
+        return Ok(None);
+    };
+    Ok(find(from).await?.and_then(|c| c.metadata.name))
+}
+
 /// What `claim` can be restored from: the snapshots K8up lists for it and its restores, read as
 /// the person.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/volumes/{claim}/restores", tag = "projects",
@@ -91,8 +115,13 @@ pub(crate) async fn get(
         schedule: None,
         snapshots: Vec::new(),
         restores: Vec::new(),
+        restored_from: None,
         errors: unreadable,
     };
+    match origin(cluster.as_ref(), &project, &claim).await {
+        Ok(from) => out.restored_from = from,
+        Err(error) => out.errors.push(crate::views::status_of(error)),
+    }
     match found {
         Ok([schedules, snapshots, restores]) => {
             let mut unread = Vec::new();
@@ -188,6 +217,28 @@ fn new_claim(claim: &PersistentVolumeClaim, name: &str, snapshot: &str) -> Persi
     }
 }
 
+/// A workload other than `workload` that runs and mounts `claim`: it would go on writing to it
+/// while a restore clears it.
+fn other_user(
+    snapshot: &zeabur_graph::Snapshot,
+    claim: &str,
+    workload: &WorkloadRef,
+) -> Option<String> {
+    zeabur_graph::workloads(snapshot)
+        .into_iter()
+        .filter(|w| w.kind() != workload.kind || w.name() != workload.name)
+        .filter(|w| zeabur_graph::replicas(*w).is_none_or(|r| r.desired > 0))
+        .find(|w| {
+            w.pod_spec()
+                .and_then(|spec| spec.volumes.as_ref())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.persistent_volume_claim.as_ref())
+                .any(|source| source.claim_name == claim)
+        })
+        .map(|w| w.name().to_owned())
+}
+
 /// The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
 /// claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
 /// which notes the replicas to start it again with. Nothing is written.
@@ -196,7 +247,7 @@ fn new_claim(claim: &PersistentVolumeClaim, name: &str, snapshot: &str) -> Persi
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            ("claim" = String, Path, description = "The claim")),
     request_body = RestoreForm,
-    responses((status = 200, body = Draft), Problems<404>))]
+    responses((status = 200, body = Draft), Problems<404>, Problems<409>))]
 pub(crate) async fn draft(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -267,6 +318,15 @@ pub(crate) async fn draft(
                 .into_iter()
                 .find(|w| w.kind() == workload.kind && w.name() == workload.name)
                 .ok_or_else(|| missing(format!("{:?} named {}", workload.kind, workload.name)))?;
+            if let Some(other) = other_user(&snapshot, &claim, workload) {
+                return Err(ApiError::from(Problem::new(
+                    Kind::Conflict,
+                    format!(
+                        "{other} uses the disk {claim} too and is not stopped. Restore into a new \
+                         disk, or stop {other} first."
+                    ),
+                )));
+            }
             let replicas = zeabur_graph::replicas(found)
                 .map(|r| r.desired)
                 .filter(|r| *r > 0)
