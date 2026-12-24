@@ -41,6 +41,7 @@ import {
 import type { ServicePlace } from "@/routes/search"
 import { Domains } from "@/routes/service/addresses"
 import { Group } from "@/routes/service/group"
+import { ScalingFact } from "@/routes/service/event-scaling"
 import { LogTail } from "@/routes/service/log-tail"
 import { useRecentHistory } from "@/routes/service/recent-history"
 import { useReleaseWords } from "@/routes/service/release-words"
@@ -116,6 +117,7 @@ export function OverviewTab({
               onOpen={() => onTab("usage")}
             />
           ) : null}
+          <ScalingFact project={project} service={service} />
           <SignInFacts project={project} service={service} />
           <CreatedBy project={project} service={service} />
         </OverviewFacts>
