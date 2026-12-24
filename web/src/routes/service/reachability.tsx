@@ -8,8 +8,8 @@ import ShieldPlusIcon from "~icons/ph/shield-plus"
 import type { Schemas } from "@/api/client"
 import { networkPresetsQuery, queryClient } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
-import { Section } from "@/components/section"
 import { StatusPill } from "@/components/status"
+import { Group } from "@/routes/service/group"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
@@ -152,14 +152,14 @@ export function Reachability({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Section
+      <Group
         id="net-rules"
         title={t("reach.title")}
         count={rules.length > 0 ? t("reach.rulesApply", rules.length) : undefined}
         action={
           !gate.open ? (
             <GateTip gate={gate}>
-              <Button variant="outline" size="sm">
+              <Button variant="ghost" size="xs" className="-my-1">
                 <ShieldPlusIcon aria-hidden="true" data-icon="inline-start" />
                 {t("reach.addPolicy")}
                 <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
@@ -167,7 +167,11 @@ export function Reachability({
             </GateTip>
           ) : (
             <Menu>
-              <MenuTrigger render={<Button variant="outline" size="sm" data-testid="reach-add" />}>
+              <MenuTrigger
+                render={
+                  <Button variant="ghost" size="xs" className="-my-1" data-testid="reach-add" />
+                }
+              >
                 <ShieldPlusIcon aria-hidden="true" data-icon="inline-start" />
                 {t("reach.addPolicy")}
                 <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
@@ -192,7 +196,7 @@ export function Reachability({
             <AllowedAll title={t("reach.out")}>{t("reach.anyOut")}</AllowedAll>
           </>
         ) : (
-          <div className="px-5 py-1.5 text-sm">
+          <div className="px-4 py-1.5 text-sm">
             <div className={row}>
               <span className={cn(label, "max-sm:hidden")}>{t("reach.policies")}</span>
               <span className="flex min-w-0 flex-1 flex-wrap gap-1.5 max-sm:hidden">
@@ -272,7 +276,7 @@ export function Reachability({
             </div>
           </div>
         )}
-      </Section>
+      </Group>
       <p className="type-body text-secondary">{t("reach.cni")}</p>
       {egress.drawer}
       {problem ? <p className="type-meta text-fail">{problem}</p> : null}
@@ -293,7 +297,7 @@ export function Reachability({
 /** A direction no rule limits. */
 function AllowedAll({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5 px-5 py-3">
+    <div className="flex flex-col gap-0.5 px-4 py-3">
       <p className="text-sm font-medium text-main">{title}</p>
       <p className="type-body text-secondary">{children}</p>
     </div>

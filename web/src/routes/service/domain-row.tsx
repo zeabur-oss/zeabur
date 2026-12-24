@@ -103,7 +103,7 @@ export function DomainRow(props: RowProps) {
   const workload = { kind: service.kind, name: service.name }
   if (renaming && host)
     return (
-      <li className="px-5 py-4">
+      <li className="px-4 py-4">
         <HostForm
           value={host}
           hint={hint}
@@ -150,7 +150,7 @@ function SettledRow(props: SettledProps) {
   return (
     <li
       className={cn(
-        "flex min-w-0 flex-col gap-3 px-5 py-3.5",
+        "flex min-w-0 flex-col gap-3 px-4 py-3.5",
         host && entrance(createdKey.domain(host)),
       )}
       data-host={host}
@@ -570,7 +570,7 @@ function PendingRow({ changes, children }: { changes: Schemas.Change[]; children
   const t = useT()
   const draft = useDraft()
   return (
-    <li className="flex min-w-0 items-center justify-between gap-3 px-5 py-3.5">
+    <li className="flex min-w-0 items-center justify-between gap-3 px-4 py-3.5">
       {children}
       <Button variant="ghost" size="sm" onClick={() => draft?.unstage(changes)}>
         <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />

@@ -30,6 +30,8 @@ look-alikes; `src/styles/app.css` imports it and adds only this interface's layo
   the page, with its count and one action at the right, over one white `Sheet`. A sheet never
   holds another. Its rows are `Facts` (label, value, action) or `Entry` (a state's dot, a title,
   what to do). A long list folds with `FoldedRows`.
+  The groups of a service's Networking tab use the design system's `Container` (`variant="list"`)
+  instead: title, count and a ghost `xs` action in the frame's header, rows at `px-4`.
 - **Needs attention** is the only section that says something is wrong. It comes first, worst
   first, each problem once with one main fix. The rest of the page shows a state, not advice.
 - **Explain**: a word a first-time reader may not know has a dotted underline and opens one

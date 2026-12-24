@@ -13,13 +13,13 @@ import type { PlanAsk } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { hasTls } from "@/components/route-trace"
-import { Section } from "@/components/section"
 import { useT } from "@/i18n"
 import { domainEntries, filterDomains, plainFirst, type DomainEntry } from "@/model/domains"
 import type { stagedDomains } from "@/model/draft"
 import { isLongList } from "@/model/lists"
 import { overviewOf } from "@/model/overview"
 import { endpointsOf, publicRoutesOf, type Network, type Service } from "@/model/service"
+import { Group } from "@/routes/service/group"
 import { HostForm } from "@/routes/service/domain-form"
 import { AddedDomain, DomainRow } from "@/routes/service/domain-row"
 import { Managed } from "@/routes/service/managed"
@@ -121,14 +121,14 @@ export function PublicDomains(props: Props) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <RefusedKinds errors={refused} />
-      <Section
+      <Group
         id="net-public"
         title={t("net.publicTitle")}
         count={listed > 0 ? listed : undefined}
-        action={listed > 0 ? <AddButton {...props} /> : undefined}
+        action={listed > 0 ? <AddButton {...props} inHeader /> : undefined}
       >
         {adding === undefined ? null : (
-          <div className="px-5 py-4">
+          <div className="px-4 py-4">
             <HostForm
               value={adding}
               hint={hint}
@@ -147,7 +147,7 @@ export function PublicDomains(props: Props) {
           </div>
         )}
         {trace.isError ? (
-          <div className="px-5 py-4">
+          <div className="px-4 py-4">
             <Problem error={trace.error} />
           </div>
         ) : null}
@@ -155,12 +155,19 @@ export function PublicDomains(props: Props) {
         {listed > 0 ? (
           <DomainList {...props} entries={entries} hint={hint} stateOf={states.of} />
         ) : null}
-      </Section>
+      </Group>
     </div>
   )
 }
 
-function AddButton({ project, service, network, adding, onAdd }: Props) {
+function AddButton({
+  project,
+  service,
+  network,
+  adding,
+  onAdd,
+  inHeader = false,
+}: Props & { inHeader?: boolean }) {
   const t = useT()
   const gate = useGate(project, "changeDomains")
   const managed = service.provenance.tool ?? undefined
@@ -168,8 +175,9 @@ function AddButton({ project, service, network, adding, onAdd }: Props) {
   return (
     <Managed tool={managed} gate={gate}>
       <Button
-        variant="outline"
-        size="sm"
+        variant={inHeader ? "ghost" : "outline"}
+        size={inHeader ? "xs" : "sm"}
+        className={inHeader ? "-my-1" : undefined}
         disabled={!reachable || managed !== undefined || adding !== undefined}
         onClick={onAdd}
       >
@@ -204,13 +212,13 @@ function DomainList({
   return (
     <>
       {long ? (
-        <div className="px-5 py-3">
+        <div className="px-4 py-3">
           <FilterField value={query} onChange={setQuery} label={t("net.filter")} />
         </div>
       ) : null}
-      <ul className="divide-y divide-v2-border" aria-label={t("net.publicTitle")}>
+      <ul className="divide-y divide-main" aria-label={t("net.publicTitle")}>
         {shown.length === 0 && entries.length > 0 ? (
-          <li className="px-5 py-3 type-body text-secondary">{t("net.noMatch")}</li>
+          <li className="px-4 py-3 type-body text-secondary">{t("net.noMatch")}</li>
         ) : null}
         {shown.map((entry) => (
           <DomainRow key={entry.key} entry={entry} {...shared} {...stateOf(entry)} />

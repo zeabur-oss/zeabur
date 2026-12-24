@@ -317,7 +317,7 @@ test("domain-pages-open", async ({ page, shot }) => {
   await page.getByTestId("domain-menu").first().click()
   await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
   await page.locator('[data-testid="domain-pages"]').first().hover()
-  await shot({ clip: 'section[aria-labelledby="net-public"]', keepPointer: true })
+  await shot({ clip: "#net-public", keepPointer: true })
 })
 test("domain-pages-maintenance", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
@@ -359,7 +359,7 @@ test.describe(() => {
     await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
     await page.locator('[data-slot="dialog-content"] > div:last-child button:last-child').click()
     await expect(page.locator('[data-testid="in-maintenance"]')).toBeVisible()
-    await shot({ clip: 'section[aria-labelledby="net-public"]' })
+    await shot({ clip: "#net-public" })
   })
 })
 // First project and an image (docs/zh-TW/get-started/first-project.mdx, deploy/image.mdx).
@@ -563,33 +563,19 @@ test("domain-add", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(
-    page.locator('section[aria-labelledby="net-public"] [data-slot="section-header"] button'),
-  ).toBeVisible()
-  await page
-    .locator('section[aria-labelledby="net-public"] [data-slot="section-header"] button')
-    .click()
-  await page
-    .locator('section[aria-labelledby="net-public"] form input')
-    .first()
-    .fill("app.example.com")
-  await shot({ clip: 'section[aria-labelledby="net-public"]' })
+  await expect(page.locator('#net-public [data-slot="container-header"] button')).toBeVisible()
+  await page.locator('#net-public [data-slot="container-header"] button').click()
+  await page.locator("#net-public form input").first().fill("app.example.com")
+  await shot({ clip: "#net-public" })
 })
 test("domain-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(
-    page.locator('section[aria-labelledby="net-public"] [data-slot="section-header"] button'),
-  ).toBeVisible()
-  await page
-    .locator('section[aria-labelledby="net-public"] [data-slot="section-header"] button')
-    .click()
-  await page
-    .locator('section[aria-labelledby="net-public"] form input')
-    .first()
-    .fill("app.example.com")
-  await page.locator('section[aria-labelledby="net-public"] form button[type="submit"]').click()
+  await expect(page.locator('#net-public [data-slot="container-header"] button')).toBeVisible()
+  await page.locator('#net-public [data-slot="container-header"] button').click()
+  await page.locator("#net-public form input").first().fill("app.example.com")
+  await page.locator('#net-public form button[type="submit"]').click()
   await page.locator('[data-slot="draft-bar"] button:last-child').click()
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })

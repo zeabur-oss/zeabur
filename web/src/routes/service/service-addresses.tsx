@@ -7,11 +7,11 @@ import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
 import { GateTip, useGate, type Gate } from "@/components/gate"
 import type { usePlanner } from "@/components/plan/planner"
-import { Section } from "@/components/section"
 import { useT } from "@/i18n"
 import { addressRows, isOutside, outside, type AddressRow } from "@/model/port-addresses"
 import { isOpened } from "@/model/public-ports"
 import type { Endpoint, OpenedPort, Service } from "@/model/service"
+import { Group } from "@/routes/service/group"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -56,14 +56,15 @@ export function ServiceAddresses({
       <div className="flex min-w-0 flex-col gap-3">
         {refused}
         {endpoints.length === 0 && empty === null ? null : (
-          <Section
+          <Group
             id="net-services"
             title={t("addr.title")}
             action={
               <GateTip gate={gate}>
                 <Button
-                  variant="outline"
-                  size="sm"
+                  variant="ghost"
+                  size="xs"
+                  className="-my-1"
                   disabled={openable.length === 0 || managed}
                   onClick={() => setOpening(true)}
                 >
@@ -76,7 +77,7 @@ export function ServiceAddresses({
             {endpoints.length === 0 ? (
               empty
             ) : (
-              <ul className="divide-y divide-v2-border">
+              <ul className="divide-y divide-main">
                 {inside.flatMap((e) =>
                   e.ports.map((p) => (
                     <PortRows
@@ -89,12 +90,12 @@ export function ServiceAddresses({
                 )}
               </ul>
             )}
-          </Section>
+          </Group>
         )}
       </div>
       {open.length > 0 ? (
-        <Section id="net-open" title={t("addr.openTitle")}>
-          <ul className="divide-y divide-v2-border">
+        <Group id="net-open" title={t("addr.openTitle")}>
+          <ul className="divide-y divide-main">
             {open.map((e) => (
               <OpenService
                 key={e.name}
@@ -105,7 +106,7 @@ export function ServiceAddresses({
               />
             ))}
           </ul>
-        </Section>
+        </Group>
       ) : null}
       {opening ? (
         <Suspense fallback={null}>
@@ -137,7 +138,7 @@ function OpenService({
   const t = useT()
   return (
     <li className="flex min-w-0 flex-col">
-      <div className="flex min-w-0 items-center gap-3 px-5 pt-3.5">
+      <div className="flex min-w-0 items-center gap-3 px-4 pt-3.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <span className="truncate text-sm font-medium text-main" translate="no">
             {e.name}
@@ -162,7 +163,7 @@ function OpenService({
         ))}
       </ul>
       {e.ports.some((p) => p.nodePort) ? (
-        <p className="px-5 pb-3.5 type-body text-secondary">{t("addr.nodeHint")}</p>
+        <p className="px-4 pb-3.5 type-body text-secondary">{t("addr.nodeHint")}</p>
       ) : null}
     </li>
   )
@@ -217,7 +218,7 @@ function PortRows({
 function AddressLines({ row, port }: { row: AddressRow; port: string }) {
   const t = useT()
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 px-5 py-3">
+    <li className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
       {row.pending ? (
         <span className="text-sm text-main">{t(row.pending.message, row.pending.port)}</span>
       ) : (
