@@ -2969,11 +2969,10 @@ export const zhCN: Messages = {
   "add.resetObject": "还原对象",
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.recordRelease": "保存部署记录",
-  "add.recordNote":
-    "Zeabur 会将模板设置和 YAML 更改保存在项目的 Secret 中，并用 ConfigMap 记录可还原的版本。",
+  "add.recordNote": "保留每次部署的设置和 YAML 更改，之后可以还原到较早的版本。",
   "add.releaseVersion": (n) => `当前部署版本为 v${n}`,
   "add.releaseAction": "部署操作",
-  "add.replayNote": "更新时，Zeabur 会读取保存的 Secret，将你的 YAML 更改应用到最新版模板。",
+  "add.replayNote": "更新时会保留你改过的 YAML。",
   "add.restoreTitle": (n) => `还原为 v${n} 的设置`,
   "add.restoreNote":
     "Zeabur 会读取该版本的 Secret，将当时的设置部署为新版本。卷数据和自动生成的密码不会还原。",

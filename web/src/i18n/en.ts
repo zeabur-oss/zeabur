@@ -3280,11 +3280,10 @@ export const en = {
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
   "add.recordRelease": "Save deployment history",
   "add.recordNote":
-    "Save template settings and YAML edits in Secrets in this project. A ConfigMap lists the versions you can restore.",
+    "Keep the settings and YAML edits of each deployment, so you can go back to an earlier one.",
   "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
   "add.releaseAction": "Deployment action",
-  "add.replayNote":
-    "Zeabur reads the saved Secret and reapplies your YAML edits to the latest template.",
+  "add.replayNote": "An upgrade keeps the YAML edits you made.",
   "add.restoreTitle": (n: string) => `Restore settings from v${n}`,
   "add.restoreNote":
     "Zeabur reads the saved Secret and deploys those settings as a new version. This does not restore volume data or generated passwords.",

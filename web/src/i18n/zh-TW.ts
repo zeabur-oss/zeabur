@@ -2980,11 +2980,10 @@ export const zhTW: Messages = {
   "add.resetObject": "還原物件",
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.recordRelease": "儲存部署紀錄",
-  "add.recordNote":
-    "Zeabur 會將範本設定和 YAML 變更儲存在專案的 Secret，並用 ConfigMap 記錄可回復的版本。",
+  "add.recordNote": "保留每次部署的設定和 YAML 變更，之後可以回復到較早的版本。",
   "add.releaseVersion": (n) => `目前的部署版本為 v${n}`,
   "add.releaseAction": "部署動作",
-  "add.replayNote": "更新時，Zeabur 會讀取儲存的 Secret，將你的 YAML 變更套用到最新版範本。",
+  "add.replayNote": "更新時會保留你改過的 YAML。",
   "add.restoreTitle": (n) => `回復至 v${n} 的設定`,
   "add.restoreNote":
     "Zeabur 會讀取該版本的 Secret，將當時的設定部署為新版本。磁碟區資料和自動產生的密碼不會回復。",
