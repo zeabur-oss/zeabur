@@ -38,6 +38,8 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use http_body_util::BodyExt as _;
+
 mod adapter;
 pub mod files;
 pub mod forward;
@@ -375,12 +377,61 @@ pub const INFO_CONFIG_MAP: &str = "zeabur-info";
 /// How long a connection to kube-apiserver stays open unused.
 const POOL_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
 
-type Pool = hyper_util::client::legacy::Client<
+/// How many requests one pool has open at a time; more wait for their turn. Each open request has
+/// a connection of its own, and its TLS state and buffers take about 100 KiB. Without a bound, a
+/// few people who open a page together open hundreds.
+const OPEN_REQUESTS: usize = 64;
+
+type Connections = hyper_util::client::legacy::Client<
     hyper_timeout::TimeoutConnector<
         hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
     >,
     kube::client::Body,
 >;
+
+/// Connections to kube-apiserver, and the turns ([`OPEN_REQUESTS`]) of the requests on them.
+#[derive(Clone)]
+struct Pool {
+    connections: Connections,
+    turns: Arc<tokio::sync::Semaphore>,
+}
+
+impl Pool {
+    /// Sends `request` when it is its turn, which ends when the body of the answer is read or
+    /// dropped. A request that [`stays_open`] takes no turn.
+    async fn send(
+        self,
+        request: http::Request<kube::client::Body>,
+    ) -> Result<
+        http::Response<impl hyper::body::Body<Data = hyper::body::Bytes, Error = hyper::Error>>,
+        tower::BoxError,
+    > {
+        let turn = if stays_open(&request) {
+            None
+        } else {
+            Some(self.turns.acquire_owned().await?)
+        };
+        let answer = self.connections.request(request).await?;
+        Ok(answer.map(|body| {
+            body.map_frame(move |frame| {
+                let _held = &turn;
+                frame
+            })
+        }))
+    }
+}
+
+/// Whether `request` stays open for as long as a person looks at its answer: a watch, a followed
+/// log, or a session in a container. If these took turns, a few open terminals would stop every
+/// page.
+fn stays_open<B>(request: &http::Request<B>) -> bool {
+    request.headers().contains_key(http::header::UPGRADE)
+        || request.uri().query().is_some_and(|query| {
+            query
+                .split('&')
+                .any(|pair| matches!(pair, "watch=true" | "follow=true"))
+        })
+}
 
 fn refused(error: &kube::Error) -> ConnectError {
     ConnectError::Client(error.to_string())
@@ -401,12 +452,15 @@ fn pool(config: &kube::Config, idle: std::time::Duration) -> Result<Pool, Connec
     timed.set_connect_timeout(config.connect_timeout);
     timed.set_read_timeout(config.read_timeout);
     timed.set_write_timeout(config.write_timeout);
-    Ok(
-        hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new())
-            .pool_timer(hyper_util::rt::TokioTimer::new())
-            .pool_idle_timeout(idle)
-            .build(timed),
-    )
+    Ok(Pool {
+        connections: hyper_util::client::legacy::Client::builder(
+            hyper_util::rt::TokioExecutor::new(),
+        )
+        .pool_timer(hyper_util::rt::TokioTimer::new())
+        .pool_idle_timeout(idle)
+        .build(timed),
+        turns: Arc::new(tokio::sync::Semaphore::new(OPEN_REQUESTS)),
+    })
 }
 
 /// The layers of kube-rs's default client (retry, auth, extra headers, tracing) over `pool`.
@@ -455,9 +509,7 @@ fn client(
                     tracing::debug!("requesting");
                 })
                 .on_response(
-                    |response: &http::Response<hyper::body::Incoming>,
-                     _: std::time::Duration,
-                     span: &tracing::Span| {
+                    |response: &http::Response<_>, _: std::time::Duration, span: &tracing::Span| {
                         let status = response.status();
                         span.record("http.status_code", status.as_u16());
                         if status.is_client_error() || status.is_server_error() {
@@ -488,7 +540,6 @@ fn client(
                     },
                 ),
         )
-        .map_err(tower::BoxError::from)
         .map_future(|response| {
             let start = std::time::Instant::now();
             async move {
@@ -496,7 +547,7 @@ fn client(
                 response.await
             }
         })
-        .service(pool);
+        .service_fn(move |request| pool.clone().send(request));
     Ok(kube::Client::new(service, config.default_namespace))
 }
 
@@ -774,6 +825,118 @@ contexts:
                 .unwrap(),
             2
         );
+    }
+
+    /// Answers every request except a watch, whose answer never ends, and tells the most requests
+    /// that were open at once.
+    async fn crowd(listener: tokio::net::TcpListener, most: Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        use tokio::io::AsyncWriteExt as _;
+        let open = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let (open, most) = (Arc::clone(&open), Arc::clone(&most));
+            tokio::spawn(async move {
+                while let Some(request) = request(&mut socket).await {
+                    if request.contains("watch=true") {
+                        socket
+                            .write_all(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n")
+                            .await
+                            .unwrap();
+                        continue;
+                    }
+                    most.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    open.fetch_sub(1, SeqCst);
+                    answer(&mut socket).await;
+                }
+            });
+        }
+    }
+
+    #[tokio::test]
+    async fn requests_past_the_bound_wait_and_are_all_answered() {
+        let (listener, url) = listen().await;
+        let most = Arc::default();
+        let server = tokio::spawn(crowd(listener, Arc::clone(&most)));
+        let endpoint = ClusterEndpoint::new(url, None);
+        let people =
+            ["alice", "bob"].map(|name| UserClient::with_token(&endpoint, &token(name)).unwrap());
+        let reads = people
+            .iter()
+            .flat_map(|person| std::iter::repeat_n(person, 2 * OPEN_REQUESTS))
+            .map(version);
+        let answers = tokio::time::timeout(PATIENCE, futures_util::future::join_all(reads))
+            .await
+            .expect("a waiting request never had its turn");
+        assert!(answers.iter().all(Result::is_ok));
+        let most = most.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(most <= OPEN_REQUESTS, "{most} requests were open at once");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn open_watches_leave_the_other_requests_their_turn() {
+        let (listener, url) = listen().await;
+        let server = tokio::spawn(crowd(listener, Arc::default()));
+        let client = own_pool(kube::Config::new(url), POOL_IDLE);
+        let mut watches = Vec::new();
+        for _ in 0..OPEN_REQUESTS {
+            let watch = http::Request::get("/api/v1/pods?watch=true")
+                .body(kube::client::Body::empty())
+                .unwrap();
+            watches.push(client.kube().send(watch).await.unwrap());
+        }
+        let answered = tokio::time::timeout(PATIENCE, version(&client))
+            .await
+            .expect("the watches took every turn");
+        assert_eq!(answered.unwrap(), "{}");
+        drop(watches);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn pods_and_replica_sets_come_without_who_wrote_their_fields() {
+        use tokio::io::AsyncWriteExt as _;
+        let (listener, url) = listen().await;
+        let server = tokio::spawn(async move {
+            let list = r#"{"metadata": {}, "items": [{"metadata": {"name": "web", "managedFields":
+                [{"manager": "kubectl", "operation": "Apply"}]}}]}"#;
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    while request(&mut socket).await.is_some() {
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n",
+                            list.len()
+                        );
+                        socket.write_all((head + list).as_bytes()).await.unwrap();
+                    }
+                });
+            }
+        });
+        let client = own_pool(kube::Config::new(url), POOL_IDLE);
+        let read = client.namespace_workloads("shop").await.unwrap();
+        assert_eq!(read.pods[0].metadata.managed_fields, None);
+        assert_eq!(read.replica_sets[0].managed_fields, None);
+        // The timeline reads who wrote a workload.
+        assert!(read.deployments[0].metadata.managed_fields.is_some());
+        server.abort();
+    }
+
+    #[test]
+    fn a_log_that_is_followed_and_a_terminal_stay_open() {
+        let stays = |uri: &str| stays_open(&http::Request::get(uri).body(()).unwrap());
+        assert!(stays(
+            "/api/v1/namespaces/a/pods/b/log?&follow=true&tailLines=10"
+        ));
+        assert!(stays("/api/v1/pods?&watch=true&timeoutSeconds=60"));
+        assert!(!stays("/api/v1/pods?limit=500"));
+        assert!(!stays("/api/v1/namespaces/a/pods/b/log?tailLines=10"));
+        let exec = http::Request::get("/api/v1/namespaces/a/pods/b/exec?command=sh")
+            .header(http::header::UPGRADE, "websocket")
+            .body(())
+            .unwrap();
+        assert!(stays_open(&exec));
     }
 
     #[tokio::test]
