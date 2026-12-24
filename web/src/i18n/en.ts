@@ -3066,6 +3066,7 @@ export const en = {
   "notify.event.backup-failed": "Backup failed",
   "notify.event.volume-almost-full": "Volume almost full",
   "notify.event.certificate": "Certificate expiring or not issued",
+  "notify.event.domain-down": "Domain down",
   "notify.event.node-not-ready": "Node not ready",
   "notify.event.runtime-security": "Runtime security (Falco)",
   "notify.plan.add": (name: string) => `Add channel ${name}`,

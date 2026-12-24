@@ -2784,6 +2784,7 @@ export const zhCN: Messages = {
   "notify.event.backup-failed": "备份失败",
   "notify.event.volume-almost-full": "卷即将用满",
   "notify.event.certificate": "证书即将到期或未签发",
+  "notify.event.domain-down": "域名没有响应",
   "notify.event.node-not-ready": "节点未就绪",
   "notify.event.runtime-security": "运行时安全（Falco）",
   "notify.plan.add": (name) => `添加渠道 ${name}`,

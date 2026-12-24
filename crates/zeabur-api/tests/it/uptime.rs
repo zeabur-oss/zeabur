@@ -1,0 +1,171 @@
+//! Whether a project's domains answer: the probe that checks each, or the one to create, and what
+//! the metrics store measured.
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::{Value, json};
+    use zeabur_core::problem::Status;
+    use zeabur_kube::k8s_openapi::jiff::Timestamp;
+    use zeabur_kube::memory::MemoryCluster;
+    use zeabur_kube::{Identity, ServedResource};
+
+    use crate::common::{planned_and_applied, send};
+    use crate::support::TestApi;
+
+    const NOW: i64 = 1_800_000_000;
+    const STORE: &str = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428";
+    const SHOP: &str = "/api/v1/projects/shop/uptime?url=https%3A%2F%2Fshop.example.com%2F";
+
+    fn now() -> Timestamp {
+        Timestamp::from_second(NOW).unwrap()
+    }
+
+    /// `shop.example.com` answers now, failed an hour ago, and answered 99.5% of the checks.
+    fn store(path: &str) -> Result<Value, Status> {
+        let (_, query) = path.split_once('?').unwrap();
+        let query = form_urlencoded::parse(query.as_bytes())
+            .find(|(key, _)| key == "query")
+            .unwrap()
+            .1
+            .into_owned();
+        assert!(query.contains("{namespace=\"shop\"}"), "{query}");
+        let metric = json!({"instance": "https://shop.example.com"});
+        if path.contains("query_range") {
+            return Ok(
+                json!({"status": "success", "data": {"resultType": "matrix", "result": [
+                {"metric": metric, "values": [[NOW - 3600, "0"], [NOW, "1"]]}]}}),
+            );
+        }
+        let value = if query.contains("timestamp") {
+            (NOW - 3600).to_string()
+        } else if query.contains("probe_duration_seconds") {
+            "0.182".to_owned()
+        } else if query.contains("avg_over_time") {
+            "0.995".to_owned()
+        } else {
+            "1".to_owned()
+        };
+        Ok(
+            json!({"status": "success", "data": {"resultType": "vector", "result": [
+            {"metric": metric, "value": [NOW, value]}]}}),
+        )
+    }
+
+    fn cluster(objects: Vec<Value>) -> MemoryCluster {
+        let cluster = MemoryCluster::new(zeabur_kube::memory::State {
+            identity: Identity {
+                username: "dana".to_owned(),
+                ..Identity::default()
+            },
+            namespaces: vec![
+                serde_json::from_value(json!({"metadata": {"name": "shop",
+                    "labels": {"zeabur.com/project": "true"}}}))
+                .unwrap(),
+            ],
+            ..zeabur_kube::memory::State::default()
+        });
+        cluster.update(|s| {
+            s.served.push(ServedResource {
+                verbs: ["create", "delete", "get", "list", "watch"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ..ServedResource::readable(
+                    "operator.victoriametrics.com",
+                    "v1beta1",
+                    "vmprobes",
+                    "VMProbe",
+                    true,
+                )
+            });
+            s.proxied.insert(STORE.to_owned(), store);
+            for object in objects {
+                s.dynamic.push(serde_json::from_value(object).unwrap());
+            }
+        });
+        cluster
+    }
+
+    fn probe(name: &str, targets: &[&str]) -> Value {
+        json!({"apiVersion": "operator.victoriametrics.com/v1beta1", "kind": "VMProbe",
+               "metadata": {"name": name, "namespace": "shop", "resourceVersion": "3"},
+               "spec": {"vmProberSpec": {"url": "blackbox:9115"},
+                        "targets": {"static": {"targets": targets}}}})
+    }
+
+    async fn uptime(cluster: &MemoryCluster, path: &str) -> Value {
+        let app = TestApi::new(cluster).with_clock(now).router();
+        let (status, body) = send(&app, "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    #[tokio::test]
+    async fn a_check_is_turned_on_with_the_object_the_answer_gives() {
+        let cluster = cluster(Vec::new());
+        let body = uptime(&cluster, SHOP).await;
+        let domain = &body["domains"][0];
+        assert_eq!(domain["url"], "https://shop.example.com");
+        assert!(domain.get("check").is_none(), "{body}");
+
+        let app = TestApi::new(&cluster).with_clock(now).router();
+        let create = json!([{"op": "create", "object": domain["create"]}]);
+        planned_and_applied(&app, "shop", create).await;
+
+        let body = uptime(&cluster, SHOP).await;
+        let domain = &body["domains"][0];
+        assert_eq!(domain["check"]["object"]["name"], "shop.example.com");
+        assert_eq!(domain["check"]["others"], json!([]));
+        assert!(domain.get("create").is_none(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_domain_has_its_last_check_its_history_and_the_share_that_answered() {
+        let body = uptime(&cluster(Vec::new()), SHOP).await;
+        let measured = &body["domains"][0]["measured"];
+        assert_eq!(measured["up"], true, "{body}");
+        assert_eq!(measured["duration"], 0.182);
+        assert_eq!(measured["answered"], 0.995);
+        assert_eq!(
+            measured["lastFailure"],
+            Timestamp::from_second(NOW - 3600).unwrap().to_string()
+        );
+        let steps: Vec<_> = measured["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step["up"].as_bool().unwrap())
+            .collect();
+        assert_eq!(steps, [false, true]);
+    }
+
+    /// A person wrote this one, for two sites and with a `/` at the end.
+    #[tokio::test]
+    async fn a_probe_that_checks_more_names_the_other_urls() {
+        let cluster = cluster(vec![probe(
+            "sites",
+            &["https://shop.example.com/", "https://blog.example.com"],
+        )]);
+        let body = uptime(&cluster, SHOP).await;
+        let check = &body["domains"][0]["check"];
+        assert_eq!(check["object"]["name"], "sites", "{body}");
+        assert_eq!(check["others"], json!(["https://blog.example.com"]));
+    }
+
+    #[tokio::test]
+    async fn without_the_kind_there_is_nothing_to_create() {
+        let cluster = cluster(Vec::new());
+        cluster.update(|s| s.served.clear());
+        let body = uptime(&cluster, SHOP).await;
+        assert_eq!(body["error"]["code"], 404, "{body}");
+        assert!(body["domains"][0].get("create").is_none(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn only_an_http_url_can_be_asked_about() {
+        let app = TestApi::new(&cluster(Vec::new())).router();
+        let path = "/api/v1/projects/shop/uptime?url=file%3A%2F%2F%2Fetc%2Fpasswd";
+        let (status, _) = send(&app, "GET", path, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}

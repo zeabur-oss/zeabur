@@ -2794,6 +2794,7 @@ export const zhTW: Messages = {
   "notify.event.backup-failed": "備份失敗",
   "notify.event.volume-almost-full": "磁碟區即將用滿",
   "notify.event.certificate": "憑證即將到期或未核發",
+  "notify.event.domain-down": "網域沒有回應",
   "notify.event.node-not-ready": "節點未就緒",
   "notify.event.runtime-security": "執行期安全（Falco）",
   "notify.plan.add": (name) => `新增管道 ${name}`,
