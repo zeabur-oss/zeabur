@@ -29,6 +29,9 @@ const verbZhTW: Record<string, string> = {
   delete: "刪除",
 }
 
+/** A number of servers, as it is said before 台. */
+const serverCount = (n: number) => (n === 2 ? "兩" : `${n} `)
+
 export const zhTW: Messages = {
   ...serverZhTw,
   "shell.skip": "跳到主要內容",
@@ -1217,20 +1220,17 @@ export const zhTW: Messages = {
   "net.anyHost": "任何網域",
   "net.defaultBackend": "預設後端",
 
-  "storage.title": "磁碟區",
+  "storage.title": "磁碟",
   "volume.fullestOf": (used, n) => `${used}，${n} 個副本中最滿的`,
   "volume.full": (grows: boolean) =>
     grows
-      ? "用滿後應用程式會寫入失敗。請清出空間，或設定更大的容量後套用。"
-      : "用滿後應用程式會寫入失敗。此磁碟區的儲存類別無法擴充容量，只能清出空間。",
-  "volume.state.not-installed": "叢集沒有指標儲存服務，所以無法顯示磁碟區用量。",
-  "volume.state.refused": "你沒有讀取指標儲存服務的權限，所以無法顯示磁碟區用量。",
-  "volume.state.failed": "指標儲存服務沒有回應，所以無法顯示磁碟區用量。",
-  "volume.state.not-collected": "指標儲存服務沒有此服務磁碟區的 kubelet 指標，所以無法顯示用量。",
-  "storage.about":
-    "寫進磁碟區的檔案，在副本重新啟動或移到其他節點後仍會保留。容器裡其他地方的檔案，重新啟動後就會消失。",
-  "storage.emptyJob": "要替 Job 新增磁碟區，請編輯 Job 的 YAML。",
-  "storage.bound": "就緒",
+      ? "用滿後應用程式會無法寫入檔案，請清出空間或擴充容量。"
+      : "用滿後應用程式會無法寫入檔案。這個磁碟無法擴充，請清出空間。",
+  "volume.state.not-installed": "叢集沒有指標儲存服務，所以無法顯示磁碟用量。",
+  "volume.state.refused": "你沒有讀取指標儲存服務的權限，所以無法顯示磁碟用量。",
+  "volume.state.failed": "指標儲存服務沒有回應，所以無法顯示磁碟用量。",
+  "volume.state.not-collected": "指標儲存服務沒有此服務磁碟的 kubelet 指標，所以無法顯示用量。",
+  "storage.emptyJob": "要替 Job 新增磁碟，請編輯它的 YAML",
   "storage.pending": "等待儲存空間",
   "storage.lost": "儲存空間遺失",
   "storage.mountPath": "掛載路徑",
@@ -1241,17 +1241,14 @@ export const zhTW: Messages = {
   "storage.otherMounts": "其他掛載",
   "common.edit": "編輯",
   "storage.readOnly": "唯讀",
-  "storage.delete": (path) => `刪除磁碟區 ${path}`,
-  "storage.deleteSaid": (service, path, claim) =>
-    `${service} 不再掛載 ${path}，磁碟區（${claim}）和其中的資料會一起刪除。`,
   "storage.writable": "可讀寫",
-  "storage.blocked": (n: number) => `修正 ${n} 個磁碟區後才能儲存。`,
+  "storage.blocked": (n: number) => `修正 ${n} 個磁碟後才能儲存。`,
   "storage.problem.badPath": "輸入絕對路徑，例如 /data。",
   "storage.problem.pathTaken": "另一個掛載已使用此路徑。",
   "storage.problem.badSize": "輸入大小，例如 1 GiB。",
   "storage.problem.shrinks": "只能擴充，不能縮小。",
   "storage.problem.badName": "只能用小寫字母、數字和 -。",
-  "storage.problem.nameTaken": "另一個新磁碟區已使用此名稱。",
+  "storage.problem.nameTaken": "另一個新磁碟已使用此名稱。",
   "storage.problem.badClaimName": "只能用小寫字母、數字、- 和 .，最多 253 個字元。",
   "storage.class": "儲存類別",
   "storage.kind.local": "本機磁碟",
@@ -1259,8 +1256,8 @@ export const zhTW: Messages = {
   "storage.kind.other": (provisioner: string) => `${provisioner} 提供的磁碟`,
   "storage.option": (kind: string, name: string, isDefault: boolean) =>
     `${kind}（${name}${isDefault ? "，預設" : ""}）`,
-  "storage.about.local": "最快，但固定在一個節點上：使用這種磁碟的副本只能在該節點執行。",
-  "storage.about.replicated": "資料複寫到多個節點，副本換節點時會跟著移動。",
+  "storage.about.local": "最快，但固定在一台伺服器上：使用這種磁碟的副本只能在該伺服器執行。",
+  "storage.about.replicated": "資料複寫到多台伺服器，副本換伺服器時會跟著移動。",
   "storage.about.other": "行為由儲存類別的驅動程式決定。",
   "storage.container": "掛載到容器",
   "storage.grows": "之後可以擴充，不能縮小。",
@@ -1269,23 +1266,88 @@ export const zhTW: Messages = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} 會自行將資料複寫到其他副本，所以適合使用本機磁碟。`,
   "storage.choosing": "選擇儲存類別",
-  "storage.onDefault": "新磁碟區會放在叢集的預設儲存類別上。",
-  "storage.on.node": (node: string) => `固定在節點 ${node}`,
-  "storage.on.pinned": "只能在部分節點使用",
-  "storage.on.firstUse": "固定在第一個副本執行的節點",
-  "storage.on.moves": "可在節點間移動",
-  "storage.canGrow": "可以擴充",
-  "storage.cannotGrow": "不能擴充",
-  "storage.copies": (ready: number, wanted: number) =>
-    ready >= wanted ? `資料存 ${wanted} 份` : `${wanted} 份資料中 ${ready} 份可用`,
+  "storage.onDefault": "新磁碟會放在叢集的預設儲存類別上。",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
-      ? `${name} 不能擴充磁碟區。需要更多空間時，先在可擴充的儲存類別上建立新磁碟區，把資料複製過去，再移除此磁碟區。`
-      : `${name} 不能擴充磁碟區，此叢集也沒有可擴充的儲存類別。需要更多空間時，請叢集管理員新增一個，例如 Longhorn。`,
-  "storage.reclaim.Delete": "刪除後資料不保留",
-  "storage.reclaim.Retain": "刪除後資料仍保留",
+      ? `${name} 不能擴充磁碟。需要更多空間時，先在可擴充的儲存類別上建立新磁碟，把資料複製過去，再移除此磁碟。`
+      : `${name} 不能擴充磁碟，此叢集也沒有可擴充的儲存類別。需要更多空間時，請叢集管理員新增一個，例如 Longhorn。`,
+  "common.view": "檢視",
+  "disk.title": "磁碟",
+  "disk.more": "其他磁碟",
+  "disk.moreHint": "一個服務可以使用多個磁碟",
+  "disk.add": "新增磁碟",
+  "disk.size": "容量",
+  "disk.sizeHint": "只能擴充，不能縮小",
+  "disk.newSizeHint": (grows) =>
+    grows === undefined
+      ? "之後能否擴充由叢集決定"
+      : grows
+        ? "之後可以擴充，不能縮小"
+        : "之後無法變更，請直接輸入需要的容量",
+  "disk.pathHint": "應用程式存放檔案的資料夾，寫在這裡的檔案才會保留",
+  "disk.moveHint": (downtime) =>
+    downtime === undefined
+      ? "應用程式存放檔案的資料夾"
+      : downtime
+        ? "應用程式存放檔案的資料夾，變更時服務會短暫中斷"
+        : "應用程式存放檔案的資料夾，變更時會逐一更換副本",
+  "disk.about": (parts) => parts.join("，"),
+  "disk.changed": (changes) => `已修改${changes}`,
+  "disk.volumeName": "YAML 裡的名稱",
+  "disk.volumeNameHint": "服務的設定用這個名稱指向磁碟",
+  "disk.fixed": (elsewhere) =>
+    elsewhere
+      ? "這個磁碟無法擴充。需要更多空間時，請新增可以擴充的磁碟，把檔案複製過去，再刪除這個磁碟。"
+      : "這個叢集的磁碟都無法擴充。需要更多空間時，請叢集管理員加入可以擴充的儲存空間。",
+  "disk.room.shared": (server) => `沒有上限，和${server ? ` ${server} ` : "伺服器"}共用空間`,
+  "disk.room.used": (used, whole) => `已使用 ${used}，共 ${whole}`,
+  "disk.room.full": (whole) => `${whole} 已用完`,
+  "disk.room.unknown": "容量不明",
+  "disk.serverUse": (server, used, whole) =>
+    `${server ? `${server} ` : "伺服器"}已使用 ${used}，共 ${whole}`,
+  "disk.serverFull": (server, share) =>
+    `${server ? `${server} ` : "伺服器"}的磁碟已使用 ${share}，用完後應用程式會無法寫入檔案。`,
+  "disk.place.copiesOn": (servers) => `${servers} 各存一份`,
+  "disk.place.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台伺服器各存一份`,
+  "disk.place.servers": (servers, n) =>
+    n === 1 ? `只在 ${servers}` : `每個副本的資料在各自的伺服器（${servers}）`,
+  "disk.place.oneServer": "只在一台伺服器",
+  "disk.place.firstUse": "存放在第一個副本啟動的伺服器",
+  "disk.place.anywhere": "不固定在某一台伺服器",
+  "disk.place.degraded": (ready, wanted) => `${wanted} 份資料中只有 ${ready} 份可用`,
+  "disk.survives": "一台伺服器故障時，資料仍可使用",
+  "disk.fails": (server) => `${server ? `${server} ` : "那台伺服器"}故障時，資料也無法使用`,
+  "disk.fact.room": "空間",
+  "disk.fact.usedBy": "用於",
+  "disk.fact.place": "存放位置",
+  "disk.fact.replicas": "副本",
+  "disk.eachReplica": (n, measured) => `${n} 個副本各有一個${measured ? "，上面是用量最高的" : ""}`,
+  "disk.usedBy": (service, path) => `${service} 的 ${path}`,
+  "disk.latestBackup": (at) => `最近的備份在${latinStart(at)}${at}`,
+  "disk.option.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台伺服器各存一份`,
+  "disk.option.copiesHint": (grows) => `一台故障時仍可使用${grows ? "，之後可以擴充" : ""}`,
+  "disk.option.one": "只存在一台伺服器",
+  "disk.option.oneHint": "讀寫較快，但伺服器故障時無法使用",
+  "disk.option.other": (by) => `由 ${by} 提供`,
+  "disk.option.otherHint": "資料的保存方式由這個儲存服務決定",
+  "disk.new.happens": "新增時會發生的事",
+  "disk.new.interrupts": (service) => `${service} 會短暫中斷`,
+  "disk.new.rolls": (service) => `${service} 會逐一更換副本`,
+  "disk.new.empty": (path) => `新磁碟是空的，${path ? `${path} ` : "這個路徑"}原有的檔案不會搬過去`,
+  "disk.new.shared": "容量沒有個別上限，和伺服器上的其他資料共用空間",
+  "disk.new.sameServer": (n) => `${n} 個副本共用這個磁碟，因此都要在同一台伺服器上執行`,
+  "disk.delete": "刪除磁碟",
+  "disk.delete.hint": "磁碟和裡面的檔案會一起刪除",
+  "disk.delete.title": (disk) => `刪除 ${disk}`,
+  "disk.delete.unused": (service, path) => `${service} 會讀不到 ${path} 裡的檔案。`,
+  "disk.delete.restorable": (at) => `最近的備份在${latinStart(at)}${at}，之後可以從備份還原檔案。`,
+  "disk.delete.noBackup": "這個磁碟沒有備份。",
+  "disk.delete.backupUnknown": "無法得知這個磁碟有沒有備份。",
+  "disk.delete.understood": (disk, kept) =>
+    kept ? `我了解服務會讀不到 ${disk} 裡的檔案` : `我了解 ${disk} 裡的檔案會刪除`,
+  "disk.delete.backUpFirst": "先備份",
   "storage.dataAfterDelete": (kept) =>
-    kept ? "刪除磁碟區後，資料仍會保留。" : "刪除磁碟區時，資料也會刪除。",
+    kept ? "刪除磁碟後，資料仍會保留。" : "刪除磁碟時，資料也會刪除。",
 
   "palette.title": "指令面板",
   "palette.search": "前往專案、服務、副本或網域",
@@ -1587,7 +1649,7 @@ export const zhTW: Messages = {
     `此容器最多執行 ${most} 分鐘，最後一個終端機關閉 ${after} 分鐘後就會刪除。`,
   "confirm.toolsReused": "你的 kubectl 終端機已在執行，會直接再次開啟。",
   "confirm.labelVolume": (claim) =>
-    `在 ${claim} 加上標籤和註解，之後只依此磁碟區自己的排程備份，不會重新啟動任何服務。`,
+    `在 ${claim} 加上標籤和註解，之後只依此磁碟自己的排程備份，不會重新啟動任何服務。`,
   "confirm.details": "把名稱、描述和圖示儲存到 Namespace 上。",
   "confirm.warnRestricted": "之後檢查變更時，會列出沒有達到「嚴格」安全標準的服務。服務照常運作。",
   "confirm.buildLimits": "把建置記憶體和 CPU 儲存到 Namespace 上。之後開始的建置會套用。",
@@ -1881,16 +1943,16 @@ export const zhTW: Messages = {
   "plan.outcome.up.count": (n) => `${n} 個不中斷`,
   "plan.effect.recreate": "先停止所有副本，再啟動新的",
   "plan.effect.onDelete": "舊副本刪除後才更新",
-  "plan.effect.dataStays": "資料保留在磁碟區上",
-  "plan.cost.dataStaysOne": (name, paths) => `${name} 在 ${paths} 的資料會保留在磁碟區上。`,
+  "plan.effect.dataStays": "資料保留在磁碟上",
+  "plan.cost.dataStaysOne": (name, paths) => `${name} 在 ${paths} 的資料會保留在磁碟上。`,
   "plan.cost.dataStays": (n) =>
-    n === 1 ? "磁碟區上的資料會保留。" : `有磁碟區的 ${n} 個服務，資料都會保留。`,
+    n === 1 ? "磁碟上的資料會保留。" : `有磁碟的 ${n} 個服務，資料都會保留。`,
   "plan.cost.undo": "套用後，可在通知中按「復原」調回原本的副本數。",
   "risk.interrupts": (names) => `${names} 替換副本時可能短暫中斷。`,
   "risk.scaleToZero": (names) => `${names} 會停止，再次調高副本數之前都不會提供服務。`,
   "risk.deletesKeys": "刪除的值無法在此處復原。",
   "risk.rollback": "目標版本之後對映像檔、變數、資源等設定的變更都會撤銷。",
-  "risk.storage": "磁碟區無法縮小，新增或移動掛載點會替換副本。",
+  "risk.storage": "磁碟擴充後無法縮小，變更掛載路徑會替換副本。",
   "risk.removesDomain": "移除網域後，傳送到該網域的請求不會再進入此專案。",
   "risk.opensPort": "網際網路上任何人都能連線到此連接埠，Zeabur 不會要求密碼。",
   "risk.deletes": "刪除後無法復原。",
@@ -1928,11 +1990,11 @@ export const zhTW: Messages = {
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 讀取設定檔或機密變數：回滾不會改動這些內容。`,
   "warn.storageClassUnknown": (claim: string) =>
-    `無法讀取磁碟區（${claim}）的 StorageClass：能否擴充由叢集決定。`,
+    `無法讀取磁碟（${claim}）的 StorageClass：能否擴充由叢集決定。`,
   "warn.readWriteOnceShared": (workload: string) =>
-    `${workload} 有多個副本，但 ReadWriteOnce 磁碟區只能掛在一個節點上，其他節點上的副本會無法啟動。`,
+    `${workload} 有多個副本，但這個磁碟只能在一台伺服器上使用，其他伺服器上的副本會無法啟動。`,
   "warn.readWriteOncePodShared": (workload: string) =>
-    `${workload} 有多個副本，但 ReadWriteOncePod 磁碟區一次只能給一個副本使用，其他副本會無法啟動。`,
+    `${workload} 有多個副本，但這個磁碟（ReadWriteOncePod）一次只能給一個副本使用，其他副本會無法啟動。`,
   "warn.deletesDependents": (owner: string, names: string) =>
     `也會刪除 ${owner} 擁有的物件：${names}。`,
   "warn.deletesOwned": (owner: string, names: string) =>
@@ -1949,16 +2011,15 @@ export const zhTW: Messages = {
   "warn.madeUnlisted":
     "你沒有權限列出 Zeabur 為此資料庫建立的所有物件，部分物件可能留下。請叢集管理員刪除剩下的物件。",
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 會啟動新的副本取代 ${pod}。`,
-  "warn.claimDataDeleted": (claim: string, volume: string) =>
-    `叢集會刪除磁碟區（${claim}）的資料：PersistentVolume ${volume} 的回收政策是 Delete。`,
+  "warn.claimDataDeleted": (claim: string, _volume: string) => `磁碟 ${claim} 裡的檔案會一起刪除。`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
-    `磁碟區（${claim}）的資料會留在 PersistentVolume ${volume}（回收政策 Retain），管理員移除之前都會保留。`,
+    `磁碟 ${claim} 裡的檔案不會刪除，會以 ${volume} 留在叢集中，直到管理員移除。`,
   "warn.claimDataUnlessRetained": (claim: string) =>
-    `磁碟區（${claim}）的資料會一起刪除；叢集設定成保留時，管理員還能救回。`,
+    `磁碟 ${claim} 裡的檔案會一起刪除。如果叢集設定為保留，管理員還能救回檔案。`,
   "warn.stillUsed": (name: string, names: string) =>
     `${names} 仍在讀取 ${name}：刪除後，新的副本無法啟動。`,
   "warn.claimStillMounted": (name: string, names: string) =>
-    `${names} 仍掛載磁碟區（${name}）：沒有副本使用之後，Kubernetes 才會移除。`,
+    `${names} 仍掛載磁碟（${name}）：沒有副本使用之後，Kubernetes 才會移除。`,
   "warn.ingressOpened": (names: string) => `不再隔離：${names} 會接受任何來源的流量。`,
   "warn.egressOpened": (names: string) => `不再限制：${names} 可以把流量送到任何地方。`,
   "warn.connectionsOpened": (pairs: string) => `恢復允許：${pairs}。`,
@@ -2035,18 +2096,18 @@ export const zhTW: Messages = {
   "confirm.rollback": (revision) =>
     `修訂版本 ${revision} 之後對映像檔、變數、資源等設定的變更都會撤銷。`,
   "confirm.notRolledBack": "回滾不會改動設定檔和機密變數的內容。",
-  "confirm.noShrink": "磁碟區擴充後就無法縮小。",
-  "confirm.addVolume": (size, service) => `${service} 會新增一個 ${size} 的磁碟區。`,
+  "confirm.noShrink": "磁碟擴充後就無法縮小。",
+  "confirm.addVolume": (size, service) => `${service} 會新增一個 ${size} 的磁碟。`,
   "confirm.addVolumeIn": (size, service, container) =>
-    `${service} 會新增一個 ${size} 的磁碟區，掛載到容器 ${container}。`,
+    `${service} 會新增一個 ${size} 的磁碟，掛載到容器 ${container}。`,
   "confirm.moveMount": (service, from, to) => `把 ${service} 的掛載從 ${from} 移到 ${to}。`,
   "confirm.readOnly": (path, service) => `把 ${service} 的 ${path} 設為唯讀。`,
   "confirm.writable": (path, service) => `把 ${service} 的 ${path} 設為可寫入。`,
   "confirm.mount": (service) => `修改 ${service} 的掛載。`,
   "confirm.removeVolume": (service, path) =>
-    `${service} 不再掛載 ${path}。磁碟區和其中的資料會保留。要釋放空間，請到「物件」刪除對應的磁碟。`,
+    `${service} 不再掛載 ${path}。磁碟和其中的資料會保留。要釋放空間，請到「物件」刪除對應的磁碟。`,
   "confirm.swapClaim": (service, from, to) =>
-    `${service} 會先停止，再改為掛載磁碟區 ${to}（取代 ${from}）並重新啟動，期間會短暫無法使用。`,
+    `${service} 會先停止，再改為掛載磁碟 ${to}（取代 ${from}）並重新啟動，期間會短暫無法使用。`,
   "confirm.probeSet.readiness": (service, check, period) =>
     `${check}成功之前，${service} 的副本不會收到流量（每 ${period} 秒檢查一次）。`,
   "confirm.probeSet.liveness": (service, check, period, failures) =>
@@ -2150,13 +2211,13 @@ export const zhTW: Messages = {
   "action.removeDomain": "移除網域",
   "action.rollback": (revision) => `回滾到修訂版本 ${revision}`,
   "action.grow": (size) => `擴充到 ${size}`,
-  "action.addVolume": "新增磁碟區",
+  "action.addVolume": "新增磁碟",
   "action.saveMount": "儲存掛載",
   "action.removeVariable": "移除變數",
-  "action.removeVolume": "移除磁碟區",
-  "action.swapClaim": "改掛磁碟區",
-  "action.deleteVolume": "刪除磁碟區",
-  "action.saveVolumes": "儲存磁碟區",
+  "action.removeVolume": "移除磁碟",
+  "action.swapClaim": "改掛磁碟",
+  "action.deleteVolume": "刪除磁碟",
+  "action.saveVolumes": "儲存磁碟",
   "action.saveHealthChecks": "儲存健康檢查",
   "action.scale": (replicas) => `調整為 ${replicas} 個副本`,
   "action.scaleMany": (n) => `調整 ${n} 個服務`,
@@ -2292,17 +2353,13 @@ export const zhTW: Messages = {
   "form.probePreset": (port: string) => `HTTP，連接埠 ${port}`,
   "form.requestAboveLimit": "保留量不能高於上限。",
   "form.computeBlocked": "修正運算資源後才能儲存。",
-  "form.size": "大小",
-  "form.sizeHint": "只能擴充，不能縮小。",
   "form.readOnly": "唯讀",
-  "form.addVolume": "新增磁碟區",
-  "form.volumeName": "名稱",
-  "form.statefulVolumes": "StatefulSet 的磁碟區在建立時就固定了。",
+  "form.statefulVolumes": "StatefulSet 的磁碟在建立時就固定了，無法新增或移除",
   "form.advanced": "進階",
   "form.claimName": "磁碟名稱",
   "form.claimNameHint": "會建立新的磁碟，名稱不能和已有的重複。",
   "form.accessMode": "存取模式",
-  "form.accessModeHint": "多節點模式需要儲存空間支援。",
+  "form.accessModeHint": "多台伺服器共用的模式需要儲存空間支援。",
   "ops.managedEdit": (tool: string) => `由 ${tool} 管理，請在 ${tool} 的來源修改`,
 
   // 編輯
@@ -2514,7 +2571,7 @@ export const zhTW: Messages = {
   "backups.settings.object": "排程",
   "backups.settings.provider": "備份工具",
   "backups.settings.keys": "儲存金鑰",
-  "backups.volume.inProject": "備份專案時，也會一併備份此磁碟區。",
+  "backups.volume.inProject": "備份專案時，也會一併備份此磁碟。",
   "backups.paused": "已暫停",
   "backups.succeeded": "成功",
   "backups.partiallyFailed": "部分失敗",
@@ -2523,9 +2580,9 @@ export const zhTW: Messages = {
   "backups.unknown": "不明",
   "backups.veleroVolumesNeedSnapshots": "磁碟區資料需搭配快照",
   "backups.scheduledOf": (scheduled, total) => `${scheduled}/${total} 有排程`,
-  "backups.volume.set": "備份此磁碟區",
+  "backups.volume.set": "備份此磁碟",
   "backups.volume.body":
-    "會依排程將此磁碟區的檔案複製到 S3 相容儲存空間。金鑰和儲存庫密碼存放在此專案的機密變數，移除 Zeabur 後備份也會照常執行。",
+    "會依排程將此磁碟的檔案複製到 S3 相容儲存空間。金鑰和儲存庫密碼存放在此專案的機密變數，移除 Zeabur 後備份也會照常執行。",
   "backups.volume.folderHint": (folder) => `留白時使用 ${folder}。`,
   "backups.volume.keepLast": "保留最新幾份",
   "backups.volume.keepDaily": "每日備份保留天數",
@@ -2533,7 +2590,7 @@ export const zhTW: Messages = {
   "backups.volume.problem.keep": "請填整數：1 到 365 天、最新最多 100 份、最多 520 週。",
   "backups.volume.password": (secret) =>
     `Zeabur 會產生儲存庫密碼，存放在機密變數 ${secret}。沒有此密碼就無法讀取備份，請另存一份。`,
-  "backups.volume.root": "此服務以 root 執行，備份也以 root 執行，所以能讀取磁碟區中的每個檔案。",
+  "backups.volume.root": "此服務以 root 執行，備份也以 root 執行，所以能讀取磁碟中的每個檔案。",
   "backups.volume.user": (user: number) =>
     `備份和服務一樣以使用者 ${user} 執行，符合「嚴格」安全性。`,
   "backups.volume.imageUser":
@@ -2545,8 +2602,8 @@ export const zhTW: Messages = {
   "backups.volume.planStop": (claim) => `停止備份 ${claim}`,
   "backups.volume.stopSaid": (claim, secret) =>
     `不再備份 ${claim}。已完成的備份會留在儲存貯體，機密變數 ${secret} 也會保留還原所需的密碼。`,
-  "backups.volume.long": "此磁碟區的名稱超過 63 個字元，無法備份。",
-  "backups.volume.notInstalled": "此叢集還不能備份磁碟區，可請管理員安裝需要的元件。",
+  "backups.volume.long": "此磁碟的名稱超過 63 個字元，無法備份。",
+  "backups.volume.notInstalled": "此叢集還不能備份磁碟，可請管理員安裝需要的元件。",
   "backups.volume.openK8up": "開啟元件",
   "backups.volume.planNow": (claim) => `立即備份 ${claim}`,
   "backups.volume.keeps": (list) => `保留${latinStart(list)}${list}`,
@@ -2562,13 +2619,13 @@ export const zhTW: Messages = {
   "volumeRestore.check": "還原失敗時也可能顯示完成，使用前先確認檔案",
   "volumeRestore.swapTitle": (service, into) => `把 ${service} 改掛到 ${into}`,
   "volumeRestore.swapDowntime": (service) => `${service} 會先停止再啟動，期間短暫無法使用。`,
-  "volumeRestore.keep": (claim) => `原本的磁碟區 ${claim} 會繼續保留，不需要時請刪除。`,
+  "volumeRestore.keep": (claim) => `原本的磁碟 ${claim} 會繼續保留，不需要時請刪除。`,
   "volumeRestore.startTitle": (service) => `啟動 ${service}`,
   "volumeRestore.inPlaceTitle": (claim) => `把 ${claim} 還原到原處`,
-  "volumeRestore.newTitle": (claim) => `從 ${claim} 的備份點建立新磁碟區`,
+  "volumeRestore.newTitle": (claim) => `從 ${claim} 的備份點建立新磁碟`,
   "volumeRestore.asUser": "還原與備份以同一個使用者身分執行。",
   "volumeRestore.warnRepo": "能還原的人，也能讀取此專案備份儲存庫中的所有備份。",
-  "volumeRestore.name": "新磁碟區名稱",
+  "volumeRestore.name": "新磁碟名稱",
   "volumeRestore.sameAs": (size, storageClass) =>
     `大小和儲存類別與原本相同：${size}、${storageClass}。`,
   "volumeRestore.badName": "只能用小寫英文字母、數字和「-」，也不能和原本的名稱相同。",
@@ -3925,12 +3982,12 @@ export const zhTW: Messages = {
   "gate.action.changeConfig": "變更設定檔",
   "gate.action.changeDomains": "變更網域",
   "gate.action.createServices": "新增 Kubernetes Service",
-  "gate.action.changeStorage": "變更磁碟區",
+  "gate.action.changeStorage": "變更磁碟",
   "gate.action.changeDatabases": "變更資料庫",
   "gate.action.changeObjectStorage": "變更物件儲存",
   "gate.action.backUpDatabases": "備份資料庫",
-  "gate.action.backUpVolumes": "備份磁碟區",
-  "gate.action.restoreVolumes": "還原磁碟區",
+  "gate.action.backUpVolumes": "備份磁碟",
+  "gate.action.restoreVolumes": "還原磁碟",
   "gate.action.openTerminal": "開啟終端機",
   "gate.action.portForward": "轉送連接埠",
   "gate.action.changeNetworkPolicies": "變更 NetworkPolicy",
@@ -4336,7 +4393,7 @@ export const zhTW: Messages = {
   "settings.group.source": "來源與版本",
   "settings.group.compute": "副本與資源",
   "settings.group.resources": "資源",
-  "settings.group.storage": "磁碟區與排程",
+  "settings.group.storage": "磁碟與排程",
   "settings.group.run": "執行方式",
   "settings.group.name": "名稱",
   "settings.group.nameAndDelete": "名稱與刪除",
@@ -4372,15 +4429,12 @@ export const zhTW: Messages = {
   "form.probeAsks": (how, port) => `連接埠 ${port} 的 ${how}`,
   "form.probeNow": (check, every, failures) =>
     `${check}，每 ${every} 秒檢查一次，連續 ${failures} 次失敗才算未通過`,
-  "storage.none": "沒有掛載磁碟區，重新啟動後檔案會遺失",
-  "storage.said.added": (path) => `新增磁碟區 ${path}`,
-  "storage.said.removed": (path) => `卸載磁碟區 ${path}`,
-  "storage.said.changed": (path, changes) => `磁碟區 ${path}：${changes}`,
-  "storage.dropNew": "不新增",
-  "storage.unmounts": "套用後卸載，資料會保留",
-  "storage.unmount": "卸載磁碟區",
-  "storage.unmountHint": "服務無法再讀取這些檔案，磁碟區和資料仍保留在專案中",
-  "storage.editTitle": (path) => `編輯磁碟區 ${path}`,
+  "storage.none": "沒有磁碟，重新啟動後檔案會遺失",
+  "storage.said.removed": (path) => `卸載磁碟 ${path}`,
+  "storage.said.changed": (path, changes) => `磁碟 ${path}：${changes}`,
+  "storage.unmounts": "套用後卸載，檔案會保留",
+  "storage.unmount": "卸載磁碟",
+  "storage.unmountHint": "服務會讀不到這些檔案，磁碟和檔案仍保留在專案中",
   "buildSource.fromSource": "改用原始程式碼建置",
   "stopBuilding.hint": "服務會繼續使用目前的映像檔",
   "stopBuilding.stop": "停止建置",
@@ -4955,11 +5009,11 @@ export const zhTW: Messages = {
   "preview.interrupts": "可能短暫中斷。",
   "preview.dataLoss": "會遺失的資料",
   "preview.loss.claimDeleted": (claim, paths) =>
-    `會刪除磁碟區 ${claim}${paths ? `，以及 ${paths} 裡的資料` : ""}。`,
+    `會刪除磁碟 ${claim}${paths ? `，以及 ${paths} 裡的資料` : ""}。`,
   "preview.loss.emptyDir": (name, volume, paths) =>
     `${name} 把 ${paths || volume} 放在暫存空間，替換副本時會清空。`,
   "preview.loss.statefulSet": (name, claim) =>
-    `${name} 會刪除從 ${claim} 建立的磁碟區，資料也會一起刪除。`,
+    `${name} 會刪除從 ${claim} 建立的磁碟，資料也會一起刪除。`,
   "preview.removals": "會移除的設定",
   "preview.removal": (path, name) => `會從 ${name} 移除 ${path}，目前是`,
   "preview.leftOut": "（你編輯時沒有保留）",

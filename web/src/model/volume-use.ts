@@ -45,8 +45,22 @@ export function missingReason(
   return state === "installed" ? "not-collected" : state
 }
 
-const belongs = (claim: string, template: string, workload: string) =>
-  claim === template || claim.startsWith(`${template}-${workload}-`)
+/** Whether `claim` is `template` itself, or the claim a replica of `workload` made from it. */
+function belongs(claim: string, template: string, workload: string): boolean {
+  if (claim === template) return true
+  const made = `${template}-${workload}-`
+  return claim.startsWith(made) && /^\d+$/.test(claim.slice(made.length))
+}
+
+/** What a mount is measured by: a StatefulSet's claim template, else the claim itself. */
+export const measuredBy = (mount: Mount) => mount.claimName ?? claimOf(mount)
+
+/** Whether `claim` holds data of `mount`: one claim, or one for each replica of a StatefulSet. */
+export const claimBehind = (
+  { kind, name }: Pick<Service, "kind" | "name">,
+  mount: Mount,
+  claim: string,
+) => (kind === "StatefulSet" ? belongs(claim, measuredBy(mount), name) : claim === claimOf(mount))
 
 /** The fullest claim behind one mount, or nothing when none was measured. */
 export function volumeFill(
