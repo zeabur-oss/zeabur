@@ -528,6 +528,8 @@ export const serverZhCn = {
     `让 ${p.endpoint ?? ""} 的 selector 匹配 ${p.service ?? ""} 的标签，或让路由改为指向 ${p.service ?? ""} 自己的私有地址。`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径不在任何卷上，每次替换副本，数据都会丢失。`,
+  "sentence.gap.ephemeralData.statefulSet": (p: P) =>
+    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径没有会保留数据的卷，每次替换副本，数据都会丢失。此服务创建后就无法再添加卷。请先导出数据、删除服务，再重新创建并把卷挂载到 ${p.path ?? ""}。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此卷会随副本一起删除，每次替换副本，数据都会丢失。`,
 }

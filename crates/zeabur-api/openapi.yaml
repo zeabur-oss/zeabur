@@ -1992,6 +1992,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/alerts":
     get:
       tags:
@@ -21926,6 +21931,7 @@ components:
       - yamlEdit
       - removesDomain
       - isolates
+      - isolatesProject
       - opensPort
       - deletes
     RoleRule:

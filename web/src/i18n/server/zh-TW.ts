@@ -532,6 +532,8 @@ export const serverZhTw = {
     `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 的標籤，或讓路由改指向 ${p.service ?? ""} 自己的私有位址。`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此路徑不在任何磁碟區上，每次更換副本，資料都會遺失。`,
+  "sentence.gap.ephemeralData.statefulSet": (p: P) =>
+    `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此路徑沒有會保留資料的磁碟區，每次更換副本，資料都會遺失。此服務建立後就無法再新增磁碟區。請先匯出資料、刪除服務，再重新建立並把磁碟區掛載到 ${p.path ?? ""}。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此磁碟區會隨副本一起刪除，每次更換副本，資料都會遺失。`,
 }

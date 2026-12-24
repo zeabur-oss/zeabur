@@ -11067,6 +11067,7 @@ export const RiskReason = {
   yamlEdit: "yamlEdit",
   removesDomain: "removesDomain",
   isolates: "isolates",
+  isolatesProject: "isolatesProject",
   opensPort: "opensPort",
   deletes: "deletes",
 } as const
