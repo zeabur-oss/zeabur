@@ -37,7 +37,7 @@ use utoipa::ToSchema;
 )]
 use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
-use zeabur_model::{Health, ServiceStatus, Status as ApiStatus};
+use zeabur_model::{Health, Provenance, ServiceStatus, Status as ApiStatus};
 
 use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
 use crate::databases::{self, Connection, State};
@@ -205,6 +205,11 @@ pub struct ObjectStorage {
     pub origin: zeabur_model::ObjectReference,
     /// Its name.
     pub name: String,
+    /// The name to show in place of `name`, from the object's display-name annotation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Which tool manages the object, if any.
+    pub provenance: Provenance,
     /// How it is, for its status dot and word.
     #[serde(rename = "status", serialize_with = "databases::serialize_status")]
     #[schema(value_type = ServiceStatus)]
@@ -880,6 +885,8 @@ pub fn object_storage(
         .then(|| ready_message(&listed))
         .flatten();
     Ok(ObjectStorage {
+        display_name: databases::display_name(&seaweed.metadata),
+        provenance: zeabur_graph::provenance(&seaweed.metadata),
         origin: zeabur_model::ObjectReference::complete(
             API_VERSION,
             "Seaweed",
@@ -922,6 +929,8 @@ impl ObjectStorage {
     pub fn unreadable(namespace: &str, seaweed: &DynamicObject, error: &NotReadable) -> Self {
         let name = name_of(seaweed);
         Self {
+            display_name: databases::display_name(&seaweed.metadata),
+            provenance: zeabur_graph::provenance(&seaweed.metadata),
             origin: zeabur_model::ObjectReference::complete(
                 API_VERSION,
                 "Seaweed",

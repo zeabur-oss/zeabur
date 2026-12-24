@@ -325,6 +325,8 @@ pub fn database(
     let (connection, app) = connection(namespace, &name, spec);
     let image = filled(spec.image.as_ref());
     Ok(Database {
+        display_name: databases::display_name(&object.metadata),
+        provenance: zeabur_graph::provenance(&object.metadata),
         group: None,
         origin: zeabur_model::ObjectReference::complete(
             "k8s.mariadb.com/v1alpha1",

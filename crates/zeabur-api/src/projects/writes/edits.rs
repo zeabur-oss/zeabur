@@ -43,7 +43,9 @@ pub(super) async fn edited_objects(
                 && resource.resource != "namespaces"
             {
                 (resource, name)
-            } else if let Change::RestartRoot { resource, name } = change {
+            } else if let Change::RestartRoot { resource, name }
+            | Change::SetRootDisplayName { resource, name, .. } = change
+            {
                 (resource, name)
             } else {
                 continue;

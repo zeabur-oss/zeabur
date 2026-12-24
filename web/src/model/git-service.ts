@@ -6,7 +6,7 @@ import type { Build } from "@/model/builds"
 import { textProblem } from "@/model/rules"
 import {
   hostProblem,
-  portProblem,
+  servedPortProblem,
   serviceNameProblem,
   type ImageService,
 } from "@/model/image-service"
@@ -142,7 +142,7 @@ export function builtProblems(
 ) {
   return {
     name: serviceNameProblem(form.name, taken),
-    port: portProblem(form.port),
+    port: servedPortProblem(form.port, form.publicUrl),
     host: form.publicUrl ? hostProblem(form.host) : undefined,
     directory: pathProblem(form.directory),
     dockerfile: pathProblem(form.dockerfile),
@@ -221,6 +221,13 @@ export function buildPaths(form: Pick<BuiltService, "method" | "directory" | "do
     ...(directory ? { directory } : {}),
     ...(dockerfile ? { dockerfile } : {}),
   }
+}
+
+/** The branch and folder the build reads, left out for the repository's own. */
+export function sourceFolder(form: Pick<GitSource, "branch" | "directory">) {
+  const branch = form.branch.trim()
+  const directory = cleanPath(form.directory)
+  return { ...(branch ? { branch } : {}), ...(directory ? { directory } : {}) }
 }
 
 /** The Build the form asks for, reading the repository. */

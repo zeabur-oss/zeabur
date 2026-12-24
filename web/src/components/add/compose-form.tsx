@@ -1,23 +1,27 @@
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { useNavigate, useRouter } from "@tanstack/react-router"
 import { useId, useState, type ReactNode } from "react"
 
 import { TrimmedInput } from "@/components/form-field"
 import { toProblem } from "@/api/client"
-import * as zeabur from "@/api/zeabur"
 import {
   capabilitiesQuery,
   clusterQuery,
+  composeConversionQuery,
   creatableQuery,
   databasesQuery,
   nodesQuery,
   objectStorageQuery,
   templatesQuery,
 } from "@/api/queries"
+import { useCheck, type Check } from "@/components/add/check"
+import { CreateForm, madeDomain } from "@/components/add/create-form"
+import type { Made } from "@/components/add/deploy-layout"
+import { useSettled } from "@/components/add/image-port"
 import { useTakenNames } from "@/components/add/taken"
 import { useGates } from "@/components/gate"
-import { PlanDrawer } from "@/components/plan/plan-drawer"
-import { usePlanStep } from "@/components/plan/planner"
+import { useDeploy } from "@/components/plan/deploy"
+import type { PlanAsk } from "@/components/plan/planner"
 import { TextFile } from "@/components/text-file"
 import { useT, type Translate } from "@/i18n"
 import {
@@ -47,8 +51,6 @@ import {
   serviceNameProblem,
   suggestedHost,
 } from "@/model/image-service"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
@@ -102,15 +104,23 @@ export function providerStates(
   return states
 }
 
-/** The file as the server reads it, and whether the text changed since. */
+/** The file as the server reads it, once its text stops changing. While a change is read, the
+ * services of the last text stay. */
 function useConversion(project: string, yaml: string, envFiles: Files) {
-  const [read, setRead] = useState<{ conversion: Conversion; source: string }>()
-  const source = JSON.stringify([yaml, envFiles])
-  const convert = useMutation({
-    mutationFn: async () => await zeabur.convertCompose(project, { yaml, envFiles }),
-    onSuccess: (conversion) => setRead({ conversion, source }),
+  const key = JSON.stringify([yaml, envFiles])
+  const settled = useSettled(key)
+  const [text, files] = JSON.parse(settled) as [string, Files]
+  const empty = yaml.trim() === ""
+  const query = useQuery({
+    ...composeConversionQuery(project, { yaml: text, envFiles: files }),
+    enabled: !empty && settled === key,
+    placeholderData: keepPreviousData,
   })
-  return { convert, conversion: read?.conversion, stale: !!read && read.source !== source }
+  return {
+    conversion: empty ? undefined : query.data,
+    error: !empty && settled === key ? query.error : null,
+    reading: !empty && (settled !== key || query.isPending || query.isPlaceholderData),
+  }
 }
 
 /** What each service offers, and what the person chose for it. */
@@ -148,14 +158,14 @@ function differencesOf(
 
 /** "Docker Compose": the server reads the file; each service is planned as the "Docker image"
  * form plans one, and each database image as the database form, in one plan. */
-export function ComposeDrawer({ project, onClose }: { project: string; onClose: () => void }) {
+export function ComposeForm({ project }: { project: string }) {
   const t = useT()
   const navigate = useNavigate()
+  const router = useRouter()
   const context = useComposeContext(project)
   const [yaml, setYaml] = useState("")
   const [envFiles, setEnvFiles] = useState<Files>({})
-  const [tried, setTried] = useState(false)
-  const { convert, conversion, stale } = useConversion(project, yaml, envFiles)
+  const { conversion, error, reading } = useConversion(project, yaml, envFiles)
   const { offers, offered, choices, setUnmanaged, setAll, setPublished } = useChoices(
     conversion,
     context,
@@ -167,55 +177,27 @@ export function ComposeDrawer({ project, onClose }: { project: string; onClose: 
   })
   const made = (conversion?.services ?? []).filter((s) => s.image)
   const problems = problemsOf(t, made, choices.published, context.taken)
-  const planner = usePlanStep(project, onClose, () => {
-    void navigate({ to: "/projects/$project", params: { project } })
+  const check = useCheck(reading || !!error || made.length === 0 || problems.size > 0)
+  const place = { to: "/projects/$project", params: { project } } as const
+  const deployment = useDeploy(project, () => void navigate(place))
+  const ask = (): PlanAsk => ({
+    title: t("add.composePlan", made.length),
+    via: "compose",
+    view: router.buildLocation(place).href,
+    changes: conversion ? composeChanges(conversion, choices, { project, ...context }) : [],
+    notes: conversion ? notesOf(t, conversion, offers, diffs, choices.managed, envFiles) : [],
   })
-  const review = () => {
-    setTried(true)
-    if (!conversion || problems.size > 0 || made.length === 0) return
-    planner.plan({
-      title: t("add.composePlan", made.length),
-      via: "compose",
-      changes: composeChanges(conversion, choices, { project, ...context }),
-      notes: notesOf(t, conversion, offers, diffs, choices.managed, envFiles),
-    })
-  }
   return (
-    <PlanDrawer
-      step={planner}
-      onClose={onClose}
-      title={t("add.composeTitle")}
-      description={t("add.composeBody", project)}
-      footer={
-        <Footer
-          ready={conversion !== undefined && !stale}
-          pending={convert.isPending}
-          empty={yaml.trim() === ""}
-          onRead={() => convert.mutate()}
-          onReview={review}
-          onClose={onClose}
-        />
-      }
-    >
-      <div className="flex flex-col gap-6">
-        <TextFile
-          label={t("add.composeFile")}
-          hint={t("add.composeHint")}
-          upload={t("add.composeUpload")}
-          value={yaml}
-          rows={10}
-          placeholder={"services:\n  web:\n    image: ghcr.io/acme/web:1.4"}
-          onChange={setYaml}
-          autoFocus
-        />
-        <EnvFiles
-          conversion={conversion}
-          files={envFiles}
-          onChange={(path, text) => setEnvFiles((files) => ({ ...files, [path]: text }))}
-        />
-        <ReadError error={convert.error} />
-        {stale ? <Note>{t("add.composeChanged")}</Note> : null}
-        {conversion ? (
+    <CreateForm
+      project={project}
+      check={check}
+      ask={ask}
+      deployment={deployment}
+      reading={reading}
+      action={t("action.deploy")}
+      made={madeOf(t, made, offers, choices, context.domains)}
+      below={
+        conversion ? (
           <Services
             project={project}
             conversion={conversion}
@@ -225,57 +207,89 @@ export function ComposeDrawer({ project, onClose }: { project: string; onClose: 
             choices={choices}
             suffix={context.domains.suffixes?.[0]}
             publicUrl={context.options.publicUrl}
-            problems={tried ? problems : new Map()}
+            problems={check.tried ? problems : new Map()}
             onManaged={(name, on) => setUnmanaged((names) => toggled(names, name, !on))}
             onAll={setAll}
             onHost={(name, host) => setPublished((hosts) => withHost(hosts, name, host))}
           />
-        ) : null}
-      </div>
-    </PlanDrawer>
+        ) : null
+      }
+    >
+      <ComposeFiles
+        yaml={yaml}
+        onYaml={setYaml}
+        error={error}
+        check={check}
+        conversion={conversion}
+        envFiles={envFiles}
+        onEnvFile={(path, text) => setEnvFiles((files) => ({ ...files, [path]: text }))}
+      />
+    </CreateForm>
   )
 }
 
-function Footer({
-  ready,
-  pending,
-  empty,
-  onRead,
-  onReview,
-  onClose,
+/** The file, and the `env_file`s it names. */
+function ComposeFiles({
+  yaml,
+  onYaml,
+  error,
+  check,
+  conversion,
+  envFiles,
+  onEnvFile,
 }: {
-  ready: boolean
-  pending: boolean
-  empty: boolean
-  onRead: () => void
-  onReview: () => void
-  onClose: () => void
+  yaml: string
+  onYaml: (yaml: string) => void
+  error: unknown
+  check: Check
+  conversion: ReturnType<typeof useConversion>["conversion"]
+  envFiles: Files
+  onEnvFile: (path: string, text: string) => void
 }) {
   const t = useT()
   return (
-    <div className="ml-auto flex gap-2">
-      <Button variant="ghost" size="sm" onClick={onClose}>
-        {t("edit.cancel")}
-      </Button>
-      {ready ? (
-        <Button size="sm" onClick={onReview}>
-          {t("edit.review")}
-        </Button>
-      ) : (
-        <Button size="sm" onClick={onRead} disabled={empty || pending}>
-          {pending ? t("add.composeReading") : t("add.composeRead")}
-        </Button>
-      )}
-    </div>
+    <>
+      <TextFile
+        label={t("add.composeFile")}
+        hint={t("add.composeHint")}
+        upload={t("add.composeUpload")}
+        value={yaml}
+        rows={10}
+        placeholder={"services:\n  web:\n    image: ghcr.io/acme/web:1.4"}
+        errors={
+          error
+            ? [toProblem(error).detail]
+            : check.shown(yaml.trim() === "", () => t("add.problem.compose"))
+        }
+        onChange={onYaml}
+        autoFocus
+      />
+      <EnvFiles conversion={conversion} files={envFiles} onChange={onEnvFile} />
+    </>
   )
 }
 
-const ReadError = ({ error }: { error: Error | null }) =>
-  error ? (
-    <Alert variant="destructive" role="alert">
-      <AlertDescription>{toProblem(error).detail}</AlertDescription>
-    </Alert>
-  ) : null
+/** Each service of the file, as what runs it, and the domains it gets; before a file is read, that
+ * they will be listed. */
+function madeOf(
+  t: Translate,
+  services: ComposeService[],
+  offers: Map<string, Offer>,
+  { managed, published }: ComposeChoices,
+  domains: Parameters<typeof madeDomain>[2],
+): Made[] {
+  if (services.length === 0)
+    return [{ name: t("deploy.composeServices"), detail: t("deploy.composeLater") }]
+  return services.flatMap((service) => {
+    const offer = offers.get(service.name)
+    if (managed.has(service.name) && offersEngine(offer))
+      return [{ name: service.name, detail: managedName(t, offer.engine) }]
+    return [
+      { name: service.name, detail: service.image ?? "" },
+      ...madeDomain(t, published.get(service.name) ?? "", domains),
+    ]
+  })
+}
 
 const offersEngine = (offer: Offer): offer is { engine: Managed } =>
   offer !== undefined && "engine" in offer
@@ -548,14 +562,14 @@ function PublicDomain({
   return (
     <span className="flex flex-col gap-2">
       <Toggle checked={host !== undefined} onChange={(on) => onHost(on ? suggested : undefined)}>
-        {t("add.publicUrl")}
+        {t("deploy.public")}
       </Toggle>
       {host === undefined ? null : (
         <TrimmedInput
           size="sm"
           mono
           inputMode="url"
-          aria-label={t("add.publicUrl")}
+          aria-label={t("deploy.public")}
           value={host}
           placeholder={placeholder}
           autoComplete="off"
@@ -579,6 +593,7 @@ function ServiceFacts({ service }: { service: ComposeService }) {
       : "",
     service.dependsOn.length > 0 ? t("add.composeWaits", service.dependsOn.join(sep)) : "",
     ...service.findings.map((f) => findingText(t, f, service)),
+    ...mentions(t, service),
   ].filter(Boolean)
   return lines.map((line) => (
     <span key={line} className="type-meta text-muted-foreground">
@@ -665,11 +680,15 @@ function serviceNotes(
   return [
     ...(kept && service.image ? [keptText(t, kept, service.image, service)] : []),
     ...service.findings.map((f) => findingText(t, f, service)),
-    ...service.variables
-      .filter((v) => v.refers?.part === "mention")
-      .map((v) => t("add.composeMention", v.name, v.refers?.service ?? "")),
+    ...mentions(t, service),
   ]
 }
+
+/** Variables that name another service in a form Zeabur does not rewrite. */
+const mentions = (t: Translate, service: ComposeService) =>
+  service.variables
+    .filter((v) => v.refers?.part === "mention")
+    .map((v) => t("add.composeMention", v.name, v.refers?.service ?? ""))
 
 /** What the plan cannot say itself: what is left out and why. */
 function notesOf(

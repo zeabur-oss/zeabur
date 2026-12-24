@@ -1915,6 +1915,19 @@ export type Change =
       workload: WorkloadRef
     }
   | {
+      /**
+       * The display name. Omit it or leave it blank to show the object's name again.
+       * @maxLength 64
+       * @nullable
+       */
+      displayName?: string | null
+      /** Its name. */
+      name: string
+      op: "setRootDisplayName"
+      /** The root's resource. */
+      resource: ResourceRef
+    }
+  | {
       /** On or off. */
       enabled: boolean
       op: "configReload"
@@ -6854,6 +6867,18 @@ export type PodSummary = {
 }
 
 /**
+ * Which tool manages an object, if any.
+ */
+export type Provenance = {
+  /**
+   * The `app.kubernetes.io/managed-by` label, verbatim.
+   * @nullable
+   */
+  managedBy?: string | null
+  tool?: Tool | null
+}
+
+/**
  * The backup a database was made from, as Zeabur noted it on the object when it planned the
  * restore.
  */
@@ -6940,6 +6965,11 @@ export type Database = {
    * @nullable
    */
   createdAt?: string | null
+  /**
+   * The name to show in place of `name`, from the object's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
   /** The engine. */
   engine: DatabaseEngine
   /**
@@ -6999,6 +7029,8 @@ export type Database = {
    * @nullable
    */
   primary?: string | null
+  /** Which tool manages the object, if any. */
+  provenance: Provenance
   /** The provider (module id). */
   provider: string
   readiness?: ObjectReadiness | null
@@ -7958,18 +7990,6 @@ export type Port = {
 }
 
 /**
- * Which tool manages an object, if any.
- */
-export type Provenance = {
-  /**
-   * The `app.kubernetes.io/managed-by` label, verbatim.
-   * @nullable
-   */
-  managedBy?: string | null
-  tool?: Tool | null
-}
-
-/**
  * A Kubernetes Service selecting workloads' pods: how they are reached inside the cluster.
  */
 export type Endpoint = {
@@ -8860,6 +8880,24 @@ export type InspectRequest = {
    */
   pullSecret?: string | null
   registry?: RegistryLogin | null
+}
+
+/**
+ * The part of a repository to look into.
+ */
+export type InspectSourceRequest = {
+  /**
+   * The branch; the default one without it.
+   * @nullable
+   */
+  branch?: string | null
+  /**
+   * The folder to build, from the repository's root.
+   * @nullable
+   */
+  directory?: string | null
+  /** The repository's address, `https://…`, `ssh://…` or `git@host:path`. */
+  url: string
 }
 
 /**
@@ -12181,6 +12219,11 @@ export type SeaweedObjectStorage = {
    */
   createdAt?: string | null
   /**
+   * The name to show in place of `name`, from the object's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
+  /**
    * The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
    * only what needs it: the connection without a key it may be, a shown list without them.
    */
@@ -12212,6 +12255,8 @@ export type SeaweedObjectStorage = {
    * cannot be read.
    */
   pods: PodSummary[]
+  /** Which tool manages the object, if any. */
+  provenance: Provenance
   readiness?: ObjectReadiness | null
   /** Pods ready. */
   ready: number
@@ -12943,6 +12988,23 @@ export type SignInSetting = {
   storedIn: ObjectReference
   /** How many teams share the cluster. */
   teams: Teams
+}
+
+/**
+ * What the folder of a repository says about building it.
+ */
+export type SourceInspection = {
+  /**
+   * Whether the folder has a `Dockerfile`. Absent when Zeabur could not look: the repository is
+   * private or not on GitHub, or GitHub did not answer.
+   * @nullable
+   */
+  dockerfile?: boolean | null
+  /**
+   * The ports the `Dockerfile` declares with `EXPOSE` in its last stage; empty when it declares
+   * none or was not read.
+   */
+  exposedPorts: ExposedPort[]
 }
 
 /**
@@ -15872,6 +15934,25 @@ export const listProjectGateways = async (
   return zeaburFetch<ProjectGateways>(getListProjectGatewaysUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getInspectGitSourceUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/git/inspect`
+}
+
+/**
+ * @summary Looks for a `Dockerfile` in a public repository on GitHub, and reads the ports it declares.
+Refused with `403` unless the person may create Deployments in the project.
+ */
+export const inspectGitSource = async (
+  project: ProjectName,
+  inspectSourceRequest: InspectSourceRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SourceInspection> => {
+  return zeaburFetch<SourceInspection>(getInspectGitSourceUrl(project), {
+    ...options,
+    ...jsonRequestOptions("POST", inspectSourceRequest, options?.headers),
   })
 }
 

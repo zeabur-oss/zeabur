@@ -567,18 +567,23 @@ export const en = {
     "A project is a Kubernetes namespace shown in Zeabur. Create one, or use an existing namespace below.",
   "projects.new": "New project",
   "projects.newBody":
-    "A project keeps related services and databases together. You review it before it's created.",
-  "projects.newWhat": "In Kubernetes, a project is a namespace with the Zeabur project label.",
-  "projects.newWhatLabel": "What a project is in Kubernetes",
+    "A project keeps related services and databases together. After you create it, you can add services.",
   "projects.newName": "Name",
-  "projects.newNameHint": "It becomes the namespace's name, which can't change later.",
-  "projects.newDisplayName": "Display name",
-  "projects.newDisplayNameHint": "Optional. Shown in place of the name.",
+  "projects.newNameExample": "For example: Online Shop",
+  "projects.create": "Create project",
+  "projects.clusterName": "Name in the cluster",
+  "projects.clusterNameHint":
+    "Lowercase letters, digits and hyphens. It is used in addresses and kubectl commands, and can't change later.",
+  "projects.clusterNameIs": "Its name in the cluster is",
+  "projects.clusterNameFixed": ", which can't change later.",
+  "projects.clusterNameChange": "Change",
+  "projects.nameUsed": (name: string) => `${name} is already in use. `,
   "projects.problem.empty": "Enter a name.",
   "projects.problem.invalid":
     "Use only lowercase letters, digits, and hyphens, and start and end with a letter or digit.",
   "projects.problem.long": "At most 63 characters.",
-  "projects.problem.taken": "A namespace of this name exists. Use the existing namespace instead.",
+  "projects.problem.taken": "This name is in use. Choose another one.",
+  "projects.problem.noClusterName": "Enter a name in Latin letters, such as online-shop.",
   "projects.planNew": (name: string) => `Create project ${name}`,
   "projects.rowMenu": (name: string) => `More for ${name}`,
   "projects.showSystem": "Show system namespaces",
@@ -2340,6 +2345,7 @@ export const en = {
   "title.env": (service: string) => `Variables for ${service}`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restartReplica": (replica: string) => `Restart replica ${replica}`,
+  "title.rename": (name: string) => `Rename ${name}`,
   "title.restart": (service: string) => `Restart ${service}`,
   "title.measure": (service: string) => `Measure the use of ${service}`,
   "title.deployBuild": (service: string) => `Deploy the latest build to ${service}`,
@@ -3129,6 +3135,24 @@ export const en = {
   "deploy.helper": "Runs alongside the app",
   "deploy.helpers": (n: number) => `${n} more services`,
   "deploy.notes": "Good to know",
+  "deploy.title.git": "Deploy from Git",
+  "deploy.title.upload": "Deploy a folder",
+  "deploy.title.image": "Deploy a Docker image",
+  "deploy.title.compose": "Deploy with Docker Compose",
+  "deploy.title.objectStorage": "Create object storage",
+  "deploy.unknown": (what: string) => `Zeabur has no form called ${what}`,
+  "deploy.public": "Open to the internet",
+  "deploy.size": "Storage",
+  "deploy.fromGit": "Starts once the build finishes. Each push updates it.",
+  "deploy.fromUpload": "Starts once the build finishes.",
+  "deploy.fromImage": "Runs this image.",
+  "deploy.databaseOf": (engine: string, version: string, size: string) =>
+    `${engine} ${version}, ${size}`,
+  "deploy.storageOf": (size: string) => `Object storage, ${size}`,
+  "deploy.oneReplica":
+    "One replica: nothing takes over if it fails. Set up backups after you create it.",
+  "deploy.composeServices": "The services in the Compose file",
+  "deploy.composeLater": "Each one is listed here once the file is read.",
   "deploy.yaml": "View YAML",
   "deploy.yamlTitle": "YAML of this deployment",
   "deploy.secretHint": "Saved as a secret in this project.",
@@ -3141,9 +3165,6 @@ export const en = {
   "add.image": "Docker image",
   "add.advanced": "Advanced",
   "add.yaml": "From YAML…",
-  "add.imageTitle": "Deploy an image",
-  "add.imageBody": (project: string) =>
-    `Runs a container image in ${project}. You review the objects before anything is created.`,
   "add.field.image": "Image",
   "add.field.port": "Port",
   "add.portHint": "Leave empty for a background service that takes no connections.",
@@ -3166,17 +3187,15 @@ export const en = {
   "add.problem.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "add.problem.name.long": "At most 40 characters.",
   "add.problem.name.taken": "Something in this project already has this name.",
+  "add.problem.port.missing":
+    "Enter the port the app listens on, or turn off access from the internet.",
   "add.problem.port.invalid": "A port from 1 to 65535.",
   "add.problem.host.empty": "Enter the domain.",
   "add.problem.host.invalid": "A domain name, like web.example.com.",
-  "add.publicUrl": "Public domain",
-  "add.hostHint": "Point this domain's DNS at the cluster's ingress.",
-  "add.https": (issuer: string) => `HTTPS, with a certificate from cert-manager (${issuer}).`,
   "add.httpOnly":
     "This URL is HTTP only. An administrator can name a cert-manager issuer to make it HTTPS.",
   "add.noPublicUrl": "Your role can't add a public domain in this project.",
   "add.more": "More settings",
-  "add.moreSummary": "Variables, volume, a private registry and security.",
   "add.variables": "Variables",
   "add.variablesHint": "KEY=value lines, as in a .env file.",
   "add.variablesBad": (lines: string) => `Not KEY=value: line ${lines}.`,
@@ -3309,16 +3328,10 @@ export const en = {
     "Your key is saved as a secret in this project. Pick one or create it here.",
   "add.templateRisksBody": "The template's author wrote these notes.",
   "add.templateRiskFix": "What to do",
-  "add.composeTitle": "Import Docker Compose",
-  "add.composeBody": (project: string) =>
-    `Makes a service in ${project} for each service of a Compose file. You review the objects before anything is created.`,
   "add.composeFile": "Compose file",
   "add.composeHint":
     "Paste compose.yaml or upload it. Zeabur doesn't keep the file: once imported, the services are edited like any other.",
   "add.composeUpload": "Upload file",
-  "add.composeRead": "Read file",
-  "add.composeReading": "Reading…",
-  "add.composeChanged": "The text changed. Read the file again to review it.",
   "add.composeEnvFile": (path: string) => `Contents of ${path}`,
   "add.composeEnvHint":
     "The Compose file reads its variables from this file. Leave it empty to skip them.",
@@ -3355,6 +3368,7 @@ export const en = {
     "The services use Compatible security, because most Compose images run as root.",
   "add.composeMention": (variable: string, service: string) =>
     `${variable} names ${service} in a form Zeabur doesn't rewrite. Check it after import.`,
+  "add.problem.compose": "Paste the contents of a Compose file.",
   "add.composePlan": (count: number) => `Import ${plural(count, "service", "services")}`,
   "add.composeFinding.privileged":
     "privileged is left out: a container doesn't get full access to the node.",
@@ -3381,9 +3395,6 @@ export const en = {
     `${from} is renamed ${to}, because names can only use lowercase letters, digits and hyphens. Services that reach it as ${from} need the new name.`,
   "add.composeFinding.unreadable": (field: string) =>
     `${field} is left out: Zeabur can't read its value, so it can't tell what the service asks for.`,
-  "add.gitTitle": "Deploy from Git",
-  "add.gitBody": (project: string) =>
-    `Builds a Git repository and runs it in ${project}. You review the objects before anything is created.`,
   "add.field.repository": "Repository",
   "add.problem.repository.empty": "Enter the repository's address.",
   "add.problem.repository.invalid": "An HTTPS or SSH address, like https://github.com/acme/web.",
@@ -3392,11 +3403,14 @@ export const en = {
   "add.field.branch": "Branch",
   "add.problem.branch": "A branch name, like main.",
   "add.branchDefault": "Default branch",
-  "add.branchHint": "Leave empty to build the default branch.",
   "add.field.method": "Build with",
   "add.method.railpack": "Railpack",
   "add.method.dockerfile": "Dockerfile",
+  "add.method.auto": "Automatic",
   "add.method.agent": "Agent",
+  "add.methodHint.auto":
+    "Uses the Dockerfile if there is one. Otherwise Railpack detects the language and builds it.",
+  "add.methodHint.found": "Found a Dockerfile, so the build uses it.",
   "add.methodHint.railpack":
     "Detects the language and builds without a Dockerfile. Pick Dockerfile if the repository has one.",
   "add.methodHint.dockerfile":
@@ -3456,7 +3470,6 @@ export const en = {
   "add.problem.deployKey": "Check the host keys first.",
   "add.token": "Token",
   "add.problem.token": "Enter the username and token.",
-  "add.gitMoreSummary": "Root directory, variables, build variables, size and security.",
   "add.field.directory": "Root directory",
   "add.directoryHint":
     "The folder to build, for a repository with several apps. Empty: the whole repository.",
@@ -3481,9 +3494,6 @@ export const en = {
   "add.card.upload": "Build a folder from your computer and run it.",
   "add.palette.upload": (project: string) => `Upload a folder in ${project}`,
   "add.planUpload": (name: string) => `Deploy ${name} from a folder`,
-  "upload.title": "Upload a folder",
-  "upload.body": (project: string) =>
-    `Builds a folder from your computer and runs it in ${project}. You review the objects before anything is created.`,
   "upload.zone": "Folder to upload",
   "upload.drop": "Compress the folder to a .zip or .tar.gz first, then drop it here",
   "upload.dropNote":
@@ -3507,9 +3517,7 @@ export const en = {
   "upload.problem.archiveLink": "This archive has a link that points outside the folder.",
   "upload.problem.archivePacked": "The archive is over 256 MiB.",
   "upload.problem.archiveBomb": "The archive holds more than 1 GiB once unpacked.",
-  "upload.moreSummary": "Folder to build, variables, build variables, size and security.",
   "upload.directoryHint": "The folder to build inside the upload. Empty: the whole upload.",
-  "upload.methodHint.found": "Found a Dockerfile in the folder.",
   "upload.methodHint.railpack":
     "Detects the language and builds without a Dockerfile. Pick Dockerfile if the folder has one.",
   "upload.methodHint.dockerfile":
@@ -3533,17 +3541,8 @@ export const en = {
   "overview.building": "The image is being built. The service starts when the build finishes.",
   "overview.seeBuild": "See the build",
   "db.title": "Databases",
-  "db.new": "New database",
-  "db.newBody":
-    "An operator runs the database. Zeabur creates the objects it needs in this project, with your permissions.",
-  "db.engine.postgresql": "PostgreSQL",
-  "db.engine.mongodb": "MongoDB",
-  "db.engine.mysql": "MySQL",
-  "db.engine.mariadb": "MariaDB",
-  "db.engine.dragonfly": "Dragonfly",
   "db.licence": (engine: string, licence: string) =>
     `${engine} is under ${licence}. The Business Source License does not allow offering it to others as a hosted database service.`,
-  "db.field.engine": "Engine",
   "db.field.name": "Name",
   "db.field.version": "Version",
   "db.field.members": "Replicas",
@@ -3621,6 +3620,10 @@ export const en = {
   "db.export": "Export",
   "db.exportHint": (tool: string) =>
     `Runs ${tool} on the primary with your terminal access and downloads the dump it makes.`,
+  "connect.usedBy": "Services that will use it (optional)",
+  "connect.usedByHint": "The services you pick get the connection details as variables.",
+  "connect.usedByPicked": (services: string, variable: string) =>
+    `${services} will get ${variable}. Their replicas are replaced one at a time once it is ready.`,
   "connect.action": "Connect to a service",
   "connect.addToService": "Connect a database",
   "connect.title": (database: string) => `Connect ${database} to services`,
@@ -3628,7 +3631,6 @@ export const en = {
   "connect.planTitle": (database: string, services: string) => `Connect ${database} to ${services}`,
   "connect.database": "Database",
   "connect.services": "Services",
-  "connect.servicesHint": "Optional. Each gets the connection string as a variable.",
   "connect.noTargets": "No service in this project that you may change.",
   "connect.already": "Connected",
   "connect.variable": "Variable name",
@@ -3662,8 +3664,6 @@ export const en = {
   "s3.engine": "SeaweedFS",
   "s3.tabs": "Object storage sections",
   "s3.new": "New object storage",
-  "s3.newBody":
-    "The SeaweedFS Operator runs an S3-compatible store. Zeabur creates the objects it needs in this project, with your permissions.",
   "s3.planCreate": (name: string) => `Create object storage ${name}`,
   "s3.name.empty": "Give it a name.",
   "s3.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
@@ -4685,8 +4685,8 @@ export const en = {
   "part.networking": "Networking",
   "part.storage": "Storage",
   "part.display-name": "Display name",
-  "form.serviceNameHint":
-    "Changes only the name shown here. Domains and private addresses stay the same.",
+  "form.nameHint":
+    "Changes only the name shown here. Domains, addresses and the Kubernetes name stay the same, and nothing restarts.",
   "confirm.serviceName": (name: string, title: string) =>
     `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
   "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,
