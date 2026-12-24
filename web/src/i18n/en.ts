@@ -4,6 +4,7 @@ import { didEn, weekdayName, type P } from "@/i18n/sentence-parts"
 import { core } from "@/i18n/en-core"
 import { serverEn } from "@/i18n/server/en"
 
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const listEn = (items: string[]) => new Intl.ListFormat("en").format(items)
 const weekdayEn = (day: number) => weekdayName("en", day, "long")
@@ -247,7 +248,7 @@ export const en = {
 
   "home.title": "Home",
   "home.status": "Status",
-  "home.nodesReady": (ready: number, total: number) => `${ready}/${total} nodes ready`,
+  "home.nodesReady": (ready: number, total: number) => `${ready}/${total} servers ready`,
   "home.allProjects": "All projects",
   "home.warningsHour": "Warnings, 1 h",
   "home.noEventsPermission": "You cannot list the cluster's events.",
@@ -296,13 +297,11 @@ export const en = {
   "cluster.github": "GitHub",
   "cluster.endOfLife": "End of life",
   "cluster.endOfLifeOn": (date: string) => `End of life ${date}`,
-  "cluster.skewBadge": "Unsupported node version",
+  "cluster.skewBadge": "Unsupported server version",
   "cluster.upgrading": "Upgrading",
   "cluster.available": (version: string) => `${version} available`,
   "cluster.patch": (version: string) => `Patch ${version}`,
   "cluster.nextMinor": (version: string) => `Next minor ${version}`,
-  "cluster.state.items": (n: number) =>
-    n === 1 ? "1 item needs attention." : `${n} items need attention.`,
   "cluster.allClear": "Nothing needs attention.",
   "cluster.more": (n: number) => `${n} more`,
   "cluster.fewer": "Fewer",
@@ -319,7 +318,7 @@ export const en = {
   "cluster.attEolSoon.why": "After that it gets no security fixes.",
   "cluster.attEol.fix": "Upgrade to a supported minor version.",
   "cluster.attSkewMany": (n: number) =>
-    `${n} nodes run a kubelet outside the supported version skew`,
+    `${n} servers run a kubelet outside the supported version skew`,
   "cluster.attSkew.why": "Kubernetes does not support it, so replicas there may misbehave.",
   "cluster.attSkew.fix": "Upgrade the kubelet to the control plane's minor version.",
   "cluster.attComponents": (n: number) => `${n} components are older than the tested versions`,
@@ -331,7 +330,7 @@ export const en = {
     "Nothing found in what could be read, but part of the cluster could not be checked.",
   "cluster.cannotCheck": "Cannot check: the cluster cannot be reached.",
   "cluster.notRead": "Not read: the cluster cannot be reached.",
-  "cluster.apiServer": "API server",
+  "cluster.apiServer": "Kubernetes API",
   "cluster.whatApiServer": "the API server's readiness",
   "cluster.apiReady": "Ready",
   "cluster.apiFailing": (n: number) => plural(n, "check failing", "checks failing"),
@@ -347,20 +346,42 @@ export const en = {
   "node.diskDocs": "How to free space",
   "node.diskDocsAnchor": "common-failures",
   "node.cordoned": (n: number, node: string) =>
-    n === 1 ? `${node} is cordoned` : `${n} nodes are cordoned`,
+    n === 1 ? `${node} is cordoned` : `${n} servers are cordoned`,
   "node.cordoned.why": "New replicas are not placed there; the running ones stay.",
   "node.cordoned.fix": (n: number, node: string) =>
     n === 1
       ? `To move what is left, select Move replicas off in ${node}'s menu. When the work is done, resume scheduling from the same menu.`
-      : "To move what is left, select Move replicas off in each node's menu. When the work is done, resume scheduling from the same menu.",
-  "node.reservedMemory": (n: number, node: string, share: string) =>
-    n === 1 ? `${node}: memory ${share} reserved` : `${n} nodes have almost all memory reserved`,
-  "node.reservedMemory.why": "New replicas that ask for memory may wait for room.",
-  "node.reservedMemory.fix": "Lower the memory requests of the services there, or add a node.",
-  "node.reservedCpu": (n: number, node: string, share: string) =>
-    n === 1 ? `${node}: CPU ${share} reserved` : `${n} nodes have almost all CPU reserved`,
-  "node.reservedCpu.why": "New replicas that ask for CPU may wait for room.",
-  "node.reservedCpu.fix": "Lower the CPU requests of the services there, or add a node.",
+      : "To move what is left, select Move replicas off in each server's menu. When the work is done, resume scheduling from the same menu.",
+  "node.noRoom": (n: number, node: string) =>
+    n === 1
+      ? `${node} may have no room for new replicas`
+      : `${n} servers may have no room for new replicas`,
+  "node.noRoom.fix": "Lower what the services there reserve, or add a server.",
+  "node.facts": (facts: string[]) => `${capital(listEn(facts))}.`,
+  "node.also": (facts: string[]) => `Also, ${listEn(facts)}.`,
+  "node.words": (words: string[]) => capital(words.join(", ").toLowerCase()),
+  "node.view": (node: string) => `View ${node}`,
+  "node.notFound": (node: string) => `The cluster has no server named ${node}.`,
+  "node.yamlOf": (node: string) => `YAML of ${node}`,
+  "node.address": "Internal address",
+  "node.system": "System",
+  "node.state": "Status",
+  "node.purpose": "Role",
+  "node.kubernetes": (version: string) => `Kubernetes ${version}`,
+  "node.version": "Kubernetes version",
+  "node.os": "Operating system",
+  "node.runsServices": "Runs services",
+  "node.managesCluster": "Manages the cluster",
+  "node.restricted": "Only for chosen services",
+  "node.notRead": "Not read",
+  "node.replicasNotRead": "Replicas not read",
+  "node.cpuOf": (amount: string, whole: string) => `${amount} of ${whole} cores`,
+  "node.bytesOf": (amount: string, whole: string) => `${amount} of ${whole}`,
+  "node.atMost": (n: number) => `At most ${n}`,
+  "node.reservedRoom": "Reserved",
+  "node.reservedRoom.note": "New replicas wait for room once everything is reserved.",
+  "node.word.ok": "Running",
+  "node.word.noRoom": "Little room for new replicas",
   "unreachable.title": (name: string) => `Cannot reach ${name}`,
   "unreachable.zeabur": "Zeabur does not respond",
   "unreachable.lastHeard": "Last answered",
@@ -370,8 +391,13 @@ export const en = {
   "cluster.noProjectsBody":
     "A project is a Kubernetes namespace shown in Zeabur. Create one on the Projects page, or use an existing namespace below.",
   "cluster.openProjects": "Open projects",
-  "cluster.nodes": "Nodes",
-  "cluster.allNodes": "All nodes",
+  "cluster.nodes": "Servers",
+  "cluster.serverCount": (n: number) => plural(n, "server", "servers"),
+  "cluster.memoryUsed": (used: string, whole: string) => `${used} of ${whole} memory used`,
+  "cluster.serversView": "Show servers as",
+  "cluster.viewCards": "Cards",
+  "cluster.viewList": "List",
+  "cluster.oneServer": "This is the only server. All services stop when it goes down.",
   "cluster.cpu": "CPU",
   "cluster.memory": "Memory",
   "cluster.disk": "Disk",
@@ -381,55 +407,43 @@ export const en = {
   "cluster.diskState.refused": "Disk use is not shown: reading the metrics store was refused.",
   "cluster.diskState.failed": "Disk use is not shown: the metrics store did not respond.",
   "cluster.diskState.not-collected":
-    "Disk use is not shown: the metrics store has no node-exporter filesystem metrics for these nodes.",
-  "cluster.sortNodes": "Sort nodes",
+    "Disk use is not shown: the metrics store has no node-exporter filesystem metrics for these servers.",
+  "cluster.sortNodes": "Sort servers",
   "cluster.sortWorst": "Worst first",
   "cluster.sortName": "Name",
-  "cluster.filterNodes": "Filter nodes",
-  "cluster.noNodeMatch": (query: string) => `No nodes match “${query}”.`,
+  "cluster.filterNodes": "Filter servers",
+  "cluster.noNodeMatch": (query: string) => `No servers match “${query}”.`,
   "node.word.notReady": "Not ready",
-  "node.part.system": "System",
-  "node.part.components": "Zeabur components",
-  "node.part.services": "Services",
-  "node.part.free": "Not in use",
-  "node.part.reserve": "System reserve",
   "node.memory.parts": "Memory by part",
-  "node.memory.title": "Memory",
   "node.memory.system": (bytes: string) => `System ${bytes}`,
   "node.memory.components": (bytes: string) => `Zeabur components ${bytes}`,
   "node.memory.services": (bytes: string) => `Services ${bytes}`,
   "node.memory.free": (bytes: string) => `Not in use ${bytes}`,
+  "node.memory.reserve": (bytes: string) => `${bytes} is kept for the system`,
   "node.memory.pressure": "Out of memory: the kubelet is stopping replicas to free memory.",
-  "node.memory.reserved": (requested: string, allocatable: string, share: string) =>
-    `${requested} of ${allocatable} allocatable reserved (${share})`,
-  "node.memory.headroom": (left: string) => `${left} left to reserve`,
-  "node.memory.overReserved": (over: string) => `${over} over allocatable`,
   "node.word.memoryPressure": "Out of memory",
   "node.word.diskPressure": "Out of disk",
   "node.word.pidPressure": "Out of processes",
   "node.word.networkUnavailable": "No network",
   "node.word.memoryFull": "Memory nearly full",
   "node.word.diskFull": "Disk nearly full",
-  "node.reserved": "Takes only some replicas",
   "node.word.cordoned": "Cordoned",
-  "node.word.reservedMemory": "Memory over-reserved",
-  "node.word.reservedCpu": "CPU over-reserved",
   "node.word.maintenance": "In maintenance",
   "node.word.draining": "Moving replicas off",
   "node.drainingLeft": (n: number) => `Moving replicas off, ${n} left`,
   "node.pinnedLeft": (n: number) =>
     n === 1
-      ? "1 replica stays: its data is only on this node"
-      : `${n} replicas stay: their data is only on this node`,
+      ? "1 replica stays: its data is only on this server"
+      : `${n} replicas stay: their data is only on this server`,
   "node.maintenance": (n: number, node: string) =>
-    n === 1 ? `${node} is in maintenance` : `${n} nodes are in maintenance`,
+    n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
   "node.maintenance.why": "No replica is left to move there, and no new one is placed there.",
-  "node.maintenance.fix": "When the maintenance is done, resume scheduling from the node's menu.",
+  "node.maintenance.fix": "When the maintenance is done, resume scheduling from the server's menu.",
   "node.draining": (n: number, node: string) =>
-    n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} nodes`,
-  "node.draining.why": "Their services start them again on other nodes.",
+    n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} servers`,
+  "node.draining.why": "Their services start them again on other servers.",
   "node.draining.fix":
-    "If replicas stop moving, select Move replicas off in the node's menu again.",
+    "If replicas stop moving, select Move replicas off in the server's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
   "cluster.requestedOf": (requested: string, allocatable: string) =>
     `${requested} of ${allocatable} reserved`,
@@ -438,14 +452,11 @@ export const en = {
   "cluster.limits": (limits: string) => `${limits} maximum`,
   "cluster.podsOf": (placed: string, room: string) => `${placed} of ${room} replicas`,
   "cluster.pods": "Replicas",
-  "cluster.worker": "worker",
-  "cluster.kubelet": "kubelet",
   "cluster.skewMixed": "Supported, though its minor version differs from the control plane's.",
   "cluster.skewUnsupported":
     "Unsupported: newer than the control plane, or more than 3 minor versions older.",
   "cluster.noMetrics": "Install metrics-server to see usage.",
   "cluster.metricsUnavailable": "metrics-server did not respond.",
-  "cluster.noUsageYet": "No usage measured yet.",
   "cluster.partialPods": (n: number) => `Reserved amounts count the first ${n} replicas only.`,
   "cluster.newerThanTested": "Newer than tested",
   "cluster.sourceK3s": "K3s",
@@ -458,41 +469,25 @@ export const en = {
     "This role can read every secret in the cluster: passwords, keys, and tokens. Grant it only to someone you would trust as a cluster administrator.",
   "cluster.copyRole": "Copy ClusterRole",
   "cluster.whatProjects": "the projects",
-  "cluster.whatNodes": "the nodes",
+  "cluster.whatNodes": "the servers",
   "cluster.whatRequests": "what replicas reserve",
   "cluster.whatUpgrades": "the upgrade plans",
-  "cluster.whatUsage": "node usage",
+  "cluster.whatUsage": "server usage",
   "cluster.whatComponents": "the installed components",
-  "clusterUsage.title": "Resource usage",
-  "clusterUsage.sort": "Sort by",
-  "clusterUsage.mostMemory": (name: string, amount: string, share?: string) =>
-    share
-      ? `${name} uses the most memory: ${amount}, ${share} of the cluster.`
-      : `${name} uses the most memory: ${amount}.`,
-  "clusterUsage.mostCpu": (name: string, amount: string, share?: string) =>
-    share
-      ? `${name} uses the most CPU: ${amount}, ${share} of the cluster.`
-      : `${name} uses the most CPU: ${amount}.`,
-  "clusterUsage.reservesMostMemory": (name: string, amount: string, share?: string) =>
-    share
-      ? `${name} reserves the most memory: ${amount}, ${share} of the cluster.`
-      : `${name} reserves the most memory: ${amount}.`,
-  "clusterUsage.reservesMostCpu": (name: string, amount: string, share?: string) =>
-    share
-      ? `${name} reserves the most CPU: ${amount}, ${share} of the cluster.`
-      : `${name} reserves the most CPU: ${amount}.`,
+  "clusterUsage.title": "Project usage",
+  "clusterUsage.share": "Share of the whole cluster",
+  "clusterUsage.resource": "Resource",
+  "clusterUsage.free": "Not in use",
+  "clusterUsage.notReserved": "Not reserved",
+  "clusterUsage.servicesOf": (project: string) => `Services of ${project}`,
+  "clusterUsage.namespacesOf": (group: string) => `Namespaces: ${group}`,
   "clusterUsage.nothingRunning": "No replicas are running.",
-  "clusterUsage.projectsTotal": (amount: string) => `Projects ${amount}`,
-  "clusterUsage.othersTotal": (amount: string) => `Other namespaces ${amount}`,
-  "clusterUsage.systemTotal": (amount: string) => `Kubernetes system ${amount}`,
-  "clusterUsage.projects": "Projects",
   "clusterUsage.others": "Other namespaces",
   "clusterUsage.namespaces": "Namespaces",
-  "clusterUsage.system": "Kubernetes system",
+  "clusterUsage.system": "System and components",
   "clusterUsage.pods": (n: number) => plural(n, "replica", "replicas"),
   "clusterUsage.notMeasured": (n: number) => `${n} not measured yet`,
   "clusterUsage.reserved": (amount: string) => `${amount} reserved`,
-  "clusterUsage.ofCluster": (share: string) => `${share} of the cluster`,
   "clusterUsage.noServices": "No service in this project has usage to show.",
   "clusterUsage.servicesUnreadable": "Couldn't read this project's services.",
   "clusterUsage.unknown.not-installed":
@@ -504,6 +499,7 @@ export const en = {
   "clusterUsage.whatPods": "what each namespace uses",
   "clusterUsage.whatProjects": "which namespaces are projects",
   "maint.actions": (node: string) => `Actions for ${node}`,
+  "maint.yaml": "View YAML",
   "maint.cordon": "Stop scheduling",
   "maint.uncordon": "Resume scheduling",
   "maint.title.cordon": (node: string) => `Stop scheduling on ${node}`,
@@ -512,12 +508,12 @@ export const en = {
     `New replicas will not be placed on ${node}. The ones running there keep running.`,
   "maint.lead.uncordon": (node: string) => `New replicas can be placed on ${node} again.`,
   "maint.drain": "Move replicas off",
-  "maint.remove": "Remove node",
+  "maint.remove": "Remove server",
   "maint.title.drain": (node: string) => `Move replicas off ${node}`,
   "maint.title.remove": (node: string) => `Remove ${node}`,
   "maint.lead.drain": (node: string) =>
     `This runs kubectl drain in the kubectl terminal. To check the command first, fill it in and press Enter yourself. kubectl stops scheduling on ${node}, then moves its replicas to other nodes.`,
-  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas, which run on every node",
+  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas, which run on every server",
   "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
   "maint.drain.force":
     "Also delete replicas that no controller manages; they are not created again",
@@ -530,26 +526,26 @@ export const en = {
   "maint.drain.refusedBy": (budget: string, n: number) =>
     `held by ${budget}, which allows ${n} disruptions now`,
   "maint.drain.stuck":
-    "These replicas can be moved, but no other node can run them. They wait until a node can.",
+    "These replicas can be moved, but no other server can run them. They wait until a server can.",
   "maint.drain.stuck.localVolume": (claim: string, volume: string) =>
     `uses ${claim}, a volume (${volume}) stored only on this machine`,
   "maint.drain.stuck.nodeSelector":
-    "requires node labels that no other node taking new replicas has",
+    "requires server labels that no other server taking new replicas has",
   "maint.drain.clear":
-    "No PodDisruptionBudget, volume or required node label holds a replica on this node.",
+    "No PodDisruptionBudget, volume or required server label holds a replica on this server.",
   "maint.lead.remove": (node: string) =>
-    `${node} is deleted from the cluster. Replicas still on it start again on other nodes. A K3s or RKE2 server also leaves etcd.`,
+    `${node} is deleted from the cluster. Replicas still on it start again on other servers. A K3s or RKE2 control-plane server also leaves etcd.`,
   "maint.remove.after":
-    "Before you reinstall that machine, run sudo zeatend uninstall on it. For a node that Zeatend did not add, use the distribution's uninstall script.",
-  "maint.warn.onlyNode": "This is the cluster's only node.",
+    "Before you reinstall that machine, run sudo zeatend uninstall on it. For a server that Zeatend did not add, use the distribution's uninstall script.",
+  "maint.warn.onlyNode": "This is the cluster's only server.",
   "maint.warn.lastControlPlane":
-    "This is the last control-plane node. Without it, the cluster stops.",
+    "This is the last control-plane server. Without it, the cluster stops.",
   "maint.warn.fewControlPlanes": (n: number) =>
-    `${n === 1 ? "1 control-plane node is" : `${n} control-plane nodes are`} left after this. With fewer than three, one more failure stops the control plane.`,
+    `${n === 1 ? "1 control-plane server is" : `${n} control-plane servers are`} left after this. With fewer than three, one more failure stops the control plane.`,
   "maint.warn.podsLeft": (n: number) =>
     `${n === 1 ? "1 replica still runs" : `${n} replicas still run`} here. Move them off first.`,
   "maint.warn.localVolumes": (n: number) =>
-    `${n === 1 ? "1 replica uses a volume" : `${n} replicas use volumes`} stored only on this machine. They cannot start on another node, and the data stays here.`,
+    `${n === 1 ? "1 replica uses a volume" : `${n} replicas use volumes`} stored only on this machine. They cannot start on another server, and the data stays here.`,
 
   // Projects
   "projects.title": "Projects",
@@ -1030,6 +1026,36 @@ export const en = {
   "overview.seeDeployments": "See deployments",
   "verdict.trouble.unreachable": (domain: string) => `${domain} can't be reached`,
   "verdict.reach.seeDetails": "See details",
+  "uptime.title": (host: string) => `Uptime of ${host}`,
+  "uptime.lead":
+    "The cluster opens this domain every minute. A 2xx response, after redirects, counts as an answer.",
+  "uptime.off":
+    "This domain isn't checked. A domain that asks for a password always fails the check.",
+  "uptime.missing": "Checking a domain needs one more component in the cluster.",
+  "uptime.notRunning": "Prometheus Blackbox Exporter isn't running, so no domain is checked.",
+  "uptime.refused": (why: string) => `VictoriaMetrics did not accept this check: ${why}`,
+  "uptime.now": "Now",
+  "uptime.state.up": "Answers",
+  "uptime.state.down": "Doesn't answer",
+  "uptime.state.waiting": "Waiting for the first check",
+  "uptime.state.unknown": "No recent check",
+  "uptime.state.off": "Not checked",
+  "uptime.duration": "Response time",
+  "uptime.week": "Last 7 days",
+  "uptime.answered": (share: string) => `Answered ${share} of checks`,
+  "uptime.lastFailure": "Last failure",
+  "uptime.noFailure": "None in the last 7 days",
+  "uptime.day": "Last 24 hours",
+  "uptime.failedSteps": (failed: number, all: number) =>
+    failed === 0 ? "No failed check" : `A check failed in ${failed} of ${all} half hours`,
+  "uptime.alerts":
+    "After 2 minutes without an answer, the project's notification channels that receive “Domain down” get a message.",
+  "uptime.others": (list: string) =>
+    `This check also covers ${list}. Edit its YAML to stop checking only this domain.`,
+  "uptime.turnOn": "Turn on",
+  "uptime.on": "Uptime checked",
+  "uptime.failing": "Uptime check failing",
+  "uptime.turnOff": "Turn off",
   "domain.valid": "Valid configuration",
   "domain.pending": "Issuing certificate",
   "domain.elsewhere": "Points elsewhere",
@@ -1093,6 +1119,7 @@ export const en = {
   "net.checkConnection": "Check connection",
   "net.actionsFor": (host: string) => `Actions for ${host}`,
   "net.menu.edit": "Edit domain",
+  "net.menu.uptime": "Uptime check",
   "net.menu.certificate": "HTTPS certificate",
   "net.menu.redirect": "Redirect",
   "net.menu.pages": "Maintenance and error pages",
@@ -1256,9 +1283,10 @@ export const en = {
   "clusterTools.what": "Opening a kubectl terminal for the cluster",
   "clusterTools.starts": (namespace: string) =>
     `Starts a temporary container with kubectl and helm for you, in ${namespace}. kubectl starts in the default namespace and reaches every namespace you can.`,
-  "nodeShell.action": "Node terminal",
-  "nodeShell.actionOn": (node: string) => `Node terminal on ${node}`,
-  "nodeShell.what": "Opening a node terminal",
+  "nodeShell.action": "Server terminal",
+  "nodeShell.terminal": "Terminal",
+  "nodeShell.actionOn": (node: string) => `Server terminal on ${node}`,
+  "nodeShell.what": "Opening a server terminal",
   "nodeShell.pods": (node: string) => `Terminal replicas on ${node}`,
   "nodeShell.byYou": "opened by you",
   "nodeShell.by": (person: string) => `opened by ${person}`,
@@ -1267,7 +1295,7 @@ export const en = {
   "nodeShell.word.running": "Running",
   "nodeShell.word.deadline": "Ended at its time limit",
   "nodeShell.word.ended": "Ended",
-  "nodeShell.openTitle": (node: string) => `Open a node terminal on ${node}`,
+  "nodeShell.openTitle": (node: string) => `Open a server terminal on ${node}`,
   "nodeShell.removeTitle": "Remove terminal replica",
   "nodeShell.open": "Open terminal",
   "nodeShell.remove": "Remove terminal replica",
@@ -1280,10 +1308,10 @@ export const en = {
     `The terminal replica is removed when you close the terminal, and after ${minutes} minutes at most.`,
   "nodeShell.firstSession": (minutes: number) =>
     `If no terminal connects within ${minutes} minutes, the replica ends on its own.`,
-  "nodeShell.recorded": "The node records an event with who opened it and when.",
+  "nodeShell.recorded": "The server records an event with who opened it and when.",
   "nodeShell.starting": (node: string) => `Starting the terminal replica on ${node}…`,
   "nodeShell.ended": "The session ended.",
-  "nodeShell.left": "The session ended, but its terminal replica is still on the node.",
+  "nodeShell.left": "The session ended, but its terminal replica is still on the server.",
   "nodeShell.gone": "The session ended and its terminal replica was removed.",
 
   // Variables
@@ -2505,6 +2533,8 @@ export const en = {
   "title.addPrivate": (name: string) => `Add a private address to ${name}`,
   "title.renameDomain": (from: string, to: string) => `${from} → ${to}`,
   "title.removeDomain": (host: string) => `Remove ${host}`,
+  "title.uptimeOn": (host: string) => `Check whether ${host} answers`,
+  "title.uptimeOff": (host: string) => `Stop checking ${host}`,
   "yaml.edit": "Edit",
   "yaml.editSecret":
     "Values under data are base64-encoded, and stringData is not accepted. To type plain text, edit the secret from a service's variables.",
@@ -2793,7 +2823,7 @@ export const en = {
   "reach.allow": "Allow",
   "reach.noMatch": "No service matches.",
   "alerts.title": "Runtime alerts",
-  "alerts.nodes": "Node alerts",
+  "alerts.nodes": "Server alerts",
   "alerts.severity.critical": "Critical",
   "alerts.severity.high": "High",
   "alerts.severity.medium": "Medium",
@@ -2801,7 +2831,7 @@ export const en = {
   "alerts.severity.info": "Info",
   "alerts.output": "Falco's message",
   "alerts.recent": "Up to 100 recent alerts per project; when full, Falco drops the oldest first.",
-  "alerts.recentNodes": "Up to 100 recent node alerts; when full, Falco drops the oldest first.",
+  "alerts.recentNodes": "Up to 100 recent server alerts; when full, Falco drops the oldest first.",
   "alerts.seeing": "Seeing runtime alerts",
   "alerts.filter": "Filter alerts",
   "backups.title": "Backups",
@@ -3294,6 +3324,7 @@ export const en = {
   "notify.event.backup-failed": "Backup failed",
   "notify.event.volume-almost-full": "Volume almost full",
   "notify.event.certificate": "Certificate expiring or not issued",
+  "notify.event.domain-down": "Domain down",
   "notify.event.node-not-ready": "Node not ready",
   "notify.event.runtime-security": "Runtime security (Falco)",
   "notify.plan.add": (name: string) => `Add channel ${name}`,
