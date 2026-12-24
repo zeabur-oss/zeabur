@@ -262,6 +262,9 @@ function MoveServices({
   const t = useT()
   const planner = usePlanner(project)
   const gate = useGate(project, "changeServices")
+  // A stopped database would leave the services without one.
+  if (to.status.word !== "ready")
+    return <p className="type-meta text-muted-foreground">{t("db.restored.waiting", to.name)}</p>
   return (
     <>
       <GateTip gate={gate}>
