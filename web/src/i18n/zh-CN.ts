@@ -4498,7 +4498,6 @@ export const zhCN: Messages = {
   "tasks.noneHint": "添加定时任务，即可在固定时间运行此服务的命令",
   "scaling.title": "按时段增加副本",
   "scaling.hint": "KEDA 会在你设置的时段增加副本，其他时间减少。",
-  "scaling.add": "添加时段",
   "scaling.addHours": "添加时段",
   "scaling.removeHours": (hours) => `移除 ${hours}`,
   "scaling.days": "日期",

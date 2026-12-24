@@ -4962,7 +4962,6 @@ export const en = {
   "tasks.noneHint": "Add one to run a command from this service at set times.",
   "scaling.title": "More replicas at some hours",
   "scaling.hint": "KEDA runs more replicas at the hours you set, and fewer at other times.",
-  "scaling.add": "Add hours",
   "scaling.addHours": "Add hours",
   "scaling.removeHours": (hours: string) => `Remove ${hours}`,
   "scaling.days": "Days",

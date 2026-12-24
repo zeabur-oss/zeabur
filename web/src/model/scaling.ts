@@ -86,7 +86,7 @@ export function scalingOf(rule: Rule | undefined, replicas: number): Scaling {
 const count = (text: string, least: number) =>
   /^\d+$/.test(text.trim()) && Number(text) >= least && Number(text) <= 1000
 
-export function validZone(zone: string): boolean {
+function validZone(zone: string): boolean {
   try {
     return zone.trim() !== "" && Boolean(new Intl.DateTimeFormat("en", { timeZone: zone.trim() }))
   } catch {

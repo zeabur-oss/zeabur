@@ -73,65 +73,88 @@ function triggerWords(t: Translate, { type, metadata, metricType }: Trigger): st
 
 /** The replicas of a service that KEDA scales, or the way to have more at some hours. */
 export function ScalingRow({ project, service }: { project: string; service: Service }) {
-  const t = useT()
   const readOnly = useReadOnly()
   const { rule, names, canCreate } = useScaling(project, service)
+  if (!rule && (readOnly || !canCreate)) return null
+  return <ScalingSetting service={service} rule={rule} names={names} />
+}
+
+/** The rule as edited, which waits in the draft once it differs. */
+function useScalingEdit(service: Service, rule: Schemas.ScalingRule | undefined, names: string[]) {
+  const t = useT()
+  const readOnly = useReadOnly()
   const replicas = service.replicas?.desired ?? 1
   const { value, set } = useEdit(scalingOf(rule, replicas))
-  const [open, setOpen] = useState(false)
   const workload = { kind: service.kind, name: service.name }
   const changes = readOnly ? [] : scalingChanges(workload, rule, replicas, value, names)
-  useHold(
-    "scaling",
-    changes.length > 0
-      ? {
-          changes,
-          part: "compute",
-          said: [t("scaling.title")],
-          scope: { ops: ["create", "edit", "delete", "scale"], workload },
-        }
-      : undefined,
-  )
-  if (!rule && (readOnly || !canCreate)) return null
+  const words = scalingWords(t, value, rule)
+  const held = {
+    changes,
+    part: "compute" as const,
+    said: [t("scaling.title")],
+    notes: words,
+    scope: {
+      ops: ["create" as const, "edit" as const, "delete" as const, "scale" as const],
+      workload,
+    },
+  }
+  const changed = changes.length > 0
+  useHold("scaling", changed ? held : undefined)
+  return { value, set, words, changed, replicas }
+}
+
+function ScalingSetting({
+  service,
+  rule,
+  names,
+}: {
+  service: Service
+  rule?: Schemas.ScalingRule
+  names: string[]
+}) {
+  const t = useT()
+  const { value, set, words, changed, replicas } = useScalingEdit(service, rule, names)
+  const [open, setOpen] = useState(false)
   const label = t(rule ? "form.replicas" : "scaling.title")
-  const triggers = [
-    ...value.hours.map((hours) => hoursWords(t, hours)),
-    ...value.others.map((trigger) => triggerWords(t, trigger)),
-  ]
-  const most = value.others.length > 0 ? value.maximum : String(asked(value))
   return (
     <SettingRow
       label={label}
       hint={
-        triggers.length > 0 ? (
-          <>
-            {t("scaling.range", value.otherwise, most)}
-            {triggers.map((line) => (
-              <span key={line} className="block">
-                {line}
-              </span>
-            ))}
-            {rule && changes.length === 0 ? <State rule={rule} /> : null}
-          </>
-        ) : rule ? (
-          t("scaling.removed", value.otherwise)
-        ) : (
-          t("scaling.hint")
-        )
+        <>
+          {words.map((line) => (
+            <span key={line} className="block">
+              {line}
+            </span>
+          ))}
+          {rule && !changed ? <State rule={rule} /> : null}
+        </>
       }
     >
       <SettingButton label={`${t("common.edit")} ${label}`} onClick={() => setOpen(true)}>
-        {t(rule || triggers.length > 0 ? "common.edit" : "scaling.add")}
+        {t(rule || changed ? "common.edit" : "scaling.addHours")}
       </SettingButton>
       {open ? (
         <ScalingDrawer
-          initial={triggers.length > 0 ? value : { ...value, hours: [newHours(replicas)] }}
+          initial={isScaled(value) ? value : { ...value, hours: [newHours(replicas)] }}
           onSave={set}
           onClose={() => setOpen(false)}
         />
       ) : null}
     </SettingRow>
   )
+}
+
+const isScaled = ({ hours, others }: Scaling) => hours.length + others.length > 0
+
+/** The range and what asks for more, a line each. */
+function scalingWords(t: Translate, scaling: Scaling, rule?: Schemas.ScalingRule): string[] {
+  const { hours, others, otherwise, maximum } = scaling
+  if (!isScaled(scaling)) return [rule ? t("scaling.removed", otherwise) : t("scaling.hint")]
+  return [
+    t("scaling.range", otherwise, others.length > 0 ? maximum : String(asked(scaling))),
+    ...hours.map((h) => hoursWords(t, h)),
+    ...others.map((trigger) => triggerWords(t, trigger)),
+  ]
 }
 
 function State({ rule }: { rule: Schemas.ScalingRule }) {

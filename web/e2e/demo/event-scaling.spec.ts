@@ -27,6 +27,11 @@ test("a service gets its first hours", async ({ page }) => {
   await settings.getByRole("button", { name: "Edit More replicas at some hours" }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Add to changes" }).click()
   await expect(settings).toContainText("KEDA keeps it between 3 and 4.")
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  const plan = page.getByRole("dialog")
+  await expect(plan).toContainText("KEDA keeps it between 3 and 4.")
+  await plan.getByRole("button", { name: "Create", exact: true }).click()
+  await expect(settings).toContainText("KEDA has not checked this yet.")
 })
 
 test("a service that KEDA stopped says so", async ({ page }) => {

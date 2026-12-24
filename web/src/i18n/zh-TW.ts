@@ -4516,7 +4516,6 @@ export const zhTW: Messages = {
   "tasks.noneHint": "新增排程工作，即可在固定時間執行此服務的指令",
   "scaling.title": "依時段增加副本",
   "scaling.hint": "KEDA 會在你設定的時段增加副本，其他時間減少。",
-  "scaling.add": "新增時段",
   "scaling.addHours": "新增時段",
   "scaling.removeHours": (hours) => `移除 ${hours}`,
   "scaling.days": "日期",
