@@ -132,7 +132,7 @@ export function describe(
 ): Description {
   if (writtenCreates(ask.changes)) return describeWritten(t, ask, plan)
   const more: Record<string, string[]> = {}
-  const named = (names: string[], sentence: (list: string) => string) => {
+  const named: Named = (names, sentence) => {
     const { text, rest } = bounded(t, names)
     const line = sentence(text)
     if (rest.length > 0) more[line] = names
@@ -173,30 +173,11 @@ export function describe(
       ),
     )
   const reloader = plan.warnings.find((w) => w.type === "reloaderRestarts")
-  const reloaded = reloader?.type === "reloaderRestarts" ? reloader.workloads : []
+  const reloaded = reloader?.workloads ?? []
   said.push(...reloaded)
-  if (reloader?.type === "reloaderRestarts")
-    lines.push(
-      named(
-        reloaded.map((w) => w.name),
-        (names) =>
-          reloader.confirmed
-            ? t("confirm.reloaderRestarts", names, reloaded.length)
-            : t("confirm.reloaderMayRestart", names, reloaded.length),
-      ),
-    )
-  // A workload a change deletes or names has its own sentence, not an "also affects" one.
-  const own = ask.changes.flatMap((c) => (c.op === "delete" ? [c.name] : namedBy(c)))
-  const others = plan.impact.filter(
-    (w) =>
-      !(ask.service && same(w, ask.service)) &&
-      !own.includes(w.name) &&
-      !replaced(plan).some((r) => same(r, w)) &&
-      !waiting.some((r) => same(r, w)) &&
-      !reloaded.some((r) => same(r, w)),
-  )
-  const acting = new Set(["restart", "scale", "configReload"])
-  if (others.length > 0 && !ask.changes.some((c) => acting.has(c.op)))
+  if (reloader) lines.push(reloaderSentence(t, reloader, named))
+  const others = alsoAffected(ask, plan, [...waiting, ...reloaded])
+  if (others.length > 0)
     lines.push(
       named(
         others.map((w) => w.name),
@@ -223,6 +204,28 @@ export function describe(
     outcomes,
     listsRemovals: !edits && ask.changes.some((c) => replacesWhole.has(c.op)),
   }
+}
+
+function reloaderSentence(
+  t: Translate,
+  { workloads, confirmed }: Extract<Schemas.PlanWarning, { type: "reloaderRestarts" }>,
+  named: Named,
+): string {
+  const key = confirmed ? "confirm.reloaderRestarts" : "confirm.reloaderMayRestart"
+  return named(
+    workloads.map((w) => w.name),
+    (names) => t(key, names, workloads.length),
+  )
+}
+
+const acting = new Set<Change["op"]>(["restart", "scale", "configReload"])
+
+/** The workloads the plan reaches that no other sentence speaks of. */
+function alsoAffected(ask: Asked, plan: Plan, spokenOf: readonly WorkloadRef[]): WorkloadRef[] {
+  if (ask.changes.some((c) => acting.has(c.op))) return []
+  const names = ask.changes.flatMap((c) => (c.op === "delete" ? [c.name] : namedBy(c)))
+  const known = [...replaced(plan), ...spokenOf, ...(ask.service ? [ask.service] : [])]
+  return plan.impact.filter((w) => !names.includes(w.name) && !known.some((k) => same(k, w)))
 }
 
 /** Changes that write a whole object or version, so a field can go without being named. */

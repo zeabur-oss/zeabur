@@ -483,6 +483,42 @@ function alertVariant(warnings: Schemas.PlanWarning[]): "destructive" | "warn" {
   return warnings.some((w) => w.type === "publicPort" && w.dataStore) ? "destructive" : "warn"
 }
 
+/** What to know before applying: Zeabur's warnings, then Kubernetes's. */
+function Warnings({
+  project,
+  plan,
+  skipped,
+}: {
+  project: string
+  plan: Schemas.PlanResponse
+  skipped?: Skipped[]
+}) {
+  const t = useT()
+  const warnings: Said[] = [
+    ...warningsSaid(t, plan.warnings),
+    ...(plan.gaps ?? []).flatMap((gap) => {
+      const text = writeSentence(t, gap.message)
+      return text ? [{ text }] : []
+    }),
+    ...toolNotes(plan, skipped).map((note) => noteText(t, note)),
+  ]
+  const warned = plan.objects.filter((o) => o.warnings?.length).map(warnedObject)
+  const enforced = useQuery({ ...namespaceQuery(project), enabled: warned.length > 0 }).data
+    ?.podSecurity
+  if (warnings.length + warned.length === 0) return null
+  return (
+    <ul className="flex flex-col gap-1.5" aria-label={t("plan.warnings")}>
+      {warnings.map((warning) => (
+        <li key={warning.text} className="flex items-start gap-2 text-sm">
+          <StatusDot health={warning.health ?? "warn"} className="mt-1.5" />
+          <Line said={warning} className="min-w-0" />
+        </li>
+      ))}
+      <KubeWarnings objects={warned} enforced={enforced ?? undefined} />
+    </ul>
+  )
+}
+
 function PlanBody({
   project,
   plan,
@@ -502,17 +538,6 @@ function PlanBody({
   const t = useT()
   const { lines, more } = description
   const [first, ...rest] = lines
-  const warnings: Said[] = [
-    ...warningsSaid(t, plan.warnings),
-    ...(plan.gaps ?? []).flatMap((gap) => {
-      const text = writeSentence(t, gap.message)
-      return text ? [{ text }] : []
-    }),
-    ...toolNotes(plan, skipped).map((note) => noteText(t, note)),
-  ]
-  const warned = plan.objects.filter((o) => o.warnings?.length).map(warnedObject)
-  const enforced = useQuery({ ...namespaceQuery(project), enabled: warned.length > 0 }).data
-    ?.podSecurity
   const grouped = !!description.facts
   const described = (
     <>
@@ -552,17 +577,7 @@ function PlanBody({
         removals={description.listsRemovals}
         saidIn={lines}
       />
-      {warnings.length + warned.length > 0 ? (
-        <ul className="flex flex-col gap-1.5" aria-label={t("plan.warnings")}>
-          {warnings.map((warning) => (
-            <li key={warning.text} className="flex items-start gap-2 text-sm">
-              <StatusDot health={warning.health ?? "warn"} className="mt-1.5" />
-              <Line said={warning} className="min-w-0" />
-            </li>
-          ))}
-          <KubeWarnings objects={warned} enforced={enforced ?? undefined} />
-        </ul>
-      ) : null}
+      <Warnings project={project} plan={plan} skipped={skipped} />
       {grouped ? <PlanGroups edits={description.edits} outcomes={description.outcomes} /> : null}
     </>
   )
