@@ -3,7 +3,7 @@ title: Security
 description: Permissions and data boundaries for sign-in, secrets, applying changes, terminals, and the host.
 ---
 
-Before assigning a coworker the **Developer** role, check which secrets and ServiceAccounts are in the project: developers can access all of them. Opening a **Node terminal** gives full root access to the host. Zeabur OSS follows Kubernetes identity and admission rules.
+Before assigning a coworker the **Developer** role, check which secrets and ServiceAccounts are in the project: developers can access all of them. Opening a **Server terminal** gives full root access to the host. Zeabur OSS follows Kubernetes identity and admission rules.
 
 For role details, see [Permissions](./permissions.mdx). For installation settings, see [Install on an existing cluster](../install/existing-cluster.mdx).
 
@@ -228,11 +228,11 @@ Until the token expires, Zeabur OSS itself, cluster administrators, administrato
 
 Tools replicas run for at most 30 minutes by default. When the last terminal closes, Zeabur OSS deletes the kubeconfig immediately and deletes the replica 60 seconds later.
 
-### Node terminal
+### Server terminal
 
-The **Node terminal** uses a privileged replica, the host's PID, network, and IPC namespaces, and `nsenter` to enter the host with full root access. Actions in this terminal bypass **Review changes**.
+The **Server terminal** uses a privileged replica, the host's PID, network, and IPC namespaces, and `nsenter` to enter the host with full root access. Actions in this terminal bypass **Review changes**.
 
-Only cluster administrators can use the node terminal. Its replica runs in a dedicated privileged namespace. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. Zeabur OSS deletes the replica when the terminal closes.
+Only cluster administrators can use the server terminal. Its replica runs in a dedicated privileged namespace. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. Zeabur OSS deletes the replica when the terminal closes.
 
 ## Metrics and historical logs
 

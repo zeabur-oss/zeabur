@@ -101,6 +101,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_node_is_shown_as_yaml_without_its_status() {
+        let app = app(&cluster());
+        let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/manifest", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let yaml = body["yaml"].as_str().unwrap();
+        assert!(yaml.starts_with("apiVersion: v1\nkind: Node\n"), "{yaml}");
+        assert!(yaml.contains("kubernetes.io/hostname: vps-3"), "{yaml}");
+        assert!(!yaml.contains("allocatable"), "{yaml}");
+
+        let (status, _) = send(&app, "GET", "/api/v1/cluster/nodes/gone/manifest", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn a_node_replaced_after_the_plan_is_not_removed() {
         let cluster = cluster();
         let app = app(&cluster);
