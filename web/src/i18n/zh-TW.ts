@@ -1117,7 +1117,7 @@ export const zhTW: Messages = {
   "dock.count": (count) => `${count} 個終端機`,
   "dock.emptyTitle": "沒有開啟專案",
   "dock.emptyBody": "開啟專案後，就能選擇服務和副本。也可以用搜尋開啟終端機。",
-  "dock.places": "終端機開啟位置",
+  "dock.places": "選擇在哪裡開啟終端機",
   "dock.new": "新終端機",
   "dock.closeNew": "關閉新終端機",
   "dock.connect": "連線",

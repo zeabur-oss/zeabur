@@ -6,6 +6,7 @@ import * as zeabur from "@/api/zeabur"
 import { refresh, reviewOnce } from "@/api/queries"
 
 export type NodeShell = Schemas.NodeShellView
+export type NodeShells = Schemas.NodeShells
 export type NodeShellPlan = Schemas.NodeShellPlan
 export type NodeShellRequest = Schemas.NodeShellPlanRequest
 

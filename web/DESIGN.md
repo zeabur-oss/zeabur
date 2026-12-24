@@ -179,7 +179,11 @@ beside the page, which scrolls on its own. There is no top bar and no breadcrumb
   ("kubectl shop"); Delete or × closes one, and closing the last kubectl terminal leaves its pod
   to the server's grace period. A service's terminal opens from its replica's row in the header's list, its
   Logs tab, a diagnosis or ⌘K; the kubectl one from ⌘K or the empty dock, through its plan the
-  first time and on the running pod after. The empty dock lists the person's running kubectl
+  first time and on the running pod after. A cluster administrator's root terminal on a server
+  ("Server vps-1") opens at one press, from the server's card, its page or **Servers** in the
+  dock's list, which is chosen already where no project is open. A line above the prompt says
+  whose rights it has, its time limit and that an event records it; only a change to the
+  namespace it runs in is reviewed first. The empty dock lists the person's running kubectl
   terminals in the project, to open again after a reload or stop. A terminal closed by its
   credential's expiry (4000) or idleness (4001) keeps its tab, says why and offers Reopen on the
   same screen; nothing folds the dock but the person. Its height is dragged at its top edge or

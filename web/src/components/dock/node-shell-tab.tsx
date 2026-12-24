@@ -6,10 +6,10 @@ import {
   refreshNodeShells,
   startNodeShell,
   type NodeShell,
+  type NodeShells,
 } from "@/api/node-shells"
 import { nodesQuery } from "@/api/queries"
 import { EndedBar, Session } from "@/components/dock/session"
-import { LoadingRows } from "@/components/page"
 import { NodeShellDialog } from "@/components/node-shell"
 import { Problem } from "@/components/problem"
 import { nodeReady } from "@/components/server-state"
@@ -81,55 +81,59 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
   )
 }
 
-/** The shell in `pod`, once it runs. Ending the session removes the pod. */
-function ShellInPod({
-  node,
-  pod,
-  shown,
-  focus,
-  ended,
-}: {
+type ShellInPodProps = {
   node: string
   pod: string
   shown: boolean
   focus: number
   ended: ReactNode
-}) {
-  const t = useT()
+}
+
+/** The shell in `pod`, once it runs. Once connected the screen stays, whatever becomes of the pod. */
+function ShellInPod(props: ShellInPodProps) {
   const list = useQuery(nodeShellsQuery)
-  const shell = list.data?.shells.find((s) => s.name === pod)
-  const [attempt, setAttempt] = useState(0)
-  // Once connected the screen stays, whatever becomes of the pod.
+  const shell = list.data?.shells.find((s) => s.name === props.pod)
   const [entered, setEntered] = useState(false)
   const running = shell?.phase === "running"
   useEffect(() => {
     if (running) setEntered(true)
   }, [running])
 
-  if (list.data && (entered || running))
-    return (
-      <>
-        <p className="shrink-0 border-b border-main px-4 py-2 type-meta text-secondary">
-          {t("nodeShell.notice", node, list.data.deadlineSeconds / 60)}
-        </p>
-        <Session
-          url={nodeShellUrl(window.location, pod)}
-          attempt={attempt}
-          project={list.data.namespace}
-          shown={shown}
-          focus={focus}
-          grant={false}
-          ended={ended}
-          onReconnect={() => setAttempt(attempt + 1)}
-        />
-      </>
-    )
+  if (list.data && (entered || running)) return <Entered {...props} shells={list.data} />
   if (list.isError) return <Problem error={list.error} />
-  if (list.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
   // The list read before the shell was started does not have it.
-  if (!shell && list.isFetching) return <Starting node={node} />
-  if (!shell || shell.phase === "ended") return ended
-  return <Starting node={node} shell={shell} />
+  const over = shell ? shell.phase === "ended" : !list.isFetching && !list.isPending
+  return over ? props.ended : <Starting node={props.node} shell={shell} />
+}
+
+/** The screen under its notice. Ending the session removes the pod. */
+function Entered({
+  node,
+  pod,
+  shown,
+  focus,
+  ended,
+  shells,
+}: ShellInPodProps & { shells: NodeShells }) {
+  const t = useT()
+  const [attempt, setAttempt] = useState(0)
+  return (
+    <>
+      <p className="shrink-0 border-b border-main px-4 py-2 type-meta text-pretty text-secondary">
+        {t("nodeShell.notice", node, shells.deadlineSeconds / 60)}
+      </p>
+      <Session
+        url={nodeShellUrl(window.location, pod)}
+        attempt={attempt}
+        project={shells.namespace}
+        shown={shown}
+        focus={focus}
+        grant={false}
+        ended={ended}
+        onReconnect={() => setAttempt(attempt + 1)}
+      />
+    </>
+  )
 }
 
 function Starting({ node, shell }: { node: string; shell?: NodeShell }) {

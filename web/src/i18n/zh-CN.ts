@@ -1114,7 +1114,7 @@ export const zhCN: Messages = {
   "dock.count": (count) => `${count} 个终端`,
   "dock.emptyTitle": "没有打开项目",
   "dock.emptyBody": "打开项目后，就能选择服务和副本。也可以用搜索打开终端。",
-  "dock.places": "终端打开位置",
+  "dock.places": "选择在哪里打开终端",
   "dock.new": "新终端",
   "dock.closeNew": "关闭新终端",
   "dock.connect": "连接",
