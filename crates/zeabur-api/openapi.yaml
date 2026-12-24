@@ -344,6 +344,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/components/health:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        Whether each installed component serves, from its workloads in every namespace, read as the
+        person.
+      operationId: listComponentHealth
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComponentHealthList"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/components/{id}/apply":
     post:
       tags:
@@ -5777,6 +5796,20 @@ paths:
         required: true
         schema:
           $ref: "#/components/schemas/ProjectName"
+      - name: changes
+        in: query
+        description: |-
+          `true`: only what people and tools changed, without warnings, stops and the writes of the
+          cluster's controllers.
+        required: false
+        schema:
+          type: boolean
+      - name: workload
+        in: query
+        description: Only the entries of this workload, as `Deployment/web`.
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -10565,6 +10598,35 @@ components:
           type: integer
           format: int64
           description: How long it may take once every step is ready, in seconds.
+    ComponentHealth:
+      type: object
+      description: Whether one installed component serves.
+      required:
+      - component
+      properties:
+        component:
+          type: string
+          description: The catalogue component (`traefik`).
+        down:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReference"
+            description: >-
+              The workload that wants replicas and has none ready; absent while the component
+              serves.
+          - type: "null"
+    ComponentHealthList:
+      type: object
+      description: The health of the installed components.
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentHealth"
+          description: >-
+            Each component whose workloads were found, by id. One that is not here is not
+            known.
     ComponentMemory:
       type: object
       description: "The memory a component uses: its measured idle use plus one unit of its heaviest work."
@@ -14874,6 +14936,19 @@ components:
           items:
             $ref: "#/components/schemas/MeasuredPod"
           description: Each workload's pod.
+    ImageChange:
+      type: object
+      description: An image a release replaced.
+      required:
+      - before
+      - after
+      properties:
+        after:
+          type: string
+          description: The image of this release.
+        before:
+          type: string
+          description: The image of the release before.
     ImageInspection:
       type: object
       description: What the image's configuration says, or why it could not be read.
@@ -15104,6 +15179,11 @@ components:
           - $ref: "#/components/schemas/InputItemFormat"
             description: What a string is.
           - type: "null"
+        pattern:
+          type:
+          - string
+          - "null"
+          description: A regular expression each string matches, as `pattern` of the input.
         type:
           $ref: "#/components/schemas/InputItemType"
           description: The JSON type.
@@ -22025,18 +22105,21 @@ components:
       description: An input of a release, and where a form reads and writes its value.
       required:
       - input
-      - path
+      - paths
       properties:
         input:
           $ref: "#/components/schemas/TemplateInput"
           description: The input.
-        path:
+        paths:
           type: array
           items:
-            type: string
+            type: array
+            items:
+              type: string
           description: |-
-            The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
-            there is one.
+            The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
+            form sets to the same value. A key indexes a list where the value there is one.
+          minItems: 1
     ReleaseRef:
       type: object
       description: A release, as an entry names it.
@@ -25073,6 +25156,15 @@ components:
           type: string
           format: date-time
           description: "When: the release's creation, the write, the last event, the termination."
+        changed:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+          description: |-
+            What a release or a write changed, one short sentence for each part, the most telling
+            first: those of the release, or
+            `timeline.changed.<created|replicas|deployed|settings>`. `managedFields` do not say which
+            field a write changed, so a write that is no release is `settings`.
         count:
           type:
           - integer
@@ -25089,6 +25181,11 @@ components:
           items:
             type: string
           description: The fields the manager owns, for a write.
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageChange"
+          description: The images a release replaced.
         kind:
           $ref: "#/components/schemas/EntryKind"
           description: What it records.
@@ -25116,7 +25213,7 @@ components:
         writer:
           oneOf:
           - $ref: "#/components/schemas/Writer"
-            description: Who wrote, for a write.
+            description: Who wrote, for a write, and for a release whose write is still known.
           - type: "null"
     Tool:
       type: string
