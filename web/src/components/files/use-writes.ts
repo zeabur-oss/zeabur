@@ -26,6 +26,9 @@ interface Step {
   back: () => Promise<void>
 }
 
+/** One message at a time: an earlier one would offer to take back what a later change is built on. */
+const DONE = "files-done"
+
 const conflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
 /** What is in a folder: the names already read, or asked for one by one when it has more. */
@@ -93,7 +96,7 @@ export function useWrites(
     setSteps((all) => all.filter((s) => s !== step))
     void run(t("files.undoing"), async () => {
       await step.back()
-      toast.success(t("files.undone"))
+      toast.success(t("files.undone"), { id: DONE, action: undefined })
     })
   }
 
@@ -101,12 +104,13 @@ export function useWrites(
   const did = (sentence: string, back?: Step["back"]) => {
     if (!back) {
       setSteps([])
-      toast.success(sentence)
+      toast.success(sentence, { id: DONE, action: undefined })
       return
     }
     const step = { back }
     setSteps((all) => [...all, step])
     toast.success(sentence, {
+      id: DONE,
       action: { label: t("files.undo"), onClick: () => takeBack(step) },
     })
   }
@@ -255,7 +259,7 @@ export function useWrites(
       setUploads(failed ? shown.filter((u) => u.state) : [])
       if (sent.length === 0) return
       if (answer === "replace") setSteps([])
-      toast.success(t("files.uploadsDone", sent.length, folder))
+      toast.success(t("files.uploadsDone", sent.length, folder), { id: DONE, action: undefined })
       onPlaced(folder, sent)
     })
   }

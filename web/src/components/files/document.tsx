@@ -34,6 +34,11 @@ export function useDraft() {
         return text === toLineFeeds(over) ? undefined : { original: over, text }
       }),
     drop: () => setDraft(undefined),
+    /** `text` is now the file's; what was typed since then stays. */
+    saved: (text: string, file: string) =>
+      setDraft((was) =>
+        was && was.text !== text ? { original: file, text: was.text } : undefined,
+      ),
   }
 }
 
@@ -169,10 +174,11 @@ export function PlainDocument({ source, path, tools, onDelete }: DocumentProps) 
         setProblem("changed")
         return
       }
-      const file = new File([withLineEndsOf(original, text)], name, { type: now.type })
+      const saved = withLineEndsOf(original, text)
+      const file = new File([saved], name, { type: now.type })
       await source.write(now.path, file, { replace: true })
       await source.refresh()
-      draft.drop()
+      draft.saved(text, saved)
       toast.success(t("files.saved", name))
     } catch (error) {
       setProblem(toProblem(error))
