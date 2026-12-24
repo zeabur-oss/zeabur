@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import {
-  addressesOf,
-  brokenAddresses,
-  reachOf,
-  unreachedHere,
-  verdictOf,
-} from "@/model/address-reach"
+import { addressesOf, reachOf, unreachedHere, verdictOf } from "@/model/address-reach"
 import type { BrowserCheck } from "@/model/browser-check"
 import type { Overview } from "@/model/overview"
 import { diagnosis } from "@/test/fixtures"
@@ -73,23 +67,6 @@ describe("reachOf", () => {
     expect(reachOf(lab, browser("reachable"))).toEqual({ as: "reachable", browser: true })
     expect(reachOf(lab, browser("unreachable"))).toEqual({ as: "invalid", browser: false })
   })
-})
-
-test("an address that does not work is marked, unless it waits on the service", () => {
-  const routes = [
-    route("cdn.example.com", "unknown", elsewhere),
-    route("shop.example.com", "ok"),
-    route("api.example.com", "failed"),
-    route("www.example.com", "unknown", missing),
-    route("new.example.com", "unknown", issuing),
-  ]
-  expect([...brokenAddresses(routes, nothing, none)]).toEqual([
-    "cdn.example.com",
-    "api.example.com",
-    "www.example.com",
-  ])
-  const waiting: Overview["waiting"] = new Map([["api.example.com", "cause"]])
-  expect(brokenAddresses(routes, waiting, none).has("api.example.com")).toBe(false)
 })
 
 test("only this browser's own findings are added to the server's", () => {

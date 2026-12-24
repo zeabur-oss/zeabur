@@ -75,7 +75,7 @@ After you create the job, open it from the source service’s **Scheduled tasks*
 
 ## Run now and view results
 
-Open the scheduled job’s **Overview**, then click **Run now** next to the schedule. Review and apply the changes. This creates a single Job without changing the schedule. Manual runs are labeled **Started by hand**.
+Open the scheduled job’s **Overview**, then click **Run now**. Review and apply the changes. This creates a single Job without changing the schedule. Manual runs are labeled **Started by hand**.
 
 **Run now** also follows the **If the last run is still running** setting:
 
@@ -103,7 +103,7 @@ Volume mounts point to the same disk (PVC). The scheduled job doesn’t get a co
 
 In the scheduled job’s **Settings**, find **Schedule** under **Volumes and schedules** and click **Edit**. In the drawer, change **Schedule**, **Time zone**, **Command**, **If the last run is still running**, **Successful runs to keep**, or **Failed runs to keep**, then click **Add to changes**. Click **Review changes** at the bottom of the page and apply. The new settings take effect on the next run. Any run already in progress continues. The **Command** field is only available for jobs created through **Add scheduled task**.
 
-To pause automatic scheduling, click **Pause** next to the schedule in **Overview**, then review and apply. **Run now** remains available while the schedule is paused. To resume, click **Resume** in the same location.
+To pause automatic scheduling, click **Pause schedule** in **Overview**, then review and apply. **Run now** remains available while the schedule is paused. To resume, click **Resume schedule** in the same location.
 
 ## Verify the results
 
@@ -198,4 +198,4 @@ Like `kubectl create job --from`, Zeabur OSS’s **Run now** creates a Job with 
 
 In the scheduled job’s upper-right corner, open **More** → **Delete service**, review the deletion list, and apply. Deleting the CronJob also removes its run history and replicas. The source service stays.
 
-To stop automatic runs without deleting the job, click **Pause**.
+To stop automatic runs without deleting the job, click **Pause schedule**.

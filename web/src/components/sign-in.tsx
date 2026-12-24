@@ -4,7 +4,7 @@ import type { Schemas } from "@/api/client"
 import { deployedTemplatesQuery } from "@/api/queries"
 import { CopyButton } from "@/components/bits"
 import { Problem } from "@/components/problem"
-import { Fact } from "@/components/section"
+import { FactValue, OverviewFact } from "@/components/overview-card"
 import { Mono, RevealValue, useReveal } from "@/components/reveal"
 import { useT } from "@/i18n"
 
@@ -36,19 +36,19 @@ function SignIn({ project, signIn }: { project: string; signIn: Schemas.SignIn }
   return (
     <>
       {account ? (
-        <Fact label={t("signIn.account")}>
-          <Mono text={account} />
-          <CopyButton value={account} of={t("signIn.account")} />
-        </Fact>
+        <OverviewFact label={t("signIn.account")}>
+          <FactValue>
+            <Mono text={account} />
+            <CopyButton value={account} of={t("signIn.account")} />
+          </FactValue>
+        </OverviewFact>
       ) : null}
-      <Fact label={t("signIn.password")}>
-        <span className="flex min-w-0 flex-1 flex-col gap-2">
-          <span className="flex min-w-0 items-center gap-2">
-            <RevealValue value={values?.[password.key]?.value} reveal={reveal} />
-          </span>
-          {problem ? <Problem problem={problem} /> : null}
-        </span>
-      </Fact>
+      <OverviewFact label={t("signIn.password")}>
+        <FactValue>
+          <RevealValue value={values?.[password.key]?.value} reveal={reveal} />
+        </FactValue>
+        {problem ? <Problem problem={problem} /> : null}
+      </OverviewFact>
     </>
   )
 }
