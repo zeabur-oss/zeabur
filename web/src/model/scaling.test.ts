@@ -82,6 +82,19 @@ describe("changes", () => {
     expect(specOf(change)).toEqual({ maxReplicaCount: 10, triggers: [queue] })
   })
 
+  test("the maximum stays at or above the kept minimum of a rule with an idle count", () => {
+    const before = rule({ idle: 0, minimum: 5, maximum: 5, triggers: [triggerOf(nine)] })
+    const later = { ...scalingOf(before, 0), hours: [{ ...nine, to: nine.to + 60 }] }
+    expect(specOf(scalingChanges(workload, before, 0, later, [])[0])).toMatchObject({
+      maxReplicaCount: 5,
+    })
+    const fixed = { ...later, otherwise: "1" }
+    expect(specOf(scalingChanges(workload, before, 0, fixed, [])[0])).toMatchObject({
+      minReplicaCount: 1,
+      maxReplicaCount: 4,
+    })
+  })
+
   test("without a trigger the rule goes and the service gets its fixed count", () => {
     const before = rule({ triggers: [triggerOf(nine)] })
     const after = { ...scalingOf(before, 4), hours: [] }

@@ -30,6 +30,9 @@ export interface Scaling {
   hours: Hours[]
   /** The triggers the form does not edit. */
   others: Trigger[]
+  /** What a rule with an idle count goes to once a trigger is active; kept while `otherwise` is
+   * that idle count. */
+  woken?: { idle: string; minimum: number }
 }
 
 /** Whether the hours end on the next day. */
@@ -75,7 +78,9 @@ export const lowest = (rule: Rule) => rule.idle ?? rule.minimum
 export function scalingOf(rule: Rule | undefined, replicas: number): Scaling {
   if (!rule) return { otherwise: String(replicas), maximum: "", hours: [], others: [] }
   const triggers = rule.triggers.map((trigger) => ({ trigger, hours: hoursOf(trigger) }))
+  const { idle, minimum } = rule
   return {
+    ...(idle === undefined ? {} : { woken: { idle: String(idle), minimum } }),
     otherwise: String(lowest(rule)),
     maximum: String(rule.maximum),
     hours: triggers.flatMap(({ hours }) => hours ?? []),
@@ -101,8 +106,12 @@ export const hoursProblems = (hours: Hours) => ({
 })
 
 /** The most replicas that the form's own numbers ask for. */
-export const asked = ({ otherwise, hours }: Scaling) =>
-  Math.max(1, Number(otherwise), ...hours.map((h) => Number(h.replicas)))
+export const asked = ({ otherwise, hours, woken }: Scaling) =>
+  Math.max(
+    woken?.idle === otherwise ? woken.minimum : 1,
+    Number(otherwise),
+    ...hours.map((h) => Number(h.replicas)),
+  )
 
 export const scalingProblems = (scaling: Scaling) => ({
   otherwise: !count(scaling.otherwise, 0),
