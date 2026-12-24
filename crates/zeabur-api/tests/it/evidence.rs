@@ -37,6 +37,7 @@ mod tests {
         let pod = json!({
             "apiVersion": "v1", "kind": "Pod",
             "metadata": {"name": "web-1abcd-aaaaa", "namespace": "shop", "labels": {"app": "web"},
+                "creationTimestamp": "2026-10-02T07:30:00Z",
                 "ownerReferences": of_replica_set("web-1abcd")},
             "spec": {"containers": [{"name": "app", "image": "example/web:2"}]},
             "status": {"phase": "Running", "containerStatuses": [{"name": "app", "ready": false,
@@ -131,13 +132,14 @@ mod tests {
     #[tokio::test]
     async fn a_failure_without_a_known_cause_says_what_was_looked_at() {
         let cluster = cluster();
-        // Earlier warnings about another container, or about the replica's start, are not this
-        // failure.
+        // Earlier warnings about another container, the replica's start, or a replica that had the
+        // same name are not this failure.
         cluster.update(|s| {
             let events = s.events.entry("shop".to_owned()).or_default();
             for (reason, container) in [
                 ("Unhealthy", Some("spec.containers{proxy}")),
                 ("FailedScheduling", None),
+                ("BackOff", Some("spec.containers{app}")),
             ] {
                 let event = json!({
                     "metadata": {"name": reason, "namespace": "shop"}, "eventTime": null,

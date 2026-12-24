@@ -209,6 +209,8 @@ fn failing_since(
                 .is_some_and(|name| failing.iter().any(|status| status.name == name))
         })
         .filter_map(|event| event.first_seen)
+        // An earlier Pod of a StatefulSet had the same name.
+        .filter(|seen| pod.created_at.is_none_or(|created| *seen >= created))
         .min();
     Some(Since {
         at: warned.map_or(at, |warned| warned.min(at)),
