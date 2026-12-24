@@ -4,7 +4,7 @@ import { useState } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
-import { componentPlanQuery } from "@/api/queries"
+import { componentPlanQuery, componentUsersQuery } from "@/api/queries"
 import { useComponentLoss } from "@/components/component-names"
 import { Conflicts } from "@/components/component-notices"
 import { ComponentSteps } from "@/components/component-steps"
@@ -30,6 +30,13 @@ import {
   DialogTitle,
 } from "@zeabur-oss/design-system/components/dialog"
 
+/** The plan, once the person can also see who uses the component or that nothing tells. */
+function useRemovalPlan(id: string, takeOver: Schemas.TakeOver[]) {
+  const { data, error } = useQuery(componentPlanQuery(id, { action: "remove", takeOver }))
+  const users = useQuery(componentUsersQuery(id))
+  return { plan: users.isPending ? undefined : data, error }
+}
+
 export function RemovalDialog({
   component: { id, displayName: name },
   onClose,
@@ -42,7 +49,7 @@ export function RemovalDialog({
   const t = useT()
   const loss = useComponentLoss()(id)
   const [takeOver, setTakeOver] = useState<Schemas.TakeOver[]>([])
-  const { data: plan, error } = useQuery(componentPlanQuery(id, { action: "remove", takeOver }))
+  const { plan, error } = useRemovalPlan(id, takeOver)
   const conflicts = plan ? conflictsOf(plan) : []
   const remove = () => {
     if (!plan) return
