@@ -8872,6 +8872,16 @@ export type Hop = {
 }
 
 /**
+ * An image a release replaced.
+ */
+export type ImageChange = {
+  /** The image of this release. */
+  after: string
+  /** The image of the release before. */
+  before: string
+}
+
+/**
  * Why an image's configuration could not be read.
  */
 export type UnreadableReason = (typeof UnreadableReason)[keyof typeof UnreadableReason]
@@ -9113,12 +9123,15 @@ export type LinkedAccountView = {
  * One line of a list of what is wrong: one cause, once, with everything it reaches.
  */
 export type ListedProblem = {
+  /** What else is wrong with the same nodes, worst first: one sentence each. */
+  also?: Message[]
   /** The cause, how much it matters and what to do. */
   diagnosis: Diagnosis
   /** The public domains it reaches, sorted. */
   domains?: string[]
   /**
-   * `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+   * `problems/component/<name>`, `problems/<kind>` or `problems/<kind>/<node>` for a cause in
+   * the cluster, and
    * `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
    */
   id: string
@@ -10414,33 +10427,33 @@ export type NodeIssue = {
 }
 
 /**
- * One issue on a node, in a group.
+ * A node in a group, with what is wrong with it.
  */
-export type NodeIssueAt = {
-  /** How it shows there. */
-  health: Health
+export type NodeIssuesAt = {
+  /** Everything wrong with it, worst first. */
+  issues: NodeIssue[]
   /** The node. */
   node: string
-  /**
-   * The share it is about there.
-   * @nullable
-   */
-  share?: number | null
 }
 
 /**
- * One kind of issue over every node that has it, so twelve nodes over-reserved on memory read
- * as one line.
+ * The nodes with the same things wrong, so one server reads as one line, and so do twelve that
+ * are over-reserved on memory.
  */
 export type NodeIssueGroup = {
-  /** The worst health of its nodes. */
+  /** Its health on the worst node. */
   health: Health
-  /** Each node with it, worst first. */
-  issues: NodeIssueAt[]
-  /** What. */
+  /** The worst thing wrong with them. */
   kind: NodeIssueKind
+  /** The nodes, worst first. */
+  nodes: NodeIssuesAt[]
   /** It takes services down, or is about to. */
   problem: boolean
+  /**
+   * One sentence for each thing wrong, `kind`'s first (`nodeIssue.*`). A share in one is the
+   * highest of the nodes.
+   */
+  says: Message[]
 }
 
 /**
@@ -10482,6 +10495,11 @@ export type NodeView = {
   disk?: DiskUsage | null
   /** `cluster/nodes/<name>`. */
   id: string
+  /**
+   * Its address inside the cluster's network (`InternalIP`), when it has one.
+   * @nullable
+   */
+  internalIp?: string | null
   /** What is wrong with it, worst first. */
   issues: NodeIssue[]
   /** The kernel version. */
@@ -10520,6 +10538,11 @@ export type NodeView = {
   /** Its kstatus readiness. */
   readiness: ObjectReadiness
   requests?: ResourceList | null
+  /**
+   * It takes only pods that tolerate a taint someone set (`NoSchedule` or `NoExecute`), not one
+   * Kubernetes sets for a condition or a cordon.
+   */
+  restricted: boolean
   /**
    * Its roles (`control-plane`, `etcd`, …), from `node-role.kubernetes.io/<role>` labels;
    * empty for a plain worker.
@@ -10600,6 +10623,16 @@ export type NodeList = {
   worst?: string | null
   /** The nodes' names, worst first. */
   worstFirst: string[]
+}
+
+/**
+ * A node as YAML.
+ */
+export type NodeManifest = {
+  /** The node. */
+  origin: ObjectReference
+  /** The node as YAML, without its status and the server's bookkeeping. */
+  yaml: string
 }
 
 /**
@@ -13426,6 +13459,13 @@ export type TimelineEntry = {
   /** When: the release's creation, the write, the last event, the termination. */
   at: string
   /**
+   * What a release or a write changed, one short sentence for each part, the most telling
+   * first: those of the release, or
+   * `timeline.changed.<created|replicas|deployed|settings>`. `managedFields` do not say which
+   * field a write changed, so a write that is no release is `settings`.
+   */
+  changed?: Message[]
+  /**
    * How many times, for warnings.
    * @nullable
    */
@@ -13434,6 +13474,8 @@ export type TimelineEntry = {
   evidence?: ObjectReference[]
   /** The fields the manager owns, for a write. */
   fields?: string[]
+  /** The images a release replaced. */
+  images?: ImageChange[]
   /** What it records. */
   kind: EntryKind
   /**
@@ -14190,6 +14232,16 @@ export type GetServiceRequestsParams = {
   range?: string
 }
 
+export type GetProjectTimelineParams = {
+  /**
+   * `true`: only what people and tools changed, without warnings, stops and the writes of the
+   * cluster's controllers.
+   */
+  changes?: boolean
+  /** Only the entries of this workload, as `Deployment/web`. */
+  workload?: string
+}
+
 const getHeaders = (
   ...sources: (
     | RequestInit["headers"]
@@ -14929,6 +14981,23 @@ export const planNodeMaintenance = async (
   return zeaburFetch<MaintenancePlan>(getPlanNodeMaintenanceUrl(node), {
     ...options,
     ...jsonRequestOptions("POST", maintenanceRequest, options?.headers),
+  })
+}
+
+export const getGetNodeManifestUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/manifest`
+}
+
+/**
+ * @summary One node as YAML, read with the person's own credential.
+ */
+export const getNodeManifest = async (
+  node: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<NodeManifest> => {
+  return zeaburFetch<NodeManifest>(getGetNodeManifestUrl(node), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -17657,8 +17726,23 @@ export const getTerminalAccessRequest = async (
   })
 }
 
-export const getGetProjectTimelineUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
+export const getGetProjectTimelineUrl = (
+  project: ProjectName,
+  params?: GetProjectTimelineParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/timeline?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
 }
 
 /**
@@ -17667,9 +17751,10 @@ last write, warnings folded by reason and containers that stopped, for every wor
  */
 export const getProjectTimeline = async (
   project: ProjectName,
+  params?: GetProjectTimelineParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<Timeline> => {
-  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project), {
+  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project, params), {
     ...options,
     method: "GET",
   })

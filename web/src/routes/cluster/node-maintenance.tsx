@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState, type ComponentType } from "react"
 import ArrowsOutCardinalIcon from "~icons/ph/arrows-out-cardinal"
+import CodeIcon from "~icons/ph/code"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import PauseCircleIcon from "~icons/ph/pause-circle"
 import PlayCircleIcon from "~icons/ph/play-circle"
@@ -42,7 +43,7 @@ type NodeView = Schemas.NodeView
 type NodeAction = Schemas.NodeAction
 type RemovalWarning = Schemas.RemovalWarning
 /** What the node menu opens. */
-export type NodeOpen = NodeAction | "drain"
+export type NodeOpen = NodeAction | "drain" | "yaml"
 
 const refresh = () => {
   void refreshQuery(nodesQuery)
@@ -54,7 +55,7 @@ interface Item {
   open: NodeOpen
 }
 
-/** The actions on a node the person may take; nothing when there is none. */
+/** The actions on a node the person may take, and its YAML. */
 export function NodeMenu({
   node,
   className,
@@ -80,8 +81,8 @@ export function NodeMenu({
     ...(tools.data?.available
       ? [{ icon: ArrowsOutCardinalIcon, label: t("maint.drain"), open: "drain" as const }]
       : []),
+    { icon: CodeIcon, label: t("maint.yaml"), open: "yaml" },
   ]
-  if (items.length === 0 && !remove.open) return null
   return (
     <div className={className}>
       <Menu>
@@ -101,7 +102,7 @@ export function NodeMenu({
           ))}
           {remove.open ? (
             <>
-              {items.length > 0 ? <MenuSeparator /> : null}
+              <MenuSeparator />
               <MenuItem onClick={() => onOpen("remove")}>
                 <TrashIcon aria-hidden="true" />
                 {t("maint.remove")}
@@ -121,7 +122,7 @@ export function NodeDialog({
   onClose,
 }: {
   node: string
-  action?: NodeOpen
+  action?: Exclude<NodeOpen, "yaml">
   onClose: () => void
 }) {
   if (!action) return null
