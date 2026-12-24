@@ -24,6 +24,7 @@ import { route as objectStorage } from "@/routes/object-storage/page.route"
 import { route as problem } from "@/routes/problem.route"
 import { route as createObjects } from "@/routes/project/create.route"
 import { route as createService } from "@/routes/project/create-service.route"
+import { route as changes } from "@/routes/project/changes.route"
 import { route as createTemplate } from "@/routes/project/create-template.route"
 import { route as objects } from "@/routes/project/objects.route"
 import { route as project } from "@/routes/project/page.route"
@@ -56,6 +57,7 @@ import { route as settings } from "@/routes/settings.route"
 //                                              map or a list (?view=map|list, ?service=… quick look)
 //   /projects/$project/settings                Settings: the project's details, adopted or not,
 //                                              and where its alerts go
+//   /projects/$project/changes                 who changed what, by day; ?service=Kind/name
 //   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
 //                                              its YAML
 //   /projects/$project/create                  every way to deploy a service, with one search
@@ -93,6 +95,7 @@ export const router = createRouter({
     ]),
     projects,
     project,
+    changes,
     objects,
     createService,
     createTemplate,

@@ -164,6 +164,33 @@ fn images(template: &Value) -> Result<Vec<String>, ReadError> {
         .collect())
 }
 
+/// The images of the containers and init containers that `before` and `after` both have and that
+/// differ, old and new. A container is known by its name: its place in the list can change
+/// without its image.
+///
+/// # Errors
+///
+/// When a template's containers do not read.
+pub fn images_replaced(
+    before: &Release,
+    after: &Release,
+) -> Result<Vec<(String, String)>, ReadError> {
+    let mut replaced = Vec::new();
+    for list in ["/spec/containers", "/spec/initContainers"] {
+        let old = list_at::<Container>(&before.template, list)?;
+        let new = list_at::<Container>(&after.template, list)?;
+        replaced.extend(
+            new.into_iter()
+                .filter_map(|new| {
+                    let old = old.iter().find(|old| old.name == new.name)?;
+                    Some((old.image.clone()?, new.image?))
+                })
+                .filter(|(old, new)| old != new),
+        );
+    }
+    Ok(replaced)
+}
+
 fn annotation(meta: &ObjectMeta, name: &str) -> Option<String> {
     meta.annotations.as_ref()?.get(name).cloned()
 }
