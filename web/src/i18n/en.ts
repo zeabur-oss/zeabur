@@ -541,6 +541,8 @@ export const en = {
     `${node} is the cluster's only server. Every service stops with it, and so does Zeabur.`,
   "maint.off.lastControlPlane": (node: string) =>
     `Only ${node} manages the cluster. You may not be able to open Zeabur either.`,
+  "maint.off.noMajority": (node: string) =>
+    `More than half of the servers that manage the cluster must be running. Without ${node}, too few are left, and you may not be able to open Zeabur either.`,
   "maint.affects": "Effects on your services",
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",

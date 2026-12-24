@@ -54,6 +54,8 @@ pub enum MaintenanceWarning {
     OnlyNode,
     /// It is the last control-plane node.
     LastControlPlane,
+    /// Without it, etcd has no majority, so the control plane stops.
+    NoMajority,
     /// Fewer than three control-plane nodes are left, so one more failure stops the control
     /// plane.
     #[serde(rename_all = "camelCase")]
@@ -231,7 +233,51 @@ fn off_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
             MaintenanceWarning::OnlyNode | MaintenanceWarning::LastControlPlane
         )
     });
+    if warnings.is_empty() && stops_etcd(name, nodes) {
+        warnings.push(MaintenanceWarning::NoMajority);
+    }
     warnings
+}
+
+/// Whether etcd loses its majority when the machine called `name` is off. etcd needs more than
+/// half of its members [etcd-quorum].
+///
+/// K3s and RKE2 label the nodes that run etcd. Without the label, K3s keeps its data in another
+/// database, and another distribution runs etcd on its control-plane nodes.
+///
+/// [etcd-quorum]: https://etcd.io/docs/v3.6/faq/#what-is-failure-tolerance
+fn stops_etcd(name: &str, nodes: &[Node]) -> bool {
+    let with_role = |role: &str| -> Vec<&Node> {
+        nodes
+            .iter()
+            .filter(|n| {
+                super::roles(n.metadata.labels.as_ref())
+                    .iter()
+                    .any(|r| r == role)
+            })
+            .collect()
+    };
+    let k3s = nodes.iter().any(|n| {
+        let info = n.status.as_ref().and_then(|s| s.node_info.as_ref());
+        info.is_some_and(|i| super::distribution(&i.kubelet_version).as_deref() == Some("k3s"))
+    });
+    let mut members = with_role("etcd");
+    if members.is_empty() && !k3s {
+        members = with_role("control-plane");
+    }
+    let is_it = |n: &Node| n.metadata.name.as_deref() == Some(name);
+    if !members.iter().any(|n| is_it(n)) {
+        return false;
+    }
+    let left = members.iter().filter(|n| !is_it(n) && is_ready(n)).count();
+    left < members.len() / 2 + 1
+}
+
+fn is_ready(node: &Node) -> bool {
+    node.status
+        .iter()
+        .flat_map(|s| s.conditions.iter().flatten())
+        .any(|c| c.type_ == "Ready" && c.status == "True")
 }
 
 /// What is on a node to be removed.
@@ -645,11 +691,50 @@ mod tests {
 
     #[test]
     fn a_machine_that_is_off_warns_only_when_the_cluster_stops_with_it() {
-        let two = [server("vps-1"), server("vps-2"), node("vps-3")];
-        assert_eq!(off_warnings("vps-1", &two), []);
         assert_eq!(
             off_warnings("vps-1", &[server("vps-1"), node("vps-2")]),
             [MaintenanceWarning::LastControlPlane]
+        );
+    }
+
+    #[test]
+    fn a_machine_that_is_off_warns_when_etcd_loses_its_majority() {
+        let not_ready = |mut n: Node| {
+            n.status.get_or_insert_default().conditions = None;
+            n
+        };
+        let two = [server("vps-1"), server("vps-2"), node("vps-3")];
+        assert_eq!(
+            off_warnings("vps-1", &two),
+            [MaintenanceWarning::NoMajority]
+        );
+        assert_eq!(off_warnings("vps-3", &two), [], "a worker is no member");
+
+        let three = [server("vps-1"), server("vps-2"), server("vps-3")];
+        assert_eq!(off_warnings("vps-1", &three), []);
+        let one_down = [server("vps-1"), server("vps-2"), not_ready(server("vps-3"))];
+        assert_eq!(
+            off_warnings("vps-1", &one_down),
+            [MaintenanceWarning::NoMajority]
+        );
+    }
+
+    #[test]
+    fn k3s_without_the_etcd_role_has_its_data_elsewhere() {
+        let k3s = |etcd: bool, name: &str| {
+            let mut n = server(name);
+            let status = n.status.get_or_insert_default();
+            status.node_info.get_or_insert_default().kubelet_version = "v1.34.10+k3s1".to_owned();
+            if etcd {
+                let labels = n.metadata.labels.get_or_insert_default();
+                labels.insert("node-role.kubernetes.io/etcd".to_owned(), "true".to_owned());
+            }
+            n
+        };
+        assert_eq!(off_warnings("a", &[k3s(false, "a"), k3s(false, "b")]), []);
+        assert_eq!(
+            off_warnings("a", &[k3s(true, "a"), k3s(true, "b")]),
+            [MaintenanceWarning::NoMajority]
         );
     }
 

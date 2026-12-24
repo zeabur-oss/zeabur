@@ -499,6 +499,8 @@ export const zhCN: Messages = {
     `${node} 是集群唯一的服务器，停机时所有服务都会中断，Zeabur 也无法打开。`,
   "maint.off.lastControlPlane": (node) =>
     `${node} 是唯一负责管理集群的服务器，停机时 Zeabur 也可能无法打开。`,
+  "maint.off.noMajority": (node) =>
+    `负责管理集群的服务器需要过半数正常运行。少了 ${node} 就不够，Zeabur 也可能无法打开。`,
   "maint.affects": "迁移副本对服务的影响",
   "maint.affects.none": "这台服务器上没有服务。",
   "maint.checking": "正在检查上面的服务",

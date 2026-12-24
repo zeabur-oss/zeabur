@@ -16103,6 +16103,15 @@ components:
             enum:
             - lastControlPlane
       - type: object
+        description: Without it, etcd has no majority, so the control plane stops.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - noMajority
+      - type: object
         description: |-
           Fewer than three control-plane nodes are left, so one more failure stops the control
           plane.

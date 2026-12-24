@@ -9714,6 +9714,9 @@ export type MaintenanceWarning =
       type: "lastControlPlane"
     }
   | {
+      type: "noMajority"
+    }
+  | {
       /**
        * The control-plane nodes left.
        * @minimum 0

@@ -500,6 +500,8 @@ export const zhTW: Messages = {
     `${node} 是叢集唯一的伺服器，停機時所有服務都會中斷，Zeabur 也無法開啟。`,
   "maint.off.lastControlPlane": (node) =>
     `${node} 是唯一負責管理叢集的伺服器，停機時 Zeabur 也可能無法開啟。`,
+  "maint.off.noMajority": (node) =>
+    `負責管理叢集的伺服器要有過半數運作。少了 ${node} 就不夠，Zeabur 也可能無法開啟。`,
   "maint.affects": "移走副本對服務的影響",
   "maint.affects.none": "這台伺服器上沒有服務。",
   "maint.checking": "正在檢查上面的服務",

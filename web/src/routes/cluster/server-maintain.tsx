@@ -150,18 +150,16 @@ export function MaintainDrawer({
 /** What stops with the machine, whichever way it is prepared. */
 function WhileOff({ node, warnings }: { node: string; warnings: Schemas.MaintenanceWarning[] }) {
   const t = useT()
-  const [warning] = warnings.filter(
-    ({ type }) => type === "onlyNode" || type === "lastControlPlane",
+  const [text] = warnings.flatMap(({ type }) =>
+    type === "onlyNode" || type === "lastControlPlane" || type === "noMajority"
+      ? [t(`maint.off.${type}`, node)]
+      : [],
   )
-  if (!warning) return null
+  if (!text) return null
   return (
     <Sheet>
       <Entry health="warn" title={t("maint.off")}>
-        <p className="text-pretty text-secondary">
-          {warning.type === "onlyNode"
-            ? t("maint.off.onlyNode", node)
-            : t("maint.off.lastControlPlane", node)}
-        </p>
+        <p className="text-pretty text-secondary">{text}</p>
       </Entry>
     </Sheet>
   )
