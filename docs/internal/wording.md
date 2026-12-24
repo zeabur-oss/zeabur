@@ -125,10 +125,11 @@ why. Add a row before introducing a new concept.
 | project | 專案 | 项目 | A project card or row names the project; its namespace, when the name differs, is on the Objects page |
 | service | 服務 | 服务 | |
 | cluster | 叢集 | 集群 | |
-| server (a Kubernetes node) | 伺服器 | 服务器 | On the cluster pages. A sentence that means the K3s or RKE2 server role says control-plane server (控制平面伺服器／控制平面服务器); "node" stays in commands, YAML and names such as node port |
+| node | 節點 | 节点 | |
 | namespace | Namespace | Namespace | Kubernetes kind, as the dashboard writes it. Only where the namespace is what's chosen (use an existing namespace); a name kept by Kubernetes is a name, not a namespace |
 | replica (a Pod; also a database's server: CNPG `spec.instances`, a replica set's `size`) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本), a database's replicas (主要副本 for the primary). Never 成員, which names a person on the Members page, or 執行個體/实例. YAML and the Objects page say Pod |
 | container | 容器 | 容器 | |
+| server (a Kubernetes node) | 伺服器 | 服务器 | On the cluster pages. A sentence that means the K3s or RKE2 server role says control-plane server (控制平面伺服器／控制平面服务器); "node" stays in commands, YAML and names such as node port |
 | image | 映像檔 | 镜像 | |
 | volume | 磁碟區 | 卷 | What a service mounts. A sentence says 磁碟區 with the disk's name in parentheses, never "claim"; the PersistentVolume behind it is named as one |
 | port | 連接埠 | 端口 | |
