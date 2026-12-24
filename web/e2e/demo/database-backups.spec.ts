@@ -38,6 +38,7 @@ test("backups that could not be read do not read as no backup", async ({ page })
   await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
   await expect(backups(page)).toContainText("Can't tell how backups stand")
   await expect(page.getByRole("main")).not.toContainText(/No backup/)
+  await expect(backups(page).getByRole("button", { name: /Start backups|Set up/ })).toHaveCount(0)
 })
 
 test("each engine offers only what its operator can do", async ({ page }) => {

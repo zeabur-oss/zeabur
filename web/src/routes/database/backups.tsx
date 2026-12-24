@@ -134,12 +134,12 @@ function Standing(props: TabProps) {
         <Actions {...props} start={start} />
       </div>
       {backupFieldsUnknown(database) ? null : (
-        <dl className="divide-y divide-main border-t border-main">
+        <dl className="divide-y divide-main border-t border-main empty:hidden">
           {on ? (
             <CurrentFacts project={project} database={database} />
-          ) : (
+          ) : startable(database) ? (
             <StartFacts database={database} start={start} />
-          )}
+          ) : null}
         </dl>
       )}
     </section>
@@ -196,6 +196,11 @@ function CheckSettings({
   )
 }
 
+/** Backups are known to be off, so starting them overwrites none that could not be read. */
+const startable = (database: Database) =>
+  !backupFieldsUnknown(database) &&
+  !["unknown", "notInstalled"].includes(database.backups.standing.state)
+
 /** Zeabur set these backups up, and could read them, so its form can change them. */
 const changeable = (database: Database) => ownBackups(database) && !backupFieldsUnknown(database)
 
@@ -215,8 +220,7 @@ function StartButtons({
   const gate = useGate(project, "changeDatabases")
   const planner = useDraftPlanner(project)
   const start = useStartBackups(project, database, target)
-  const { state } = database.backups.standing
-  if (backupFieldsUnknown(database) || state === "notInstalled") return null
+  if (!startable(database)) return null
   if (target.destination === undefined || ownBackups(database))
     return (
       <GateTip gate={gate}>
