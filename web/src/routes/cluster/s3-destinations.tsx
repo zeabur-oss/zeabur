@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
+import PlusIcon from "~icons/ph/plus"
 import WarningIcon from "~icons/ph/warning"
 
 import { type Schemas } from "@/api/client"
@@ -25,7 +26,6 @@ import {
   destinationProblems,
   saveRequest,
 } from "@/model/s3-destinations"
-import { Section } from "@/routes/cluster/section"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -38,10 +38,10 @@ const refresh = () => {
   void refreshQuery(s3DestinationsQuery)
 }
 
-/** The S3 destinations backup forms offer. Each is a ConfigMap and a Secret of its own
- * namespace; a plan copies the keys into a project, so no backup reads them here. New keys go to
- * the copies in the same plan. */
-export function S3DestinationsSection() {
+/** The S3 destinations backup forms offer, as rows of the settings list, with the row that adds
+ * one. Each is a ConfigMap and a Secret of its own namespace; a plan copies the keys into a
+ * project, so no backup reads them here. New keys go to the copies in the same plan. */
+export function S3DestinationRows() {
   const t = useT()
   const data = useQuery(s3DestinationsQuery).data
   const gate = gateOf("changeS3Destinations", data?.canChange, "cluster")
@@ -55,49 +55,45 @@ export function S3DestinationsSection() {
     setPlan(planned)
   }
   return (
-    <Section
-      id="s3-destinations"
-      title={t("s3d.title")}
-      description={t("s3d.body")}
-      count={items.length || undefined}
-      action={
+    <>
+      {unread ? (
+        <li className="px-4 py-2.5">
+          <UnreadList error={unread} />
+        </li>
+      ) : null}
+      {items.map((d) => (
+        <DestinationRow
+          key={d.name}
+          destination={d}
+          gate={gate}
+          onEdit={() => setEditing(d)}
+          onRemove={() =>
+            review({
+              request: { op: "remove", name: d.name },
+              title: t("s3d.plan.remove", d.name),
+              destructive: true,
+            })
+          }
+        />
+      ))}
+      <li className="px-2 py-1.5">
         <GateTip gate={gate}>
-          <Button size="xs" variant="outline" onClick={() => setEditing("new")}>
+          <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>
+            <PlusIcon aria-hidden="true" data-icon="inline-start" />
             {t("s3d.add")}
           </Button>
         </GateTip>
-      }
-    >
-      {unread ? <UnreadList error={unread} /> : null}
-      {items.length > 0 ? (
-        <ul className="flex flex-col divide-y divide-v2-border rounded-xl border border-v2-border bg-card">
-          {items.map((d) => (
-            <DestinationRow
-              key={d.name}
-              destination={d}
-              gate={gate}
-              onEdit={() => setEditing(d)}
-              onRemove={() =>
-                review({
-                  request: { op: "remove", name: d.name },
-                  title: t("s3d.plan.remove", d.name),
-                  destructive: true,
-                })
-              }
-            />
-          ))}
-        </ul>
-      ) : null}
-      {editing ? (
-        <DestinationEditor
-          editing={editing === "new" ? undefined : editing}
-          taken={items.map((d) => d.name)}
-          onCancel={() => setEditing(undefined)}
-          onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
-        />
-      ) : null}
-      {plan ? <DestinationsPlan planned={plan} onClose={() => setPlan(undefined)} /> : null}
-    </Section>
+        {editing ? (
+          <DestinationEditor
+            editing={editing === "new" ? undefined : editing}
+            taken={items.map((d) => d.name)}
+            onCancel={() => setEditing(undefined)}
+            onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
+          />
+        ) : null}
+        {plan ? <DestinationsPlan planned={plan} onClose={() => setPlan(undefined)} /> : null}
+      </li>
+    </>
   )
 }
 
@@ -115,13 +111,14 @@ function DestinationRow({
   const t = useT()
   const where = [destination.bucket, destination.prefix].filter(Boolean).join("/")
   return (
-    <li className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate type-body font-medium" translate="no">
+    <li className="flex min-h-14 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
+      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
+        <span className="truncate type-body font-medium text-main" translate="no">
           {destination.name}
         </span>
-        <span className="truncate type-meta text-muted-foreground" translate="no">
+        <span className="type-meta wrap-anywhere text-secondary">
           {[
+            t("s3d.title"),
             where,
             destination.endpoint,
             destination.region,
@@ -131,16 +128,18 @@ function DestinationRow({
             .join(t("common.sep"))}
         </span>
       </div>
-      <GateTip gate={gate}>
-        <Button size="xs" variant="ghost" onClick={onEdit}>
-          {t("clusterBackups.edit")}
-        </Button>
-      </GateTip>
-      <GateTip gate={gate}>
-        <Button size="xs" variant="ghost" onClick={onRemove}>
-          {t("projectSettings.removeAction")}
-        </Button>
-      </GateTip>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <GateTip gate={gate}>
+          <Button size="sm" variant="ghost" onClick={onRemove}>
+            {t("projectSettings.removeAction")}
+          </Button>
+        </GateTip>
+        <GateTip gate={gate}>
+          <Button size="sm" variant="secondary" onClick={onEdit}>
+            {t("clusterBackups.edit")}
+          </Button>
+        </GateTip>
+      </div>
     </li>
   )
 }
