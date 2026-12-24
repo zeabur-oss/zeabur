@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
+import { drawn } from "./charts"
 
 const web = "/projects/shop/services/Deployment/web?tab=usage"
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true })
@@ -31,6 +32,7 @@ test("a chart carries the current value, the maximum and the restarts, and the c
   await expect(memory).toContainText("max 512 MiB")
   await expect(memory).not.toContainText("per replica")
 
+  await drawn(page)
   const chart = card(page, "CPU").getByLabel("CPU, last hour")
   await chart.hover()
   await expect(card(page, "CPU").getByText("Total", { exact: true })).toHaveCount(2)

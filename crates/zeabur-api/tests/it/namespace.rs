@@ -615,6 +615,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_person_who_may_adopt_every_namespace_is_not_reviewed_for_each() {
+        let cluster = cluster();
+        let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
+        let app = app(&recorded);
+        let reviews = async || {
+            let before = recorded.tally().get("review_access").copied().unwrap_or(0);
+            let (_, list) = send(&app, "GET", "/api/v1/projects", None).await;
+            (recorded.tally()["review_access"] - before, list)
+        };
+        let (few, _) = reviews().await;
+        cluster.update(|s| {
+            for name in ["legacy", "staging", "tools"] {
+                s.namespaces
+                    .push(serde_json::from_value(json!({"metadata": {"name": name}})).unwrap());
+            }
+        });
+        let (more, list) = reviews().await;
+        assert_eq!(more, few, "{list}");
+        for item in list["items"].as_array().unwrap() {
+            if ["legacy", "staging", "tools"].contains(&item["name"].as_str().unwrap()) {
+                assert_eq!(item["canAdopt"], json!({"allowed": true}), "{item}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn without_the_right_to_create_namespaces_the_list_says_so_and_the_apply_is_refused() {
         let cluster = cluster();
         cluster.update(|s| s.cluster_wide_denied = true);

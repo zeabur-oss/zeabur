@@ -44,42 +44,119 @@ test("each way to deploy is found by its word, and the sidebar row is current", 
   await expect(page.locator(".cm-content")).toContainText("kind: Deployment")
 })
 
+const main = (page: Page) => page.getByRole("main")
+const field = (page: Page, name: string) => main(page).getByRole("textbox", { name, exact: true })
+const created = (page: Page) => main(page).getByRole("region", { name: "Will be created" })
+const deploy = (page: Page, name = "Deploy") =>
+  main(page).getByRole("button", { name, exact: true }).click()
+
+/** The demo cluster has no Keel, which Git and uploads need; here it has one. */
+const withKeel = (page: Page) =>
+  page.route("**/api/v1/cluster/capabilities", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as { items: { name: string; existing: boolean }[] }
+    const items = body.items.map((c) => (c.name === "image-updates" ? { ...c, existing: true } : c))
+    await route.fulfill({ response, json: { ...body, items } })
+  })
+
 test("the keyboard opens a pasted image and a database at 390 px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(create)
   await expect(search(page)).toBeFocused()
   await page.keyboard.insertText("ghcr.io/example/jobs:1")
   await page.keyboard.press("Enter")
-  const drawer = page.getByRole("dialog")
-  await expect(drawer.getByRole("textbox", { name: "Image", exact: true })).toHaveValue(
-    "ghcr.io/example/jobs:1",
-  )
-  await expect(drawer.getByRole("textbox", { name: "Name" })).toHaveValue("jobs")
-  await page.keyboard.press("Escape")
-  await expect(drawer).toBeHidden()
+  await expect(page).toHaveURL(/\/create\/image$/)
+  await expect(field(page, "Image")).toHaveValue("ghcr.io/example/jobs")
+  await expect(field(page, "Version")).toHaveValue("1")
+  await expect(field(page, "Name")).toHaveValue("jobs")
+  await main(page).getByRole("link", { name: "Create service" }).click()
 
   await search(page).fill("mariadb")
   await search(page).press("Tab")
   await page.keyboard.press("Enter")
-  await expect(page.getByRole("dialog", { name: "New database" })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Deploy MariaDB" })).toBeVisible()
 })
 
-test("a pasted repository opens the Git form with its address", async ({ page }) => {
-  // The demo cluster has no Keel; here it has one.
-  await page.route("**/api/v1/cluster/capabilities", async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as { items: { name: string; existing: boolean }[] }
-    const items = body.items.map((c) => (c.name === "image-updates" ? { ...c, existing: true } : c))
-    await route.fulfill({ response, json: { ...body, items } })
-  })
+test("a public repository with a Dockerfile deploys without More settings", async ({ page }) => {
+  await withKeel(page)
   await page.goto(create)
-  await search(page).fill("github.com/example/storefront")
+  await search(page).fill("github.com/acme/web")
   await page.getByRole("button", { name: /^Deploy from Git/ }).click()
-  const drawer = page.getByRole("dialog", { name: "Deploy from Git" })
-  await expect(drawer.getByRole("textbox", { name: "Repository" })).toHaveValue(
-    "https://github.com/example/storefront",
-  )
-  await expect(drawer.getByRole("textbox", { name: "Name" })).toHaveValue("storefront")
+  await expect(field(page, "Repository")).toHaveValue("https://github.com/acme/web")
+  await field(page, "Name").fill("storefront")
+  await expect(created(page)).toContainText("storefront-shop.apps.example.com")
+  const applied = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/plan"))
+  await deploy(page)
+  expect((await applied).postData()).toMatch(/"port":3000/)
+  await expect(page).toHaveURL(/\/services\/Deployment\/storefront/)
+})
+
+test("a repository Zeabur can't look into asks how to build it", async ({ page }) => {
+  await withKeel(page)
+  await page.goto(`${create}/git`)
+  await field(page, "Repository").fill("https://gitlab.com/acme/private")
+  await expect(main(page).getByRole("combobox", { name: "Build with" })).toBeVisible()
+  await expect(main(page).getByRole("radio", { name: /^Deploy key/ })).toBeVisible()
+})
+
+test("an image is deployed with one click, and only what is missing is asked", async ({ page }) => {
+  await page.goto(`${create}/image`)
+  await deploy(page)
+  await expect(field(page, "Image")).toBeFocused()
+  await expect(field(page, "Port")).toHaveCount(0)
+  await field(page, "Image").fill("nginx:1.29")
+  await field(page, "Name").fill("landing")
+  await deploy(page)
+  await expect(page).toHaveURL(/\/services\/Deployment\/landing/)
+})
+
+test("a plan with something to decide is confirmed once, in its review", async ({ page }) => {
+  const sent: string[] = []
+  page.on("request", (request) => {
+    const step = /\/projects\/shop\/(plan|apply)$/.exec(new URL(request.url()).pathname)?.[1]
+    if (step) sent.push(step)
+  })
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = await response.json()
+    await route.fulfill({
+      response,
+      json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
+    })
+  })
+  await page.goto(`${create}/image`)
+  await field(page, "Image").fill("nginx:1.29")
+  await field(page, "Name").fill("careful")
+  await deploy(page)
+  const review = page.getByRole("dialog", { name: "Deploy careful" })
+  await expect(review).toBeVisible()
+  expect(sent).not.toContain("apply")
+  await review.getByRole("button", { name: "Create", exact: true }).click()
+  await expect(page).toHaveURL(/\/services\/Deployment\/careful/)
+  expect(sent.filter((step) => step === "apply")).toHaveLength(1)
+})
+
+test("a Compose file is read as it is pasted, then deployed", async ({ page }) => {
+  await page.goto(`${create}/compose`)
+  await main(page)
+    .getByRole("textbox", { name: "Compose file" })
+    .fill("services:\n  front:\n    image: nginx:1.29\n  jobs:\n    image: ghcr.io/acme/jobs:2\n")
+  await expect(created(page)).toContainText("front")
+  await expect(created(page)).toContainText("jobs")
+  await deploy(page)
+  await expect(page).toHaveURL(/\/projects\/shop(\?|$)/)
+  await expect(main(page).getByText("front", { exact: true }).first()).toBeVisible()
+})
+
+test("View YAML shows what the form creates, and creates nothing", async ({ page }) => {
+  await page.goto(`${create}/postgresql`)
+  await field(page, "Name").fill("ledger")
+  await main(page).getByRole("button", { name: "View YAML" }).click()
+  const drawer = page.getByRole("dialog")
+  await expect(drawer).toContainText("kind: Cluster")
+  await expect(drawer).toContainText("name: ledger")
+  await page.keyboard.press("Escape")
+  await expect(page).toHaveURL(/\/create\/postgresql$/)
 })
 
 test("what the cluster lacks is named before its install opens", async ({ page }) => {
@@ -112,13 +189,13 @@ test("someone who may only view the project sees why it is closed", async ({ pag
   await expect(search(page)).toHaveCount(0)
 })
 
-test("a new database opens its own page", async ({ page }) => {
+test("a new database is used by the services picked, and opens its own page", async ({ page }) => {
   await page.goto(create)
   await page.getByRole("button", { name: /^PostgreSQL Relational/ }).click()
-  const drawer = page.getByRole("dialog")
-  await drawer.getByRole("textbox", { name: "Name" }).fill("ledger")
-  await drawer.getByRole("button", { name: "Review changes" }).click()
-  await drawer.getByRole("button", { name: "Deploy", exact: true }).click()
+  await field(page, "Name").fill("ledger")
+  await main(page).getByRole("checkbox", { name: "api", exact: true }).click()
+  await expect(main(page)).toContainText("api will get ")
+  await deploy(page, "Create")
   await expect(page).toHaveURL(/\/databases\/postgresql\/ledger/)
   await expect(page.getByRole("heading", { level: 1, name: "ledger" })).toBeVisible()
 })

@@ -80,6 +80,27 @@ export function repositoryUrl(github: GitHubSource, typed: string): string {
   return github.picked ? `https://github.com/${github.picked.fullName}` : ""
 }
 
+/** Where to pick from: the way to connect GitHub, or the choice between its list and an address. */
+export function RepositorySource({ github }: { github: GitHubSource }) {
+  const t = useT()
+  if (github.repositories.length === 0)
+    return github.checked ? <GitHubConnect project={github.project} /> : null
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-sm font-medium">{t("add.source")}</span>
+      <Segmented
+        label={t("add.source")}
+        value={github.source}
+        onChange={github.setSource}
+        options={[
+          { value: "github", label: t("add.source.github") },
+          { value: "url", label: t("add.source.url") },
+        ]}
+      />
+    </div>
+  )
+}
+
 export function RepositoryField({
   github,
   url,
@@ -93,42 +114,23 @@ export function RepositoryField({
 }) {
   const t = useT()
   return (
-    <>
-      {github.checked && github.repositories.length === 0 ? (
-        <GitHubConnect project={github.project} />
-      ) : null}
-      {github.repositories.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-medium">{t("add.source")}</span>
-          <Segmented
-            label={t("add.source")}
-            value={github.source}
-            onChange={github.setSource}
-            options={[
-              { value: "github", label: t("add.source.github") },
-              { value: "url", label: t("add.source.url") },
-            ]}
-          />
-        </div>
-      ) : null}
-      <FormField label={t("add.field.repository")} errors={errors}>
-        {github.source === "github" ? (
-          <RepositoryPicker github={github} />
-        ) : (
-          <Input
-            size="sm"
-            mono
-            type="url"
-            value={url}
-            placeholder="https://github.com/acme/web"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-            onChange={(event) => onUrl(event.target.value)}
-          />
-        )}
-      </FormField>
-    </>
+    <FormField label={t("add.field.repository")} errors={errors}>
+      {github.source === "github" ? (
+        <RepositoryPicker github={github} />
+      ) : (
+        <Input
+          size="sm"
+          mono
+          type="url"
+          value={url}
+          placeholder="https://github.com/acme/web"
+          autoComplete="off"
+          spellCheck={false}
+          autoFocus
+          onChange={(event) => onUrl(event.target.value)}
+        />
+      )}
+    </FormField>
   )
 }
 

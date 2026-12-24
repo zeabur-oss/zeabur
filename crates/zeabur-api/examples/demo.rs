@@ -2586,6 +2586,14 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
     let (start, end, step) = (number("start"), number("end"), number("step").max(1));
     let promql = params.get("query").map_or("", String::as_str);
     let namespace = label(promql, "namespace=\"");
+    if promql.contains("service_request") {
+        return Ok(requests(
+            promql,
+            start,
+            number("end").max(number("time")),
+            step,
+        ));
+    }
     if route == zeabur_modules::prometheus_api::QUERY {
         let result: Vec<&Value> = DISKS
             .get()
@@ -2692,6 +2700,78 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
         })
         .collect();
     Ok(json!({"status": "success", "data": {"resultType": "matrix", "result": result}}))
+}
+
+/// The sample store's answers about requests: a daily curve, and a burst of 5xx with slower answers
+/// half an hour ago.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Unix seconds and indexes are far below 2^52"
+)]
+fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
+    let service = label(promql, "service=~\"");
+    let instant = |result: Value| json!({"status": "success", "data": {"resultType": "vector", "result": result}});
+    // The last minute counted: a minute shows up about two minutes late.
+    let counted = end - 120;
+    if promql.contains("timestamp(") {
+        return instant(json!([{"metric": {}, "value": [end, counted.to_string()]}]));
+    }
+    let per_minute = (hash(service) % 240 + 30) as f64;
+    let burst = |t: i64| (end - 36 * 60..end - 28 * 60).contains(&t);
+    if start == 0 {
+        return instant(json!([
+            {"metric": {"quantile": "0.5"}, "value": [end, "0.038"]},
+            {"metric": {"quantile": "0.95"}, "value": [end, "0.21"]},
+        ]));
+    }
+    let series = |label: &str, name: &str, value: &dyn Fn(i64, f64) -> f64| {
+        let mut noise = Noise::new(&format!("requests:{service}:{}", end - start));
+        let values: Vec<Value> = (start..=counted)
+            .step_by(usize::try_from(step).unwrap_or(1))
+            .map(|t| {
+                let daily = 0.4_f64.mul_add(
+                    ((t % 86_400) as f64 / 86_400.0)
+                        .mul_add(std::f64::consts::TAU, -1.2)
+                        .sin(),
+                    1.0,
+                );
+                let wobble = noise.next().mul_add(0.3, 0.85);
+                json!([t, value(t, daily * wobble).to_string()])
+            })
+            .collect();
+        json!({"metric": {label: name}, "values": values})
+    };
+    let all = per_minute * (step as f64 / 60.0);
+    let result = if promql.contains("service_requests_counted") {
+        json!([series(
+            "namespace",
+            label(promql, "namespace=\""),
+            &|_, _| 1.0
+        )])
+    } else if promql.contains("service_requests{") {
+        json!([
+            series("code", "2xx", &|_, w| (all * w).round()),
+            series("code", "5xx", &|t, w| if burst(t) {
+                (all * w * 0.12).round()
+            } else {
+                0.0
+            }),
+        ])
+    } else {
+        json!([
+            series("quantile", "0.5", &|t, w| if burst(t) {
+                0.09
+            } else {
+                0.035
+            } * w),
+            series("quantile", "0.95", &|t, w| if burst(t) {
+                0.9
+            } else {
+                0.18
+            } * w),
+        ])
+    };
+    json!({"status": "success", "data": {"resultType": "matrix", "result": result}})
 }
 
 const GIB: u64 = 1 << 30;
@@ -3754,6 +3834,45 @@ fn demo_repositories(installation: &str) -> Value {
     json!({"total_count": repositories.len(), "repositories": repositories})
 }
 
+/// The files of the demo's public repositories as GitHub's REST API lists them: `acme/web` has a
+/// `Dockerfile`, `acme/docs` has none, and any other repository is not found.
+fn repository_files() -> axum::Router {
+    use axum::extract::Path;
+    use axum::http::StatusCode;
+    use axum::routing::get;
+    use axum::{Json, Router};
+    use base64::Engine as _;
+
+    let content = base64::engine::general_purpose::STANDARD.encode("FROM nginx\nEXPOSE 3000\n");
+    Router::new()
+        .route(
+            "/repos/acme/{repository}/contents",
+            get(async |Path(repository): Path<String>| {
+                let file = match repository.as_str() {
+                    "web" => "Dockerfile",
+                    "docs" => "package.json",
+                    _ => return (StatusCode::NOT_FOUND, Json(json!({"message": "Not Found"}))),
+                };
+                (
+                    StatusCode::OK,
+                    Json(json!([{"name": file, "type": "file"}])),
+                )
+            }),
+        )
+        .route(
+            "/repos/acme/web/contents/Dockerfile",
+            get(async move || Json(json!({"content": content}))),
+        )
+}
+
+/// Serves `router` at the URL it answers with, on a port of its own.
+async fn served(router: axum::Router) -> std::io::Result<String> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    Ok(url)
+}
+
 /// GitHub's web pages and REST API as far as Zeabur uses them, at `http://127.0.0.1:<port>`.
 /// Nothing checks the App's JWT.
 async fn fake_github(installed: bool) -> std::io::Result<(String, Arc<FakeGitHub>)> {
@@ -3867,11 +3986,9 @@ async fn fake_github(installed: bool) -> std::io::Result<(String, Arc<FakeGitHub
                 ))
             }),
         )
-        .with_state(Arc::clone(&fake));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("http://{}", listener.local_addr()?);
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    Ok((url, fake))
+        .with_state(Arc::clone(&fake))
+        .merge(repository_files());
+    Ok((served(router).await?, fake))
 }
 
 /// Zeabur Builder's namespace, empty for the manifest flow.
@@ -4040,9 +4157,21 @@ async fn main() -> std::io::Result<()> {
             } else {
                 cluster.update(builder_system);
             }
-            Some(url)
+            let real = zeabur_api::settings::GitHubSettings::default();
+            zeabur_api::settings::GitHubSettings {
+                // Only the manifest flow opens GitHub's pages; the repositories are on github.com.
+                web_url: if mode == "installed" {
+                    real.web_url
+                } else {
+                    url.clone()
+                },
+                api_url: url,
+            }
         }
-        Err(_) => None,
+        Err(_) => zeabur_api::settings::GitHubSettings {
+            api_url: served(repository_files()).await?,
+            ..zeabur_api::settings::GitHubSettings::default()
+        },
     };
     kubelet(cluster.clone());
     upload_controller(cluster.clone(), fake_registry().await?);
@@ -4072,10 +4201,7 @@ async fn main() -> std::io::Result<()> {
         builds: zeabur_api::settings::BuildSettings {
             registry: Some("zot.zot.svc:5000".to_owned()),
         },
-        github: github.map_or_default(|url| zeabur_api::settings::GitHubSettings {
-            web_url: url.clone(),
-            api_url: url,
-        }),
+        github,
         ..zeabur_api::Settings::default()
     };
     let origin = settings.github.web_origin();

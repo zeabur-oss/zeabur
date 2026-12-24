@@ -13,6 +13,7 @@ import {
   newImageService,
   parseEnv,
   portProblem,
+  servedPortProblem,
   rightsOf,
   serviceNameProblem,
   suggestedHost,
@@ -160,4 +161,10 @@ describe("generatedHost", () => {
     )
     expect(generatedHost("web", "shop", undefined, [])).toBe("")
   })
+})
+
+test("a service on the internet needs a port", () => {
+  expect(servedPortProblem("", true)).toBe("missing")
+  expect(servedPortProblem("", false)).toBeUndefined()
+  expect(servedPortProblem("70000", true)).toBe("invalid")
 })

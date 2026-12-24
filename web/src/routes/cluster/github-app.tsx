@@ -22,7 +22,7 @@ import { GitHubAppPlanDialog } from "@/components/github-app-plan"
 import { Problem } from "@/components/problem"
 import { permission, Refused } from "@/components/refused"
 import { useT } from "@/i18n"
-import { openAdd } from "@/lib/adding"
+import { useOpenAdd } from "@/components/add/open-add"
 import {
   CALLBACK_PATH,
   appName,
@@ -464,7 +464,7 @@ function Callback({ code, state, project }: { code?: string; state?: string; pro
 
 function BackToProject({ project }: { project: string }) {
   const t = useT()
-  const navigate = useNavigate()
+  const open = useOpenAdd()
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-main bg-card px-3 py-2.5">
       <p className="min-w-0 flex-1 type-meta text-muted-foreground">
@@ -475,8 +475,7 @@ function BackToProject({ project }: { project: string }) {
         variant="outline"
         onClick={() => {
           rememberProject(undefined)
-          void navigate({ to: "/projects/$project", params: { project } })
-          openAdd(project, "git")
+          open(project, "git")
         }}
       >
         {t("githubApp.return.action")}

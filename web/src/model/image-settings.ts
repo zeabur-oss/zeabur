@@ -50,7 +50,7 @@ export function splitImage(image: string): { name: string; version: string } {
 
 /** The reference of an image and a version. An image typed with its own tag keeps that one. */
 export function joinImage(name: string, version: string): string {
-  if (version === "" || tagStart(name) < name.length) return name
+  if (name === "" || version === "" || tagStart(name) < name.length) return name
   return `${name}${/^[a-z0-9]+:[0-9a-f]{32,}$/i.test(version) ? "@" : ":"}${version}`
 }
 
