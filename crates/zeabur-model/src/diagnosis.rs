@@ -294,7 +294,8 @@ pub struct AffectedNode {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ListedProblem {
-    /// `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+    /// `problems/component/<name>`, `problems/<kind>` or `problems/<kind>/<node>` for a cause in
+    /// the cluster, and
     /// `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
     pub id: String,
     /// The project whose services cause it; absent for a cause in the cluster.
@@ -302,6 +303,9 @@ pub struct ListedProblem {
     pub project: Option<String>,
     /// The cause, how much it matters and what to do.
     pub diagnosis: Diagnosis,
+    /// What else is wrong with the same nodes, worst first: one sentence each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Message>,
     /// The cause names one of several services in a way that does not hold for the others, so a
     /// client says how many they are instead.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

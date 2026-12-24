@@ -3,7 +3,7 @@ title: 安全性
 description: 了解登入、機密、變更套用、終端機與主機的權限及資料邊界。
 ---
 
-把同事設為**開發者**之前，先檢查專案裡有哪些 Secret 和 ServiceAccount：開發者都拿得到。開啟**節點終端機**等於取得整台主機的 root。Zeabur 開源版沿用 Kubernetes 的身分和准入規則，下面依功能說明每一種存取的範圍。
+把同事設為**開發者**之前，先檢查專案裡有哪些 Secret 和 ServiceAccount：開發者都拿得到。開啟**伺服器終端機**等於取得整台主機的 root。Zeabur 開源版沿用 Kubernetes 的身分和准入規則，下面依功能說明每一種存取的範圍。
 
 角色對照見[權限](./permissions.mdx)，安裝設定見[在既有叢集安裝](../install/existing-cluster.mdx)。
 
@@ -228,11 +228,11 @@ Zeabur 開源版在短暫的 tools 副本裡提供 `kubectl` 和 `helm`，使用
 
 tools 副本預設最多執行 30 分鐘。最後一個終端機關閉時，Zeabur 開源版立刻刪掉 kubeconfig，60 秒後刪除副本。
 
-### 節點終端機
+### 伺服器終端機
 
-**節點終端機**用 privileged 副本、host PID／network／IPC 和 `nsenter` 進入主機，取得完整的 root 權限，在裡面做的事不會經過**檢查變更**。
+**伺服器終端機**用 privileged 副本、host PID／network／IPC 和 `nsenter` 進入主機，取得完整的 root 權限，在裡面做的事不會經過**檢查變更**。
 
-節點終端機只給叢集管理員，終端機副本放在專用的 privileged Namespace。角色綁定允許在所有 Namespace 的副本裡執行指令的帳號（例如 CloudNativePG 的 operator）也進得去。Zeabur 開源版照樣開啟：這類帳號本來就能在叢集裡每個副本執行指令，擋下終端機也保護不了什麼。每次開啟都會在節點上記一筆 Event，`kubectl describe node` 看得到誰在什麼時候開過。終端機關閉時 Zeabur 開源版刪除終端機副本。
+伺服器終端機只給叢集管理員，終端機副本放在專用的 privileged Namespace。角色綁定允許在所有 Namespace 的副本裡執行指令的帳號（例如 CloudNativePG 的 operator）也進得去。Zeabur 開源版照樣開啟：這類帳號本來就能在叢集裡每個副本執行指令，擋下終端機也保護不了什麼。每次開啟都會在節點上記一筆 Event，`kubectl describe node` 看得到誰在什麼時候開過。終端機關閉時 Zeabur 開源版刪除終端機副本。
 
 ## 指標與歷史日誌
 
