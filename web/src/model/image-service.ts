@@ -110,6 +110,14 @@ export function portProblem(port: string): "invalid" | undefined {
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? undefined : "invalid"
 }
 
+/** What is wrong with the port of a service that is, or is not, on the internet: one that is needs
+ * a port. */
+export const servedPortProblem = (
+  port: string,
+  publicUrl: boolean,
+): "missing" | "invalid" | undefined =>
+  publicUrl && port.trim() === "" ? "missing" : portProblem(port)
+
 export function hostProblem(host: string): "empty" | "invalid" | undefined {
   const value = host.trim()
   if (value === "") return "empty"

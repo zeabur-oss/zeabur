@@ -307,6 +307,7 @@ macro_rules! handlers {
             projects::source_upload::upload,
             projects::deploy_keys::host_keys,
             git::repository,
+            git::inspect,
             cluster::github_app::project,
             images::inspect,
             projects::compose::convert_compose,

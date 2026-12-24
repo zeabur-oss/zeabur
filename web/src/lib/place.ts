@@ -28,6 +28,7 @@ const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project": "overview",
   "/projects/$project/objects": "objects",
   "/projects/$project/create": "create",
+  "/projects/$project/create/$what": "create",
   "/projects/$project/create/template/$template": "create",
   "/projects/$project/create/yaml": "objects",
   "/projects/$project/settings": "settings",

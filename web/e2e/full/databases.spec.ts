@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { ObjectList, ProjectDocument } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
-import { invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
+import { deployForm, invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 
 // Databases by role: a Developer creates a database, backs it up to S3 and backs it up now; a
 // Viewer of the same project sees it but cannot back it up or read its password.
@@ -129,16 +129,17 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
       await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
       await developer.getByTestId(`add-${db.engine.toLowerCase()}-tile`).click()
-      const drawer = developer.getByRole("dialog", { name: "New database" })
-      await drawer.getByRole("textbox", { name: "Name" }).fill(db.name)
+      const form = developer.getByRole("main")
+      await form.getByRole("textbox", { name: "Name", exact: true }).fill(db.name)
       if (db.engine === "PostgreSQL" && pgVersion) {
-        await drawer.getByRole("combobox", { name: "Version" }).click()
+        await form.getByRole("combobox", { name: "Version" }).click()
         await developer.getByRole("option", { name: `PostgreSQL ${pgVersion}` }).click()
       }
-      await drawer.getByRole("textbox", { name: "Storage per replica" }).fill("1Gi")
-      await expect(drawer.getByRole("note")).toContainText("nothing takes over")
-      await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
-      await apply(developer, `Create database ${db.name}`)
+      await form.getByRole("textbox", { name: "Storage" }).fill("1Gi")
+      await expect(form.getByRole("region", { name: "Will be created" })).toContainText(
+        "nothing takes over",
+      )
+      await deployForm(developer, "Create")
 
       await developer.goto(databasePage(db.path, db.name))
       await expect(developer.getByRole("heading", { level: 1, name: db.name })).toBeVisible()

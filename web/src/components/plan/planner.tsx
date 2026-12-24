@@ -1,6 +1,5 @@
 // A toast's "Review again" uses the page's dialog while the page is mounted, else the shell's
 // (`PlanFallback` in fallback.tsx).
-import { useNavigate, type LinkProps } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
@@ -119,12 +118,6 @@ export function useDraftPlanner(project: string, onApplied?: () => void) {
       })
   }
   return { ...planner, ask }
-}
-
-/** The plan step of a form that creates something, and opens `link` once it is applied. */
-export function useCreateStep(project: string, onDone: () => void, link: LinkProps) {
-  const navigate = useNavigate()
-  return usePlanStep(project, onDone, () => void navigate(link))
 }
 
 /** A plan shown as a drawer's second step (`PlanDrawer`), not a dialog over it. Once the apply

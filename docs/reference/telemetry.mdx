@@ -118,7 +118,7 @@ Zeabur OSS and `zeaburctl` tell you when a newer version is out and how to upgra
 
 **What is sent.** A plain request to GitHub with no ID or cookie, and no token unless you set one for `zeaburctl`. GitHub sees the IP address it comes from. The Zeabur OSS server sends `zeabur` as its user agent, and `zeaburctl` sends `zeaburctl/<version>`.
 
-**Turn it off.** Any one of these is enough. Once it is off, the Zeabur OSS server makes no request to GitHub.
+**Turn it off.** Any one of these is enough. Once it is off, the Zeabur OSS server no longer checks for updates.
 
 - With Helm, set `updateCheck.enabled=false`. The cluster page then only shows the version.
 - Set `DO_NOT_TRACK=1` in Zeabur OSS's environment, or in yours for `zeaburctl`. It turns off the experience program too.
@@ -142,3 +142,9 @@ Zeabur OSS offers newer templates without an upgrade. It reads its templates fro
 
 - With Helm, set `templateFetch.enabled=false`.
 - Set `ZEABUR_TEMPLATE_FETCH=false` in Zeabur OSS's environment.
+
+## Public repositories on GitHub
+
+When someone enters the address of a public GitHub repository under **Deploy from Git**, the Zeabur OSS server looks for its Dockerfile, so that it can choose how to build it and read the port. It makes at most two requests to `https://api.github.com` for that repository: one for the list of files in the folder to build, and one for the Dockerfile if there is one.
+
+The requests carry no ID, cookie or token. GitHub sees the name of the repository and the IP address they come from. They count toward the same 60 requests an hour as the update check. When GitHub doesn't answer, the form asks how to build the repository. Addresses on other Git hosts aren't looked into this way.

@@ -395,89 +395,56 @@ test("shared-variables-use", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("image-form", async ({ page, shot }) => {
-  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
-  await page.locator('[data-testid="add-image-tile"]').click()
-  await page
-    .locator('[data-slot="dialog-content"] input')
-    .first()
-    .fill("docker.io/nginxinc/nginx-unprivileged:1.30.5-alpine-slim")
-  await page.locator('[data-slot="dialog-content"] input').nth(1).fill("web")
-  await expect(
-    page.locator('[data-slot="dialog-content"] input[value$="apps.example.com"]'),
-  ).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
-})
-test("image-review", async ({ page, shot }) => {
-  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
-  await page.locator('[data-testid="add-image-tile"]').click()
-  await page
-    .locator('[data-slot="dialog-content"] input')
-    .first()
-    .fill("docker.io/nginxinc/nginx-unprivileged:1.30.5-alpine-slim")
-  await page.locator('[data-slot="dialog-content"] input').nth(1).fill("web")
-  await expect(
-    page.locator('[data-slot="dialog-content"] input[value$="apps.example.com"]'),
-  ).toBeVisible()
-  await page.locator('[data-slot="dialog-footer"] button:last-child').click()
-  await expect(
-    page.locator('[data-slot="dialog-body"] > :not([hidden]) button:text-is("YAML")'),
-  ).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await page.goto("/projects/edge/create/image", { waitUntil: "networkidle" })
+  const fields = page.locator("main form input")
+  await fields.first().fill("docker.io/nginxinc/nginx-unprivileged:1.30.5-alpine-slim")
+  await fields.nth(2).fill("web")
+  await expect(page.locator('main form input[value$="apps.example.com"]')).toBeVisible()
+  await shot({ clip: "main" })
 })
 // Git (docs/zh-TW/deploy/git.mdx); Keel makes Deploy from Git available.
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1" } })
   test("git-form", async ({ page, shot }) => {
-    await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
-    await page.locator('[data-testid="add-git-tile"]').click()
-    await page
-      .locator('[data-slot="dialog-content"] input')
-      .first()
-      .fill("https://github.com/acme/web")
-    await page.locator('[data-slot="dialog-content"] input').nth(3).fill("web")
-    await shot({ clip: '[data-slot="dialog-content"]' })
+    await page.goto("/projects/edge/create/git", { waitUntil: "networkidle" })
+    const fields = page.locator("main form input")
+    await fields.first().fill("https://github.com/acme/web")
+    await fields.nth(2).fill("web")
+    await expect(page.locator('main form input[value$="apps.example.com"]')).toBeVisible()
+    await shot({ clip: "main" })
   })
 })
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1", ZEABUR_DEMO_GITHUB: "installed" } })
   test("git-github", async ({ page, shot }) => {
-    await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
-    await page.locator('[data-testid="add-git-tile"]').click()
-    await page.locator('[data-slot="dialog-content"] [data-slot="combobox-input"]').click()
+    await page.goto("/projects/shop/create/git", { waitUntil: "networkidle" })
+    await page.locator('main form [data-slot="combobox-input"]').click()
     await page.locator('[data-slot="combobox-item"]').first().click()
-    await expect(
-      page.locator('[data-slot="dialog-content"] input[placeholder="main"]'),
-    ).toBeVisible()
-    await shot({ clip: '[data-slot="dialog-content"]' })
+    await expect(page.locator('main form input[placeholder="main"]')).toBeVisible()
+    await shot({ clip: "main" })
   })
 })
 // Compose (docs/zh-TW/deploy/compose.mdx).
 test("compose-services", async ({ page, shot }) => {
-  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
-  await page.locator('[data-testid="add-compose-tile"]').click()
+  await page.goto("/projects/edge/create/compose", { waitUntil: "networkidle" })
   await page
-    .locator('[data-slot="dialog-content"] textarea')
+    .locator("main form textarea")
     .fill(
       'services:\n  web:\n    image: ghcr.io/acme/web:1.4\n    ports: ["3000:3000"]\n    environment:\n      DATABASE_URL: postgres://app:secret@db:5432/app\n    depends_on: [db]\n  db:\n    image: postgres:17\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: secret\n      POSTGRES_DB: app\n    volumes: [pgdata:/var/lib/postgresql/data]\nvolumes:\n  pgdata: {}\n',
     )
-  await page.locator('[data-slot="dialog-footer"] button:last-child').click()
-  await expect(
-    page.locator('[data-slot="dialog-content"] [data-slot="section-label"]'),
-  ).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"] div:has(> [data-slot="section-label"])' })
+  await expect(page.locator('main form [data-slot="section-label"]')).toBeVisible()
+  await shot({ clip: 'main form div:has(> [data-slot="section-label"])' })
 })
 // Databases and object storage (docs/zh-TW/deploy/databases.mdx, object-storage.mdx).
 test("database-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
-  await page.locator('[data-testid="add-postgresql-tile"]').click()
-  await page.locator('[data-slot="dialog-content"] [data-slot="checkbox"]').nth(2).click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await page.goto("/projects/shop/create/postgresql", { waitUntil: "networkidle" })
+  await page.locator('main form [data-slot="checkbox"]').nth(2).click()
+  await shot({ clip: "main" })
 })
 test("object-storage-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
-  await page.locator('[data-testid="add-object-storage-tile"]').click()
-  await page.locator('[data-slot="dialog-content"] [data-slot="checkbox"]').nth(2).click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await page.goto("/projects/shop/create/objectStorage", { waitUntil: "networkidle" })
+  await page.locator('main form [data-slot="checkbox"]').nth(2).click()
+  await shot({ clip: "main" })
 })
 test("object-storage-key", async ({ page, shot }) => {
   await page.goto("/projects/lab/object-storage/files", { waitUntil: "networkidle" })
@@ -575,11 +542,9 @@ test("template-form", async ({ page, shot }) => {
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1" } })
   test("upload-form", async ({ page, shot }) => {
-    await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
-    await expect(page.locator("main h1")).toBeVisible()
-    await page.locator('[data-testid="add-upload-tile"]').click()
-    await expect(page.locator('[data-slot="dialog-content"] button').first()).toBeVisible()
-    await shot({ clip: '[data-slot="dialog-content"]' })
+    await page.goto("/projects/shop/create/upload", { waitUntil: "networkidle" })
+    await expect(page.locator("main form button").first()).toBeVisible()
+    await shot({ clip: "main" })
   })
 })
 // Automatic image updates (docs/zh-TW/configure/image-updates.mdx): db runs postgres:18.
