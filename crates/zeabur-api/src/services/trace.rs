@@ -118,7 +118,8 @@ pub(crate) async fn of_service(
     let refused = unreadable.len();
     let classes = crate::gaps::ingress_class_facts(cluster, &mut unreadable).await?;
     let classes_readable = unreadable.len() == refused;
-    let components = crate::problems::components(cluster, &mut unreadable).await?;
+    let (components, all_components) =
+        crate::problems::components(cluster, &mut unreadable).await?;
     let resource = certificates();
     let listed = match cluster.list_objects(&resource, Some(project)).await {
         Ok(Some(objects)) => Some(
@@ -175,7 +176,7 @@ pub(crate) async fn of_service(
         snapshot: &read.snapshot,
         http_routes: &read.http_routes,
         classes: classes_readable.then_some(classes.as_slice()),
-        components: components.as_deref(),
+        components: all_components.then_some(components.as_slice()),
         certificates,
         challenges: &challenge_values,
         resolved: &std::collections::BTreeMap::new(),

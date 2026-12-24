@@ -79,11 +79,12 @@ where
     }
 }
 
-/// The cluster's components; `None` when their Deployments could not be listed.
+/// The cluster's components among the workloads the person may list, and whether that is all of
+/// the Deployments.
 pub(crate) async fn components(
     cluster: &dyn Cluster,
     unreadable: &mut Vec<Status>,
-) -> Result<Option<Vec<zeabur_gaps::Component>>, ApiError> {
+) -> Result<(Vec<zeabur_gaps::Component>, bool), ApiError> {
     let (deployments, daemon_sets) = futures_util::join!(
         cluster.list::<Deployment>(None),
         cluster.list::<DaemonSet>(None),
@@ -91,7 +92,10 @@ pub(crate) async fn components(
     let refused = deployments.is_err();
     let deployments = allowed(deployments, list_of::<Deployment>(None), unreadable)?;
     let daemon_sets = allowed(daemon_sets, list_of::<DaemonSet>(None), unreadable)?;
-    Ok((!refused).then(|| zeabur_gaps::components(&deployments, &daemon_sets)))
+    Ok((
+        zeabur_gaps::components(&deployments, &daemon_sets),
+        !refused,
+    ))
 }
 
 /// What is wrong with the services of `projects`, and with the components and nodes under them,
@@ -114,8 +118,9 @@ async fn of_projects(
             snapshot: &read.snapshot,
         })
         .collect();
+    let (components, _) = components?;
     Ok(zeabur_gaps::problems(
-        &components?.unwrap_or_default(),
+        &components,
         &zeabur_gaps::node_states(&nodes),
         &classes,
         &reach,
@@ -181,6 +186,13 @@ pub(crate) async fn cluster(
     // Without the right to list nodes, `of_projects` already named the refusal.
     if let Ok(nodes) = nodes {
         items.extend(nodes.attention.iter().filter_map(on_nodes));
+        // How full a node is stays unknown without them. Not installed, they have nothing to say.
+        errors.extend(
+            [nodes.usage_error, nodes.disk_error]
+                .into_iter()
+                .flatten()
+                .filter(|error| !error.is_not_found()),
+        );
     }
     zeabur_gaps::rank(&mut items);
     Ok(Json(ProblemList {

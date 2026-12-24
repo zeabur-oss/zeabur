@@ -269,9 +269,9 @@ function Suggestions({ project, data }: { project: string; data: Project }) {
 
 function useProblems(project: string) {
   const { data, error } = useQuery(projectProblemsQuery(project))
-  // The page has a banner of its own for a cluster that does not answer.
-  const refused = error !== null && !isUnreachable(error)
-  return { problems: data?.items ?? [], unchecked: refused || !!data?.errors.length }
+  // While an earlier answer shows, the page's banner says that the cluster does not answer.
+  const failed = error !== null && !(data && isUnreachable(error))
+  return { problems: data?.items ?? [], unchecked: failed || !!data?.errors.length }
 }
 
 /** Needs attention: the server's list of what is wrong, then failing backups. `className` puts it

@@ -11,7 +11,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node, Pod, Service};
     use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{DynamicObject, NamespaceObjects};
+    use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
     use crate::common::{app, send};
     use crate::support::{of_replica_set, replica_set};
@@ -236,6 +236,49 @@ mod tests {
             assert_eq!(errors.len(), 1, "{of}: {list}");
             assert_eq!(errors[0]["details"]["kind"], "nodes");
         }
+    }
+
+    #[tokio::test]
+    async fn a_controller_run_by_a_daemon_set_is_told_without_the_deployments() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.forbidden_resources.insert("deployments.apps".to_owned());
+            if let Some(system) = s.objects.get_mut("kube-system") {
+                system.deployments.clear();
+                system.daemon_sets = vec![from(json!({
+                    "metadata": {"name": "traefik", "namespace": "kube-system",
+                        "labels": {"app.kubernetes.io/name": "traefik"}},
+                    "spec": {"selector": {}, "template": {}},
+                    "status": {"desiredNumberScheduled": 2, "numberReady": 0,
+                        "currentNumberScheduled": 2, "numberMisscheduled": 0}
+                }))];
+            }
+        });
+        let whole = list(&cluster, "cluster").await;
+        assert!(
+            ids(&whole).contains(&"problems/component/ingress"),
+            "{whole}"
+        );
+        assert_eq!(whole["errors"][0]["details"]["kind"], "deployments");
+    }
+
+    #[tokio::test]
+    async fn node_usage_that_could_not_be_read_is_no_all_clear() {
+        let cluster = healthy();
+        cluster.update(|s| {
+            s.forbidden_resources
+                .insert("nodes.metrics.k8s.io".to_owned());
+            s.served.push(ServedResource::readable(
+                "metrics.k8s.io",
+                "v1beta1",
+                "nodes",
+                "NodeMetrics",
+                false,
+            ));
+        });
+        let whole = list(&cluster, "cluster").await;
+        assert_eq!(whole["items"], json!([]));
+        assert_eq!(whole["errors"].as_array().unwrap().len(), 1, "{whole}");
     }
 
     #[tokio::test]
