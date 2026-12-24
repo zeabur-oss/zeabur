@@ -31,6 +31,24 @@ describe("updatedWords", () => {
   })
 })
 
+describe("formatDayTime", () => {
+  const now = Date.parse("2026-10-26T09:00:00Z")
+  const words = (iso: string, locale: string, zone = "Asia/Taipei") =>
+    formatDayTime(iso, locale, now, zone)
+
+  test("counts days in the zone shown, not in UTC", () => {
+    expect(words("2026-10-25T18:00:00Z", "zh-TW")).toBe("今天 02:00")
+    expect(words("2026-10-25T18:00:00Z", "zh-TW", "UTC")).toBe("昨天 18:00")
+    expect(words("2026-10-26T18:00:00Z", "en-US")).toBe("tomorrow 02:00")
+    expect(words("2026-10-23T18:00:00Z", "zh-TW")).toBe("前天 02:00")
+  })
+
+  test("names the date of an older day, spaced as the Chinese text around it", () => {
+    expect(words("2026-10-19T18:00:00Z", "zh-TW")).toBe("10 月 20 日 02:00")
+    expect(words("2026-10-19T18:00:00Z", "en-US")).toBe("Oct 20 02:00")
+  })
+})
+
 describe("formatTime", () => {
   const nearMidnight = "2026-11-22T23:30:00Z"
 
@@ -83,9 +101,5 @@ describe("formatDay", () => {
   test("gives any other day its date, and keeps what is not a time", () => {
     expect(day("2026-10-13T02:00:00Z", "UTC")).toBe("10/13")
     expect(day("soon", "UTC")).toBe("soon")
-  })
-
-  test("reads well with the time after it", () => {
-    expect(formatDayTime("2026-10-21T19:00:00Z", "zh-TW", now, "Asia/Taipei")).toBe("今天 凌晨3:00")
   })
 })

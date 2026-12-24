@@ -163,6 +163,19 @@ const RANGE_SECONDS: Record<Schemas.PrometheusRange, number> = {
   "7d": 604_800,
 }
 
+/** The range's times (Unix seconds, oldest first), and where a sample's time is among them. */
+export function timesOf({ end, range, step }: Pick<ServiceMetrics, "end" | "range" | "step">) {
+  const last = Math.floor(Date.parse(end) / 1000)
+  const start = last - RANGE_SECONDS[range]
+  const times: number[] = []
+  for (let time = start; time <= last; time += step) times.push(time)
+  const indexOf = (timestamp: string) => {
+    const at = Math.round((Date.parse(timestamp) / 1000 - start) / step)
+    return at >= 0 && at < times.length ? at : undefined
+  }
+  return { times, indexOf }
+}
+
 /** The range's times (Unix seconds, oldest first), and CPU (millicores) and memory (bytes) per
  * pod on them, from the samples. A pod is in a list when it has a sample of it. */
 export function seriesOf(metrics: ServiceMetrics): {
@@ -170,10 +183,7 @@ export function seriesOf(metrics: ServiceMetrics): {
   cpu: Series[]
   memory: Series[]
 } {
-  const end = Math.floor(Date.parse(metrics.end) / 1000)
-  const start = end - RANGE_SECONDS[metrics.range]
-  const times: number[] = []
-  for (let time = start; time <= end; time += metrics.step) times.push(time)
+  const { times, indexOf } = timesOf(metrics)
   const cpu = new Map<string, (number | null)[]>()
   const memory = new Map<string, (number | null)[]>()
   const put = (into: Map<string, (number | null)[]>, pod: string, at: number, value?: number) => {
@@ -183,8 +193,8 @@ export function seriesOf(metrics: ServiceMetrics): {
     into.set(pod, values)
   }
   for (const item of listItems(metrics.samples) ?? []) {
-    const at = Math.round((Date.parse(item.timestamp) / 1000 - start) / metrics.step)
-    if (at < 0 || at >= times.length) continue
+    const at = indexOf(item.timestamp)
+    if (at === undefined) continue
     const nanocores = item.usage.cpu === undefined ? undefined : parseQuantity(item.usage.cpu, -9)
     const bytes = item.usage.memory === undefined ? undefined : parseQuantity(item.usage.memory)
     put(cpu, item.metadata.name, at, nanocores === undefined ? undefined : nanocores / 1e6)

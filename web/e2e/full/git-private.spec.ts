@@ -8,10 +8,10 @@ import type { Page } from "@playwright/test"
 import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
-import { invite, member, signInAdmin, toast } from "./members.ts"
+import { invite, member, signInAdmin } from "./members.ts"
 
 // Deploy from Git with a deploy key, against a real private repository on GitHub whose
-// Dockerfile serves a page on port 8080. The apply makes the key and the drawer then shows its
+// Dockerfile serves a page on port 8080. The deploy makes the key and the form then shows its
 // public half. Until the key is on the repository the service fails
 // with GitHub's refusal; once it is, the service builds and runs; when the key is taken off
 // again the next poll fails and the service says so. Skipped unless E2E_PRIVATE_GIT_REPO is set.
@@ -93,29 +93,29 @@ test("a Developer deploys a private repository with a deploy key", async ({ page
   const developer = await member(browser, developerLink, "e2e-git-private-developer", zeabur)
 
   let publicKey = ""
-  await test.step("the Developer applies the plan, then gets the deploy key it made", async () => {
+  await test.step("the Developer deploys it, then gets the deploy key it made", async () => {
     await developer.goto(`/projects/${encodeURIComponent(project)}`)
     await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
     await developer.getByRole("button", { name: /^Deploy from Git/ }).click()
-    const drawer = developer.getByRole("dialog", { name: "Deploy from Git" })
-    await drawer.getByRole("textbox", { name: "Repository" }).fill(repository)
-    await drawer.getByRole("radio", { name: /^Deploy key/ }).click()
-    await drawer.getByRole("combobox", { name: "Build with" }).click()
+    const form = developer.getByRole("main")
+    await form.getByRole("textbox", { name: "Repository" }).fill(repository)
+    await form.getByRole("radio", { name: /^Deploy key/ }).click()
+    await form.getByRole("combobox", { name: "Build with" }).click()
     await developer.getByRole("option", { name: "Dockerfile", exact: true }).click()
-    await drawer.getByRole("textbox", { name: "Name" }).fill(name)
-    await drawer.getByRole("textbox", { name: "Port" }).fill("8080")
-    await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
-    const plan = developer.getByRole("dialog", { name: `Deploy ${name} from Git` })
-    await expect(plan).toContainText(`${name}-git`)
-    await expect(plan).not.toContainText("PRIVATE KEY")
-    await plan.getByRole("button").last().click()
-    await expect(toast(developer, "Applied")).toBeVisible({ timeout: 30_000 })
-    const key = drawer.getByRole("textbox", { name: "Public key" })
-    await expect(key).toHaveValue(/^ssh-ed25519 \S+ zeabur /)
+    await form.getByRole("textbox", { name: "Name", exact: true }).fill(name)
+    await form.getByRole("textbox", { name: "Port" }).fill("8080")
+    await form.getByRole("button", { name: "View YAML" }).click()
+    const yaml = developer.getByRole("dialog")
+    await expect(yaml).toContainText(`${name}-git`)
+    await expect(yaml).not.toContainText("PRIVATE KEY")
+    await developer.keyboard.press("Escape")
+    await form.getByRole("button", { name: "Deploy", exact: true }).click()
+    const key = form.getByRole("textbox", { name: "Public key" })
+    await expect(key).toHaveValue(/^ssh-ed25519 \S+ zeabur /, { timeout: 60_000 })
     publicKey = await key.inputValue()
-    await expect(drawer).toContainText("without write access")
-    await drawer.getByRole("button", { name: "Open service page" }).click()
-    await expect(drawer).toHaveCount(0)
+    await expect(form).toContainText("without write access")
+    await form.getByRole("button", { name: "Open service page" }).click()
+    await expect(developer).toHaveURL(new RegExp(servicePath))
   })
 
   try {

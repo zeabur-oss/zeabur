@@ -16,7 +16,7 @@ import { FoldedRows } from "@/components/section"
 import { Schedule } from "@/components/schedule"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
-import { formatDay, formatDayTime, formatTime } from "@/lib/format"
+import { capitalized, formatDay, formatDayTime, formatTime } from "@/lib/format"
 import { podLogsLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
@@ -80,7 +80,7 @@ export function TaskFacts({ project, service }: { project: string; service: Serv
               <Tooltip content={last.startedAt ? formatTime(last.startedAt, locale) : last.name}>
                 <span>
                   {t("common.clauses", [
-                    ...(last.startedAt ? [formatDayTime(last.startedAt, locale)] : []),
+                    ...(last.startedAt ? [capitalized(formatDayTime(last.startedAt, locale))] : []),
                     words(last),
                   ])}
                 </span>
@@ -167,7 +167,8 @@ function RunBars({ project, service, runs }: { project: string; service: Service
   const [over, setOver] = useState<string>()
   const shown = runs.find((run) => run.name === over) ?? runs.at(-1)
   const longest = Math.max(...runs.map((run) => secondsOf(run) ?? 0), 1)
-  const when = (run: Run) => (run.startedAt ? formatDayTime(run.startedAt, locale) : run.name)
+  const when = (run: Run) =>
+    run.startedAt ? capitalized(formatDayTime(run.startedAt, locale)) : run.name
   const day = (run?: Run) => (run?.startedAt ? formatDay(run.startedAt, locale) : "")
   return (
     <div className="p-4">

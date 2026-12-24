@@ -3718,84 +3718,6 @@ export type CertificateDates = {
 }
 
 /**
- * The values it names, such as the container and the exit code.
- */
-export type MessageParams = { [key: string]: string }
-
-/**
- * A sentence a client words in its own language: a stable key and the values it names.
- *
- * Zeabur never sends prose for diagnoses, gaps and the plain-language parts of a problem, so
- * every interface translates them the same way and a key's meaning is part of the contract.
- */
-export type Message = {
-  /** The sentence, such as `diagnosis.crashLoop.cause.exitCode`. */
-  key: string
-  /** The values it names, such as the container and the exit code. */
-  params?: MessageParams
-}
-
-/**
- * An image a release replaced.
- */
-export type ImageChange = {
-  /** The image of this release. */
-  after: string
-  /** The image of the release before. */
-  before: string
-}
-
-/**
- * The tool behind a field manager, by its name.
- */
-export type ManagerTool = (typeof ManagerTool)[keyof typeof ManagerTool]
-
-export const ManagerTool = {
-  zeabur: "zeabur",
-  helm: "helm",
-  argoCd: "argoCd",
-  flux: "flux",
-  kubectl: "kubectl",
-  autoscaler: "autoscaler",
-  controller: "controller",
-  other: "other",
-} as const
-
-/**
- * Who wrote, as far as `managedFields` say.
- */
-export type Writer = {
-  /** The field manager. */
-  manager: string
-  /**
-   * `Apply` or `Update`.
-   * @nullable
-   */
-  operation?: string | null
-  /**
-   * The subresource written, such as `scale`.
-   * @nullable
-   */
-  subresource?: string | null
-  /** The tool it is. */
-  tool: ManagerTool
-}
-
-/**
- * A change made before a service began to fail.
- */
-export type ChangeBefore = {
-  /** When. */
-  at: string
-  /** What changed, one short sentence for each part, as the timeline says it. */
-  changed: Message[]
-  /** The images it replaced. */
-  images?: ImageChange[]
-  object?: ObjectReference | null
-  writer?: Writer | null
-}
-
-/**
  * Whether alerts reach anyone.
  */
 export type ChannelsOutcome = (typeof ChannelsOutcome)[keyof typeof ChannelsOutcome]
@@ -3896,27 +3818,6 @@ export type ChartState = {
    * @minimum 0
    */
   workloads: number
-}
-
-/**
- * What a check found.
- */
-export type CheckOutcome = (typeof CheckOutcome)[keyof typeof CheckOutcome]
-
-export const CheckOutcome = {
-  fine: "fine",
-  note: "note",
-  notRead: "notRead",
-} as const
-
-/**
- * One thing that was looked at.
- */
-export type Check = {
-  /** In one sentence: `failure.check.<logs|config|memory|node>.<…>`. */
-  message: Message
-  /** What was found. */
-  outcome: CheckOutcome
 }
 
 /**
@@ -6766,6 +6667,31 @@ export type DatabaseAppUser = {
 }
 
 /**
+ * How many backups of a database are kept, as its operator counts them.
+ */
+export type DatabaseBackupKeeps = (typeof DatabaseBackupKeeps)[keyof typeof DatabaseBackupKeeps]
+
+export const DatabaseBackupKeeps = {
+  days: "days",
+  count: "count",
+  everything: "everything",
+} as const
+
+/**
+ * What Zeabur can do with the backups of an engine.
+ */
+export type DatabaseBackupAbilities = {
+  /** The log is archived too, so a time between two backups can be restored. */
+  anyTime: boolean
+  /** The folder in the bucket can be chosen. */
+  folder: boolean
+  /** How old backups go. */
+  keeps: DatabaseBackupKeeps
+  /** A backup can start on request, not only on the schedule. */
+  onDemand: boolean
+}
+
+/**
  * Why a database cannot archive its write-ahead log.
  */
 export type DatabaseArchiveFailure = {
@@ -6788,17 +6714,58 @@ export type DatabaseArchiveFailure = {
 }
 
 /**
- * The times a new database can recover to.
+ * Whether a database is still being backed up.
  */
-export type DatabaseRecoveryWindow = {
-  /** The earliest time: when the oldest backup in the store finished. */
-  earliestAt: string
+export type DatabaseBackupState = (typeof DatabaseBackupState)[keyof typeof DatabaseBackupState]
+
+export const DatabaseBackupState = {
+  ok: "ok",
+  failing: "failing",
+  stalled: "stalled",
+  waiting: "waiting",
+  unscheduled: "unscheduled",
+  off: "off",
+  notInstalled: "notInstalled",
+  unknown: "unknown",
+} as const
+
+/**
+ * How a database's backups stand.
+ */
+export type DatabaseBackupStanding = {
   /**
-   * The newest time is this many seconds before now: the archive may not hold the most
-   * recent writes yet.
-   * @minimum 0
+   * Any time from this one to `restorable_to` can be restored; absent when only the times of
+   * backups can.
+   * @nullable
    */
-  lagSeconds: number
+  anyTimeFrom?: string | null
+  /** What did not read, while `state` is `unknown`. */
+  errors?: Status[]
+  /**
+   * Since when it is not backed up, while `state` is `failing`.
+   * @nullable
+   */
+  failingSince?: string | null
+  /**
+   * Why, in the provider's words.
+   * @nullable
+   */
+  message?: string | null
+  /**
+   * When the next scheduled backup starts, for a schedule that runs daily or weekly.
+   * @nullable
+   */
+  nextAt?: string | null
+  /**
+   * The newest time its data can be restored to; absent when it cannot be restored, or that is
+   * not known.
+   * @nullable
+   */
+  restorableTo?: string | null
+  /** The names of its backups that have stalled. */
+  stalled?: string[]
+  /** Whether it is still being backed up. */
+  state: DatabaseBackupState
 }
 
 /**
@@ -6851,11 +6818,15 @@ export type DatabaseBackups = {
    * backups and the operator restarting the members with them.
    */
   ready: boolean
-  recoveryWindow?: DatabaseRecoveryWindow | null
   /** Its backups, newest first. */
   runs: BackupRun[]
   /** The schedules that back it up. */
   schedules: BackupSchedule[]
+  /**
+   * How they stand, worked out by [`crate::database_standing::standing`] when the project's
+   * databases are listed.
+   */
+  standing: DatabaseBackupStanding
   store?: DatabaseBackupStore | null
 }
 
@@ -6978,6 +6949,17 @@ export type Provenance = {
 }
 
 /**
+ * How far a restore into a new database is.
+ */
+export type DatabaseRestoreStage = (typeof DatabaseRestoreStage)[keyof typeof DatabaseRestoreStage]
+
+export const DatabaseRestoreStage = {
+  restoring: "restoring",
+  restored: "restored",
+  failed: "failed",
+} as const
+
+/**
  * The backup a database was made from, as Zeabur noted it on the object when it planned the
  * restore.
  */
@@ -6989,6 +6971,8 @@ export type DatabaseRestored = {
   backup?: string | null
   /** The database the backup is of. */
   from: string
+  /** How far the restore is. */
+  stage: DatabaseRestoreStage
   /**
    * When the backup was taken.
    * @nullable
@@ -7048,6 +7032,7 @@ export type Database = {
   /** The object's `apiVersion`. */
   apiVersion: string
   app?: DatabaseAppUser | null
+  backupAbilities?: DatabaseBackupAbilities | null
   /** Its backups. */
   backups: DatabaseBackups
   /**
@@ -7351,6 +7336,24 @@ export type FailedWrite = {
    * @minimum 0
    */
   step: number
+}
+
+/**
+ * The values it names, such as the container and the exit code.
+ */
+export type MessageParams = { [key: string]: string }
+
+/**
+ * A sentence a client words in its own language: a stable key and the values it names.
+ *
+ * Zeabur never sends prose for diagnoses, gaps and the plain-language parts of a problem, so
+ * every interface translates them the same way and a key's meaning is part of the contract.
+ */
+export type Message = {
+  /** The sentence, such as `diagnosis.crashLoop.cause.exitCode`. */
+  key: string
+  /** The values it names, such as the container and the exit code. */
+  params?: MessageParams
 }
 
 /**
@@ -7709,8 +7712,6 @@ export const DiagnosisSeverity = {
 export type Diagnosis = {
   /** The cause, in one sentence. */
   cause: Message
-  /** `cause` says only what is seen: nothing the cluster records tells why. */
-  causeUnknown?: boolean
   /**
    * The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
    * knows it.
@@ -8966,6 +8967,24 @@ export type InspectRequest = {
 }
 
 /**
+ * The part of a repository to look into.
+ */
+export type InspectSourceRequest = {
+  /**
+   * The branch; the default one without it.
+   * @nullable
+   */
+  branch?: string | null
+  /**
+   * The folder to build, from the repository's root.
+   * @nullable
+   */
+  directory?: string | null
+  /** The repository's address, `https://…`, `ssh://…` or `git@host:path`. */
+  url: string
+}
+
+/**
  * How Zeabur was installed, which says how to upgrade it.
  */
 export type InstallMethod = (typeof InstallMethod)[keyof typeof InstallMethod]
@@ -9027,17 +9046,6 @@ export type IssuedTokenView = {
   /** The bearer token. */
   token: string
 }
-
-/**
- * Whether a change came shortly before the failure.
- */
-export type JustBefore = (typeof JustBefore)[keyof typeof JustBefore]
-
-export const JustBefore = {
-  changed: "changed",
-  nothing: "nothing",
-  unclear: "unclear",
-} as const
 
 /**
  * A copy of a destination's keys that a plan does not update.
@@ -9426,6 +9434,53 @@ export type ListedProjectBuildRun =
     }
 
 /**
+ * The time to answer, in seconds, as quantiles; none without a request.
+ */
+export type RequestLatency = {
+  /**
+   * Half of the requests took at most this long.
+   * @nullable
+   */
+  p50?: number | null
+  /**
+   * 95% of the requests took at most this long.
+   * @nullable
+   */
+  p95?: number | null
+}
+
+/**
+ * The requests of one step.
+ */
+export type RequestPoint = {
+  /** How fast they were answered. */
+  latency: RequestLatency
+  /**
+   * All requests.
+   * @minimum 0
+   */
+  requests: number
+  /**
+   * Those answered with a 5xx.
+   * @minimum 0
+   */
+  serverErrors: number
+  /** The end of the step. */
+  timestamp: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedRequestPoint =
+  | {
+      items: RequestPoint[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * One S3 destination, without its keys.
  */
 export type S3Destination = {
@@ -9789,6 +9844,22 @@ export type MaintenancePlan = {
   /** The write; empty when the node already is as asked. */
   writes: ClusterWrite[]
 }
+
+/**
+ * The tool behind a field manager, by its name.
+ */
+export type ManagerTool = (typeof ManagerTool)[keyof typeof ManagerTool]
+
+export const ManagerTool = {
+  zeabur: "zeabur",
+  helm: "helm",
+  argoCd: "argoCd",
+  flux: "flux",
+  kubectl: "kubectl",
+  autoscaler: "autoscaler",
+  controller: "controller",
+  other: "other",
+} as const
 
 /**
  * The requests the recommender suggests for one container.
@@ -11262,7 +11333,10 @@ export type ProblemList = {
   errors: Status[]
   /** Each problem once: what stops a service first, then what reaches the most services. */
   items: ListedProblem[]
-  /** The projects that could not be read, or not all of them. Only in the cluster's list. */
+  /**
+   * The projects that were not checked in full: a read of them failed or was refused, or the
+   * lookup of a domain did not answer.
+   */
   unchecked?: string[]
 }
 
@@ -12912,29 +12986,6 @@ export type ServerFrame =
     }
 
 /**
- * What is known of a failure whose cause is not.
- */
-export type ServiceFailure = {
-  /** What people and tools changed up to `since`, newest first, at most five. */
-  changes: ChangeBefore[]
-  /** What was looked at. */
-  checks: Check[]
-  /** Reads the person was refused. */
-  errors: Status[]
-  /** `projects/<project>/services/<kind>/<name>/failure`. */
-  id: string
-  /** Whether a change came shortly before `since`. */
-  justBefore: JustBefore
-  rollback?: PlanRequest | null
-  /**
-   * The earliest failure on record of the replicas that fail now. Absent when none fails, or
-   * the cluster holds no time.
-   * @nullable
-   */
-  since?: string | null
-}
-
-/**
  * A service's CPU, memory and restarts over a range, one sample per pod and time.
  */
 export type ServiceMetrics = {
@@ -12961,6 +13012,39 @@ export type ServiceMetrics = {
   /** The store. */
   source: HistorySource
   /** Seconds between two samples of a pod. */
+  step: number
+}
+
+/**
+ * The requests Traefik sent to a service over a range. Connections from inside the cluster do
+ * not pass Traefik and are not counted; neither are WebSocket connections.
+ */
+export type ServiceRequests = {
+  /** The time of the range's last step: the range is `range` long and ends here. */
+  end: string
+  /** The settings ConfigMap, when it could not be read. */
+  errors: Status[]
+  /** `projects/{project}/services/{kind}/{name}/requests`. */
+  id: string
+  /**
+   * When requests were last counted in the project, whether or not there was one. Absent when
+   * they never were in the last 7 days: the Request metrics component is not installed.
+   * @nullable
+   */
+  lastCounted?: string | null
+  /** How fast the range's requests were answered. */
+  latency: RequestLatency
+  /**
+   * One point per step in which requests were counted, oldest first. A counted step without a
+   * request has a point with 0; one that was not counted has none. Not read: `404` when there
+   * is no store, a refusal, else that it did not answer.
+   */
+  points: ListedRequestPoint
+  /** The range. */
+  range: PrometheusRange
+  /** The store. */
+  source: HistorySource
+  /** Seconds between two points. */
   step: number
 }
 
@@ -13048,6 +13132,23 @@ export type SignInSetting = {
   storedIn: ObjectReference
   /** How many teams share the cluster. */
   teams: Teams
+}
+
+/**
+ * What the folder of a repository says about building it.
+ */
+export type SourceInspection = {
+  /**
+   * Whether the folder has a `Dockerfile`. Absent when Zeabur could not look: the repository is
+   * private or not on GitHub, or GitHub did not answer.
+   * @nullable
+   */
+  dockerfile?: boolean | null
+  /**
+   * The ports the `Dockerfile` declares with `EXPOSE` in its last stage; empty when it declares
+   * none or was not read.
+   */
+  exposedPorts: ExposedPort[]
 }
 
 /**
@@ -13305,18 +13406,31 @@ export type TerminalAccessRequest = {
 }
 
 /**
+ * Who wrote, as far as `managedFields` say.
+ */
+export type Writer = {
+  /** The field manager. */
+  manager: string
+  /**
+   * `Apply` or `Update`.
+   * @nullable
+   */
+  operation?: string | null
+  /**
+   * The subresource written, such as `scale`.
+   * @nullable
+   */
+  subresource?: string | null
+  /** The tool it is. */
+  tool: ManagerTool
+}
+
+/**
  * One thing that happened.
  */
 export type TimelineEntry = {
   /** When: the release's creation, the write, the last event, the termination. */
   at: string
-  /**
-   * What a release or a write changed, one short sentence for each part, the most telling
-   * first: those of the release, or
-   * `timeline.changed.<created|replicas|deployed|settings>`. `managedFields` do not say which
-   * field a write changed, so a write that is no release is `settings`.
-   */
-  changed?: Message[]
   /**
    * How many times, for warnings.
    * @nullable
@@ -13326,8 +13440,6 @@ export type TimelineEntry = {
   evidence?: ObjectReference[]
   /** The fields the manager owns, for a write. */
   fields?: string[]
-  /** The images a release replaced. */
-  images?: ImageChange[]
   /** What it records. */
   kind: EntryKind
   /**
@@ -13602,6 +13714,12 @@ export type VolumeRestores = {
   error?: Status | null
   /** What could not be read. A K8up object that does not read leaves out only itself. */
   errors: Status[]
+  /**
+   * The claim this one was restored from, while that one is still there: a service that moved
+   * to this claim can go back to it.
+   * @nullable
+   */
+  restoredFrom?: string | null
   /** The restores of the claim's backups, newest first. */
   restores: VolumeRestore[]
   /**
@@ -14079,14 +14197,9 @@ export type GetPrivateAddressParams = {
   port: number
 }
 
-export type GetProjectTimelineParams = {
-  /**
-   * `true`: only what people and tools changed, without warnings, stops and the writes of the
-   * cluster's controllers.
-   */
-  changes?: boolean
-  /** Only the entries of this workload, as `Deployment/web`. */
-  workload?: string
+export type GetServiceRequestsParams = {
+  /** `1h` (the default, a point every 15 s), `6h` (1 min), `24h` (5 min) or `7d` (30 min). */
+  range?: string
 }
 
 const getHeaders = (
@@ -15974,6 +16087,25 @@ export const listProjectGateways = async (
   })
 }
 
+export const getInspectGitSourceUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/git/inspect`
+}
+
+/**
+ * @summary Looks for a `Dockerfile` in a public repository on GitHub, and reads the ports it declares.
+Refused with `403` unless the person may create Deployments in the project.
+ */
+export const inspectGitSource = async (
+  project: ProjectName,
+  inspectSourceRequest: InspectSourceRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SourceInspection> => {
+  return zeaburFetch<SourceInspection>(getInspectGitSourceUrl(project), {
+    ...options,
+    ...jsonRequestOptions("POST", inspectSourceRequest, options?.headers),
+  })
+}
+
 export const getGetProjectGitHubAppUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/github-app`
 }
@@ -17198,26 +17330,6 @@ export const getServiceEvidence = async (
   })
 }
 
-export const getGetServiceFailureUrl = (project: ProjectName, kind: string, name: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/failure`
-}
-
-/**
- * @summary What is known of a failure whose cause is not: since when the service fails, what changed
-before, and what was looked at. For a service with a diagnosis whose `causeUnknown` is set.
- */
-export const getServiceFailure = async (
-  project: ProjectName,
-  kind: string,
-  name: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ServiceFailure> => {
-  return zeaburFetch<ServiceFailure>(getGetServiceFailureUrl(project, kind, name), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetServiceLogHistoryUrl = (
   project: ProjectName,
   kind: string,
@@ -17357,6 +17469,47 @@ export const listServiceReleases = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<WorkloadReleaseList> => {
   return zeaburFetch<WorkloadReleaseList>(getListServiceReleasesUrl(project, kind, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceRequestsUrl = (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestsParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/requests?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/requests`
+}
+
+/**
+ * @summary The requests Traefik sent to a service over the last hour, 6 hours, day or week, as you: how
+many, how many were answered with a 5xx, and how fast. They come from the Request metrics
+component of Zeabur Catalog, about 2 minutes late. The requests are those to the Kubernetes
+Services that select the workload, so two workloads behind one Service have the same. Who may
+read them: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+ */
+export const getServiceRequests = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestsParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceRequests> => {
+  return zeaburFetch<ServiceRequests>(getGetServiceRequestsUrl(project, kind, name, params), {
     ...options,
     method: "GET",
   })
@@ -17516,23 +17669,8 @@ export const getTerminalAccessRequest = async (
   })
 }
 
-export const getGetProjectTimelineUrl = (
-  project: ProjectName,
-  params?: GetProjectTimelineParams,
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/projects/${encodeURIComponent(String(project))}/timeline?${stringifiedParams}`
-    : `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
+export const getGetProjectTimelineUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
 }
 
 /**
@@ -17541,10 +17679,9 @@ last write, warnings folded by reason and containers that stopped, for every wor
  */
 export const getProjectTimeline = async (
   project: ProjectName,
-  params?: GetProjectTimelineParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<Timeline> => {
-  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project, params), {
+  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project), {
     ...options,
     method: "GET",
   })

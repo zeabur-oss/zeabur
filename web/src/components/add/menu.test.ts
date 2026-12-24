@@ -8,6 +8,7 @@ const t = translator(en)
 const open = { open: true } as const
 
 const choices = (overrides: Partial<AddChoices>): AddChoices => ({
+  open: () => undefined,
   image: true,
   databases: [],
   git: { open: true, gate: open, install: [], keelUnavailable: false, registrySetting: false },

@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { useId, useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import * as zeabur from "@/api/zeabur"
 import { clusterQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import type { DeployedTemplate } from "@/api/zeabur"
+import { useCheck } from "@/components/add/check"
 import { SecretField, SecretNameField } from "@/components/add/secret-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { InputField } from "@/components/input-field"
@@ -77,21 +78,6 @@ export function useTemplateInputs(
   }
 }
 export type TemplateInputs = ReturnType<typeof useTemplateInputs>
-
-/** `check` says whether the form may go on. When not, each field shows what is wrong with it, and
- * the first of them has the focus. */
-function useCheck(refused: boolean) {
-  const form = useRef<HTMLFormElement>(null)
-  const [tries, setTries] = useState(0)
-  useEffect(() => {
-    if (tries > 0) form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()
-  }, [tries])
-  const check = () => {
-    if (refused) setTries(tries + 1)
-    return !refused
-  }
-  return { form, tried: tries > 0, check }
-}
 
 /** The project's Secrets by name and keys, when the template has an input that names one. The
  * list never holds a value. */

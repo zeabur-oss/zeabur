@@ -29,8 +29,8 @@ import { useStorage } from "@/components/storage-class"
 import { useDatabaseFill, VolumeFullNote, VolumeUseMissing } from "@/components/volume-use"
 import { useSentence, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
-import { useNow } from "@/lib/page-visible"
 import { useQuantityFormat } from "@/lib/quantity"
+import { isStalled } from "@/model/backup-standing"
 import { outcomeHealth } from "@/model/cluster-backups"
 import { workloadsOf } from "@/model/database-parts"
 import {
@@ -41,7 +41,6 @@ import {
   connectionUri,
   dbWord,
   engineName,
-  isStalled,
   lastRun,
   rseqNote,
   storageFixed,
@@ -67,12 +66,10 @@ interface Shown {
 
 export function DatabaseOverview({
   events,
-  backupsReadable,
   onLogs,
   ...shown
 }: Shown & {
   events: Event[]
-  backupsReadable: boolean
   onLogs: (pod: string) => void
 }) {
   const { project, database, onTab } = shown
@@ -101,7 +98,7 @@ export function DatabaseOverview({
             opened={connecting}
             onOpen={setConnecting}
           />
-          <LastBackup {...shown} readable={backupsReadable} />
+          <LastBackup {...shown} />
           <Disk {...shown} />
           <Replicas {...shown} onLogs={onLogs} />
           {drawn ? null : (
@@ -111,7 +108,7 @@ export function DatabaseOverview({
       </OverviewCard>
       <Unusable errors={[...(database.errors ?? []), ...(database.backups.errors ?? [])]} />
       <Cautions project={project} database={database} />
-      <Backups {...shown} recent={recent} readable={backupsReadable} />
+      <Backups {...shown} recent={recent} />
       <Warnings events={events} onEvents={() => onTab("events")} />
     </div>
   )
@@ -300,13 +297,15 @@ function Connection({
   )
 }
 
-function LastBackup({ database, readable, onTab }: Shown & { readable: boolean }) {
+/** Whether the server could read how its backups stand. */
+const backupsRead = ({ backups }: Database) => backups.standing.state !== "unknown"
+
+function LastBackup({ database, onTab }: Shown) {
   const t = useT()
-  const now = useNow(60_000)
   const run = lastRun(database)
   if (!backsUp(database.engine)) return null
-  const stalled = run && isStalled(database, run, now)
-  const none = readable
+  const stalled = run && isStalled(database, run)
+  const none = backupsRead(database)
     ? t(backupsOn(database) ? "db.backup.noRun" : "db.backup.none")
     : t("db.backupsFailed")
   return (
@@ -397,9 +396,8 @@ function Backups({
   project,
   database,
   recent,
-  readable,
   onTab,
-}: Shown & { recent: ReturnType<typeof useRecentHistory>; readable: boolean }) {
+}: Shown & { recent: ReturnType<typeof useRecentHistory> }) {
   const t = useT()
   const backups = database.backups.runs.filter((run) => !run.error)
   return (
@@ -419,7 +417,7 @@ function Backups({
           backups.length > 0
             ? undefined
             : t(backupsOn(database) ? "db.backup.noRun" : "db.backup.none"),
-        failed: readable ? undefined : t("db.backupsFailed"),
+        failed: backupsRead(database) ? undefined : t("db.backupsFailed"),
       }}
       stops={useStops(project, { kind: database.kind, name: database.name }, database.pods, false)}
       limits={limitsOf(database)}

@@ -10,7 +10,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useI18n, useT } from "@/i18n"
-import { formatAgo, formatDayTime, formatTime } from "@/lib/format"
+import { capitalized, formatAgo, formatDayTime, formatTime } from "@/lib/format"
 import { useCopied } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 
@@ -80,7 +80,7 @@ export function DayTime({ iso }: { iso: string }) {
   const { locale } = useI18n()
   return (
     <Tooltip content={formatTime(iso, locale)}>
-      <time dateTime={iso}>{formatDayTime(iso, locale)}</time>
+      <time dateTime={iso}>{capitalized(formatDayTime(iso, locale))}</time>
     </Tooltip>
   )
 }
