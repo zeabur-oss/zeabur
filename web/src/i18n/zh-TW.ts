@@ -2177,6 +2177,7 @@ export const zhTW: Messages = {
   "deployments.setting": "不同的設定",
   "deployments.this": "這個版本",
   "deployments.running": "執行中",
+  "deployments.inYaml": "內容請看 YAML",
   "deployments.notSet": "未設定",
   "deployments.same": "設定和執行中的版本相同。",
   "deployments.yaml": "檢視 YAML 差異",
@@ -4634,6 +4635,7 @@ export const zhTW: Messages = {
   "sentence.release.changed.ports": () => "變更連接埠",
   "sentence.release.changed.storage": () => "變更掛載",
   "sentence.release.changed.containers": () => "增減容器",
+  "sentence.release.changed.order": () => "變更順序",
   "sentence.release.changed.other": (p) => `變更 ${p.count} 項設定`,
   "sentence.release.changed.reloaded": () => "因設定檔或機密變數變更而重新啟動",
   "sentence.release.changed.restarted": () => "重新啟動",
@@ -4660,7 +4662,12 @@ export const zhTW: Messages = {
   "sentence.release.setting.volume": (p) =>
     `磁碟區 ${p.name}${p.container ? ` (${p.container})` : ""}`,
   "sentence.release.setting.container": (p) => `容器 ${p.name}`,
-  "sentence.release.setting.field": (p) => `${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variableOrder": (p) =>
+    `變數的順序${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.initContainerOrder": () => "初始化容器的順序",
+  "sentence.release.setting.containerOrder": () => "容器的順序",
+  "sentence.release.setting.field": (p) =>
+    `其他設定 ${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.timeline.release": (p) =>
     `修訂版本 #${p.revision}${p.images ? ` 使用 ${p.images}` : ""}${p.changeCause ? `（${p.changeCause}）` : ""}。`,
   "sentence.timeline.write.zeabur": (p) =>

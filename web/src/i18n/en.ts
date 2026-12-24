@@ -2400,6 +2400,7 @@ export const en = {
   "deployments.setting": "Setting",
   "deployments.this": "This version",
   "deployments.running": "Running",
+  "deployments.inYaml": "The values are in the YAML",
   "deployments.notSet": "Not set",
   "deployments.same": "The settings are the same as in the running version.",
   "deployments.yaml": "View YAML diff",
@@ -5117,6 +5118,7 @@ export const en = {
   "sentence.release.changed.ports": () => "Ports changed",
   "sentence.release.changed.storage": () => "Mounts changed",
   "sentence.release.changed.containers": () => "Containers added or removed",
+  "sentence.release.changed.order": () => "Order changed",
   "sentence.release.changed.other": (p: P) =>
     `${plural(Number(p.count), "setting", "settings")} changed`,
   "sentence.release.changed.reloaded": () => "Restarted for a changed config file or secret",
@@ -5150,7 +5152,12 @@ export const en = {
   "sentence.release.setting.volume": (p: P) =>
     `Volume ${p.name}${p.container ? ` (${p.container})` : ""}`,
   "sentence.release.setting.container": (p: P) => `Container ${p.name}`,
-  "sentence.release.setting.field": (p: P) => `${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variableOrder": (p: P) =>
+    `Order of variables${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.initContainerOrder": () => "Order of init containers",
+  "sentence.release.setting.containerOrder": () => "Order of containers",
+  "sentence.release.setting.field": (p: P) =>
+    `Other setting ${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.timeline.release": (p: P) =>
     `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
   "sentence.timeline.write.zeabur": (p: P) => `Zeabur last changed ${p.fields || "it"}.`,

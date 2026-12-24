@@ -2168,6 +2168,7 @@ export const zhCN: Messages = {
   "deployments.setting": "不同的设置",
   "deployments.this": "此版本",
   "deployments.running": "运行中",
+  "deployments.inYaml": "内容请看 YAML",
   "deployments.notSet": "未设置",
   "deployments.same": "设置与运行中的版本相同。",
   "deployments.yaml": "查看 YAML 差异",
@@ -4613,6 +4614,7 @@ export const zhCN: Messages = {
   "sentence.release.changed.ports": () => "变更端口",
   "sentence.release.changed.storage": () => "变更挂载",
   "sentence.release.changed.containers": () => "增减容器",
+  "sentence.release.changed.order": () => "变更顺序",
   "sentence.release.changed.other": (p) => `变更 ${p.count} 项设置`,
   "sentence.release.changed.reloaded": () => "因配置文件或机密变量变更而重启",
   "sentence.release.changed.restarted": () => "重启",
@@ -4638,7 +4640,12 @@ export const zhCN: Messages = {
     `挂载 ${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.release.setting.volume": (p) => `卷 ${p.name}${p.container ? ` (${p.container})` : ""}`,
   "sentence.release.setting.container": (p) => `容器 ${p.name}`,
-  "sentence.release.setting.field": (p) => `${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variableOrder": (p) =>
+    `变量的顺序${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.initContainerOrder": () => "初始化容器的顺序",
+  "sentence.release.setting.containerOrder": () => "容器的顺序",
+  "sentence.release.setting.field": (p) =>
+    `其他设置 ${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.timeline.release": (p) =>
     `修订版本 #${p.revision}${p.images ? ` 使用 ${p.images}` : ""}${p.changeCause ? `（${p.changeCause}）` : ""}。`,
   "sentence.timeline.write.zeabur": (p) =>
