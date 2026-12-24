@@ -4061,6 +4061,36 @@ export const en = {
     "Zeabur asks only for this project's replicas. The store itself is not split by project: anyone allowed to open it can read every project's metrics.",
   "usage.memberTenancyHint":
     "Zeabur reads the store through Zeabur Proxy, which only returns this project's metrics. Viewers and developers of the project can see them.",
+  "usage.requests": "Requests",
+  "usage.errorRate": "Error rate",
+  "usage.latency": "Response time",
+  "usage.times": (n: string) => n,
+  "usage.perMinute": (n: string) => `${n} per minute on average`,
+  "usage.requestsLine": "Requests per minute",
+  "usage.serverErrors": (n: string) => `${n} answered with 5xx`,
+  "usage.errorLine": "Share of 5xx",
+  "usage.p95Note": "95% of requests were faster",
+  "usage.p95": "95% within",
+  "usage.p50": "Half within",
+  "usage.requestsSource":
+    "Requests are from Traefik's access log: only those through a domain, about 2 minutes late",
+  "usage.needsRequestMetrics": "Requests, error rate and response time need Request metrics.",
+  "usage.needsRequestMetricsWhat":
+    "Counting starts once it is installed. Earlier requests are not added.",
+  "usage.installRequestMetrics": "Install Request metrics",
+  "usage.requestsSoon": "No requests have been counted yet.",
+  "usage.requestsSoonWhat":
+    "The first numbers appear within 5 minutes of installing Request metrics. If they do not, install the component again to update its rules.",
+  "usage.viewComponent": "View component",
+  "usage.noDomain": "This service has no domain, so there are no requests to count.",
+  "usage.noDomainWhat":
+    "Only requests through a domain are counted, not connections from other services in the cluster.",
+  "usage.setDomain": "Set up a domain",
+  "usage.noRequests": (range: string) => `No requests in the last ${range}.`,
+  "usage.noRequestsWhat": "Choose a longer range to see earlier ones.",
+  "usage.requestsStopped": (time: string) => `Requests have not been counted since ${time}.`,
+  "usage.requestsStoppedWhat":
+    "Request metrics or VictoriaLogs stopped working. CPU and memory are not affected.",
   "usage.loadingChart": "Loading chart…",
 
   // Settings: the cluster's name

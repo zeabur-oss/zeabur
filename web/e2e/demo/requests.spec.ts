@@ -1,0 +1,51 @@
+import type { Page } from "@playwright/test"
+
+import type { Schemas } from "../../src/api/client"
+import { expect, test } from "../fixtures"
+import { drawn } from "./charts"
+
+const web = "/projects/shop/services/Deployment/web?tab=usage"
+const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true })
+
+async function requests(page: Page, change: (body: Schemas.ServiceRequests) => object) {
+  await page.route("**/services/deployment/web/requests*", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as Schemas.ServiceRequests
+    await route.fulfill({ response, json: { ...body, ...change(body) } })
+  })
+}
+
+test("requests, errors and response time follow the range and hover with CPU", async ({ page }) => {
+  await page.goto(web)
+  await expect(card(page, "Requests")).toContainText("per minute on average")
+  await expect(card(page, "Error rate")).toContainText("answered with 5xx")
+  await expect(card(page, "Error rate")).toContainText("Restart")
+  await expect(card(page, "Response time")).toContainText("95% of requests were faster")
+
+  await drawn(page)
+  await card(page, "CPU").getByLabel("CPU, last hour").hover()
+  await expect(card(page, "Requests").getByText("Requests per minute")).toHaveCount(2)
+  await expect(card(page, "Requests")).toContainText(/Oct 26, \d\d:\d\d/)
+
+  await page.getByRole("button", { name: "7d" }).click()
+  await expect(card(page, "Requests").getByLabel("Requests, last 7 days")).toBeVisible()
+})
+
+test("a missing component, no requests and stopped counting each say so", async ({ page }) => {
+  const none = { points: { items: [] } }
+  const reason = card(page, "Requests")
+  await requests(page, () => ({ ...none, lastCounted: undefined }))
+  await page.goto(web)
+  await expect(reason.getByRole("button", { name: "Install Request metrics" })).toBeVisible()
+
+  await requests(page, () => none)
+  await page.reload()
+  await expect(reason).toContainText("No requests in the last hour.")
+
+  await requests(page, (body) => ({
+    lastCounted: new Date(Date.parse(body.end) - 20 * 60_000).toISOString(),
+  }))
+  await page.reload()
+  await expect(page.getByRole("main")).toContainText("Requests have not been counted since")
+  await expect(card(page, "Error rate")).toBeVisible()
+})
