@@ -492,7 +492,7 @@ paths:
           format: int64
       - name: namespace
         in: query
-        description: Only events in this namespace.
+        description: Only events about objects in this namespace.
         required: false
         schema:
           type: string
@@ -510,8 +510,8 @@ paths:
           type: string
       - name: text
         in: query
-        description: >-
-          Only events with this text in the object's name, the reason or the note (any
+        description: |-
+          Only events with this text in the object's kind or name, the reason or the note (any
           case).
         required: false
         schema:
@@ -9970,9 +9970,9 @@ components:
           type: array
           items:
             type: string
-          description: >-
-            The namespaces with events of the type asked for, whatever the other filters;
-            sorted.
+          description: |-
+            The namespaces of the objects with events of the type asked for, whatever the other
+            filters; sorted.
         partial:
           type: boolean
           description: |-
@@ -9997,8 +9997,8 @@ components:
             oneOf:
             - $ref: "#/components/schemas/ObjectReference"
               description: |-
-                The service the event is about: the workload itself, or the one its pod runs for. Absent
-                for any other object, and for a pod that is gone or may not be read.
+                The service the event is about: the workload itself, or the one its pod or `ReplicaSet`
+                runs for. Absent for any other object, and for one whose pods are gone or may not be read.
             - type: "null"
       description: One event of the whole cluster.
     ClusterHealth:
@@ -12960,7 +12960,9 @@ components:
         warning:
           oneOf:
           - $ref: "#/components/schemas/WarningKind"
-            description: What a `Warning` says went wrong; absent for a `Normal` event.
+            description: |-
+              What went wrong. Absent for a `Normal` event, except the one with which the kubelet waits
+              before it pulls an image again.
           - type: "null"
     Evidence:
       allOf:
@@ -25688,7 +25690,7 @@ components:
           description: An image with `sh` and `nc`.
     WarningKind:
       type: string
-      description: What a `Warning` event says went wrong, from its reason. An open set.
+      description: What an event says went wrong, from its reason. An open set.
       enum:
       - crashLoop
       - imagePull
