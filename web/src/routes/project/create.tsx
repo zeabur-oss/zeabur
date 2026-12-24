@@ -42,7 +42,7 @@ const YamlEditor = lazy(() =>
   import("@/components/yaml-editor").then((m) => ({ default: m.YamlEditor })),
 )
 
-const route = getRouteApi("/projects/$project/create")
+const route = getRouteApi("/projects/$project/create/yaml")
 
 const deployment: Schemas.CreatableKind = {
   group: "apps",

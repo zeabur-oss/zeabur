@@ -3,7 +3,7 @@ title: Create S3 object storage and buckets
 description: Create SeaweedFS object storage so applications can upload files over S3 and manage buckets.
 ---
 
-In a project, select **Add** → **Object storage**, enter the capacity and first bucket, then select **Review changes**. Once the storage service is ready, use **Connect to a service** to add the S3 endpoint and keys so the application can upload files.
+In a project, select **Create service** → **Object storage**, enter the capacity and first bucket, then select **Review changes**. Once the storage service is ready, use **Connect to a service** to add the S3 endpoint and keys so the application can upload files.
 
 ## Before you begin
 
@@ -19,7 +19,7 @@ In a project, select **Add** → **Object storage**, enter the capacity and firs
 
 ### Choose a name, capacity, and bucket
 
-Open **Add** → **Object storage** and fill in:
+Open **Create service** → **Object storage** and fill in:
 
 | Field | What to enter |
 | --- | --- |
@@ -388,7 +388,7 @@ Delete buckets first, then the account, and finally Seaweed. This is the same or
 
 | Situation | What to do next |
 | --- | --- |
-| The **Add** menu requires a component to be installed first | Ask an administrator to install SeaweedFS Operator. |
+| The **Create service** page requires a component to be installed first | Ask an administrator to install SeaweedFS Operator. |
 | The status stays **Unknown** or components aren't ready | Check **Events**, **Logs**, and the operator's reports to confirm that volumes and related replicas can start. |
 | **Access key ID** is blank | Wait for the operator to create the credentials, then refresh. Check the credential objects and replica events. |
 | The secret access key can't be shown | Confirm that you have permission to read secrets in the project. |

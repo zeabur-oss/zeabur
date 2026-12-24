@@ -36,15 +36,28 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 
 /** "Deploy from Git": Zeabur Builder's Build, the service that runs what it builds, and the
  * repository's credentials, in one plan. */
-export function GitDrawer({ project, onClose }: { project: string; onClose: () => void }) {
+export function GitDrawer({
+  project,
+  start = "",
+  onClose,
+}: {
+  project: string
+  /** The repository's address to start with. */
+  start?: string
+  onClose: () => void
+}) {
   const t = useT()
   const navigate = useNavigate()
-  const github = useGitHubSource(project)
-  const built = useBuiltForm<GitService>(project, newGitService, (f, taken) => {
-    // The address's read, once the repository fields below have made it.
-    const repo = cached(gitRepositoryQuery(repositoryUrl(github, f.url).trim()))
-    return builtName(repo?.path.split("/").at(-1) ?? "", taken)
-  })
+  const github = useGitHubSource(project, start)
+  const built = useBuiltForm<GitService>(
+    project,
+    () => ({ ...newGitService(), url: start }),
+    (f, taken) => {
+      // The address's read, once the repository fields below have made it.
+      const repo = cached(gitRepositoryQuery(repositoryUrl(github, f.url).trim()))
+      return builtName(repo?.path.split("/").at(-1) ?? "", taken)
+    },
+  )
   const { form, set, shown, options, name } = built
   const git = useGitSource(github, form, set, options.secrets)
   const { repo, keyHost, access } = git
