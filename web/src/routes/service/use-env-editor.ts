@@ -1,0 +1,218 @@
+import { useRef, useState } from "react"
+
+import type { Schemas } from "@/api/client"
+import { covers, useDraft, useHold } from "@/components/plan/draft"
+import { useT, type Translate } from "@/i18n"
+import { databaseOfEnv, disconnection } from "@/model/connect"
+import type { Database } from "@/model/databases"
+import {
+  changesOf,
+  fromDotenv,
+  isBlank,
+  keyEditsOf,
+  parseDotenv,
+  pasteInto,
+  problemsOf,
+  removedFromEnv,
+  rowState,
+  toDotenv,
+  type EnvRow,
+  type KeyRef,
+  type Parsed,
+} from "@/model/env-edit"
+import { keyChanges, keyRefOf, moveRow, startRows, takenKeysOf } from "@/model/env-sources"
+import type { Service } from "@/model/service"
+
+const placeOf = (container: string, name: string) => `${container}/${name}`
+
+/** Whether the list edits the entry: it holds a value or reads a key that is not a database's. */
+function isEditable(
+  container: Service["containers"][number],
+  env: Schemas.EnvVar,
+  databases: Database[],
+) {
+  if (env.source.kind === "Literal") return true
+  return keyRefOf(env) !== undefined && !databaseOfEnv(env, container.env, databases)
+}
+
+/** The names a database or Kubernetes sets, by container. */
+const takenNames = (service: Service, databases: Database[]) =>
+  new Map(
+    service.containers.map((c) => [
+      c.name,
+      new Set(c.env.filter((env) => !isEditable(c, env, databases)).map((env) => env.name)),
+    ]),
+  )
+
+/** Removing a database's variable disconnects it, with the variable that needs it. */
+const disconnectsOf = (service: Service, rows: readonly EnvRow[], databases: Database[]) =>
+  service.containers.flatMap((c) =>
+    removedFromEnv(rows, c.name).flatMap((name) => {
+      const found = disconnection(name, c.env, databases)
+      return found ? [{ container: c.name, ...found }] : []
+    }),
+  )
+
+type Disconnect = ReturnType<typeof disconnectsOf>[number]
+
+function envChanges(
+  service: Service,
+  rows: readonly EnvRow[],
+  disconnects: Disconnect[],
+): Schemas.Change[] {
+  const workload = { kind: service.kind, name: service.name }
+  const edits = changesOf(rows)
+  return service.containers.flatMap(({ name: container }): Schemas.Change[] => {
+    const mine = edits.find((c) => c.container === container)?.changes ?? []
+    const going = new Set(
+      disconnects.filter((d) => d.container === container).flatMap((d) => d.names),
+    )
+    const extra = [...going]
+      .filter((name) => !mine.some((edit) => edit.name === name))
+      .map((name): Schemas.EnvEdit => ({ op: "remove", name }))
+    const changes = [...extra, ...mine]
+    return changes.length > 0 ? [{ op: "env", workload, container, changes }] : []
+  })
+}
+
+/** The Secrets and ConfigMaps that stay when a variable that reads them goes. */
+const keptObjects = (rows: readonly EnvRow[]) =>
+  rows.flatMap((row) => (row.removed && row.was?.from ? [row.was.from.name] : []))
+
+/** Why the edits can't be reviewed yet. */
+function blockedBy(t: Translate, unread: number[], problems: number) {
+  if (unread.length > 0) return t("vars.unread", unread)
+  return problems > 0 ? t("vars.blocked", problems) : undefined
+}
+
+const holdOf = (
+  workload: Schemas.WorkloadRef,
+  changes: Schemas.Change[],
+  blocked: string | undefined,
+  notes: string[],
+) => ({
+  changes,
+  blocked,
+  scope: { ops: ["env" as const], workload },
+  notes: notes.length > 0 ? notes : undefined,
+})
+
+/** The service's own variables as rows that are edited in the list or as text. What was typed
+ * waits in the page's draft; until something is, the rows follow the cluster. */
+export function useEnvEditor({
+  service,
+  databases,
+  exists,
+  valueOf,
+  disconnectNote,
+}: {
+  service: Service
+  databases: Database[]
+  /** Whether a Secret or ConfigMap of the project exists. */
+  exists: (kind: KeyRef["kind"], name: string) => boolean
+  valueOf: (ref: KeyRef) => string | undefined
+  disconnectNote: (database: Database) => string
+}) {
+  const t = useT()
+  const draft = useDraft()
+  const [editing, setEditing] = useState<{ rows: EnvRow[]; text?: string }>()
+  const [openId, setOpenId] = useState<string>()
+  const nextId = useRef(0)
+  const newId = () => `new-${nextId.current++}`
+
+  const workload = { kind: service.kind, name: service.name }
+  const fallback = service.containers[0]?.name ?? ""
+  const rows =
+    editing?.rows ??
+    startRows({
+      entries: service.containers.flatMap((c) =>
+        c.env
+          .filter((env) => isEditable(c, env, databases))
+          .map((env) => ({ container: c.name, env })),
+      ),
+      staged: draft?.changes ?? [],
+      workload,
+      fallback,
+    })
+  const parsed = editing?.text === undefined ? undefined : parseDotenv(editing.text)
+  const effective = parsed ? fromDotenv(rows, fallback, parsed.entries) : rows
+  const problems = problemsOf(effective, takenNames(service, databases))
+  const disconnects = editing ? disconnectsOf(service, effective, databases) : []
+  const going = new Set(disconnects.flatMap((d) => d.names.map((n) => placeOf(d.container, n))))
+
+  const blocked = blockedBy(t, parsed?.unread ?? [], problems.size)
+  const notes = [
+    ...new Set([
+      ...disconnects.map((d) => disconnectNote(d.database)),
+      ...keptObjects(effective).map((name) => t("vars.referenceKept", name)),
+    ]),
+  ]
+  const changes = () => [
+    ...envChanges(service, effective, disconnects),
+    ...keyChanges(keyEditsOf(effective), exists),
+  ]
+  useHold("variables", editing && holdOf(workload, changes(), blocked, notes))
+
+  const staged = (draft?.changes ?? []).some((edit) => covers({ ops: ["env"], workload }, edit))
+  /** Rows that all stand as in the cluster are not kept, so they follow it again. */
+  const change = (next: readonly EnvRow[]) => {
+    const same = !staged && next.every((row) => rowState(row) === "same")
+    setEditing(same ? undefined : { rows: [...next] })
+  }
+  const filled = () => effective.filter((row) => !isBlank(row))
+  const pair = (container: string, name: string) =>
+    disconnection(name, service.containers.find((c) => c.name === container)?.env ?? [], databases)
+      ?.names ?? [name]
+  const setRemoved = (container: string, name: string, removed: boolean) => {
+    const names = pair(container, name)
+    change(
+      filled().map((row) =>
+        row.container === container && row.was && names.includes(row.was.name)
+          ? { ...row, removed }
+          : row,
+      ),
+    )
+  }
+
+  return {
+    rows: effective,
+    openId,
+    problems,
+    blocked,
+    text: editing?.text ?? toDotenv(rows),
+    /** The keys a move must not write. */
+    takenKeys: takenKeysOf({ rows: effective, draft }),
+    isGoing: (container: string, name: string) => going.has(placeOf(container, name)),
+    add: () => {
+      const id = newId()
+      change([{ id, container: fallback, name: "", value: "", removed: false }, ...filled()])
+      setOpenId(id)
+    },
+    open: (id: string) => {
+      change(filled())
+      setOpenId(id)
+    },
+    close: () => {
+      change(filled())
+      setOpenId(undefined)
+    },
+    update: (row: EnvRow) => change(effective.map((r) => (r.id === row.id ? row : r))),
+    paste: (row: EnvRow, lines: Parsed["entries"]) => {
+      change(pasteInto(effective, row.id, lines, newId))
+      setOpenId(undefined)
+    },
+    move: (id: string, to: KeyRef | undefined) => change(moveRow(effective, id, to, valueOf)),
+    remove: (row: EnvRow) =>
+      row.was
+        ? setRemoved(row.container, row.was.name, true)
+        : change(filled().filter((r) => r.id !== row.id)),
+    undo: (container: string, name: string) => setRemoved(container, name, false),
+    write: (text: string) => (text === toDotenv(rows) ? change(rows) : setEditing({ rows, text })),
+    /** Leaves the text: the rows stand as it says. */
+    leaveText: () => {
+      if (parsed) change(effective)
+    },
+  }
+}
+
+export type EnvEditor = ReturnType<typeof useEnvEditor>

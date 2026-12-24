@@ -71,8 +71,8 @@ test("type a new version over the tag and add a registry login, then turn it off
 
   // A new service offers the login saved above.
   await page.goto("/projects/shop")
-  await page.getByRole("button", { name: "New", exact: true }).first().click()
-  await page.getByRole("menuitem", { name: /^Docker image/ }).click()
+  await page.getByRole("main").getByRole("link", { name: "Create service" }).click()
+  await page.getByRole("button", { name: /^Docker image/ }).click()
   const drawer = page.getByRole("dialog")
   await drawer.getByRole("textbox", { name: "Image", exact: true }).fill("ghcr.io/example/jobs:1")
   await drawer.getByRole("button", { name: "More settings" }).click()

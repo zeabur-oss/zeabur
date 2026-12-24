@@ -1,19 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { ComponentType, SVGProps } from "react"
-import ArchiveIcon from "~icons/ph/archive"
-import DatabaseIcon from "~icons/ph/database"
-import GitBranchIcon from "~icons/ph/git-branch"
-import PackageIcon from "~icons/ph/package"
+import type { ReactNode } from "react"
 import SquaresFourIcon from "~icons/ph/squares-four"
-import StackIcon from "~icons/ph/stack"
-import UploadSimpleIcon from "~icons/ph/upload-simple"
 
 import { objectStorageQuery } from "@/api/queries"
-import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
-import { useOpenComponent } from "@/components/component-installs"
+import { EntryTile, useChoose } from "@/components/add/entry-tile"
+import { addEntries, useAddChoices, type AddEntry } from "@/components/add/menu"
 import { useT } from "@/i18n"
-import { openAdd, type AddWhat } from "@/lib/adding"
 import { cn } from "@/lib/utils"
 import { ObjectStorageSection } from "@/routes/project/side"
 import { ActionTile } from "@zeabur-oss/design-system/components/action-tile"
@@ -29,20 +22,10 @@ import {
 import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
-const icons: Partial<Record<AddWhat, ComponentType<SVGProps<SVGSVGElement>>>> = {
-  image: PackageIcon,
-  git: GitBranchIcon,
-  upload: UploadSimpleIcon,
-  compose: StackIcon,
-  template: SquaresFourIcon,
-  objectStorage: ArchiveIcon,
-}
-
-/** An empty project: the same choices as "New", as tiles. */
+/** An empty project: the ways to deploy as tiles; the app templates are on "Create service". */
 export function NextStep({ project }: { project: string }) {
   const t = useT()
   const choices = useAddChoices(project)
-  const onInstall = useOpenComponent()
   const stores = useQuery(objectStorageQuery(project)).data?.items.length ?? 0
   const entries = choices && !choices.none ? addEntries(choices, t).filter((e) => e.gate.open) : []
   const services = entries.filter((e) => e.group === "service")
@@ -62,12 +45,20 @@ export function NextStep({ project }: { project: string }) {
         <EmptyContent className="w-full max-w-2xl">
           <div className="flex w-full flex-col gap-6 text-left">
             {services.length ? (
-              <TileGroup
-                title={t("add.group.services")}
-                entries={services}
-                project={project}
-                onInstall={onInstall}
-              />
+              <TileGroup title={t("add.group.services")} entries={services} project={project}>
+                <ActionTile
+                  render={<Link to="/projects/$project/create" params={{ project }} />}
+                  data-testid="add-template-tile"
+                >
+                  <SquaresFourIcon aria-hidden="true" />
+                  <span className="flex flex-col gap-1">
+                    <span>{t("add.template")}</span>
+                    <span className="type-meta font-normal text-muted-foreground">
+                      {t("add.card.template")}
+                    </span>
+                  </span>
+                </ActionTile>
+              </TileGroup>
             ) : null}
             {data.length ? (
               <TileGroup
@@ -75,12 +66,11 @@ export function NextStep({ project }: { project: string }) {
                 hint={t("add.group.dataHint")}
                 entries={data}
                 project={project}
-                onInstall={onInstall}
               />
             ) : null}
             {choices?.yaml ? (
               <Link
-                to="/projects/$project/create"
+                to="/projects/$project/create/yaml"
                 params={{ project }}
                 className={cn(buttonVariants({ variant: "outline", size: "sm" }), "self-start")}
               >
@@ -100,14 +90,15 @@ function TileGroup({
   hint,
   entries,
   project,
-  onInstall,
+  children,
 }: {
   title: string
   hint?: string
   entries: AddEntry[]
   project: string
-  onInstall: (id: string) => void
+  children?: ReactNode
 }) {
+  const choose = useChoose(project)
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
@@ -116,40 +107,10 @@ function TileGroup({
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {entries.map((entry) => (
-          <EntryTile
-            key={entry.what}
-            entry={entry}
-            onClick={tileAction(entry, project, onInstall)}
-          />
+          <EntryTile key={entry.what} entry={entry} onClick={choose(entry)} />
         ))}
+        {children}
       </div>
     </section>
-  )
-}
-
-function tileAction(entry: AddEntry, project: string, onInstall: (id: string) => void) {
-  const { install } = entry
-  if (entry.why === undefined) return () => openAdd(project, entry.what)
-  return install ? () => onInstall(install.id) : undefined
-}
-
-function EntryTile({ entry, onClick }: { entry: AddEntry; onClick?: () => void }) {
-  const t = useT()
-  const Icon = icons[entry.what] ?? DatabaseIcon
-  const body = entry.why ?? t(`add.card.${entry.what}`)
-  return (
-    <ActionTile
-      data-testid={`${entryTestid(entry.what)}-tile`}
-      onClick={onClick}
-      disabled={!onClick}
-    >
-      <Icon aria-hidden="true" />
-      <span className="flex flex-col gap-1">
-        <span className={cn(entry.why !== undefined && "text-muted-foreground")}>
-          {entry.label}
-        </span>
-        {body ? <span className="type-meta font-normal text-muted-foreground">{body}</span> : null}
-      </span>
-    </ActionTile>
   )
 }

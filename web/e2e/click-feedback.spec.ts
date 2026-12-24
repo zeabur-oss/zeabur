@@ -62,9 +62,9 @@ async function saveWhileHeld(page: Page) {
   const release = await holdPlanChunk(page)
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await panel.getByRole("button", { name: "Edit", exact: true }).click()
+  await panel.getByRole("button", { name: "Edit NOTE" }).click()
   await panel.getByRole("textbox", { name: "Value of NOTE" }).fill("click-feedback")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
   return { release, panel }
 }
 

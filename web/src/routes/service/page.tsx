@@ -18,7 +18,8 @@ import { isStatus, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
-import { describeDraft, DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
+import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
+import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
@@ -59,6 +60,7 @@ import {
 } from "@/model/service"
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
+  previousSearch,
   serviceTabs,
   type DraftPart,
   type ServiceMode,
@@ -70,6 +72,7 @@ import { DeploymentsTab } from "@/routes/service/deployments"
 import { NetworkingTab } from "@/routes/service/networking"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
+import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { VariablesTab } from "@/routes/service/variables"
 import { Events, Logs, ModeSwitch } from "@/routes/service/views"
@@ -182,6 +185,7 @@ function ServiceView({
         tab: next === "overview" ? undefined : next,
         mode: undefined,
         pod: next === "logs" || next === "deployments" ? previous.pod : undefined,
+        previous: undefined,
       }),
       hash: "",
     })
@@ -195,6 +199,8 @@ function ServiceView({
       search: (previous) => ({ ...previous, pod: pod || undefined }),
       replace: true,
     })
+  const setPrevious = (previous: boolean) =>
+    void navigate({ search: previousSearch(previous), replace: true })
   const unreadable = data.errors
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
@@ -279,7 +285,16 @@ function ServiceView({
         onTab={go}
       />
     ),
-    logs: () => <Logs project={project} service={service} pod={search.pod} onPodChange={setPod} />,
+    logs: () => (
+      <Logs
+        project={project}
+        service={service}
+        pod={search.pod}
+        onPodChange={setPod}
+        previous={search.previous}
+        onPreviousChange={setPrevious}
+      />
+    ),
     deployments: () => {
       const views = <ModeSwitch tab="deployments" mode={mode} onMode={setMode} />
       return mode === "events" ? (
@@ -352,7 +367,7 @@ function ServiceView({
         {...serviceHeading(service)}
         state={
           <>
-            <ServiceStatus status={statusOf(service)} counts swap />
+            <ServiceStatus status={statusOf(service)} swap />
             {statusOf(service).unchecked ? (
               <Tooltip content={t("status.uncheckedHint")}>
                 <Button variant="muted" size="icon-xs" aria-label={t("status.uncheckedHint")}>
@@ -366,14 +381,17 @@ function ServiceView({
         updatedAt={fresh.dataUpdatedAt}
         failed={fresh.isRefetchError}
         actions={
-          <ServiceActions
-            project={project}
-            service={service}
-            onRestart={restart}
-            onDelete={planDeletion}
-            onCopyDiagnosis={() => void copyDiagnosis()}
-            onCopyName={() => void copyName()}
-          />
+          <>
+            <ReplicasMenu project={project} service={service} onTab={go} />
+            <ServiceActions
+              project={project}
+              service={service}
+              onRestart={restart}
+              onDelete={planDeletion}
+              onCopyDiagnosis={() => void copyDiagnosis()}
+              onCopyName={() => void copyName()}
+            />
+          </>
         }
         banner={
           <>
@@ -391,6 +409,8 @@ function ServiceView({
       >
         {pending.mounted ? (
           <PendingChanges
+            project={project}
+            service={service}
             draft={draft}
             presence={pending.props}
             onReview={() =>
@@ -489,31 +509,51 @@ function ServiceActions({
   )
 }
 
+/** `value`, or while `current` is false what it was when that was last true. */
+function useLast<T extends Record<string, unknown>>(value: T, current: boolean): T {
+  const [last, setLast] = useState(value)
+  if (current && Object.keys(value).some((key) => value[key] !== last[key])) setLast(value)
+  return last
+}
+
+function DraftDetail({ detail, effect }: { detail?: string; effect?: string }) {
+  return (
+    <>
+      {detail}
+      {effect ? <span className="block whitespace-normal">{effect}</span> : null}
+    </>
+  )
+}
+
 function PendingChanges({
+  project,
+  service,
   draft,
   presence,
   onReview,
 }: {
+  project: string
+  service: Service
   draft: Draft
   presence: ReturnType<typeof usePresence<HTMLDivElement>>["props"]
   onReview: () => void
 }) {
   const t = useT()
-  const detail = describeDraft(t, draft)
+  const { label, detail } = describeDraft(t, draft, service)
+  const effect = useDraftEffect(project, service, draft)
   // While it fades out after Discard or Apply, it keeps saying what it held.
-  const editing = draft.editing
-  const [shown, setShown] = useState({ count: draft.count, detail, editing })
-  if (
-    (draft.count > 0 || editing || draft.blocked !== undefined) &&
-    (draft.count !== shown.count || detail !== shown.detail || editing !== shown.editing)
+  const shown = useLast(
+    { count: draft.count, label, detail, effect, editing: draft.editing },
+    draft.count > 0 || draft.editing || draft.blocked !== undefined,
   )
-    setShown({ count: draft.count, detail, editing })
   // The wrapper sticks in the bar's place, so it can fade the bar in and out.
   return (
     <div {...presence} className="sticky bottom-3 z-10 mt-6 overlay-motion">
       <DraftBar
-        label={shown.editing && shown.count === 0 ? t("draft.none") : t("draft.count", shown.count)}
-        detail={shown.count > 0 ? shown.detail : undefined}
+        label={shown.editing && shown.count === 0 ? t("draft.none") : shown.label}
+        detail={
+          shown.count > 0 ? <DraftDetail detail={shown.detail} effect={shown.effect} /> : undefined
+        }
         blocked={draft.blocked}
         actions={
           <>

@@ -105,7 +105,15 @@ export function CopyButton({
   )
 }
 
-export function Hint({ children, label }: { children: ReactNode; label: string }) {
+export function Hint({
+  children,
+  label,
+  icon: Icon = InfoIcon,
+}: {
+  children: ReactNode
+  label: string
+  icon?: typeof InfoIcon
+}) {
   return (
     <Tooltip content={children}>
       <button
@@ -113,7 +121,7 @@ export function Hint({ children, label }: { children: ReactNode; label: string }
         aria-label={label}
         className="inline-flex size-4 shrink-0 cursor-help hit-area items-center justify-center rounded-md align-glyph-middle text-muted-foreground hover:text-foreground"
       >
-        <InfoIcon className="size-3.5" aria-hidden="true" />
+        <Icon className="size-3.5" aria-hidden="true" />
       </button>
     </Tooltip>
   )

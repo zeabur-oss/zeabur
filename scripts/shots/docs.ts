@@ -390,16 +390,14 @@ test("shared-variables-use", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('[data-testid="use-shared"]')).toBeVisible()
+  await page.getByRole("button", { name: /^(More options|更多選項|更多选项)$/ }).click()
   await page.locator('[data-testid="use-shared"]').click()
   await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("image-form", async ({ page, shot }) => {
-  await page.goto("/projects/edge", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-image"]').click()
+  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-image-tile"]').click()
   await page
     .locator('[data-slot="dialog-content"] input')
     .first()
@@ -411,10 +409,8 @@ test("image-form", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("image-review", async ({ page, shot }) => {
-  await page.goto("/projects/edge", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-image"]').click()
+  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-image-tile"]').click()
   await page
     .locator('[data-slot="dialog-content"] input')
     .first()
@@ -433,10 +429,8 @@ test("image-review", async ({ page, shot }) => {
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1" } })
   test("git-form", async ({ page, shot }) => {
-    await page.goto("/projects/edge", { waitUntil: "networkidle" })
-    await expect(page.locator('[data-testid="add"]')).toBeVisible()
-    await page.locator('[data-testid="add"]').click()
-    await page.locator('[data-testid="add-git"]').click()
+    await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
+    await page.locator('[data-testid="add-git-tile"]').click()
     await page
       .locator('[data-slot="dialog-content"] input')
       .first()
@@ -448,10 +442,8 @@ test.describe(() => {
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1", ZEABUR_DEMO_GITHUB: "installed" } })
   test("git-github", async ({ page, shot }) => {
-    await page.goto("/projects/shop", { waitUntil: "networkidle" })
-    await expect(page.locator('[data-testid="add"]')).toBeVisible()
-    await page.locator('[data-testid="add"]').click()
-    await page.locator('[data-testid="add-git"]').click()
+    await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+    await page.locator('[data-testid="add-git-tile"]').click()
     await page.locator('[data-slot="dialog-content"] [data-slot="combobox-input"]').click()
     await page.locator('[data-slot="combobox-item"]').first().click()
     await expect(
@@ -462,10 +454,8 @@ test.describe(() => {
 })
 // Compose (docs/zh-TW/deploy/compose.mdx).
 test("compose-services", async ({ page, shot }) => {
-  await page.goto("/projects/edge", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-compose"]').click()
+  await page.goto("/projects/edge/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-compose-tile"]').click()
   await page
     .locator('[data-slot="dialog-content"] textarea')
     .fill(
@@ -479,18 +469,14 @@ test("compose-services", async ({ page, shot }) => {
 })
 // Databases and object storage (docs/zh-TW/deploy/databases.mdx, object-storage.mdx).
 test("database-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-postgresql"]').click()
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-postgresql-tile"]').click()
   await page.locator('[data-slot="dialog-content"] [data-slot="checkbox"]').nth(2).click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("object-storage-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-object-storage"]').click()
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-object-storage-tile"]').click()
   await page.locator('[data-slot="dialog-content"] [data-slot="checkbox"]').nth(2).click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -517,18 +503,17 @@ test("cron-job-form", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("variables-edit", async ({ page, shot }) => {
-  await editVariables(page)
-  await expect(page.locator('main [data-slot="tabs-content"] input').first()).toBeVisible()
+  await addVariable(page, "CACHE_TTL", "300")
   await shot({ clip: 'main [data-slot="tabs-content"]' })
 })
 test("variables-secret", async ({ page, shot }) => {
-  await editVariables(page)
-  await page.getByRole("button", { name: /^Add a variable$|^新增變數$|^添加变量$/ }).click()
-  const row = page.locator('main [data-slot="tabs-content"] li:has(input)').last()
-  await row.locator("input").first().fill("STRIPE_SECRET_KEY")
-  await row.locator("input").nth(1).fill("sk_test_example")
-  await row
-    .getByRole("button", { name: /STRIPE_SECRET_KEY (to a secret|移到機密變數|移到机密变量)$/ })
+  await addVariable(page, "STRIPE_SECRET_KEY", "sk_test_example")
+  await page.locator('main [data-slot="tabs-content"] li:has(input) button').click()
+  await page
+    .getByRole("button", { name: /STRIPE_SECRET_KEY( 的動作| 的操作)$|^Actions for STRIPE/ })
+    .click()
+  await page
+    .getByRole("menuitem", { name: /^(Move to a secret|移到機密變數|移到机密变量)$/ })
     .click()
   const dialog = page.locator('[data-slot="dialog-content"]')
   await dialog.getByRole("combobox").click()
@@ -537,8 +522,7 @@ test("variables-secret", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("variables-review", async ({ page, shot }) => {
-  await editVariables(page)
-  await page.locator('main [data-slot="tabs-content"] input').nth(1).fill("staging")
+  await changeNodeEnv(page)
   await page.locator('[data-slot="draft-bar"] button:last-child').click()
   await expect(page.locator('[data-slot="dialog-content"] [role="group"]')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
@@ -592,29 +576,23 @@ test("domain-review", async ({ page, shot }) => {
 // Feature pages: what the reader chooses or checks (forms, review dialogs, results).
 // Deploy from an app template (docs/zh-TW/deploy/templates.mdx).
 test("template-list", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-template"]').click()
-  await page.locator('[data-slot="dialog-content"] input[type="search"]').fill("n8n")
+  await page.locator('main input[type="search"]').fill("n8n")
   await expect(page.locator('[data-testid="template-n8n-sqlite"]')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await shot({ clip: "main" })
 })
 test("template-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-template"]').click()
   await page.locator('[data-testid="template-miniflux"]').click()
   await expect(page.locator('[data-testid="template-guide"]')).toBeVisible()
   await expect(page.locator('[data-slot="dialog-content"] form')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("template-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-template"]').click()
   await page.locator('[data-testid="template-miniflux"]').click()
   await expect(page.locator('[data-slot="dialog-content"] form')).toBeVisible()
   await page.locator('[data-slot="dialog-footer"] button[type="submit"]').click()
@@ -625,10 +603,9 @@ test("template-review", async ({ page, shot }) => {
 test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1" } })
   test("upload-form", async ({ page, shot }) => {
-    await page.goto("/projects/shop", { waitUntil: "networkidle" })
+    await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
     await expect(page.locator("main h1")).toBeVisible()
-    await page.locator('[data-testid="add"]').click()
-    await page.locator('[data-testid="add-upload"]').click()
+    await page.locator('[data-testid="add-upload-tile"]').click()
     await expect(page.locator('[data-slot="dialog-content"] button').first()).toBeVisible()
     await shot({ clip: '[data-slot="dialog-content"]' })
   })
@@ -817,7 +794,7 @@ test("terminal-no-shell", async ({ page, shot }) => {
 })
 // YAML objects (docs/zh-TW/configure/objects-yaml.mdx).
 test("objects-create", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create/yaml", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
   await page
     .locator(".cm-content")
@@ -827,7 +804,7 @@ test("objects-create", async ({ page, shot }) => {
   await shot({ clip: "main" })
 })
 test("objects-create-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/create/yaml", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
   await page
     .locator(".cm-content")
@@ -982,27 +959,27 @@ test("cluster", async ({ page, shot }) => {
 })
 // Change NODE_ENV, save, and open the technical details of the review.
 test("change-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
-    waitUntil: "networkidle",
-  })
-  await page
-    .locator(
-      '[data-slot="tabs-content"] [data-slot="section-header"] button[data-slot="button"]:nth-of-type(3)',
-    )
-    .click()
-  await page.locator('[data-slot="tabs-content"] input[data-slot="input"]').nth(1).fill("staging")
+  await changeNodeEnv(page)
   await page.locator('[data-slot="draft-bar"] button[data-slot="button"]:last-child').click()
   await page.locator('[role="dialog"] button:text-is("YAML")').click()
   await expect(page.locator('[role="dialog"] pre, [role="dialog"] code').first()).toBeVisible()
   await shot({ clip: '[role="dialog"]' })
 })
 
-async function editVariables(page: Page) {
+async function addVariable(page: Page, name: string, value: string) {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('main [data-slot="section-header"]')).toBeVisible()
-  await page
-    .locator('main [data-slot="section-header"] [role="group"] ~ button:last-of-type')
-    .click()
+  await page.getByRole("button", { name: /^(Add variable|新增變數|添加变量)$/ }).click()
+  const inputs = page.locator('main [data-slot="tabs-content"] li input')
+  await inputs.first().fill(name)
+  await inputs.nth(1).fill(value)
+}
+
+async function changeNodeEnv(page: Page) {
+  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
+    waitUntil: "networkidle",
+  })
+  await page.getByRole("button", { name: /^(Edit|編輯|编辑) NODE_ENV$/ }).click()
+  await page.locator('main [data-slot="tabs-content"] li input').nth(1).fill("staging")
 }
