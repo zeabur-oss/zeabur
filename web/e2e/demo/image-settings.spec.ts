@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures"
 
 const api = "/projects/shop/services/Deployment/api"
+const web = "/projects/shop/services/Deployment/web"
 const readable = "Zeabur can read this image."
 
 async function review(page: Page) {
@@ -20,9 +21,10 @@ async function apply(page: Page) {
 }
 
 test("type a new version and add a registry login, then remove it", async ({ page }) => {
-  await page.goto(api)
-  await page.getByRole("button", { name: "Update version", exact: true }).click()
+  await page.goto(web)
+  await page.getByRole("button", { name: "Update image", exact: true }).click()
   await expect(page).toHaveURL(/#images$/)
+  await page.goto(`${api}?tab=settings#images`)
   const section = page.locator("#images")
   const image = section.getByRole("textbox", { name: "Image", exact: true })
   const version = section.getByRole("textbox", { name: "Version" })

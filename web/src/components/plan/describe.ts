@@ -104,12 +104,19 @@ export interface Description {
   listsRemovals: boolean
 }
 
+export interface Summary {
+  lines: string[]
+  action: string
+  /** What happens, in rows that take the place of the plan's own list. */
+  rows?: { title: string; hint?: string }[]
+}
+
 export interface Asked {
   changes: readonly Change[]
   service?: WorkloadRef
   /** A form's own words for what it asks when its changes are only the means: the review's
    * lines, in place of the changes' own, and its button. */
-  summary?: { lines: string[]; action: string }
+  summary?: Summary
 }
 
 export function describe(
@@ -285,11 +292,14 @@ type Named = (names: string[], sentence: (list: string) => string) => string
 
 const risks: Record<
   Exclude<Reason, "interrupts" | "scaleToZero">,
-  (t: Translate, ask: Asked) => string
+  (t: Translate, ask: Asked) => string | undefined
 > = {
   deletesKeys: (t) => t("risk.deletesKeys"),
   rollback: (t) => t("risk.rollback"),
-  storage: (t) => t("risk.storage"),
+  storage: (t, ask) =>
+    ask.changes.some((c) => c.op !== "removeVolume" && c.op !== "delete")
+      ? t("risk.storage")
+      : undefined,
   yamlEdit: (t) => t("confirm.yamlAsIs"),
   removesDomain: (t) => t("risk.removesDomain"),
   isolates: (t, ask) => t("confirm.isolates", isolated(ask)),
@@ -306,7 +316,7 @@ function riskOf(
   named: Named,
 ): string | undefined {
   if (ask.changes.length < 2) return undefined
-  const sentences = (risk?.reasons ?? []).map(({ reason, workloads = [] }) => {
+  const sentences = (risk?.reasons ?? []).flatMap(({ reason, workloads = [] }) => {
     const names = workloads.map((w) => w.name)
     switch (reason) {
       case "interrupts":
@@ -314,7 +324,7 @@ function riskOf(
       case "scaleToZero":
         return named(names, (list) => t("risk.scaleToZero", list, names.length))
       default:
-        return risks[reason](t, ask)
+        return risks[reason](t, ask) ?? []
     }
   })
   return sentences.length > 0 ? t("common.sentences", sentences) : undefined

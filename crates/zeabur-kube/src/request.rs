@@ -76,6 +76,11 @@ pub(crate) fn patch_params(dry_run: bool) -> PatchParams {
 /// [k8s-delete-options]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/delete-options/
 /// [delete-handler]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/delete.go
 pub(crate) fn delete_params(preconditions: &Preconditions, dry_run: bool) -> DeleteParams {
+    let policy = if preconditions.foreground {
+        DeleteParams::foreground()
+    } else {
+        DeleteParams::background()
+    };
     DeleteParams {
         dry_run,
         preconditions: Some(kube::api::Preconditions {
@@ -83,7 +88,7 @@ pub(crate) fn delete_params(preconditions: &Preconditions, dry_run: bool) -> Del
             resource_version: preconditions.resource_version.clone(),
         }),
         grace_period_seconds: preconditions.grace_period_seconds,
-        ..DeleteParams::background()
+        ..policy
     }
 }
 
@@ -218,7 +223,7 @@ mod tests {
         let preconditions = Preconditions {
             uid: Some("u-1".to_owned()),
             resource_version: Some("42".to_owned()),
-            grace_period_seconds: None,
+            ..Preconditions::default()
         };
         let body = |dry_run| serde_json::to_value(delete_params(&preconditions, dry_run)).unwrap();
         let options = body(false);
@@ -229,6 +234,16 @@ mod tests {
         );
         assert_eq!(options.get("dryRun"), None);
         assert_eq!(body(true)["dryRun"], serde_json::json!(["All"]));
+    }
+
+    #[test]
+    fn a_foreground_deletion_waits_for_its_dependents() {
+        let preconditions = Preconditions {
+            foreground: true,
+            ..Preconditions::default()
+        };
+        let options = serde_json::to_value(delete_params(&preconditions, false)).unwrap();
+        assert_eq!(options["propagationPolicy"], "Foreground");
     }
 
     #[test]

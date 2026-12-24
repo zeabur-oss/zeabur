@@ -46,20 +46,6 @@ export function useDomainWords() {
   }
 }
 
-/** One line beside a domain: whether it is set up, and its certificate. */
-export function DomainState({ check }: { check: DomainCheck }) {
-  const { health, text } = useDomainWords()(check)
-  return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-secondary">
-      <span className="flex items-center gap-1.5" role="status">
-        <StatusDot health={health} />
-        {text}
-      </span>
-      <CertificateNote certificate={check.certificate} />
-    </span>
-  )
-}
-
 /** Until when an issued certificate is valid; nothing for any other. */
 export function CertificateNote({ certificate }: { certificate: DomainCheck["certificate"] }) {
   const t = useT()

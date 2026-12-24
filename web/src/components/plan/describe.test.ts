@@ -858,7 +858,7 @@ group("a deleted claim's data", () => {
     const said = claimDataSaid(t, warning())
     expect(said).toEqual({ text: "warn.claimDataUnlessRetained(web-data)", kept: false })
     expect(claimDataSaid(translator(zhTW), warning()).text).toBe(
-      "磁碟區（web-data）的資料會一起刪除；叢集設定成保留時，管理員還能救回。",
+      "磁碟 web-data 裡的檔案會一起刪除。如果叢集設定為保留，管理員還能救回檔案。",
     )
   })
 })

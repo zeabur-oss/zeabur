@@ -3852,6 +3852,8 @@ export type LonghornVolume = {
   errors?: Status[]
   /** Its name. */
   name: string
+  /** The nodes that hold a healthy copy, by name. */
+  nodes?: string[]
   /** The `Volume`. */
   origin: ObjectReference
   /** The healthy copies, as Longhorn counts them. */
@@ -3875,12 +3877,18 @@ export type LonghornVolume = {
  */
 export type ClaimStorage = {
   /**
-   * The size it has (`status.capacity.storage`), once bound.
+   * The size it has (`status.capacity.storage`), once bound. No limit where `ignoresSize`.
    * @nullable
    */
   capacity?: string | null
   /** Its name. */
   claim: string
+  /**
+   * Its provisioner is known to ignore the size it asks for; absent when its provisioner is
+   * not known.
+   * @nullable
+   */
+  ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
@@ -3895,6 +3903,12 @@ export type ClaimStorage = {
    * @nullable
    */
   pinned?: boolean | null
+  /**
+   * The size it asks for (`spec.resources.requests.storage`): larger than `capacity` while the
+   * disk grows.
+   * @nullable
+   */
+  requested?: string | null
   /**
    * `spec.storageClassName`; absent when it names none.
    * @nullable
@@ -5356,6 +5370,11 @@ export const InputItemType = {
  */
 export type InputItems = {
   format?: InputItemFormat | null
+  /**
+   * A regular expression each string matches, as `pattern` of the input.
+   * @nullable
+   */
+  pattern?: string | null
   /** The JSON type. */
   type: InputItemType
 }
@@ -5469,10 +5488,11 @@ export type ReleaseInput = {
   /** The input. */
   input: TemplateInput
   /**
-   * The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
-   * there is one.
+   * The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
+   * form sets to the same value. A key indexes a list where the value there is one.
+   * @minItems 1
    */
-  path: string[]
+  paths: string[][]
 }
 
 /**
@@ -5806,6 +5826,23 @@ export type ComponentApplied = {
   plan: ComponentPlan
   /** Each object written, in order; empty when no step was due. */
   written: ObjectWritten[]
+}
+
+/**
+ * Whether one installed component serves.
+ */
+export type ComponentHealth = {
+  /** The catalogue component (`traefik`). */
+  component: string
+  down?: ObjectReference | null
+}
+
+/**
+ * The health of the installed components.
+ */
+export type ComponentHealthList = {
+  /** Each component whose workloads were found, by id. One that is not here is not known. */
+  items: ComponentHealth[]
 }
 
 /**
@@ -8919,6 +8956,16 @@ export type Hop = {
 }
 
 /**
+ * An image a release replaced.
+ */
+export type ImageChange = {
+  /** The image of this release. */
+  after: string
+  /** The image of the release before. */
+  before: string
+}
+
+/**
  * Why an image's configuration could not be read.
  */
 export type UnreadableReason = (typeof UnreadableReason)[keyof typeof UnreadableReason]
@@ -9578,8 +9625,19 @@ export const StorageKind = {
 export type StorageClassView = {
   /** `allowVolumeExpansion`: its claims may grow. */
   allowExpansion: boolean
+  /**
+   * How many nodes keep a copy of a volume's data, when the class says so.
+   * @minimum 0
+   * @nullable
+   */
+  copies?: number | null
   /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
   default: boolean
+  /**
+   * The provisioner is known to ignore the size a claim asks for: its volumes have no limit of
+   * their own and share the free space of their node. `false` says only that this is not known.
+   */
+  ignoresSize: boolean
   /** What kind of disk it gives. */
   kind: StorageKind
   /** Its name. */
@@ -11322,7 +11380,7 @@ export type RiskCause = {
   /** The reason. */
   reason: RiskReason
   /**
-   * For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+   * For `interrupts`, the workloads that are interrupted; for `scaleToZero`, the
    * stopped workloads; empty otherwise.
    */
   workloads?: WorkloadRef[]
@@ -13274,6 +13332,12 @@ export type TaskRun = {
 export type TaskRuns = {
   /** `projects/<project>/services/cronjob/<name>/runs`. */
   id: string
+  /**
+   * When the schedule starts the next one. Absent when the CronJob is suspended, or its
+   * schedule or time zone names no time.
+   * @nullable
+   */
+  nextAt?: string | null
   /** The newest runs first, at most 50. */
   runs: TaskRun[]
 }
@@ -13473,6 +13537,13 @@ export type TimelineEntry = {
   /** When: the release's creation, the write, the last event, the termination. */
   at: string
   /**
+   * What a release or a write changed, one short sentence for each part, the most telling
+   * first: those of the release, or
+   * `timeline.changed.<created|replicas|deployed|settings>`. `managedFields` do not say which
+   * field a write changed, so a write that is no release is `settings`.
+   */
+  changed?: Message[]
+  /**
    * How many times, for warnings.
    * @nullable
    */
@@ -13481,6 +13552,8 @@ export type TimelineEntry = {
   evidence?: ObjectReference[]
   /** The fields the manager owns, for a write. */
   fields?: string[]
+  /** The images a release replaced. */
+  images?: ImageChange[]
   /** What it records. */
   kind: EntryKind
   /**
@@ -13868,6 +13941,12 @@ export type WorkloadRelease = {
 export type WorkloadReleaseList = {
   /** Newest first. Jobs and CronJobs have none. */
   items: WorkloadRelease[]
+  /**
+   * The time from which every release is listed: Kubernetes removes old ones. Absent when none
+   * was removed.
+   * @nullable
+   */
+  knownSince?: string | null
 }
 
 /**
@@ -14263,6 +14342,16 @@ export type GetServiceRequestsParams = {
   range?: string
 }
 
+export type GetProjectTimelineParams = {
+  /**
+   * `true`: only what people and tools changed, without warnings, stops and the writes of the
+   * cluster's controllers.
+   */
+  changes?: boolean
+  /** Only the entries of this workload, as `Deployment/web`. */
+  workload?: string
+}
+
 const getHeaders = (
   ...sources: (
     | RequestInit["headers"]
@@ -14530,6 +14619,23 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListComponentHealthUrl = () => {
+  return `/api/v1/cluster/components/health`
+}
+
+/**
+ * @summary Whether each installed component serves, from its workloads in every namespace, read as the
+person.
+ */
+export const listComponentHealth = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ComponentHealthList> => {
+  return zeaburFetch<ComponentHealthList>(getListComponentHealthUrl(), {
     ...options,
     method: "GET",
   })
@@ -17851,8 +17957,23 @@ export const getTerminalAccessRequest = async (
   })
 }
 
-export const getGetProjectTimelineUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
+export const getGetProjectTimelineUrl = (
+  project: ProjectName,
+  params?: GetProjectTimelineParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/timeline?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
 }
 
 /**
@@ -17861,9 +17982,10 @@ last write, warnings folded by reason and containers that stopped, for every wor
  */
 export const getProjectTimeline = async (
   project: ProjectName,
+  params?: GetProjectTimelineParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<Timeline> => {
-  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project), {
+  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project, params), {
     ...options,
     method: "GET",
   })

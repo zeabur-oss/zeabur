@@ -4,6 +4,7 @@ import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import { refreshProject } from "@/api/queries"
 import { StatusDot } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { MenuItem } from "@zeabur-oss/design-system/components/menu"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useI18n, useT } from "@/i18n"
 import { formatTime, updatedWords } from "@/lib/format"
@@ -79,5 +80,22 @@ export function Freshness({
         </Button>
       </Tooltip>
     </span>
+  )
+}
+
+/** "Refresh" in a page's ⋯ menu, with when the page last heard from the cluster. The menu stays open,
+ * so the new time shows. */
+export function RefreshItem({ project, updatedAt }: { project: string; updatedAt: number }) {
+  const t = useT()
+  return (
+    <MenuItem closeOnClick={false} onClick={() => void refreshProject(project, { logs: false })}>
+      <ArrowClockwiseIcon aria-hidden="true" />
+      {t("freshness.refresh")}
+      {updatedAt ? (
+        <span className="ml-auto pl-4 type-meta text-tertiary">
+          <UpdatedAt at={updatedAt} />
+        </span>
+      ) : null}
+    </MenuItem>
   )
 }

@@ -43,20 +43,30 @@ export function useDraftEffect(project: string, service: Service, draft: Draft) 
   const workload: Schemas.WorkloadRef = { kind: service.kind, name: service.name }
   const changes = draft.withHeld()
   const changed = changes.some((change) => replaces.has(change.op))
-  const plan = useQuery({
-    ...projectPlanQuery(project, { changes: [{ op: "restart", workload }] }),
-    enabled: changed && rolled.has(service.kind),
-  })
+  const downtime = useReplaceDowntime(project, workload, changed)
   if (service.kind === "CronJob" && changes.some((c) => replaces.has(c.op) || c.op === "editTask"))
     return t("draft.nextRun")
   if (changes.length > 0 && changes.every((change) => quiet.has(change.op))) {
     const scale = changes.find((change) => change.op === "scale")
     return scale ? t("draft.scales", scale.replicas) : t("draft.noRestart")
   }
-  if (!changed) return undefined
+  if (!changed || downtime === undefined) return undefined
+  return t(downtime ? "draft.interrupts" : "draft.rolls")
+}
+
+/** Whether replacing the replicas of `workload` interrupts it, as the server says; `undefined`
+ * while it is not known, and where the change replaces none by itself. */
+export function useReplaceDowntime(
+  project: string,
+  workload: Schemas.WorkloadRef,
+  enabled = true,
+): boolean | undefined {
+  const plan = useQuery({
+    ...projectPlanQuery(project, { changes: [{ op: "restart", workload }] }),
+    enabled: enabled && rolled.has(workload.kind),
+  })
   const rollout = plan.data?.preview.rollouts.find(
     (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
   )
-  if (!rollout || rollout.strategy === "OnDelete") return undefined
-  return t(rollout.downtime ? "draft.interrupts" : "draft.rolls")
+  return !rollout || rollout.strategy === "OnDelete" ? undefined : rollout.downtime
 }

@@ -11,7 +11,7 @@ import { useT } from "@/i18n"
 import { addressRows, isOutside, outside, type AddressRow } from "@/model/port-addresses"
 import { isOpened } from "@/model/public-ports"
 import type { Endpoint, OpenedPort, Service } from "@/model/service"
-import { Group, GroupAction, GroupRow } from "@/routes/service/group"
+import { Group, GroupAction, GroupRow } from "@/components/group"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
