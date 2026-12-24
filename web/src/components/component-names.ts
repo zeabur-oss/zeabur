@@ -10,8 +10,7 @@ const databases = [
   "percona-mongodb",
 ] as const
 
-/** The components whose workloads Zeabur finds, so it knows when one is down. */
-const checked = [
+const others = [
   "blackbox-exporter",
   "cert-manager",
   "crowdsec",
@@ -28,16 +27,18 @@ const checked = [
   "request-metrics",
   "seaweedfs-operator",
   "system-upgrade-controller",
+  "tailscale-operator",
   "traefik",
   "trivy-operator",
   "velero",
   "vertical-pod-autoscaler",
   "victoria-logs",
+  "victoria-metrics",
   "victoria-metrics-operator",
   "zeabur-builder",
 ] as const
 
-const titled = [...databases, ...checked, "tailscale-operator", "victoria-metrics"] as const
+const titled = [...databases, ...others] as const
 
 const among = <Id extends string>(ids: readonly Id[], id: string): id is Id =>
   (ids as readonly string[]).includes(id)
@@ -50,13 +51,13 @@ export function useComponentTitle() {
     among(titled, id) ? t(`component.title.${id}`) : displayName
 }
 
-/** What does not work while the component is down. */
+/** What does not work while the component is down or not there. */
 export function useComponentLoss() {
   const t = useT()
   return (id: string) =>
     among(databases, id)
       ? t("component.down.database")
-      : among(checked, id)
+      : among(others, id)
         ? t(`component.down.${id}`)
         : undefined
 }
