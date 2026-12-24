@@ -1117,7 +1117,6 @@ test("Networking shows who may reach a service, and a ready-made policy isolates
   await page.goto(`${project}/services/Deployment/${editor}?tab=networking`)
   const panel = page.getByRole("tabpanel", { name: "Networking" })
   await expect(panel.getByRole("heading", { name: /^Connection rules/ })).toBeVisible()
-  await expect(panel).toContainText("network plugin (CNI)")
   await panel.getByRole("button", { name: "Add rule" }).click()
   await page.getByRole("menuitem", { name: "Isolate this service" }).click()
   await confirmPlan(
@@ -1130,6 +1129,7 @@ test("Networking shows who may reach a service, and a ready-made policy isolates
     timeout: 15_000,
   })
   await expect(panel).toContainText("Blocked")
+  await expect(panel).toContainText("network plugin (CNI)")
 })
 
 test("a ready-made policy is undone from its toast, and deleted from Objects once its name is typed", async ({
