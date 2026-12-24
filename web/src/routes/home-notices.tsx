@@ -3,10 +3,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
-import type { Schemas } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import { membersQuery } from "@/api/members"
 import { clusterBackupsQuery } from "@/api/queries"
-import { usePages } from "@/components/gate"
 import { useT, type Translate } from "@/i18n"
 import { accessToFix } from "@/model/members"
 import { useUrgentVersions, type ClusterItem } from "@/routes/cluster/attention"
@@ -24,15 +23,8 @@ const button = buttonVariants({ variant: "outline", size: "sm" })
 export function useNotices(): Notices {
   const t = useT()
   const versions = useUrgentVersions()
-  const backupsPage = usePages(["backups"])
-  const membersPage = usePages(["members"])
-  // Read once, for the people who may open these pages.
-  const backups = useQuery({
-    ...clusterBackupsQuery,
-    enabled: backupsPage.open,
-    refetchInterval: false,
-  })
-  const members = useQuery({ ...membersQuery, enabled: membersPage.open })
+  const backups = useQuery({ ...clusterBackupsQuery, refetchInterval: false })
+  const members = useQuery(membersQuery)
   const verdict = backups.data?.verdict
   return {
     items: [
@@ -40,15 +32,17 @@ export function useNotices(): Notices {
       ...(verdict?.health === "fail" ? [backupItem(t, verdict)] : []),
       ...(members.data ? memberItems(t, members.data, Date.now()) : []),
     ],
-    pending:
-      versions.pending ||
-      backupsPage.pending ||
-      membersPage.pending ||
-      (backupsPage.open && backups.isPending) ||
-      (membersPage.open && members.isPending),
-    partial: versions.failed || backups.isError || members.isError || verdict?.state === "unknown",
+    pending: versions.pending || backups.isPending || members.isPending,
+    // What a person may not read is not theirs to act on.
+    partial:
+      versions.failed ||
+      failed(backups.error) ||
+      failed(members.error) ||
+      (verdict?.state === "unknown" && verdict.error?.code !== 403),
   }
 }
+
+const failed = (error: Error | null) => error !== null && !isStatus(error, 403)
 
 function ClusterLink() {
   const t = useT()
