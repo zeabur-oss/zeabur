@@ -110,6 +110,12 @@ describe("the first line", () => {
     expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
   })
 
+  test("a newer backup of another project does not hide a project whose last backup failed", () => {
+    const whole = { ...failing, target: { kind: "namespace", name: "shop" } } as const
+    const rows = projectRows([project("shop", { targets: [whole] }), project("tools")], [])
+    expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
+  })
+
   test("a project that could not be read is not called safe", () => {
     const rows = projectRows(
       [project("shop", { errors: [{ message: "refused", code: 403, reason: "Forbidden" }] })],

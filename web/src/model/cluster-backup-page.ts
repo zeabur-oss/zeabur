@@ -19,6 +19,8 @@ export interface ProjectRow {
   missing: string[]
   /** Those whose newest backup failed. */
   failing: string[]
+  /** The last backup of the whole project failed. */
+  failed: boolean
   /** Something of it could not be read, so none and not read are not the same. */
   unread: boolean
 }
@@ -39,6 +41,7 @@ function liveRow(p: Schemas.BackupProject): ProjectRow {
         .filter((c) => c.state === "failing" && c.target.kind !== "namespace")
         .map((c) => c.target.name),
     ),
+    failed: p.targets.some((c) => c.state === "failing" && c.target.kind === "namespace"),
     unread: p.errors.length > 0 || p.data.some((d) => d.state === "unknown"),
   }
 }
@@ -51,6 +54,7 @@ function deletedRow(p: Schemas.DeletedProject): ProjectRow {
     points: p.points,
     missing: [],
     failing: [],
+    failed: false,
     unread: false,
   }
 }
@@ -177,7 +181,7 @@ function kindOf(data: Data, failing: ProjectRow[], unread: boolean): CauseKind {
 /** The one thing to say first: what stops backups, else whose data fails, else how it goes. */
 export function causeOf(data: Data, rows: readonly ProjectRow[]): Cause {
   const live = rows.filter((r) => !r.deleted)
-  const failing = live.filter((r) => r.failing.length > 0)
+  const failing = live.filter((r) => r.failed || r.failing.length > 0)
   const unread = live.some((r) => r.unread)
   const kind = kindOf(data, failing, unread)
   const schedule = mainSchedule(data)

@@ -3087,8 +3087,7 @@ export const en = {
   "clusterBackups.cause.failed": "The last backup failed",
   "clusterBackups.cause.partial": "The last backup left some items out",
   "clusterBackups.cause.paused": "The schedule is paused",
-  "clusterBackups.cause.data": (n: number) =>
-    `Backups of data fail in ${plural(n, "project", "projects")}`,
+  "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
   "clusterBackups.cause.unknown": "Some backups couldn't be read, so what is safe isn't known",
   "clusterBackups.cause.waiting": "No backup has finished yet",
   "clusterBackups.cause.running": "Backing up",
@@ -3118,6 +3117,7 @@ export const en = {
   "clusterBackups.table.none": "No backup to restore",
   "clusterBackups.table.partial": (at: string) => `${at}, some items missing`,
   "clusterBackups.table.unread": "Couldn't be read",
+  "clusterBackups.table.failed": "The last backup failed",
   "clusterBackups.table.failing": (names: string) => `Backups of ${names} fail`,
   "clusterBackups.table.findingDeleted": "Looking for deleted projects…",
   "clusterBackups.table.deletedUnread": (reason: string) =>

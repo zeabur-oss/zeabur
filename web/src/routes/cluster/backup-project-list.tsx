@@ -37,11 +37,11 @@ interface Props {
 const health = (row: ProjectRow, stopped: boolean): Health => {
   if (row.deleted) return "idle"
   if (row.unread) return "idle"
-  if (stopped || row.failing.length > 0 || !row.restorableTo) return "warn"
+  if (stopped || row.failed || row.failing.length > 0 || !row.restorableTo) return "warn"
   return "ok"
 }
 
-function useWords() {
+function useWords(stopped: boolean) {
   const { t, locale } = useI18n()
   return {
     at(row: ProjectRow): string {
@@ -55,9 +55,10 @@ function useWords() {
       return row.unread ? t("clusterBackups.table.unread") : undefined
     },
     failing(row: ProjectRow): string | undefined {
-      return row.failing.length > 0
-        ? t("clusterBackups.table.failing", t("common.list", row.failing))
-        : undefined
+      if (row.failing.length > 0)
+        return t("clusterBackups.table.failing", t("common.list", row.failing))
+      // The cause above already says it when it stops the backups of every project.
+      return row.failed && !stopped ? t("clusterBackups.table.failed") : undefined
     },
   }
 }
@@ -119,7 +120,7 @@ export function ProjectList({
   children,
 }: Props & { children?: ReactNode }) {
   const t = useT()
-  const words = useWords()
+  const words = useWords(stopped)
   return (
     <section aria-label={t("clusterBackups.table.title")} className="flex flex-col gap-3">
       <SectionHeader title={t("clusterBackups.table.title")} />
