@@ -49,7 +49,7 @@ const waitEn = (s: number) =>
       : plural(Math.ceil(s / 3600), "hour", "hours")
 
 export const en = {
-  // Diagnoses, gaps, traces and incidents: src/i18n/server
+  // Diagnoses, gaps and traces: src/i18n/server
   ...serverEn,
   // The shell: src/i18n/en-core.ts
   ...core,
@@ -88,7 +88,6 @@ export const en = {
   "problem.raw": "Raw error",
   "problem.code": "HTTP status",
   "problem.reason": "Reason",
-  "problem.is": (name: string, word: string) => `${name}: ${word}`,
   "problem.message": "Message",
   "problem.title.bad-request": "The request is not valid",
   "problem.title.unauthenticated": "You are not signed in",
@@ -348,45 +347,6 @@ export const en = {
   "cluster.apiNotCovered": "The scheduler and controller manager are not checked here.",
   "cluster.leaseRenewed": "Running, lease renewed",
   "cluster.leaseStale": "May have stopped, lease last renewed",
-  "node.notReady": (n: number, node: string) =>
-    n === 1 ? `${node} is not ready` : `${n} nodes are not ready`,
-  "node.notReady.why":
-    "Services with replicas there are down until it is back or the replicas move.",
-  "node.notReady.fix":
-    "Check that the machine is running and its kubelet can reach the control plane.",
-  "node.memoryPressure": (n: number, node: string) =>
-    n === 1 ? `${node} is out of memory` : `${n} nodes are out of memory`,
-  "node.memoryPressure.why": "The kubelet is stopping replicas to free memory.",
-  "node.memoryPressure.fix":
-    "Stop or limit the services that use the most memory, or add memory to the server.",
-  "node.diskPressure": (n: number, node: string) =>
-    n === 1 ? `${node} is almost out of disk space` : `${n} nodes are almost out of disk space`,
-  "node.diskPressure.why":
-    "The kubelet is removing unused images and stopping replicas to free space; new replicas cannot start.",
-  "node.diskPressure.fix":
-    "Free space: delete old logs or volumes you no longer need, or grow the disk.",
-  "node.pidPressure": (n: number, node: string) =>
-    n === 1 ? `${node} is running out of processes` : `${n} nodes are running out of processes`,
-  "node.pidPressure.why": "New processes and replicas may fail to start.",
-  "node.pidPressure.fix":
-    "Find the service that starts too many processes, and restart or limit it.",
-  "node.networkUnavailable": (n: number, node: string) =>
-    n === 1 ? `${node} has no replica network` : `${n} nodes have no replica network`,
-  "node.networkUnavailable.why": "Replicas there cannot reach other replicas or services.",
-  "node.networkUnavailable.fix": "Check the network plugin on the node.",
-  "node.memoryFull": (n: number, node: string, share: string) =>
-    n === 1
-      ? `${node}: memory ${share} used`
-      : `${n} nodes have memory nearly full (up to ${share})`,
-  "node.memoryFull.warn": "When it fills up, services are stopped to free memory.",
-  "node.memoryFull.fail": "Services may be stopped for lack of memory at any moment.",
-  "node.memoryFull.fix":
-    "Set memory limits on the services that use the most, stop one you do not need, or add memory.",
-  "node.diskFull": (n: number, node: string, share: string) =>
-    n === 1 ? `${node}: disk ${share} full` : `${n} nodes have disks nearly full (up to ${share})`,
-  "node.diskFull.warn": "From 90% the kubelet stops replicas to free space.",
-  "node.diskFull.fail": "The kubelet is about to stop replicas to free space.",
-  "node.diskFull.fix": "Delete old logs or volumes you no longer need, or grow the disk.",
   "node.diskDocs": "How to free space",
   "node.diskDocsAnchor": "common-failures",
   "node.cordoned": (n: number, node: string) =>
@@ -708,7 +668,6 @@ export const en = {
   "attention.title": "Needs attention",
   "attention.ready": (ready: number, desired: number) => `${ready}/${desired} ready`,
   "attention.logsOf": (pod: string) => `Logs of ${pod}`,
-  "attention.eventsOf": (pod: string) => `Events of ${pod}`,
   "overview.healthy": "Healthy",
   "overview.failingCount": (n: number) => `${n} failing`,
   "overview.degradedCount": (n: number) => `${n} not ready`,
@@ -1143,17 +1102,24 @@ export const en = {
   "logs.gone": (pod: string) =>
     `${pod} no longer exists. Looking for the replica that took its place.`,
   "logs.container": "Container",
-  "logs.previous": "Previous",
-  "logs.timestamps": "Timestamps",
+  "logs.run": "Run",
+  "logs.run.current": "Current run",
+  "logs.run.previous": "Before the last restart",
+  "logs.run.last": (range: string) => `Last ${range}`,
+  "logs.everyReplica": "All replicas",
+  "logs.level": "Level",
+  "logs.options": "Log options",
+  "logs.openTerminal": "Open terminal",
+  "logs.timestamps": "Show time",
   "logs.wrap": "Wrap lines",
-  "logs.follow": "Follow",
-  "logs.following": "Following",
-  "logs.filter": "Filter lines",
+  "logs.follow": "Live updates",
+  "logs.following": "Updating live",
+  "logs.filter": "Search logs",
   "logs.filterHint": "Start with - to leave lines out.",
   "logs.error": "Error",
   "logs.warn": "Warning",
   "logs.info": "Info",
-  "logs.download": "Download",
+  "logs.download": "Download logs",
   "logs.lines": "Log lines",
   "logs.empty": "This replica hasn't written anything yet.",
   "logs.noMatch": "No lines match.",
@@ -1173,7 +1139,6 @@ export const en = {
   "logs.unavailableFix.removed":
     "Wait a moment and refresh. To keep logs past restarts, send them to a log store.",
   "logs.currentRun": "Show current run",
-  "logs.history": "History",
   "logs.historyHint":
     "Lines every replica wrote, also replicas since replaced, from the log store.",
   "logs.historyLatest": (n: number) => `Latest ${n} lines`,
@@ -1191,9 +1156,14 @@ export const en = {
   "dock.resize": "Terminal height",
   "dock.close": (name: string) => `Close ${name}`,
   "dock.count": (count: number) => (count === 1 ? "1 terminal" : `${count} terminals`),
-  "dock.emptyTitle": "No terminal open",
+  "dock.emptyTitle": "No project is open",
   "dock.emptyBody":
-    "The replica count at the top of a service's page lists its replicas, each with a Terminal button. You can also open one from search.",
+    "Open a project to choose a service and a replica. You can also open a terminal from search.",
+  "dock.new": "New terminal",
+  "dock.closeNew": "Close new terminal",
+  "dock.connect": "Connect",
+  "dock.inProject": (project: string) => `Project ${project}`,
+  "dock.notRunning": "Not running",
   "dock.gone": "This service is no longer in the project.",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
@@ -1270,35 +1240,19 @@ export const en = {
   "nodeShell.gone": "The session ended and its terminal replica was removed.",
 
   // Variables
-  "vars.title": "Variables",
-  "vars.about": "Settings the app reads when it starts, such as a database address or an API key.",
-  "vars.emptyTitle": "No variables yet",
-  "vars.emptyBody": "Add one to change a setting without building a new image.",
+  "vars.emptyBody": "No variables yet. Add one to change a setting without building a new image.",
   "vars.envGroup": "Environment variables",
   "vars.filter": "Filter variables",
   "vars.noMatch": "No variable matches.",
-  "vars.also": "Also ",
-  "vars.alsoSecrets": (n: number) => plural(n, "secret variable", "secret variables"),
-  "vars.alsoCluster": (n: number) => `${n} filled in by Kubernetes`,
-  "vars.secretGroup": "Secret variables",
-  "vars.fromCluster": "Filled in by Kubernetes",
+  "vars.fromCluster": "Provided by the system",
   "vars.reveal": (secret: string) => `Show values in ${secret}`,
   "vars.hide": (secret: string) => `Hide values in ${secret}`,
-  "vars.secretsHint": "About secret values",
-  "vars.revealHint":
-    "Zeabur fetches a value only when you reveal it, and keeps it on this page only.",
   "vars.revealAll": "Show secret values",
-  "vars.hideAll": "Hide secret values",
   "vars.lockedHint": "Your rights don't let you read secrets, so their values stay hidden.",
+  "vars.hideAll": "Hide secret values",
   "vars.view": "View",
   "vars.list": "List",
-  "vars.names": (service: string) => `Points to the service ${service}`,
-  "vars.atRuntime": "Set at runtime",
   "vars.allKeys": "All keys",
-  "vars.everyConfigKey": "Every key in this config file",
-  "vars.everySecretKey": "Every key in this secret",
-  "vars.everyKeyPrefixed": (what: string, prefix: string) =>
-    `${what}, with ${prefix} before each name`,
   "vars.keys": (n: number) => plural(n, "key", "keys"),
 
   // Networking
@@ -2490,11 +2444,9 @@ export const en = {
   "edit.removeWithRoute": (host: string, route: string) =>
     `Remove ${host} and route ${route}, which has no other domain`,
   "edit.undo": (name: string) => `Keep ${name}`,
-  "vars.edit": "Edit",
-  "vars.addRow": "Add a variable",
   "vars.pasteHint": "Paste NAME=value lines into a name to add them all.",
-  "vars.moveToSecret": (name: string) => `Move ${name} to a secret`,
-  "vars.moveBack": (name: string) => `Move ${name} back to the service`,
+  "vars.moveToSecret": "Move to a secret",
+  "vars.moveBack": "Move back to the service",
   "vars.moveLead":
     "The value is stored in the secret, and the service reads it from there. Only people who can read secrets see it. The variable keeps its place, so it still wins over the same name in config files and secrets the service reads in whole.",
   "vars.moveSecret": "Secret",
@@ -2508,14 +2460,10 @@ export const en = {
   "vars.moveReading": "Reading the secret's keys…",
   "vars.moveUnread": "Can't read this secret's keys, so the variable can't move into it.",
   "vars.secretExists": "A secret with this name already exists. Choose it above.",
-  "vars.editInSecret": "Edit in the secret",
-  "vars.editInConfig": "Edit in the config file",
   "vars.keyTaken": "Another variable or change already uses this key. Choose another key.",
   "vars.badSecretName":
     "Use lowercase letters, digits, hyphens and dots, and start and end with a letter or digit.",
   "vars.badKey": "Use letters, digits, hyphens, underscores and dots.",
-  "vars.dotenvRefs":
-    "Variables kept in a config file or secret are not in this text. Edit them in the list.",
   "vars.overriddenByEnv": "Not used: a variable set on the service has this name.",
   "vars.overriddenBy": (source: string) => `Not used: ${source}, read later, has this name.`,
   "vars.dotenv": "Variables as .env",
@@ -2529,6 +2477,18 @@ export const en = {
   "vars.state.changed": "Changed",
   "vars.state.removed": "Removed",
   "vars.undo": "Undo",
+  "vars.editConfig": "Edit config file",
+  "vars.editSecret": "Edit secret",
+  "vars.options": "More options",
+  "vars.copyAll": "Copy all as .env",
+  "vars.goTo": (service: string) => `Go to ${service}`,
+  "vars.done": "Done",
+  "vars.keyNamed": (key: string) => `Key ${key}`,
+  "vars.editNamed": (name: string) => `Edit ${name}`,
+  "vars.elsewhere": "From config files, secrets and the system",
+  "vars.dotenvMulti":
+    "This service has several containers, so its variables are edited in the list.",
+  "vars.moveNamed": (name: string) => `Move ${name} to a secret`,
   "vars.namePlaceholder": "NAME",
   "vars.valueOf": (name: string) => `Value of ${name}`,
   "vars.problem.empty": "Enter a name.",
@@ -3637,7 +3597,7 @@ export const en = {
   "db.exportHint": (tool: string) =>
     `Runs ${tool} on the primary with your terminal access and downloads the dump it makes.`,
   "connect.action": "Connect to a service",
-  "connect.addToService": "Add a database connection",
+  "connect.addToService": "Connect a database",
   "connect.title": (database: string) => `Connect ${database} to services`,
   "connect.titleService": (service: string) => `Add a database connection to ${service}`,
   "connect.planTitle": (database: string, services: string) => `Connect ${database} to ${services}`,
@@ -4401,7 +4361,7 @@ export const en = {
   "sentence.members.notInstalled.fix": () =>
     "Install Zeabur Identity. If it's installed, start Zeabur with the namespace it runs in.",
   // Account and members end
-  // Sentences the server names by key (problems; diagnoses, gaps, traces and incidents are spread in
+  // Sentences the server names by key (problems; diagnoses, gaps and traces are spread in
   // above); `writeSentence` finds them under `sentence.<key>`.
   "sentence.problem.forbidden.fix.askForRule": (p: P) =>
     `Ask a cluster administrator for ${p.rule}, for example with a ClusterRole granting it and a ClusterRoleBinding to you.`,
@@ -4981,8 +4941,6 @@ export const en = {
   "useShared.badVariable": "Use letters, digits and _, not starting with a digit.",
   "useShared.exists": (name: string) => `The container already has ${name}.`,
   "useShared.already": (container: string) => `${container} already reads every key of it.`,
-  "vars.removeReference": (name: string, source: string) => `Remove ${name}, read from ${source}`,
-  "vars.removeReferenceSaid": (service: string, name: string) => `Remove ${name} from ${service}.`,
   "vars.referenceKept": (source: string) =>
     `${source} stays, with all its keys; only this variable goes.`,
   "useShared.stop": (name: string) => `Stop reading ${name}`,
@@ -5007,6 +4965,19 @@ export const en = {
   "draft.add": "Add to changes",
   "draft.pendingHere": "has changes waiting for review",
   "draft.count": (n: number) => plural(n, "change pending", "changes pending"),
+  "draft.variables": (removed: string, added: string, changed: string) =>
+    sentenceCase(
+      new Intl.ListFormat("en").format(
+        [
+          removed && `remove ${removed}`,
+          changed && `change ${changed}`,
+          added && `add ${added}`,
+        ].filter(Boolean),
+      ),
+    ),
+  "draft.rolls": "Applying replaces the replicas one at a time.",
+  "draft.interrupts": "Applying interrupts the service briefly.",
+  "draft.nextRun": "Takes effect from the next run.",
   "draft.review": "Review changes",
   "draft.none": "No changes yet",
   "draft.save": "Save",
@@ -5046,7 +5017,7 @@ export const en = {
     n === 1
       ? "1 project could not be checked; its problems are not listed here."
       : `${n} projects could not be checked; their problems are not listed here.`,
-  "home.incidentsUnchecked":
+  "problems.unchecked":
     "Zeabur couldn't read all of the cluster's state, so a problem may be missing here.",
   "home.lastKnown": "Last known",
   "home.adoptTitle": "Existing namespaces",
@@ -5064,15 +5035,13 @@ export const en = {
   "origin.zeabur.hint": "Zeabur itself causes it. Report it with the copied diagnosis.",
   "fixer.componentOwner": "This needs the component's owner.",
   "fixer.componentOwner.lead": "This needs the component's owner: ",
-  "incident.domains": (n: number) => plural(n, "domain", "domains"),
-  "incident.nodesNotReady": (n: number) => `${n} nodes are not ready`,
-  "incident.nodesNotReporting": (n: number) => `${n} nodes stopped reporting to the cluster`,
-  "incident.nodesNotReady.fix":
-    "Check the machines behind them: whether they are on, their network, and their node agent (kubelet). Drain and replace one that won't come back.",
-  "incident.services": (n: number) => plural(n, "service", "services"),
-  "incident.servicesIn": (n: number, projects: number) =>
+  "problems.domains": (n: number) => plural(n, "domain", "domains"),
+  "problems.services": (n: number) => plural(n, "service", "services"),
+  "problems.servicesIn": (n: number, projects: number) =>
     `${plural(n, "service", "services")} in ${plural(projects, "project", "projects")}`,
-  "incident.causedBy": "Caused by",
+  "problems.same": (n: number) =>
+    n === 1 ? "1 more service has the same problem." : `${n} more services have the same problem.`,
+  "problems.causedBy": "Caused by",
   "timeline.truncated": "Showing the newest 200 changes; older ones are left out.",
   "timeline.empty":
     "Nothing has changed lately. The cluster keeps events for about an hour and one write per tool.",

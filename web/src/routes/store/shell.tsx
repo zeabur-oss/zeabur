@@ -150,7 +150,7 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   return {
     setTab: (next: Tab) => void go({ to: ".", search: tabSearch(next), hash: "" }),
     setPod: (pod?: string) => void go({ to: ".", search: podSearch(pod), replace: true }),
-    setPrevious: (previous: boolean) =>
+    setPrevious: (previous?: boolean) =>
       void go({ to: ".", search: previousSearch(previous), replace: true }),
     logsOf: (pod: string) => void go({ to: ".", search: { tab: "logs", pod }, hash: "" }),
     setMode: (mode?: ServiceMode) => void go({ to: ".", search: modeSearch(mode), hash: "" }),

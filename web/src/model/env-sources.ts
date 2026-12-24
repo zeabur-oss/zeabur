@@ -37,13 +37,11 @@ export function startRows({
   staged,
   workload,
   fallback,
-  newRow,
 }: {
   entries: { container: string; env: Schemas.EnvVar }[]
   staged: readonly Schemas.Change[]
   workload: Schemas.WorkloadRef
   fallback: string
-  newRow: (container: string) => EnvRow
 }): EnvRow[] {
   let rows = entries.map(({ container, env }) => rowOf(container, env))
   for (const change of staged)
@@ -53,7 +51,7 @@ export function startRows({
       change.workload.name === workload.name
     )
       for (const edit of change.changes)
-        rows = withEnvEdit(rows, change.container ?? fallback, edit, newRow)
+        rows = withEnvEdit(rows, change.container ?? fallback, edit)
   return rows
 }
 
@@ -71,19 +69,23 @@ function rowOf(container: string, env: Schemas.EnvVar): EnvRow {
   }
 }
 
-function withEnvEdit(
-  rows: EnvRow[],
-  container: string,
-  edit: Schemas.EnvEdit,
-  newRow: (container: string) => EnvRow,
-): EnvRow[] {
+function withEnvEdit(rows: EnvRow[], container: string, edit: Schemas.EnvEdit): EnvRow[] {
   const at = (row: EnvRow) => row.container === container && row.was?.name === edit.name
   const from = refOfEdit(edit)
   const set = { from, value: from ? "" : (edit.value ?? ""), moved: false }
   if (!rows.some(at))
     return edit.op === "remove"
       ? rows
-      : [...rows, { ...newRow(container), name: edit.name, ...set }]
+      : [
+          ...rows,
+          {
+            id: `staged/${container}/${edit.name}`,
+            container,
+            name: edit.name,
+            removed: false,
+            ...set,
+          },
+        ]
   return rows.map((row) =>
     !at(row) ? row : edit.op === "remove" ? { ...row, removed: true } : { ...row, ...set },
   )

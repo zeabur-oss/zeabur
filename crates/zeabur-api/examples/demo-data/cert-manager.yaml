@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
+    app.kubernetes.io/component: controller
+    app.kubernetes.io/instance: cert-manager
     app.kubernetes.io/name: cert-manager
   name: cert-manager
   namespace: cert-manager
@@ -20,3 +22,8 @@ spec:
             - --cluster-resource-namespace=$(POD_NAMESPACE)
           image: quay.io/jetstack/cert-manager-controller:v1.21.2
           name: cert-manager-controller
+status:
+  availableReplicas: 1
+  readyReplicas: 1
+  replicas: 1
+  updatedReplicas: 1
