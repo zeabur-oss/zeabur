@@ -396,17 +396,16 @@ pub(crate) async fn read(
         }
     }
     // Diagnoses read the namespace's events too. Without them (refused, or the read failed) the
-    // pods' status still tells most of it, so the document is served and the refusal is named.
+    // pods' status still tells most of it, so the document is served and names what was not read.
     let events: Vec<zeabur_gaps::Event> = match events {
         Ok(events) => events,
-        Err(zeabur_kube::ClusterError::Status(status)) => {
-            unreadable.push(crate::views::refused(
+        Err(error) => {
+            unreadable.push(crate::views::unread(
                 list_read("events.k8s.io", "events", Some(project)),
-                status,
+                error,
             ));
             Vec::new()
         }
-        Err(_) => Vec::new(),
     };
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
