@@ -45,6 +45,8 @@ export interface PlanHooks {
   where?: (at: Schemas.ProblemAt) => string
   /** An apply refused after it created some of the objects. */
   onPartial?: (problem: Problem, targets: Schemas.PlanTarget[]) => void
+  /** The person confirmed the plan, and its apply starts. */
+  onConfirmed?: () => void
   /** An apply that did not write everything it was asked to. */
   onFailed?: () => void
 }
@@ -100,7 +102,7 @@ export function usePlanner(
       />
     </Suspense>
   ) : null
-  return { plan, dialog, fields: refusal?.fields ?? [], refusal }
+  return { plan, reopen, dialog, fields: refusal?.fields ?? [], refusal }
 }
 
 /** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */

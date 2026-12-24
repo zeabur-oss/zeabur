@@ -26,14 +26,8 @@ import { CoverageRow, POINTS_SHOWN, PointList, useBackups } from "@/components/b
 import { DocsLink } from "@/components/docs-link"
 import { DatabaseState } from "@/components/databases"
 import { ReplicaCount, Started } from "@/components/pods"
-import {
-  CardRow,
-  CardRows,
-  RevealRow,
-  Section,
-  useReveal,
-  Warnings,
-} from "@/components/store-detail"
+import { useReveal } from "@/components/reveal"
+import { CardRow, CardRows, RevealRow, Section, Warnings } from "@/components/store-detail"
 import { Diagnoses } from "@/components/diagnoses"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"

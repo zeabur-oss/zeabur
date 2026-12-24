@@ -829,6 +829,14 @@ export type TemplateChangeInputs = { [key: string]: string }
  */
 export type TemplateChange = {
   /**
+   * The name shown for the install's main service, as `setServiceDisplayName` sets it later.
+   * It is the person's own setting: the saved release does not hold it, and an upgrade keeps
+   * it. A template without a main service takes none.
+   * @maxLength 64
+   * @nullable
+   */
+  displayName?: string | null
+  /**
    * The domain, for a template that routes one.
    * @nullable
    */
@@ -7422,6 +7430,20 @@ export type DeployKeyRequest = {
 export type DeployedTemplateInputs = { [key: string]: string }
 
 /**
+ * The first sign-in of an install: the account its template made at the first start. The
+ * password can be another one since, when someone changed it in the application.
+ */
+export type SignIn = {
+  /**
+   * The email address of the account, when the template asks for it.
+   * @nullable
+   */
+  account?: string | null
+  /** The Secret key that holds the password. */
+  password: SecretKey
+}
+
+/**
  * A template deployed in a project, with what its install was given: the form of its upgrade
  * starts with these values.
  */
@@ -7438,6 +7460,7 @@ export type DeployedTemplate = {
    * template's id otherwise.
    */
   instance: string
+  main?: WorkloadRef | null
   /**
    * Older revisions that can be restored.
    * @items.minimum 0
@@ -7457,6 +7480,7 @@ export type DeployedTemplate = {
    * @nullable
    */
   revision?: string | null
+  signIn?: SignIn | null
   /** The template's id (`miniflux`). */
   template: string
 }
@@ -12908,6 +12932,20 @@ export type SignInSetting = {
 export type SslipName = string
 
 /**
+ * A database engine an operator runs.
+ */
+export type StoreEngine = (typeof StoreEngine)[keyof typeof StoreEngine]
+
+export const StoreEngine = {
+  postgresql: "postgresql",
+  mongodb: "mongodb",
+  mysql: "mysql",
+  mariadb: "mariadb",
+  dragonfly: "dragonfly",
+  seaweedfs: "seaweedfs",
+} as const
+
+/**
  * The writes a plan returned.
  */
 export type StoreFenceApply = {
@@ -13013,6 +13051,7 @@ export type TemplateServiceRequests = { [key: string]: string }
  * A service of a template.
  */
 export type TemplateService = {
+  engine?: StoreEngine | null
   /** The name of its workload or database object. */
   name: string
   /**
@@ -13060,6 +13099,7 @@ export type TemplateView = {
   labels: TemplateViewLabels
   /** The licence of the application and its images (SPDX). */
   license: string
+  main?: WorkloadRef | null
   /** The application's name (`Miniflux`). */
   name: string
   /**

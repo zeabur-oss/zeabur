@@ -1136,6 +1136,12 @@ pub struct TemplateChange {
     /// The values of the inputs that are not generated, by name.
     #[serde(default)]
     pub inputs: BTreeMap<String, String>,
+    /// The name shown for the install's main service, as `setServiceDisplayName` sets it later.
+    /// It is the person's own setting: the saved release does not hold it, and an upgrade keeps
+    /// it. A template without a main service takes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+    pub display_name: Option<String>,
 }
 
 /// A [`Change::UpgradeTemplate`].

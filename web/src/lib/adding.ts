@@ -10,10 +10,11 @@ export type AddWhat =
   | "objectStorage"
   | Schemas.DatabaseEngine
 
-export type Adding = { project: string } & (
-  | { what: AddWhat; start?: string }
-  | { what: "template"; template: string }
-)
+export interface Adding {
+  project: string
+  what: AddWhat
+  start?: string
+}
 
 /** The form of a new service, open over any page. */
 export const adding = store<Adding | null>(null)
@@ -21,9 +22,6 @@ export const adding = store<Adding | null>(null)
 /** `start` is the image or the repository's address the form begins with. */
 export const openAdd = (project: string, what: AddWhat, start?: string) =>
   adding.set({ project, what, start })
-
-export const openTemplate = (project: string, template: string) =>
-  adding.set({ project, what: "template", template })
 
 // A form's objects handed to the YAML page: kept in memory, not the URL or storage, as they may
 // hold variable values.
