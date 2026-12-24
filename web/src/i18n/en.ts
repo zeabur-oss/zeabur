@@ -1997,7 +1997,8 @@ export const en = {
   "project.viewSuggestions": "View suggestions",
   "project.backupsFailing": (n: number) =>
     n === 1 ? "A backup is failing" : `${n} backups are failing`,
-  "project.lastRun": (time: string) => `Last attempt ${time}`,
+  "project.andWholeProject": "the whole project",
+  "project.lastRun": (time: string) => `last attempt ${time}`,
   "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
   "restartAll.count": (n: number) => (n === 1 ? "Restarts 1 service" : `Restarts ${n} services`),
   "restartAll.interrupts": (names: string) => `${names} may be down for a short time`,

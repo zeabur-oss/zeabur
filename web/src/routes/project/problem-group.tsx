@@ -32,14 +32,18 @@ export function ProblemGroupRow({
   if (!first) return null
   const action = diagnosisAction(problem.diagnosis, logs)
   const pod = action.pod ?? (action.tab === "logs" ? worstPod(first)?.name : undefined)
+  const cause = problemCause(t, problem)
+  // A sentence that names the only service needs no second line with its name.
+  const named = services.length === 1 && !!cause?.split(/[^\w.-]+/).includes(first.name)
+  const fixer = originOf(problem.diagnosis).fixer
   return (
     <AttentionRow
       health={problem.diagnosis.severity}
-      title={problemCause(t, problem)}
+      title={cause}
       detail={
-        <span className="flex flex-wrap items-center gap-x-2.5">
-          <ServiceNames project={project} services={services} />
-          <FixerLine fixer={originOf(problem.diagnosis).fixer} />
+        <span className="flex flex-wrap items-center gap-x-2.5 empty:hidden">
+          {named ? null : <ServiceNames project={project} services={services} />}
+          <FixerLine fixer={fixer} />
         </span>
       }
     >

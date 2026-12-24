@@ -109,7 +109,8 @@ test("a database whose backups have no storage does not deny the ones listed", a
 
 test("a domain nobody checked has no mark of health", async ({ page }) => {
   await page.goto("/projects/shop?view=list")
-  await page.getByRole("button", { name: /^Domains/ }).click()
+  await page.getByRole("button", { name: "More actions for this project" }).click()
+  await page.getByRole("menuitem", { name: "Domains" }).click()
   const row = page.getByRole("dialog").getByRole("listitem").first()
   await expect(row).toContainText("example.com")
   await expect(row.locator(".text-ok, .bg-ok")).toHaveCount(0)

@@ -185,8 +185,10 @@ function Header({
                   ]}
                 />
               ) : null}
-              <CreateServiceButton project={project} />
-              <ProjectMenu project={project} data={data} unreadable={unreadable} />
+              <span className="flex items-center gap-3">
+                <CreateServiceButton project={project} />
+                <ProjectMenu project={project} data={data} unreadable={unreadable} />
+              </span>
             </span>
           }
         />

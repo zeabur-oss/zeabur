@@ -66,12 +66,22 @@ function useBackupLines(rows: (DatabaseRow | DiskRow)[], coverage: Coverage[]): 
   const stopped = outages(rows)
   const said = new Set(stopped.flatMap((outage) => outage.rows))
   const failing = rows.filter((row) => row.failing)
-  const claims = new Set(failing.flatMap((row) => (row.kind === "disk" ? [row.claim] : [])))
-  const others = coverage.filter((c) => c.target.kind !== "volume" || !claims.has(c.target.name))
-  const names = [
+  const disks = new Map(rows.flatMap((row) => (row.kind === "disk" ? [[row.claim, row]] : [])))
+  // A failing target no failing row stands for, under the name the Data page gives it.
+  const others = coverage.filter((c) => {
+    const row = disks.get(c.target.name)
+    return c.target.kind !== "volume" || !row?.failing
+  })
+  const found = [
     ...failing.filter((row) => !said.has(row)).map((row) => row.name),
-    ...others.map((c) => (c.target.kind === "namespace" ? t("dataBackups.whole") : c.target.name)),
+    ...others
+      .filter((c) => c.target.kind !== "namespace")
+      .map((c) => disks.get(c.target.name)?.name ?? c.target.name),
   ]
+  // The whole project comes last in a list, where it reads as part of the sentence.
+  const names = others.some((c) => c.target.kind === "namespace")
+    ? [...found, t(found.length > 0 ? "project.andWholeProject" : "dataBackups.whole")]
+    : found
   const last = others
     .flatMap((c) => lastOf(c)?.finishedAt ?? [])
     .toSorted()
