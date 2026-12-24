@@ -83,7 +83,7 @@ export function kubeNotes(t: Translate, objects: readonly Warned[], enforced?: L
           ? undefined
           : refused
             ? t("warn.podSecurityRefused", profile(t, enforced))
-            : t("warn.podSecurityAllowed"),
+            : t("warn.podSecurityAllowed", before),
       ]),
       health: refused ? "fail" : before ? "idle" : "warn",
       raw: labelled,

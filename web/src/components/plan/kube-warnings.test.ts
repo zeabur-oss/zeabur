@@ -73,6 +73,15 @@ describe("a Pod Security warning", () => {
     ])
   })
 
+  // The volume may break the level the project does enforce, which the warning does not say.
+  test("does not promise that a change to what the standard reads is let through", () => {
+    const volume = { path: "spec.template.spec.volumes[name=host].hostPath.path", after: "/" }
+    const nginx = [object("nginx", [restricted], { changes: [volume] })]
+    expect(kubeNotes(zh, nginx, "baseline")[0]?.text).toBe(
+      "nginx 沒有達到「嚴格」的安全標準。此專案不要求這項標準。要達到標準，可以到服務的「設定」調整安全性。",
+    )
+  })
+
   test("of several services is one sentence, with Kubernetes's words for each", () => {
     const notes = kubeNotes(english, [
       object("web", [restricted], { before: null }),

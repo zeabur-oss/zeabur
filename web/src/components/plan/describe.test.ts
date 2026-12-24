@@ -202,7 +202,7 @@ group("describe", () => {
       workload: api,
       strategy: "Recreate",
     }
-    const said = (change: Schemas.Change) =>
+    const described = (change: Schemas.Change) =>
       describe(
         translator(zhTW),
         { changes: [change] },
@@ -211,13 +211,13 @@ group("describe", () => {
           preview: { rollouts: [rollout] } as Schemas.Preview,
         }),
         pods({ api: { desired: 2, ready: 2 } }),
-      ).lines
+      )
     const stops = "api 會先停止所有副本，再啟動新的。會有短暫的時間沒有副本提供服務。"
-    expect(said({ op: "restart", workload: api })).toStrictEqual([stops])
-    // The preview lists the strategy of the others.
-    expect(said({ op: "scale", workload: api, replicas: 3 })).toStrictEqual([
-      "把 api 從 2 個副本調整為 3 個。",
-    ])
+    expect(described({ op: "restart", workload: api }).lines).toStrictEqual([stops])
+    // The preview says it for the others, so they are not left out of it.
+    const scaled = described({ op: "scale", workload: api, replicas: 3 })
+    expect(scaled.lines).toStrictEqual(["把 api 從 2 個副本調整為 3 個。"])
+    expect(scaled.said).toStrictEqual([])
   })
 
   test("a rollback says what is not rolled back, and its button names the revision", () => {

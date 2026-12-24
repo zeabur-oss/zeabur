@@ -157,7 +157,7 @@ export function describe(
       lines.push(rolling(t, workload, afterScaling(podsOf, ask.changes), false))
       said.push(workload)
     }
-  for (const change of ask.changes) if (change.op === "scale") said.push(change.workload)
+  said.push(...scaled(ask, plan))
   const waiting = plan.warnings.flatMap((w) => (w.type === "restartNeeded" ? w.workloads : []))
   said.push(...waiting)
   const data = ask.changes.find((c) => c.op === "data")
@@ -217,6 +217,12 @@ function reloaderSentence(
     (names) => t(key, names, workloads.length),
   )
 }
+
+/** The scaled workloads whose own sentence says it all: a strategy that stops first is said too. */
+const scaled = (ask: Asked, plan: Plan): WorkloadRef[] =>
+  ask.changes
+    .flatMap((c) => (c.op === "scale" ? [c.workload] : []))
+    .filter((workload) => !stopsFirst(plan, workload))
 
 const acting = new Set<Change["op"]>(["restart", "scale", "configReload"])
 
