@@ -998,6 +998,8 @@ fn state() -> State {
                 true,
             ),
             ServedResource::readable("upgrade.cattle.io", "v1", "plans", "Plan", true),
+            ServedResource::readable("longhorn.io", "v1beta2", "volumes", "Volume", true),
+            ServedResource::readable("longhorn.io", "v1beta2", "replicas", "Replica", true),
             ServedResource {
                 verbs: ["create", "delete", "get", "list"].map(str::to_owned).to_vec(),
                 ..ServedResource::readable(
@@ -3487,7 +3489,10 @@ fn storage(s: &mut State) {
                 true,
                 "WaitForFirstConsumer",
             ),
-            class("longhorn", "driver.longhorn.io", true, false, "Immediate"),
+            from::<StorageClass>(json!({"metadata": {"name": "longhorn"},
+                "provisioner": "driver.longhorn.io", "allowVolumeExpansion": true,
+                "reclaimPolicy": "Delete", "volumeBindingMode": "Immediate",
+                "parameters": {"numberOfReplicas": "2"}})),
             from::<StorageClass>(json!({"metadata": {"name": "longhorn-local"},
                 "provisioner": "driver.longhorn.io", "allowVolumeExpansion": true,
                 "reclaimPolicy": "Delete", "volumeBindingMode": "Immediate",
@@ -3553,6 +3558,7 @@ fn storage(s: &mut State) {
                     "nodeAffinity": {"required": {"nodeSelectorTerms": [{"matchExpressions": [
                         {"key": "kubernetes.io/hostname", "operator": "In", "values": [node]}]}]}}})
             } else {
+                volumes.extend(longhorn_volume(&volume));
                 json!({"csi": {"driver": "driver.longhorn.io", "volumeHandle": volume}})
             };
             let mut spec = json!({"capacity": {"storage": size}, "accessModes": ["ReadWriteOnce"],
@@ -3566,6 +3572,24 @@ fn storage(s: &mut State) {
         }
     }
     s.dynamic.extend(volumes);
+}
+
+/// Longhorn's objects for a volume with a healthy copy on each of two nodes.
+fn longhorn_volume(name: &str) -> Vec<DynamicObject> {
+    let volume = json!({"apiVersion": "longhorn.io/v1beta2", "kind": "Volume",
+        "metadata": {"name": name, "namespace": "longhorn-system"},
+        "spec": {"numberOfReplicas": 2},
+        "status": {"state": "attached", "robustness": "healthy"}});
+    let replica = |node: &str| {
+        json!({"apiVersion": "longhorn.io/v1beta2", "kind": "Replica",
+            "metadata": {"name": format!("{name}-{node}"), "namespace": "longhorn-system",
+                "labels": {"longhornvolume": name}},
+            "spec": {"active": true, "healthyAt": "2026-10-01T00:00:00Z", "nodeID": node}})
+    };
+    [volume, replica("vps-2"), replica("vps-3")]
+        .into_iter()
+        .map(from)
+        .collect()
 }
 
 /// A registry that takes a folder pushed as an OCI artifact and keeps none of it.

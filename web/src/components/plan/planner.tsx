@@ -34,6 +34,11 @@ export interface PlanAsk {
   quiet?: boolean
   /** Where the toast's View goes, when the changes do not say. */
   view?: string
+  /** What the person ticks to confirm, in place of typing a name; `kept` when the data of the disks it
+   * deletes stays. */
+  tick?: (kept: boolean) => string
+  /** Something to do first, offered beside the apply. */
+  first?: { label: string; onClick: () => void }
   /** The form that made the ask, when the apply should say so. */
   via?: Schemas.Via
 }
@@ -101,7 +106,8 @@ export function usePlanner(
       />
     </Suspense>
   ) : null
-  return { plan, reopen, dialog, fields: refusal?.fields ?? [], refusal }
+  const close = () => setOpen(null)
+  return { plan, reopen, close, dialog, fields: refusal?.fields ?? [], refusal }
 }
 
 /** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */

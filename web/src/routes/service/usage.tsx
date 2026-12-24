@@ -18,7 +18,7 @@ import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat as useFormat } from "@/lib/quantity"
 import { providerState, resourceOf, unreadError, type ProviderState } from "@/lib/status"
-import { claimOf, shortPodName, type Service } from "@/model/service"
+import { shortPodName, type Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
 import {
   colours,
@@ -41,7 +41,7 @@ import {
   type ServiceMetrics,
   type Split,
 } from "@/model/usage"
-import { claimMounts } from "@/model/volume-use"
+import { claimMounts, measuredBy } from "@/model/volume-use"
 import { Requests, useRequests } from "@/routes/service/requests"
 import { Trend, TrendCard } from "@/routes/service/trend"
 import type { TrendGuide } from "@/routes/service/trend-mark"
@@ -400,10 +400,10 @@ function Volumes({ project, service }: { project: string; service: Service }) {
   const volumes = useVolumeFills(
     project,
     service,
-    mounts.map(({ mount }) => claimOf(mount)),
+    mounts.map(({ mount }) => measuredBy(mount)),
   )
   const filled = mounts.flatMap(({ mount }) => {
-    const fill = volumes.fill(claimOf(mount))
+    const fill = volumes.fill(measuredBy(mount))
     return fill
       ? [{ path: mount.mountPath, fill, grows: canGrow(storage, mount.storageClass) }]
       : []
