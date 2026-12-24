@@ -5,7 +5,7 @@ import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/reac
 import { objectKey } from "@/lib/objects"
 import { servicePlace, type ServicePlace } from "@/routes/search"
 
-export type ProjectEntry = "overview" | "create" | "objects" | "settings"
+export type ProjectEntry = "overview" | "changes" | "create" | "objects" | "settings"
 
 type RouteId = RouteIds<RegisteredRouter["routeTree"]>
 
@@ -27,6 +27,7 @@ export interface Place {
 const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project": "overview",
   "/projects/$project/objects": "objects",
+  "/projects/$project/changes": "changes",
   "/projects/$project/create": "create",
   "/projects/$project/create/yaml": "objects",
   "/projects/$project/settings": "settings",
