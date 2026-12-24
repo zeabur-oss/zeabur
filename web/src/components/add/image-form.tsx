@@ -7,7 +7,7 @@ import { clusterQuery, creatableQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import * as zeabur from "@/api/zeabur"
 import { useCheck, type Check } from "@/components/add/check"
-import { CreateForm, madeDomain, More, PublicFields } from "@/components/add/create-form"
+import { CreateForm, madeDomain, FoldedFields, PublicFields } from "@/components/add/create-form"
 import { LinkButton } from "@/components/add/deploy-layout"
 import { useTakenNames } from "@/components/add/taken"
 import { AmountInput } from "@/components/amount-input"
@@ -34,8 +34,6 @@ import {
   nameFromImage,
   newImageService,
   parseEnv,
-  joinImage,
-  splitImage,
   servedPortProblem,
   rightsOf,
   serviceNameProblem,
@@ -43,7 +41,14 @@ import {
   type ImageService,
   publishChoice,
 } from "@/model/image-service"
-import { loginComplete, newLogin, registryOf, type PullLogin } from "@/model/image-settings"
+import {
+  joinImage,
+  loginComplete,
+  newLogin,
+  registryOf,
+  splitImage,
+  type PullLogin,
+} from "@/model/image-settings"
 import { imageProfile, type Profile } from "@/model/pod-security"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -119,7 +124,7 @@ function useImageFields(project: string, start: string) {
   const [typedHost, setHost] = useState<string>()
   const set = (patch: Partial<ImageService>) => setForm((f) => ({ ...f, ...patch }))
 
-  const image = joinImage(parts.repository.trim(), parts.tag)
+  const image = joinImage(parts.name.trim(), parts.version)
   const name = typedName ?? nameFromImage(image, taken)
   const login = options.secrets ? extras.login : undefined
   const pull = pullWith(login)
@@ -265,7 +270,7 @@ export function ImageForm({ project, start }: { project: string; start: string }
 function ImageField({ fields, problems, check }: FieldProps) {
   const t = useT()
   const { parts, setImage, service } = fields
-  const { repository, tag } = parts
+  const { name, version } = parts
   const { image } = service
   return (
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
@@ -279,27 +284,27 @@ function ImageField({ fields, problems, check }: FieldProps) {
           <Input
             size="sm"
             mono
-            value={repository}
+            value={name}
             placeholder="ghcr.io/acme/web"
             autoComplete="off"
             spellCheck={false}
             autoFocus
-            onChange={(event) => setImage({ repository: event.target.value, tag })}
+            onChange={(event) => setImage({ name: event.target.value, version })}
             onBlur={() => {
-              if (hasTag(repository)) setImage(splitImage(repository))
+              if (hasTag(name)) setImage(splitImage(name.trim()))
             }}
           />
         </FormField>
       </div>
-      <FormField label={t("deploy.tag")} hint={image && !hasTag(image) ? t("add.noTag") : null}>
+      <FormField label={t("images.version")} hint={image && !hasTag(image) ? t("add.noTag") : null}>
         <TrimmedInput
           size="sm"
           mono
-          value={tag}
+          value={version}
           placeholder="latest"
           autoComplete="off"
           spellCheck={false}
-          onValue={(next) => setImage({ repository, tag: next })}
+          onValue={(next) => setImage({ name, version: next })}
         />
       </FormField>
     </div>
@@ -334,7 +339,9 @@ function ImageMore(props: FieldProps) {
   const { env, mountPath, volumeSize, registry } = problems
   const port = portUnknown ? undefined : problems.port
   return (
-    <More refused={check.tried && [env, mountPath, volumeSize, registry, port].some(Boolean)}>
+    <FoldedFields
+      refused={check.tried && [env, mountPath, volumeSize, registry, port].some(Boolean)}
+    >
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         {options.port && !portUnknown ? <ImagePort {...props} /> : null}
         <FormField label={t("add.replicas")} hint={volume ? t("add.replicasFixed") : undefined}>
@@ -363,7 +370,7 @@ function ImageMore(props: FieldProps) {
         />
       ) : null}
       <SecurityProfileField project={project} {...fields.profile} />
-    </More>
+    </FoldedFields>
   )
 }
 

@@ -2827,7 +2827,6 @@ export const zhTW: Messages = {
   "deploy.title.objectStorage": "建立物件儲存",
   "deploy.unknown": (what) => `沒有名為 ${what} 的表單`,
   "deploy.public": "公開到網際網路",
-  "deploy.tag": "版本",
   "deploy.size": "空間大小",
   "deploy.fromGit": "建置完成後開始執行，之後推送程式碼會自動更新",
   "deploy.fromUpload": "建置完成後開始執行",

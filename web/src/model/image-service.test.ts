@@ -12,8 +12,6 @@ import {
   nameFromImage,
   newImageService,
   parseEnv,
-  splitImage,
-  joinImage,
   portProblem,
   servedPortProblem,
   rightsOf,
@@ -162,24 +160,6 @@ describe("generatedHost", () => {
       "",
     )
     expect(generatedHost("web", "shop", undefined, [])).toBe("")
-  })
-})
-
-describe("an image in two fields", () => {
-  test("the tag goes to its own field, and a registry's port or a digest does not", () => {
-    expect(splitImage("ghcr.io/acme/web:1.4")).toEqual({
-      repository: "ghcr.io/acme/web",
-      tag: "1.4",
-    })
-    expect(splitImage("registry:5000/web")).toEqual({ repository: "registry:5000/web", tag: "" })
-    expect(splitImage("web:1@sha256:abc")).toEqual({ repository: "web:1@sha256:abc", tag: "" })
-  })
-
-  test("the two make the reference again, and a tag typed with the name wins", () => {
-    expect(joinImage("ghcr.io/acme/web", "1.4")).toBe("ghcr.io/acme/web:1.4")
-    expect(joinImage("ghcr.io/acme/web", "")).toBe("ghcr.io/acme/web")
-    expect(joinImage("web:2", "1")).toBe("web:2")
-    expect(joinImage("web@sha256:abc", "1")).toBe("web@sha256:abc")
   })
 })
 

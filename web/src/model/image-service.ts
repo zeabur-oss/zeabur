@@ -74,21 +74,6 @@ export function hasTag(image: string): boolean {
   return value.includes("@") || (value.split("/").at(-1) ?? "").includes(":")
 }
 
-/** An image as its two fields take it: the name, and the tag after its last `:`. A digest stays in
- * the name. */
-export function splitImage(image: string): { repository: string; tag: string } {
-  const value = image.trim()
-  const colon = value.lastIndexOf(":")
-  return value.includes("@") || colon <= value.lastIndexOf("/")
-    ? { repository: value, tag: "" }
-    : { repository: value.slice(0, colon), tag: value.slice(colon + 1) }
-}
-
-/** The reference the two fields make. A tag or digest typed with the name wins over the tag's own
- * field. */
-export const joinImage = (repository: string, tag: string) =>
-  repository && tag && !hasTag(repository) ? `${repository}:${tag}` : repository
-
 /** A name for the service from its image, as a DNS label, with `-2`, `-3`… past those taken. */
 export function nameFromImage(image: string, taken: readonly string[]): string {
   const base =

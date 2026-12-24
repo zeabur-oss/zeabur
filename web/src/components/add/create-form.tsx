@@ -158,7 +158,7 @@ export function CreateForm({
 }
 
 /** "More settings", open while one of its fields is `refused`. */
-export function More({ refused, children }: { refused: boolean; children: ReactNode }) {
+export function FoldedFields({ refused, children }: { refused: boolean; children: ReactNode }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   return (

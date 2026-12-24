@@ -3102,7 +3102,6 @@ export const en = {
   "deploy.title.objectStorage": "Create object storage",
   "deploy.unknown": (what: string) => `Zeabur has no form called ${what}`,
   "deploy.public": "Open to the internet",
-  "deploy.tag": "Version",
   "deploy.size": "Storage",
   "deploy.fromGit": "Starts once the build finishes. Each push updates it.",
   "deploy.fromUpload": "Starts once the build finishes.",

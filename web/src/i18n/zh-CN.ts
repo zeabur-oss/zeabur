@@ -2817,7 +2817,6 @@ export const zhCN: Messages = {
   "deploy.title.objectStorage": "创建对象存储",
   "deploy.unknown": (what) => `没有名为 ${what} 的表单`,
   "deploy.public": "公开到互联网",
-  "deploy.tag": "版本",
   "deploy.size": "空间大小",
   "deploy.fromGit": "构建完成后开始运行，之后推送代码会自动更新",
   "deploy.fromUpload": "构建完成后开始运行",

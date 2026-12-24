@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 
 import type { Check } from "@/components/add/check"
-import { More } from "@/components/add/create-form"
+import { FoldedFields } from "@/components/add/create-form"
 import { ConnectionVariables, UsedBy, type useNewConnections } from "@/components/connect"
 import { NameField } from "@/components/form-field"
 import { useT } from "@/i18n"
@@ -28,10 +28,10 @@ export function StoreFields({
     <>
       <NameField label={t("db.field.name")} error={nameError} value={name} onChange={onName} />
       <UsedBy {...connections.fieldProps} />
-      <More refused={check.tried && !!connections.problem}>
+      <FoldedFields refused={check.tried && !!connections.problem}>
         <ConnectionVariables {...connections.fieldProps} tried={check.tried} />
         {children}
-      </More>
+      </FoldedFields>
     </>
   )
 }

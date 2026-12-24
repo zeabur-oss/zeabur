@@ -7,7 +7,7 @@ import { useId, useState, type ReactNode } from "react"
 import { buildsQuery, clusterQuery, creatableQuery } from "@/api/queries"
 import { SecurityProfileField } from "@/components/security-profile"
 import type { Check } from "@/components/add/check"
-import { More, PublicFields } from "@/components/add/create-form"
+import { FoldedFields, PublicFields } from "@/components/add/create-form"
 import { useTakenNames } from "@/components/add/taken"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { useT } from "@/i18n"
@@ -310,7 +310,7 @@ export function BuiltMore({
   const { port, directory, dockerfile, env, buildEnv } = problems
   const inside = !!directory || !!dockerfile || env || buildEnv || refused
   return (
-    <More refused={check.tried && (inside || (!!port && !built.portUnknown))}>
+    <FoldedFields refused={check.tried && (inside || (!!port && !built.portUnknown))}>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         {built.found.dockerfile === undefined ? null : (
           <MethodField built={built} source={source} />
@@ -334,7 +334,7 @@ export function BuiltMore({
         shown={check.shown}
       />
       {access}
-    </More>
+    </FoldedFields>
   )
 }
 
