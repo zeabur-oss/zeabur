@@ -182,6 +182,6 @@ mod tests {
                      "targets": {"ingress": {"selector": {}}}},
         }))
         .unwrap();
-        assert!(targets(&probe).is_empty());
+        assert_eq!(targets(&probe), [""; 0]);
     }
 }

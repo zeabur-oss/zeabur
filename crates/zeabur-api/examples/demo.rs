@@ -1816,11 +1816,10 @@ fn uptime(state: &mut State) {
         "spec": {"selector": {"matchLabels": {"app": name}}, "template": {}},
         "status": {"replicas": 1, "availableReplicas": 1}
     })));
-    let mut checked = serde_json::to_value(probe("shop", CHECKED, &format!("https://{CHECKED}")))
-        .expect("a VMProbe is JSON");
-    checked["metadata"]["namespace"] = json!("shop");
-    checked["metadata"]["resourceVersion"] = json!("1");
-    state.dynamic.push(from(checked));
+    let mut checked = probe("shop", CHECKED, &format!("https://{CHECKED}"));
+    checked.metadata.namespace = Some("shop".to_owned());
+    checked.metadata.resource_version = Some("1".to_owned());
+    state.dynamic.push(from(json!(checked)));
 }
 
 /// The domain whose check has a history in the sample store.

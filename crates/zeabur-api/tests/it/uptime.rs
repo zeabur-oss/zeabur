@@ -26,6 +26,7 @@ mod tests {
     }
 
     /// `shop.example.com` answers now, failed an hour ago, and answered 99.5% of the checks.
+    #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
     fn store(path: &str) -> Result<Value, Status> {
         let (_, query) = path.split_once('?').unwrap();
         let params: BTreeMap<_, _> = form_urlencoded::parse(query.as_bytes())
