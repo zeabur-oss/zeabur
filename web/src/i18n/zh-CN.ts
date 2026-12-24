@@ -3689,6 +3689,7 @@ export const zhCN: Messages = {
   "usage.needsRequestMetrics": "请求数、错误率和响应时间需要 Request metrics 组件。",
   "usage.needsRequestMetricsWhat": "安装后才开始统计，之前的请求不会补上。",
   "usage.installRequestMetrics": "安装 Request metrics",
+  "usage.requestsUnreadable": "现在无法读取请求的统计数据。",
   "usage.requestsSoon": "还没有统计数据。",
   "usage.requestsSoonWhat":
     "安装 Request metrics 后 5 分钟内会出现第一条数据。如果一直没有，请重新安装组件，更新统计规则。",

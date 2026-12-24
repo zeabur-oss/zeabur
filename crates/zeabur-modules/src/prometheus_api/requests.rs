@@ -38,6 +38,13 @@ pub const fn step(range: PrometheusRange) -> i64 {
     if step < MINUTE { MINUTE } else { step }
 }
 
+/// The end of each step of `range`, oldest first, up to `now` rounded down to a step. The start of
+/// the range is not one: that step would have the requests from before the range.
+#[must_use]
+pub fn times(range: PrometheusRange, now: i64) -> Vec<i64> {
+    range.times_every(step(range), now).split_off(1)
+}
+
 /// The queries of one service's requests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Queries {
@@ -237,6 +244,17 @@ mod tests {
     fn a_step_is_never_shorter_than_the_minute_a_sample_covers() {
         assert_eq!(step(PrometheusRange::Hour), 60);
         assert_eq!(step(PrometheusRange::Week), 1_800);
+    }
+
+    #[test]
+    fn the_steps_cover_the_range_and_nothing_before_it() {
+        for range in [PrometheusRange::Hour, PrometheusRange::Week] {
+            let now = 1_800_000_000;
+            let times = times(range, now);
+            let (first, last) = (times[0], times[times.len() - 1]);
+            assert_eq!(last, now);
+            assert_eq!(first - step(range), now - range.seconds());
+        }
     }
 
     #[test]

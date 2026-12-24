@@ -3706,6 +3706,7 @@ export const zhTW: Messages = {
   "usage.needsRequestMetrics": "請求數、錯誤率和回應時間需要 Request metrics 元件。",
   "usage.needsRequestMetricsWhat": "安裝後才開始統計，之前的請求不會補上。",
   "usage.installRequestMetrics": "安裝 Request metrics",
+  "usage.requestsUnreadable": "現在讀不到請求的統計資料。",
   "usage.requestsSoon": "還沒有統計資料。",
   "usage.requestsSoonWhat":
     "安裝 Request metrics 後 5 分鐘內會出現第一筆資料。如果一直沒有，請重新安裝元件，更新統計規則。",

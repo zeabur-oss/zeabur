@@ -216,7 +216,7 @@ pub(crate) async fn get(
 
     let store = metrics_store(cluster.as_ref(), &state.settings).await;
     let step = requests::step(range);
-    let times = range.times_every(step, (state.clock)().as_second());
+    let times = requests::times(range, (state.clock)().as_second());
     let mut answer = ServiceRequests {
         id: format!("{}/requests", id::service(&project, workload_kind, &name)),
         source: HistorySource {

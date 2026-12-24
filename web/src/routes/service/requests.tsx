@@ -9,6 +9,7 @@ import { capabilitiesQuery, requestsQuery } from "@/api/queries"
 import { OpenComponentButton, useOpenComponent } from "@/components/component-installs"
 import { useI18n, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
+import { unreadError } from "@/lib/status"
 import {
   requestSeries,
   requestState,
@@ -50,11 +51,14 @@ export function Requests({
   service,
   requests: { state, data, range },
   restarts,
+  sayUnreadable,
 }: {
   project: string
   service: Service
   requests: RequestHistory
   restarts: ServiceMetrics["restarts"]
+  /** False while the tab already says that the store cannot be read. */
+  sayUnreadable: boolean
 }) {
   const t = useT()
   const stopped = data && stoppedAt(data)
@@ -69,9 +73,8 @@ export function Requests({
           ))}
         </Cards>
       )
-    // The history below says why the store cannot be read.
     case "unreadable":
-      return null
+      return sayUnreadable ? <Unreadable data={data} /> : null
     case "counted":
       return (
         <>
@@ -226,7 +229,7 @@ function Missing({
   children,
 }: {
   title: string
-  text?: string
+  text?: ReactNode
   children?: ReactNode
 }) {
   const t = useT()
@@ -240,6 +243,24 @@ function Missing({
         {children}
       </div>
     </Container>
+  )
+}
+
+/** With the store's answer; without one when Zeabur itself did not answer. */
+function Unreadable({ data }: { data?: ServiceRequests }) {
+  const t = useT()
+  const error = unreadError(data?.points)
+  return (
+    <Missing
+      title={t("usage.requestsUnreadable")}
+      text={
+        data && error ? (
+          <span className="font-mono break-words" translate="no">
+            {data.source.service}: {error.message}
+          </span>
+        ) : undefined
+      }
+    />
   )
 }
 

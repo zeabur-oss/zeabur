@@ -117,6 +117,7 @@ export function ServiceUsage({ project, service }: { project: string; service: S
             service={service}
             requests={requests}
             restarts={past.data?.restarts}
+            sayUnreadable={past.state === "installed" || past.state === "empty"}
           />
           <div className="flex justify-end empty:hidden">
             <SplitControl service={service} past={past} />

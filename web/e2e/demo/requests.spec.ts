@@ -31,12 +31,20 @@ test("requests, errors and response time follow the range and hover with CPU", a
   await expect(card(page, "Requests").getByLabel("Requests, last 7 days")).toBeVisible()
 })
 
-test("a missing component, no requests and stopped counting each say so", async ({ page }) => {
+test("a missing component, a failed read, no requests and stopped counting each say so", async ({
+  page,
+}) => {
   const none = { points: { items: [] } }
   const reason = card(page, "Requests")
   await requests(page, () => ({ ...none, lastCounted: undefined }))
   await page.goto(web)
   await expect(reason.getByRole("button", { name: "Install Request metrics" })).toBeVisible()
+
+  const error = { code: 502, reason: "BadGateway", message: "unknown function" }
+  await requests(page, () => ({ points: { error } }))
+  await page.reload()
+  await expect(reason).toContainText("Requests cannot be read right now.")
+  await expect(reason).toContainText("unknown function")
 
   await requests(page, () => none)
   await page.reload()

@@ -4078,6 +4078,7 @@ export const en = {
   "usage.needsRequestMetricsWhat":
     "Counting starts once it is installed. Earlier requests are not added.",
   "usage.installRequestMetrics": "Install Request metrics",
+  "usage.requestsUnreadable": "Requests cannot be read right now.",
   "usage.requestsSoon": "No requests have been counted yet.",
   "usage.requestsSoonWhat":
     "The first numbers appear within 5 minutes of installing Request metrics. If they do not, install the component again to update its rules.",
