@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { expect, test } from "../fixtures"
+import { comeBack, expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
   await page.goto(`/projects/shop/services/Deployment/${service}?tab=settings`)
@@ -176,7 +176,8 @@ test("a switch nobody touched follows the cluster and stages nothing", async ({ 
   const reload = settings.getByRole("switch", { name: /^Restart when/ })
   await expect(reload).not.toBeChecked()
   auto = true
-  await expect(reload).toBeChecked({ timeout: 15_000 })
+  await comeBack(page)
+  await expect(reload).toBeChecked()
   await expect(review(page)).toBeHidden()
 })
 
@@ -194,7 +195,8 @@ test("a security setting put back follows the cluster again", async ({ page }) =
   await choose(/^Compatible/)
   await expect(review(page)).toBeHidden()
   podSecurity = "restricted"
-  await expect(security).toHaveText(/Strict/, { timeout: 15_000 })
+  await comeBack(page)
+  await expect(security).toHaveText(/Strict/)
   await expect(review(page)).toBeHidden()
 })
 
@@ -216,9 +218,8 @@ test("the edit of a volume that is gone goes with it", async ({ page }) => {
   await drawer.getByRole("button", { name: "Add to changes" }).click()
   await expect(review(page)).toBeVisible()
   gone = true
-  await expect(storage.getByRole("button", { name: /^Edit \// })).toHaveCount(0, {
-    timeout: 15_000,
-  })
+  await comeBack(page)
+  await expect(storage.getByRole("button", { name: /^Edit \// })).toHaveCount(0)
   await expect(review(page)).toBeHidden()
 })
 

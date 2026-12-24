@@ -34,7 +34,7 @@ export function ProjectUpdates({ project }: { project: string }) {
   const document = useQuery({
     ...projectQuery(project),
     select: undefined,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: "always",
     refetchInterval: ({ state }) =>
       soon(state, recent() || started || state.data?.inProgress, state.data?.errors),
   }).data

@@ -57,7 +57,7 @@ const OFFERED = 5
 export function HomePage() {
   const t = useT()
   const reach = useReachability()
-  const projects = useQuery({ ...projectsQuery, refetchOnWindowFocus: true })
+  const projects = useQuery({ ...projectsQuery, refetchOnWindowFocus: "always" })
   const items = readable(projects.data?.items ?? [])
   const adopted = items.filter((p) => p.adopted)
   const problems = useProblems(adopted)

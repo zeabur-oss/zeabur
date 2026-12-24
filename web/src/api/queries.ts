@@ -731,7 +731,7 @@ export const projectProblemsQuery = (project: string) =>
 export const clusterProblemsQuery = queryOptions({
   queryKey: ["cluster", "problems"],
   queryFn: async ({ signal }) => await zeabur.listClusterProblems({ signal }),
-  refetchOnWindowFocus: true,
+  refetchOnWindowFocus: "always",
 })
 
 /** Same origin, so EventSource sends the cookie. */
