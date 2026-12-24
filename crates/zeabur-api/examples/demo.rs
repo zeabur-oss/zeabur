@@ -2526,6 +2526,14 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
     let (start, end, step) = (number("start"), number("end"), number("step").max(1));
     let promql = params.get("query").map_or("", String::as_str);
     let namespace = label(promql, "namespace=\"");
+    if promql.contains("service_request") {
+        return Ok(requests(
+            promql,
+            start,
+            number("end").max(number("time")),
+            step,
+        ));
+    }
     if route == zeabur_modules::prometheus_api::QUERY {
         let result: Vec<&Value> = DISKS
             .get()
@@ -2632,6 +2640,78 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
         })
         .collect();
     Ok(json!({"status": "success", "data": {"resultType": "matrix", "result": result}}))
+}
+
+/// The sample store's answers about requests: a daily curve, and a burst of 5xx with slower answers
+/// half an hour ago.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Unix seconds and indexes are far below 2^52"
+)]
+fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
+    let service = label(promql, "service=~\"");
+    let instant = |result: Value| json!({"status": "success", "data": {"resultType": "vector", "result": result}});
+    // The last minute counted: a minute shows up about two minutes late.
+    let counted = end - 120;
+    if promql.contains("timestamp(") {
+        return instant(json!([{"metric": {}, "value": [end, counted.to_string()]}]));
+    }
+    let per_minute = (hash(service) % 240 + 30) as f64;
+    let burst = |t: i64| (end - 36 * 60..end - 28 * 60).contains(&t);
+    if start == 0 {
+        return instant(json!([
+            {"metric": {"quantile": "0.5"}, "value": [end, "0.038"]},
+            {"metric": {"quantile": "0.95"}, "value": [end, "0.21"]},
+        ]));
+    }
+    let series = |label: &str, name: &str, value: &dyn Fn(i64, f64) -> f64| {
+        let mut noise = Noise::new(&format!("requests:{service}:{}", end - start));
+        let values: Vec<Value> = (start..=counted)
+            .step_by(usize::try_from(step).unwrap_or(1))
+            .map(|t| {
+                let daily = 0.4_f64.mul_add(
+                    ((t % 86_400) as f64 / 86_400.0)
+                        .mul_add(std::f64::consts::TAU, -1.2)
+                        .sin(),
+                    1.0,
+                );
+                let wobble = noise.next().mul_add(0.3, 0.85);
+                json!([t, value(t, daily * wobble).to_string()])
+            })
+            .collect();
+        json!({"metric": {label: name}, "values": values})
+    };
+    let all = per_minute * (step as f64 / 60.0);
+    let result = if promql.contains("service_requests_counted") {
+        json!([series(
+            "namespace",
+            label(promql, "namespace=\""),
+            &|_, _| 1.0
+        )])
+    } else if promql.contains("service_requests{") {
+        json!([
+            series("code", "2xx", &|_, w| (all * w).round()),
+            series("code", "5xx", &|t, w| if burst(t) {
+                (all * w * 0.12).round()
+            } else {
+                0.0
+            }),
+        ])
+    } else {
+        json!([
+            series("quantile", "0.5", &|t, w| if burst(t) {
+                0.09
+            } else {
+                0.035
+            } * w),
+            series("quantile", "0.95", &|t, w| if burst(t) {
+                0.9
+            } else {
+                0.18
+            } * w),
+        ])
+    };
+    json!({"status": "success", "data": {"resultType": "matrix", "result": result}})
 }
 
 const GIB: u64 = 1 << 30;

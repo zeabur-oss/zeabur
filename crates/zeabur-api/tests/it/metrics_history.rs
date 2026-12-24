@@ -1,5 +1,5 @@
-//! A service's usage history through Zeabur Proxy: the person's token and the project's
-//! namespace reach it, the store itself is not asked, and a refusal names the right.
+//! A service's usage and request history through Zeabur Proxy: the person's token and the
+//! project's namespace reach it, the store itself is not asked, and a refusal names the right.
 
 #[cfg(test)]
 mod tests {
@@ -11,9 +11,10 @@ mod tests {
     use axum::Router;
     use axum::http::StatusCode;
     use secrecy::ExposeSecret as _;
-    use serde_json::{Value, json};
+    use serde_json::{Value, from_value, json};
     use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
     use zeabur_core::problem::Status;
+    use zeabur_kube::NamespaceObjects;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
 
@@ -215,5 +216,132 @@ mod tests {
         let (_, body) = send(&app, "GET", &history("shop"), None).await;
         assert_eq!(body["samples"]["error"]["code"], 404, "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
+    }
+
+    /// A project `shop` whose Deployment `web` is selected by the Service `storefront`.
+    fn with_web(memory: &MemoryCluster) {
+        let web = json!({
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"selector": {"matchLabels": {"app": "web"}},
+                "template": {"metadata": {"labels": {"app": "web"}},
+                    "spec": {"containers": [{"name": "app", "image": "example/web:2"}]}}}
+        });
+        let service = json!({
+            "metadata": {"name": "storefront", "namespace": "shop"},
+            "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
+        });
+        memory.update(|s| {
+            s.namespaces = vec![from_value(json!({"metadata": {"name": "shop"}})).unwrap()];
+            s.objects = BTreeMap::from([(
+                "shop".to_owned(),
+                NamespaceObjects {
+                    namespace: "shop".to_owned(),
+                    deployments: vec![from_value(web).unwrap()],
+                    services: vec![from_value(service).unwrap()],
+                    ..NamespaceObjects::default()
+                },
+            )]);
+        });
+    }
+
+    fn vector(result: &Value) -> ProxyAnswer {
+        json_answer(
+            200,
+            &json!({"status": "success", "data": {"resultType": "vector", "result": result}}),
+        )
+    }
+
+    fn range(result: &Value) -> ProxyAnswer {
+        json_answer(
+            200,
+            &json!({"status": "success", "data": {"resultType": "matrix", "result": result}}),
+        )
+    }
+
+    /// Two minutes were counted: ten requests in the first, three of them failed; none in the
+    /// second.
+    fn two_minutes(path: &str) -> ProxyAnswer {
+        let query = &params(path)["query"];
+        let (first, second) = (NOW - 180, NOW - 120);
+        if query.contains("timestamp(") {
+            vector(&json!([{"metric": {}, "value": [NOW, second.to_string()]}]))
+        } else if query.contains("service_requests_counted") {
+            range(&json!([{"metric": {"namespace": "shop"},
+                "values": [[first, "1"], [second, "1"]]}]))
+        } else if query.contains("service_requests{") {
+            range(&json!([
+                {"metric": {"code": "2xx"}, "values": [[first, "7"]]},
+                {"metric": {"code": "5xx"}, "values": [[first, "3"]]},
+            ]))
+        } else if path.contains("query_range") {
+            range(&json!([
+                {"metric": {"quantile": "0.5"}, "values": [[first, "0.02"]]},
+                {"metric": {"quantile": "0.95"}, "values": [[first, "0.4"]]},
+            ]))
+        } else {
+            vector(&json!([
+                {"metric": {"quantile": "0.5"}, "value": [NOW, "0.03"]},
+                {"metric": {"quantile": "0.95"}, "value": [NOW, "0.5"]},
+            ]))
+        }
+    }
+
+    const REQUESTS: &str = "/api/v1/projects/shop/services/deployment/web/requests";
+
+    #[tokio::test]
+    async fn requests_are_those_to_the_services_kubernetes_services() {
+        let (app, fake, memory) = app(two_minutes);
+        with_web(&memory);
+        let (status, body) = send(&app, "GET", REQUESTS, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["points"]["items"],
+            json!([
+                {"timestamp": "2027-01-15T07:57:00Z", "requests": 10, "serverErrors": 3,
+                    "latency": {"p50": 0.02, "p95": 0.4}},
+                {"timestamp": "2027-01-15T07:58:00Z", "requests": 0, "serverErrors": 0,
+                    "latency": {}},
+            ]),
+            "{body}"
+        );
+        assert_eq!(body["latency"], json!({"p50": 0.03, "p95": 0.5}));
+        assert_eq!(body["lastCounted"], "2027-01-15T07:58:00Z");
+        let asked = fake.asked.lock().unwrap().clone();
+        for (token, path) in &asked {
+            assert_eq!(token, TOKEN);
+            assert_eq!(params(path)["namespace"], "shop");
+        }
+        assert!(
+            asked
+                .iter()
+                .any(|(_, path)| params(path)["query"].contains("service=~\"storefront\"")),
+            "{asked:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn requests_never_counted_have_no_last_time_and_ask_nothing_more() {
+        let (app, fake, memory) = app(|_| vector(&json!([])));
+        with_web(&memory);
+        let (status, body) = send(&app, "GET", REQUESTS, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.get("lastCounted").is_none(), "{body}");
+        assert_eq!(body["points"]["items"], json!([]));
+        assert!(
+            fake.asked
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|(_, path)| !path.contains("query_range"))
+        );
+    }
+
+    #[tokio::test]
+    async fn requests_of_a_service_that_is_not_there_are_not_found() {
+        let (app, _, memory) = app(two_minutes);
+        with_web(&memory);
+        let uri = REQUESTS.replace("/web/", "/api/");
+        let (status, body) = send(&app, "GET", &uri, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     }
 }
