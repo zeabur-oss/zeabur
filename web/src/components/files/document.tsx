@@ -164,7 +164,7 @@ export function PlainDocument({ source, path, tools, onDelete }: DocumentProps) 
     setBusy(true)
     setProblem(undefined)
     try {
-      const now = await queryClient.fetchQuery(source.read(path))
+      const now = await queryClient.query(source.read(path))
       if (now.text !== original) {
         setProblem("changed")
         return

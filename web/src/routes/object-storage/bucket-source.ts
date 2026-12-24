@@ -31,10 +31,10 @@ export function bucketSource(place: BucketPlace, why: string | undefined): FileS
     read: (path) => bucketPreviewQuery(place, path),
     count: (at) => countQuery(place, at),
     locate: async (path) => {
-      const [first] = (await queryClient.fetchInfiniteQuery(listingQuery(place, path))).pages
+      const [first] = (await queryClient.infiniteQuery(listingQuery(place, path))).pages
       if (path === "/" || (first && first.items.length > 0)) return { folder: path }
       try {
-        await queryClient.fetchQuery(bucketPreviewQuery(place, path))
+        await queryClient.query(bucketPreviewQuery(place, path))
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) return undefined
         throw error

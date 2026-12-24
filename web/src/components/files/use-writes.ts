@@ -30,7 +30,7 @@ const conflict = (error: unknown) => error instanceof ApiError && error.status =
 
 /** What is in a folder: the names already read, or asked for one by one when it has more. */
 async function namesIn(source: FileSource, folder: string) {
-  const pages = (await queryClient.fetchInfiniteQuery(source.list(folder))).pages
+  const pages = (await queryClient.infiniteQuery(source.list(folder))).pages
   const names = new Set(pages.flatMap((page) => page.items).map((entry) => entry.name))
   const last = pages.at(-1)
   const all = last?.next === undefined && last?.total === undefined
