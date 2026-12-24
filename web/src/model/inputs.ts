@@ -105,3 +105,18 @@ function misses(source: string | null | undefined, text: string) {
   }
   return !pattern.test(text)
 }
+
+/** The values that a form offers for an input that takes any value, by the input's name. */
+const common: Record<string, string[]> = {
+  retention: ["7d", "14d", "30d", "90d"],
+  memoryLimit: ["512Mi", "768Mi", "1Gi", "2Gi"],
+}
+
+/** The choices for an input of a component: its schema's, else the common ones. `held`, the value
+ * that holds now, is always one of them. */
+export function choicesOf({ name, schema }: TemplateInput, held: string): string[] | undefined {
+  if (schema.enum) return undefined
+  const offered = schema.type === "string" ? common[name] : undefined
+  if (!offered) return undefined
+  return held === "" || offered.includes(held) ? offered : [held, ...offered]
+}

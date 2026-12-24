@@ -5889,6 +5889,41 @@ export type ComponentRequest = {
 }
 
 /**
+ * What runs a database, with the fields of `Database`.
+ */
+export type UserDatabase = {
+  /** Its engine. */
+  engine: DatabaseEngine
+  /** The provider (module id). */
+  provider: string
+  /** Zeabur shows it and cannot create or change it. */
+  unmanaged: boolean
+}
+
+/**
+ * One object that uses a component.
+ */
+export type ComponentUser = {
+  database?: UserDatabase | null
+  /** Its kind (`Cluster`, `Deployment`). */
+  kind: string
+  /** Its name. */
+  name: string
+  /** Its namespace. */
+  namespace: string
+}
+
+/**
+ * What uses a component.
+ */
+export type ComponentUsers = {
+  /** The users, by namespace and name. */
+  items: ComponentUser[]
+  /** Zeabur knows what uses this component. When false, `items` is empty and says nothing. */
+  known: boolean
+}
+
+/**
  * The files `env_file` names, and `.env` for interpolation, by path as the Compose file
  * writes it.
  */
@@ -14572,6 +14607,23 @@ export const planComponent = async (
   return zeaburFetch<ComponentPlan>(getPlanComponentUrl(id), {
     ...options,
     ...jsonRequestOptions("POST", componentRequest, options?.headers),
+  })
+}
+
+export const getListComponentUsersUrl = (id: string) => {
+  return `/api/v1/cluster/components/${encodeURIComponent(String(id))}/users`
+}
+
+/**
+ * @summary What uses component `id`, in every namespace, read as the person.
+ */
+export const listComponentUsers = async (
+  id: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ComponentUsers> => {
+  return zeaburFetch<ComponentUsers>(getListComponentUsersUrl(id), {
+    ...options,
+    method: "GET",
   })
 }
 
