@@ -211,6 +211,10 @@ async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<Removal
 }
 
 /// The node `name` as the cluster stores it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the YAML of a node keeps the fields a typed Node does not know"
+)]
 pub(super) async fn find_node(
     cluster: &dyn Cluster,
     name: &str,
