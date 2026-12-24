@@ -11,7 +11,8 @@ async function open(page: Page, service = "web") {
 const review = (page: Page) => page.getByRole("button", { name: "Review changes", exact: true })
 
 test("edits wait in the bar by name, and leaving asks before they are lost", async ({ page }) => {
-  const settings = await open(page)
+  // Other specs read the numbers of `web`, so what is saved here goes to `api`.
+  const settings = await open(page, "api")
   const replicas = settings.getByRole("textbox", { name: "Replicas" })
   const before = await replicas.inputValue()
   const after = String(Number(before) + 1)
@@ -32,8 +33,8 @@ test("edits wait in the bar by name, and leaving asks before they are lost", asy
   await expect(replicas).toHaveValue(after)
 
   await review(page).click()
-  const plan = page.getByRole("dialog", { name: "Save changes to web" })
-  await expect(plan).toContainText(`Scale web from ${before} to ${after} replicas.`)
+  const plan = page.getByRole("dialog", { name: "Save changes to api" })
+  await expect(plan).toContainText(`Scale api from ${before} to ${after} replicas.`)
   await plan.getByRole("button", { name: /^(Apply|Save|Scale)/ }).click()
   await expect(plan).toBeHidden()
   await expect(review(page)).toBeHidden()
