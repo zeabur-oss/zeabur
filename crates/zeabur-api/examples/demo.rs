@@ -859,7 +859,7 @@ fn scenes() -> Vec<String> {
 }
 
 /// A Deployment of a component, with its one replica ready.
-fn component_workload(namespace: &str, name: &str, labels: Value) -> DynamicObject {
+fn component_workload(namespace: &str, name: &str, labels: &Value) -> DynamicObject {
     from(json!({
         "apiVersion": "apps/v1", "kind": "Deployment",
         "metadata": {"name": name, "namespace": namespace, "labels": labels},
@@ -885,24 +885,24 @@ fn demo_components() -> Vec<DynamicObject> {
         component_workload(
             "kube-system",
             "traefik",
-            json!({"app.kubernetes.io/name": "traefik", "helm.sh/chart": "traefik-41.6.101_up41.6.1"}),
+            &json!({"app.kubernetes.io/name": "traefik", "helm.sh/chart": "traefik-41.6.101_up41.6.1"}),
         ),
         component_workload(
             "kube-system",
             "metrics-server",
-            json!({"k8s-app": "metrics-server"}),
+            &json!({"k8s-app": "metrics-server"}),
         ),
         component_workload(
             "cert-manager",
             "cert-manager",
-            json!({"app.kubernetes.io/name": "cert-manager", "helm.sh/chart": "cert-manager-v1.19.1"}),
+            &json!({"app.kubernetes.io/name": "cert-manager", "helm.sh/chart": "cert-manager-v1.19.1"}),
         ),
     ];
     if std::env::var_os("ZEABUR_DEMO_KEEL").is_some() {
         components.push(component_workload(
             "keel",
             "keel",
-            json!({"app": "keel", "helm.sh/chart": "keel-1.0.5"}),
+            &json!({"app": "keel", "helm.sh/chart": "keel-1.0.5"}),
         ));
     }
     components
