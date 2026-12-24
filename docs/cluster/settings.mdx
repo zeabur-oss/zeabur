@@ -3,7 +3,7 @@ title: Change the cluster name, domains, and usage history
 description: Change the cluster name, sign-in settings, domains for new services, and usage history source in the cluster settings. Use the Helm chart to change the dashboard URL.
 ---
 
-**Cluster** → **Settings** holds what the whole cluster shares: the cluster name, the addresses of new services, HTTPS certificates, GitHub, notifications, how administrators sign in, and the source of the usage history. Each row says what is set now, and its button opens a form. This page covers the name, sign-in, domains, and usage history. These settings are stored in config files. Anyone who can edit those config files, usually a cluster administrator, can change the settings.
+**Cluster** → **Settings** holds what the whole cluster shares: its name, addresses and HTTPS certificates, GitHub, notifications, how administrators sign in, and the source of the usage history. Each row says what is set now, and its button shows the details or a form to change it. This page covers the name, sign-in, domains, and usage history. These settings are stored in config files. Anyone who can edit those config files, usually a cluster administrator, can change the settings.
 
 The language and theme under **Settings** in the sidebar are stored only in your browser and don't affect anyone else.
 
@@ -51,7 +51,7 @@ Anyone who can read the storage service directly can see metrics for all project
 
 ## Set domains for new services
 
-Zeabur OSS suggests addresses for new services in the format `<service>-<project>.<domain>`. Go to **Cluster** → **Settings** → **Addresses of new services** and open its form. Choose **Your own domain** and enter the domain, or choose **A generated address**, which works without DNS. Use **Add another domain** for more domains, up to 20. The first one is the default. Click **Save changes**. Click **Go back to the install's domains** to restore the installation settings.
+Zeabur OSS suggests addresses for new services in the format `<service>-<project>.<domain>`. Go to **Cluster** → **Settings** → **Addresses of new services** and open its form. Choose **Your own domain** and enter the domain, or choose **A generated address**, which needs no DNS setup. Use **Add another domain** for more domains, up to 20. The first one is the default. Click **Save changes**. Click **Go back to the install's domains** to restore the installation settings.
 
 The form shows the DNS record each domain needs and, once saved, whether it points to this cluster. For more about the wildcard records, see [Configure DNS records](../configure/dns.mdx).
 

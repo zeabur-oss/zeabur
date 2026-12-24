@@ -4119,11 +4119,12 @@ export const en = {
   "clusterSettings.unreadRights": "You don't have permission to see this setting",
   "clusterSettings.view": "View",
   "clusterSettings.name.seen": "Everyone sees this name",
-  "clusterSettings.name.hint": "Only changes the name Zeabur shows, not the one in kubectl",
+  "clusterSettings.name.hint":
+    "Only changes the name Zeabur shows. The name in your kubectl config stays.",
   "clusterSettings.addresses": "Addresses and HTTPS",
   "clusterSettings.host": "Addresses of new services",
   "clusterSettings.host.now": (domain: string, more: number) =>
-    `Such as web-shop.${domain}${more > 0 ? `, or ${more} more ${more === 1 ? "domain" : "domains"}` : ""}`,
+    `Such as web-shop.${domain}${more > 0 ? `, and ${more} more ${more === 1 ? "domain" : "domains"}` : ""}`,
   "clusterSettings.host.generated": (domain: string) =>
     `Such as web-shop.${domain}, with no DNS to set up`,
   "clusterSettings.host.none": "No domain set, so people type the whole address of a new service",
@@ -4147,7 +4148,8 @@ export const en = {
   "clusterSettings.host.another": "Add another domain",
   "clusterSettings.host.record": "Add this record at your DNS provider",
   "clusterSettings.host.pointing": "DNS record that points here",
-  "clusterSettings.host.afterSave": "Zeabur checks the record after you save",
+  "clusterSettings.host.afterSave":
+    "After you save, Zeabur checks whether the domain points to this cluster",
   "clusterSettings.https": "HTTPS certificates",
   "clusterSettings.https.by": (issuer: string) => `Issued and renewed by ${issuer}`,
   "clusterSettings.https.choose": "Pick an issuer when you add a domain",
@@ -4196,9 +4198,9 @@ export const en = {
   "clusterSettings.github.noProject": "No project can use it yet",
   "clusterSettings.github.who": (account: string) => `Who can use ${account}`,
   "clusterSettings.github.grantHint":
-    "Members of the projects you check can deploy this account's repositories",
-  "clusterSettings.github.repos": "Change repositories on GitHub",
-  "clusterSettings.notify": "When the cluster has a problem, notify",
+    "Members of the projects you check can deploy the repositories the App can read on this account",
+  "clusterSettings.github.repos": "Choose repositories on GitHub",
+  "clusterSettings.notify": "Notify when the cluster has a problem",
   "clusterSettings.signIn": "Sign-in",
   "clusterSettings.admins": "How administrators are protected",
   "clusterSettings.admins.single": "Same as everyone: signed out after 1 hour without use",
@@ -4227,7 +4229,7 @@ export const en = {
   "clusterSettings.store.useOwn": "Your own Prometheus or VictoriaMetrics",
   "clusterSettings.store.useOwnHint": "When you already have monitoring",
   "clusterSettings.store.service": "Service address",
-  "clusterSettings.store.serviceHint": "Written as namespace/service:port",
+  "clusterSettings.store.serviceHint": "Its Kubernetes Service, written as namespace/name:port",
   "clusterSettings.store.tenancy":
     "Anyone who can read this source sees the usage of every project",
   "settings.clusterName": "Cluster name",

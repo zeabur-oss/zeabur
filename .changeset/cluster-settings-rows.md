@@ -2,7 +2,7 @@
 default: minor
 ---
 
-# The cluster settings say what is set now, and change in one form each
+# See what each cluster setting is now, and change it in a form
 
 **Cluster → Settings** is a list of rows: the cluster name, addresses and HTTPS, deploying from GitHub, notifications, sign-in and advanced settings. Each row says what is true now, and its button opens a form.
 

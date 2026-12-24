@@ -207,7 +207,7 @@ test("the cluster settings are one page, and the old addresses open their sectio
   await page.goto("/cluster/notifications")
   await expect(page).toHaveURL(/\/cluster\/settings#cluster-notifications$/)
   await expect(
-    page.getByRole("region", { name: "When the cluster has a problem, notify" }),
+    page.getByRole("region", { name: "Notify when the cluster has a problem" }),
   ).toBeInViewport()
 
   // GitHub sends the browser back to this address with its answer.
