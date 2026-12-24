@@ -297,4 +297,9 @@ describe("buildErrors", () => {
     const error = { code: 403, reason: "Forbidden", message: "buildruns is forbidden" }
     expect(buildErrors(projectBuilds({ error: undefined, runs: { error } }))).toEqual([error])
   })
+
+  test("builds that were not read count while their runs are read", () => {
+    const error = { code: 503, reason: "ServiceUnavailable", message: "no answer" }
+    expect(buildErrors(projectBuilds({ error, runs: { items: [] } }))).toEqual([error])
+  })
 })

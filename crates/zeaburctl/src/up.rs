@@ -890,7 +890,8 @@ mod tests {
         let api = local(&cluster);
         let timing = Timing {
             poll: Duration::from_millis(5),
-            wait: Duration::from_secs(10),
+            // The first request parses the catalog, which takes seconds in a debug build.
+            wait: Duration::from_secs(60),
         };
         let readable = async {
             tokio::time::sleep(Duration::from_millis(100)).await;

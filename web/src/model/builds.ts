@@ -306,6 +306,6 @@ export function reasonKey(reason: string | null | undefined): ReasonKey {
 /** What of the project's builds was not read; nothing when Zeabur Builder is not installed. */
 export function buildErrors(data: Schemas.ProjectBuilds | undefined): Schemas.Status[] {
   if (!data || isNotInstalled(data.error)) return []
-  const unread = unreadError(data.runs)
-  return unread ? [...data.errors, unread] : data.errors
+  const unread = [data.error, unreadError(data.runs)].filter((error) => error != null)
+  return [...unread, ...data.errors]
 }
