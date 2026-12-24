@@ -17,12 +17,14 @@ const change =
     await route.fulfill({ response, json: body })
   }
 
-test("a healthy service says so, and a domain's problem is written once, with the domain", async ({
-  page,
-}) => {
-  await page.goto(service("api"))
+test("a healthy service says so and since when", async ({ page }) => {
+  await page.goto(service("web"))
   await expect(status(page).getByRole("heading", { name: "Ready" })).toBeVisible()
   await expect(status(page)).toContainText(/Started .+ ago/)
+})
+
+test("a domain's problem is written once, with the domain", async ({ page }) => {
+  await page.goto(service("api"))
   const panel = page.getByRole("tabpanel", { name: "Overview" })
   await expect(panel.getByText("api.shop.example.com has no DNS record.")).toHaveCount(1)
   await expect(status(page)).not.toContainText("DNS")
