@@ -20,7 +20,7 @@ mod tests {
     use zeabur_modules::{
         alertmanager, cert_manager, cloudnative_pg, dragonfly, falco, k8up, longhorn,
         mariadb_operator, moco, mongodb_kubernetes, percona_mongodb, seaweedfs,
-        system_upgrade_controller, velero, vertical_pod_autoscaler,
+        system_upgrade_controller, trivy_operator, velero, vertical_pod_autoscaler,
     };
 
     #[test]
@@ -115,6 +115,22 @@ mod tests {
         ] {
             aligned_to("falco", name, "v1alpha2", &ours);
         }
+    }
+
+    #[test]
+    fn the_scan_reports_are_in_their_crds() {
+        aligned_to(
+            "trivy-operator",
+            "vulnerabilityreports.aquasecurity.github.io",
+            "v1alpha1",
+            &schema_of::<trivy_operator::crd::VulnerabilityReport>(),
+        );
+        aligned_to(
+            "trivy-operator",
+            "exposedsecretreports.aquasecurity.github.io",
+            "v1alpha1",
+            &schema_of::<trivy_operator::crd::ExposedSecretReport>(),
+        );
     }
 
     /// The chart installs the CRD with an open `spec`, so only the status is checked against it.

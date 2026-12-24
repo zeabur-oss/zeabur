@@ -79,6 +79,7 @@ mod timing;
 pub mod tools;
 pub mod used;
 pub mod views;
+pub mod vulnerabilities;
 pub mod writes;
 
 use std::sync::Arc;
@@ -224,6 +225,7 @@ macro_rules! handlers {
             cluster::events,
             cluster::events_head,
             alerts::cluster,
+            vulnerabilities::cluster,
             gaps::cluster,
             problems::cluster,
             projects::list,
@@ -272,6 +274,7 @@ macro_rules! handlers {
             notifications::project_plan,
             notifications::project_apply,
             alerts::project,
+            vulnerabilities::service,
             projects::databases::get,
             projects::object_storage::get,
             projects::bucket_files::list,

@@ -37,6 +37,7 @@ pub mod prometheus_api;
 pub mod reloader;
 pub mod seaweedfs;
 pub mod system_upgrade_controller;
+pub mod trivy_operator;
 pub mod velero;
 pub mod vertical_pod_autoscaler;
 pub mod zeabur_builder;
@@ -159,6 +160,7 @@ pub fn modules() -> Vec<&'static Module> {
         &alertmanager::MODULE,
         &vertical_pod_autoscaler::MODULE,
         &longhorn::MODULE,
+        &trivy_operator::MODULE,
     ]
 }
 

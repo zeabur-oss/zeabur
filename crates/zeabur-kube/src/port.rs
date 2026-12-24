@@ -266,12 +266,12 @@ pub trait Cluster: Send + Sync {
         namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Vec<DynamicObject>>>;
 
-    /// The objects of `resource` in `namespace` as kube-apiserver's Table rendering, the columns
-    /// `kubectl get` prints; `None` when its API is not installed.
+    /// The objects of `resource` in `namespace` (every namespace when `None`) as kube-apiserver's
+    /// Table rendering, the columns `kubectl get` prints; `None` when its API is not installed.
     fn list_table<'a>(
         &'a self,
         resource: &'a ResourceRef,
-        namespace: &'a str,
+        namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Table>>;
 
     /// Only the metadata of the objects of `resource` in `namespace` (every namespace when

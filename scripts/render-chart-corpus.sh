@@ -115,6 +115,7 @@ crd_names() {
   cert-manager) echo "clusterissuers.cert-manager.io" ;;
   traefik) echo "gatewayclasses.gateway.networking.k8s.io gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io" ;;
   vertical-pod-autoscaler) echo "verticalpodautoscalers.autoscaling.k8s.io" ;;
+  trivy-operator) echo "exposedsecretreports.aquasecurity.github.io vulnerabilityreports.aquasecurity.github.io" ;;
   esac
 }
 
