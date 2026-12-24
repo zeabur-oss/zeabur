@@ -3,7 +3,7 @@ title: Import Docker Compose services
 description: Read Compose and environment variable files, review conversion differences, and create services in a project.
 ---
 
-In a project, select **Create service** → **Docker Compose**, paste `compose.yaml`, and click **Read file**. Review each service, database replacement, and public domain, then **Review changes** and apply them. After import, you can edit each service separately. Zeabur OSS doesn't store or continuously sync the original Compose file.
+In a project, select **Create service** → **Docker Compose** and paste `compose.yaml`. Go through each service, database replacement and public service, then select **Deploy**. After import, you can edit each service separately. Zeabur OSS doesn't store or continuously sync the original Compose file.
 
 ## Before you start
 
@@ -23,9 +23,9 @@ Importing doesn't move data from the Docker host. Choosing an operator-managed d
 
 ### Provide Compose and variable files
 
-Open **Create service** → **Docker Compose**. Paste YAML into **Compose file**, or click **Upload file** to select a file, then click **Read file**.
+Open **Create service** → **Docker Compose**. Paste YAML into **Compose file**, or click **Upload file** to select a file. Zeabur OSS reads it right away and lists its services below.
 
-If the file uses interpolation such as `${NAME}` without a corresponding value, the interface asks for the `.env` contents. Each file referenced by `env_file` also gets its own input field. Paste or upload those files, then click **Read file** again.
+If the file uses interpolation such as `${NAME}` without a corresponding value, the interface asks for the `.env` contents. Each file referenced by `env_file` also gets its own input field. Paste or upload those files, and the services below are updated.
 
 Missing interpolation values become empty strings, and variables from files you haven't provided for `env_file` are skipped. Fill in these values first so the application doesn't start with an empty password or address. If a variable appears in both `env_file` and `environment`, the `environment` value takes precedence.
 
@@ -58,20 +58,18 @@ When you choose an operator-managed service, Zeabur OSS rewrites recognizable co
 
 ### Choose public domains
 
-Compose `ports` don't directly expose host ports on nodes. For regular services that need to serve HTTP publicly, turn on **Public domain** and confirm the suggested domain or enter one.
+Compose `ports` don't directly expose host ports on nodes. For regular services that need to serve HTTP publicly, turn on **Open to the internet** and confirm the suggested domain or enter one.
 
-For example, `"3000:3000"` keeps the container's TCP port `3000` but doesn't expose the host's port `3000` publicly. **Public domain** is off by default. Set up DNS and HTTPS as described in [Public domains](../configure/domains.mdx).
+For example, `"3000:3000"` keeps the container's TCP port `3000` but doesn't expose the host's port `3000` publicly. **Open to the internet** is off by default. Set up DNS and HTTPS as described in [Public domains](../configure/domains.mdx).
 
 </Step>
 <Step>
 
-### Review and apply
+### Deploy
 
-Read the mount paths, dependencies to wait for, and skipped fields below each service, then click **Review changes**. Check the service count, secrets, volumes, databases, and domains.
+Read the mount paths, dependencies to wait for, and skipped fields below each service. **Will be created** lists the services and domains, and **View YAML** has every object. Then select **Deploy**.
 
 Imported services use **Compatible** security because most Compose images run as root.
-
-If you change the Compose or variable file contents, click **Read file** again before reviewing the new results.
 
 </Step>
 </Steps>

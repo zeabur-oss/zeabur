@@ -5,10 +5,11 @@ import PackageIcon from "~icons/ph/package"
 import StackIcon from "~icons/ph/stack"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
+import { useOpenAdd } from "@/components/add/open-add"
 import { entryTestid, type AddEntry } from "@/components/add/menu"
 import { useOpenComponent } from "@/components/component-installs"
 import { useT } from "@/i18n"
-import { openAdd, type AddWhat } from "@/lib/adding"
+import type { AddWhat } from "@/lib/adding"
 import type { Icon } from "@/lib/icon"
 import { cn } from "@/lib/utils"
 import { ActionTile } from "@zeabur-oss/design-system/components/action-tile"
@@ -25,9 +26,10 @@ const icons: Partial<Record<AddWhat, Icon>> = {
  * Nothing when the person's role or the cluster closes it. */
 export function useChoose(project: string) {
   const install = useOpenComponent()
+  const open = useOpenAdd()
   return (entry: AddEntry, start?: string) => {
     if (!entry.gate.open) return undefined
-    if (entry.why === undefined) return () => openAdd(project, entry.what, start)
+    if (entry.why === undefined) return () => open(project, entry.what, start)
     const missing = entry.install
     return missing ? () => install(missing.id) : undefined
   }

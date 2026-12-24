@@ -1,21 +1,17 @@
 // Parts of the pages of what an operator runs: databases and object storage.
 import { useQuery } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
-import PlusIcon from "~icons/ph/plus"
 
 import { objectQuery, type ObjectAddress } from "@/api/queries"
 import { EventList } from "@/components/events"
-import { GateTip } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RevealValue, type RevealProps } from "@/components/reveal"
 import { YamlView } from "@/components/yaml-view"
 import { useI18n, useT } from "@/i18n"
 import { formatDate } from "@/lib/format"
-import type { Gate } from "@/components/gate"
 import { isWarning, type Event } from "@/model/service"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 
 export function Warnings({ events, onEvents }: { events: Event[]; onEvents: () => void }) {
@@ -117,31 +113,5 @@ export function ObjectYaml({ project, address }: { project: string; address: Obj
       managedBy={object.data.provenance.tool}
       can={{ edit: object.data.canEdit, delete: object.data.canDelete }}
     />
-  )
-}
-
-/** An outline button that opens a form, closed when the person's role cannot use it. */
-export function OpenButton({
-  gate,
-  label,
-  size = "xs",
-  form,
-}: {
-  gate: Gate
-  label: string
-  size?: "xs" | "sm"
-  form: (close: () => void) => ReactNode
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <GateTip gate={gate}>
-        <Button variant="outline" size={size} onClick={() => setOpen(true)}>
-          <PlusIcon aria-hidden="true" data-icon="inline-start" />
-          {label}
-        </Button>
-      </GateTip>
-      {open ? form(() => setOpen(false)) : null}
-    </>
   )
 }

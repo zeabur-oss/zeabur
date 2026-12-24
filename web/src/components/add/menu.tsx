@@ -11,6 +11,7 @@ import {
   databasesQuery,
   objectStorageQuery,
 } from "@/api/queries"
+import { useOpenAdd } from "@/components/add/open-add"
 import { GateTip, useGates } from "@/components/gate"
 import { useT, type Translate } from "@/i18n"
 import type { AddWhat } from "@/lib/adding"
@@ -21,6 +22,8 @@ import { Button, buttonVariants } from "@zeabur-oss/design-system/components/but
 import { isNotInstalled } from "@/lib/status"
 
 export interface AddChoices {
+  /** Opens the form of a choice. */
+  open: ReturnType<typeof useOpenAdd>
   image: boolean
   /** Offered engines; `installed` false offers the operator's install steps instead. */
   databases: { engine: Engine; installed: boolean; operator?: Component }[]
@@ -104,12 +107,14 @@ export function useAddChoices(project: string | undefined): AddChoices | undefin
   const gates = useGates(project)
   const store = useObjectStorageChoice(project)
   const git = useGitChoice(project)
+  const open = useOpenAdd()
   if (!project || creatable.isPending) return undefined
   const imageGate = gates("deploy")
   const databaseGate = gates("changeDatabases")
   const offered = databaseGate.open ? knownEngines(databases.data?.operators) : []
   const yaml = (creatable.data?.items ?? []).some((k) => !k.access.denied)
   return {
+    open,
     image: imageGate.open,
     git,
     databases: offered,

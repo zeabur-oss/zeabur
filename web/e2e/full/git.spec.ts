@@ -4,7 +4,7 @@ import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import * as api from "../api.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
-import { invite, member, signInAdmin, toast } from "./members.ts"
+import { invite, member, signInAdmin } from "./members.ts"
 
 // Deploy from Git: a Developer deploys a small public repository with its Dockerfile from its
 // default branch; the service is building until Zeabur Builder pushes the first image, then Keel
@@ -34,29 +34,25 @@ async function deploy(page: Page, service: string, branch = "") {
   await page.goto(`/projects/${encodeURIComponent(project)}`)
   await page.getByRole("main").getByRole("link", { name: "Create service" }).click()
   await page.getByRole("button", { name: /^Deploy from Git/ }).click()
-  const drawer = page.getByRole("dialog", { name: "Deploy from Git" })
-  // Review is asked for while Zeabur still reads the address, and opens once the read answers.
+  const form = page.getByRole("main")
+  // Deploy is pressed while Zeabur still reads the address, and goes on once the read answers.
   let release!: () => void
   const read = new Promise<void>((resolve) => (release = resolve))
   await api.hold(page, "inspectGitRepository", [{ url: repository }], read)
-  await drawer.getByRole("textbox", { name: "Repository" }).fill(repository)
-  const branchBox = drawer.getByRole("textbox", { name: "Branch" })
+  await form.getByRole("textbox", { name: "Repository" }).fill(repository)
+  const branchBox = form.getByRole("textbox", { name: "Branch" })
   await expect(branchBox).toHaveValue("")
   await expect(branchBox).toHaveAttribute("placeholder", "Default branch")
   if (branch) await branchBox.fill(branch)
-  await drawer.getByRole("combobox", { name: "Build with" }).click()
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill(service)
+  await form.getByRole("button", { name: "More settings" }).click()
+  await form.getByRole("combobox", { name: "Build with" }).click()
   await page.getByRole("option", { name: builder, exact: true }).click()
-  await drawer.getByRole("textbox", { name: "Name" }).fill(service)
-  await drawer.getByRole("textbox", { name: "Port" }).fill(port)
-  await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
-  await expect(drawer).toContainText("Checking the address…")
+  await form.getByRole("textbox", { name: "Port" }).fill(port)
+  await form.getByRole("button", { name: "Deploy", exact: true }).click()
+  await expect(form).toContainText("Checking the address…")
   release()
-  const plan = page.getByRole("dialog", { name: `Deploy ${service} from Git` })
-  await expect(plan.getByRole("button", { name: "Back" })).toBeVisible()
-  await expect(plan).toContainText("Build")
-  await plan.getByRole("button").last().click()
-  await expect(plan).toHaveCount(0)
-  await expect(toast(page, "Applied")).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveURL(new RegExp(`/services/Deployment/${service}`), { timeout: 60_000 })
 }
 
 const servicePath = (service: string) =>
@@ -89,7 +85,7 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
       await expect(main).toContainText(message)
     })
 
-    await test.step("the Developer fills in the repository and applies the plan", async () => {
+    await test.step("the Developer fills in the repository and deploys it", async () => {
       await deploy(developer, name)
       made.push(name)
     })
