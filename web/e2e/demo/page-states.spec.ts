@@ -50,6 +50,27 @@ test("Home says that it could not check once a later read of the problems fails"
   }).toPass()
 })
 
+test("Home lists a domain that points elsewhere only when the browser does not reach it", async ({
+  page,
+}) => {
+  const attention = page.getByRole("region", { name: "Needs attention" })
+  const listed = attention.getByText(/^billing\.example\.com points to/)
+  const open = async () => {
+    const checked = page.waitForRequest("https://billing.example.com/")
+    await page.goto("/")
+    await checked
+    await attention.getByRole("button", { name: /more$/ }).click()
+    await expect(attention).toContainText("hello.example.com has no DNS record")
+  }
+  await page.route("https://billing.example.com/", (route) => route.fulfill({ body: "ok" }))
+  await open()
+  await expect(listed).toHaveCount(0)
+
+  await page.route("https://billing.example.com/", (route) => route.abort())
+  await open()
+  await expect(listed).toBeVisible()
+})
+
 test("a database that starts says so once", async ({ page }) => {
   await postgres(page, (db) => ({
     ...db,
