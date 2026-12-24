@@ -3,6 +3,7 @@ import { useDeferredValue } from "react"
 
 import { nothingFound, type Listed } from "@/api/file-pages"
 import { nameOf } from "@/api/paths"
+import { idOf } from "@/components/files/entries"
 import type { FileSource } from "@/components/files/source"
 import type { Placed } from "@/components/files/use-writes"
 
@@ -40,11 +41,11 @@ export function useEntries(source: FileSource, folder: string, { find, made, dra
   })
   const pages = list.data?.pages ?? []
   const read = pages.flatMap((page) => page.items)
-  const known = new Set(read.map((e) => e.path))
+  const known = new Set(read.map(idOf))
   const total = pages.at(-1)?.total
   const partial = list.hasNextPage || total !== undefined
   const added = [...(partial ? made : []), ...(draft ? [draft] : [])]
-  const here = [...read, ...added.filter((e) => !known.has(e.path)).map(asListed)]
+  const here = [...read, ...added.filter((e) => !known.has(idOf(e))).map(asListed)]
   const whole = { list, entries: here, pending: list.isPending, error: list.error }
   if (!text) return { ...whole, searching: false, total }
   if (source.find)

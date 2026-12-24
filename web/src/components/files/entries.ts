@@ -1,6 +1,10 @@
 import type { Listed } from "@/api/file-pages"
 import { join, within } from "@/api/paths"
 
+/** One row of a list. A bucket can hold an object and a folder at one path. */
+export const idOf = ({ path, folder }: Pick<Listed, "path" | "folder">) =>
+  folder ? `${path}/` : path
+
 export type Column = "name" | "modified" | "size"
 export interface Order {
   by: Column

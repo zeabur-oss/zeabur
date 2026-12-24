@@ -10,7 +10,7 @@ import CaretUpIcon from "~icons/ph/caret-up"
 import DotsIcon from "~icons/ph/dots-three"
 
 import type { Listed } from "@/api/file-pages"
-import { badName, stemOf, type Column, type Order } from "@/components/files/entries"
+import { badName, idOf, stemOf, type Column, type Order } from "@/components/files/entries"
 import { EntryIcon } from "@/components/files/icons"
 import type { FileSource } from "@/components/files/source"
 import type { View } from "@/components/files/toolbar"
@@ -94,10 +94,10 @@ function useLongPress(open: (point: Point) => void) {
 function useRow(props: RowsProps, entry: Listed, index: number) {
   const { source, dropping, naming, selected } = props
   const press = useLongPress((point) => props.onMenu(entry, point))
-  const chosen = selected.includes(entry.path)
-  const typing = naming === entry.path
+  const chosen = selected.includes(idOf(entry))
+  const typing = naming === idOf(entry)
   const canMove = !typing && source.allows(entry).has("move")
-  const dragged = chosen ? props.rows.filter((r) => selected.includes(r.path)) : [entry]
+  const dragged = chosen ? props.rows.filter((r) => selected.includes(idOf(r))) : [entry]
   const over = dropping.over === entry.path
   return {
     typing,
@@ -107,7 +107,7 @@ function useRow(props: RowsProps, entry: Listed, index: number) {
         : chosen
           ? "bg-(--brand-soft)"
           : "hover:bg-v2-surface-hover",
-      props.cut.includes(entry.path) && "opacity-50",
+      props.cut.includes(idOf(entry)) && "opacity-50",
     ),
     handlers: {
       ...press.handlers,
@@ -138,7 +138,7 @@ function useRow(props: RowsProps, entry: Listed, index: number) {
 }
 
 function Name({ props, entry, wrap }: { props: RowsProps; entry: Listed; wrap?: boolean }) {
-  if (props.naming === entry.path)
+  if (props.naming === idOf(entry))
     return <NameBox entry={entry} onNamed={(name) => props.onNamed(entry, name)} />
   return (
     <span className={wrap ? "line-clamp-2 wrap-anywhere" : "truncate"} translate="no">
@@ -359,7 +359,7 @@ export function Rows({
     return (
       <div role="rowgroup" className="grid grid-cols-tiles gap-1 p-3">
         {props.rows.map((entry, index) => (
-          <Tile key={entry.path} props={props} entry={entry} index={index} />
+          <Tile key={idOf(entry)} props={props} entry={entry} index={index} />
         ))}
       </div>
     )
@@ -389,7 +389,7 @@ export function Rows({
       </div>
       <div role="rowgroup" className="flex flex-col p-1.5">
         {props.rows.map((entry, index) => (
-          <ListRow key={entry.path} props={props} entry={entry} index={index} />
+          <ListRow key={idOf(entry)} props={props} entry={entry} index={index} />
         ))}
       </div>
     </>

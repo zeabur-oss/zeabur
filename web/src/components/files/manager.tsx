@@ -4,7 +4,7 @@ import * as z from "zod/mini"
 
 import type { Listed } from "@/api/file-pages"
 import { DeleteDialog, PreviewDialog, TakenDialog } from "@/components/files/dialogs"
-import { sorted, type Order } from "@/components/files/entries"
+import { idOf, sorted, type Order } from "@/components/files/entries"
 import { FolderView } from "@/components/files/folder"
 import { FilesFrame, toolbarRow } from "@/components/files/frame"
 import type { Point } from "@/components/files/list"
@@ -162,7 +162,7 @@ function Bar({
 /** The file `by` places from another, folders left out; -1 when there is none. */
 const beside = (rows: Listed[], entry: Listed, by: 1 | -1) => {
   const files = rows.filter((r) => !r.folder && r.opens)
-  const next = files[files.findIndex((r) => r.path === entry.path) + by]
+  const next = files[files.findIndex((r) => idOf(r) === idOf(entry)) + by]
   return next ? rows.indexOf(next) : -1
 }
 
@@ -227,15 +227,16 @@ function useNaming({
     return name === entry.name ? undefined : await writes.rename(entry, name)
   }
   return {
-    rename: ({ path }: Listed) => {
+    rename: (entry: Listed) => {
       // One of the tree's folders is renamed where its own folder lists it.
-      const where = searching ? folder : parentOf(path)
+      const where = searching ? folder : parentOf(entry.path)
       if (where !== folder) onGo({ folder: where })
-      pane.setIn(where, { naming: path, selected: [path] })
+      pane.setIn(where, { naming: idOf(entry), selected: [idOf(entry)] })
     },
     make: async (kind: "file" | "folder") => {
       const path = join(folder, await writes.nameFor(folder, kind === "folder"))
-      pane.set({ draft: { path, folder: kind === "folder" }, naming: path, find: undefined })
+      const draft = { path, folder: kind === "folder" }
+      pane.set({ draft, naming: idOf(draft), find: undefined })
     },
     finish: async (entry: Listed, name: string | undefined) => {
       const wrong = await apply(entry, name)
@@ -264,10 +265,10 @@ function useMenu({
     opened,
     close: () => setOpened(undefined),
     ofEntry: (entry: Listed, point: Point, align: Opened["align"] = "start") => {
-      const among = chosen.some((e) => e.path === entry.path)
+      const id = idOf(entry)
+      const among = chosen.some((e) => idOf(e) === id)
       // One of the tree's folders may not be in the list.
-      if (!among && rows.some((r) => r.path === entry.path))
-        pane.set({ selected: [entry.path], anchor: entry.path })
+      if (!among && rows.some((r) => idOf(r) === id)) pane.set({ selected: [id], anchor: id })
       setOpened({ ...point, align, groups: items.forEntries(among ? chosen : [entry]) })
     },
     ofFolder: (point: Point) => {
@@ -281,9 +282,8 @@ function useMenu({
 const isPlace = (places: Place[], folder: string) =>
   folder !== "/" && places.some((p) => p.current && p.folder === folder)
 
-/** The paths that a paste takes away from where they are. */
-const cutPaths = (clip: Clip | undefined) =>
-  clip?.how === "move" ? clip.entries.map((e) => e.path) : []
+/** The ids that a paste takes away from where they are. */
+const cutPaths = (clip: Clip | undefined) => (clip?.how === "move" ? clip.entries.map(idOf) : [])
 
 /** What is uploading, and what went wrong. */
 function Troubles({ writes }: { writes: Writes }) {
@@ -532,7 +532,7 @@ export function FileManager({
           <Status
             source={source}
             at={at}
-            entry={rows.find((r) => r.path === path)}
+            entry={rows.find((r) => !r.folder && r.path === path)}
             chosen={chosen}
             shown={rows.length}
             read={read}

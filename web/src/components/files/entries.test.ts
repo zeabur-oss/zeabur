@@ -5,6 +5,7 @@ import {
   badName,
   freeName,
   goingTo,
+  idOf,
   sorted,
   stemOf,
   toLineFeeds,
@@ -70,4 +71,8 @@ test("an edited file keeps its line ends", () => {
   const typed = `${toLineFeeds(original)}c\n`
   expect(withLineEndsOf(original, typed)).toBe("a\r\nb\r\nc\r\n")
   expect(withLineEndsOf("a\n", "a\nb\n")).toBe("a\nb\n")
+})
+
+test("an object and a folder at one path are two rows", () => {
+  expect(idOf(entry("/logs"))).not.toBe(idOf(entry("/logs", { folder: true })))
 })

@@ -1,18 +1,19 @@
 import { useState } from "react"
 
+import { idOf } from "@/components/files/entries"
 import type { At } from "@/components/files/source"
 import type { Placed } from "@/components/files/use-writes"
 
 /** What is chosen and typed in the folder on screen; another folder starts afresh. */
 interface State {
   folder: string
-  /** Paths, the one the keyboard is at last. */
+  /** Ids (`idOf`), the one the keyboard is at last. */
   selected: string[]
   /** Where a selection with Shift starts. */
   anchor?: string
   /** The search; absent while it is closed. */
   find?: string
-  /** The entry whose name is being typed. */
+  /** The id of the entry whose name is being typed. */
   naming?: string
   /** What is made once its name is typed. */
   draft?: Placed
@@ -42,7 +43,7 @@ export function usePane(folder: string) {
     placed: (into: string, entries: Placed[]) =>
       setPane((now) =>
         now.folder === into
-          ? { ...now, selected: entries.map((e) => e.path), made: [...now.made, ...entries] }
+          ? { ...now, selected: entries.map(idOf), made: [...now.made, ...entries] }
           : now,
       ),
     clear: () => set({ selected: [], anchor: undefined }),
