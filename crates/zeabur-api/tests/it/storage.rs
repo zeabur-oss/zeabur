@@ -102,7 +102,7 @@ mod tests {
                     "metadata": {"name": name, "namespace": "longhorn-system",
                         "labels": {"longhornvolume": "pvc-replicated"}},
                     "spec": {"active": true, "healthyAt": "2026-12-08T00:00:00Z",
-                        "failedAt": failed}}),
+                        "failedAt": failed, "nodeID": format!("node-of-{name}")}}),
                 )
                 .unwrap(),
             );
@@ -187,9 +187,48 @@ mod tests {
             (&json!("local-path"), &json!(true), &json!("vps-3"))
         );
         assert_eq!(local["capacity"], "5Gi");
+        assert_eq!(local["requested"], "5Gi");
         let replicated = claims["files"];
         assert_eq!(replicated["pinned"], false);
         assert!(replicated.get("node").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_claim_says_whether_its_size_is_ignored_also_when_the_classes_are_refused() {
+        let cluster = cluster();
+        let ignored = async |cluster: &MemoryCluster| -> BTreeMap<String, Value> {
+            storage(cluster).await["claims"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| {
+                    let name = c["claim"].as_str().unwrap().to_owned();
+                    (name, c["ignoresSize"].clone())
+                })
+                .collect()
+        };
+        let known = BTreeMap::from([
+            ("files".to_owned(), json!(false)),
+            ("web-data".to_owned(), json!(true)),
+        ]);
+        assert_eq!(ignored(&cluster).await, known);
+        cluster.update(|s| {
+            s.storage_classes = None;
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            for claim in claims {
+                if claim.metadata.name.as_deref() == Some("web-data") {
+                    claim.metadata.annotations = Some(BTreeMap::from([(
+                        "volume.kubernetes.io/storage-provisioner".to_owned(),
+                        "rancher.io/local-path".to_owned(),
+                    )]));
+                }
+            }
+        });
+        let known = BTreeMap::from([
+            ("files".to_owned(), Value::Null),
+            ("web-data".to_owned(), json!(true)),
+        ]);
+        assert_eq!(ignored(&cluster).await, known);
     }
 
     #[tokio::test]
@@ -207,6 +246,7 @@ mod tests {
             (&longhorn["readyReplicas"], &longhorn["replicas"]),
             (&json!(2), &json!(3))
         );
+        assert_eq!(longhorn["nodes"], json!(["node-of-r-1", "node-of-r-2"]));
         assert_eq!(body["errors"], json!([]));
     }
 
