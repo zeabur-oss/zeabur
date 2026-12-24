@@ -11,7 +11,7 @@ use k8s_openapi::api::networking::v1::Ingress;
 use serde_json::Value;
 use zeabur_model::http_route::HttpRoute;
 
-use crate::change::{RouteKind, Target};
+use crate::change::{Plan, RouteKind, Target};
 use crate::checks::ResourceRef;
 use crate::json::ReadError;
 use crate::plan::{ErrorKind, PlanError, error, http_route_target, ingress_target};
@@ -83,6 +83,54 @@ impl RouteKind {
                 .filter(|name| !name.is_empty())
                 .collect()),
         }
+    }
+}
+
+impl Plan {
+    /// The hostnames that no route of the project has any more after the plan. `ingresses` and
+    /// `http_routes` are the project's, as they are before it.
+    ///
+    /// # Errors
+    ///
+    /// When a route the plan writes does not read.
+    pub fn unrouted_hosts(
+        &self,
+        ingresses: &[Ingress],
+        http_routes: &[HttpRoute],
+    ) -> Result<BTreeSet<String>, PlanError> {
+        let mut gone = BTreeSet::new();
+        let mut kept = BTreeSet::new();
+        let mut written = BTreeSet::new();
+        for object in &self.objects {
+            let Some(kind) = [RouteKind::Ingress, RouteKind::HttpRoute]
+                .into_iter()
+                .find(|kind| kind.target(&object.target.name) == object.target)
+            else {
+                continue;
+            };
+            written.insert((kind.kind_name(), object.target.name.as_str()));
+            for (side, hosts) in [(&object.before, &mut gone), (&object.after, &mut kept)] {
+                if let Some(route) = side {
+                    hosts.extend(kind.hosts(route)?);
+                }
+            }
+        }
+        let stays = |kind: RouteKind, name: Option<&String>| {
+            name.is_some_and(|name| !written.contains(&(kind.kind_name(), name.as_str())))
+        };
+        let by_ingresses = ingresses
+            .iter()
+            .filter(|i| stays(RouteKind::Ingress, i.metadata.name.as_ref()))
+            .flat_map(|i| i.spec.iter().flat_map(|s| s.rules.iter().flatten()))
+            .filter_map(|rule| rule.host.as_deref());
+        let by_http_routes = http_routes
+            .iter()
+            .filter(|r| stays(RouteKind::HttpRoute, r.metadata.name.as_ref()))
+            .flat_map(|r| r.spec.hostnames.iter().flatten().map(String::as_str));
+        for host in by_ingresses.chain(by_http_routes) {
+            gone.remove(host);
+        }
+        Ok(gone.difference(&kept).cloned().collect())
     }
 }
 

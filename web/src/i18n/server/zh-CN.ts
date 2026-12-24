@@ -370,48 +370,48 @@ export const serverZhCn = {
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}没有就绪的副本，从事件和日志找出原因。`,
   "sentence.diagnosis.nodeSilent.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} 个节点不再向集群报告状态。`
-      : `节点 ${p.node ?? ""} 不再向集群报告状态。`,
+      ? `${p.nodes ?? ""} 台服务器不再向集群报告状态。`
+      : `服务器 ${p.node ?? ""} 不再向集群报告状态。`,
   "sentence.diagnosis.nodeSilent.why": () =>
-    "节点未就绪时不会再启动新的副本。宽限期（默认 5 分钟）过后，集群会移除节点上的副本，让副本在其他节点重新启动。",
+    "服务器未就绪时不会再启动新的副本。宽限期（默认 5 分钟）过后，集群会移除服务器上的副本，让副本在其他服务器重新启动。",
   "sentence.diagnosis.nodeSilent.fix": (p: P) =>
     Number(p.nodes) > 1
-      ? `检查这些节点的机器是否开机、网络是否正常、节点代理（kubelet）是否在运行。无法恢复的节点，先排空（drain）再替换。`
-      : `确认 ${p.node ?? ""} 背后的机器已开机、网络正常，且节点代理（kubelet）正在运行。如果机器无法恢复，就清空此节点并更换机器。`,
+      ? `检查这些服务器的机器是否开机、网络是否正常、kubelet 是否在运行。无法恢复的服务器，先排空（drain）再替换。`
+      : `确认 ${p.node ?? ""} 背后的机器已开机、网络正常，且 kubelet 正在运行。如果机器无法恢复，就清空这台服务器并更换机器。`,
   "sentence.diagnosis.nodeNotReady.cause": (p: P) =>
-    Number(p.nodes) > 1 ? `${p.nodes ?? ""} 个节点未就绪。` : `节点 ${p.node ?? ""} 未就绪。`,
+    Number(p.nodes) > 1 ? `${p.nodes ?? ""} 台服务器未就绪。` : `服务器 ${p.node ?? ""} 未就绪。`,
   "sentence.diagnosis.nodeNotReady.why": () =>
-    "节点未就绪时不会再启动新的副本。宽限期（默认 5 分钟）过后，集群会移除节点上的副本，让副本在其他节点重新启动。",
+    "服务器未就绪时不会再启动新的副本。宽限期（默认 5 分钟）过后，集群会移除服务器上的副本，让副本在其他服务器重新启动。",
   "sentence.diagnosis.nodeNotReady.fix": (p: P) =>
     Number(p.nodes) > 1
-      ? `检查这些节点的机器是否开机、网络是否正常、节点代理（kubelet）是否在运行。无法恢复的节点，先排空（drain）再替换。`
-      : `确认 ${p.node ?? ""} 背后的机器已开机、网络正常，且节点代理（kubelet）正在运行。如果机器无法恢复，就清空此节点并更换机器。`,
+      ? `检查这些服务器的机器是否开机、网络是否正常、kubelet 是否在运行。无法恢复的服务器，先排空（drain）再替换。`
+      : `确认 ${p.node ?? ""} 背后的机器已开机、网络正常，且 kubelet 正在运行。如果机器无法恢复，就清空这台服务器并更换机器。`,
   "sentence.diagnosis.nodeMemoryPressure.cause": (p: P) =>
-    Number(p.nodes) > 1 ? `${p.nodes ?? ""} 个节点内存不足。` : `${p.node ?? ""} 内存不足。`,
+    Number(p.nodes) > 1 ? `${p.nodes ?? ""} 台服务器内存不足。` : `${p.node ?? ""} 内存不足。`,
   "sentence.diagnosis.nodeMemoryPressure.why": () => "kubelet 正在停掉副本来释放内存。",
   "sentence.diagnosis.nodeMemoryPressure.fix": () => "停掉或限制最耗内存的服务，或给服务器加内存。",
   "sentence.diagnosis.nodeDiskPressure.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} 个节点磁盘空间快用完了。`
+      ? `${p.nodes ?? ""} 台服务器磁盘空间快用完了。`
       : `${p.node ?? ""} 磁盘空间快用完了。`,
   "sentence.diagnosis.nodeDiskPressure.why": () =>
     "kubelet 正在删除没用到的镜像并停掉副本来腾出空间，新的副本无法启动。",
   "sentence.diagnosis.nodeDiskPressure.fix": () => "腾出空间：删除不需要的旧日志或卷，或扩大磁盘。",
   "sentence.diagnosis.nodePidPressure.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} 个节点的进程数快用完了。`
+      ? `${p.nodes ?? ""} 台服务器的进程数快用完了。`
       : `${p.node ?? ""} 的进程数快用完了。`,
   "sentence.diagnosis.nodePidPressure.why": () => "新的进程和副本可能无法启动。",
   "sentence.diagnosis.nodePidPressure.fix": () => "找出开了太多进程的服务，重启或加上限制。",
   "sentence.diagnosis.nodeNetworkUnavailable.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} 个节点没有副本网络。`
+      ? `${p.nodes ?? ""} 台服务器没有副本网络。`
       : `${p.node ?? ""} 没有副本网络。`,
   "sentence.diagnosis.nodeNetworkUnavailable.why": () => "上面的副本无法连接其他副本或服务。",
-  "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "检查节点上的网络插件。",
+  "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "检查服务器上的网络插件。",
   "sentence.diagnosis.nodeMemoryFull.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} 个节点内存快满了（最高 ${p.percent ?? ""}%）。`
+      ? `${p.nodes ?? ""} 台服务器内存快满了（最高 ${p.percent ?? ""}%）。`
       : `${p.node ?? ""} 的内存已用 ${p.percent ?? ""}%。`,
   "sentence.diagnosis.nodeMemoryFull.why": (p: P) =>
     p.severity === "fail"
@@ -421,13 +421,29 @@ export const serverZhCn = {
     "给最耗内存的服务设置内存上限、停掉用不到的服务，或加内存。",
   "sentence.diagnosis.nodeDiskFull.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} 个节点磁盘快满了（最高 ${p.percent ?? ""}%）。`
+      ? `${p.nodes ?? ""} 台服务器磁盘快满了（最高 ${p.percent ?? ""}%）。`
       : `${p.node ?? ""} 的磁盘已用 ${p.percent ?? ""}%。`,
   "sentence.diagnosis.nodeDiskFull.why": (p: P) =>
     p.severity === "fail"
       ? "kubelet 即将停掉副本来腾出空间。"
       : "到 90% 时 kubelet 会开始停掉副本来腾出空间。",
   "sentence.diagnosis.nodeDiskFull.fix": () => "删除不需要的旧日志或卷，或扩大磁盘。",
+  "sentence.nodeIssue.notReady": () => "尚未就绪",
+  "sentence.nodeIssue.memoryPressure": () => "内存不足",
+  "sentence.nodeIssue.diskPressure": () => "磁盘空间快用完了",
+  "sentence.nodeIssue.networkUnavailable": () => "副本没有网络",
+  "sentence.nodeIssue.memoryFull": (p: P) =>
+    Number(p.nodes) > 1 ? `内存最多已使用 ${p.percent ?? ""}%` : `内存已使用 ${p.percent ?? ""}%`,
+  "sentence.nodeIssue.diskFull": (p: P) =>
+    Number(p.nodes) > 1 ? `磁盘最多已使用 ${p.percent ?? ""}%` : `磁盘已使用 ${p.percent ?? ""}%`,
+  "sentence.nodeIssue.pidPressure": () => "进程数快用完了",
+  "sentence.nodeIssue.cordoned": () => "不接收新的副本",
+  "sentence.nodeIssue.draining": () => "正在迁出副本",
+  "sentence.nodeIssue.maintenance": () => "维护中",
+  "sentence.nodeIssue.reservedMemory": (p: P) =>
+    Number(p.nodes) > 1 ? `内存最多已预留 ${p.percent ?? ""}%` : `内存已预留 ${p.percent ?? ""}%`,
+  "sentence.nodeIssue.reservedCpu": (p: P) =>
+    Number(p.nodes) > 1 ? `CPU 最多已预留 ${p.percent ?? ""}%` : `CPU 已预留 ${p.percent ?? ""}%`,
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} 可以解析。`,
   "sentence.trace.dns.notFound": (p: P) =>
     `从集群内无法解析 ${p.host ?? ""}。集群外的 DNS 仍可能有响应，所以 Zeabur 无法确定。`,
