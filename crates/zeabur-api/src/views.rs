@@ -248,6 +248,9 @@ pub struct LeaderLease {
 pub struct ProjectWorkloads {
     /// How many of its services and databases are healthy, rolling out, warning or failing.
     pub health: ProjectHealth,
+    /// Nothing in it is meant to run: every service is scaled to zero and every database paused.
+    #[serde(default)]
+    pub paused: bool,
     /// Its services with their health: sorted by kind, then name, as in the project document.
     pub services: Vec<ServiceSummary>,
     /// The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest

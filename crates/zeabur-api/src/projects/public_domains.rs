@@ -9,11 +9,12 @@ use zeabur_model::http_route::HttpRoute;
 
 use crate::views::ProjectDomain;
 
-/// The domains of `project`, the main one first.
+/// The domains of `project`, the main one first. A person often may read only its Ingresses, as
+/// Kubernetes' `view` role grants; those are then its domains.
 ///
 /// # Errors
 ///
-/// When its Ingresses or its `HTTPRoute`s could not be read.
+/// When neither its Ingresses nor its `HTTPRoute`s could be read.
 pub(super) async fn read(
     cluster: &dyn Cluster,
     project: &str,
@@ -24,12 +25,18 @@ pub(super) async fn read(
         cluster.list_raw(&http_routes, Some(project)),
     );
     let routes = match routes {
-        Ok(list) => list.typed::<HttpRoute>()?,
+        Ok(list) => list.typed::<HttpRoute>(),
         // The Gateway API is not installed.
-        Err(error) if error.is_not_found() => Vec::new(),
-        Err(error) => return Err(error),
+        Err(error) if error.is_not_found() => Ok(Vec::new()),
+        Err(error) => Err(error),
     };
-    Ok(domains(&ingresses?, &routes))
+    match (ingresses, routes) {
+        (Err(error), Err(_)) => Err(error),
+        (ingresses, routes) => Ok(domains(
+            &ingresses.unwrap_or_default(),
+            &routes.unwrap_or_default(),
+        )),
+    }
 }
 
 /// Each host once, over HTTPS when any object serves it so.

@@ -370,6 +370,13 @@ mod tests {
             usage["namespaces"]["items"],
             json!([{"namespace": "shop", "cpuMillicores": 122, "memoryBytes": 300 << 20}])
         );
+
+        // Metrics-server that does not answer for one project is not asked again and again.
+        cluster.update(|s| {
+            s.failing_namespaces.insert("shop".to_owned());
+        });
+        let usage = get(&cluster, path).await;
+        assert_eq!(usage["namespaces"]["error"]["code"], 500, "{usage}");
     }
 
     #[tokio::test]

@@ -250,17 +250,16 @@ export function projectState(project: ProjectSummary): ProjectState | undefined 
     ["rolling", "progress", health.progressing],
   ] as const) {
     if (count === 0) continue
-    const service = services.find((s) => s.health === worst)
+    // More than one can have it when a database's own workload does: then none is named.
+    const [service, another] = services.filter((s) => s.health === worst)
     return {
       word,
       health: worst,
       count,
-      service: count === 1 && service ? serviceTitle(service) : undefined,
+      service: count === 1 && service && !another ? serviceTitle(service) : undefined,
     }
   }
-  return services.length > 0 && services.every((service) => service.desired === 0)
-    ? { word: "paused", health: "idle" }
-    : { word: "running", health: "ok" }
+  return workloads.paused ? { word: "paused", health: "idle" } : { word: "running", health: "ok" }
 }
 
 /** The parts of a project's Settings, each named by what it is for. */

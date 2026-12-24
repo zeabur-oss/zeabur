@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use futures_util::StreamExt as _;
+use futures_util::{StreamExt as _, TryStreamExt as _, future};
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
@@ -111,7 +111,12 @@ async fn read(cluster: &dyn Cluster, namespace: Option<&str>) -> Result<Vec<PodU
     })
 }
 
-/// The samples of each project that could be read; `refused` when none could.
+/// The samples of each project the person may read; `refused` when they may read none.
+///
+/// # Errors
+///
+/// Also at the first project that metrics-server does not answer for: it does not answer for the
+/// others either, and each would wait for its own deadline.
 async fn in_projects(cluster: &dyn Cluster, refused: Status) -> Result<Vec<PodUsage>, Status> {
     let namespaces = cluster.namespaces().await.unwrap_or_default();
     let names: Vec<String> = namespaces
@@ -122,15 +127,21 @@ async fn in_projects(cluster: &dyn Cluster, refused: Status) -> Result<Vec<PodUs
         })
         .filter_map(|n| n.metadata.name)
         .collect();
-    let read: Vec<_> = futures_util::stream::iter(names)
-        .map(|name| async move { read(cluster, Some(&name)).await })
+    let allowed: Vec<Vec<PodUsage>> = futures_util::stream::iter(names)
+        .map(|name| async move {
+            match read(cluster, Some(&name)).await {
+                Err(refused) if refused.code == 403 => Ok(None),
+                answer => answer.map(Some),
+            }
+        })
         .buffer_unordered(CONCURRENCY)
-        .collect()
-        .await;
-    if read.iter().all(Result::is_err) {
+        .try_filter_map(future::ok)
+        .try_collect()
+        .await?;
+    if allowed.is_empty() {
         return Err(refused);
     }
-    Ok(read.into_iter().flatten().flatten().collect())
+    Ok(allowed.into_iter().flatten().collect())
 }
 
 fn sum(samples: Vec<PodUsage>) -> Vec<NamespaceUse> {

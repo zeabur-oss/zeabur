@@ -14,7 +14,13 @@ import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
-import { listItems, loadedValue, providerState, unreadError } from "@/lib/status"
+import {
+  listItems,
+  loadedValue,
+  providerState,
+  unreadError,
+  type ProviderState,
+} from "@/lib/status"
 import { projectsAsList } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import {
@@ -414,9 +420,8 @@ function ProjectViewSwitch() {
 }
 
 /** Why the projects show no CPU and memory, unless the person may not read them. */
-function UsageNote({ error }: { error: Schemas.Status }) {
+function UsageNote({ state }: { state: ProviderState }) {
   const t = useT()
-  const state = providerState(error)
   if (state === "refused") return null
   return (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 type-body text-secondary">
@@ -435,10 +440,11 @@ function UsageNote({ error }: { error: Schemas.Status }) {
 }
 
 /** The use to show, absent when it could not be read, with why. */
-function useProjectsUsage(): { usage?: Usage; error?: Schemas.Status } {
+function useProjectsUsage(): { usage?: Usage; unread?: ProviderState } {
   const { data, isPending } = useQuery(projectsUsageQuery)
   const items = listItems(data?.namespaces)
-  if (!items && !isPending) return { error: unreadError(data?.namespaces) }
+  if (!items && !isPending)
+    return { unread: data ? providerState(unreadError(data.namespaces)) : "failed" }
   const use = items && new Map(items.map((item) => [item.namespace, item]))
   return { usage: { use, total: data?.total } }
 }
@@ -486,7 +492,7 @@ export function ProjectCollection({
   const t = useT()
   const list = projectsAsList.useValue()
   const [query, setQuery] = useState(search.q ?? "")
-  const { usage, error } = useProjectsUsage()
+  const { usage, unread } = useProjectsUsage()
   const asked = search.sort ?? "attention"
   const order = !usage && (asked === "cpu" || asked === "memory") ? "attention" : asked
   const needle = query.trim().toLowerCase()
@@ -512,7 +518,7 @@ export function ProjectCollection({
           <ProjectViewSwitch />
         </div>
       </div>
-      {error ? <UsageNote error={error} /> : null}
+      {unread ? <UsageNote state={unread} /> : null}
       {shown.length === 0 ? (
         <Empty size="sm">
           <EmptyHeader>

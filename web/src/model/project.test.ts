@@ -171,6 +171,7 @@ describe("the projects list", () => {
         progressing: 0,
         worst: failing > 0 ? "fail" : "ok",
       },
+      paused: false,
       services,
       domains: { items: [] },
       errors: [],
@@ -213,12 +214,12 @@ describe("the projects list", () => {
   })
 
   test("the state is the worst thing in the project, by name when it is one service", () => {
-    const service = (name: string, health: Health, desired = 1) =>
-      ({ name, health, desired }) as Schemas.ServiceSummary
+    const service = (name: string, health: Health) => ({ name, health }) as Schemas.ServiceSummary
     const state = (
       counts: Partial<Schemas.ProjectHealth>,
       services: Schemas.ServiceSummary[] = [],
       worst: Health = "ok",
+      paused = false,
     ) =>
       projectState({
         ...summary("shop", 0),
@@ -232,6 +233,7 @@ describe("the projects list", () => {
             worst,
             ...counts,
           },
+          paused,
           services,
           domains: { items: [] },
           errors: [],
@@ -248,8 +250,14 @@ describe("the projects list", () => {
       word: "rolling",
       service: "web",
     })
-    expect(state({}, [service("api", "idle", 0), service("web", "idle", 0)])?.word).toBe("paused")
-    expect(state({}, [service("api", "ok"), service("web", "idle", 0)])?.word).toBe("running")
+    // One counts, and two have it: a database's own workload is not the service that fails.
+    expect(state({ failing: 1 }, [service("db", "fail"), service("api", "fail")], "fail")).toEqual({
+      word: "failing",
+      health: "fail",
+      count: 1,
+    })
+    expect(state({}, [], "ok", true)?.word).toBe("paused")
+    expect(state({}, [])?.word).toBe("running")
     expect(state({ services: 0 })?.word).toBe("empty")
   })
 })
@@ -340,6 +348,7 @@ describe("the order of projects", () => {
       ({ name, ...fields }) as Schemas.ProjectSummary
     const read = (worst: Health, errors: Schemas.Status[] = []) => ({
       health: { worst } as Schemas.ProjectHealth,
+      paused: false,
       services: [],
       domains: { items: [] },
       errors,

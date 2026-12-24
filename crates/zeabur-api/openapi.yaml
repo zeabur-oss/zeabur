@@ -21887,6 +21887,9 @@ components:
           description: >-
             How many of its services and databases are healthy, rolling out, warning or
             failing.
+        paused:
+          type: boolean
+          description: "Nothing in it is meant to run: every service is scaled to zero and every database paused."
         services:
           type: array
           items:

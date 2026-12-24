@@ -332,6 +332,36 @@ mod tests {
             ])
         );
         assert_eq!(shop["changedAt"], "2026-12-01T09:42:00Z");
+
+        // Kubernetes' `view` role does not grant the Gateway API's routes.
+        cluster.update(|s| {
+            s.forbidden_resources
+                .insert("httproutes.gateway.networking.k8s.io".to_owned());
+        });
+        let list = get(&cluster, "/api/v1/projects").await;
+        let domains = &list["items"][0]["workloads"]["domains"];
+        assert_eq!(domains["items"][0]["host"], "shop.example.com", "{list}");
+    }
+
+    #[tokio::test]
+    async fn projects_list_says_a_project_scaled_to_zero_is_paused() {
+        let cluster = cluster();
+        let paused = async || {
+            let list = get(&cluster, "/api/v1/projects").await;
+            list["items"][0]["workloads"]["paused"].clone()
+        };
+        assert_eq!(paused().await, false);
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.stateful_sets.clear();
+            shop.daemon_sets.clear();
+            shop.cron_jobs.clear();
+            shop.jobs.clear();
+            for web in &mut shop.deployments {
+                web.spec.as_mut().unwrap().replicas = Some(0);
+            }
+        });
+        assert_eq!(paused().await, true);
     }
 
     #[tokio::test]

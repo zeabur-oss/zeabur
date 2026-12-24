@@ -287,8 +287,16 @@ async fn workloads_of(
             .map(|s| s.status.health)
             .chain(databases.iter().map(|d| d.state.health())),
     );
+    let paused = health.services > 0
+        && services
+            .clone()
+            .all(|s| s.workload.replicas.is_some_and(|r| r.desired == 0))
+        && databases
+            .iter()
+            .all(|d| d.state == zeabur_modules::databases::State::Paused);
     Ok(ProjectWorkloads {
         health,
+        paused,
         services: services.map(service_summary).collect(),
         domains: domains.map_err(crate::views::status_of).into(),
         changed_at: changed.max(database_changed),
