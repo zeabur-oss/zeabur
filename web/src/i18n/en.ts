@@ -294,7 +294,6 @@ export const en = {
     "The cluster has more than 5,000 events, over the limit of one read, so some may be missing.",
   "cluster.settings": "Settings",
   "cluster.github": "GitHub",
-  "cluster.catalogue": "Catalog",
   "cluster.endOfLife": "End of life",
   "cluster.endOfLifeOn": (date: string) => `End of life ${date}`,
   "cluster.skewBadge": "Unsupported node version",
@@ -448,8 +447,6 @@ export const en = {
   "cluster.metricsUnavailable": "metrics-server did not respond.",
   "cluster.noUsageYet": "No usage measured yet.",
   "cluster.partialPods": (n: number) => `Reserved amounts count the first ${n} replicas only.`,
-  "cluster.noComponents":
-    "No component from the catalog is installed yet. Pick one below to see how to install it.",
   "cluster.newerThanTested": "Newer than tested",
   "cluster.sourceK3s": "K3s",
   "cluster.sourceRke2": "RKE2",
@@ -614,7 +611,17 @@ export const en = {
   "project.noRoleBody": "An admin can give you a role in it on the Members page.",
   "project.sections": "Project sections",
   "project.entry.overview": "Overview",
+  "project.entry.changes": "Changes",
   "project.entry.create": "Create service",
+  "projectChanges.service": "Service",
+  "projectChanges.allServices": "All services",
+  "projectChanges.today": "Today",
+  "projectChanges.yesterday": "Yesterday",
+  "projectChanges.none": "No changes are recorded.",
+  "projectChanges.held": "Only what the cluster still holds is shown.",
+  "projectChanges.newestOnly": "Only the newest changes are shown.",
+  "projectChanges.view": "View",
+  "projectChanges.viewOf": (name: string) => `View the changes of ${name}`,
   "project.services": "Services",
   "project.events": "Events",
   "project.noServices": "No services yet",
@@ -1331,21 +1338,18 @@ export const en = {
   "net.defaultBackend": "Default backend",
 
   // Storage
-  "storage.title": "Volumes",
+  "storage.title": "Disks",
   "volume.fullestOf": (used: string, n: number) => `${used}, fullest of ${n} replicas`,
   "volume.full": (grows: boolean): string =>
     grows
-      ? "When it is full, the app's writes fail. Free space in it, or set a larger size and apply."
-      : "When it is full, the app's writes fail. Free space in it: its storage class can't grow it.",
-  "volume.state.not-installed": "Volume use is not shown: there is no metrics store.",
-  "volume.state.refused": "Volume use is not shown: reading the metrics store was refused.",
-  "volume.state.failed": "Volume use is not shown: the metrics store did not respond.",
+      ? "When it is full, the app's writes fail. Free space on it, or give it a larger size."
+      : "When it is full, the app's writes fail. It can't grow, so free space on it.",
+  "volume.state.not-installed": "Disk use is not shown: there is no metrics store.",
+  "volume.state.refused": "Disk use is not shown: reading the metrics store was refused.",
+  "volume.state.failed": "Disk use is not shown: the metrics store did not respond.",
   "volume.state.not-collected":
-    "Volume use is not shown: the metrics store has no kubelet volume metrics for this service.",
-  "storage.about":
-    "Files written to a volume stay when a replica restarts or moves to another node. Files anywhere else in the container are lost on restart.",
-  "storage.emptyJob": "To add one to a Job, edit its YAML.",
-  "storage.bound": "Ready",
+    "Disk use is not shown: the metrics store has no kubelet volume metrics for this service.",
+  "storage.emptyJob": "To add a disk to a Job, edit its YAML.",
   "storage.pending": "Waiting for storage",
   "storage.lost": "Storage lost",
   "storage.mountPath": "Mount path",
@@ -1356,17 +1360,14 @@ export const en = {
   "storage.otherMounts": "Other mounts",
   "common.edit": "Edit",
   "storage.readOnly": "Read-only",
-  "storage.delete": (path: string) => `Delete volume ${path}`,
-  "storage.deleteSaid": (service: string, path: string, claim: string) =>
-    `${service} stops mounting ${path}, and the volume (${claim}) is deleted with its data.`,
   "storage.writable": "Read and write",
-  "storage.blocked": (n: number) => `Fix ${plural(n, "volume", "volumes")} to save.`,
+  "storage.blocked": (n: number) => `Fix ${plural(n, "disk", "disks")} to save.`,
   "storage.problem.badPath": "Enter an absolute path, such as /data.",
   "storage.problem.pathTaken": "Another mount uses this path.",
   "storage.problem.badSize": "Enter a size such as 1 GiB.",
-  "storage.problem.shrinks": "A volume can grow but never shrink.",
+  "storage.problem.shrinks": "A disk can grow but never shrink.",
   "storage.problem.badName": "Use lowercase letters, digits and -.",
-  "storage.problem.nameTaken": "Another new volume has this name.",
+  "storage.problem.nameTaken": "Another new disk has this name.",
   "storage.problem.badClaimName": "Use lowercase letters, digits, - and ., at most 253 characters.",
   "storage.class": "Storage class",
   "storage.kind.local": "Local disk",
@@ -1374,8 +1375,8 @@ export const en = {
   "storage.kind.other": (provisioner: string) => `Disk by ${provisioner}`,
   "storage.option": (kind: string, name: string, isDefault: boolean) =>
     `${kind} (${name}${isDefault ? ", default" : ""})`,
-  "storage.about.local": "Fastest, but kept on one node: replicas that use it run only there.",
-  "storage.about.replicated": "Copied to several nodes, so it moves with its replicas.",
+  "storage.about.local": "Fastest, but kept on one server: replicas that use it run only there.",
+  "storage.about.replicated": "Copied to several servers, so it moves with its replicas.",
   "storage.about.other": "How it behaves is up to its driver.",
   "storage.container": "Mount in container",
   "storage.grows": "It can grow later, not shrink.",
@@ -1384,23 +1385,102 @@ export const en = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} copies its data to its other replicas itself, so local disks suit it.`,
   "storage.choosing": "Choosing a storage class",
-  "storage.onDefault": "New volumes go on the cluster's default storage class.",
-  "storage.on.node": (node: string) => `Kept on node ${node}`,
-  "storage.on.pinned": "Kept on some nodes only",
-  "storage.on.firstUse": "Kept on the node its first replica runs on",
-  "storage.on.moves": "Moves between nodes",
-  "storage.canGrow": "Can grow",
-  "storage.cannotGrow": "Can't grow",
-  "storage.copies": (ready: number, wanted: number) =>
-    ready >= wanted ? `${wanted} copies of the data` : `${ready} of ${wanted} copies usable`,
+  "storage.onDefault": "New disks go on the cluster's default storage class.",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
-      ? `${name} can't grow a volume. For more room, copy the data to a new volume on a storage class that can grow, then remove this one.`
+      ? `${name} can't grow a disk. For more room, copy the data to a new disk on a storage class that can grow, then remove this one.`
       : `${name} can't grow a volume, and no storage class in this cluster can. For more room, ask a cluster administrator for one that can, such as Longhorn.`,
-  "storage.reclaim.Delete": "Data is deleted with it",
-  "storage.reclaim.Retain": "Data stays after deletion",
+  "common.view": "View",
+  "disk.title": "Disk",
+  "disk.more": "More disks",
+  "disk.moreHint": "A service can use several disks.",
+  "disk.add": "Add disk",
+  "disk.size": "Size",
+  "disk.sizeHint": "It can grow, not shrink.",
+  "disk.newSizeHint": (grows?: boolean): string =>
+    grows === undefined
+      ? "Whether it can grow later is up to the cluster."
+      : grows
+        ? "It can grow later, not shrink."
+        : "It can't change later, so choose the size you need.",
+  "disk.pathHint": "The folder your app keeps its files in. Only files written here are kept.",
+  "disk.moveHint": (downtime?: boolean): string =>
+    downtime === undefined
+      ? "The folder your app keeps its files in."
+      : downtime
+        ? "Changing it interrupts the service briefly."
+        : "Changing it replaces the replicas one at a time.",
+  "disk.about": (parts: string[]) => `${parts.join(". ")}.`,
+  "disk.changed": (changes: string) => `Changed: ${changes}`,
+  "disk.volumeName": "Name in the YAML",
+  "disk.volumeNameHint": "The service's configuration refers to the disk by this name.",
+  "disk.fixed": (elsewhere: boolean): string =>
+    elsewhere
+      ? "This disk can't grow. For more room, add a disk that can, copy the files to it, then delete this one."
+      : "This disk can't grow, and neither can any other in this cluster. For more room, ask a cluster administrator to add storage that can.",
+  "disk.room.shared": (server?: string) =>
+    `No limit, shares the space of ${server ?? "its server"}`,
+  "disk.room.used": (used: string, whole: string) => `${used} of ${whole} used`,
+  "disk.room.full": (whole: string) => `All ${whole} used`,
+  "disk.room.unknown": "Size unknown",
+  "disk.serverUse": (server: string | undefined, used: string, whole: string) =>
+    `${used} of ${whole} used on ${server ?? "its server"}`,
+  "disk.serverFull": (server: string | undefined, share: string) =>
+    `The disk of ${server ?? "its server"} is ${share} full. When no space is left, the app's writes fail.`,
+  "disk.place.copiesOn": (servers: string) => `A copy on each of ${servers}`,
+  "disk.place.copies": (n?: number) =>
+    n === undefined ? "A copy on several servers" : `A copy on each of ${n} servers`,
+  "disk.place.servers": (servers: string, n: number) =>
+    n === 1 ? `Only on ${servers}` : `Each replica's on its own server (${servers})`,
+  "disk.place.oneServer": "Only on one server",
+  "disk.place.firstUse": "On the server its first replica starts on",
+  "disk.place.anywhere": "Not tied to one server",
+  "disk.place.degraded": (ready: number, wanted: number) =>
+    `${ready} of ${wanted} copies can be used`,
+  "disk.survives": "The data can still be used when one server fails.",
+  "disk.fails": (server?: string) =>
+    `When ${server ?? "that server"} fails, the data can't be used.`,
+  "disk.fact.room": "Space",
+  "disk.fact.usedBy": "Used by",
+  "disk.fact.place": "Location",
+  "disk.fact.replicas": "Replicas",
+  "disk.eachReplica": (n: number, measured: boolean) =>
+    `Each of the ${n} replicas has its own.${measured ? " The fullest one is shown above." : ""}`,
+  "disk.usedBy": (service: string, path: string) => `${path} in ${service}`,
+  "disk.latestBackup": (at: string) => `Latest: ${at}`,
+  "disk.option.copies": (n?: number) =>
+    n === undefined ? "A copy on several servers" : `A copy on each of ${n} servers`,
+  "disk.option.copiesHint": (grows: boolean) =>
+    `Still works when one server fails.${grows ? " It can grow later." : ""}`,
+  "disk.option.one": "On one server only",
+  "disk.option.oneHint": "Reads and writes faster, but can't be used when that server fails.",
+  "disk.option.other": (by: string) => `Storage from ${by}`,
+  "disk.option.otherHint": "How it keeps the data is up to this storage.",
+  "disk.new.happens": "What happens when you add it",
+  "disk.new.interrupts": (service: string) => `${service} is interrupted briefly`,
+  "disk.new.rolls": (service: string) => `${service} replaces its replicas one at a time`,
+  "disk.new.empty": (path?: string) =>
+    `The new disk is empty: files already in ${path ?? "this folder"} are not moved to it`,
+  "disk.new.shared":
+    "It has no size limit of its own, and shares the server's space with other data",
+  "disk.new.sameServer": (n: number) =>
+    `The ${n} replicas share this disk, so they all have to run on one server`,
+  "disk.delete": "Delete disk",
+  "disk.delete.hint": "Deletes the disk and the files on it.",
+  "disk.delete.title": (disk: string) => `Delete ${disk}`,
+  "disk.delete.unused": (service: string, path: string) =>
+    `${service} no longer has the files in ${path}.`,
+  "disk.delete.restorable": (at: string) =>
+    `Its latest backup is from ${at}, and the files can be restored from it.`,
+  "disk.delete.noBackup": "This disk has no backup.",
+  "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
+  "disk.delete.understood": (disk: string, kept: boolean) =>
+    kept
+      ? `I understand the service can no longer read the files on ${disk}`
+      : `I understand the files on ${disk} are deleted`,
+  "disk.delete.backUpFirst": "Back up first",
   "storage.dataAfterDelete": (kept: boolean): string =>
-    kept ? "Data stays after the volume is deleted." : "Deleting the volume deletes its data.",
+    kept ? "Data stays after the disk is deleted." : "Deleting the disk deletes its data.",
 
   // Palette
   "palette.search": "Jump to a project, service, replica, or domain",
@@ -1434,31 +1514,121 @@ export const en = {
   "settings.terminalSteps": "Set up terminal access manually",
   "shell.catalog": "Zeabur Catalog",
   "settings.components": "Components",
-  "settings.filter": "Filter",
-  "settings.searchComponents": "Search components",
   "settings.installed": "Installed",
-  "settings.unsupported": "Not supported",
   "settings.installCommand": "Install",
   "settings.removeCommand": "Remove",
   "installer.installTitle": (names: string) => `Install ${names}`,
   "installer.removeTitle": (name: string) => `Remove ${name}`,
+  "component.title.traefik": "Domain traffic",
+  "component.title.cert-manager": "Automatic HTTPS certificates",
+  "component.title.metrics-server": "Current usage",
+  "component.title.victoria-metrics": "Usage history and notifications",
+  "component.title.victoria-logs": "Search past logs",
+  "component.title.request-metrics": "Requests and response times",
+  "component.title.blackbox-exporter": "Notify when a site is down",
+  "component.title.victoria-metrics-operator": "Manage usage and log storage",
+  "component.title.zeabur-builder": "Deploy from Git",
+  "component.title.keel": "Deploy new images automatically",
+  "component.title.reloader": "Restart after a settings change",
+  "component.title.cloudnative-pg": "PostgreSQL databases",
+  "component.title.dragonfly-operator": "Redis-compatible databases",
+  "component.title.percona-mongodb": "MongoDB databases",
+  "component.title.moco": "MySQL databases",
+  "component.title.mariadb-operator": "MariaDB databases",
+  "component.title.seaweedfs-operator": "Object storage",
+  "component.title.longhorn": "Disks copied to several servers",
+  "component.title.local-path-provisioner": "Disks on one server",
+  "component.title.velero": "Back up whole projects",
+  "component.title.k8up": "Back up disks only",
+  "component.title.keda": "Scale replicas with the workload",
+  "component.title.keda-http-add-on": "Pause sites without visitors",
+  "component.title.vertical-pod-autoscaler": "CPU and memory recommendations",
+  "component.title.crowdsec": "Block attacks",
+  "component.title.falco": "Detect suspicious activity",
+  "component.title.trivy-operator": "Find vulnerabilities in images",
+  "component.title.system-upgrade-controller": "Upgrade Kubernetes",
+  "component.title.external-secrets": "Sync secrets from other stores",
+  "component.title.tailscale-operator": "Connect through Tailscale",
+  "component.down.traefik": "Sites can't be opened at their domains.",
+  "component.down.cert-manager":
+    "New domains get no certificate, and existing certificates aren't renewed.",
+  "component.down.metrics-server":
+    "Current CPU and memory usage doesn't show, and replicas don't scale with it.",
+  "component.down.victoria-logs": "New logs aren't kept, and past logs can't be searched.",
+  "component.down.request-metrics": "New requests aren't counted.",
+  "component.down.blackbox-exporter": "No notification is sent when a site stops answering.",
+  "component.down.victoria-metrics-operator":
+    "Changes to usage history, log storage and notifications don't take effect.",
+  "component.down.zeabur-builder": "New builds don't start. Running services aren't affected.",
+  "component.down.keel": "New images aren't deployed automatically.",
+  "component.down.reloader": "Services don't restart when their config files or secrets change.",
+  "component.down.seaweedfs-operator":
+    "Object stores can't be created or changed. Existing ones keep running.",
+  "component.down.longhorn": "Services that use these disks may not start.",
+  "component.down.local-path-provisioner": "New disks of this kind can't be created.",
+  "component.down.velero": "Backups and restores don't run.",
+  "component.down.k8up": "Disk backups and restores don't run.",
+  "component.down.keda": "Replica counts stay as they are now.",
+  "component.down.keda-http-add-on": "A paused site may not start when someone opens it.",
+  "component.down.vertical-pod-autoscaler": "Recommendations aren't updated.",
+  "component.down.crowdsec": "New attackers aren't blocked.",
+  "component.down.falco": "Suspicious activity isn't detected.",
+  "component.down.trivy-operator": "New images aren't scanned.",
+  "component.down.system-upgrade-controller": "Kubernetes upgrades don't start.",
+  "component.down.external-secrets": "Secrets stay as they are and aren't synced.",
+  "component.down.database": "Databases keep running, but can't be created, changed or backed up.",
+  "components.group.network": "Network",
+  "components.group.observability": "Watch your services",
+  "components.group.deploy": "Deployments",
+  "components.group.data": "Databases and storage",
+  "components.group.backup": "Backups",
+  "components.group.scaling": "Automatic scaling",
+  "components.group.security": "Security",
+  "components.group.cluster": "Manage the cluster",
+  "components.group.other": "Other",
+  "components.word.installFailed": "Install failed",
+  "components.word.removeFailed": "Removal failed",
+  "components.word.down": "Stopped working",
+  "components.word.incomplete": "Install not finished",
+  "components.word.changed": "Changes to apply",
+  "components.word.installing": "Installing",
+  "components.word.removing": "Removing",
+  "components.word.update": "Update available",
+  "components.word.running": "Running",
+  "components.word.installed": "Installed",
+  "components.search": "Search by function or component name",
+  "components.none": "No component matches",
+  "components.clearSearch": "Clear search",
+  "components.can": "Can be installed",
+  "components.canWhy":
+    "Install one when you need it. Creating a database or deploying from Git also asks for the components it needs.",
+  "components.healthUnread": "Couldn't read whether the installed components work.",
+  "components.column.function": "Function",
+  "components.column.state": "Status",
+  "components.column.component": "Component",
+  "components.column.memory": "Memory",
+  "components.logs": "View logs",
+  "components.why": "View reason",
+  "components.continue": "Continue",
+  "components.update": "Update",
+  "components.notHere": "Not supported on this cluster",
+  "components.detail.version": "Version",
+  "components.detail.from": "Installed by",
+  "components.detail.license": "License",
+  "components.detail.also": "Installed with it",
+  "components.detail.evidence": "Detected by",
+  "components.detail.homepage": "Project home page",
+  "components.detail.runsOn": "Supported distributions",
+  "components.idleTotal": (memory: string) => `About ${memory} of memory when idle`,
+  "components.about": (memory: string) => `about ${memory}`,
   "components.gitops": "Install with Flux or Argo CD",
   "components.gitopsAnchor": "print-the-manifests-and-apply-them",
-  "components.needsAttention": "Needs attention",
-  "components.nothingNeeded": "No installed component needs attention.",
-  "components.changed": "Changes to apply",
-  "components.updateAvailable": "Update available",
   "components.majorUpdate": "Major version",
   "components.updateTo": (version: string) => `Update to ${version}`,
   "components.applyChanges": "Apply changes",
-  "components.attention.update": (n: number) => (n === 1 ? "1 update" : `${n} updates`),
-  "components.attention.apply": (n: number) =>
-    n === 1 ? "1 component with changes to apply" : `${n} components with changes to apply`,
-  "components.attention.down": (n: number) => `${n} failing`,
-  "components.attention.show": "Show",
   "components.manage": "Manage",
-  "components.incomplete": "Incomplete",
-  "components.unstarted": (steps: string) => `${steps} has not started. Apply changes installs it.`,
+  "components.unstarted": (steps: string) =>
+    `${steps} has not started. Select Continue to install it.`,
   "components.outdatedNote":
     "This Zeabur version changed what it adds to this component. Apply changes writes it.",
   "components.installing": "Installing…",
@@ -1530,12 +1700,11 @@ export const en = {
   "components.catalog": (version: string, when: string) =>
     when ? `Zeabur Catalog ${version}, read ${when}` : `Zeabur Catalog ${version}`,
   "components.catalogKept": (error: string) => `could not read a newer one: ${error}`,
-  "components.catalogUnreachable": "Couldn't download Zeabur Catalog",
+  "components.catalogUnreachable": "Couldn't download the component catalog",
   "components.catalogUnaffected":
-    "Installed components and every service keep working. Only installing a component needs the catalog.",
+    "Installed components and services aren't affected. You can install or update components once the connection is back.",
   "components.catalogInMemory": (error: string) =>
     `kept in memory only, so a restart downloads it again: ${error}`,
-  "components.catalogMirror": "To download it from a mirror, set catalog.url in the Helm chart.",
   "components.packaged": (by: string, chart: string) =>
     `A built-in ${by} component. To change its settings, create a HelmChartConfig named ${chart}.`,
   "components.packagedHow": "Example",
@@ -1563,6 +1732,8 @@ export const en = {
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
   "components.notSet": "Default",
+  "components.onePerLine": "One per line.",
+  "components.badItem": (item: string) => `“${item}” is not in the right format.`,
   "components.next": "Next",
   "components.check": "Review changes",
   "components.changeValues": "Change values",
@@ -1584,34 +1755,6 @@ export const en = {
   "components.howToInstall": "How to install",
   "settings.homepage": "Home page",
   "settings.opensInNewTab": "(opens in a new tab)",
-  "category.traffic": "Traffic",
-  "category.observability": "Observability",
-  "category.scaling": "Scaling",
-  "category.security": "Security",
-  "category.data": "Data",
-  "category.operations": "Operations",
-  "category.other": "Other",
-  "cap.builds": "Image builds",
-  "cap.certificates": "Certificates",
-  "cap.config-reload": "Restart on config change",
-  "cap.databases": "Databases",
-  "cap.event-autoscaling": "Event autoscaling",
-  "cap.image-updates": "Image updates",
-  "cap.ingress": "Ingress",
-  "cap.intrusion-prevention": "Intrusion prevention",
-  "cap.logs": "Log storage",
-  "cap.metrics": "Metrics",
-  "cap.node-updates": "Node updates",
-  "cap.object-storage": "Object storage",
-  "cap.observability-operator": "Monitoring operator",
-  "cap.postgres": "PostgreSQL databases",
-  "cap.remote-access": "Remote access",
-  "cap.replicated-storage": "Replicated storage",
-  "cap.resource-recommendations": "Resource recommendations",
-  "cap.runtime-security": "Runtime security",
-  "cap.uptime-probes": "Uptime probes",
-  "cap.volume-backup": "Volume backups",
-  "cap.vulnerability-scanning": "Vulnerability scanning",
   // Objects and YAML
   "project.entry.objects": "Objects",
   // A project's namespace
@@ -1978,13 +2121,13 @@ export const en = {
   "plan.outcome.up.count": (n: number) => `${n} stay up`,
   "plan.effect.recreate": "Stops every replica, then starts new ones",
   "plan.effect.onDelete": "Waits until its replicas are deleted",
-  "plan.effect.dataStays": "Data stays on its volume",
+  "plan.effect.dataStays": "Data stays on its disk",
   "plan.cost.dataStaysOne": (name: string, paths: string) =>
-    `The data of ${name} in ${paths} stays on its volume.`,
+    `The data of ${name} in ${paths} stays on its disk.`,
   "plan.cost.dataStays": (n: number) =>
     n === 1
-      ? "Data on the volume stays."
-      : `Data stays on the volumes of the ${n} services that have one.`,
+      ? "Data on the disk stays."
+      : `Data stays on the disks of the ${n} services that have one.`,
   "plan.cost.undo": "Once applied, Undo in the notification scales back.",
   "risk.interrupts": (names: string, n: number) =>
     `${names} may be down briefly while ${n === 1 ? "its" : "their"} replicas are replaced.`,
@@ -1993,7 +2136,8 @@ export const en = {
   "risk.deletesKeys": "A deleted value can't be restored here.",
   "risk.rollback":
     "Changes to the image, variables, resources and other settings made after that revision are undone.",
-  "risk.storage": "A volume can't shrink, and a new or moved mount replaces the replicas.",
+  "risk.storage":
+    "A disk can't shrink once it grows, and changing its mount path replaces the replicas.",
   "risk.removesDomain": "Requests to a removed domain no longer reach this project.",
   "risk.opensPort": "Anyone on the internet can connect to it, without a password from Zeabur.",
   "risk.deletes": "Deleting can't be undone.",
@@ -2035,11 +2179,11 @@ export const en = {
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} reads config files or secrets: a rollback leaves their contents as they are.`,
   "warn.storageClassUnknown": (claim: string) =>
-    `Unable to read the volume's StorageClass (${claim}): the cluster decides whether it can grow.`,
+    `Unable to read the disk's StorageClass (${claim}): the cluster decides whether it can grow.`,
   "warn.readWriteOnceShared": (workload: string) =>
-    `${workload} runs several replicas, but a ReadWriteOnce volume mounts on one node only. Replicas on other nodes won't start.`,
+    `${workload} runs several replicas, but the disk can be used on one server only. Replicas on other servers won't start.`,
   "warn.readWriteOncePodShared": (workload: string) =>
-    `${workload} runs several replicas, but a ReadWriteOncePod volume serves one replica at a time. The others won't start.`,
+    `${workload} runs several replicas, but the disk (ReadWriteOncePod) serves one replica at a time. The others won't start.`,
   "warn.deletesDependents": (owner: string, names: string) =>
     `Also deletes what ${owner} owns: ${names}.`,
   "warn.deletesOwned": (owner: string, names: string) =>
@@ -2059,16 +2203,16 @@ export const en = {
     "You can't list everything Zeabur made for this database, so some objects may stay. Ask a cluster administrator to delete what is left.",
   "warn.podReplaced": (pod: string, owner: string) =>
     `${owner} starts a new replica in place of ${pod}.`,
-  "warn.claimDataDeleted": (claim: string, volume: string) =>
-    `The volume's data is deleted (${claim}): its PersistentVolume ${volume} has reclaim policy Delete.`,
+  "warn.claimDataDeleted": (claim: string, _volume: string) =>
+    `The files on disk ${claim} are deleted with it.`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
-    `The volume's data stays (${claim}): PersistentVolume ${volume} keeps it (reclaim policy Retain) until an admin removes it.`,
+    `The files on disk ${claim} are not deleted. They stay in the cluster as ${volume} until an administrator removes them.`,
   "warn.claimDataUnlessRetained": (claim: string) =>
-    `The volume's data is deleted with it (${claim}); if the cluster is set to keep it, an admin can still recover it.`,
+    `The files on disk ${claim} are deleted with it. If the cluster is set to keep them, an administrator can still recover them.`,
   "warn.stillUsed": (name: string, names: string, count: number) =>
     `${names} still ${count === 1 ? "reads" : "read"} ${name}: new replicas will not start without it.`,
   "warn.claimStillMounted": (name: string, names: string, count: number) =>
-    `${names} still ${count === 1 ? "mounts" : "mount"} the volume (${name}): Kubernetes removes it once no replica uses it.`,
+    `${names} still ${count === 1 ? "mounts" : "mount"} the disk (${name}): Kubernetes removes it once no replica uses it.`,
   "warn.ingressOpened": (names: string, count: number) =>
     `No longer isolated: ${names} ${count === 1 ? "accepts" : "accept"} traffic from anywhere.`,
   "warn.egressOpened": (names: string) => `No longer limited: ${names} can send traffic anywhere.`,
@@ -2165,8 +2309,8 @@ export const en = {
   "confirm.rollback": (revision: number) =>
     `Changes to the image, variables, resources and other settings made after revision ${revision} are undone.`,
   "confirm.notRolledBack": "A rollback leaves config file and secret contents as they are.",
-  "confirm.noShrink": "A volume can't shrink after it grows.",
-  "confirm.addVolume": (size: string, service: string) => `${service} gets a new ${size} volume.`,
+  "confirm.noShrink": "A disk can't shrink after it grows.",
+  "confirm.addVolume": (size: string, service: string) => `${service} gets a new ${size} disk.`,
   "confirm.addVolumeIn": (size: string, service: string, container: string) =>
     `${service} gets a new ${size} volume, mounted in its container ${container}.`,
   "confirm.moveMount": (service: string, from: string, to: string) =>
@@ -2175,9 +2319,9 @@ export const en = {
   "confirm.writable": (path: string, service: string) => `Make ${path} writable in ${service}.`,
   "confirm.mount": (service: string) => `Change a mount of ${service}.`,
   "confirm.removeVolume": (service: string, path: string) =>
-    `${service} stops mounting ${path}. The volume and the data on it stay; to free the space, delete its disk under Objects.`,
+    `${service} stops mounting ${path}. The disk and the data on it stay; to free the space, delete its disk under Objects.`,
   "confirm.swapClaim": (service: string, from: string, to: string) =>
-    `${service} stops, then starts again with volume ${to} in place of ${from}. It is down for a short time.`,
+    `${service} stops, then starts again with disk ${to} in place of ${from}. It is down for a short time.`,
   "confirm.probeSet.readiness": (
     service: string,
     check: string,
@@ -2298,13 +2442,13 @@ export const en = {
   "action.removeDomain": "Remove domain",
   "action.rollback": (revision: number) => `Roll back to revision ${revision}`,
   "action.grow": (size: string) => `Grow to ${size}`,
-  "action.addVolume": "Add volume",
+  "action.addVolume": "Add disk",
   "action.saveMount": "Save mount",
   "action.removeVariable": "Remove variable",
-  "action.removeVolume": "Remove volume",
-  "action.swapClaim": "Switch volume",
-  "action.deleteVolume": "Delete volume",
-  "action.saveVolumes": "Save volumes",
+  "action.removeVolume": "Remove disk",
+  "action.swapClaim": "Switch disk",
+  "action.deleteVolume": "Delete disk",
+  "action.saveVolumes": "Save disks",
   "action.saveHealthChecks": "Save health checks",
   "action.scale": (replicas: number) => `Scale to ${replicas}`,
   "action.scaleMany": (n: number) => `Scale ${n} services`,
@@ -2443,17 +2587,13 @@ export const en = {
   "form.probePreset": (port: string) => `HTTP on ${port}`,
   "form.requestAboveLimit": "The reserved amount can't be more than the maximum.",
   "form.computeBlocked": "Fix compute to save.",
-  "form.size": "Size",
-  "form.sizeHint": "A volume can grow but never shrink.",
   "form.readOnly": "Read-only",
-  "form.addVolume": "Add a volume",
-  "form.volumeName": "Name",
-  "form.statefulVolumes": "A StatefulSet's volumes are set when it is created.",
+  "form.statefulVolumes": "The disks of a StatefulSet are set when it is created.",
   "form.advanced": "Advanced",
   "form.claimName": "Disk name",
   "form.claimNameHint": "Creates a new disk. The name must not be in use already.",
   "form.accessMode": "Access mode",
-  "form.accessModeHint": "Many-node modes need storage that supports them.",
+  "form.accessModeHint": "Modes for several servers need storage that supports them.",
   "ops.managedEdit": (tool: string) => `Managed by ${tool}: change it at its source`,
 
   // Editing
@@ -2677,7 +2817,7 @@ export const en = {
   "backups.settings.object": "Schedule",
   "backups.settings.provider": "Backup tool",
   "backups.settings.keys": "Storage keys",
-  "backups.volume.inProject": "The project backup also includes this volume.",
+  "backups.volume.inProject": "The project backup also includes this disk.",
   "backups.paused": "Paused",
   "backups.succeeded": "Succeeded",
   "backups.partiallyFailed": "Partly failed",
@@ -2686,9 +2826,9 @@ export const en = {
   "backups.unknown": "Unknown",
   "backups.veleroVolumesNeedSnapshots": "volume data only with snapshots",
   "backups.scheduledOf": (scheduled: number, total: number) => `${scheduled}/${total} scheduled`,
-  "backups.volume.set": "Back up this volume",
+  "backups.volume.set": "Back up this disk",
   "backups.volume.body":
-    "This volume's files are copied to S3-compatible storage on a schedule. The keys and the repository password stay in a secret of this project, and the backups keep running without Zeabur.",
+    "This disk's files are copied to S3-compatible storage on a schedule. The keys and the repository password stay in a secret of this project, and the backups keep running without Zeabur.",
   "backups.volume.folderHint": (folder: string) => `${folder} when left empty.`,
   "backups.volume.keepLast": "Keep the newest",
   "backups.volume.keepDaily": "Keep daily, in days",
@@ -2697,7 +2837,7 @@ export const en = {
   "backups.volume.password": (secret: string) =>
     `Zeabur makes a repository password and keeps it in the secret ${secret}. Without it the backups can't be read, so keep a copy somewhere else.`,
   "backups.volume.root":
-    "The service runs as root, so its backups do too and can read every file of the volume.",
+    "The service runs as root, so its backups do too and can read every file of the disk.",
   "backups.volume.user": (user: number) =>
     `Backups run as user ${user}, as the service does, so they meet Strict security.`,
   "backups.volume.imageUser":
@@ -2709,9 +2849,9 @@ export const en = {
   "backups.volume.planStop": (claim: string) => `Stop backups of ${claim}`,
   "backups.volume.stopSaid": (claim: string, secret: string) =>
     `${claim} is no longer backed up. The backups taken stay in the bucket, and secret ${secret} keeps the password that restores them.`,
-  "backups.volume.long": "This volume can't be backed up: its name is longer than 63 characters.",
+  "backups.volume.long": "This disk can't be backed up: its name is longer than 63 characters.",
   "backups.volume.notInstalled":
-    "This cluster can't back up volumes yet. An administrator can install what it needs.",
+    "This cluster can't back up disks yet. An administrator can install what it needs.",
   "backups.volume.openK8up": "Open the component",
   "backups.volume.planNow": (claim: string) => `Back up ${claim} now`,
   "backups.volume.keeps": (list: string) => `keeps ${list}`,
@@ -2730,14 +2870,14 @@ export const en = {
   "volumeRestore.swapDowntime": (service: string) =>
     `${service} stops, then starts again, so it is down for a short time.`,
   "volumeRestore.keep": (claim: string) =>
-    `The original volume ${claim} is kept. Delete it when you no longer need it.`,
+    `The original disk ${claim} is kept. Delete it when you no longer need it.`,
   "volumeRestore.startTitle": (service: string) => `Start ${service}`,
   "volumeRestore.inPlaceTitle": (claim: string) => `Restore ${claim} in place`,
-  "volumeRestore.newTitle": (claim: string) => `New volume from a backup point of ${claim}`,
+  "volumeRestore.newTitle": (claim: string) => `New disk from a backup point of ${claim}`,
   "volumeRestore.asUser": "The restore runs as the same user as the backups.",
   "volumeRestore.warnRepo":
     "Anyone who can restore can read every backup in this project's backup repository.",
-  "volumeRestore.name": "New volume name",
+  "volumeRestore.name": "New disk name",
   "volumeRestore.sameAs": (size: string, storageClass: string) =>
     `Same size and storage class as the original: ${size}, ${storageClass}.`,
   "volumeRestore.badName": "Lowercase letters, digits and hyphens, and not the original's name.",
@@ -4317,12 +4457,12 @@ export const en = {
   "gate.action.changeConfig": "change config files",
   "gate.action.changeDomains": "change domains",
   "gate.action.createServices": "add Kubernetes Services",
-  "gate.action.changeStorage": "change volumes",
+  "gate.action.changeStorage": "change disks",
   "gate.action.changeDatabases": "change databases",
   "gate.action.changeObjectStorage": "change object storage",
   "gate.action.backUpDatabases": "back up databases",
-  "gate.action.backUpVolumes": "back up volumes",
-  "gate.action.restoreVolumes": "restore volumes",
+  "gate.action.backUpVolumes": "back up disks",
+  "gate.action.restoreVolumes": "restore disks",
   "gate.action.openTerminal": "open a terminal",
   "gate.action.portForward": "forward ports",
   "gate.action.changeNetworkPolicies": "change NetworkPolicies",
@@ -4776,7 +4916,7 @@ export const en = {
   "settings.group.source": "Source and version",
   "settings.group.compute": "Replicas and resources",
   "settings.group.resources": "Resources",
-  "settings.group.storage": "Volumes and schedules",
+  "settings.group.storage": "Disks and schedules",
   "settings.group.run": "How it runs",
   "settings.group.name": "Name",
   "settings.group.nameAndDelete": "Name and deletion",
@@ -4813,16 +4953,13 @@ export const en = {
   "form.probeAsks": (how: string, port: string) => `${how} on port ${port}`,
   "form.probeNow": (check: string, every: string, failures: string) =>
     `${check}, every ${every} s, fails after ${failures} in a row`,
-  "storage.none": "No volumes. Files are lost when the service restarts.",
-  "storage.said.added": (path: string) => `Add volume ${path}`,
+  "storage.none": "No disk. Files are lost when the service restarts.",
   "storage.said.removed": (path: string) => `Unmount ${path}`,
-  "storage.said.changed": (path: string, changes: string) => `Volume ${path}: ${changes}`,
-  "storage.dropNew": "Don't add",
-  "storage.unmounts": "Unmounts when applied; its data stays",
-  "storage.unmount": "Unmount volume",
+  "storage.said.changed": (path: string, changes: string) => `Disk ${path}: ${changes}`,
+  "storage.unmounts": "Unmounts when applied; its files stay",
+  "storage.unmount": "Unmount disk",
   "storage.unmountHint":
-    "The service no longer sees these files. The volume and its data stay in the project.",
-  "storage.editTitle": (path: string) => `Edit volume ${path}`,
+    "The service no longer sees these files. The disk and its files stay in the project.",
   "buildSource.fromSource": "Build from source",
   "stopBuilding.hint": "The service keeps the image it runs now.",
   "stopBuilding.stop": "Stop building",
@@ -5369,6 +5506,10 @@ export const en = {
   "sentence.release.setting.containerOrder": () => "Order of containers",
   "sentence.release.setting.field": (p: P) =>
     `Other setting ${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.timeline.changed.created": () => "Created",
+  "sentence.timeline.changed.replicas": () => "Number of replicas changed",
+  "sentence.timeline.changed.deployed": () => "New version deployed",
+  "sentence.timeline.changed.settings": () => "Settings changed",
   "sentence.timeline.release": (p: P) =>
     `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
   "sentence.timeline.write.zeabur": (p: P) => `Zeabur last changed ${p.fields || "it"}.`,
@@ -5464,11 +5605,11 @@ export const en = {
   "preview.interrupts": "It may be down briefly.",
   "preview.dataLoss": "Data this loses",
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
-    `Deletes the volume ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
+    `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
   "preview.loss.statefulSet": (name: string, claim: string) =>
-    `${name} deletes the volumes it made from ${claim}, with their data.`,
+    `${name} deletes the disks it made from ${claim}, with their data.`,
   "preview.removals": "Settings this removes",
   "preview.removal": (path: string, name: string) => `Removes ${path} from ${name}, now`,
   "preview.leftOut": "(left out of your edit)",

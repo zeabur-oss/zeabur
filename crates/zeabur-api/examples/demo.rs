@@ -858,6 +858,16 @@ fn scenes() -> Vec<String> {
         .collect()
 }
 
+/// A Deployment of a component, with its one replica ready.
+fn component_workload(namespace: &str, name: &str, labels: &Value) -> DynamicObject {
+    from(json!({
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": name, "namespace": namespace, "labels": labels},
+        "spec": {"replicas": 1},
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+    }))
+}
+
 fn demo_components() -> Vec<DynamicObject> {
     let mut components: Vec<DynamicObject> = vec![
         from(
@@ -872,12 +882,28 @@ fn demo_components() -> Vec<DynamicObject> {
         from(
             json!({"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"certificates.cert-manager.io"}}),
         ),
-        from(
-            json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"cert-manager","namespace":"cert-manager","labels":{"app.kubernetes.io/name":"cert-manager","helm.sh/chart":"cert-manager-v1.19.1"}}}),
+        component_workload(
+            "kube-system",
+            "traefik",
+            &json!({"app.kubernetes.io/name": "traefik", "helm.sh/chart": "traefik-41.6.101_up41.6.1"}),
+        ),
+        component_workload(
+            "kube-system",
+            "metrics-server",
+            &json!({"k8s-app": "metrics-server"}),
+        ),
+        component_workload(
+            "cert-manager",
+            "cert-manager",
+            &json!({"app.kubernetes.io/name": "cert-manager", "helm.sh/chart": "cert-manager-v1.19.1"}),
         ),
     ];
     if std::env::var_os("ZEABUR_DEMO_KEEL").is_some() {
-        components.push(from(json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"keel","namespace":"keel","labels":{"app":"keel","helm.sh/chart":"keel-1.0.5"}}})));
+        components.push(component_workload(
+            "keel",
+            "keel",
+            &json!({"app": "keel", "helm.sh/chart": "keel-1.0.5"}),
+        ));
     }
     components
 }
@@ -972,6 +998,8 @@ fn state() -> State {
                 true,
             ),
             ServedResource::readable("upgrade.cattle.io", "v1", "plans", "Plan", true),
+            ServedResource::readable("longhorn.io", "v1beta2", "volumes", "Volume", true),
+            ServedResource::readable("longhorn.io", "v1beta2", "replicas", "Replica", true),
             ServedResource {
                 verbs: ["create", "delete", "get", "list"].map(str::to_owned).to_vec(),
                 ..ServedResource::readable(
@@ -3415,7 +3443,10 @@ fn storage(s: &mut State) {
                 true,
                 "WaitForFirstConsumer",
             ),
-            class("longhorn", "driver.longhorn.io", true, false, "Immediate"),
+            from::<StorageClass>(json!({"metadata": {"name": "longhorn"},
+                "provisioner": "driver.longhorn.io", "allowVolumeExpansion": true,
+                "reclaimPolicy": "Delete", "volumeBindingMode": "Immediate",
+                "parameters": {"numberOfReplicas": "2"}})),
             from::<StorageClass>(json!({"metadata": {"name": "longhorn-local"},
                 "provisioner": "driver.longhorn.io", "allowVolumeExpansion": true,
                 "reclaimPolicy": "Delete", "volumeBindingMode": "Immediate",
@@ -3481,6 +3512,7 @@ fn storage(s: &mut State) {
                     "nodeAffinity": {"required": {"nodeSelectorTerms": [{"matchExpressions": [
                         {"key": "kubernetes.io/hostname", "operator": "In", "values": [node]}]}]}}})
             } else {
+                volumes.extend(longhorn_volume(&volume));
                 json!({"csi": {"driver": "driver.longhorn.io", "volumeHandle": volume}})
             };
             let mut spec = json!({"capacity": {"storage": size}, "accessModes": ["ReadWriteOnce"],
@@ -3494,6 +3526,24 @@ fn storage(s: &mut State) {
         }
     }
     s.dynamic.extend(volumes);
+}
+
+/// Longhorn's objects for a volume with a healthy copy on each of two nodes.
+fn longhorn_volume(name: &str) -> Vec<DynamicObject> {
+    let volume = json!({"apiVersion": "longhorn.io/v1beta2", "kind": "Volume",
+        "metadata": {"name": name, "namespace": "longhorn-system"},
+        "spec": {"numberOfReplicas": 2},
+        "status": {"state": "attached", "robustness": "healthy"}});
+    let replica = |node: &str| {
+        json!({"apiVersion": "longhorn.io/v1beta2", "kind": "Replica",
+            "metadata": {"name": format!("{name}-{node}"), "namespace": "longhorn-system",
+                "labels": {"longhornvolume": name}},
+            "spec": {"active": true, "healthyAt": "2026-10-01T00:00:00Z", "nodeID": node}})
+    };
+    [volume, replica("vps-2"), replica("vps-3")]
+        .into_iter()
+        .map(from)
+        .collect()
 }
 
 /// A registry that takes a folder pushed as an OCI artifact and keeps none of it.

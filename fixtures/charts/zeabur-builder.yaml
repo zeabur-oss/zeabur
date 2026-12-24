@@ -1,4 +1,17 @@
 ---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zot-builder
+  namespace: zot
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: zot}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {port: 5000, protocol: TCP}
+---
 # Signs the CA below; nothing else uses it.
 apiVersion: cert-manager.io/v1
 kind: Issuer
@@ -68,10 +81,10 @@ metadata:
   name: zot
   namespace: zot
   labels:
-    helm.sh/chart: zot-0.1.130
+    helm.sh/chart: zot-0.2.2
     app.kubernetes.io/name: zot
     app.kubernetes.io/instance: zot
-    app.kubernetes.io/version: "v2.1.23"
+    app.kubernetes.io/version: "v2.1.24"
     app.kubernetes.io/managed-by: Helm
 
 ---
@@ -82,10 +95,10 @@ metadata:
   name: zot-config
   namespace: zot
   labels:
-    helm.sh/chart: zot-0.1.130
+    helm.sh/chart: zot-0.2.2
     app.kubernetes.io/name: zot
     app.kubernetes.io/instance: zot
-    app.kubernetes.io/version: "v2.1.23"
+    app.kubernetes.io/version: "v2.1.24"
     app.kubernetes.io/managed-by: Helm
 type: Opaque
 data:
@@ -99,10 +112,10 @@ metadata:
   name: zot
   namespace: zot
   labels:
-    helm.sh/chart: zot-0.1.130
+    helm.sh/chart: zot-0.2.2
     app.kubernetes.io/name: zot
     app.kubernetes.io/instance: zot
-    app.kubernetes.io/version: "v2.1.23"
+    app.kubernetes.io/version: "v2.1.24"
     app.kubernetes.io/managed-by: Helm
 spec:
   type: ClusterIP
@@ -116,6 +129,96 @@ spec:
     app.kubernetes.io/instance: zot
 
 ---
+# Source: zot/templates/extra-objects.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: zot-node
+  namespace: zot
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: zot-node
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: zot-node
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - |
+          set -eu
+          [ -n "$ADDRESS" ] || exec sleep 2147483647
+          case "$ADDRESS" in
+            *:*) at="[$ADDRESS]:5000" ;;
+            *) at="$ADDRESS:5000" ;;
+          esac
+          put() { cmp -s "$1" "$2" && rm "$1" || mv "$1" "$2"; }
+          while :; do
+            for d in rancher/k3s/agent/etc/containerd/certs.d \
+                     rancher/rke2/agent/etc/containerd/certs.d \
+                     kubesolo/containerd/registry; do
+              [ -d "/host/${d%/*}" ] || continue
+              dir="$d/zot.zot.svc:5000"
+              mkdir -p "/host/$dir"
+              cp /ca/ca.crt "/host/$dir/.ca.crt"
+              put "/host/$dir/.ca.crt" "/host/$dir/ca.crt"
+              printf '%s\n' \
+                "server = \"https://$at\"" "" \
+                "[host.\"https://$at\"]" \
+                '  capabilities = ["pull", "resolve"]' \
+                "  ca = \"/var/lib/$dir/ca.crt\"" \
+                > "/host/$dir/.hosts.toml"
+              put "/host/$dir/.hosts.toml" "/host/$dir/hosts.toml"
+            done
+            # Picks up a new CA after cert-manager issues one.
+            sleep 60
+          done
+        command:
+        - sh
+        - -c
+        env:
+        - name: ADDRESS
+          value: ''
+        image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+        name: registry-host
+        resources:
+          limits:
+            memory: 16Mi
+          requests:
+            cpu: 1m
+            memory: 4Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsUser: 0
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - mountPath: /ca
+          name: ca
+          readOnly: true
+        - mountPath: /host
+          name: var-lib
+      tolerations:
+      - operator: Exists
+      volumes:
+      - name: ca
+        secret:
+          items:
+          - key: ca.crt
+            path: ca.crt
+          secretName: zot-tls
+      - hostPath:
+          path: /var/lib
+          type: Directory
+        name: var-lib
+
+---
 # Source: zot/templates/statefulset.yaml
 apiVersion: apps/v1
 kind: StatefulSet
@@ -123,10 +226,10 @@ metadata:
   name: zot
   namespace: zot
   labels:
-    helm.sh/chart: zot-0.1.130
+    helm.sh/chart: zot-0.2.2
     app.kubernetes.io/name: zot
     app.kubernetes.io/instance: zot
-    app.kubernetes.io/version: "v2.1.23"
+    app.kubernetes.io/version: "v2.1.24"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -147,7 +250,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 3fb24c4c9a6540814fa4ea2cba9af8435b474e39add7c5a542cbf0b8d191b5a6
+        checksum/config: 18e447f5f5262ec6c9dfa5ac79862a45940e13cf2b10fddf55c12d8345ad1ccb
       labels:
         app.kubernetes.io/name: zot
         app.kubernetes.io/instance: zot
@@ -167,7 +270,7 @@ spec:
             capabilities:
               drop:
               - ALL
-          image: "ghcr.io/project-zot/zot:v2.1.22@sha256:96cda11459ce6f8c60da3b03f03e9f67fd11b3ae2d82c4c04c92b3c608996080"
+          image: "ghcr.io/project-zot/zot:v2.1.24@sha256:d8e106547699efc16c0267d7ff29efd7b17d93ecfc8c3b4d76437c2a690d9030"
           imagePullPolicy: IfNotPresent
           env:
             null
@@ -188,13 +291,13 @@ spec:
           livenessProbe:
             initialDelaySeconds: 5
             httpGet:
-              path: /livez
+              path: "/livez"
               port: 5000
               scheme: HTTPS
           readinessProbe:
             initialDelaySeconds: 5
             httpGet:
-              path: /readyz
+              path: "/readyz"
               port: 5000
               scheme: HTTPS
           startupProbe:
@@ -257,10 +360,10 @@ metadata:
   name: "zot-test-connection-fails"
   namespace: zot
   labels:
-    helm.sh/chart: zot-0.1.130
+    helm.sh/chart: zot-0.2.2
     app.kubernetes.io/name: zot
     app.kubernetes.io/instance: zot
-    app.kubernetes.io/version: "v2.1.23"
+    app.kubernetes.io/version: "v2.1.24"
     app.kubernetes.io/managed-by: Helm
   annotations:
     "helm.sh/hook": test
@@ -287,10 +390,10 @@ metadata:
   name: "zot-test-connection"
   namespace: zot
   labels:
-    helm.sh/chart: zot-0.1.130
+    helm.sh/chart: zot-0.2.2
     app.kubernetes.io/name: zot
     app.kubernetes.io/instance: zot
-    app.kubernetes.io/version: "v2.1.23"
+    app.kubernetes.io/version: "v2.1.24"
     app.kubernetes.io/managed-by: Helm
   annotations:
     "helm.sh/hook": test
@@ -344,6 +447,11 @@ spec:
             "type": "string"
           },
           {
+            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].status",
+            "name": "Ready",
+            "type": "string"
+          },
+          {
             "jsonPath": ".metadata.creationTimestamp",
             "name": "Age",
             "type": "date"
@@ -352,31 +460,340 @@ spec:
         "name": "v1alpha1",
         "schema": {
           "openAPIV3Schema": {
-            "description": "How Zeabur Builder plans and builds: Dockerfile or Railpack.",
+            "description": "How Zeabur Builder plans and builds: Dockerfile, Railpack or the agent.",
             "properties": {
               "spec": {
                 "description": "A way to build. Every builder reduces to the same shape: an optional planner that writes files\ninto `/workspace/plan`, then a `BuildKit` frontend with options that reads them.",
                 "properties": {
+                  "agent": {
+                    "description": "The agent planner.",
+                    "properties": {
+                      "image": {
+                        "description": "The planner image, pinned by digest in production.",
+                        "maxLength": 512,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "model": {
+                        "description": "The model.",
+                        "properties": {
+                          "auth": {
+                            "description": "How the run signs in to the model API.",
+                            "properties": {
+                              "anthropicFederation": {
+                                "description": "The federation rule, and the service account whose token the run exchanges.",
+                                "properties": {
+                                  "federationRuleId": {
+                                    "description": "The federation rule, `fdrl_…`.",
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "organizationId": {
+                                    "description": "The organization.",
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "serviceAccountId": {
+                                    "description": "Anthropic's service account, `svac_…`, when the rule does not name one.",
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "serviceAccountName": {
+                                    "description": "The Kubernetes service account, in each `Build`'s own namespace, whose token the run\nexchanges.",
+                                    "maxLength": 253,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "workspaceId": {
+                                    "description": "The workspace, `wrkspc_…`, needed when the rule has several.",
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "nullable": true,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "federationRuleId",
+                                  "organizationId",
+                                  "serviceAccountName"
+                                ],
+                                "type": "object"
+                              },
+                              "apiKey": {
+                                "description": "The Secret key that holds the model API key, in each `Build`'s own namespace.",
+                                "properties": {
+                                  "key": {
+                                    "description": "The key.",
+                                    "maxLength": 253,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "description": "The Secret's name.",
+                                    "maxLength": 253,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "name"
+                                ],
+                                "type": "object"
+                              },
+                              "openaiFederation": {
+                                "description": "The identity provider, and the service account whose token the run exchanges.",
+                                "properties": {
+                                  "identityProviderId": {
+                                    "description": "The workload identity provider.",
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "serviceAccountId": {
+                                    "description": "OpenAI's service account the token maps to.",
+                                    "maxLength": 256,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "serviceAccountName": {
+                                    "description": "The Kubernetes service account, in each `Build`'s own namespace, whose token the run\nexchanges.",
+                                    "maxLength": 253,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "identityProviderId",
+                                  "serviceAccountId",
+                                  "serviceAccountName"
+                                ],
+                                "type": "object"
+                              },
+                              "tokenExchange": {
+                                "description": "The token endpoint, its form, and the service account whose token the run exchanges.",
+                                "properties": {
+                                  "audience": {
+                                    "description": "The audience of the projected service account token, such as\n`api://AzureADTokenExchange`.",
+                                    "maxLength": 2048,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "form": {
+                                    "additionalProperties": {
+                                      "maxLength": 1024,
+                                      "type": "string"
+                                    },
+                                    "description": "The other form fields, sent as they are. The `ClusterBuilder` is not a Secret: put no\nsecret here.",
+                                    "maxProperties": 16,
+                                    "type": "object",
+                                    "x-kubernetes-validations": [
+                                      {
+                                        "message": "a form field name is at most 128 characters",
+                                        "rule": "self.all(k, size(k) <= 128)"
+                                      }
+                                    ]
+                                  },
+                                  "serviceAccountName": {
+                                    "description": "The Kubernetes service account, in each `Build`'s own namespace, whose token the run\nexchanges.",
+                                    "maxLength": 253,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "subjectField": {
+                                    "description": "The form field that carries the service account token, such as `client_assertion` or\n`subject_token`.",
+                                    "maxLength": 128,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "description": "The token endpoint, `https://…`.",
+                                    "maxLength": 2048,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "audience",
+                                  "serviceAccountName",
+                                  "subjectField",
+                                  "url"
+                                ],
+                                "type": "object",
+                                "x-kubernetes-validations": [
+                                  {
+                                    "message": "url must start with https://",
+                                    "rule": "self.url.startsWith('https://')"
+                                  },
+                                  {
+                                    "message": "form must not hold subjectField",
+                                    "rule": "!has(self.form) || !(self.subjectField in self.form)"
+                                  }
+                                ]
+                              },
+                              "type": {
+                                "description": "`apiKey`: An API key in a Secret.\n\n`anthropicFederation`: Anthropic's workload identity federation: a service account token for a short-lived\naccess token.\n\n`openaiFederation`: OpenAI's workload identity federation: a service account token for a short-lived access\ntoken.\n\n`tokenExchange`: A token endpoint that takes a service account token in one form field and returns a\nshort-lived access token.",
+                                "enum": [
+                                  "apiKey",
+                                  "anthropicFederation",
+                                  "openaiFederation",
+                                  "tokenExchange"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ],
+                            "type": "object",
+                            "x-kubernetes-validations": [
+                              {
+                                "message": "apiKey is required for type apiKey, and only for it",
+                                "rule": "has(self.apiKey) == (self.type == 'apiKey')"
+                              },
+                              {
+                                "message": "anthropicFederation is required for type anthropicFederation, and only for it",
+                                "rule": "has(self.anthropicFederation) == (self.type == 'anthropicFederation')"
+                              },
+                              {
+                                "message": "openaiFederation is required for type openaiFederation, and only for it",
+                                "rule": "has(self.openaiFederation) == (self.type == 'openaiFederation')"
+                              },
+                              {
+                                "message": "tokenExchange is required for type tokenExchange, and only for it",
+                                "rule": "has(self.tokenExchange) == (self.type == 'tokenExchange')"
+                              }
+                            ]
+                          },
+                          "baseUrl": {
+                            "description": "The model API's base URL, for a proxy or a self-hosted endpoint.",
+                            "maxLength": 2048,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "model": {
+                            "description": "The model, as the provider names it, such as `claude-opus-5-5`.",
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "provider": {
+                            "description": "The provider, by Rig's name, such as `anthropic`, `openai`, `gcp.gemini` or `openrouter`.\nIt sets the endpoint and the API format.",
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "auth",
+                          "model",
+                          "provider"
+                        ],
+                        "type": "object",
+                        "x-kubernetes-validations": [
+                          {
+                            "message": "anthropicFederation needs provider anthropic",
+                            "rule": "self.auth.type != 'anthropicFederation' || self.provider == 'anthropic'"
+                          },
+                          {
+                            "message": "openaiFederation needs provider openai",
+                            "rule": "self.auth.type != 'openaiFederation' || self.provider == 'openai'"
+                          }
+                        ]
+                      },
+                      "resources": {
+                        "description": "CPU and memory for the plan container.",
+                        "nullable": true,
+                        "properties": {
+                          "limits": {
+                            "description": "Limits.",
+                            "nullable": true,
+                            "properties": {
+                              "cpu": {
+                                "description": "CPU, such as `500m`.",
+                                "maxLength": 64,
+                                "nullable": true,
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
+                              },
+                              "memory": {
+                                "description": "Memory, such as `1Gi`.",
+                                "maxLength": 64,
+                                "nullable": true,
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "requests": {
+                            "description": "Requests.",
+                            "nullable": true,
+                            "properties": {
+                              "cpu": {
+                                "description": "CPU, such as `500m`.",
+                                "maxLength": 64,
+                                "nullable": true,
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
+                              },
+                              "memory": {
+                                "description": "Memory, such as `1Gi`.",
+                                "maxLength": 64,
+                                "nullable": true,
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "timeout": {
+                        "description": "How long planning may take. Default `10m`.",
+                        "maxLength": 32,
+                        "nullable": true,
+                        "pattern": "^(([0-9]{1,6}h)?([0-9]{1,6}m)?([0-9]{1,6}s)?[0-9]{1,6}(\\.[0-9]{1,3})?ms|([0-9]{1,6}h)?([0-9]{1,6}m)?[0-9]{1,6}(\\.[0-9]{1,3})?s|([0-9]{1,6}h)?[0-9]{1,6}(\\.[0-9]{1,3})?m|[0-9]{1,6}(\\.[0-9]{1,3})?h)$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "image",
+                      "model"
+                    ],
+                    "type": "object"
+                  },
                   "frontend": {
                     "description": "The frontend that builds the plan.",
                     "properties": {
                       "opts": {
                         "additionalProperties": {
-                          "maxLength": 4096,
+                          "maxLength": 512,
                           "type": "string"
                         },
                         "description": "Frontend options added to every build, as `buildctl --opt key=value`.",
                         "maxProperties": 32,
-                        "type": "object"
+                        "type": "object",
+                        "x-kubernetes-validations": [
+                          {
+                            "message": "an option name is at most 128 characters",
+                            "rule": "self.all(k, size(k) <= 128)"
+                          }
+                        ]
                       },
                       "source": {
-                        "description": "The frontend image for `gateway.v0`, such as\n`ghcr.io/railwayapp/railpack-frontend:v0.43.0`. It must match the planner's version.",
+                        "description": "The frontend image, such as `ghcr.io/railwayapp/railpack-frontend:v0.43.0` for\n`railpack`, whose version must match the planner's, or `docker/dockerfile:1`.",
                         "maxLength": 512,
-                        "nullable": true,
+                        "minLength": 1,
                         "type": "string"
                       },
                       "type": {
-                        "description": "`dockerfile.v0` (built into buildkitd) or `gateway.v0` (an image).",
+                        "description": "`dockerfile.v0`: The Dockerfile frontend in buildkitd.\n\n`gateway.v0`: A frontend image.",
                         "enum": [
                           "dockerfile.v0",
                           "gateway.v0"
@@ -390,14 +807,13 @@ spec:
                     "type": "object",
                     "x-kubernetes-validations": [
                       {
-                        "message": "source is required for gateway.v0 and forbidden for dockerfile.v0",
-                        "rule": "self.type == 'gateway.v0' ? has(self.source) && self.source != '' : !has(self.source)"
+                        "message": "source is required for type gateway.v0, and only for it",
+                        "rule": "has(self.source) == (self.type == 'gateway.v0')"
                       }
                     ]
                   },
-                  "planner": {
-                    "description": "The planner; absent when the builder needs no plan.",
-                    "nullable": true,
+                  "railpack": {
+                    "description": "The Railpack planner.",
                     "properties": {
                       "image": {
                         "description": "The planner image, pinned by digest in production.",
@@ -415,15 +831,17 @@ spec:
                             "properties": {
                               "cpu": {
                                 "description": "CPU, such as `500m`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               },
                               "memory": {
                                 "description": "Memory, such as `1Gi`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               }
                             },
                             "type": "object"
@@ -434,15 +852,17 @@ spec:
                             "properties": {
                               "cpu": {
                                 "description": "CPU, such as `500m`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               },
                               "memory": {
                                 "description": "Memory, such as `1Gi`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               }
                             },
                             "type": "object"
@@ -454,7 +874,7 @@ spec:
                         "description": "How long planning may take. Default `10m`.",
                         "maxLength": 32,
                         "nullable": true,
-                        "pattern": "^([0-9]{1,6}(\\.[0-9]{1,3})?(ms|s|m|h))+$",
+                        "pattern": "^(([0-9]{1,6}h)?([0-9]{1,6}m)?([0-9]{1,6}s)?[0-9]{1,6}(\\.[0-9]{1,3})?ms|([0-9]{1,6}h)?([0-9]{1,6}m)?[0-9]{1,6}(\\.[0-9]{1,3})?s|([0-9]{1,6}h)?[0-9]{1,6}(\\.[0-9]{1,3})?m|[0-9]{1,6}(\\.[0-9]{1,3})?h)$",
                         "type": "string"
                       }
                     },
@@ -464,10 +884,11 @@ spec:
                     "type": "object"
                   },
                   "type": {
-                    "description": "What the planning step does.",
+                    "description": "`dockerfile`: The repository's own Dockerfile; nothing to plan.\n\n`railpack`: Railpack plans; its gateway frontend builds.\n\n`agent`: An agent writes a Dockerfile and trial-builds it; a Dockerfile frontend builds it.",
                     "enum": [
                       "dockerfile",
-                      "railpack"
+                      "railpack",
+                      "agent"
                     ],
                     "type": "string"
                   }
@@ -479,10 +900,159 @@ spec:
                 "type": "object",
                 "x-kubernetes-validations": [
                   {
-                    "message": "planner is required for railpack, and forbidden for dockerfile",
-                    "rule": "self.type == 'dockerfile' ? !has(self.planner) : has(self.planner)"
+                    "message": "railpack is required for type railpack, and only for it",
+                    "rule": "has(self.railpack) == (self.type == 'railpack')"
+                  },
+                  {
+                    "message": "agent is required for type agent, and only for it",
+                    "rule": "has(self.agent) == (self.type == 'agent')"
                   }
                 ]
+              },
+              "status": {
+                "description": "The controller's settings for every build, whatever the builder. Each value is the\ncontroller's command-line setting; a Namespace annotation can change some of them for its\nbuilds.",
+                "nullable": true,
+                "properties": {
+                  "buildCeiling": {
+                    "description": "The most one build may get, whatever a Namespace annotation asks. A missing `cpu` or\n`memory` means no ceiling for it.",
+                    "nullable": true,
+                    "properties": {
+                      "cpu": {
+                        "description": "`--buildkitd-cpu-max`; missing: no ceiling.",
+                        "maxLength": 64,
+                        "nullable": true,
+                        "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                        "x-kubernetes-int-or-string": true
+                      },
+                      "memory": {
+                        "description": "`--buildkitd-memory-max`; missing: no ceiling.",
+                        "maxLength": 64,
+                        "nullable": true,
+                        "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                        "x-kubernetes-int-or-string": true
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "buildDefaults": {
+                    "description": "What one build gets on its namespace's buildkitd when the Namespace annotations\n`builder.zeabur.com/build-cpu` and `builder.zeabur.com/build-memory` do not say otherwise.",
+                    "nullable": true,
+                    "properties": {
+                      "limits": {
+                        "description": "`--buildkitd-cpu-limit` and `--buildkitd-memory-limit`.",
+                        "nullable": true,
+                        "properties": {
+                          "cpu": {
+                            "description": "CPU, such as `100m` or `1`.",
+                            "maxLength": 64,
+                            "nullable": true,
+                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                            "x-kubernetes-int-or-string": true
+                          },
+                          "memory": {
+                            "description": "Memory, such as `256Mi`.",
+                            "maxLength": 64,
+                            "nullable": true,
+                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                            "x-kubernetes-int-or-string": true
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "requests": {
+                        "description": "`--buildkitd-cpu-request` and `--buildkitd-memory-request`.",
+                        "nullable": true,
+                        "properties": {
+                          "cpu": {
+                            "description": "CPU, such as `100m` or `1`.",
+                            "maxLength": 64,
+                            "nullable": true,
+                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                            "x-kubernetes-int-or-string": true
+                          },
+                          "memory": {
+                            "description": "Memory, such as `256Mi`.",
+                            "maxLength": 64,
+                            "nullable": true,
+                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                            "x-kubernetes-int-or-string": true
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "conditions": {
+                    "description": "`Ready` is `True` once the controller that holds the lease has written this status for the\ncurrent generation.",
+                    "items": {
+                      "description": "A status condition, as `metav1.Condition`.",
+                      "properties": {
+                        "lastTransitionTime": {
+                          "description": "When the status last changed (RFC 3339).",
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "A human-readable message.",
+                          "maxLength": 32768,
+                          "type": "string"
+                        },
+                        "observedGeneration": {
+                          "description": "The `metadata.generation` the condition was computed from.",
+                          "format": "int64",
+                          "minimum": 0.0,
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "reason": {
+                          "description": "A `CamelCase` reason.",
+                          "maxLength": 1024,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "status": {
+                          "description": "`True`, `False` or `Unknown`.",
+                          "enum": [
+                            "True",
+                            "False",
+                            "Unknown"
+                          ],
+                          "type": "string"
+                        },
+                        "type": {
+                          "description": "The type.",
+                          "enum": [
+                            "Ready",
+                            "SourceReady",
+                            "BuilderReady",
+                            "Reconciling",
+                            "Stalled",
+                            "Unknown"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "lastTransitionTime",
+                        "reason",
+                        "status",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "defaultConcurrentBuilds": {
+                    "description": "Builds a namespace runs at once when its annotation\n`builder.zeabur.com/max-concurrent-builds` does not say otherwise.",
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "nullable": true,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
               }
             },
             "required": [
@@ -493,7 +1063,10 @@ spec:
           }
         },
         "served": true,
-        "storage": true
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
       }
     ]
   }
@@ -560,7 +1133,7 @@ spec:
             "description": "A Git ref or an uploaded archive that Zeabur Builder keeps built into a container image.",
             "properties": {
               "spec": {
-                "description": "A Git ref to follow, or an uploaded archive, and the image to keep built from it.\n\n```yaml\napiVersion: builder.zeabur.com/v1alpha1\nkind: Build\nmetadata: {name: api, namespace: team-a}\nspec:\n  source: {git: {url: https://github.com/acme/api, ref: main}}\n  builderRef: railpack\n```",
+                "description": "A Git ref to follow, or an uploaded archive, and the image to keep built from it.\n\n```yaml\napiVersion: builder.zeabur.com/v1alpha1\nkind: Build\nmetadata: {name: api, namespace: team-a}\nspec:\n  source: {type: git, git: {url: https://github.com/acme/api, ref: main}}\n  builderRef: railpack\n```",
                 "properties": {
                   "builderRef": {
                     "description": "The `ClusterBuilder`.",
@@ -745,66 +1318,66 @@ spec:
                     "description": "Where the source comes from.",
                     "properties": {
                       "archive": {
-                        "description": "An archive pushed as an OCI artifact to `<registry>/<namespace>/<name>/source`\n(`docs/builds/archive-source.mdx`).",
-                        "nullable": true,
+                        "description": "The archive's digest.",
                         "properties": {
-                          "contextDir": {
-                            "description": "The build context inside the archive.",
-                            "maxLength": 1024,
-                            "nullable": true,
-                            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*$",
-                            "type": "string"
-                          },
                           "digest": {
                             "description": "The artifact's manifest digest. Unset: the `Build` waits for an upload.",
                             "maxLength": 71,
                             "nullable": true,
                             "pattern": "^sha256:[0-9a-f]{64}$",
                             "type": "string"
-                          },
-                          "dockerfile": {
-                            "description": "The Dockerfile, relative to the context, for the `dockerfile` builder. Default\n`Dockerfile`.",
-                            "maxLength": 1024,
-                            "nullable": true,
-                            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*$",
-                            "type": "string"
                           }
                         },
                         "type": "object"
                       },
-                      "credentialsRef": {
-                        "description": "Credentials for a plain Git server: a `kubernetes.io/ssh-auth` Secret (with `known_hosts`)\nor a `kubernetes.io/basic-auth` one, labelled `builder.zeabur.com/git-credentials: \"true\"`.",
+                      "contextDir": {
+                        "description": "The build context inside the source, for monorepos.",
+                        "maxLength": 1024,
                         "nullable": true,
-                        "properties": {
-                          "name": {
-                            "description": "The Secret's name.",
-                            "maxLength": 253,
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "name"
-                        ],
-                        "type": "object"
+                        "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*$",
+                        "type": "string"
+                      },
+                      "dockerfile": {
+                        "description": "The Dockerfile, relative to the context, for the `dockerfile` builder. Default\n`Dockerfile`.",
+                        "maxLength": 1024,
+                        "nullable": true,
+                        "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*$",
+                        "type": "string"
                       },
                       "git": {
-                        "description": "The Git repository.",
-                        "nullable": true,
+                        "description": "The repository, its ref and how to reach it.",
                         "properties": {
-                          "contextDir": {
-                            "description": "The build context inside the repository, for monorepos.",
-                            "maxLength": 1024,
+                          "credentialsRef": {
+                            "description": "Credentials for a plain Git server: a `kubernetes.io/ssh-auth` Secret (with `known_hosts`)\nor a `kubernetes.io/basic-auth` one, labelled `builder.zeabur.com/git-credentials: \"true\"`.",
                             "nullable": true,
-                            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*$",
-                            "type": "string"
+                            "properties": {
+                              "name": {
+                                "description": "The Secret's name.",
+                                "maxLength": 253,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "name"
+                            ],
+                            "type": "object"
                           },
-                          "dockerfile": {
-                            "description": "The Dockerfile, relative to the context, for the `dockerfile` builder. Default\n`Dockerfile`.",
-                            "maxLength": 1024,
+                          "githubApp": {
+                            "description": "Reach the repository through an installation of the cluster's GitHub App, which a cluster\nadmin has allowed for this namespace.",
                             "nullable": true,
-                            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*$",
-                            "type": "string"
+                            "properties": {
+                              "installationId": {
+                                "description": "The installation's id, from `https://github.com/settings/installations/<id>`.",
+                                "format": "int64",
+                                "minimum": 1.0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "installationId"
+                            ],
+                            "type": "object"
                           },
                           "ref": {
                             "default": "HEAD",
@@ -823,42 +1396,39 @@ spec:
                         "required": [
                           "url"
                         ],
-                        "type": "object"
-                      },
-                      "githubApp": {
-                        "description": "Reach the repository through an installation of the cluster's GitHub App, which a cluster\nadmin has allowed for this namespace.",
-                        "nullable": true,
-                        "properties": {
-                          "installationId": {
-                            "description": "The installation's id, from `https://github.com/settings/installations/<id>`.",
-                            "format": "int64",
-                            "minimum": 1.0,
-                            "type": "integer"
+                        "type": "object",
+                        "x-kubernetes-validations": [
+                          {
+                            "message": "set at most one of credentialsRef and githubApp",
+                            "rule": "!(has(self.credentialsRef) && has(self.githubApp))"
+                          },
+                          {
+                            "message": "a githubApp source needs an https URL",
+                            "rule": "!has(self.githubApp) || self.url.startsWith('https://')"
                           }
-                        },
-                        "required": [
-                          "installationId"
+                        ]
+                      },
+                      "type": {
+                        "description": "`git`: A Git repository.\n\n`archive`: An archive pushed as an OCI artifact to `<registry>/<namespace>/<name>/source`\n(`docs/builds/archive-source.mdx`).",
+                        "enum": [
+                          "git",
+                          "archive"
                         ],
-                        "type": "object"
+                        "type": "string"
                       }
                     },
+                    "required": [
+                      "type"
+                    ],
                     "type": "object",
                     "x-kubernetes-validations": [
                       {
-                        "message": "set exactly one of git and archive",
-                        "rule": "has(self.git) != has(self.archive)"
+                        "message": "git is required for type git, and only for it",
+                        "rule": "has(self.git) == (self.type == 'git')"
                       },
                       {
-                        "message": "credentialsRef and githubApp need a git source",
-                        "rule": "has(self.git) || !(has(self.credentialsRef) || has(self.githubApp))"
-                      },
-                      {
-                        "message": "set at most one of credentialsRef and githubApp",
-                        "rule": "!(has(self.credentialsRef) && has(self.githubApp))"
-                      },
-                      {
-                        "message": "a githubApp source needs an https URL",
-                        "rule": "!has(self.githubApp) || (has(self.git) && self.git.url.startsWith('https://'))"
+                        "message": "archive is only for type archive",
+                        "rule": "!has(self.archive) || self.type == 'archive'"
                       }
                     ]
                   },
@@ -874,7 +1444,7 @@ spec:
                         "description": "How often to check the ref. Default `1m`; `10m`, as a safety net, for a `githubApp`\nsource when the controller receives webhooks.",
                         "maxLength": 32,
                         "nullable": true,
-                        "pattern": "^([0-9]{1,6}(\\.[0-9]{1,3})?(ms|s|m|h))+$",
+                        "pattern": "^(([0-9]{1,6}h)?([0-9]{1,6}m)?([0-9]{1,6}s)?[0-9]{1,6}(\\.[0-9]{1,3})?ms|([0-9]{1,6}h)?([0-9]{1,6}m)?[0-9]{1,6}(\\.[0-9]{1,3})?s|([0-9]{1,6}h)?[0-9]{1,6}(\\.[0-9]{1,3})?m|[0-9]{1,6}(\\.[0-9]{1,3})?h)$",
                         "type": "string"
                       },
                       "webhook": {
@@ -921,7 +1491,7 @@ spec:
                 "x-kubernetes-validations": [
                   {
                     "message": "an archive source has no webhook trigger",
-                    "rule": "!has(self.source.archive) || !has(self.triggers.webhook)"
+                    "rule": "self.source.type != 'archive' || !has(self.triggers.webhook)"
                   }
                 ]
               },
@@ -939,7 +1509,7 @@ spec:
                     "type": "array"
                   },
                   "conditions": {
-                    "description": "`SourceReady`, `BuilderReady` and `Ready`.",
+                    "description": "`Ready`, `Reconciling` and `Stalled` as kstatus reads them, with `SourceReady` and\n`BuilderReady` as the causes. `Ready` is `True` only when the newest run of the current\n`metadata.generation` succeeded. `Reconciling` is `False` once a run of the current\ngeneration has finished and none is under way. A `Build` with no `observedGeneration` is a\nnew one, and its first status write marks that the controller has cleared its repositories.",
                     "items": {
                       "description": "A status condition, as `metav1.Condition`.",
                       "properties": {
@@ -976,9 +1546,15 @@ spec:
                           "type": "string"
                         },
                         "type": {
-                          "description": "`Ready`, `SourceReady` or `BuilderReady`.",
-                          "maxLength": 316,
-                          "minLength": 1,
+                          "description": "The type.",
+                          "enum": [
+                            "Ready",
+                            "SourceReady",
+                            "BuilderReady",
+                            "Reconciling",
+                            "Stalled",
+                            "Unknown"
+                          ],
                           "type": "string"
                         }
                       },
@@ -1014,6 +1590,12 @@ spec:
                     "nullable": true,
                     "type": "string"
                   },
+                  "lastRunGeneration": {
+                    "description": "The `metadata.generation` the controller last created a `BuildRun` for. A different\ngeneration builds the revision again; deleting that run does not.",
+                    "format": "int64",
+                    "nullable": true,
+                    "type": "integer"
+                  },
                   "lastRunRevision": {
                     "description": "The revision the controller last created a `BuildRun` for. Deleting that run does not\nbuild the revision again.",
                     "maxLength": 71,
@@ -1045,6 +1627,27 @@ spec:
                     "format": "int64",
                     "nullable": true,
                     "type": "integer"
+                  },
+                  "plan": {
+                    "description": "The plan of the newest successful run with a planner. A new run reuses it while the\n`Build` names the builder that made it, unless the `Build` has\n`builder.zeabur.com/plan: fresh`.",
+                    "nullable": true,
+                    "properties": {
+                      "builder": {
+                        "description": "The `ClusterBuilder` whose planner wrote it.",
+                        "maxLength": 253,
+                        "type": "string"
+                      },
+                      "image": {
+                        "description": "The plan artifact, `<repository>@<digest>`.",
+                        "maxLength": 1024,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "builder",
+                      "image"
+                    ],
+                    "type": "object"
                   },
                   "remoteRevision": {
                     "description": "The commit the ref points at, or the archive's digest.",
@@ -1084,7 +1687,7 @@ spec:
                         "type": "string"
                       },
                       "secretName": {
-                        "description": "The `kubernetes.io/dockerconfigjson` Secret, in the `Build`'s namespace. Its key `token`\nholds the bare token.",
+                        "description": "The `kubernetes.io/dockerconfigjson` Secret, in the `Build`'s namespace. Its key `token`\nholds the bare token. A registry with a CA of its own publishes the CA in the Secret\n`registry-ca` of the builder's namespace.",
                         "maxLength": 253,
                         "type": "string"
                       }
@@ -1159,6 +1762,12 @@ spec:
           {
             "jsonPath": ".status.reason",
             "name": "Reason",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].status",
+            "name": "Ready",
+            "priority": 1,
             "type": "string"
           },
           {
@@ -1239,6 +1848,12 @@ spec:
                     "maxItems": 10,
                     "type": "array"
                   },
+                  "builder": {
+                    "description": "The `ClusterBuilder` the Job built with, read from the Job when the run finishes.",
+                    "maxLength": 253,
+                    "nullable": true,
+                    "type": "string"
+                  },
                   "buildkitdInstance": {
                     "description": "The namespace's buildkitd Pod, such as `buildkitd-team-a-0`, set once the run is admitted.",
                     "maxLength": 253,
@@ -1280,6 +1895,67 @@ spec:
                     "nullable": true,
                     "type": "string"
                   },
+                  "conditions": {
+                    "description": "`Reconciling`, `Stalled` and `Ready`, in kstatus terms. `Reconciling` is `True` while\nthe phase is `Pending`, `Planning` or `Building` and `False` once the run has ended, so\n`kubectl wait --for=condition=Reconciling=False` ends on every outcome; `Stalled` is `True`\non `Failed` and `Cancelled`, with the run's `reason`; `Ready` is `True` on `Succeeded` and\n`False` otherwise. `Stalled` is left out when it does not hold.",
+                    "items": {
+                      "description": "A status condition, as `metav1.Condition`.",
+                      "properties": {
+                        "lastTransitionTime": {
+                          "description": "When the status last changed (RFC 3339).",
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "A human-readable message.",
+                          "maxLength": 32768,
+                          "type": "string"
+                        },
+                        "observedGeneration": {
+                          "description": "The `metadata.generation` the condition was computed from.",
+                          "format": "int64",
+                          "minimum": 0.0,
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "reason": {
+                          "description": "A `CamelCase` reason.",
+                          "maxLength": 1024,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "status": {
+                          "description": "`True`, `False` or `Unknown`.",
+                          "enum": [
+                            "True",
+                            "False",
+                            "Unknown"
+                          ],
+                          "type": "string"
+                        },
+                        "type": {
+                          "description": "The type.",
+                          "enum": [
+                            "Ready",
+                            "SourceReady",
+                            "BuilderReady",
+                            "Reconciling",
+                            "Stalled",
+                            "Unknown"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "lastTransitionTime",
+                        "reason",
+                        "status",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
                   "exposedPorts": {
                     "description": "Ports the image declares in its `ExposedPorts`, as the image config writes them\n(`3000/tcp`), sorted.",
                     "items": {
@@ -1288,6 +1964,59 @@ spec:
                     },
                     "maxItems": 32,
                     "type": "array"
+                  },
+                  "failedStep": {
+                    "description": "The step that failed, also when `steps` leaves it out. `fetch` or `plan` when the run\nstopped while fetching the source or planning.",
+                    "nullable": true,
+                    "properties": {
+                      "cached": {
+                        "description": "Whether it came from cache.",
+                        "type": "boolean"
+                      },
+                      "completionTime": {
+                        "description": "When it finished.",
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "message": {
+                        "description": "Its error.",
+                        "maxLength": 120,
+                        "type": "string"
+                      },
+                      "name": {
+                        "description": "Its name, such as `[2/3] RUN npm ci`.",
+                        "maxLength": 120,
+                        "type": "string"
+                      },
+                      "startTime": {
+                        "description": "When it started.",
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "state": {
+                        "description": "Where it got to.",
+                        "enum": [
+                          "Running",
+                          "Succeeded",
+                          "Failed",
+                          "Unknown"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  "image": {
+                    "description": "The repository the Job pushed the image and the plan to, read from the Job when the run\nfinishes.",
+                    "maxLength": 1024,
+                    "nullable": true,
+                    "type": "string"
                   },
                   "imageDigest": {
                     "description": "The pushed manifest's digest.",
@@ -1314,6 +2043,19 @@ spec:
                     "nullable": true,
                     "type": "string"
                   },
+                  "observedRebuild": {
+                    "description": "The run's own `builder.zeabur.com/rebuild` annotation: the rebuild request it answers.\nNot set for a value longer than 1024 characters.",
+                    "maxLength": 1024,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "omittedSteps": {
+                    "description": "How many earlier steps `steps` leaves out.",
+                    "format": "int64",
+                    "minimum": 1.0,
+                    "nullable": true,
+                    "type": "integer"
+                  },
                   "phase": {
                     "description": "The phases: `Pending → Planning → Building → Succeeded | Failed | Cancelled`.",
                     "enum": [
@@ -1322,7 +2064,8 @@ spec:
                       "Building",
                       "Succeeded",
                       "Failed",
-                      "Cancelled"
+                      "Cancelled",
+                      "Unknown"
                     ],
                     "nullable": true,
                     "type": "string"
@@ -1336,8 +2079,104 @@ spec:
                     "maxProperties": 8,
                     "type": "object"
                   },
+                  "plan": {
+                    "description": "What the `agent` planner reported.",
+                    "nullable": true,
+                    "properties": {
+                      "buildVariables": {
+                        "description": "Variables the build reads as secrets.",
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string"
+                        },
+                        "maxItems": 64,
+                        "type": "array"
+                      },
+                      "detail": {
+                        "description": "What the user must do, when it stopped.",
+                        "maxLength": 1024,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "dockerfile": {
+                        "description": "Where the `agent` planner's Dockerfile came from, in the order it tries them.",
+                        "enum": [
+                          "repository",
+                          "previous",
+                          "agent",
+                          "unknown"
+                        ],
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "inputTokens": {
+                        "default": 0,
+                        "description": "Input tokens over every model call.",
+                        "format": "int64",
+                        "minimum": 0.0,
+                        "type": "integer"
+                      },
+                      "language": {
+                        "description": "Such as `node`.",
+                        "maxLength": 64,
+                        "type": "string"
+                      },
+                      "modelCalled": {
+                        "default": false,
+                        "description": "Whether the model was called.",
+                        "type": "boolean"
+                      },
+                      "outputTokens": {
+                        "default": 0,
+                        "description": "Output tokens over every model call.",
+                        "format": "int64",
+                        "minimum": 0.0,
+                        "type": "integer"
+                      },
+                      "port": {
+                        "description": "The port the app listens on, when the agent wrote the Dockerfile.",
+                        "format": "int32",
+                        "maximum": 65535.0,
+                        "minimum": 1.0,
+                        "nullable": true,
+                        "type": "integer"
+                      },
+                      "runtimeVariables": {
+                        "description": "Variables the app reads when it starts.",
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string"
+                        },
+                        "maxItems": 64,
+                        "type": "array"
+                      },
+                      "stopped": {
+                        "description": "Why the `agent` planner stopped without a Dockerfile.",
+                        "enum": [
+                          "ModelKeyMissing",
+                          "ModelFailed",
+                          "NoAppFound",
+                          "SeveralApps",
+                          "NeedsBuildVariable",
+                          "NeedsPrivateDependency",
+                          "UnsupportedPlatform",
+                          "BudgetSpent",
+                          "BuildKeepsFailing",
+                          "Unknown"
+                        ],
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "version": {
+                        "description": "Such as `24.9`.",
+                        "maxLength": 64,
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "planDigest": {
-                    "description": "The plan used.",
+                    "description": "The plan artifact in `image` the run built with: the one its planner wrote, or the saved\none it restored (`planSource`).",
                     "maxLength": 71,
                     "nullable": true,
                     "pattern": "^sha256:[0-9a-f]{64}$",
@@ -1347,25 +2186,37 @@ spec:
                     "description": "Where a plan came from.",
                     "enum": [
                       "generated",
+                      "saved",
                       "none"
                     ],
                     "nullable": true,
                     "type": "string"
                   },
                   "reason": {
-                    "description": "Why a `BuildRun` waits or failed.",
+                    "description": "Why a `BuildRun` waits or failed, written as its name. The `Build`'s `Ready` condition\nrepeats it.",
                     "enum": [
                       "QuotaExceeded",
+                      "PreviousRunRunning",
+                      "InsufficientResources",
                       "BuildkitdStarting",
+                      "BuildkitdNotStarted",
                       "RegistryCredentialsMissing",
+                      "ModelKeyMissing",
                       "SourceFailed",
                       "PlanFailed",
                       "BuildFailed",
                       "OutOfMemory",
                       "Timeout",
                       "Cancelled",
-                      "InfraError"
+                      "InfraError",
+                      "Unknown"
                     ],
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "slotReleasedAt": {
+                    "description": "When the run last gave its cluster slot back to a run that could start. The queue puts a\nrun that gave its slot back behind every run that did so earlier.",
+                    "format": "date-time",
                     "nullable": true,
                     "type": "string"
                   },
@@ -1374,6 +2225,57 @@ spec:
                     "format": "date-time",
                     "nullable": true,
                     "type": "string"
+                  },
+                  "steps": {
+                    "description": "The last build steps, in the order they started. Set when the run finishes.",
+                    "items": {
+                      "description": "One build step: a `BuildKit` vertex, or `fetch` or `plan`.",
+                      "properties": {
+                        "cached": {
+                          "description": "Whether it came from cache.",
+                          "type": "boolean"
+                        },
+                        "completionTime": {
+                          "description": "When it finished.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Its error.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "Its name, such as `[2/3] RUN npm ci`.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "startTime": {
+                          "description": "When it started.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "state": {
+                          "description": "Where it got to.",
+                          "enum": [
+                            "Running",
+                            "Succeeded",
+                            "Failed",
+                            "Unknown"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "state"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 20,
+                    "type": "array"
                   },
                   "tags": {
                     "description": "The tags pushed.",
@@ -1505,6 +2407,11 @@ data:
         "ghcr.io/railwayapp/railpack-frontend",
       ]
 
+    [registry."zot.zot.svc:5000"]
+      # The Secret registry-ca, which the controller keeps current. buildkit keeps the TLS clients
+      # it pulls with, so the controller restarts buildkitd when the CA changes.
+      ca = ["/etc/buildkit-registry-ca/ca.crt"]
+
 ---
 # Source: zeabur-builder/templates/rbac.yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -1519,26 +2426,49 @@ rules:
     resources: [builds, buildruns, clusterbuilders]
     verbs: [get, list, watch, create, delete]
   - apiGroups: [builder.zeabur.com]
-    resources: [builds/status, buildruns/status]
+    resources: [builds/status, buildruns/status, clusterbuilders/status]
     verbs: [get, patch]
+  # Jobs are watched in every namespace by label, which RBAC cannot narrow. Creating and deleting
+  # them is in the builder-zeabur-builder-namespace role below.
   - apiGroups: [batch]
     resources: [jobs]
-    verbs: [get, list, watch, create, delete]
+    verbs: [get, list, watch]
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list, watch]
-  # A namespace's max-concurrent-builds annotation, and which namespaces still exist.
+  # A namespace's build annotations, and its UID, the owner of its buildkitd.
   - apiGroups: [""]
     resources: [namespaces]
-    verbs: [get, list]
-  # Credentials and webhook secrets Builds name, the Secrets copied into build namespaces, and
-  # upload tokens. Cluster-wide get is wider than needed (open issue in docs/reference/status.mdx).
+    verbs: [get]
+  # The ServiceAccount a federated agent run exchanges a token of.
   - apiGroups: [""]
-    resources: [secrets]
-    verbs: [get, create, update, delete]
+    resources: [serviceaccounts]
+    verbs: [get]
   - apiGroups: [events.k8s.io]
     resources: [events]
     verbs: [create, patch]
+
+---
+# Source: zeabur-builder/templates/rbac.yaml
+# What the controller does in a namespace that builds: it reads the Secrets a Build names, writes
+# the Secrets it owns (a run's copies and an upload token, each owned by its BuildRun or Build, so
+# Kubernetes deletes them) with create and server-side apply (patch), and creates and deletes
+# build Jobs. It never deletes or replaces a Secret.
+# Cluster-wide get is wider than needed (docs/operations/controller-permissions.mdx).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: builder-zeabur-builder-namespace
+  labels:
+    app.kubernetes.io/name: zeabur-builder
+    app.kubernetes.io/instance: builder
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, patch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, delete]
 
 ---
 # Source: zeabur-builder/templates/rbac.yaml
@@ -1550,6 +2480,19 @@ metadata:
     app.kubernetes.io/name: zeabur-builder
     app.kubernetes.io/instance: builder
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: builder-zeabur-builder}
+subjects:
+  - {kind: ServiceAccount, name: zeabur-builder, namespace: builder-system}
+
+---
+# Source: zeabur-builder/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: builder-zeabur-builder-namespace
+  labels:
+    app.kubernetes.io/name: zeabur-builder
+    app.kubernetes.io/instance: builder
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: builder-zeabur-builder-namespace}
 subjects:
   - {kind: ServiceAccount, name: zeabur-builder, namespace: builder-system}
 
@@ -1573,10 +2516,14 @@ rules:
     verbs: [patch]
   - apiGroups: [""]
     resources: [services]
-    verbs: [get, create, patch, delete]
+    verbs: [get, create, patch]
+  # The Warning events of a buildkitd Pod that does not start, and of its cache claim.
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list]
   - apiGroups: [networking.k8s.io]
     resources: [networkpolicies]
-    verbs: [get, create, patch, delete]
+    verbs: [get, create, patch]
   # The grants, and one record per Build. `create` and `list` cannot be limited to names.
   - apiGroups: [""]
     resources: [configmaps]
@@ -1589,6 +2536,41 @@ rules:
     resources: [leases]
     resourceNames: [zeabur-builder]
     verbs: [get, patch]
+
+---
+# Source: zeabur-builder/templates/rbac.yaml
+# The registry's CA, in the registry's namespace: this one Secret, which the controller follows.
+# list and watch name it with a field selector.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: builder-zeabur-builder-registry-ca
+  namespace: zot
+  labels:
+    app.kubernetes.io/name: zeabur-builder
+    app.kubernetes.io/instance: builder
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [zot-tls]
+    verbs: [get, list, watch]
+
+---
+# Source: zeabur-builder/templates/rbac.yaml
+# The CA alone, which the controller publishes: every signed-in user may read it, to trust the
+# registry without reading the registry's own Secret, which also holds its private key.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: zeabur-builder-registry-ca-reader
+  labels:
+    app.kubernetes.io/name: zeabur-builder
+    app.kubernetes.io/instance: builder
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [registry-ca]
+    verbs: [get]
 
 ---
 # Source: zeabur-builder/templates/rbac.yaml
@@ -1625,6 +2607,33 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
+  name: builder-zeabur-builder-registry-ca
+  namespace: zot
+  labels:
+    app.kubernetes.io/name: zeabur-builder
+    app.kubernetes.io/instance: builder
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: builder-zeabur-builder-registry-ca}
+subjects:
+  - {kind: ServiceAccount, name: zeabur-builder, namespace: builder-system}
+
+---
+# Source: zeabur-builder/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: zeabur-builder-registry-ca-reader
+  labels:
+    app.kubernetes.io/name: zeabur-builder
+    app.kubernetes.io/instance: builder
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: zeabur-builder-registry-ca-reader}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:authenticated"}
+
+---
+# Source: zeabur-builder/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
   name: builder-zeabur-builder-token-key
   namespace: zot
   labels:
@@ -1654,26 +2663,29 @@ spec:
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: zeabur-builder
         app.kubernetes.io/instance: builder
+        app.kubernetes.io/name: zeabur-builder
     spec:
       serviceAccountName: zeabur-builder
       securityContext:
         runAsNonRoot: true
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: controller
-          image: "ghcr.io/zeabur-oss/builder@sha256:607ee88132b09fc7d7416b723c4aab3e0ff8fb602794bb8e5f2f92bfe6e21652"
+          image: "ghcr.io/zeabur-oss/builder@sha256:5bc7a0acd2eb4353d2dc52b650e0a638fce433e5414b04f13cd998f0e91f807f"
           imagePullPolicy: IfNotPresent
           args:
             - controller
             - --github-app-secret=github-app
             - --github-app-grants=github-app-installations
-            - --buildkitd-image=docker.io/moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
+            - --buildkitd-image=docker.io/moby/buildkit:v0.34.2@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe
             - --buildkitd-cpu-request=100m
             - --buildkitd-memory-request=256Mi
             - --buildkitd-cpu-limit=1
             - --buildkitd-memory-limit=1Gi
+            - --job-memory-request=128Mi
+            - --job-memory-limit=512Mi
             - --max-concurrent-builds=1
             - --max-cluster-builds=1
             - --buildkitd-cache-size=10Gi
@@ -1684,8 +2696,14 @@ spec:
               valueFrom: {fieldRef: {fieldPath: metadata.name}}
             - name: ZEABUR_BUILDER_DEFAULT_REGISTRY
               value: "zot.zot.svc:5000"
+            - name: ZEABUR_BUILDER_NAMESPACE_ROLE
+              value: "builder-zeabur-builder-namespace"
             - name: ZEABUR_BUILDER_JOB_IMAGE
-              value: "ghcr.io/zeabur-oss/builder-job@sha256:ec4498744f8c25e6164dfb3f907122cc49eab8268b359bc076278e9df8c40aed"
+              value: "ghcr.io/zeabur-oss/builder-job@sha256:3ad65c0d68bda3665a7cda8d30c1fe6377c54ac061a248a7388ee2e76b39e4d5"
+            - name: ZEABUR_BUILDER_REGISTRY_CA
+              value: "zot/zot-tls"
+            - name: ZEABUR_BUILDER_REGISTRY_CA_KEY
+              value: "ca.crt"
             - name: ZEABUR_BUILDER_REGISTRY_TOKEN_KEY
               value: "zot/zot-token-signer"
           securityContext:
@@ -1701,7 +2719,7 @@ spec:
 
 ---
 # Source: zeabur-builder/templates/clusterbuilders.yaml
-# The two builders Zeabur offers. Builds name them in spec.builderRef.
+# The builders Zeabur offers. Builds name them in spec.builderRef.
 apiVersion: builder.zeabur.com/v1alpha1
 kind: ClusterBuilder
 metadata:
@@ -1724,17 +2742,48 @@ metadata:
     app.kubernetes.io/instance: builder
 spec:
   type: railpack
-  planner:
-    image: "ghcr.io/zeabur-oss/builder-railpack@sha256:d9f47ada462fff15020927733e15a5ee48fa5869e44d1192fd8b899eaf31b6b7"
+  railpack:
+    image: "ghcr.io/zeabur-oss/builder-railpack@sha256:854bc441c4327d6e6f2de106f5e239e108fbd695a2b17bbd193da50270130bdf"
   frontend:
     type: gateway.v0
     source: "ghcr.io/railwayapp/railpack-frontend:v0.43.0"
 
 ---
+# Source: zeabur-builder/templates/clusterbuilders.yaml
+apiVersion: builder.zeabur.com/v1alpha1
+kind: ClusterBuilder
+metadata:
+  name: agent
+  labels:
+    app.kubernetes.io/name: zeabur-builder
+    app.kubernetes.io/instance: builder
+spec:
+  type: agent
+  agent:
+    image: "ghcr.io/zeabur-oss/builder-job@sha256:3ad65c0d68bda3665a7cda8d30c1fe6377c54ac061a248a7388ee2e76b39e4d5"
+    # The agent stops itself after 20 minutes.
+    timeout: 25m
+    model:
+      provider: "openai"
+      model: "catalog-e2e"
+      baseUrl: "https://model.invalid/v1"
+      auth:
+        tokenExchange:
+          audience: api://catalog-e2e
+          form:
+            grant_type: urn:ietf:params:oauth:grant-type:token-exchange
+          serviceAccountName: builder-agent
+          subjectField: subject_token
+          url: https://token.invalid/token
+        type: tokenExchange
+  frontend: {type: dockerfile.v0}
+
+---
 # Source: zeabur-builder/templates/admission.yaml
 # The controller can create Jobs in every namespace. A Job it creates must be a build Job: the
-# chart's images, no privilege, no host namespace, port or path, the default ServiceAccount
-# without a token, and not in a system namespace or one that holds the registry's keys.
+# chart's images, no privilege, no host namespace, port or path, no API server token (only a
+# token for a model provider's audience), and not in a system namespace or one that holds the
+# registry's keys.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -1766,7 +2815,7 @@ spec:
         !(request.namespace in ['builder-system', 'zot'])
       message: the controller may not create Jobs in this namespace
     - expression: >-
-        variables.containers.all(c, c.image in ['ghcr.io/zeabur-oss/builder-job@sha256:ec4498744f8c25e6164dfb3f907122cc49eab8268b359bc076278e9df8c40aed', 'ghcr.io/zeabur-oss/builder-railpack@sha256:d9f47ada462fff15020927733e15a5ee48fa5869e44d1192fd8b899eaf31b6b7'])
+        variables.containers.all(c, c.image in ['ghcr.io/zeabur-oss/builder-job@sha256:3ad65c0d68bda3665a7cda8d30c1fe6377c54ac061a248a7388ee2e76b39e4d5', 'ghcr.io/zeabur-oss/builder-railpack@sha256:854bc441c4327d6e6f2de106f5e239e108fbd695a2b17bbd193da50270130bdf'])
       message: a build Job runs only the chart's images
     - expression: >-
         variables.containers.all(c, has(c.securityContext) &&
@@ -1786,19 +2835,25 @@ spec:
         variables.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))
       message: a build Job uses no host network, PID, IPC or port
     - expression: >-
-        !has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.emptyDir) || has(v.secret))
-      message: a build Job mounts only emptyDir and Secret volumes
+        !has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.emptyDir) || has(v.secret) ||
+        (has(v.downwardAPI) && v.downwardAPI.items.all(i, has(i.fieldRef) &&
+        i.fieldRef.fieldPath == "metadata.annotations['builder.zeabur.com/build-plan']")) ||
+        (has(v.projected) && v.projected.sources.all(s, has(s.serviceAccountToken) &&
+        has(s.serviceAccountToken.audience) &&
+        s.serviceAccountToken.audience in ['https://api.anthropic.com', 'https://api.openai.com/v1'])))
+      message: >-
+        a build Job mounts only emptyDir and Secret volumes, its build plan, and service account
+        tokens for a model provider
     - expression: >-
-        (!has(variables.pod.serviceAccountName) || variables.pod.serviceAccountName == 'default') &&
-        (!has(variables.pod.serviceAccount) || variables.pod.serviceAccount == 'default') &&
         has(variables.pod.automountServiceAccountToken) && !variables.pod.automountServiceAccountToken
-      message: a build Job runs as the default ServiceAccount without its token
+      message: a build Job runs without its ServiceAccount's API server token
 
 ---
 # Source: zeabur-builder/templates/admission.yaml
 # The controller can create StatefulSets in this namespace, which allows privileged Pods. A
-# StatefulSet it creates must be a buildkitd: buildkitdImage only, no host namespace, port or
-# path, the default ServiceAccount without a token.
+# StatefulSet it creates must be a buildkitd: buildkitdImage only, in a user namespace, not
+# privileged and with no capabilities but buildkitd's, no host namespace, port or path, the
+# default ServiceAccount without a token.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -1827,8 +2882,15 @@ spec:
   validations:
     - expression: request.namespace == 'builder-system'
       message: the controller creates StatefulSets only in its own namespace
-    - expression: variables.containers.all(c, c.image == 'docker.io/moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c')
+    - expression: variables.containers.all(c, c.image == 'docker.io/moby/buildkit:v0.34.2@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe')
       message: a buildkitd StatefulSet runs only buildkitdImage
+    - expression: >-
+        has(variables.pod.hostUsers) && !variables.pod.hostUsers &&
+        variables.containers.all(c, !has(c.securityContext) || (
+          !(has(c.securityContext.privileged) && c.securityContext.privileged) &&
+          (!has(c.securityContext.capabilities) || !has(c.securityContext.capabilities.add) ||
+            c.securityContext.capabilities.add.all(a, a in ['SYS_ADMIN', 'NET_ADMIN', 'SYS_PTRACE']))))
+      message: a buildkitd StatefulSet runs in a user namespace, not privileged, with only SYS_ADMIN, NET_ADMIN and SYS_PTRACE
     - expression: >-
         !(has(variables.pod.hostNetwork) && variables.pod.hostNetwork) &&
         !(has(variables.pod.hostPID) && variables.pod.hostPID) &&
