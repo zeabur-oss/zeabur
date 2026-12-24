@@ -5150,14 +5150,13 @@ export const en = {
     n === 1 ? "1 service is rolling out." : `${n} services are rolling out.`,
   "home.state.node": (text: string) => `${text}.`,
   "home.state.unchecked": (n: number) =>
-    n === 1 ? "1 project could not be checked." : `${n} projects could not be checked.`,
+    n === 1 ? "1 project could not be fully checked." : `${n} projects could not be fully checked.`,
   "home.state.empty": "No projects yet.",
   "home.unchecked": (n: number) =>
     n === 1
-      ? "1 project could not be checked; its problems are not listed here."
-      : `${n} projects could not be checked; their problems are not listed here.`,
-  "problems.unchecked":
-    "Zeabur couldn't read all of the cluster's state, so a problem may be missing here.",
+      ? "1 project could not be fully checked, so a problem may be missing here."
+      : `${n} projects could not be fully checked, so a problem may be missing here.`,
+  "problems.unchecked": "Zeabur couldn't check everything, so a problem may be missing here.",
   "home.lastKnown": "Last known",
   "home.adoptTitle": "Existing namespaces",
   "home.affects": "Affects",

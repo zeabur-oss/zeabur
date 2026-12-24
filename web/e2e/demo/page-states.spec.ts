@@ -40,14 +40,53 @@ test("Home says that it could not check once a later read of the problems fails"
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")
-  await expect(state).not.toContainText("couldn't read all")
+  await expect(state).not.toContainText("couldn't check everything")
 
   await page.route(problems, (route) => route.abort())
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)
-    await expect(state).toContainText("couldn't read all", { timeout: 500 })
+    await expect(state).toContainText("couldn't check everything", { timeout: 500 })
   }).toPass()
+})
+
+test("Home lists a domain with a wrong or missing record only when the browser does not reach it", async ({
+  page,
+}) => {
+  const attention = page.getByRole("region", { name: "Needs attention" })
+  const elsewhere = attention.getByText(/^billing\.example\.com points to/)
+  const missing = attention.getByText("hello.example.com has no DNS record")
+  const domain = /^https:\/\/(billing|hello)\.example\.com\/$/
+  const open = async () => {
+    const checked = Promise.all(
+      ["billing", "hello"].map((name) => page.waitForRequest(`https://${name}.example.com/`)),
+    )
+    await page.goto("/")
+    await checked
+    await attention.getByRole("button", { name: /more$/ }).click()
+  }
+  await page.route(domain, (route) => route.fulfill({ body: "ok" }))
+  await open()
+  await expect(elsewhere).toHaveCount(0)
+  await expect(missing).toHaveCount(0)
+
+  await page.route(domain, (route) => route.abort())
+  await open()
+  await expect(elsewhere).toBeVisible()
+  await expect(missing).toBeVisible()
+})
+
+test("a domain is tried again while the page stays open", async ({ page }) => {
+  await page.clock.install()
+  const url = "https://billing.example.com/"
+  const listed = page.getByText(/^billing\.example\.com points to/)
+  await page.route(url, (route) => route.abort())
+  await page.goto("/projects/billing")
+  await expect(listed).toBeVisible()
+
+  await page.route(url, (route) => route.fulfill({ body: "ok" }))
+  await page.clock.runFor("01:30")
+  await expect(listed).toHaveCount(0)
 })
 
 test("a database that starts says so once", async ({ page }) => {
