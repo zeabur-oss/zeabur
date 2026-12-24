@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { providerStates } from "@/components/add/compose-drawer"
+import { providerStates } from "@/components/add/compose-form"
 import { engineTemplates } from "@/test/fixtures"
 
 describe("what a Compose file can turn into", () => {

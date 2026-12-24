@@ -11,7 +11,6 @@ import type { Schemas } from "@/api/client"
 import { gitHubAppQuery, grantPlanQuery } from "@/api/github-app"
 import { GitHubAppPlanDialog } from "@/components/github-app-plan"
 import { useT } from "@/i18n"
-import { adding } from "@/lib/adding"
 import { connectStep, withProject, type ConnectStep } from "@/model/github-app"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
@@ -107,7 +106,6 @@ function ClusterLink({ project, label }: { project: string; label: string }) {
       to="/cluster/settings"
       search={{ project }}
       hash="github-app"
-      onClick={() => adding.set(null)}
       className={buttonVariants({ size: "sm", variant: "outline" })}
     >
       {label}

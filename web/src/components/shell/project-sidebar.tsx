@@ -61,6 +61,7 @@ import {
   type Project,
   type Service,
 } from "@/model/service"
+import { storeTitle } from "@/model/rename"
 import {
   Sidebar,
   SidebarContent,
@@ -283,7 +284,7 @@ function ServiceGroups({
         icon={DatabaseIcon}
         current={isDatabase(database)}
         status={database.status}
-        name={database.name}
+        name={storeTitle(database)}
         child={child}
       />
     ) : root.owner ? (
@@ -553,7 +554,7 @@ function ObjectStores({ project }: { project: string }) {
       icon={HardDrivesIcon}
       current={place.objectStorage === store.name}
       status={store.status}
-      name={store.name}
+      name={storeTitle(store)}
     />
   ))
 }

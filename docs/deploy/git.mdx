@@ -3,7 +3,7 @@ title: Build and deploy a service from Git
 description: Connect a Git repository, complete the first build, and choose when new images go live.
 ---
 
-In a project, select **Create service** → **Deploy from Git**, enter the repository and the app's port, then select **Review changes**. After you apply the changes, Zeabur Builder starts the build. The service starts only after the first image is built and deployed.
+In a project, select **Create service** → **Deploy from Git**, enter the repository, then select **Deploy**. Zeabur Builder starts the build. The service starts once the first image is built and deployed.
 
 <Callout type="info" title="Server too small to build?">
 GitHub Actions can build the image for you, so you don't need a bigger server or a separate build machine. Set up CI with [Build with GitHub Actions](https://oss.zeabur.com/docs/builder/builds/github-actions/) in the Zeabur Builder docs, then [deploy the image](./image.mdx) it publishes.
@@ -41,7 +41,7 @@ If you're not using GitHub, select **Git URL** as the source and enter an HTTPS 
 
 Leave **Branch** empty to track the repository's default branch. To always track `main`, enter `main`.
 
-Under **Build with**, choose:
+Zeabur OSS picks how to build a public repository on GitHub: with its Dockerfile when there is one, otherwise with Railpack. To change it, use **Build with** under **More settings**. Zeabur OSS can't look into other repositories, so the form asks you:
 
 - **Railpack**: Let the builder detect the app's language.
 - **Dockerfile**: Use the Dockerfile in the repository.
@@ -49,16 +49,16 @@ Under **Build with**, choose:
 
 Under **More settings**, set **Root directory** to the folder to build, such as `apps/web`. When using Dockerfile, the path in the **Dockerfile** field is relative to this root directory. Leave it empty to use `Dockerfile`.
 
-![Deploy from a Git URL with Railpack, a service name, a port and a public domain](../images/shots/git-form.avif)
+![Deploy from Git: the repository, name and domain on the left, what will be created and the Deploy button on the right](../images/shots/git-form.avif)
 
 </Step>
 <Step>
 
 ### Configure how the service runs
 
-Check the **Name** and enter the **Port**. For example, if the app listens on `8080`, enter `8080`. Zeabur OSS also adds `PORT=8080`. If you've already set `PORT`, Zeabur OSS uses your value.
+Check the **Name**. The port is usually filled in for you: `8080` with Railpack, or the one the Dockerfile declares with `EXPOSE`. When Zeabur OSS can't tell, the form asks for the **Port** the app listens on. Zeabur OSS also adds `PORT` with the same number. If you've already set `PORT`, Zeabur OSS uses your value.
 
-Leave **Port** empty for a background service that doesn't accept connections. To make a website public, turn on **Public domain** and check the domain. For DNS and HTTPS settings, see [Add a public domain](../configure/domains.mdx).
+**Open to the internet** is on when the cluster has a domain for apps. Use the suggested domain or enter your own. For DNS and HTTPS settings, see [Add a public domain](../configure/domains.mdx). For a background service that doesn't accept connections, turn it off and leave **Port** empty under **More settings**.
 
 Under **More settings**, configure these separately:
 
@@ -73,12 +73,12 @@ Under **More settings**, configure these separately:
 
 If you chose a repository from the GitHub list, **Repository access** says “Access through the cluster's GitHub App. No additional setup needed.” Skip this step.
 
-When using **Git URL**, choose the option under **Repository access** that matches the repository:
+For a **Git URL**, choose how to read the repository under **Repository access**. It is in the form when Zeabur OSS can't read the repository by itself, otherwise under **More settings**:
 
 | Option | Action |
 | --- | --- |
 | **Public repository** | Don't add credentials. |
-| **Deploy key** | Zeabur OSS makes the key when you apply. After the apply, copy the **Public key** from the form and use the link beside it to add the key to the repository's deploy keys. Keep read-only access. The service builds once the key is on the repository. |
+| **Deploy key** | Zeabur OSS makes the key when you deploy. Then copy the **Public key** the form shows and use the link beside it to add the key to the repository's deploy keys. Keep read-only access. The service builds once the key is on the repository. |
 | **Access token** | Enter a **Username** and **Token** that can read the repository over HTTPS. Zeabur OSS prefills `x-access-token` for GitHub and `oauth2` for GitLab. |
 
 Deploy keys work with any Git host that supports SSH. Zeabur OSS includes host keys for GitHub and GitLab. For other hosts, paste in the host key first:
@@ -92,11 +92,11 @@ If you enter an HTTPS repository URL, Zeabur OSS connects using `git@host:path.g
 </Step>
 <Step>
 
-### Review and apply
+### Deploy
 
-Select **Review changes** and check the service name, public domain, secrets, and Build.
+**Will be created** beside the form lists what you get. To read every object first, select **View YAML**. Then select **Deploy**. If something needs your decision first, such as a high risk or a warning from the cluster, Zeabur OSS shows the changes and waits for you to confirm them.
 
-After applying the changes, open the service's **Deployments** tab to check the build status, and select **Show details** for the steps of each build: how long each step took, which came from the cache, and which failed. Open a step to read its output; **Raw log** has the full record. Until the first build finishes, the service's image tag is `pending`, and there's no version to run. Ten minutes after a build ends, its build replica and logs are deleted; the step list stays, without the output.
+The service's page opens. Go to the **Deployments** tab to check the build status, and select **Show details** for the steps of each build: how long each step took, which came from the cache, and which failed. Open a step to read its output; **Raw log** has the full record. Until the first build finishes, the service's image tag is `pending`, and there's no version to run. Ten minutes after a build ends, its build replica and logs are deleted; the step list stays, without the output.
 
 </Step>
 </Steps>

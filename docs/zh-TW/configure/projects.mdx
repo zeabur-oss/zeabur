@@ -20,34 +20,22 @@ description: 建立專案，把叢集裡已有的應用程式加進 Zeabur 開�
 
 ## 建立專案
 
-<Steps>
-<Step>
+1. 到**專案**頁，按**新增專案**。
+2. **名稱**填 `hello`，下方會顯示在叢集中的名稱。要用別的名稱，按**修改**。
 
-### 填入名稱
+   ![新增專案視窗，名稱填了 hello](../images/shots/project-new.avif)
 
-到**專案**頁，按**新增專案**。**名稱**填 `hello`。**顯示名稱**可以留白，填了就會取代名稱顯示在畫面上。
+3. 按**建立專案**，畫面會進入建立第一個服務的頁面。
 
-![新增專案視窗，名稱填了 hello](../images/shots/project-new.avif)
+專案可以取任何名稱，例如「Online Shop」，在叢集中的名稱就會是 `online-shop`。這個名稱已經有人使用時，後面會加上數字，例如 `online-shop-2`。名稱裡沒有英文或數字時，表單會請你另外填寫在叢集中的名稱。
 
-專案在叢集裡是一個 Namespace，也就是 Kubernetes 用來分開放置一組服務的空間。專案名稱就是 Namespace 的名稱，所以建立後不能改。同名的 Namespace 已經存在時，表單會提示你改用它，做法見[下一節](#把既有的-namespace-加進-zeabur-開源版)。
+專案在叢集裡是一個 Namespace，也就是 Kubernetes 用來分開放置一組服務的空間。在叢集中的名稱就是 Namespace 的名稱，所以建立後不能改。要使用已經存在的 Namespace，請看[下一節](#把既有的-namespace-加進-zeabur-開源版)。
 
-</Step>
-<Step>
+新專案有這些設定：
 
-### 檢查並建立
-
-按**檢查變更**，畫面會列出 Zeabur 開源版要做的事：
-
-- 建立 `hello` Namespace，加上專案標籤。安全等級設為 `baseline`：服務可以用 root 執行，但不能存取主機。
+- Namespace 有專案標籤，安全等級是 `baseline`：服務可以用 root 執行，但不能存取主機。
 - 沒有另外設定的服務，拿不到連 Kubernetes API 用的權杖。
 - 叢集裡有標了 `zeabur.com/platform: "true"` 的 Namespace 時，還會[隔離這個專案](#隔離其他專案)，其他專案的服務連不進來。
-
-![建立專案 hello 前的確認畫面，說明會建立的 Namespace 與安全性設定](../images/shots/project-new-review.avif)
-
-確認後按**建立**，畫面會進入新的專案。
-
-</Step>
-</Steps>
 
 ## 把既有的 Namespace 加進 Zeabur 開源版
 

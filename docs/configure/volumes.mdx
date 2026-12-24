@@ -83,7 +83,7 @@ If the storage class doesn't support expansion, create a new volume with a class
 
 ### Choose a volume to back up
 
-In the service's **Settings**, find the volume under **Backups** and click **Back up this volume**. If the cluster doesn't have K8up installed, click **Open K8up** and ask an administrator to install it.
+In the service's **Settings**, find the volume under **Backups** and click **Back up this volume**. If the cluster doesn't have K8up installed, click **Open the component** and ask an administrator to install it.
 
 </Step>
 <Step>
@@ -102,7 +102,7 @@ Select a registered S3 destination, or enter the **Endpoint**, **Bucket**, **Acc
 
 If you leave **Folder** blank, it defaults to `<project>/<PVC name>`. For example, the disk `data-redis-0` in project `shop` uses `shop/data-redis-0`.
 
-For **Schedule**, choose **Every day** or **Every week**, then the **Day** for weekly backups and the **Time**, in your browser's time zone. The line below shows the same time in UTC. New backups default to 03:00 UTC every day. The default retention rules are **Keep the newest**: 3, **Keep daily, in days**: 7, and **Keep weekly, in weeks**: 4. K8up removes old backups according to these rules one hour after the backup.
+For **Schedule**, choose **Every day** or **Every week**, then the **Day** for weekly backups and the **Time**, in your browser's time zone. The line below shows the same time in UTC. New backups default to 02:00 every day in your time zone. The default retention rules are **Keep the newest**: 3, **Keep daily, in days**: 7, and **Keep weekly, in weeks**: 4. K8up removes old backups according to these rules one hour after the backup.
 
 </Step>
 <Step>
@@ -135,7 +135,10 @@ Keep a separate copy of `RESTIC_PASSWORD` from the backup secret. This is the re
 
 ## Restore files from a backup
 
-In **Backups**, click **New volume from a backup point** next to a volume with restore points. Choose a point in time, then review and apply. K8up restores the files from that point in time to a new volume, leaving the original volume unchanged. For StatefulSet volumes, use **Stop the service, clear the volume, restore in place** instead.
+In **Backups**, click **Restore** next to a volume with backups. Choose a backup under **Restore to when**, then where the files go:
+
+- **A new disk** restores the files to a new volume and leaves the original unchanged. Check the files, then click **Switch** in the same place to move the service to the new volume. If something is wrong, click **Switch back to the original data**. A StatefulSet always uses its own volumes, so it can't choose this.
+- **The current disk** stops the service, clears the files there now, then puts the backup in their place. The cleared files can't be recovered, so **Clear and restore** opens only after you tick the confirmation. Check the files, then start the service.
 
 If you don't have permission to restore and need an administrator to do it, gather the following:
 
@@ -205,7 +208,7 @@ This secret contains the S3 keys and repository password. Store it in the team's
    kubectl -n shop delete pvc data-restored-1025
    ```
 
-For databases, use **More** → **Export** to download a dump. See [Download a database dump](../deploy/databases.mdx#download-a-database-dump). For data from an earlier point in time, first **Restore as a new database**, then export from the new database.
+For databases, use **More** → **Export** to download a dump. See [Download a database dump](../deploy/databases.mdx#download-a-database-dump). For data from an earlier point in time, first **Restore** it into a new database, then export from the new database.
 
 K8up copies files directly from the volume while the application keeps running. If the volume holds a database that's being written to, the copied files may be inconsistent. Use the [database's own backups](../deploy/databases.mdx) instead. To back up objects across the entire cluster, see [Cluster backups](../cluster/backups.mdx).
 
@@ -364,7 +367,7 @@ The disk's `STATUS` should be `Bound`, and `CAPACITY` shows its current size. Ex
 | The volume stays at **Waiting for storage** | Check the replica and disk events, and confirm that the storage class is available. If the volume's row says **Kept on the node its first replica runs on**, the volume is created only after the replica is scheduled on a node. |
 | A replica can't start after moving to another node | Check whether the volume is tied to a specific node. Data on a local disk doesn't move to the new node with the replica. |
 | Multiple replicas can't mount the volume at the same time | The Deployment's replicas share one disk. With the ReadWriteOnce access mode, only replicas on the same node can mount it. Switch to a storage class and access mode that support multiple nodes. |
-| **This volume name exceeds 63 characters. K8up can't select it with a label.** | Zeabur OSS uses the disk's name as a label value to select the volume. If the name is too long, you can't configure backups here. Ask an administrator to write a K8up Schedule separately. |
+| **This volume can't be backed up: its name is longer than 63 characters.** | Zeabur OSS uses the disk's name as a label value to select the volume. If the name is too long, you can't configure backups here. Ask an administrator to write a K8up Schedule separately. |
 | A backup shows **Failed** or **Partly failed** | Read the run's failure message. Check the S3 keys and whether the backup user can read the files. |
 | No run history after creation | Click **Back up now** to run a backup, then check the status of K8up and the backup replica. |
 | Backup settings or results aren't visible | The backup section explains whether the cluster is missing K8up or you don't have permission to read them. |

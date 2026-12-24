@@ -1,7 +1,7 @@
 import type { ProjectList } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
-import { invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
+import { deployForm, invite, member, openToInternet, planAndApply, signInAdmin } from "./members.ts"
 
 // Deploy an image, then delete it: the delete plan offers what only the service uses (its
 // Kubernetes Service, `-env` Secret, Ingress and volume claim, which is chosen here) and, once
@@ -47,22 +47,18 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
       await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
       await developer.getByRole("button", { name: /^Docker image/ }).click()
-      const drawer = developer.getByRole("dialog", { name: "Deploy an image" })
-      await drawer.getByRole("textbox", { name: "Image" }).fill(image)
-      await drawer.getByRole("textbox", { name: "Name" }).fill(name)
-      await drawer.getByRole("textbox", { name: "Port" }).fill("80")
-      await drawer.getByRole("switch", { name: "Public domain" }).click()
-      const host = drawer.getByRole("textbox", { name: "Public domain" })
-      if ((await host.inputValue()) === "") await host.fill(`${name}.example.test`)
-      await drawer.getByRole("button", { name: "More settings" }).click()
-      await drawer.getByRole("textbox", { name: "Variables" }).fill("GREETING=hello")
-      await drawer.getByRole("switch", { name: "Volume" }).click()
-      await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
-      const plan = developer.getByRole("dialog", { name: `Deploy ${name}` })
-      await expect(plan.getByRole("button", { name: "Back" })).toBeVisible()
-      await plan.getByRole("button").last().click()
-      await expect(plan).toHaveCount(0)
-      await expect(toast(developer, "Applied")).toBeVisible({ timeout: 30_000 })
+      const form = developer.getByRole("main")
+      await form.getByRole("textbox", { name: "Image" }).fill(image)
+      await form.getByRole("textbox", { name: "Name", exact: true }).fill(name)
+      await form.getByRole("button", { name: "More settings" }).click()
+      await form.getByRole("textbox", { name: "Port" }).fill("80")
+      await form.getByRole("textbox", { name: "Variables" }).fill("GREETING=hello")
+      await form.getByRole("switch", { name: "Volume" }).click()
+      await openToInternet(form, `${name}.example.test`)
+      await deployForm(developer)
+      await expect(developer).toHaveURL(new RegExp(`/services/Deployment/${name}`), {
+        timeout: 30_000,
+      })
       made = true
     })
     for (const [service, image, port, profile] of [
@@ -73,19 +69,18 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
         await developer.goto(`/projects/${encodeURIComponent(baselineProject)}`)
         await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
         await developer.getByRole("button", { name: /^Docker image/ }).click()
-        const drawer = developer.getByRole("dialog", { name: "Deploy an image" })
-        await drawer.getByRole("textbox", { name: "Image" }).fill(image)
-        await drawer.getByRole("textbox", { name: "Name" }).fill(service)
-        await expect(drawer.getByRole("textbox", { name: "Port" })).toHaveValue(port, {
+        const form = developer.getByRole("main")
+        await form.getByRole("textbox", { name: "Image" }).fill(image)
+        await form.getByRole("textbox", { name: "Name", exact: true }).fill(service)
+        await form.getByRole("button", { name: "More settings" }).click()
+        await expect(form.getByRole("textbox", { name: "Port" })).toHaveValue(port, {
           timeout: 30_000,
         })
-        await drawer.getByRole("button", { name: "More settings" }).click()
-        await expect(drawer.getByRole("combobox", { name: "Security" })).toHaveText(profile)
-        await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
-        const plan = developer.getByRole("dialog", { name: `Deploy ${service}` })
-        await expect(plan.getByRole("button", { name: "Back" })).toBeVisible()
-        await plan.getByRole("button").last().click()
-        await expect(toast(developer, "Applied")).toBeVisible({ timeout: 30_000 })
+        await expect(form.getByRole("combobox", { name: "Security" })).toHaveText(profile)
+        await deployForm(developer)
+        await expect(developer).toHaveURL(new RegExp(`/services/Deployment/${service}`), {
+          timeout: 30_000,
+        })
         await expect
           .poll(
             async () => {

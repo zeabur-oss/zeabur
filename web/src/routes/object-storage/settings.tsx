@@ -5,18 +5,29 @@ import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
+import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
 import { kindWord, useGrowth } from "@/components/storage-class"
 import { ObjectYaml } from "@/components/store-detail"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { storageProblem } from "@/model/databases"
 import { storeAddress, type ObjectStorage } from "@/model/object-storage"
+import { nameRoot } from "@/model/rename"
 import type { ServiceMode } from "@/routes/search"
 import { ModeSwitch } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 
-/** The volume servers' disk; or, in its YAML view, the operator's object. */
+export const storeRenaming = (store: ObjectStorage): Renaming => ({
+  name: store.name,
+  displayName: store.displayName,
+  fallback: store.name,
+  tool: store.provenance.tool,
+  action: "changeObjectStorage",
+  change: (displayName) => nameRoot(storeAddress(store), displayName),
+})
+
+/** The volume servers' disk and the name; or, in its YAML view, the operator's object. */
 export function ObjectStorageSettings({
   project,
   store,
@@ -28,13 +39,18 @@ export function ObjectStorageSettings({
   mode?: ServiceMode
   onMode: (mode?: ServiceMode) => void
 }) {
+  const renaming = storeRenaming(store)
   return (
     <div className="flex flex-col gap-6">
       <ModeSwitch tab="settings" mode={mode} onMode={onMode} />
       {mode === "yaml" ? (
         <ObjectYaml project={project} address={storeAddress(store)} />
       ) : (
-        <Storage key={store.storage} project={project} store={store} />
+        <>
+          <ManagedNote tool={renaming.tool} />
+          <Storage key={store.storage} project={project} store={store} />
+          <NameGroup project={project} renaming={renaming} />
+        </>
       )}
     </div>
   )

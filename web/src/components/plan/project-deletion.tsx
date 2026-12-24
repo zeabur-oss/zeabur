@@ -19,7 +19,7 @@ import { Button, buttonVariants } from "@zeabur-oss/design-system/components/but
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatAgo } from "@/lib/format"
-import { backUpNowSummary, canBackUpNow } from "@/model/databases"
+import { backUpNowSummary } from "@/model/databases"
 import {
   backupFates,
   dataFate,
@@ -159,7 +159,7 @@ export function ProjectDeletion({
   const databaseAction = (name: string, coverage: Coverage): ReactNode => {
     const database = databases.find((d) => d.name === name)
     if (recentBackup(lastOf(coverage)) || !database) return null
-    if (!canBackUpNow(database.engine) || !database.backups.ready) return null
+    if (!database.backupAbilities?.onDemand || !database.backups.ready) return null
     return backUpButton(() => {
       setFailure(undefined)
       void zeabur

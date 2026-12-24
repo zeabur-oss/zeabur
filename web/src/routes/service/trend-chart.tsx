@@ -1,6 +1,16 @@
 // The ChartConfig carries labels only: shadcn's ChartStyle would write a <style> through
 // `dangerouslySetInnerHTML`, which Trusted Types refuses.
-import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts"
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ReferenceDot,
+  ReferenceLine,
+  XAxis,
+  YAxis,
+  type DotItemDotProps,
+  type SyncMethod,
+} from "recharts"
 
 import { useI18n } from "@/i18n"
 import { MarkShape, type TrendProps } from "@/routes/service/trend-mark"
@@ -13,11 +23,27 @@ import {
 
 function niceCeil(value: number, unit: number): number {
   const units = value / unit
-  if (units <= 0) return unit
+  if (units <= 1) return unit
   const power = 10 ** Math.floor(Math.log10(units))
   for (const step of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8])
     if (step * power >= units) return step * power * unit
   return 10 * power * unit
+}
+
+/** The time of this chart closest to the one pointed at in another, whose steps may differ. */
+const closest: SyncMethod = (ticks, { activeLabel }) => {
+  const off = (index: number) => Math.abs(Number(ticks[index]?.value) - Number(activeLabel))
+  return ticks.reduce((best, _, index) => (off(index) < off(best) ? index : best), 0)
+}
+
+/** A dot where a value has none beside it, which a line would not show. */
+const lonely = (values: (number | null)[], colour: string) => (dot: DotItemDotProps) => {
+  const alone = (values[dot.index - 1] ?? null) === null && (values[dot.index + 1] ?? null) === null
+  return alone && (values[dot.index] ?? null) !== null ? (
+    <circle key={dot.index} cx={dot.cx} cy={dot.cy} r={2} fill={colour} />
+  ) : (
+    <g key={dot.index} />
+  )
 }
 
 /** A line's name may hold a `.`, which Recharts reads as a path. */
@@ -45,6 +71,7 @@ export default function TrendChart({
   format,
   tick,
   unit,
+  most = Infinity,
   label,
 }: TrendProps) {
   const time = useTimeFormats((times.at(-1) ?? 0) - (times[0] ?? 0))
@@ -57,12 +84,13 @@ export default function TrendChart({
   )
   const values = lines.flatMap((line) => line.values).filter((v) => v !== null)
   const top = [...values, ...guides.map((g) => g.value)].reduce((a, b) => Math.max(a, b), 0)
-  const axisTop = niceCeil(top * 1.05, unit)
+  const axisTop = Math.min(niceCeil(top * 1.05, unit), most)
   return (
     <ChartContainer config={config} className="aspect-auto h-44 w-full" aria-label={label}>
       <LineChart
         data={rows}
         syncId="usage"
+        syncMethod={closest}
         accessibilityLayer
         margin={{ top: 12, right: 8, bottom: 0, left: 0 }}
       >
@@ -99,7 +127,6 @@ export default function TrendChart({
           isAnimationActive={false}
           content={
             <ChartTooltipContent
-              indicator="line"
               labelFormatter={(_, payload) => {
                 const at = payload?.[0]?.payload?.time
                 return typeof at === "number" ? time.full(at) : ""
@@ -123,7 +150,7 @@ export default function TrendChart({
             stroke={line.colour}
             strokeOpacity={line.past ? 0.5 : 1}
             strokeWidth={1.5}
-            dot={false}
+            dot={lonely(line.values, line.colour)}
             connectNulls={false}
             isAnimationActive={false}
           />

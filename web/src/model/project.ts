@@ -168,6 +168,20 @@ export function newProjectProblem(
   return taken.includes(name) ? "taken" : undefined
 }
 
+/** The name in the cluster for a project called `title`, with `-2`, `-3`… past those taken; empty
+ * when the title has no Latin letter or digit to make one of. */
+export function projectNameFrom(title: string, taken: readonly string[]): string {
+  const base = title
+    .normalize("NFKD")
+    .replace(/\p{Mark}+/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, rules.ProjectName.maxLength - 3)
+    .replace(/^-+|-+$/g, "")
+  if (base === "" || !taken.includes(base)) return base
+  for (let n = 2; ; n += 1) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
+}
+
 type ProjectSummary = Schemas.ProjectSummary
 
 /** Restarts summed over its services; absent when its workloads were not read. */

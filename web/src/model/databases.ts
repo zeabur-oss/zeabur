@@ -30,7 +30,7 @@ import { getExportDatabaseUrl } from "@/api/zeabur"
 import type { AppTemplate } from "@/model/app-templates"
 import { inputProblem } from "@/model/inputs"
 import type { Translate } from "@/i18n"
-import { type BackupTime, backupTimeOf, DEFAULT_TIME, timeWords } from "@/lib/backup-time"
+import { type BackupTime, backupTimeOf, DEFAULT_TIME, newTime, timeWords } from "@/lib/backup-time"
 import { fits, textProblem } from "@/model/rules"
 import { AWS_KEYS, needsKeys, type S3Target } from "@/model/s3-destinations"
 import type { Event } from "@/model/service"
@@ -407,7 +407,7 @@ export const newBackupTarget = (): BackupTarget => ({
   region: "",
   accessKey: "",
   secretKey: "",
-  time: DEFAULT_TIME,
+  time: newTime(),
   keepDays: KEEP_DAYS.default,
 })
 
@@ -480,11 +480,12 @@ export const creatable = (operators: Schemas.DatabaseOperator[]) =>
 /** The database's engine, for a database that `backsUp`. */
 export const backupEngine = (database: Database) => database.engine as BackupEngine
 
-/** Engines whose backups have no retention: the person sets a lifecycle rule on the bucket. */
-export const keepsEverything = (engine: Engine) => engine === "mysql"
+/** Whether its operator never deletes a backup: the person sets a lifecycle rule on the bucket. */
+export const keepsEverything = (database: Database) =>
+  database.backupAbilities?.keeps === "everything"
 
-/** MOCO writes to a fixed folder, `moco/<namespace>/<name>`. */
-export const fixedFolder = (engine: Engine) => engine === "mysql"
+/** Whether its operator names the folder in the bucket itself: `moco/<namespace>/<name>`. */
+export const fixedFolder = (database: Database) => database.backupAbilities?.folder === false
 
 /** The keys of the backups' Secret, and the key of the region where the Secret holds it. */
 const SECRET_KEYS: Record<
@@ -566,7 +567,7 @@ export function currentTarget(database: Database): BackupTarget {
     ...newBackupTarget(),
     endpoint: store?.endpoint ?? "",
     bucket,
-    path: fixedFolder(database.engine) ? "" : folder,
+    path: fixedFolder(database) ? "" : folder,
     region: store?.region ?? "",
     time,
     keepDays: days || 7,
@@ -638,7 +639,7 @@ const restartsForBackups = (engine: Engine) => engine === "postgresql" || engine
 
 const where = (database: Database, target: BackupTarget) => {
   const namespace = database.origin.namespace ?? ""
-  const path = fixedFolder(database.engine)
+  const path = fixedFolder(database)
     ? `moco/${namespace}/${database.name}`
     : folder(target, database.name)
   return `s3://${target.bucket.trim()}/${path} (${target.endpoint.trim()})`
@@ -650,8 +651,7 @@ function moves(database: Database, target: BackupTarget, current: BackupTarget) 
   return (
     target.bucket.trim() !== current.bucket ||
     target.endpoint.trim() !== current.endpoint ||
-    (!fixedFolder(database.engine) &&
-      folder(target, database.name) !== folder(current, database.name)) ||
+    (!fixedFolder(database) && folder(target, database.name) !== folder(current, database.name)) ||
     (region !== current.region && (region !== "" || !regionInSecret(database.engine)))
   )
 }
@@ -678,7 +678,7 @@ export function backupsSummary(
   return {
     lines: [
       t("db.backup.said", database.name, timeWords(t, target.time), where(database, target)),
-      keepsEverything(database.engine)
+      keepsEverything(database)
         ? t("db.backup.keepsEverything")
         : t("db.backup.saidKeep", target.keepDays),
       ...keysLine(t, database, target, keysExist),
@@ -725,21 +725,6 @@ export function backUpNowSummary(t: Translate, database: Database) {
     action: t("db.backup.now"),
   }
 }
-
-/** Engines that take a backup on demand: MOCO only backs up on its schedule. */
-export const canBackUpNow = (engine: Engine) =>
-  engine === "postgresql" || engine === "mongodb" || engine === "mariadb"
-
-/** A PostgreSQL backup still running after this long is shown as stalled. */
-const STALLED_AFTER_MS = 60 * 60 * 1000
-
-/** A PostgreSQL backup that has run past `STALLED_AFTER_MS`; CloudNativePG starts no other
- * backup of the cluster until it ends. */
-export const isStalled = (database: Database, run: Schemas.BackupRun, now: number) =>
-  database.engine === "postgresql" &&
-  run.outcome === "running" &&
-  !!run.startedAt &&
-  now - Date.parse(run.startedAt) > STALLED_AFTER_MS
 
 /** What removing a backup record does, in the form's words. */
 export function removeBackupSummary(t: Translate, run: Schemas.BackupRun) {

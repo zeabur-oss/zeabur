@@ -13,7 +13,12 @@ import { needsDecision } from "@/model/deploy"
  * that plan are applied. A refused plan is `refusal`, for the form to show. A plan with something
  * to decide opens its review (`dialog`), and nothing is written until the person confirms.
  */
-export function useDeploy(project: string, onDeployed: () => void) {
+export function useDeploy(
+  project: string,
+  onDeployed: () => void,
+  /** What must follow the apply even when the person left the form. */
+  always?: () => void,
+) {
   const t = useT()
   const { locale } = useI18n()
   const navigate = useNavigate()
@@ -26,13 +31,15 @@ export function useDeploy(project: string, onDeployed: () => void) {
   }, [])
   // Someone who left the form meanwhile stays where they are.
   const onApplied = () => {
+    always?.()
     if (mounted.current) onDeployed()
   }
   const planner = usePlanner(project, onApplied, true)
   const [deploying, setDeploying] = useState(false)
   const [refusal, setRefusal] = useState<Problem>()
 
-  const deploy = async (ask: PlanAsk) => {
+  /** Why it was refused, if it was. */
+  const deploy = async (ask: PlanAsk): Promise<Problem | undefined> => {
     setRefusal(undefined)
     setDeploying(true)
     try {
@@ -52,9 +59,36 @@ export function useDeploy(project: string, onDeployed: () => void) {
           onApplied,
         })
     } catch (error) {
-      setRefusal(toProblem(error))
+      const problem = toProblem(error)
+      setRefusal(problem)
+      return problem
+    } finally {
+      setDeploying(false)
     }
-    setDeploying(false)
+    return undefined
   }
   return { deploy, deploying, refusal, dialog: planner.dialog }
+}
+
+/** `useDeploy` for something whose suggested name moves on (`site` → `site-2`) once the first is
+ * listed: what follows gets `made` as it was when the deploy began. */
+export function useDeployOf<T>(
+  project: string,
+  made: T,
+  onDeployed: (made: T) => void,
+  always?: (made: T) => void,
+) {
+  const began = useRef(made)
+  const deployment = useDeploy(
+    project,
+    () => onDeployed(began.current),
+    () => always?.(began.current),
+  )
+  return {
+    ...deployment,
+    deploy: (ask: PlanAsk) => {
+      began.current = made
+      return deployment.deploy(ask)
+    },
+  }
 }
