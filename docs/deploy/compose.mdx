@@ -123,7 +123,7 @@ Without the interface, you can write YAML yourself using the two pages above, or
 
 - Name already exists: this workflow only creates objects. Change the service name in Compose and read the files again, or use another project.
 - A service wasn't created: check whether it has only `build:`. Specify an image that can be pulled, or deploy it separately from Git.
-- The application can't connect to the new database: check references that couldn't be rewritten, renamed hosts, and the actual variable names. Use **Connect to a service** under the database's **Connections** section. See [Databases](databases.mdx).
+- The application can't connect to the new database: check references that couldn't be rewritten, renamed hosts, and the actual variable names. Use **Connect to a service** under **See connection details** on the database's **Overview**. See [Databases](databases.mdx).
 - Previously shared files are missing: imported volumes are independent. Check whether the original Compose file relied on multiple services sharing one volume, then reorganize storage and migrate the files.
 - Only some objects were created: Zeabur OSS creates objects in sequence. If creation fails partway through, objects already created remain in the cluster. Use the results shown in the interface to create the remaining objects or delete the ones already created.
 

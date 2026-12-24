@@ -14,7 +14,7 @@ export function Outside({ project, database }: { project: string; database: Data
   const reason = useGateReason()(useGate(project, "portForward"))
   const steps = outside(project, database)
   const row = (label: string, text: string) => (
-    <OverviewFact key={label} label={label}>
+    <OverviewFact key={label} label={label} wide>
       <FactValue>
         <Mono text={text} />
         <CopyButton value={text} of={label} />

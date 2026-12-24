@@ -72,7 +72,7 @@ function Detail({
 }) {
   if (!value && !instead) return null
   return (
-    <OverviewFact label={label}>
+    <OverviewFact label={label} wide>
       <FactValue>
         {value ? (
           <>

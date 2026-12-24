@@ -74,12 +74,21 @@ const labelled = {
   "zh-CN": { row: "gap-4", label: "w-16" },
 }
 
-export function OverviewFact({ label, children }: { label: ReactNode; children: ReactNode }) {
+export function OverviewFact({
+  label,
+  wide = false,
+  children,
+}: {
+  label: ReactNode
+  /** Room for a longer name, as in a list of its own. */
+  wide?: boolean
+  children: ReactNode
+}) {
   const { locale } = useI18n()
   const { row, label: width } = labelled[locale]
   return (
     <div className={cn("flex min-w-0 px-5 py-2", row)}>
-      <dt className={cn("shrink-0 py-1 text-sm text-secondary", width)}>{label}</dt>
+      <dt className={cn("shrink-0 py-1 text-sm text-secondary", wide ? "w-24" : width)}>{label}</dt>
       <dd className="flex max-w-full min-w-0 flex-1 flex-col items-start gap-0.5">{children}</dd>
     </div>
   )

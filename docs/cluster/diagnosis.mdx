@@ -36,9 +36,9 @@ Zeabur OSS works out which services are affected by matching Ingresses, nodes, a
 
 ## What is wrong with a service
 
-**Overview** starts with the service's state and since when. When something is wrong, the cause and **What to do** follow, with buttons such as **Open logs**, **Change memory**, and **Health checks** that take you straight to the change. Expand **Evidence** to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text.
+**Overview** starts with the service's state and since when. When something is wrong, it gives the cause in one line, how often the service restarted, and a button for the next step, such as **View logs** or **Change memory**. **Why and what to do** opens the rest. Expand **Evidence** there to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text.
 
-Below, **Last log lines** shows what the failing replica wrote last. **Recent history** puts deployments, restarts, memory, and CPU on one time axis of 1 hour, 24 hours, or 7 days, so you can see what changed before the problem began. The time axis needs a metrics store, as [usage history](../configure/logs-terminal.mdx#view-usage) does. Without one, **Recent history** lists the deployments and the last restart of each container.
+Below, **Latest logs** shows what the failing replica wrote last. **Recent history** puts deployments, restarts, memory, and CPU on one time axis of 1 hour, 24 hours, or 7 days, so you can see what changed before the problem began. The time axis needs a metrics store, as [usage history](../configure/logs-terminal.mdx#view-usage) does. Without one, **Recent history** lists the deployments and the last restart of each container.
 
 ![The worker service keeps crashing. Its overview offers logs, a terminal and Copy diagnosis](../images/shots/service-problem.avif)
 
@@ -141,7 +141,7 @@ To send alerts to Slack or email, see [Send cluster alerts to a notification cha
 
 ## Connection checks
 
-The service **Overview** shows each domain with its state: **Reachable**, **Not reachable**, or **Not verified from inside the cluster**. What is wrong with a domain is written below that domain. **Show connection checks** lists each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
+The service **Overview** lists each domain, with a few words when something is wrong. Select them to open **Networking**, where **Domains to check** gives the cause and the fix. **Show connection checks** there lists each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
 
 | Hop | What Zeabur OSS checks | Check with kubectl or another command |
 | --- | --- | --- |
@@ -154,7 +154,7 @@ The service **Overview** shows each domain with its state: **Reachable**, **Not 
 | **Port** | The Service's `targetPort` is the container's port | `kubectl -n shop get svc web -o yaml` |
 | **Ready replicas** | At least one replica is ready | `kubectl -n shop get pods -l app.kubernetes.io/name=web` |
 
-A private address `<service>.<project>.svc.cluster.local` checks only the last three hops. This check doesn't cover whether the program listens on `0.0.0.0` instead of `127.0.0.1`, which is visible only from inside the container. When DNS finds nothing, or finds a different address, the row says **Not verified from inside the cluster**. A CDN or proxy in front of the domain produces that result, and so does DNS inside the cluster that answers differently from DNS outside.
+A private address `<service>.<project>.svc.cluster.local` checks only the last three hops. This check doesn't cover whether the program listens on `0.0.0.0` instead of `127.0.0.1`, which is visible only from inside the container. When DNS finds nothing, or finds a different address, the row says **Couldn't confirm that it can be reached**. A CDN or proxy in front of the domain produces that result, and so does DNS inside the cluster that answers differently from DNS outside.
 
 Each row shows one conclusion. When a domain's DNS record or certificate isn't set up, the row shows the record to add. When the cluster can't verify a domain, the row shows whether your browser reaches it, and the cluster's result moves under **Show connection checks**.
 
@@ -175,6 +175,6 @@ kubectl -n shop describe networkpolicy <name>
 
 After the fix:
 
-- The service's **Overview** shows **Ready**, and its domains are **Reachable**.
+- The service's **Overview** shows **Ready**, and its domains have a green dot.
 - **Cluster** → **Overview** shows **Nothing needs attention.**
 - Every replica from `kubectl -n shop get pods` is `Running`, and the `READY` column is full.

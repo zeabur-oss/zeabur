@@ -156,6 +156,8 @@ interface AboutDiagnosis {
   also?: ReactNode
   /** The address it is about. */
   route?: Schemas.RouteTraceView
+  /** The tab this is shown on, which needs no link to itself. */
+  here?: "networking"
 }
 
 /** A diagnosis on its own: everything the page leaves out beside its cause. */
@@ -178,7 +180,7 @@ export function DiagnosisDrawer({ onClose, ...about }: AboutDiagnosis & { onClos
 }
 
 /** Everything under a diagnosis's cause: why, what to do, and what it was read from. */
-export function DiagnosisBody({ d, service, project, also, route }: AboutDiagnosis) {
+export function DiagnosisBody({ d, service, project, also, route, here }: AboutDiagnosis) {
   const t = useT()
   const write = useSentence()
   const raw = rawRows(t, d, service)
@@ -203,6 +205,7 @@ export function DiagnosisBody({ d, service, project, also, route }: AboutDiagnos
             service={service}
             project={project}
             route={route}
+            here={here}
             copy={copy}
             copyFirst={lead !== undefined}
           />
@@ -222,6 +225,7 @@ function DiagnosisActions({
   service,
   project,
   route,
+  here,
   copy,
   copyFirst,
 }: {
@@ -229,6 +233,7 @@ function DiagnosisActions({
   service: Service
   project: string
   route?: Schemas.RouteTraceView
+  here?: string
   copy: ReactNode
   copyFirst: boolean
 }) {
@@ -240,15 +245,17 @@ function DiagnosisActions({
     <span className="flex flex-wrap items-center gap-1.5">
       {copyFirst ? copy : null}
       <PlannedFix d={d} project={project} service={service} route={route} />
-      <Link
-        {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
-        className={buttonVariants(quiet)}
-      >
-        {action.tab === "logs" ? (
-          <FileTextIcon aria-hidden="true" data-icon="inline-start" />
-        ) : null}
-        {t(action.label)}
-      </Link>
+      {action.tab === here ? null : (
+        <Link
+          {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
+          className={buttonVariants(quiet)}
+        >
+          {action.tab === "logs" ? (
+            <FileTextIcon aria-hidden="true" data-icon="inline-start" />
+          ) : null}
+          {t(action.label)}
+        </Link>
+      )}
       {aboutReplicas(d) ? (
         <LogsAndTerminal
           project={project}

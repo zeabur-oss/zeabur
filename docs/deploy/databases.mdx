@@ -57,7 +57,7 @@ A replica on a local disk runs only on that node. When the node is down, that re
 
 ### Choose services to connect
 
-Under **Connect to a service** in the creation form, select the apps to connect. You can also leave this empty and, once the database is ready, select **Connect to a service** in **Overview**.
+Under **Connect to a service** in the creation form, select the apps to connect. You can also leave this empty and, once the database is ready, select **Connect to a service** under **See connection details** in **Overview**.
 
 Check the **Variable name** and **Variables added**:
 
@@ -177,7 +177,7 @@ Use the corresponding database tools to work with downloaded dumps. **Restore to
 
 ## Connect from outside the cluster
 
-The address on the database's **Overview** works only inside the cluster. To reach the database from your own computer, for example with `psql` or a desktop client, run the commands under **Connect from outside the cluster** on your computer. They use kubectl with your kubeconfig and work for every engine:
+The address on the database's **Overview** works only inside the cluster. To reach the database from your own computer, for example with `psql` or a desktop client, select **See connection details** and run the commands under **Connect from outside the cluster** on your computer. They use kubectl with your kubeconfig and work for every engine:
 
 ```sh
 kubectl -n shop port-forward svc/orders-rw 15432:5432

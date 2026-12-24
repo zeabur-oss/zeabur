@@ -74,7 +74,13 @@ function Checked({
           <StatusDot health={problem.severity} className="shrink-0" />
           <span className="min-w-0 break-words">{write(problem.cause)}</span>
         </p>
-        <DiagnosisBody d={problem} service={service} project={project} route={route} />
+        <DiagnosisBody
+          d={problem}
+          service={service}
+          project={project}
+          route={route}
+          here="networking"
+        />
       </>
     )
   return (
