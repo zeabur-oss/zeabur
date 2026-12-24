@@ -202,22 +202,18 @@ test("the cluster settings are one page, and the old addresses open their sectio
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Settings" }).click()
   await expect(page).toHaveURL(/\/cluster\/settings$/)
-  const contents = page.getByRole("main").getByRole("navigation", { name: "Settings" })
-  await contents.getByRole("link", { name: "Domains" }).click()
-  await expect(page.getByRole("region", { name: "Domains" })).toBeInViewport()
-  await expect(contents.getByRole("link", { name: "Domains" })).toHaveAttribute(
-    "aria-current",
-    "location",
-  )
+  await expect(page.getByRole("region", { name: "Addresses and HTTPS" })).toBeVisible()
 
   await page.goto("/cluster/notifications")
   await expect(page).toHaveURL(/\/cluster\/settings#cluster-notifications$/)
-  await expect(page.getByRole("region", { name: "Notifications", exact: true })).toBeInViewport()
+  await expect(
+    page.getByRole("region", { name: "When the cluster has a problem, notify" }),
+  ).toBeInViewport()
 
   // GitHub sends the browser back to this address with its answer.
   await page.goto("/cluster/github-app?project=shop")
   await expect(page).toHaveURL(/\/cluster\/settings\?project=shop#github-app$/)
-  await expect(page.getByRole("region", { name: "GitHub App" })).toBeInViewport()
+  await expect(page.getByRole("region", { name: "Deploy from GitHub" })).toBeInViewport()
 })
 
 test("the project page puts the failing service first, with a link to its failing pod's logs", async ({

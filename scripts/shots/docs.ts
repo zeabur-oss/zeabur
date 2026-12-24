@@ -758,8 +758,9 @@ test("objects-create-review", async ({ page, shot }) => {
 // DNS, IP allow lists and deleting a project (docs/zh-TW/configure/dns.mdx, ip-limits.mdx, delete-project.mdx).
 test("cluster-domains", async ({ page, shot }) => {
   await page.goto("/cluster/settings#cluster-domains", { waitUntil: "networkidle" })
-  await expect(page.locator("#cluster-domains")).toBeVisible()
-  await shot({ clip: "#cluster-domains" })
+  await page.locator("#cluster-domains button").click()
+  await expect(page.locator('[role="dialog"] dl')).toBeVisible()
+  await shot({ clip: '[role="dialog"]' })
 })
 test("ip-limit-form", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
@@ -817,8 +818,8 @@ test.describe(() => {
 // Cluster settings and diagnosis (docs/zh-TW/cluster/settings.mdx, diagnosis.mdx).
 test("cluster-settings", async ({ page, shot }) => {
   await page.goto("/cluster/settings", { waitUntil: "networkidle" })
-  await expect(page.locator("#cluster-domains li").first()).toBeVisible()
-  await shot({ clip: "main", until: "#cluster-domains" })
+  await expect(page.locator("#cluster-domains")).toBeVisible()
+  await shot({ clip: "main", until: "#cluster-public-addresses" })
 })
 test("home-problems", async ({ page, shot }) => {
   await page.goto("/", { waitUntil: "networkidle" })
@@ -848,7 +849,7 @@ test.describe(() => {
     await page.goto("/cluster/settings#github-app", { waitUntil: "networkidle" })
     await expect(page.locator("#github-app")).toBeVisible()
     await page.locator("#github-app button").first().click()
-    await shot({ clip: "#github-app" })
+    await shot({ clip: '[role="dialog"]' })
   })
 })
 test.describe(() => {
@@ -864,8 +865,8 @@ test.describe(() => {
   test("github-app-grant", async ({ page, shot }) => {
     await page.goto("/cluster/settings#github-app", { waitUntil: "networkidle" })
     await expect(page.locator("#github-app")).toBeVisible()
-    await page.locator("#github-app li button").first().click()
-    await shot({ clip: "#github-app" })
+    await page.locator("#github-app button").first().click()
+    await shot({ clip: '[role="dialog"]' })
   })
 })
 // External Secrets (docs/zh-TW/cluster/external-secrets.mdx): the demo's ExternalSecret `db`, synced from OpenBao.

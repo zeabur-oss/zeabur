@@ -145,24 +145,6 @@ for (const width of [1440, 1960]) {
   })
 }
 
-test("the cluster's settings start their values at one left edge", async ({ page }) => {
-  await page.goto("/cluster/settings")
-  // The other sections list things, they have no labelled values.
-  const sections = page.locator("main section").filter({ has: page.locator("dd") })
-  await expect(
-    page.getByRole("region", { name: "Usage history" }).locator("dd").first(),
-  ).toBeVisible()
-  for (const section of await sections.all()) {
-    const lefts = await section
-      .locator("dd, form")
-      .evaluateAll((values) =>
-        values.map((value) => Math.round(value.getBoundingClientRect().left)),
-      )
-    expect(lefts.length).toBeGreaterThan(0)
-    expect(new Set(lefts).size, `${JSON.stringify(lefts)}`).toBe(1)
-  }
-})
-
 test.describe("in a project with many services", () => {
   test.skip(!crowded, "ZEABUR_E2E_CROWDED is not set")
 
