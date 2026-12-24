@@ -6,7 +6,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
 import { useSeen } from "@/lib/in-view"
 import { store } from "@/lib/stores"
-import { elsewhereIn, verdictOf } from "@/model/address-reach"
+import { domainIn, verdictOf } from "@/model/address-reach"
 import { severity } from "@/model/severity"
 import { CHECK_EVERY, check, checkUrl, due, type BrowserCheck } from "@/model/browser-check"
 
@@ -41,11 +41,11 @@ export function useBrowserChecks(): (address: string, tls: boolean) => BrowserCh
 
 const httpsUrl = (address?: string) => (address ? checkUrl(address, true) : undefined)
 
-/** Whether each of `diagnoses` is a problem: a domain that points elsewhere is checked from the
- * browser once, over https, which a CDN serves also where the cluster does not. */
+/** Whether each of `diagnoses` is a problem: a domain without a DNS record that points here is
+ * checked from the browser once, over https, which a CDN serves also where the cluster does not. */
 export function useVerdicts(diagnoses: Diagnosis[]) {
   const results = checks.useValue()
-  const urls = diagnoses.flatMap((d) => httpsUrl(elsewhereIn(d)) ?? []).join(" ")
+  const urls = diagnoses.flatMap((d) => httpsUrl(domainIn(d)) ?? []).join(" ")
   useEffect(() => {
     for (const url of urls.split(" ").filter(Boolean))
       if (due(checks.get().get(url), Date.now())) start(url)

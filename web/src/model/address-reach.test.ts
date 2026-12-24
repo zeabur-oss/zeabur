@@ -67,6 +67,12 @@ describe("reachOf", () => {
     expect(reachOf(shop, none).as).toBe("elsewhere")
     expect(reachOf(shop, browser("reachable")).as).toBe("reachable")
   })
+
+  test("a domain only this network knows is reached, one nobody reaches has no record", () => {
+    const lab = route("app.example.lan", "unknown", missing)
+    expect(reachOf(lab, browser("reachable"))).toEqual({ as: "reachable", browser: true })
+    expect(reachOf(lab, browser("unreachable"))).toEqual({ as: "invalid", browser: false })
+  })
 })
 
 test("an address that does not work is marked, unless it waits on the service", () => {
@@ -95,7 +101,7 @@ test("only this browser's own findings are added to the server's", () => {
   expect(hosts(new Map([["shop.example.com", "noReplica"]]))).toEqual([])
 })
 
-test("a domain that points elsewhere is a problem unless this browser reaches it", () => {
+test("a domain whose DNS record is missing or points elsewhere is a problem unless this browser reaches it", () => {
   const about = (severity: Schemas.DiagnosisSeverity) =>
     diagnosis({
       kind: "domain",
@@ -104,7 +110,8 @@ test("a domain that points elsewhere is a problem unless this browser reaches it
     })
   expect(verdictOf(about("warn"), browser("reachable"))).toBe("works")
   expect(verdictOf(about("warn"), browser("unreachable"))).toBe("problem")
-  expect(verdictOf(about("fail"), browser("reachable"))).toBe("problem")
+  expect(verdictOf(about("fail"), browser("reachable"))).toBe("works")
+  expect(verdictOf(about("fail"), browser("unreachable"))).toBe("problem")
   expect(verdictOf(diagnosis(), browser("reachable"))).toBe("problem")
 
   expect(verdictOf(about("warn"), none)).toBe("checking")

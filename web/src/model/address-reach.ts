@@ -19,11 +19,13 @@ export function reachOf(route: Route, checks: Checks): Reach {
   const said = (as: Reach["as"], browser = false): Reach => ({ as, browser })
   if (route.status === "ok") return said("reachable")
   const setup = route.domain?.setup
-  if (setup === "invalid") return said("invalid")
+  const unnamed = route.domain?.dns === "missing"
+  if (setup === "invalid" && !unnamed) return said("invalid")
   if (route.status === "failed") return said("unreachable")
   if (setup === "pending") return said("issuing")
   const browser = checks(route.address)?.state
   if (browser === "reachable") return said("reachable", true)
+  if (unnamed) return said("invalid")
   if (setup === "elsewhere") return said("elsewhere")
   return browser === "unreachable" ? said("unreachable", true) : said("unknown")
 }
@@ -53,15 +55,15 @@ export const unreachedHere = (
     return as === "unreachable" && browser && !waiting.has(route.address)
   })
 
-/** The domain that `d` says points elsewhere. A CDN or a proxy in front may bring people to the
- * service all the same, which this browser can tell. */
-export const elsewhereIn = (d: Diagnosis): string | undefined =>
-  d.kind === "domain" && d.severity === "warn" ? d.cause.params?.address : undefined
+/** The domain whose DNS record `d` is about. It may bring people to the service all the same, which
+ * this browser can tell: a CDN or a proxy is in front, or only their own network knows the name. */
+export const domainIn = (d: Diagnosis): string | undefined =>
+  d.kind === "domain" ? d.cause.params?.address : undefined
 
 /** Whether `d` is a problem, given the browser's check of its domain. Until the first check ends
  * nobody knows. */
 export function verdictOf(d: Diagnosis, checks: Checks): "problem" | "works" | "checking" {
-  const address = elsewhereIn(d)
+  const address = domainIn(d)
   if (address === undefined) return "problem"
   const check = checks(address)
   const said = !check || check.state === "checking" ? check?.last : check.state

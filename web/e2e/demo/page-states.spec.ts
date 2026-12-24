@@ -50,25 +50,30 @@ test("Home says that it could not check once a later read of the problems fails"
   }).toPass()
 })
 
-test("Home lists a domain that points elsewhere only when the browser does not reach it", async ({
+test("Home lists a domain with a wrong or missing record only when the browser does not reach it", async ({
   page,
 }) => {
   const attention = page.getByRole("region", { name: "Needs attention" })
-  const listed = attention.getByText(/^billing\.example\.com points to/)
+  const elsewhere = attention.getByText(/^billing\.example\.com points to/)
+  const missing = attention.getByText("hello.example.com has no DNS record")
+  const domain = /^https:\/\/(billing|hello)\.example\.com\/$/
   const open = async () => {
-    const checked = page.waitForRequest("https://billing.example.com/")
+    const checked = Promise.all(
+      ["billing", "hello"].map((name) => page.waitForRequest(`https://${name}.example.com/`)),
+    )
     await page.goto("/")
     await checked
     await attention.getByRole("button", { name: /more$/ }).click()
-    await expect(attention).toContainText("hello.example.com has no DNS record")
   }
-  await page.route("https://billing.example.com/", (route) => route.fulfill({ body: "ok" }))
+  await page.route(domain, (route) => route.fulfill({ body: "ok" }))
   await open()
-  await expect(listed).toHaveCount(0)
+  await expect(elsewhere).toHaveCount(0)
+  await expect(missing).toHaveCount(0)
 
-  await page.route("https://billing.example.com/", (route) => route.abort())
+  await page.route(domain, (route) => route.abort())
   await open()
-  await expect(listed).toBeVisible()
+  await expect(elsewhere).toBeVisible()
+  await expect(missing).toBeVisible()
 })
 
 test("a database that starts says so once", async ({ page }) => {
