@@ -39,7 +39,7 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
   useEffect(() => {
     if (answered.current === asked) return
     answered.current = asked
-    start.mutate()
+    if (!start.isPending) start.mutate()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- answers the ask, once per ask
   }, [asked])
 
