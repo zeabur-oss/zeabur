@@ -108,8 +108,10 @@ function ScheduleLine({ schedule }: { schedule: Schemas.VeleroSchedule }) {
       {[
         "",
         schedule.paused ? t("backups.paused") : undefined,
-        schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : undefined,
-        scope(schedule.namespaces),
+        schedule.keepDays ? t("dbBackups.keepsDays", schedule.keepDays) : undefined,
+        schedule.namespaces.length === 0
+          ? t("clusterBackups.settings.allProjects")
+          : scope(schedule.namespaces),
       ]
         .filter((part) => part !== undefined)
         .join(t("common.sep"))}
@@ -162,6 +164,23 @@ function ScheduleWith({ schedule }: { schedule: Schemas.VeleroSchedule }) {
   )
 }
 
+function BackUpNow({ gate, onPlan }: Pick<SettingsProps, "gate" | "onPlan">) {
+  const t = useT()
+  return (
+    <GateTip gate={gate}>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() =>
+          onPlan({ op: "backupNow" }, t("clusterBackups.plan.now"), t("clusterBackups.now"))
+        }
+      >
+        {t("clusterBackups.now")}
+      </Button>
+    </GateTip>
+  )
+}
+
 function ScheduleActions({ data, gate, onEdit, onPlan }: SettingsProps) {
   const t = useT()
   const schedule = mainSchedule(data)
@@ -178,6 +197,7 @@ function ScheduleActions({ data, gate, onEdit, onPlan }: SettingsProps) {
   const action = schedule.paused ? "resume" : "pause"
   return (
     <>
+      <BackUpNow gate={gate} onPlan={onPlan} />
       <GateTip gate={gate}>
         <Button
           size="sm"
@@ -338,7 +358,7 @@ function Drawers({ data, gate, editing, onEdit, onPlan }: SettingsProps) {
   if (editing === "schedule") {
     const schedule = mainSchedule(data)
     return (
-      <FormDrawer onClose={close} title={t("clusterBackups.plan.schedule")} footer={null}>
+      <FormDrawer onClose={close} title={t("clusterBackups.plan.schedule")} footer={undefined}>
         <div className="flex flex-col gap-5">
           {schedule ? <ScheduleRows data={data} schedule={schedule} /> : null}
           <ScheduleEditor
@@ -355,7 +375,7 @@ function Drawers({ data, gate, editing, onEdit, onPlan }: SettingsProps) {
   if (editing === "location") {
     const location = mainLocation(data)
     return (
-      <FormDrawer onClose={close} title={t("clusterBackups.plan.location")} footer={null}>
+      <FormDrawer onClose={close} title={t("clusterBackups.plan.location")} footer={undefined}>
         <div className="flex flex-col gap-5">
           {location ? <LocationView location={location} keysFrom={data.keysFrom} /> : null}
           <LocationEditor

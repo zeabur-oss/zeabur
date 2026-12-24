@@ -47,17 +47,19 @@ function useBackupWords() {
     if (backup.outcome === "succeeded")
       return t("clusterBackups.history.backedUp", scope(backup.namespaces))
     if (backup.outcome === "running") return t("clusterBackups.cause.running")
+    if (backup.outcome === "partiallyFailed") return t("clusterBackups.history.partial")
     return failureWords(t, backup) ?? t("clusterBackups.history.unknown")
   }
 }
 
-function restoreWords(t: Translate, r: Restore): string {
+/** `from` names the backup by its time, when the list still holds it. */
+function restoreWords(t: Translate, r: Restore, from: string): string {
   const source = r.namespaces[0] ?? ""
   const into = r.into ?? source
   if (r.outcome === "failed") return t("clusterBackups.done.failed", into)
   if (r.outcome === "running") return t("clusterBackups.done.running", into)
-  if ((r.resources?.length ?? 0) > 0) return t("clusterBackups.history.domains", r.backup, into)
-  return t("clusterBackups.history.restored", r.backup, into)
+  if ((r.resources?.length ?? 0) > 0) return t("clusterBackups.history.domains", from, into)
+  return t("clusterBackups.history.restored", from, into)
 }
 
 export function History({
@@ -75,16 +77,12 @@ export function History({
   const entries = historyOf(data)
   const unread = [unreadError(data.backups), unreadError(data.restores)].filter((e) => !!e)
   return (
-    <div className="flex flex-col gap-2">
+    <section aria-label={t("clusterBackups.history.title")} className="flex flex-col gap-2">
       {unread.map((error) => (
         <UnreadList key={error.message} error={error} />
       ))}
       {entries.length === 0 && unread.length > 0 ? null : (
-        <Container
-          title={t("clusterBackups.history.title")}
-          aria-label={t("clusterBackups.history.title")}
-          variant="list"
-        >
+        <Container title={t("clusterBackups.history.title")} variant="list">
           <ul className="flex flex-col divide-y divide-main">
             {entries.length === 0 ? (
               <li className="px-4 py-3 type-body text-secondary">{t("clusterBackups.none")}</li>
@@ -93,6 +91,9 @@ export function History({
               <Entry
                 key={keyOf(entry)}
                 entry={entry}
+                source={
+                  entry.type === "restore" ? takenOf(entries, entry.restore.backup) : undefined
+                }
                 gate={gate}
                 onOpen={() => setOpened(entry)}
                 onRestore={onRestore}
@@ -110,13 +111,16 @@ export function History({
       )}
       {all ? <Older entries={entries} total={data.totalBackups ?? 0} /> : null}
       {opened ? <Details entry={opened} onClose={() => setOpened(undefined)} /> : null}
-    </div>
+    </section>
   )
 }
 
 const nameOf = (entry: HistoryEntry) =>
   entry.type === "backup" ? entry.backup.name : entry.restore.name
 const keyOf = (entry: HistoryEntry) => `${entry.type}/${nameOf(entry)}`
+
+const takenOf = (entries: HistoryEntry[], name: string) =>
+  entries.find((e) => e.type === "backup" && e.backup.name === name)?.at
 
 /** That the list holds only the newest backups. */
 function Older({ entries, total }: { entries: HistoryEntry[]; total: number }) {
@@ -126,13 +130,24 @@ function Older({ entries, total }: { entries: HistoryEntry[]; total: number }) {
   return <p className="type-meta text-secondary">{t("clusterBackups.newest", listed, total)}</p>
 }
 
+const restorable = (backup: Backup) =>
+  backup.outcome === "succeeded" || backup.outcome === "partiallyFailed"
+
+function toneOf(entry: HistoryEntry): Tone {
+  if (entry.type === "backup") return outcomeHealth[entry.backup.outcome]
+  return entry.restore.outcome === "failed" ? "fail" : "idle"
+}
+
 function Entry({
   entry,
   gate,
   onOpen,
+  source,
   onRestore,
 }: {
   entry: HistoryEntry
+  /** When the backup a restore used was taken. */
+  source: string | undefined
   gate: Gate
   onOpen: () => void
   onRestore: (backup: string) => void
@@ -141,48 +156,68 @@ function Entry({
   const words = useBackupWords()
   const name = nameOf(entry)
   const title = entry.at ? capitalized(formatDayTime(entry.at, locale)) : name
-  const tone: Tone =
-    entry.type === "backup"
-      ? outcomeHealth[entry.backup.outcome]
-      : entry.restore.outcome === "failed"
-        ? "fail"
-        : "idle"
-  const stored =
-    entry.type === "backup" &&
-    (entry.backup.outcome === "succeeded" || entry.backup.outcome === "partiallyFailed")
+  const stored = entry.type === "backup" && restorable(entry.backup)
+  const from =
+    entry.type === "restore" ? (source ? formatDayTime(source, locale) : entry.restore.backup) : ""
   return (
     <ListRow
-      tone={tone}
+      tone={toneOf(entry)}
       title={title}
-      sub={entry.type === "backup" ? words(entry.backup) : restoreWords(t, entry.restore)}
+      sub={entry.type === "backup" ? words(entry.backup) : restoreWords(t, entry.restore, from)}
     >
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("clusterBackups.history.menu", title)}
-            />
-          }
-        >
-          <DotsThreeIcon aria-hidden="true" />
-        </MenuTrigger>
-        <MenuContent>
-          <MenuItem onClick={onOpen}>{t("clusterBackups.history.details")}</MenuItem>
-          {stored ? (
-            <>
-              <MenuItem render={<a href={backupDownloadUrl(name)} download />}>
-                {t("clusterBackups.download")}
-              </MenuItem>
-              <MenuItem disabled={!gate.open} onClick={() => onRestore(name)}>
-                {t("clusterBackups.history.restore")}
-              </MenuItem>
-            </>
-          ) : null}
-        </MenuContent>
-      </Menu>
+      <EntryMenu
+        title={title}
+        backup={stored ? name : undefined}
+        gate={gate}
+        onOpen={onOpen}
+        onRestore={onRestore}
+      />
     </ListRow>
+  )
+}
+
+/** A row's details, and for a backup that left its data, its download and a restore from it. */
+function EntryMenu({
+  title,
+  backup,
+  gate,
+  onOpen,
+  onRestore,
+}: {
+  title: string
+  backup: string | undefined
+  gate: Gate
+  onOpen: () => void
+  onRestore: (backup: string) => void
+}) {
+  const t = useT()
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("clusterBackups.history.menu", title)}
+          />
+        }
+      >
+        <DotsThreeIcon aria-hidden="true" />
+      </MenuTrigger>
+      <MenuContent>
+        <MenuItem onClick={onOpen}>{t("clusterBackups.history.details")}</MenuItem>
+        {backup ? (
+          <>
+            <MenuItem render={<a href={backupDownloadUrl(backup)} download />}>
+              {t("clusterBackups.download")}
+            </MenuItem>
+            <MenuItem disabled={!gate.open} onClick={() => onRestore(backup)}>
+              {t("clusterBackups.history.restore")}
+            </MenuItem>
+          </>
+        ) : null}
+      </MenuContent>
+    </Menu>
   )
 }
 
@@ -192,11 +227,11 @@ function Details({ entry, onClose }: { entry: HistoryEntry; onClose: () => void 
   const object = entry.type === "backup" ? entry.backup.object : entry.restore.object
   const name = nameOf(entry)
   return (
-    <FormDrawer onClose={onClose} title={t("clusterBackups.history.details")} footer={null}>
+    <FormDrawer onClose={onClose} title={t("clusterBackups.history.details")} footer={undefined}>
       <div className="flex flex-col gap-3">
         <Sheet>
           <Facts>
-            <Fact label={t("clusterBackups.object")}>
+            <Fact label={t("clusterBackups.table.name")}>
               <span className="min-w-0 truncate type-mono" translate="no">
                 <ObjectName link={object}>{name}</ObjectName>
               </span>

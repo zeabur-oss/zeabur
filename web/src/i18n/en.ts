@@ -2774,12 +2774,7 @@ export const en = {
   "clusterBackups.coverage.installed": (name: string) => `${name} installed`,
   "clusterBackups.coverage.install": (name: string) => `Install ${name}`,
   "clusterBackups.coverage.unfinished": (name: string) => `${name}: installation incomplete`,
-  "clusterBackups.notInstalled": "Backups need Velero",
-  "clusterBackups.notInstalledBody":
-    "Velero copies the cluster's objects and the files in its volumes to S3-compatible storage on a schedule. Install it from Components, then come back here to set it up.",
-  "clusterBackups.install": "Install Velero",
   "clusterBackups.location": "Where backups go",
-  "clusterBackups.setUp": "Set up",
   "clusterBackups.edit": "Edit",
   "clusterBackups.cancel": "Cancel",
   "clusterBackups.bucket": "Bucket",
@@ -2805,7 +2800,6 @@ export const en = {
   "clusterBackups.phase.lastFailed": "Last backup failed",
   "clusterBackups.phase.noBackup": "Reachable, no backup yet",
   "clusterBackups.phase.backupUnknown": "Reachable, last backup unclear",
-  "clusterBackups.serverDown": "Velero isn't running, so no schedule will run.",
   "clusterBackups.locationProblem.accessDenied":
     "The storage refused the keys. Check the access key and what it may do.",
   "clusterBackups.locationProblem.notFound": "The bucket doesn't exist. Check its name.",
@@ -2820,12 +2814,7 @@ export const en = {
   "clusterBackups.scheduleUnread": "Can't tell when: a schedule couldn't be read",
   "clusterBackups.historyUnread": "Can't tell: backups couldn't be read",
   "clusterBackups.locationGone": "Velero has no location by this name",
-  "clusterBackups.targets.title": "Backups that need attention",
-  "clusterBackups.targets.what": "Checking every project's backups",
-  "clusterBackups.targets.unread": (names: string) => `Couldn't read the backups of ${names}.`,
   "clusterBackups.checked": "checked",
-  "clusterBackups.outside":
-    "Use storage outside this cluster, such as Cloudflare R2, Backblaze B2 or AWS S3, so backups outlive the cluster.",
   "clusterBackups.inside":
     "This endpoint looks like storage inside this cluster. If the cluster is lost, its backups go with it.",
   "clusterBackups.problem.bucket": "3 to 63 lowercase letters, digits, dots and hyphens.",
@@ -2837,7 +2826,6 @@ export const en = {
   "clusterBackups.problem.projects": "Choose at least one project.",
   "clusterBackups.schedule": "Schedule",
   "clusterBackups.runs": "Runs",
-  "clusterBackups.object": "Object",
   "clusterBackups.keeps": "Keeps",
   "clusterBackups.keepDays": (days: number) => plural(days, "day", "days"),
   "clusterBackups.covers": "Covers",
@@ -2857,7 +2845,6 @@ export const en = {
   "clusterBackups.noSchedule": "No schedule yet. A daily backup kept for 7 days is a good start.",
   "clusterBackups.needLocation": "Set where backups go first.",
   "clusterBackups.other": (name: string) => `${name}, set up outside Zeabur`,
-  "clusterBackups.backups": "Backups",
   "clusterBackups.none": "No backups yet.",
   "clusterBackups.newest": (shown: number, total: number) => `The newest ${shown} of ${total}.`,
   "clusterBackups.now": "Back up now",
@@ -2874,25 +2861,14 @@ export const en = {
   "clusterBackups.failure.itemsFailed":
     "Some objects or volume files weren't copied; the rest is saved. Velero's logs for this backup name each one.",
   "clusterBackups.failure.other": "The backup failed.",
-  "clusterBackups.restoreAction": "Restore",
   "clusterBackups.problem.restoreNone": "Choose at least one namespace.",
-  "clusterBackups.restores": "Restores",
-  "clusterBackups.restoredFrom": (backup: string) => `From ${backup}`,
-  "clusterBackups.copyAction": "New project from backup",
   "clusterBackups.restoreGoneAction": "Restore deleted project",
-  "clusterBackups.chooseAction": "Restore a project",
   "clusterBackups.deletedChoice": (name: string) => `${name} (deleted)`,
-  "clusterBackups.readingDeleted": "Looking for deleted projects in the backup…",
-  "clusterBackups.deletedUnread": (reason: string) =>
-    `Couldn't read which deleted projects the backup holds: ${reason}`,
   "clusterBackups.download": "Download backup",
   "clusterBackups.restoreFrom": "Project to restore",
   "clusterBackups.chooseProject": "Choose a project",
   "clusterBackups.copyName": "New project name",
-  "clusterBackups.copyHint": (source: string) =>
-    `${source} keeps running; the backup goes into this new project.`,
   "clusterBackups.problem.intoTaken": "Choose a name no project uses.",
-  "clusterBackups.restoredInto": (source: string, into: string) => `${source} → ${into}`,
   "clusterBackups.openCopy": "Open project",
   "clusterBackups.plan.copy": (source: string) => `Restore ${source} from backup`,
   "clusterBackups.copy.into": (source: string, into: string) =>
@@ -2901,8 +2877,6 @@ export const en = {
     `The original project ${source} is kept. Delete it when you no longer need it.`,
   "clusterBackups.copy.webhooks": (source: string) =>
     `Auto-deploy and Git webhooks still go to ${source}.`,
-  "clusterBackups.goneBody": (source: string) =>
-    `${source} no longer exists, so it comes back under its own name. Its domains come back in a last step, once you've checked it.`,
   "clusterBackups.copy.sameName": (source: string) =>
     `${source} no longer exists, so the backup goes back under its own name. If it is made again before you apply, what is in it is kept and only the rest is restored.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
@@ -2926,7 +2900,6 @@ export const en = {
   "clusterBackups.attach.held": (hosts: string, project: string, to: string) =>
     `${project} serves ${hosts} right now. Move them from ${project} to ${to} instead.`,
   "clusterBackups.attach.move": (project: string) => `Move domains from ${project}`,
-  "clusterBackups.domainsBack": (to: string) => `Domains back to ${to}`,
   "clusterBackups.thing.ConfigMap": (name: string) => `the rule ${name} that pauses scheduled jobs`,
   "clusterBackups.move.title": (into: string) => `Move domains to ${into}`,
   "clusterBackups.move.hosts": (hosts: string, from: string, to: string) =>
@@ -2982,7 +2955,7 @@ export const en = {
   "clusterBackups.cause.ok": "Backups are running as planned",
   "clusterBackups.cause.next": (at: string) => `Next backup ${at}`,
   "clusterBackups.cause.affects": (n: number) => `Affects ${plural(n, "project", "projects")}`,
-  "clusterBackups.cause.told": (channels: string) => `${channels} is told`,
+  "clusterBackups.cause.told": (channels: string) => `A notice goes to ${channels}`,
   "clusterBackups.cause.nobody": "Nobody is told",
   "clusterBackups.cause.toldUnknown": "Can't tell whether anyone is told",
   "clusterBackups.step.updateKeys": "Update the keys",
@@ -3043,23 +3016,25 @@ export const en = {
     "Move them once the new project works; they are briefly unreachable while moving.",
   "clusterBackups.done.domainsGone": "Domains aren't connected yet",
   "clusterBackups.done.domainsGoneBody": "Bring them back once the project works.",
+  "clusterBackups.settings.allProjects": "every project",
   "clusterBackups.settings.title": "Settings",
   "clusterBackups.settings.notice": "Failure notice",
   "clusterBackups.settings.noticeNobody": "Nobody is told when a backup fails",
   "clusterBackups.settings.noticeTold": (channels: string) =>
-    `${channels} is told when a backup fails`,
+    `A failed backup sends a notice to ${channels}`,
   "clusterBackups.settings.noticeUnknown": "Can't tell whether anyone is told when a backup fails",
   "clusterBackups.settings.setNotice": "Set up notices",
   "clusterBackups.settings.method": "How each kind of data is backed up",
   "clusterBackups.history.title": "History",
   "clusterBackups.history.allProjects": "all projects",
   "clusterBackups.history.backedUp": (what: string) => `Backed up ${what}`,
+  "clusterBackups.history.partial": "Some items weren't backed up",
   "clusterBackups.history.unreadable": "Couldn't read this backup",
   "clusterBackups.history.unknown": "Can't tell whether it worked",
   "clusterBackups.history.restored": (backup: string, into: string) =>
-    `Restored ${into} from ${backup}`,
+    `Restored ${into} from the backup of ${backup}`,
   "clusterBackups.history.domains": (backup: string, into: string) =>
-    `Brought the domains of ${into} back from ${backup}`,
+    `Brought the domains of ${into} back from the backup of ${backup}`,
   "clusterBackups.history.more": "Show older entries",
   "clusterBackups.history.menu": (at: string) => `Actions for ${at}`,
   "clusterBackups.history.details": "Details",
@@ -4009,8 +3984,6 @@ export const en = {
     `When GitHub is set up, go back to ${project} and pick a repository in Deploy from Git.`,
   "githubApp.return.action": "Back to Deploy from Git",
   "s3d.title": "S3 destinations",
-  "s3d.body":
-    "Backup forms offer these. Choosing one copies its keys into the project. New keys saved here go to the copies you may change.",
   "s3d.save": "Save destination",
   "s3d.plan.copy": (name: string, namespace: string) =>
     `Update copied keys ${name} in ${namespace}`,

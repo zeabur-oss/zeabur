@@ -61,7 +61,7 @@ export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas
             </StatusPill>
           ) : null}
         </Fact>
-        <Fact label={t("clusterBackups.object")}>
+        <Fact label={t("clusterBackups.table.name")}>
           <span className="min-w-0 truncate type-mono" translate="no">
             <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
           </span>
