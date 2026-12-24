@@ -69,11 +69,15 @@ export function Logs({
   service,
   pod,
   onPodChange,
+  previous,
+  onPreviousChange,
 }: {
   project: string
   service: Service
   pod?: string
   onPodChange: (pod?: string) => void
+  previous?: boolean
+  onPreviousChange: (previous: boolean) => void
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -89,6 +93,8 @@ export function Logs({
           }}
           pod={pod}
           onPodChange={onPodChange}
+          previous={previous ?? false}
+          onPreviousChange={onPreviousChange}
         />,
       )}
     </div>
@@ -125,15 +131,28 @@ export function MemberLogs({
   source,
   pod,
   onPodChange,
+  previous,
+  onPreviousChange,
 }: {
   project: string
   source: LogSource
   pod?: string
   onPodChange: (pod?: string) => void
+  previous?: boolean
+  onPreviousChange: (previous: boolean) => void
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {frame(<LogsTab project={project} source={source} pod={pod} onPodChange={onPodChange} />)}
+      {frame(
+        <LogsTab
+          project={project}
+          source={source}
+          pod={pod}
+          onPodChange={onPodChange}
+          previous={previous ?? false}
+          onPreviousChange={onPreviousChange}
+        />,
+      )}
     </div>
   )
 }
