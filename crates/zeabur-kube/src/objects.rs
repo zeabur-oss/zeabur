@@ -385,12 +385,12 @@ fn absent<T>(error: kube::Error) -> Result<Option<T>, ClusterError> {
 }
 
 /// [`absent`], and `Ok(None)` for a refusal when discovery says the API is not installed.
-async fn absent_or_not_installed<T>(
+pub(crate) async fn absent_or_not_installed<T>(
     client: &kube::Client,
     resource: &ResourceRef,
-    error: kube::Error,
+    error: impl Into<ClusterError>,
 ) -> Result<Option<T>, ClusterError> {
-    match ClusterError::from(error) {
+    match error.into() {
         error if error.is_not_found() => Ok(None),
         error if error.is_refused() => not_installed(client, resource, error).await,
         other => Err(other),

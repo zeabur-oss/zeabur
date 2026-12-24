@@ -10358,6 +10358,37 @@ export type NodeIssueGroup = {
 }
 
 /**
+ * The writes of a plan.
+ */
+export type NodeLabelsApply = {
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * The write that changes the labels.
+ */
+export type NodeLabelsPlan = {
+  /** The write; empty when the node already has the labels as asked. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * The labels to set, by name.
+ */
+export type NodeLabelsRequestSet = { [key: string]: string }
+
+/**
+ * A change of the labels people gave a node. It keeps every label it does not name.
+ */
+export type NodeLabelsRequest = {
+  /** The names of the labels to remove. */
+  remove?: string[]
+  /** The labels to set, by name. */
+  set?: NodeLabelsRequestSet
+}
+
+/**
  * A node taint.
  */
 export type Taint = {
@@ -10371,6 +10402,11 @@ export type Taint = {
    */
   value?: string | null
 }
+
+/**
+ * The labels people gave it. Those of Kubernetes and its distribution are left out.
+ */
+export type NodeViewLabels = { [key: string]: string }
 
 /**
  * A node: its roles, health, versions and capacity.
@@ -10407,6 +10443,8 @@ export type NodeView = {
   kernelVersion: string
   /** The kubelet's version. */
   kubeletVersion: string
+  /** The labels people gave it. Those of Kubernetes and its distribution are left out. */
+  labels: NodeViewLabels
   /**
    * How many of those are being deleted; absent when `movablePods` is.
    * @minimum 0
@@ -12638,6 +12676,129 @@ export type Requirement = {
 }
 
 /**
+ * Why Zeabur does not change the tolerations of a service. An open set.
+ */
+export type ReservationFixed =
+  | {
+      /** The tool. */
+      tool: Tool
+      type: "tool"
+    }
+  | {
+      /** The kind of that resource. */
+      kind: string
+      /** Its name. */
+      name: string
+      type: "owner"
+    }
+  | {
+      type: "everywhere"
+    }
+
+/**
+ * A service a person can choose.
+ */
+export type ReservationService = {
+  /** It may use the node while the node is reserved. */
+  allowed: boolean
+  fixed?: ReservationFixed | null
+  /** It has a replica on the node. */
+  here: boolean
+  /** The service. */
+  workload: NodeWorkload
+}
+
+/**
+ * The taint that reserves a node.
+ */
+export type ReservationTaint = {
+  /** Its key. */
+  key: string
+  /** It also evicts running pods that do not tolerate it (`NoExecute`). */
+  now: boolean
+  /** It is the one Zeabur derives from the node's name. */
+  own: boolean
+  /** Its value; may be empty. */
+  value: string
+}
+
+/**
+ * Who can use a node.
+ */
+export type Reservation = {
+  /** `cluster/nodes/<node>/reservation`. */
+  id: string
+  /** The other taints someone set. A plan keeps them. */
+  others: Taint[]
+  /** The services of every project, those on the node first. */
+  services: ReservationService[]
+  taint?: ReservationTaint | null
+}
+
+/**
+ * The request of a plan, and its writes.
+ */
+export type ReservationApply = {
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * What happens to a service.
+ */
+export type ReservationEffect = {
+  /** It stops for a short time. */
+  stops: boolean
+  /** The service. */
+  workload: NodeWorkload
+}
+
+/**
+ * The key and value of a taint.
+ */
+export type ReservationMark = {
+  /** Its key, such as `nvidia.com/gpu`. */
+  key: string
+  /** Its value; may be empty. */
+  value?: string
+}
+
+/**
+ * What a plan writes, and what happens to the services.
+ */
+export type ReservationPlan = {
+  /** The services whose replicas on the node leave at once. */
+  leaving: ReservationEffect[]
+  /** The services whose replicas are replaced. */
+  replaced: ReservationEffect[]
+  /** The services not chosen that may still use the node, because of their own tolerations. */
+  stillAllowed: NodeWorkload[]
+  /**
+   * What runs on the node outside the projects and does not tolerate the taint: it leaves at
+   * once with `now`, else it does not start here again.
+   */
+  system: NodeWorkload[]
+  /** The writes, in order; empty when the node already is as asked. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * Who may use the node from now on.
+ */
+export type ReservationRequest =
+  | {
+      who: "all"
+    }
+  | {
+      /** The replicas of the others leave at once; else they stay until they are replaced. */
+      now?: boolean
+      /** The services. */
+      services: NodeWorkload[]
+      taint?: ReservationMark | null
+      who: "chosen"
+    }
+
+/**
  * Where a restore writes the files.
  */
 export type RestoreTarget =
@@ -14822,6 +14983,42 @@ export const previewNodeDrain = async (
   })
 }
 
+export const getApplyNodeLabelsUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/labels/apply`
+}
+
+/**
+ * @summary Sends the write of a plan.
+ */
+export const applyNodeLabels = async (
+  node: string,
+  nodeLabelsApply: NodeLabelsApply,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getApplyNodeLabelsUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", nodeLabelsApply, options?.headers),
+  })
+}
+
+export const getPlanNodeLabelsUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/labels/plan`
+}
+
+/**
+ * @summary Works out the write that changes the labels of the node; writes nothing.
+ */
+export const planNodeLabels = async (
+  node: string,
+  nodeLabelsRequest: NodeLabelsRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<NodeLabelsPlan> => {
+  return zeaburFetch<NodeLabelsPlan>(getPlanNodeLabelsUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", nodeLabelsRequest, options?.headers),
+  })
+}
+
 export const getApplyNodeMaintenanceUrl = (node: string) => {
   return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/maintenance/apply`
 }
@@ -14873,6 +15070,63 @@ export const getNodeManifest = async (
   return zeaburFetch<NodeManifest>(getGetNodeManifestUrl(node), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getGetNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation`
+}
+
+/**
+ * Reads the workloads of every project, up to 5,000 of each kind, with only what says where their
+ * pods may run.
+ * @summary Who can use the node, and the services a person can choose for it.
+ */
+export const getNodeReservation = async (
+  node: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Reservation> => {
+  return zeaburFetch<Reservation>(getGetNodeReservationUrl(node), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getApplyNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation/apply`
+}
+
+/**
+ * @summary Sends the writes of a plan in order. When one fails, the ones before it stay: the tolerations
+come first, and without the taint they change nothing about where pods run.
+ */
+export const applyNodeReservation = async (
+  node: string,
+  reservationApply: ReservationApply,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getApplyNodeReservationUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", reservationApply, options?.headers),
+  })
+}
+
+export const getPlanNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation/plan`
+}
+
+/**
+ * @summary Works out the writes that reserve the node for the chosen services or open it to all, and what
+they do to the services; writes nothing.
+ */
+export const planNodeReservation = async (
+  node: string,
+  reservationRequest: ReservationRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ReservationPlan> => {
+  return zeaburFetch<ReservationPlan>(getPlanNodeReservationUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", reservationRequest, options?.headers),
   })
 }
 

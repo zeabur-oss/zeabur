@@ -542,6 +542,16 @@ pub struct Taint {
     pub effect: String,
 }
 
+impl From<&zeabur_kube::k8s_openapi::api::core::v1::Taint> for Taint {
+    fn from(taint: &zeabur_kube::k8s_openapi::api::core::v1::Taint) -> Self {
+        Self {
+            key: taint.key.clone(),
+            value: taint.value.clone().filter(|v| !v.is_empty()),
+            effect: taint.effect.clone(),
+        }
+    }
+}
+
 /// A node: its roles, health, versions and capacity.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -563,6 +573,8 @@ pub struct NodeView {
     pub cordoned: bool,
     /// Its taints.
     pub taints: Vec<Taint>,
+    /// The labels people gave it. Those of Kubernetes and its distribution are left out.
+    pub labels: BTreeMap<String, String>,
     /// It takes only pods that tolerate a taint someone set (`NoSchedule` or `NoExecute`), not one
     /// Kubernetes sets for a condition or a cordon.
     pub restricted: bool,

@@ -67,10 +67,12 @@ pub mod maintenance;
 pub(crate) mod memory_split;
 pub mod modules;
 pub mod node_health;
+pub mod node_labels;
 pub mod node_manifest;
 pub mod node_services;
 pub mod node_shells;
 pub mod object_store;
+pub mod reservation;
 pub mod restore_copy;
 pub mod s3;
 pub mod s3_destinations;
@@ -340,13 +342,6 @@ pub(crate) fn roles(labels: Option<&BTreeMap<String, String>>) -> Vec<String> {
     roles
 }
 
-/// Whether `taint` keeps pods off a node because someone chose which may run there. The taints
-/// Kubernetes sets for a condition or a cordon start with `node.kubernetes.io/`
-/// (<https://kubernetes.io/docs/reference/labels-annotations-taints/>).
-fn restricts(taint: &zeabur_kube::k8s_openapi::api::core::v1::Taint) -> bool {
-    taint.effect != "PreferNoSchedule" && !taint.key.starts_with("node.kubernetes.io/")
-}
-
 /// A node, without the pods' sums.
 fn node_view(node: &Node) -> NodeView {
     let name = node.metadata.name.clone().unwrap_or_default();
@@ -386,15 +381,12 @@ fn node_view(node: &Node) -> NodeView {
             .and_then(|s| s.taints.as_ref())
             .into_iter()
             .flatten()
-            .map(|t| Taint {
-                key: t.key.clone(),
-                value: t.value.clone().filter(|v| !v.is_empty()),
-                effect: t.effect.clone(),
-            })
+            .map(Taint::from)
             .collect(),
+        labels: node_labels::of_people(node.metadata.labels.as_ref()),
         restricted: spec
             .and_then(|s| s.taints.as_ref())
-            .is_some_and(|taints| taints.iter().any(restricts)),
+            .is_some_and(|taints| taints.iter().any(zeabur_model::tolerations::restricts)),
         internal_ip: status
             .and_then(|s| s.addresses.as_ref())
             .and_then(|a| a.iter().find(|a| a.type_ == "InternalIP"))

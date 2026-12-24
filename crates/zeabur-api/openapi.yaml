@@ -1001,6 +1001,83 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/nodes/{node}/labels/apply":
+    post:
+      tags:
+      - cluster
+      summary: Sends the write of a plan.
+      operationId: applyNodeLabels
+      parameters:
+      - name: node
+        in: path
+        description: The node's name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeLabelsApply"
+        required: true
+      responses:
+        "204":
+          description: The labels were changed.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/nodes/{node}/labels/plan":
+    post:
+      tags:
+      - cluster
+      summary: Works out the write that changes the labels of the node; writes nothing.
+      operationId: planNodeLabels
+      parameters:
+      - name: node
+        in: path
+        description: The node's name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NodeLabelsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeLabelsPlan"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/nodes/{node}/maintenance/apply":
     post:
       tags:
@@ -1097,6 +1174,119 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NodeManifest"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/nodes/{node}/reservation":
+    get:
+      tags:
+      - cluster
+      summary: Who can use the node, and the services a person can choose for it.
+      description: |-
+        Reads the workloads of every project, up to 5,000 of each kind, with only what says where their
+        pods may run.
+      operationId: getNodeReservation
+      parameters:
+      - name: node
+        in: path
+        description: The node's name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/nodes/{node}/reservation/apply":
+    post:
+      tags:
+      - cluster
+      summary: |-
+        Sends the writes of a plan in order. When one fails, the ones before it stay: the tolerations
+        come first, and without the taint they change nothing about where pods run.
+      operationId: applyNodeReservation
+      parameters:
+      - name: node
+        in: path
+        description: The node's name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservationApply"
+        required: true
+      responses:
+        "204":
+          description: The writes were made.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/nodes/{node}/reservation/plan":
+    post:
+      tags:
+      - cluster
+      summary: |-
+        Works out the writes that reserve the node for the chosen services or open it to all, and what
+        they do to the services; writes nothing.
+      operationId: planNodeReservation
+      parameters:
+      - name: node
+        in: path
+        description: The node's name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservationRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationPlan"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "403":
           content:
             application/problem+json:
@@ -17153,6 +17343,47 @@ components:
         node:
           type: string
           description: The node.
+    NodeLabelsApply:
+      type: object
+      description: The writes of a plan.
+      required:
+      - writes
+      properties:
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
+    NodeLabelsPlan:
+      type: object
+      description: The write that changes the labels.
+      required:
+      - writes
+      properties:
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The write; empty when the node already has the labels as asked.
+    NodeLabelsRequest:
+      type: object
+      description: >-
+        A change of the labels people gave a node. It keeps every label it does not
+        name.
+      properties:
+        remove:
+          type: array
+          items:
+            type: string
+          description: The names of the labels to remove.
+          uniqueItems: true
+        set:
+          type: object
+          description: The labels to set, by name.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     NodeList:
       type: object
       description: The nodes, with the cluster's totals.
@@ -17553,6 +17784,7 @@ components:
       - conditions
       - cordoned
       - taints
+      - labels
       - restricted
       - kubeletVersion
       - osImage
@@ -17615,6 +17847,15 @@ components:
         kubeletVersion:
           type: string
           description: The kubelet's version.
+        labels:
+          type: object
+          description: >-
+            The labels people gave it. Those of Kubernetes and its distribution are left
+            out.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
         leavingPods:
           type:
           - integer
@@ -22045,6 +22286,229 @@ components:
       - installed
       - missing
       - unknown
+    Reservation:
+      type: object
+      description: Who can use a node.
+      required:
+      - id
+      - others
+      - services
+      properties:
+        id:
+          type: string
+          description: "`cluster/nodes/<node>/reservation`."
+        others:
+          type: array
+          items:
+            $ref: "#/components/schemas/Taint"
+          description: The other taints someone set. A plan keeps them.
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReservationService"
+          description: The services of every project, those on the node first.
+        taint:
+          oneOf:
+          - $ref: "#/components/schemas/ReservationTaint"
+            description: The taint that reserves the node; absent when every service may use it.
+          - type: "null"
+    ReservationApply:
+      type: object
+      description: The request of a plan, and its writes.
+      required:
+      - writes
+      properties:
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
+    ReservationEffect:
+      type: object
+      description: What happens to a service.
+      required:
+      - workload
+      - stops
+      properties:
+        stops:
+          type: boolean
+          description: It stops for a short time.
+        workload:
+          $ref: "#/components/schemas/NodeWorkload"
+          description: The service.
+    ReservationFixed:
+      oneOf:
+      - type: object
+        description: A deployment tool writes the service, and would write it back.
+        required:
+        - tool
+        - type
+        properties:
+          tool:
+            $ref: "#/components/schemas/Tool"
+            description: The tool.
+          type:
+            type: string
+            enum:
+            - tool
+      - type: object
+        description: The controller of another resource writes it, and would write it back.
+        required:
+        - kind
+        - name
+        - type
+        properties:
+          kind:
+            type: string
+            description: The kind of that resource.
+          name:
+            type: string
+            description: Its name.
+          type:
+            type: string
+            enum:
+            - owner
+      - type: object
+        description: It tolerates every taint.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - everywhere
+      description: Why Zeabur does not change the tolerations of a service. An open set.
+    ReservationMark:
+      type: object
+      description: The key and value of a taint.
+      required:
+      - key
+      properties:
+        key:
+          type: string
+          description: Its key, such as `nvidia.com/gpu`.
+        value:
+          type: string
+          description: Its value; may be empty.
+    ReservationPlan:
+      type: object
+      description: What a plan writes, and what happens to the services.
+      required:
+      - writes
+      - replaced
+      - leaving
+      - stillAllowed
+      - system
+      properties:
+        leaving:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReservationEffect"
+          description: The services whose replicas on the node leave at once.
+        replaced:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReservationEffect"
+          description: The services whose replicas are replaced.
+        stillAllowed:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: >-
+            The services not chosen that may still use the node, because of their own
+            tolerations.
+        system:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: |-
+            What runs on the node outside the projects and does not tolerate the taint: it leaves at
+            once with `now`, else it does not start here again.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes, in order; empty when the node already is as asked.
+    ReservationRequest:
+      oneOf:
+      - type: object
+        description: Every service.
+        required:
+        - who
+        properties:
+          who:
+            type: string
+            enum:
+            - all
+      - type: object
+        description: Only the chosen services.
+        required:
+        - services
+        - who
+        properties:
+          now:
+            type: boolean
+            description: >-
+              The replicas of the others leave at once; else they stay until they are
+              replaced.
+          services:
+            type: array
+            items:
+              $ref: "#/components/schemas/NodeWorkload"
+            description: The services.
+          taint:
+            oneOf:
+            - $ref: "#/components/schemas/ReservationMark"
+              description: The taint to use; absent for the one Zeabur derives from the node's name.
+            - type: "null"
+          who:
+            type: string
+            enum:
+            - chosen
+      description: Who may use the node from now on.
+    ReservationService:
+      type: object
+      description: A service a person can choose.
+      required:
+      - workload
+      - here
+      - allowed
+      properties:
+        allowed:
+          type: boolean
+          description: It may use the node while the node is reserved.
+        fixed:
+          oneOf:
+          - $ref: "#/components/schemas/ReservationFixed"
+            description: Why Zeabur cannot change `allowed`; absent when it can.
+          - type: "null"
+        here:
+          type: boolean
+          description: It has a replica on the node.
+        workload:
+          $ref: "#/components/schemas/NodeWorkload"
+          description: The service.
+    ReservationTaint:
+      type: object
+      description: The taint that reserves a node.
+      required:
+      - key
+      - value
+      - now
+      - own
+      properties:
+        key:
+          type: string
+          description: Its key.
+        now:
+          type: boolean
+          description: It also evicts running pods that do not tolerate it (`NoExecute`).
+        own:
+          type: boolean
+          description: It is the one Zeabur derives from the node's name.
+        value:
+          type: string
+          description: Its value; may be empty.
     Resource:
       type: object
       description: A resource of the namespace and the workloads it belongs to.

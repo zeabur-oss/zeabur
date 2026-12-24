@@ -1040,7 +1040,7 @@ impl<'a> Planner<'a> {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn precondition(original: Option<&Value>) -> Option<Value> {
+pub(crate) fn precondition(original: Option<&Value>) -> Option<Value> {
     let original = original?;
     if let Some(generation) = original
         .pointer("/metadata/generation")

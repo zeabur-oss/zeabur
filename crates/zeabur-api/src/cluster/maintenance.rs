@@ -451,7 +451,7 @@ pub(crate) async fn plan(
     }))
 }
 
-fn node_target(name: &str) -> WriteTarget {
+pub(super) fn node_target(name: &str) -> WriteTarget {
     WriteTarget::of(&ResourceRef::of::<Node>(), "", name)
 }
 

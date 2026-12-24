@@ -39,6 +39,7 @@ mod public_port;
 mod release_changes;
 pub mod releases;
 mod reload;
+pub mod reservation;
 mod route;
 mod route_backend;
 pub mod rules;

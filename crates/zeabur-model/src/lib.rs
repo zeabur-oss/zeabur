@@ -37,6 +37,7 @@ mod source;
 pub mod starting;
 pub mod status;
 pub mod table;
+pub mod tolerations;
 mod trace;
 mod workload;
 

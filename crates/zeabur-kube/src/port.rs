@@ -17,7 +17,7 @@ use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
-    ConfigMap, Namespace, PersistentVolumeClaim, Pod, Secret, Service,
+    ConfigMap, Namespace, PersistentVolumeClaim, Pod, Secret, Service, Toleration,
 };
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
@@ -30,6 +30,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Problem, Status};
+use zeabur_model::adapters::provenance::Tool;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
@@ -241,6 +242,15 @@ pub trait Cluster: Send + Sync {
     /// selector `spec.nodeName` that `kubectl drain` uses. A node runs at most its allocatable
     /// `pods`, so the list is short.
     fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>>;
+
+    /// The objects of `resource`, a kind of workload, in every namespace, in pages of 500, stopping
+    /// after `limit`; `None` when its API is not installed. Decoded into [`ClusterWorkload`], only
+    /// what says where its pods may run, so a large cluster costs little memory.
+    fn cluster_workloads<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        limit: usize,
+    ) -> Answer<'a, Option<ClusterWorkloads>>;
 
     /// Events of every namespace, in pages of 500, stopping after `limit`.
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents>;
@@ -648,6 +658,33 @@ pub struct ClusterPod {
     pub terminating: bool,
     /// The `PersistentVolumeClaim`s its volumes name.
     pub claims: Vec<String>,
+}
+
+/// The workloads of one kind, as far as they were read.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ClusterWorkloads {
+    /// The workloads read.
+    pub workloads: Vec<ClusterWorkload>,
+    /// `true` when the limit stopped the read before the last page.
+    pub truncated: bool,
+}
+
+/// A workload, reduced to where its pods may run and who else writes it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ClusterWorkload {
+    /// Its namespace.
+    pub namespace: String,
+    /// Its name.
+    pub name: String,
+    /// The kind and name of its controller, such as the database a `StatefulSet` belongs to.
+    pub owner: Option<(String, String)>,
+    /// The deployment tool that manages it.
+    pub tool: Option<Tool>,
+    /// The tolerations of its pods: one list, or one for each replica set of a
+    /// `PerconaServerMongoDB` ([`toleration_lists`]).
+    ///
+    /// [`toleration_lists`]: zeabur_model::tolerations::toleration_lists
+    pub tolerations: Vec<Vec<Toleration>>,
 }
 
 /// The workload a pod runs for.

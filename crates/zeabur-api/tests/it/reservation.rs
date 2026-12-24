@@ -1,0 +1,373 @@
+//! Reserving a node for chosen services, and the labels of a node, against an in-memory cluster.
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use axum::http::StatusCode;
+    use serde_json::{Value, json};
+    use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::{DynamicObject, Identity, NamespaceObjects, ServedResource};
+
+    use crate::common::{app, send};
+
+    const NODE: &str = "/api/v1/cluster/nodes/vps-3";
+
+    fn read<T: serde::de::DeserializeOwned>(value: Value) -> T {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn deployment(name: &str, extra: &Value) -> Value {
+        let mut object = json!({
+            "apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": name, "namespace": "shop", "uid": format!("d-{name}"),
+                         "generation": 1},
+            "spec": {"replicas": 1, "selector": {"matchLabels": {"app": name}},
+                     "template": {"metadata": {"labels": {"app": name}},
+                                  "spec": {"containers": [{"name": "main", "image": "x"}]}}}
+        });
+        json_patch::merge(&mut object, extra);
+        object
+    }
+
+    /// A pod of `kind` `owner` on `node`, ready.
+    fn pod(namespace: &str, owner: (&str, &str), node: &str) -> Value {
+        let (kind, name) = owner;
+        json!({
+            "metadata": {"name": format!("{name}-{node}"), "namespace": namespace,
+                         "uid": format!("p-{name}-{node}"),
+                         "labels": {"pod-template-hash": "abc"},
+                         "ownerReferences": [{"apiVersion": "apps/v1", "kind": kind,
+                             "name": if kind == "ReplicaSet" { format!("{name}-abc") }
+                                     else { name.to_owned() },
+                             "uid": "o", "controller": true}]},
+            "spec": {"nodeName": node, "containers": [{"name": "main", "image": "x"}],
+                     "tolerations": [{"key": "node.kubernetes.io/not-ready",
+                         "operator": "Exists", "effect": "NoExecute",
+                         "tolerationSeconds": 300}]},
+            "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}
+        })
+    }
+
+    /// `shop` has the services api and web, chart from Helm, and the database orders. Each runs on
+    /// vps-3; web also on vps-1.
+    fn cluster() -> MemoryCluster {
+        let node = |name: &str| {
+            read(json!({
+                "metadata": {"name": name, "uid": format!("uid-{name}"),
+                             "labels": {"kubernetes.io/hostname": name, "disk": "hdd"}},
+                "spec": {"podCIDR": "10.42.0.0/24"},
+                "status": {"conditions": [{"type": "Ready", "status": "True"}]}
+            }))
+        };
+        let helm = json!({"metadata": {"annotations": {"meta.helm.sh/release-name": "chart"}}});
+        let shop = NamespaceObjects {
+            namespace: "shop".to_owned(),
+            deployments: vec![
+                read(deployment(
+                    "api",
+                    &json!({"spec": {"strategy": {"type": "Recreate"}}}),
+                )),
+                read(deployment("web", &json!({}))),
+                read(deployment("chart", &helm)),
+            ],
+            stateful_sets: vec![read(json!({
+                "metadata": {"name": "orders", "namespace": "shop",
+                    "ownerReferences": [{"apiVersion": "k8s.mariadb.com/v1alpha1",
+                        "kind": "MariaDB", "name": "orders", "uid": "m", "controller": true}]},
+                "spec": {"replicas": 1, "serviceName": "orders",
+                         "selector": {"matchLabels": {"app": "orders"}},
+                         "template": {"spec": {"containers": []}}}
+            }))],
+            pods: vec![
+                read(pod("shop", ("ReplicaSet", "api"), "vps-3")),
+                read(pod("shop", ("ReplicaSet", "web"), "vps-3")),
+                read(pod("shop", ("ReplicaSet", "web"), "vps-1")),
+                read(pod("shop", ("ReplicaSet", "chart"), "vps-3")),
+                read(pod("shop", ("StatefulSet", "orders"), "vps-3")),
+            ],
+            ..NamespaceObjects::default()
+        };
+        let system = NamespaceObjects {
+            namespace: "monitoring".to_owned(),
+            pods: vec![read(pod("monitoring", ("DaemonSet", "agent"), "vps-3"))],
+            ..NamespaceObjects::default()
+        };
+        MemoryCluster::new(State {
+            identity: Identity {
+                username: "alice".to_owned(),
+                groups: vec![],
+                ..Identity::default()
+            },
+            namespaces: vec![
+                read(json!({"metadata": {"name": "shop",
+                                         "labels": {"zeabur.com/project": "shop"}}})),
+                read(json!({"metadata": {"name": "monitoring"}})),
+            ],
+            nodes: vec![node("vps-1"), node("vps-3")],
+            objects: BTreeMap::from([("shop".to_owned(), shop), ("monitoring".to_owned(), system)]),
+            served: vec![ServedResource::readable(
+                "k8s.mariadb.com",
+                "v1alpha1",
+                "mariadbs",
+                "MariaDB",
+                true,
+            )],
+            dynamic: vec![read::<DynamicObject>(json!({
+                "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+                "metadata": {"name": "orders", "namespace": "shop", "generation": 1},
+                "spec": {"replicas": 1}
+            }))],
+            ..State::default()
+        })
+    }
+
+    fn service(kind: &str, name: &str) -> Value {
+        json!({"namespace": "shop", "kind": kind, "name": name})
+    }
+
+    async fn get(app: &axum::Router) -> Value {
+        let (status, body) = send(app, "GET", &format!("{NODE}/reservation"), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    async fn plan(app: &axum::Router, request: Value) -> Value {
+        let path = format!("{NODE}/reservation/plan");
+        let (status, body) = send(app, "POST", &path, Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    async fn reserve(app: &axum::Router, request: Value) -> Value {
+        let plan = plan(app, request).await;
+        let path = format!("{NODE}/reservation/apply");
+        let body = json!({"writes": plan["writes"]});
+        let (status, answer) = send(app, "POST", &path, Some(&body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        plan
+    }
+
+    /// The names of the services in `body` that `field` is true of.
+    fn with<'a>(body: &'a Value, field: &str) -> Vec<&'a str> {
+        body["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s[field] == true)
+            .map(|s| s["workload"]["name"].as_str().unwrap())
+            .collect()
+    }
+
+    fn written(plan: &Value) -> Vec<String> {
+        plan["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| {
+                let target = &w["target"];
+                let text = |v: &Value| v.as_str().unwrap().to_owned();
+                format!("{}/{}", text(&target["kind"]), text(&target["name"]))
+            })
+            .collect()
+    }
+
+    fn taints(cluster: &MemoryCluster) -> Value {
+        let taints = cluster.inspect(|s| s.nodes[1].spec.as_ref().unwrap().taints.clone());
+        json!(taints.flatten())
+    }
+
+    #[tokio::test]
+    async fn an_open_node_lists_what_a_person_can_choose() {
+        let body = get(&app(&cluster())).await;
+        assert_eq!(body.get("taint"), None, "{body}");
+        assert_eq!(with(&body, "here"), ["api", "chart", "web", "orders"]);
+        assert_eq!(with(&body, "allowed"), Vec::<&str>::new());
+        let fixed = |name: &str| {
+            let services = body["services"].as_array().unwrap();
+            let found = services.iter().find(|s| s["workload"]["name"] == name);
+            found.unwrap().get("fixed").cloned()
+        };
+        assert_eq!(
+            fixed("chart"),
+            Some(json!({"type": "tool", "tool": "Helm"}))
+        );
+        assert_eq!(fixed("orders"), None);
+        let database = service("MariaDB", "orders");
+        let services = body["services"].as_array().unwrap();
+        assert!(
+            services.iter().any(|s| s["workload"] == database),
+            "a database stands for its StatefulSet: {body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_chosen_services_may_stay_before_the_node_is_reserved() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let request = json!({"who": "chosen",
+            "services": [service("Deployment", "api"), service("MariaDB", "orders")]});
+        let plan = reserve(&app, request.clone()).await;
+        assert_eq!(
+            written(&plan),
+            ["Deployment/api", "MariaDB/orders", "Node/vps-3"]
+        );
+        assert_eq!(
+            plan["replaced"],
+            json!([{"workload": service("Deployment", "api"), "stops": true},
+                   {"workload": service("MariaDB", "orders"), "stops": true}])
+        );
+        assert_eq!(plan["leaving"], json!([]));
+        assert_eq!(plan["system"][0]["name"], "agent");
+        assert_eq!(
+            taints(&cluster),
+            json!([{"key": "dedicated", "value": "vps-3", "effect": "NoSchedule"}])
+        );
+
+        let body = get(&app).await;
+        assert_eq!(
+            body["taint"],
+            json!({"key": "dedicated", "value": "vps-3", "now": false, "own": true})
+        );
+        assert_eq!(with(&body, "allowed"), ["api", "orders"]);
+        let again = self::plan(&app, request).await;
+        assert_eq!(
+            written(&again),
+            Vec::<String>::new(),
+            "nothing is left to write"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_others_leave_at_once_only_when_asked_and_the_chosen_stay() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let plan = reserve(
+            &app,
+            json!({"who": "chosen", "services": [service("Deployment", "api")], "now": true}),
+        )
+        .await;
+        assert_eq!(
+            written(&plan),
+            ["Pod/api-vps-3", "Deployment/api", "Node/vps-3"],
+            "the running pod may stay before the others have to go"
+        );
+        assert_eq!(
+            plan["leaving"],
+            json!([{"workload": service("Deployment", "chart"), "stops": true},
+                   {"workload": service("Deployment", "web"), "stops": false},
+                   {"workload": service("MariaDB", "orders"), "stops": true}])
+        );
+        assert_eq!(taints(&cluster)[0]["effect"], "NoExecute");
+    }
+
+    #[tokio::test]
+    async fn a_service_left_out_loses_its_place_and_an_open_node_restarts_nothing() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let both = [service("Deployment", "api"), service("Deployment", "web")];
+        reserve(&app, json!({"who": "chosen", "services": both})).await;
+        let plan = reserve(&app, json!({"who": "chosen", "services": [&both[0]]})).await;
+        assert_eq!(written(&plan), ["Deployment/web"]);
+        assert_eq!(with(&get(&app).await, "allowed"), ["api"]);
+
+        let open = reserve(&app, json!({"who": "all"})).await;
+        assert_eq!(written(&open), ["Node/vps-3"]);
+        assert_eq!(taints(&cluster), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn the_taint_of_another_tool_is_used_and_the_rest_are_kept() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.nodes[1].spec.as_mut().unwrap().taints = Some(read(json!([
+                {"key": "spot", "value": "true", "effect": "PreferNoSchedule"},
+                {"key": "nvidia.com/gpu", "value": "present", "effect": "NoSchedule"}
+            ])));
+        });
+        let app = app(&cluster);
+        let body = get(&app).await;
+        assert_eq!(body["taint"]["key"], "nvidia.com/gpu");
+        assert_eq!(body["taint"]["own"], false);
+        assert_eq!(body["others"][0]["key"], "spot");
+
+        let mark = json!({"key": "nvidia.com/gpu", "value": "present"});
+        let request = json!({"who": "chosen", "services": [service("Deployment", "api")],
+                             "taint": mark});
+        assert_eq!(written(&reserve(&app, request).await), ["Deployment/api"]);
+        assert_eq!(with(&get(&app).await, "allowed"), ["api"]);
+
+        reserve(&app, json!({"who": "all"})).await;
+        assert_eq!(taints(&cluster)[0]["key"], "spot");
+        assert_eq!(taints(&cluster).get(1), None);
+    }
+
+    #[tokio::test]
+    async fn a_service_of_another_tool_cannot_be_chosen() {
+        let app = app(&cluster());
+        let path = format!("{NODE}/reservation/plan");
+        for services in [
+            json!([service("Deployment", "chart")]),
+            json!([service("Deployment", "nothing")]),
+        ] {
+            let request = json!({"who": "chosen", "services": services});
+            let (status, body) = send(&app, "POST", &path, Some(&request)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_apply_writes_only_what_a_reservation_writes() {
+        let app = app(&cluster());
+        let path = format!("{NODE}/reservation/apply");
+        for target in [
+            json!({"apiVersion": "v1", "kind": "Node", "plural": "nodes", "name": "vps-1"}),
+            json!({"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
+                   "namespace": "shop", "name": "a"}),
+        ] {
+            let body = json!({"writes": [{"target": target,
+                "write": {"type": "patch", "operations": []}}]});
+            let (status, body) = send(&app, "POST", &path, Some(&body)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn labels_change_without_touching_those_of_kubernetes() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let request = json!({"set": {"disk": "ssd", "gpu": ""}});
+        let (status, plan) =
+            send(&app, "POST", &format!("{NODE}/labels/plan"), Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let (status, body) = send(
+            &app,
+            "POST",
+            &format!("{NODE}/labels/apply"),
+            Some(&json!({"writes": plan["writes"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let labels = cluster
+            .inspect(|s| s.nodes[1].metadata.labels.clone())
+            .unwrap();
+        assert_eq!(
+            json!(labels),
+            json!({"kubernetes.io/hostname": "vps-3", "disk": "ssd", "gpu": ""})
+        );
+        let (_, nodes) = send(&app, "GET", "/api/v1/cluster/nodes", None).await;
+        assert_eq!(
+            nodes["items"][1]["labels"],
+            json!({"disk": "ssd", "gpu": ""})
+        );
+
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("{NODE}/labels/plan"),
+            Some(&json!({"remove": ["kubernetes.io/hostname"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}
