@@ -4568,12 +4568,12 @@ export const ClusterRole = {
 } as const
 
 /**
- * What a role lists.
+ * What a role reads.
  */
 export type RoleRule = {
   /** The API group; empty for the core group. */
   group: string
-  /** The resources it lists. */
+  /** The resources it reads. */
   resources: string[]
 }
 
@@ -4586,7 +4586,7 @@ export type ClusterRoleRequest = {
    * read.
    */
   readsSecrets: boolean
-  /** What the role lists, to show what is missing. */
+  /** What the role reads, to show what is missing. */
   rules: RoleRule[]
   /** A `ClusterRole` and its `ClusterRoleBinding` to the person, as YAML ready to apply. */
   yaml: string
@@ -14903,7 +14903,7 @@ export const getGetClusterRoleRequestUrl = (
 }
 
 /**
- * @summary The role that lets the person list what a cluster page reads, and the binding to them, to ask
+ * @summary The role that lets the person read what a cluster page shows, and the binding to them, to ask
 an administrator for. Nothing is written.
  */
 export const getClusterRoleRequest = async (

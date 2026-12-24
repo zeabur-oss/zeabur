@@ -66,7 +66,7 @@
 //! [ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 //! [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -76,16 +76,19 @@ use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{PersonCluster, resource_ref, target, to_zeabur};
 use zeabur_catalog::format::common::Generate;
-use zeabur_catalog::format::component::Release;
+use zeabur_catalog::format::component::{InlineRelease, Release};
 use zeabur_catalog::templates::{InputLocale, TemplateInput};
 use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
 use zeabur_catalog_engine as engine;
 use zeabur_catalog_engine::apply::{ApplyError, apply_next};
-use zeabur_catalog_engine::cluster::ClusterError as EngineClusterError;
+use zeabur_catalog_engine::cluster::{
+    Cluster as EngineCluster, ClusterError as EngineClusterError,
+};
 use zeabur_catalog_engine::facts::Facts;
 use zeabur_catalog_engine::inputs::{InputState, ReleaseSettings, SecretValue, Values, secret_key};
 use zeabur_catalog_engine::install::{Refusal, Warning};
 use zeabur_catalog_engine::job_failure::{self, Cause};
+use zeabur_catalog_engine::objects::ServedResource as EngineServedResource;
 use zeabur_catalog_engine::plan::{
     Action, Check, Op, Place, Plan, PlanError, Request, StepPlan, Write, holds,
 };
@@ -721,23 +724,68 @@ pub(crate) const fn plans(source: InstallSource) -> bool {
     matches!(source, InstallSource::Zeabur | InstallSource::Other)
 }
 
+fn inline_releases(file: &ComponentFile) -> impl Iterator<Item = &InlineRelease> {
+    file.declaration.releases.iter().filter_map(|r| match r {
+        Release::Inline(inline) => Some(inline),
+        Release::Helm(_) | Release::Manifest(_) | Release::Unknown => None,
+    })
+}
+
+#[expect(clippy::disallowed_types, reason = "component objects of any kind")]
+fn objects_of(release: &InlineRelease) -> Result<Vec<DynamicObject>, ApiError> {
+    serde_saphyr::from_multiple::<Option<DynamicObject>>(&release.manifests)
+        .map(|objects| objects.into_iter().flatten().collect())
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))
+}
+
+/// The resource `object` is read as; `None` when the cluster does not serve it.
+#[expect(clippy::disallowed_types, reason = "component objects of any kind")]
+fn served_as<'a>(
+    served: &'a [EngineServedResource],
+    object: &DynamicObject,
+) -> Option<&'a EngineServedResource> {
+    let types = object.types.as_ref()?;
+    let group = types.api_version.rsplit_once('/').map_or("", |(g, _)| g);
+    served
+        .iter()
+        .find(|r| r.group == group && r.kind == types.kind)
+}
+
+/// The group and resource of each object that [`inline_unstarted`] and [`zeaburs_outdated`] may
+/// read by name for the components of `snapshot`. They read none that the cluster does not serve.
+pub(crate) async fn read_by_name(
+    cluster: &dyn Cluster,
+    snapshot: &Snapshot,
+) -> Result<BTreeSet<(String, String)>, ApiError> {
+    let served = EngineCluster::served_resources(&PersonCluster::new(cluster))
+        .await
+        .map_err(|e| ApiError::from(to_zeabur(e).into_problem("what the cluster serves")))?;
+    let mut read = BTreeSet::new();
+    for (id, file) in &snapshot.components {
+        let mut objects =
+            zeabur::objects(id).map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
+        for release in inline_releases(file) {
+            objects.extend(objects_of(release)?);
+        }
+        read.extend(
+            objects
+                .iter()
+                .filter_map(|object| served_as(&served, object))
+                .map(|r| (r.group.clone(), r.resource.clone())),
+        );
+    }
+    Ok(read)
+}
+
 /// The inline releases of a component Zeabur installed that it has not started: none of their
 /// objects exist. A component installed before the catalog added such a release lacks it until
 /// its plan is applied again.
-#[expect(clippy::disallowed_types, reason = "component objects of any kind")]
 pub(crate) async fn inline_unstarted(
     cluster: &dyn Cluster,
     file: &ComponentFile,
     facts: &Facts,
 ) -> Result<Vec<String>, ApiError> {
-    let releases = file
-        .declaration
-        .releases
-        .iter()
-        .filter_map(|r| match r {
-            Release::Inline(inline) => Some(inline),
-            Release::Helm(_) | Release::Manifest(_) | Release::Unknown => None,
-        })
+    let releases = inline_releases(file)
         .filter(|r| {
             r.skip_if_present.is_empty()
                 || !r
@@ -745,11 +793,7 @@ pub(crate) async fn inline_unstarted(
                     .iter()
                     .all(|crd| facts.cluster.crds.contains(crd))
         })
-        .map(|r| {
-            serde_saphyr::from_multiple::<Option<DynamicObject>>(&r.manifests)
-                .map(|objects| (r, objects.into_iter().flatten().collect::<Vec<_>>()))
-                .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))
-        })
+        .map(|r| objects_of(r).map(|objects| (r, objects)))
         .collect::<Result<Vec<_>, _>>()?;
     if releases.is_empty() {
         return Ok(Vec::new());
@@ -761,12 +805,7 @@ pub(crate) async fn inline_unstarted(
             let (Some(types), Some(name)) = (&object.types, object.metadata.name.as_deref()) else {
                 continue;
             };
-            let group = types.api_version.rsplit_once('/').map_or("", |(g, _)| g);
-            let Some(resource) = facts
-                .served
-                .iter()
-                .find(|r| r.group == group && r.kind == types.kind)
-            else {
+            let Some(resource) = served_as(&facts.served, object) else {
                 continue;
             };
             let namespace = resource.namespaced.then(|| {

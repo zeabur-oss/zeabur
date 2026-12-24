@@ -17,7 +17,7 @@
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Arc;
 
     use axum::Router;
@@ -29,6 +29,7 @@ mod tests {
     use zeabur_catalog_engine::objects::{COMPONENT, INPUTS, MANAGED_BY, MANAGED_BY_ZEABUR};
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Node;
+    use zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRole;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
     use zeabur_telemetry::Feature;
@@ -2786,6 +2787,87 @@ mod tests {
         let (installation, step) = metrics(&app).await;
         assert_eq!(installation["outdated"], true, "{installation}");
         assert_eq!(step, "pending");
+    }
+
+    /// Every read that the `ClusterRole` in `yaml` grants, as `verb resource`.
+    fn reads_of(yaml: &str) -> BTreeSet<String> {
+        let documents: Vec<Value> = serde_saphyr::from_multiple(yaml).unwrap();
+        let role: ClusterRole = serde_json::from_value(documents[0].clone()).unwrap();
+        role.rules
+            .into_iter()
+            .flatten()
+            .flat_map(|rule| {
+                let group = rule.api_groups.unwrap().remove(0);
+                let suffix = if group.is_empty() {
+                    group
+                } else {
+                    format!(".{group}")
+                };
+                let resources = rule.resources.unwrap_or_default();
+                rule.verbs.into_iter().flat_map(move |verb| {
+                    resources
+                        .iter()
+                        .map(|resource| format!("{verb} {resource}{suffix}"))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect()
+    }
+
+    /// The Components page of a person whose only reads are those of the role it offers.
+    async fn opened_with_the_offered_role(cluster: &MemoryCluster) -> (StatusCode, Value) {
+        let app = app(cluster, false);
+        let (status, role) = send(&app, "GET", "/api/v1/cluster/roles/components", None).await;
+        assert_eq!(status, StatusCode::OK, "{role}");
+        let reads = reads_of(role["yaml"].as_str().unwrap());
+        cluster.update(|s| s.granted_reads = Some(reads));
+        send(&app, "GET", "/api/v1/cluster/capabilities", None).await
+    }
+
+    #[tokio::test]
+    async fn the_offered_role_opens_the_components_page() {
+        let (status, page) = opened_with_the_offered_role(&cluster()).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+    }
+
+    #[tokio::test]
+    async fn the_offered_role_reads_the_objects_of_installed_components() {
+        let cluster = cluster();
+        has_crd(&cluster, "clusters.postgresql.cnpg.io");
+        cnpg_chart(&cluster, "cnpg", "cloudnative-pg");
+        has_crd(&cluster, "vmsingles.operator.victoriametrics.com");
+        cluster.update(|s| {
+            s.served.extend([
+                served(
+                    "postgresql.cnpg.io",
+                    "clusterimagecatalogs",
+                    "ClusterImageCatalog",
+                    false,
+                ),
+                ServedResource {
+                    version: "v1beta1".to_owned(),
+                    ..served("operator.victoriametrics.com", "vmrules", "VMRule", true)
+                },
+            ]);
+        });
+        put(&cluster, rules(Some("older")));
+
+        let (status, page) = opened_with_the_offered_role(&cluster).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let installation = |component: &str| {
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|c| c["installations"].as_array().unwrap())
+                .find(|i| i["component"] == component)
+                .unwrap()
+        };
+        assert_eq!(
+            installation("cloudnative-pg")["unstarted"],
+            json!(["plugin-barman-cloud", "image-catalog"])
+        );
+        assert_eq!(installation("victoria-metrics")["outdated"], true);
     }
 
     #[tokio::test]

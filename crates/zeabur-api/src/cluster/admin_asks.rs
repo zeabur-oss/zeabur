@@ -1,18 +1,18 @@
 //! What a person asks an administrator for, or runs in the kubectl terminal, when the cluster
 //! refuses a read. Nothing is written.
 //!
-//! - `GET /cluster/roles/{role}`: the `ClusterRole` that lets a page list what it reads, with its
+//! - `GET /cluster/roles/{role}`: the `ClusterRole` that lets a page read what it shows, with its
 //!   binding to the person.
 //! - `GET /projects/{p}/terminal-access`: the `Role` that lets the person open a terminal in the
 //!   project.
 
-use axum::extract::RawQuery;
+use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::error::ApiError;
 use crate::extract::{Json, Path};
-use crate::handlers::Person;
+use crate::handlers::{AppState, Person};
 use crate::role_yaml::{Role, Rule, role_yaml};
 
 /// A cluster page whose reads may be refused.
@@ -21,18 +21,18 @@ use crate::role_yaml::{Role, Rule, role_yaml};
 pub enum ClusterRole {
     /// Nodes, namespaces, pods, events, metrics and upgrade plans.
     Overview,
-    /// What the components page lists.
+    /// What the components page lists and reads by name.
     Components,
     /// The cluster backups, and the Deployments in every namespace, where Velero is found.
     Backups,
 }
 
-/// What a role lists.
+/// What a role reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct RoleRule {
     /// The API group; empty for the core group.
     pub group: String,
-    /// The resources it lists.
+    /// The resources it reads.
     pub resources: Vec<String>,
 }
 
@@ -40,7 +40,7 @@ pub struct RoleRule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterRoleRequest {
-    /// What the role lists, to show what is missing.
+    /// What the role reads, to show what is missing.
     pub rules: Vec<RoleRule>,
     /// It lists Secrets in every namespace, which returns every Secret's data: an administrator's
     /// read.
@@ -65,6 +65,7 @@ pub(crate) struct RoleQuery {
 struct Definition {
     name: &'static str,
     reads_secrets: bool,
+    verbs: &'static [&'static str],
     rules: &'static [(&'static str, &'static [&'static str])],
 }
 
@@ -74,6 +75,7 @@ impl ClusterRole {
             Self::Overview => Definition {
                 name: "zeabur-cluster-overview",
                 reads_secrets: false,
+                verbs: &["list"],
                 rules: &[
                     ("", &["nodes", "namespaces", "pods"]),
                     ("events.k8s.io", &["events"]),
@@ -84,6 +86,10 @@ impl ClusterRole {
             Self::Components => Definition {
                 name: "zeabur-cluster-components",
                 reads_secrets: true,
+                // `RoleRule` has no verb, so every rule has both. `list` already returns whole
+                // objects, Secrets too:
+                // https://kubernetes.io/docs/concepts/security/rbac-good-practices/#listing-secrets
+                verbs: &["get", "list"],
                 rules: &[
                     ("", &["nodes", "secrets"]),
                     ("apps", &["deployments", "statefulsets", "daemonsets"]),
@@ -97,6 +103,7 @@ impl ClusterRole {
             Self::Backups => Definition {
                 name: "zeabur-cluster-backups",
                 reads_secrets: false,
+                verbs: &["list"],
                 rules: &[
                     ("apps", &["deployments"]),
                     (
@@ -129,13 +136,49 @@ async fn username(person: &dyn zeabur_kube::Cluster) -> Result<String, ApiError>
         .map_err(|e| ApiError::from(e.into_problem("your identity")))
 }
 
-/// The role that lets the person list what a cluster page reads, and the binding to them, to ask
+/// The rules of `role`. Components also reads objects by name. Their kinds depend on the catalog
+/// and on what the cluster serves, so a role from before a component was installed can lack some.
+async fn rules(
+    state: &AppState,
+    cluster: &dyn zeabur_kube::Cluster,
+    role: ClusterRole,
+) -> Result<Vec<RoleRule>, ApiError> {
+    let mut rules: Vec<RoleRule> = role
+        .definition()
+        .rules
+        .iter()
+        .map(|(group, resources)| RoleRule {
+            group: (*group).to_owned(),
+            resources: resources.iter().map(|r| (*r).to_owned()).collect(),
+        })
+        .collect();
+    if role != ClusterRole::Components {
+        return Ok(rules);
+    }
+    let Some(snapshot) = super::catalog::current(state).await.snapshot else {
+        return Ok(rules);
+    };
+    for (group, resource) in super::components::read_by_name(cluster, &snapshot).await? {
+        match rules.iter_mut().find(|r| r.group == group) {
+            Some(same) if same.resources.contains(&resource) => {}
+            Some(same) => same.resources.push(resource),
+            None => rules.push(RoleRule {
+                group,
+                resources: vec![resource],
+            }),
+        }
+    }
+    Ok(rules)
+}
+
+/// The role that lets the person read what a cluster page shows, and the binding to them, to ask
 /// an administrator for. Nothing is written.
 #[utoipa::path(get, path = "/api/v1/cluster/roles/{role}", tag = "cluster",
     operation_id = "getClusterRoleRequest",
     params(("role" = ClusterRole, Path, description = "The page"), RoleQuery),
     responses((status = 200, body = ClusterRoleRequest)))]
 pub(crate) async fn role(
+    State(state): State<AppState>,
     Person(cluster): Person,
     Path(role): Path<ClusterRole>,
     RawQuery(query): RawQuery,
@@ -143,33 +186,32 @@ pub(crate) async fn role(
     let definition = role.definition();
     let warning = queried(query.as_deref(), "warning").filter(|_| definition.reads_secrets);
     let username = username(cluster.as_ref()).await?;
-    let rules: Vec<Rule<'_>> = definition
-        .rules
+    let rules = rules(&state, cluster.as_ref(), role).await?;
+    let resources: Vec<Vec<&str>> = rules
         .iter()
-        .map(|(group, resources)| Rule {
-            group,
+        .map(|rule| rule.resources.iter().map(String::as_str).collect())
+        .collect();
+    let written: Vec<Rule<'_>> = rules
+        .iter()
+        .zip(&resources)
+        .map(|(rule, resources)| Rule {
+            group: &rule.group,
             resources,
             resource_names: &[],
-            verbs: &["list"],
+            verbs: definition.verbs,
         })
         .collect();
+    let yaml = role_yaml(&Role {
+        name: definition.name,
+        namespace: None,
+        rules: &written,
+        username: &username,
+        warning: warning.as_deref(),
+    });
     Ok(Json(ClusterRoleRequest {
-        rules: definition
-            .rules
-            .iter()
-            .map(|(group, resources)| RoleRule {
-                group: (*group).to_owned(),
-                resources: resources.iter().map(|r| (*r).to_owned()).collect(),
-            })
-            .collect(),
+        rules,
         reads_secrets: definition.reads_secrets,
-        yaml: role_yaml(&Role {
-            name: definition.name,
-            namespace: None,
-            rules: &rules,
-            username: &username,
-            warning: warning.as_deref(),
-        }),
+        yaml,
     }))
 }
 
