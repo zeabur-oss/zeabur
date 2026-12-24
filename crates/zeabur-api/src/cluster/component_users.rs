@@ -4,7 +4,7 @@
 //! | --- | --- |
 //! | a database operator, seaweedfs-operator | the databases, the object stores |
 //! | longhorn, local-path-provisioner | the claims of a StorageClass with its provisioner |
-//! | keel, reloader | the workloads whose annotations ask for it |
+//! | keel, reloader | the workloads with a label or annotation of its |
 //! | keda, keda-http-add-on, external-secrets | the objects of its kinds |
 
 use axum::extract::{Path, State};
@@ -12,11 +12,11 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
+use zeabur_kube::k8s_openapi::api::batch::v1::CronJob;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
-use zeabur_model::{ConfigReload, ImageUpdates};
 use zeabur_modules::databases::{Engine, PROVIDERS};
 use zeabur_modules::{Read, seaweedfs};
 
@@ -144,19 +144,8 @@ async fn users_of(
         "external-secrets" => both(cluster, &EXTERNAL_SECRETS, &PUSH_SECRETS).await,
         "longhorn" => claims(cluster, "driver.longhorn.io").await,
         "local-path-provisioner" => claims(cluster, "rancher.io/local-path").await,
-        "keel" => {
-            workloads(cluster, |meta| {
-                let annotations = meta.annotations.iter().flatten();
-                ImageUpdates::read(annotations, []).setting.is_some()
-            })
-            .await
-        }
-        "reloader" => {
-            workloads(cluster, |meta| {
-                ConfigReload::from_annotations(meta.annotations.iter().flatten()).is_some()
-            })
-            .await
-        }
+        "keel" => workloads(cluster, "keel.sh").await,
+        "reloader" => workloads(cluster, "reloader.stakater.com").await,
         _ => return Ok(None),
     }
     .map(Some)
@@ -222,31 +211,56 @@ async fn claims(
         .collect())
 }
 
-/// The workloads whose metadata `asks` for the component.
+/// Whether `meta` has a label or an annotation of `domain`, or of a name under it, that is not
+/// off. Which of them it is does not matter: any one makes the component act on the workload.
+fn names(meta: &ObjectMeta, domain: &str) -> bool {
+    let pairs = [&meta.annotations, &meta.labels];
+    pairs.into_iter().flatten().flatten().any(|(key, value)| {
+        let on = !["false", "never", ""].contains(&value.trim().to_lowercase().as_str());
+        let under = key
+            .split_once('/')
+            .and_then(|(prefix, _)| prefix.strip_suffix(domain))
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
+        on && under
+    })
+}
+
+/// The workloads that ask for a component on themselves or on their pod template, with a label or
+/// an annotation of its `domain`.
 async fn workloads(
     cluster: &dyn Cluster,
-    asks: impl Fn(&ObjectMeta) -> bool,
+    domain: &str,
 ) -> Result<Vec<ComponentUser>, ClusterError> {
-    let (deployments, stateful_sets, daemon_sets) = futures_util::try_join!(
+    let (deployments, stateful_sets, daemon_sets, cron_jobs) = futures_util::try_join!(
         cluster.list::<Deployment>(None),
         cluster.list::<StatefulSet>(None),
         cluster.list::<DaemonSet>(None),
+        cluster.list::<CronJob>(None),
     )?;
-    let metas = deployments
-        .into_iter()
-        .map(|d| (Deployment::KIND, d.metadata))
-        .chain(
-            stateful_sets
-                .into_iter()
-                .map(|s| (StatefulSet::KIND, s.metadata)),
-        )
-        .chain(
-            daemon_sets
-                .into_iter()
-                .map(|d| (DaemonSet::KIND, d.metadata)),
-        );
-    Ok(metas
-        .filter(|(_, meta)| asks(meta))
-        .filter_map(|(kind, meta)| user(kind, meta, None))
+    let deployments = deployments.into_iter().map(|d| {
+        let pods = d.spec.and_then(|s| s.template.metadata);
+        (Deployment::KIND, d.metadata, pods)
+    });
+    let stateful_sets = stateful_sets.into_iter().map(|s| {
+        let pods = s.spec.and_then(|s| s.template.metadata);
+        (StatefulSet::KIND, s.metadata, pods)
+    });
+    let daemon_sets = daemon_sets.into_iter().map(|d| {
+        let pods = d.spec.and_then(|s| s.template.metadata);
+        (DaemonSet::KIND, d.metadata, pods)
+    });
+    let cron_jobs = cron_jobs.into_iter().map(|c| {
+        let job = c.spec.and_then(|s| s.job_template.spec);
+        let pods = job.and_then(|s| s.template.metadata);
+        (CronJob::KIND, c.metadata, pods)
+    });
+    Ok(deployments
+        .chain(stateful_sets)
+        .chain(daemon_sets)
+        .chain(cron_jobs)
+        .filter(|(_, meta, pods)| {
+            names(meta, domain) || pods.as_ref().is_some_and(|pods| names(pods, domain))
+        })
+        .filter_map(|(kind, meta, _)| user(kind, meta, None))
         .collect())
 }

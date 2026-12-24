@@ -101,20 +101,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reloader_names_the_workloads_that_ask_for_a_restart() {
-        let cluster = cluster(vec![
-            deployment(
-                "shop",
-                "web",
-                &json!({"reloader.stakater.com/auto": "true"}),
-            ),
-            deployment("shop", "api", &json!({})),
-        ]);
-        let (_, answer) = users(&cluster, "reloader").await;
-        assert_eq!(
-            answer["items"],
-            json!([{"namespace": "shop", "name": "web", "kind": "Deployment"}])
-        );
+    async fn a_workload_uses_what_its_labels_or_annotations_ask_for() {
+        for (component, annotation) in [
+            ("reloader", "reloader.stakater.com/auto"),
+            ("reloader", "reloader.stakater.com/search"),
+            ("reloader", "configmap.reloader.stakater.com/reload"),
+            ("keel", "keel.sh/policy"),
+        ] {
+            let mut pods = deployment("shop", "pods", &json!({}));
+            pods["spec"] = json!({"template": {"metadata": {"annotations": {annotation: "true"}}}});
+            let cluster = cluster(vec![
+                deployment("shop", "asks", &json!({annotation: "true"})),
+                deployment("shop", "off", &json!({annotation: "false"})),
+                deployment("shop", "other", &json!({"example.com/auto": "true"})),
+                pods,
+            ]);
+            let (_, answer) = users(&cluster, component).await;
+            let names: Vec<_> = answer["items"].as_array().unwrap().iter().collect();
+            let expected = ["asks", "pods"]
+                .map(|name| json!({"namespace": "shop", "name": name, "kind": "Deployment"}));
+            assert_eq!(names, expected.iter().collect::<Vec<_>>(), "{annotation}");
+        }
     }
 
     #[tokio::test]
