@@ -628,23 +628,6 @@ pub struct DiskUsage {
     pub available_bytes: u64,
 }
 
-/// Whether disk use could be read from the metrics store. An open set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum DiskState {
-    /// The store answered with values.
-    Available,
-    /// There is no store at the configured Service (`404`).
-    NotConfigured,
-    /// The person may not reach the store (`get` on its `services/proxy`).
-    Unreadable,
-    /// The store did not answer, or not as the Prometheus HTTP API.
-    Unavailable,
-    /// The store answered but holds none of the series asked for: it does not scrape them, or
-    /// not yet.
-    NotCollected,
-}
-
 /// The cluster's totals over every node.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -690,20 +673,6 @@ impl PodScan {
     }
 }
 
-/// Whether usage could be read. An open set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum MetricsState {
-    /// metrics-server answered.
-    Available,
-    /// No metrics API is installed.
-    NotInstalled,
-    /// The person may not read node metrics.
-    Unreadable,
-    /// The metrics API is installed but did not answer.
-    Unavailable,
-}
-
 /// The nodes, with the cluster's totals.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -716,11 +685,14 @@ pub struct NodeList {
     pub pod_scan: PodScan,
     /// How many unfinished pods were read.
     pub pods_scanned: usize,
-    /// Whether usage could be read.
-    pub metrics: MetricsState,
-    /// Whether the nodes' disks could be read.
-    pub disk: DiskState,
-    /// What could not be read.
+    /// Why no node has `usage`, when metrics-server was not read: `404` when it is not installed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage_error: Option<Status>,
+    /// Why no node has `disk`, when the metrics store was not read: `404` when there is none.
+    /// Without it, a node that has no `disk` is one the store has no values for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_error: Option<Status>,
+    /// What else could not be read.
     pub errors: Vec<Status>,
     /// The thresholds the nodes are judged by.
     pub thresholds: crate::cluster::node_health::NodeThresholds,

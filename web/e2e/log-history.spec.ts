@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import type { LogHistory } from "../src/api/zeabur.ts"
+import type { LogHistory, Status } from "../src/api/zeabur.ts"
 import { answer, refuse } from "./api.ts"
 import { expect, test } from "./fixtures.ts"
 
@@ -11,14 +11,12 @@ const namespace = env("ZEABUR_E2E_NAMESPACE")
 const service = env("ZEABUR_E2E_SERVICE", "talker")
 const pod = env("ZEABUR_E2E_POD")
 const logsPage = `/projects/${encodeURIComponent(namespace)}/services/Deployment/${service}?tab=logs`
-function logHistory(state: LogHistory["state"], extra: Partial<LogHistory> = {}): LogHistory {
+function logHistory(lines: LogHistory["lines"], extra: Partial<LogHistory> = {}): LogHistory {
   return {
     id: `projects/${namespace}/services/deployment/${service}/logs/history`,
-    state,
     source: { service: "observability/vlsingle-victoria-logs:9428", via: "zeabur-proxy" },
-    errors: [],
     range: "1h",
-    lines: [],
+    lines,
     limit: 1000,
     truncated: false,
     ...extra,
@@ -56,8 +54,8 @@ test("history shows replaced replicas' lines, oldest first, and keeps the range"
   const gone = `${service}-5d8f7c9b4-gone1`
   await stub(
     page,
-    logHistory("available", {
-      lines: [
+    logHistory({
+      items: [
         {
           writtenAt: "2026-10-22T09:00:00Z",
           pod: gone,
@@ -81,19 +79,24 @@ test("history shows replaced replicas' lines, oldest first, and keeps the range"
 })
 
 test("history in each state: not allowed, not answering, cut at the limit", async ({ page }) => {
-  const forbidden = {
+  const forbidden: Status = {
     code: 403,
     reason: "Forbidden",
     message: "logs.proxy.zeabur.com is forbidden",
     details: { kind: "logs", group: "proxy.zeabur.com" },
   }
-  await stub(page, logHistory("unreadable", { errors: [forbidden] }))
+  await stub(page, logHistory({ error: forbidden }))
   const logs = await openHistory(page)
   await expect(logs).toContainText(/Reading this project's log history needs /)
   await logs.getByRole("button", { name: "Details" }).click()
   await expect(logs).toContainText("get logs.proxy.zeabur.com")
 
-  await stub(page, logHistory("unavailable", { message: "VictoriaLogs did not answer in 30 s" }))
+  const down: Status = {
+    code: 503,
+    reason: "ServiceUnavailable",
+    message: "VictoriaLogs did not answer in 30 s",
+  }
+  await stub(page, logHistory({ error: down }))
   await page.reload()
   await page.getByRole("button", { name: "History", exact: true }).click()
   await expect(logs).toContainText("The log store did not respond.")
@@ -101,14 +104,15 @@ test("history in each state: not allowed, not answering, cut at the limit", asyn
 
   await stub(
     page,
-    logHistory("available", {
-      limit: 2,
-      truncated: true,
-      lines: [
-        { writtenAt: "2026-10-22T09:00:00Z", pod, container: "talker", message: "one" },
-        { writtenAt: "2026-10-22T09:00:01Z", pod, container: "talker", message: "two" },
-      ],
-    }),
+    logHistory(
+      {
+        items: [
+          { writtenAt: "2026-10-22T09:00:00Z", pod, container: "talker", message: "one" },
+          { writtenAt: "2026-10-22T09:00:01Z", pod, container: "talker", message: "two" },
+        ],
+      },
+      { limit: 2, truncated: true },
+    ),
   )
   await page.reload()
   await page.getByRole("button", { name: "History", exact: true }).click()

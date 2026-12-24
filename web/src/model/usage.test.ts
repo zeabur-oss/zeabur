@@ -43,13 +43,15 @@ const service = (
 const usage = (pods: [string, number, number][]): ProjectUsage =>
   projectUsage({
     id: "projects/shop/usage",
-    pods: pods.map(([name, cpu, memory]) => ({
-      pod: name,
-      cpuMillicores: cpu,
-      memoryBytes: memory,
-      containers: [],
-      origin: origin("PodMetrics", name),
-    })),
+    pods: {
+      items: pods.map(([name, cpu, memory]) => ({
+        pod: name,
+        cpuMillicores: cpu,
+        memoryBytes: memory,
+        containers: [],
+        origin: origin("PodMetrics", name),
+      })),
+    },
   })
 
 const MiB = 2 ** 20
@@ -203,15 +205,16 @@ describe("history", () => {
     })
     const { times, cpu, memory } = seriesOf({
       id: "projects/shop/services/deployment/web/metrics",
-      state: "available",
       source: { service: "observability/vm:8428", via: "service-proxy" },
       range: "1h",
       step: 1_800,
       end: at(7_200),
-      items: [
-        sample("web-b", 3_600, { cpu: "500000n", memory: "1Mi" }),
-        sample("web-a", 5_400, { memory: "2048" }),
-      ],
+      samples: {
+        items: [
+          sample("web-b", 3_600, { cpu: "500000n", memory: "1Mi" }),
+          sample("web-a", 5_400, { memory: "2048" }),
+        ],
+      },
       errors: [],
     })
     expect(times).toStrictEqual([3_600, 5_400, 7_200])

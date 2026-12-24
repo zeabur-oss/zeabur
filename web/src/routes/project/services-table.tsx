@@ -22,6 +22,7 @@ import { PHONE, useMedia } from "@/lib/media"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
+import { listItems } from "@/lib/status"
 import { dbWord, type Database } from "@/model/databases"
 import { engineVersion } from "@/model/database-parts"
 import {
@@ -77,7 +78,7 @@ export function ServicesTable({
   const usage = usageRead.data
   // The columns are held while metrics-server answers, so they do not push the rest aside.
   const measuring = usageRead.isPending
-  const live = measuring || usage?.state === "available"
+  const live = measuring || listItems(usage?.pods) !== undefined
   const [query, setQuery] = useState(typed)
   const phone = useMedia(PHONE)
   const set = (patch: Partial<ProjectSearch>) =>

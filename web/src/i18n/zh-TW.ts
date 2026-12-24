@@ -380,9 +380,9 @@ export const zhTW: Messages = {
   "cluster.disk": "磁碟",
   "cluster.usedOf": (used, whole) => `已使用 ${used}/${whole}`,
   "cluster.reservedShare": (share) => `已保留 ${share}`,
-  "cluster.diskState.not-configured": "未顯示磁碟用量：沒有指標儲存服務。",
-  "cluster.diskState.unreadable": "未顯示磁碟用量：沒有讀取指標儲存服務的權限。",
-  "cluster.diskState.unavailable": "未顯示磁碟用量：指標儲存服務沒有回應。",
+  "cluster.diskState.not-installed": "未顯示磁碟用量：沒有指標儲存服務。",
+  "cluster.diskState.refused": "未顯示磁碟用量：沒有讀取指標儲存服務的權限。",
+  "cluster.diskState.failed": "未顯示磁碟用量：指標儲存服務沒有回應。",
   "cluster.diskState.not-collected":
     "未顯示磁碟用量：指標儲存服務沒有這些節點的 node-exporter 檔案系統指標。",
   "cluster.sortNodes": "節點排序",
@@ -493,9 +493,9 @@ export const zhTW: Messages = {
   "clusterUsage.servicesUnreadable": "無法讀取此專案的服務。",
   "clusterUsage.unknown.not-installed":
     "無法得知實際用量：沒有安裝 metrics-server。下方列出副本的保留量。",
-  "clusterUsage.unknown.unavailable":
+  "clusterUsage.unknown.failed":
     "無法得知實際用量：metrics-server 沒有回應。下方列出副本的保留量。",
-  "clusterUsage.unknown.unreadable": "下方列出副本的保留量。",
+  "clusterUsage.unknown.refused": "下方列出副本的保留量。",
   "clusterUsage.whatUsage": "副本的用量",
   "clusterUsage.whatPods": "每個 Namespace 的用量",
   "clusterUsage.whatProjects": "哪些 Namespace 是專案",
@@ -1209,9 +1209,9 @@ export const zhTW: Messages = {
     grows
       ? "用滿後應用程式會寫入失敗。請清出空間，或設定更大的容量後套用。"
       : "用滿後應用程式會寫入失敗。此磁碟區的儲存類別無法擴充容量，只能清出空間。",
-  "volume.state.not-configured": "叢集沒有指標儲存服務，所以無法顯示磁碟區用量。",
-  "volume.state.unreadable": "你沒有讀取指標儲存服務的權限，所以無法顯示磁碟區用量。",
-  "volume.state.unavailable": "指標儲存服務沒有回應，所以無法顯示磁碟區用量。",
+  "volume.state.not-installed": "叢集沒有指標儲存服務，所以無法顯示磁碟區用量。",
+  "volume.state.refused": "你沒有讀取指標儲存服務的權限，所以無法顯示磁碟區用量。",
+  "volume.state.failed": "指標儲存服務沒有回應，所以無法顯示磁碟區用量。",
   "volume.state.not-collected": "指標儲存服務沒有此服務磁碟區的 kubelet 指標，所以無法顯示用量。",
   "storage.about":
     "寫進磁碟區的檔案，在副本重新啟動或移到其他節點後仍會保留。容器裡其他地方的檔案，重新啟動後就會消失。",
@@ -3705,10 +3705,9 @@ export const zhTW: Messages = {
   "settings.storeIsDefault": "（預設）",
   "settings.storeChosen": "在 Zeabur 中設定",
   "settings.storeState": "狀態",
-  "settings.storeState.available": "有回應",
-  "settings.storeState.not-configured": "找不到",
-  "settings.storeState.unreadable": "沒有權限",
-  "settings.storeState.unavailable": "沒有回應",
+  "settings.storeState.installed": "有回應",
+  "settings.storeState.not-installed": "找不到",
+  "settings.storeState.failed": "沒有回應",
   "settings.storeSave": "儲存",
   "settings.storeReset": "改回預設",
   "settings.storeSaved": "已儲存",

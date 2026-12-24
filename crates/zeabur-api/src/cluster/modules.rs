@@ -7,7 +7,9 @@
 use std::time::Duration;
 
 use zeabur_catalog::{Component, ComponentRef};
-use zeabur_kube::{Cluster, ClusterError};
+use zeabur_core::problem::Status;
+use zeabur_kube::{Cluster, ClusterError, DynamicObject};
+use zeabur_modules::Reading;
 
 /// How long a `metrics.k8s.io` read may take. metrics-server answers in milliseconds; when
 /// kube-apiserver cannot reach it, it answers only after about a minute, and the pages that show
@@ -22,7 +24,7 @@ const METRICS_DEADLINE: Duration = Duration::from_secs(5);
 pub(crate) async fn read(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
-) -> Result<zeabur_modules::Reading<zeabur_core::problem::Status>, ClusterError> {
+) -> Result<Reading<Status>, ClusterError> {
     read_in(cluster, read, None).await
 }
 
@@ -35,14 +37,15 @@ pub(crate) async fn read_in(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     namespace: Option<&str>,
-) -> Result<zeabur_modules::Reading<zeabur_core::problem::Status>, ClusterError> {
+) -> Result<Reading<Status>, ClusterError> {
     let resource = read.resource();
     match cluster.list_objects(&resource, namespace).await {
-        Ok(Some(objects)) => Ok(zeabur_modules::Reading::Objects(objects)),
-        Ok(None) => Ok(zeabur_modules::Reading::NotInstalled(
-            zeabur_core::problem::Status::not_found(read.group, read.resource),
-        )),
-        Err(error) => Ok(zeabur_modules::Reading::Refused(
+        Ok(Some(objects)) => Ok(Reading::Objects(objects)),
+        Ok(None) => Ok(Reading::NotInstalled(Status::not_found(
+            read.group,
+            read.resource,
+        ))),
+        Err(error) => Ok(Reading::Refused(
             error.into_unreadable(resource.listed_in(namespace))?.into(),
         )),
     }
@@ -57,7 +60,7 @@ pub(crate) async fn read_metrics(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     namespace: Option<&str>,
-) -> Result<zeabur_modules::Reading<zeabur_core::problem::Status>, ClusterError> {
+) -> Result<Reading<Status>, ClusterError> {
     tokio::time::timeout(METRICS_DEADLINE, read_in(cluster, read, namespace))
         .await
         .unwrap_or_else(|_| {
@@ -67,6 +70,34 @@ pub(crate) async fn read_metrics(
                 METRICS_DEADLINE.as_secs()
             )))
         })
+}
+
+/// What a [`read_metrics`] gave, parsed, or why it gave nothing: `404` when metrics-server is not
+/// installed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module's read answers objects of any kind"
+)]
+pub(crate) fn measured<T>(
+    read: Result<Reading<Status>, ClusterError>,
+    parse: impl FnOnce(&[DynamicObject]) -> Result<T, ClusterError>,
+) -> Result<T, Status> {
+    let unread = |error| match error {
+        ClusterError::Status(status) => status,
+        ClusterError::Transport(message) => Status::from_code(503, message),
+        ClusterError::Decode(message) | ClusterError::InvalidName(message) => {
+            Status::from_code(502, message)
+        }
+    };
+    match read {
+        Ok(Reading::Objects(objects)) => parse(&objects).map_err(unread),
+        Ok(Reading::NotInstalled(_)) => Err(Status::from_code(
+            404,
+            "metrics-server is not installed: the cluster does not serve metrics.k8s.io.",
+        )),
+        Ok(Reading::Refused(refusal)) => Err(refusal),
+        Err(error) => Err(unread(error)),
+    }
 }
 
 /// The catalogue component that installs `module`.

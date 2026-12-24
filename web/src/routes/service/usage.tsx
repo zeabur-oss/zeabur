@@ -44,7 +44,14 @@ import type { Guide } from "@/routes/service/history-chart"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 import { useStorage } from "@/components/storage-class"
 import { canGrow } from "@/model/storage"
-import { resourceOf } from "@/lib/status"
+import {
+  isNotInstalled,
+  isRefused,
+  listItems,
+  providerState,
+  resourceOf,
+  unreadError,
+} from "@/lib/status"
 
 const HistoryChart = lazy(() => import("@/routes/service/history-chart"))
 
@@ -58,10 +65,10 @@ const VIA_HINTS = {
 export function UsagePanel({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const usage = useQuery(usageQuery(project))
-  const state = usage.data?.state
+  const state = usage.data && providerState(unreadError(usage.data.pods))
   const { requests, limits } = templateAmounts(service)
-  const available = state === "available"
-  const rows = measured(service, available ? usage.data : undefined)
+  const available = state === "installed"
+  const rows = measured(service, usage.data)
   const sum = sumUsage(rows)
   const replicas = service.pods.length
   // The totals compare what was measured with what those replicas reserve: one without a sample
@@ -133,7 +140,7 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
             </OpenComponentButton>
           </p>
         ) : null}
-        {state === "unreadable" ? (
+        {state === "refused" ? (
           <div className="border-t px-5 py-3">
             <Refused
               refusal="unreadable"
@@ -143,7 +150,7 @@ export function UsagePanel({ project, service }: { project: string; service: Ser
             />
           </div>
         ) : null}
-        {state === "unavailable" ? (
+        {state === "failed" ? (
           <p className="border-t px-5 py-3 text-sm text-muted-foreground">
             {t("usage.unavailable")}
           </p>
@@ -209,7 +216,7 @@ export function UsageGlance({
   const t = useT()
   const usage = useQuery(usageQuery(project))
   const pending = usage.isPending && service.pods.some((pod) => pod.ready)
-  if (!pending && usage.data?.state !== "available") return null
+  if (!pending && !listItems(usage.data?.pods)) return null
   const { requests, limits } = templateAmounts(service)
   const sum = usage.data ? sumUsage(measured(service, usage.data)) : undefined
   if (!pending && !sum?.pods) return null
@@ -571,9 +578,10 @@ export function HistoryPanel({ project, service }: { project: string; service: S
   const split = search.split ?? "replica"
   const history = useQuery(historyQuery(project, service.kind, service.name, range))
   const data = history.data
+  const state = data && providerState(unreadError(data.samples))
   const set = (patch: Partial<typeof search>) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
-  const showsControls = data?.state === "available"
+  const showsControls = state === "installed"
   return (
     <Panel
       id="usage-history"
@@ -601,7 +609,7 @@ export function HistoryPanel({ project, service }: { project: string; service: S
         ) : null
       }
     >
-      <div data-history={data?.state ?? (history.isError ? "error" : "loading")}>
+      <div data-history={state ?? (history.isError ? "error" : "loading")}>
         {data ? (
           <HistoryBody service={service} history={data} split={split} />
         ) : history.isError ? (
@@ -627,8 +635,9 @@ function HistoryBody({
   const f = useFormat()
   const range = history.range
   const store = history.source.service
-  switch (history.state) {
-    case "not-configured":
+  const error = unreadError(history.samples)
+  if (error) {
+    if (isNotInstalled(error))
       return (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {t("usage.needsStore")}
@@ -648,12 +657,12 @@ function HistoryBody({
           <Hint label={t("usage.history")}>{t("usage.needsStoreHint", store)}</Hint>
         </p>
       )
-    case "unreadable":
+    if (isRefused(error))
       return (
         <Refused
           refusal="unreadable"
           what={t("usage.whatHistory")}
-          missing={history.errors.map((e) => `get ${resourceOf(e)}`)}
+          missing={[`get ${resourceOf(error)}`]}
           line
         >
           <p className="type-meta text-muted-foreground">
@@ -661,21 +670,16 @@ function HistoryBody({
           </p>
         </Refused>
       )
-    case "unavailable":
-      return (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          {t("usage.storeUnavailable")}
-          {history.message ? (
-            <Hint label={t("usage.history")}>
-              <span className="font-mono" translate="no">
-                {store}: {history.message}
-              </span>
-            </Hint>
-          ) : null}
-        </p>
-      )
-    case "available":
-      break
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        {t("usage.storeUnavailable")}
+        <Hint label={t("usage.history")}>
+          <span className="font-mono" translate="no">
+            {store}: {error.message}
+          </span>
+        </Hint>
+      </p>
+    )
   }
   const { times, cpu, memory } = seriesOf(history)
   if (!hasValues(memory) && !hasValues(cpu)) {

@@ -5170,18 +5170,6 @@ export type NamespaceUsage = {
 }
 
 /**
- * Whether usage could be read. An open set.
- */
-export type MetricsState = (typeof MetricsState)[keyof typeof MetricsState]
-
-export const MetricsState = {
-  available: "available",
-  "not-installed": "not-installed",
-  unreadable: "unreadable",
-  unavailable: "unavailable",
-} as const
-
-/**
  * How much of the pods were read for the requests. An open set.
  */
 export type PodScan = (typeof PodScan)[keyof typeof PodScan]
@@ -5207,14 +5195,12 @@ export type UsageTotals = {
  * What each namespace reserves and uses.
  */
 export type ClusterUsage = {
-  /** What could not be read. */
+  /** What else could not be read. */
   errors: Status[]
   /** `cluster/usage`. */
   id: string
   /** Each namespace with a pod or a sample, by name. */
   items: NamespaceUsage[]
-  /** Whether usage could be read. */
-  metrics: MetricsState
   /** `complete`, or `partial` when the read stopped at 5,000 pods. */
   podScan: PodScan
   /**
@@ -5224,6 +5210,7 @@ export type ClusterUsage = {
   podsScanned: number
   /** Every namespace together. */
   totals: UsageTotals
+  usageError?: Status | null
   /**
    * The window CPU is averaged over, as metrics-server writes it (`15s`).
    * @nullable
@@ -7582,19 +7569,6 @@ export type Diagnosis = {
 }
 
 /**
- * Whether disk use could be read from the metrics store. An open set.
- */
-export type DiskState = (typeof DiskState)[keyof typeof DiskState]
-
-export const DiskState = {
-  available: "available",
-  "not-configured": "not-configured",
-  unreadable: "unreadable",
-  unavailable: "unavailable",
-  "not-collected": "not-collected",
-} as const
-
-/**
  * A filesystem's size and use.
  */
 export type DiskUsage = {
@@ -9027,9 +9001,116 @@ export type ListedClaimStorage =
 /**
  * A list that comes from one read: its items, or why it was not read.
  */
+export type ListedGatewayView =
+  | {
+      items: GatewayView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
 export type ListedInvitationView =
   | {
       items: InvitationView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * One line.
+ */
+export type LogHistoryLine = {
+  /** Its container. */
+  container: string
+  /** The line. */
+  message: string
+  /** The pod that wrote it, which may be gone. */
+  pod: string
+  /** When it was written. */
+  writtenAt: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedLogHistoryLine =
+  | {
+      items: LogHistoryLine[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * The name of the pod a sample is of.
+ */
+export type SampleMetadata = {
+  /** The pod's name. */
+  name: string
+}
+
+/**
+ * What one pod used in one step, as a metrics.k8s.io `PodMetrics` item has it [pod-metrics].
+ *
+ * [pod-metrics]: https://github.com/kubernetes/metrics/blob/master/pkg/apis/metrics/v1beta1/types.go
+ */
+export type PodSample = {
+  /** The pod. */
+  metadata: SampleMetadata
+  /** The end of the window the sample covers. */
+  timestamp: string
+  /**
+   * `cpu` (in nanocores, as `1500000n`) and `memory` (the working set's highest in the step,
+   * in bytes), each left out when the store has no value.
+   */
+  usage: ResourceList
+  /** How long CPU is averaged over, as `120s`. */
+  window: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedPodSample =
+  | {
+      items: PodSample[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * What one pod uses, the sum of its containers.
+ */
+export type PodUsage = {
+  /** Its containers. */
+  containers: ContainerUsage[]
+  /**
+   * CPU, in millicores.
+   * @minimum 0
+   */
+  cpuMillicores: number
+  /**
+   * Memory, the working set, in bytes.
+   * @minimum 0
+   */
+  memoryBytes: number
+  /** Its `PodMetrics`. */
+  origin: ObjectReference
+  /** The pod. */
+  pod: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedPodUsage =
+  | {
+      items: PodUsage[]
     }
   | {
       error: Status
@@ -9262,6 +9343,42 @@ export type ListedStorageClassView =
     }
 
 /**
+ * How full one claim's volume is.
+ */
+export type VolumeUsage = {
+  /**
+   * Free to use.
+   * @minimum 0
+   */
+  availableBytes: number
+  /**
+   * Its filesystem's size. It can differ a little from the claim's.
+   * @minimum 0
+   */
+  capacityBytes: number
+  /** The PersistentVolumeClaim. */
+  claim: string
+  /** How full it shows: amber from 85% taken, red from 95%. */
+  health: Health
+  /**
+   * In use.
+   * @minimum 0
+   */
+  usedBytes: number
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVolumeUsage =
+  | {
+      items: VolumeUsage[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * How many of a project's services are in each state, for lists that show a project's health
  * without its whole document.
  */
@@ -9377,20 +9494,6 @@ export type LocalObjectRef = {
 }
 
 /**
- * One line.
- */
-export type LogHistoryLine = {
-  /** Its container. */
-  container: string
-  /** The line. */
-  message: string
-  /** The pod that wrote it, which may be gone. */
-  pod: string
-  /** When it was written. */
-  writtenAt: string
-}
-
-/**
  * How far back a history reaches.
  */
 export type PrometheusRange = (typeof PrometheusRange)[keyof typeof PrometheusRange]
@@ -9403,23 +9506,9 @@ export const PrometheusRange = {
 } as const
 
 /**
- * Whether the history could be read, as the person. An open set.
- */
-export type LogHistoryState = (typeof LogHistoryState)[keyof typeof LogHistoryState]
-
-export const LogHistoryState = {
-  available: "available",
-  "not-installed": "not-installed",
-  unreadable: "unreadable",
-  unavailable: "unavailable",
-} as const
-
-/**
  * A service's log lines over a range, every pod's, also those replaced since.
  */
 export type LogHistory = {
-  /** The right the person lacks, when they may not read the history. */
-  errors: Status[]
   /** `projects/{project}/services/{kind}/{name}/logs/history`. */
   id: string
   /**
@@ -9427,19 +9516,17 @@ export type LogHistory = {
    * @minimum 0
    */
   limit: number
-  /** The lines, oldest first: the newest ones when there were more than `limit`. */
-  lines: LogHistoryLine[]
   /**
-   * Zeabur Proxy's, kube-apiserver's or VictoriaLogs' words when it was not read.
-   * @nullable
+   * The lines, oldest first: the newest ones when there were more than `limit`. Not read:
+   * `404` when there is no log store, a refusal when the person may not read it (`get` on
+   * `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
+   * log store's `services/proxy`), else what did not answer.
    */
-  message?: string | null
+  lines: ListedLogHistoryLine
   /** The range. */
   range: PrometheusRange
   /** The log store. */
   source: HistorySource
-  /** Whether it could be read. */
-  state: LogHistoryState
   /** Whether there were more lines in the range than returned. */
   truncated: boolean
 }
@@ -9926,18 +10013,6 @@ export type MetricsStoreChange = {
 }
 
 /**
- * Whether the metrics store answered, as the person. An open set.
- */
-export type StoreState = (typeof StoreState)[keyof typeof StoreState]
-
-export const StoreState = {
-  available: "available",
-  "not-configured": "not-configured",
-  unreadable: "unreadable",
-  unavailable: "unavailable",
-} as const
-
-/**
  * The metrics store setting.
  */
 export type MetricsStoreSetting = {
@@ -9945,21 +10020,15 @@ export type MetricsStoreSetting = {
   canChange: AccessReview
   /** What the server was started with (`ZEABUR_METRICS_SERVICE`). */
   default: string
-  /** What could not be read: the settings ConfigMap, or the store through the proxy. */
+  error?: Status | null
+  /** The settings ConfigMap, when it could not be read. */
   errors: Status[]
   /** `settings/metrics-store`. */
   id: string
-  /**
-   * kube-apiserver's or the store's words when it does not.
-   * @nullable
-   */
-  message?: string | null
   /** The Service port in use, `namespace/name:port`. */
   service: string
   /** Where `service` comes from. */
   source: SettingSource
-  /** Whether the store answers, as the person. */
-  state: StoreState
   storedIn?: ObjectReference | null
 }
 
@@ -10292,14 +10361,11 @@ export type NodeTotals = {
 export type NodeList = {
   /** Each kind of issue over every node that has it, worst first. */
   attention: NodeIssueGroup[]
-  /** Whether the nodes' disks could be read. */
-  disk: DiskState
-  /** What could not be read. */
+  diskError?: Status | null
+  /** What else could not be read. */
   errors: Status[]
   /** Sorted by name. */
   items: NodeView[]
-  /** Whether usage could be read. */
-  metrics: MetricsState
   /** How much of the pods the requests come from. */
   podScan: PodScan
   /**
@@ -10311,6 +10377,7 @@ export type NodeList = {
   thresholds: NodeThresholds
   /** Totals over every node. */
   totals: NodeTotals
+  usageError?: Status | null
   /**
    * The node the totals would hide: the worst one, when there is more than one node and its
    * worst issue takes services down.
@@ -11024,33 +11091,6 @@ export type PlanResponse = Plan & {
   risk: Risk
 }
 
-/**
- * The name of the pod a sample is of.
- */
-export type SampleMetadata = {
-  /** The pod's name. */
-  name: string
-}
-
-/**
- * What one pod used in one step, as a metrics.k8s.io `PodMetrics` item has it [pod-metrics].
- *
- * [pod-metrics]: https://github.com/kubernetes/metrics/blob/master/pkg/apis/metrics/v1beta1/types.go
- */
-export type PodSample = {
-  /** The pod. */
-  metadata: SampleMetadata
-  /** The end of the window the sample covers. */
-  timestamp: string
-  /**
-   * `cpu` (in nanocores, as `1500000n`) and `memory` (the working set's highest in the step,
-   * in bytes), each left out when the store has no value.
-   */
-  usage: ResourceList
-  /** How long CPU is averaged over, as `120s`. */
-  window: string
-}
-
 export type PodTemplatesItem = {
   apiVersion: string
   kind: string
@@ -11061,28 +11101,6 @@ export type PodTemplatesItem = {
  * The built-in kinds that hold a pod template, and the fields down to it.
  */
 export type PodTemplates = PodTemplatesItem[]
-
-/**
- * What one pod uses, the sum of its containers.
- */
-export type PodUsage = {
-  /** Its containers. */
-  containers: ContainerUsage[]
-  /**
-   * CPU, in millicores.
-   * @minimum 0
-   */
-  cpuMillicores: number
-  /**
-   * Memory, the working set, in bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-  /** Its `PodMetrics`. */
-  origin: ObjectReference
-  /** The pod. */
-  pod: string
-}
 
 /**
  * The ready-made policies for one service.
@@ -11831,10 +11849,8 @@ export type ProjectDocument = Project & {
  * The Gateways a project's new `HTTPRoute` can attach to.
  */
 export type ProjectGateways = {
-  /** The Gateways, by namespace and name. */
-  gateways: GatewayView[]
-  /** Whether you may list the cluster's Gateways. When not, `gateways` is empty. */
-  readable: boolean
+  /** The Gateways, by namespace and name; empty when Gateway API is not installed. */
+  gateways: ListedGatewayView
 }
 
 /**
@@ -12195,14 +12211,13 @@ export type ProjectStorage = {
  * What a project's pods use now.
  */
 export type ProjectUsage = {
-  /** What could not be read. */
-  errors: Status[]
   /** `projects/{project}/usage`. */
   id: string
-  /** Every pod with a sample, by name. A running pod missing here has none yet. */
-  pods: PodUsage[]
-  /** Whether usage could be read. */
-  state: MetricsState
+  /**
+   * Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
+   * when metrics-server is not installed, a refusal, else that it did not answer.
+   */
+  pods: ListedPodUsage
   /**
    * The window CPU is averaged over, as metrics-server writes it (`15s`).
    * @nullable
@@ -12717,20 +12732,10 @@ export type ServerFrame =
 export type ServiceMetrics = {
   /** The time of the range's last step: the range is `range` long and ends here. */
   end: string
-  /** The settings ConfigMap or the store, when the person may not read it. */
+  /** The settings ConfigMap, when it could not be read. */
   errors: Status[]
   /** `projects/{project}/services/{kind}/{name}/metrics`. */
   id: string
-  /**
-   * The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
-   * store knows in the range, also those replaced since. A time without a sample has no item.
-   */
-  items: PodSample[]
-  /**
-   * kube-apiserver's or the store's words when it did not answer.
-   * @nullable
-   */
-  message?: string | null
   /** The range. */
   range: PrometheusRange
   /**
@@ -12739,10 +12744,14 @@ export type ServiceMetrics = {
    * @nullable
    */
   restarts?: PrometheusRestart[] | null
+  /**
+   * The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
+   * store knows in the range, also those replaced since. A time without a sample has no item.
+   * Not read: `404` when there is no store, a refusal, else that it did not answer.
+   */
+  samples: ListedPodSample
   /** The store. */
   source: HistorySource
-  /** Whether the store answered. */
-  state: StoreState
   /** Seconds between two samples of a pod. */
   step: number
 }
@@ -13386,42 +13395,18 @@ export type VolumeRestores = {
 }
 
 /**
- * How full one claim's volume is.
- */
-export type VolumeUsage = {
-  /**
-   * Free to use.
-   * @minimum 0
-   */
-  availableBytes: number
-  /**
-   * Its filesystem's size. It can differ a little from the claim's.
-   * @minimum 0
-   */
-  capacityBytes: number
-  /** The PersistentVolumeClaim. */
-  claim: string
-  /** How full it shows: amber from 85% taken, red from 95%. */
-  health: Health
-  /**
-   * In use.
-   * @minimum 0
-   */
-  usedBytes: number
-}
-
-/**
  * How full a project's volumes are.
  */
 export type VolumeUsageList = {
-  /** The settings ConfigMap or the store, when the person may not read it. */
+  /** The settings ConfigMap, when it could not be read. */
   errors: Status[]
   /** `projects/{project}/volumes`. */
   id: string
-  /** Every claim the store has values for, by claim. */
-  items: VolumeUsage[]
-  /** Whether the metrics store could be read. */
-  state: DiskState
+  /**
+   * Every claim the store has values for, by claim. Not read: `404` when there is no store, a
+   * refusal, else that it did not answer.
+   */
+  volumes: ListedVolumeUsage
 }
 
 /**
@@ -17345,8 +17330,7 @@ export const getGetProjectUsageUrl = (project: ProjectName) => {
 /**
  * @summary What each pod of a project uses now, from metrics-server: CPU in millicores and memory (the
 working set) in bytes, per pod and container. Approximate ("meant only for autoscaling
-purposes"). Always `200`: `state` says when metrics-server is not installed, the person may
-not read it (`unreadable` names the refusal), or it did not answer.
+purposes"). Always `200`: `pods` says why metrics-server was not read.
  */
 export const getProjectUsage = async (
   project: ProjectName,
@@ -17365,10 +17349,10 @@ export const getGetVolumeUsageUrl = (project: ProjectName) => {
 /**
  * @summary How full each volume of the project is, by claim, from the kubelets' volume metrics in the
 metrics store, as you. A kubelet measures a volume only while a pod on its node mounts it.
-Always `200` for a project's name: `state` says when there is no store, you may not read it
-(`get` on its `services/proxy`; `unreadable` names it), it did not answer, or it holds no
-values for the project. Reading the store is reading every project's metrics: see the
-description of `GET /api/v1/settings/metrics-store`.
+Always `200` for a project's name: `volumes` says why the store was not read, such as a
+missing `get` on its `services/proxy`, and is empty when it holds no values for the project.
+Reading the store is reading every project's metrics: see the description of `GET
+/api/v1/settings/metrics-store`.
  */
 export const getVolumeUsage = async (
   project: ProjectName,

@@ -95,7 +95,13 @@ describe("the busiest pod of a service", () => {
 
   test("takes each container's most from the service's own pods", () => {
     const usage = projectUsage({
-      pods: [usedBy("a", 100, 5 * MiB), usedBy("b", 300, 2 * MiB), usedBy("other", 900, 900 * MiB)],
+      pods: {
+        items: [
+          usedBy("a", 100, 5 * MiB),
+          usedBy("b", 300, 2 * MiB),
+          usedBy("other", 900, 900 * MiB),
+        ],
+      },
     })
     expect(busiest(service, usage).get("app")).toStrictEqual({ cpu: 0.3, memory: 5 * MiB })
   })

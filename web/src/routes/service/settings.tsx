@@ -161,7 +161,7 @@ const paths: Record<keyof Amounts, string> = {
 /** Each container's usage in its busiest replica, while metrics are available. */
 function useBusiest(project: string, service: Service) {
   const usage = useQuery(usageQuery(project))
-  return busiest(service, usage.data?.state === "available" ? usage.data : undefined)
+  return busiest(service, usage.data)
 }
 
 /** Under the CPU or the memory row: what the busiest replica's usage and the container's last stop

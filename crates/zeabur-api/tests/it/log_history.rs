@@ -129,16 +129,14 @@ mod tests {
             body,
             json!({
                 "id": "projects/shop/services/deployment/web/logs/history",
-                "state": "available",
                 "source": {"service": STORE, "via": "zeabur-proxy"},
-                "errors": [],
                 "limit": 2,
                 "range": "6h",
                 "truncated": true,
-                "lines": [
+                "lines": {"items": [
                     {"writtenAt": "2026-10-22T14:44:10.5Z", "pod": "web-5c8-fghij", "container": "app", "message": "earlier"},
                     {"writtenAt": "2026-10-22T14:44:11Z", "pod": "web-6d9-abcde", "container": "app", "message": "later"},
-                ],
+                ]},
             })
         );
         let asked = fake.asked.lock().unwrap().clone();
@@ -167,16 +165,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn each_refusal_is_a_state_with_the_proxys_words() {
-        for (answer, state, message) in [
+    async fn lines_that_were_not_read_say_why_in_the_proxys_words() {
+        for (answer, code, message) in [
             (
                 Ok(answer(
                     403,
                     &json!({"code":"forbidden","detail":"You may not read logs in shop."})
                         .to_string(),
                 )),
-                "unreadable",
-                Some("You may not read logs in shop."),
+                403,
+                "You may not read logs in shop.",
             ),
             (
                 Ok(answer(
@@ -184,38 +182,20 @@ mod tests {
                     &json!({"code":"unavailable","detail":"kube-apiserver did not answer."})
                         .to_string(),
                 )),
-                "unavailable",
-                Some("kube-apiserver did not answer."),
+                503,
+                "kube-apiserver did not answer.",
             ),
             (
                 Err("connection refused".to_owned()),
-                "unavailable",
-                Some("Zeabur Proxy did not answer: connection refused"),
+                503,
+                "Zeabur Proxy did not answer: connection refused",
             ),
         ] {
             let (app, _) = app(answer);
-            let (status, mut body) = send(&app, "GET", PATH, None).await;
+            let (status, body) = send(&app, "GET", PATH, None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
-            let errors = body["errors"].take();
-            assert_eq!(
-                body,
-                json!({
-                    "id": "projects/shop/services/deployment/web/logs/history",
-                    "state": state,
-                    "source": {"service": STORE, "via": "zeabur-proxy"},
-                    "errors": null,
-                    "range": "1h",
-                    "lines": [],
-                    "limit": 1000,
-                    "truncated": false,
-                    "message": message,
-                })
-            );
-            if state == "unreadable" {
-                assert_eq!(errors[0]["reason"], "Forbidden");
-            } else {
-                assert_eq!(errors, json!([]));
-            }
+            assert_eq!(body["lines"]["error"]["code"], code, "{body}");
+            assert_eq!(body["lines"]["error"]["message"], message, "{body}");
         }
     }
 
@@ -224,13 +204,13 @@ mod tests {
         let (app, cluster) = without_proxy(store);
         let (status, body) = send(&app, "GET", &format!("{PATH}?limit=5"), None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["state"], "available", "{body}");
+        assert!(body["lines"]["items"].is_array(), "{body}");
         assert_eq!(
             body["source"],
             json!({"service": STORE, "via": "service-proxy"})
         );
-        assert_eq!(body["lines"][0]["message"], "earlier");
-        assert_eq!(body["lines"][1]["message"], "later");
+        assert_eq!(body["lines"]["items"][0]["message"], "earlier");
+        assert_eq!(body["lines"]["items"][1]["message"], "later");
         let asked = cluster.inspect(|s| s.proxy_requests.clone()).unwrap();
         let [request] = asked.as_slice() else {
             panic!("{asked:?}")
@@ -282,8 +262,8 @@ mod tests {
             .router();
         let (status, body) = send(&app, "GET", PATH, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["state"], "available", "{body}");
-        assert_eq!(body["lines"][0]["message"], "earlier");
+        assert!(body["lines"]["items"].is_array(), "{body}");
+        assert_eq!(body["lines"]["items"][0]["message"], "earlier");
         assert!(
             store.asked.lock().unwrap()[0].starts_with("/select/logsql/query?"),
             "{:?}",
@@ -297,8 +277,8 @@ mod tests {
             s.refused_rights.insert("get services/proxy".to_owned());
         });
         let (_, body) = send(&app, "GET", PATH, None).await;
-        assert_eq!(body["state"], "unreadable", "{body}");
-        assert_eq!(body["errors"][0]["details"]["kind"], "services/proxy");
+        assert_eq!(body["lines"]["error"]["code"], 403, "{body}");
+        assert_eq!(body["lines"]["error"]["details"]["kind"], "services/proxy");
         assert_eq!(store.asked.lock().unwrap().len(), 0);
         assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
     }
@@ -308,10 +288,9 @@ mod tests {
         let (app, _) = without_proxy(store_refuses);
         let (status, body) = send(&app, "GET", PATH, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["state"], "unreadable", "{body}");
+        assert_eq!(body["lines"]["error"]["code"], 403, "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
-        assert_eq!(body["errors"][0]["details"]["kind"], "services/proxy");
-        assert_eq!(body["lines"], json!([]));
+        assert_eq!(body["lines"]["error"]["details"]["kind"], "services/proxy");
     }
 
     #[tokio::test]
@@ -330,9 +309,8 @@ mod tests {
         ] {
             let (status, body) = send(&app, "GET", PATH, None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
-            assert_eq!(body["state"], "not-installed", "{body}");
+            assert_eq!(body["lines"]["error"]["code"], 404, "{body}");
             assert_eq!(body["source"]["via"], "service-proxy");
-            assert_eq!(body["lines"], json!([]));
         }
     }
 
@@ -351,7 +329,7 @@ mod tests {
             }))
             .router();
         let (_, body) = send(&app, "GET", PATH, None).await;
-        assert_eq!(body["state"], "available", "{body}");
+        assert!(body["lines"]["items"].is_array(), "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
     }
 

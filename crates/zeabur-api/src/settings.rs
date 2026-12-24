@@ -406,10 +406,9 @@ pub fn parse_cluster_name(text: &str) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
-pub use store::{MetricsStoreChange, MetricsStoreSetting, SettingSource, StoreState};
+pub use store::{MetricsStoreChange, MetricsStoreSetting, SettingSource};
 pub(crate) use store::{
-    Proxied, ProxyFailure, StoreRead, can_change, metrics_store, proxy_refusal, read_stored,
-    store_get, store_text, write_key,
+    StoreRead, can_change, metrics_store, read_stored, store_get, store_text, write_key,
 };
 
 pub(crate) mod store;

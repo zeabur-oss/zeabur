@@ -5749,8 +5749,7 @@ paths:
       summary: |-
         What each pod of a project uses now, from metrics-server: CPU in millicores and memory (the
         working set) in bytes, per pod and container. Approximate ("meant only for autoscaling
-        purposes"). Always `200`: `state` says when metrics-server is not installed, the person may
-        not read it (`unreadable` names the refusal), or it did not answer.
+        purposes"). Always `200`: `pods` says why metrics-server was not read.
       operationId: getProjectUsage
       parameters:
       - name: project
@@ -5777,10 +5776,10 @@ paths:
       summary: |-
         How full each volume of the project is, by claim, from the kubelets' volume metrics in the
         metrics store, as you. A kubelet measures a volume only while a pod on its node mounts it.
-        Always `200` for a project's name: `state` says when there is no store, you may not read it
-        (`get` on its `services/proxy`; `unreadable` names it), it did not answer, or it holds no
-        values for the project. Reading the store is reading every project's metrics: see the
-        description of `GET /api/v1/settings/metrics-store`.
+        Always `200` for a project's name: `volumes` says why the store was not read, such as a
+        missing `get` on its `services/proxy`, and is empty when it holds no values for the project.
+        Reading the store is reading every project's metrics: see the description of `GET
+        /api/v1/settings/metrics-store`.
       operationId: getVolumeUsage
       parameters:
       - name: project
@@ -10192,14 +10191,13 @@ components:
       - totals
       - podScan
       - podsScanned
-      - metrics
       - errors
       properties:
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: What could not be read.
+          description: What else could not be read.
         id:
           type: string
           description: "`cluster/usage`."
@@ -10208,9 +10206,6 @@ components:
           items:
             $ref: "#/components/schemas/NamespaceUsage"
           description: Each namespace with a pod or a sample, by name.
-        metrics:
-          $ref: "#/components/schemas/MetricsState"
-          description: Whether usage could be read.
         podScan:
           $ref: "#/components/schemas/PodScan"
           description: "`complete`, or `partial` when the read stopped at 5,000 pods."
@@ -10221,6 +10216,11 @@ components:
         totals:
           $ref: "#/components/schemas/UsageTotals"
           description: Every namespace together.
+        usageError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: "Why nothing has `usage`, when metrics-server was not read: `404` when it is not installed."
+          - type: "null"
         window:
           type:
           - string
@@ -12345,15 +12345,6 @@ components:
       - configMissing
       - podSecurity
       - unexplained
-    DiskState:
-      type: string
-      description: Whether disk use could be read from the metrics store. An open set.
-      enum:
-      - available
-      - not-configured
-      - unreadable
-      - unavailable
-      - not-collected
     DiskUsage:
       type: object
       description: A filesystem's size and use.
@@ -15378,6 +15369,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_GatewayView:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/GatewayView"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_InvitationView:
       oneOf:
       - type: object
@@ -15388,6 +15396,57 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/InvitationView"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_LogHistoryLine:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/LogHistoryLine"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_PodSample:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/PodSample"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_PodUsage:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/PodUsage"
       - type: object
         required:
         - error
@@ -15514,6 +15573,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_VolumeUsage:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/VolumeUsage"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     ListenerView:
       type: object
       description: A listener of a Gateway.
@@ -15562,19 +15638,12 @@ components:
       description: A service's log lines over a range, every pod's, also those replaced since.
       required:
       - id
-      - state
       - source
       - range
       - lines
       - limit
       - truncated
-      - errors
       properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: The right the person lacks, when they may not read the history.
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/logs/history`."
@@ -15584,24 +15653,18 @@ components:
           description: The most lines returned.
           minimum: 0
         lines:
-          type: array
-          items:
-            $ref: "#/components/schemas/LogHistoryLine"
-          description: "The lines, oldest first: the newest ones when there were more than `limit`."
-        message:
-          type:
-          - string
-          - "null"
-          description: Zeabur Proxy's, kube-apiserver's or VictoriaLogs' words when it was not read.
+          $ref: "#/components/schemas/Listed_LogHistoryLine"
+          description: |-
+            The lines, oldest first: the newest ones when there were more than `limit`. Not read:
+            `404` when there is no log store, a refusal when the person may not read it (`get` on
+            `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
+            log store's `services/proxy`), else what did not answer.
         range:
           $ref: "#/components/schemas/PrometheusRange"
           description: The range.
         source:
           $ref: "#/components/schemas/HistorySource"
           description: The log store.
-        state:
-          $ref: "#/components/schemas/LogHistoryState"
-          description: Whether it could be read.
         truncated:
           type: boolean
           description: Whether there were more lines in the range than returned.
@@ -15627,14 +15690,6 @@ components:
           type: string
           format: date-time
           description: When it was written.
-    LogHistoryState:
-      type: string
-      description: Whether the history could be read, as the person. An open set.
-      enum:
-      - available
-      - not-installed
-      - unreadable
-      - unavailable
     LogSnapshot:
       type: object
       description: A snapshot of a container's log.
@@ -16269,14 +16324,6 @@ components:
             type: string
           propertyNames:
             type: string
-    MetricsState:
-      type: string
-      description: Whether usage could be read. An open set.
-      enum:
-      - available
-      - not-installed
-      - unreadable
-      - unavailable
     MetricsStoreChange:
       type: object
       description: A change of the metrics store.
@@ -16296,7 +16343,6 @@ components:
       - default
       - source
       - canChange
-      - state
       - errors
       properties:
         canChange:
@@ -16307,28 +16353,27 @@ components:
         default:
           type: string
           description: What the server was started with (`ZEABUR_METRICS_SERVICE`).
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the store does not answer, as the person; absent when it does. `404`: there is no
+              such Service, or it does not serve the Prometheus HTTP API.
+          - type: "null"
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: "What could not be read: the settings ConfigMap, or the store through the proxy."
+          description: The settings ConfigMap, when it could not be read.
         id:
           type: string
           description: "`settings/metrics-store`."
-        message:
-          type:
-          - string
-          - "null"
-          description: kube-apiserver's or the store's words when it does not.
         service:
           type: string
           description: The Service port in use, `namespace/name:port`.
         source:
           $ref: "#/components/schemas/SettingSource"
           description: Where `service` comes from.
-        state:
-          $ref: "#/components/schemas/StoreState"
-          description: Whether the store answers, as the person.
         storedIn:
           oneOf:
           - $ref: "#/components/schemas/ObjectReference"
@@ -16789,8 +16834,6 @@ components:
       - totals
       - podScan
       - podsScanned
-      - metrics
-      - disk
       - errors
       - thresholds
       - attention
@@ -16801,22 +16844,23 @@ components:
           items:
             $ref: "#/components/schemas/NodeIssueGroup"
           description: Each kind of issue over every node that has it, worst first.
-        disk:
-          $ref: "#/components/schemas/DiskState"
-          description: Whether the nodes' disks could be read.
+        diskError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why no node has `disk`, when the metrics store was not read: `404` when there is none.
+              Without it, a node that has no `disk` is one the store has no values for.
+          - type: "null"
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: What could not be read.
+          description: What else could not be read.
         items:
           type: array
           items:
             $ref: "#/components/schemas/NodeView"
           description: Sorted by name.
-        metrics:
-          $ref: "#/components/schemas/MetricsState"
-          description: Whether usage could be read.
         podScan:
           $ref: "#/components/schemas/PodScan"
           description: How much of the pods the requests come from.
@@ -16830,6 +16874,11 @@ components:
         totals:
           $ref: "#/components/schemas/NodeTotals"
           description: Totals over every node.
+        usageError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: "Why no node has `usage`, when metrics-server was not read: `404` when it is not installed."
+          - type: "null"
         worst:
           type:
           - string
@@ -20385,17 +20434,11 @@ components:
       type: object
       description: The Gateways a project's new `HTTPRoute` can attach to.
       required:
-      - readable
       - gateways
       properties:
         gateways:
-          type: array
-          items:
-            $ref: "#/components/schemas/GatewayView"
-          description: The Gateways, by namespace and name.
-        readable:
-          type: boolean
-          description: Whether you may list the cluster's Gateways. When not, `gateways` is empty.
+          $ref: "#/components/schemas/Listed_GatewayView"
+          description: The Gateways, by namespace and name; empty when Gateway API is not installed.
     ProjectGitHubApp:
       type: object
       description: The installations granted to a project.
@@ -20815,26 +20858,16 @@ components:
       description: What a project's pods use now.
       required:
       - id
-      - state
       - pods
-      - errors
       properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: What could not be read.
         id:
           type: string
           description: "`projects/{project}/usage`."
         pods:
-          type: array
-          items:
-            $ref: "#/components/schemas/PodUsage"
-          description: Every pod with a sample, by name. A running pod missing here has none yet.
-        state:
-          $ref: "#/components/schemas/MetricsState"
-          description: Whether usage could be read.
+          $ref: "#/components/schemas/Listed_PodUsage"
+          description: |-
+            Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
+            when metrics-server is not installed, a refusal, else that it did not answer.
         window:
           type:
           - string
@@ -23010,12 +23043,11 @@ components:
       description: A service's CPU, memory and restarts over a range, one sample per pod and time.
       required:
       - id
-      - state
       - source
       - range
       - step
       - end
-      - items
+      - samples
       - errors
       properties:
         end:
@@ -23026,22 +23058,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: The settings ConfigMap or the store, when the person may not read it.
+          description: The settings ConfigMap, when it could not be read.
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/metrics`."
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/PodSample"
-          description: |-
-            The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
-            store knows in the range, also those replaced since. A time without a sample has no item.
-        message:
-          type:
-          - string
-          - "null"
-          description: kube-apiserver's or the store's words when it did not answer.
         range:
           $ref: "#/components/schemas/PrometheusRange"
           description: The range.
@@ -23054,12 +23074,15 @@ components:
           description: |-
             Restarts, oldest first; absent when the store has no restart counts (it does not scrape
             kube-state-metrics), which is not the same as none.
+        samples:
+          $ref: "#/components/schemas/Listed_PodSample"
+          description: |-
+            The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
+            store knows in the range, also those replaced since. A time without a sample has no item.
+            Not read: `404` when there is no store, a refusal, else that it did not answer.
         source:
           $ref: "#/components/schemas/HistorySource"
           description: The store.
-        state:
-          $ref: "#/components/schemas/StoreState"
-          description: Whether the store answered.
         step:
           type: integer
           format: int64
@@ -23600,14 +23623,6 @@ components:
           items:
             $ref: "#/components/schemas/ClusterWrite"
           description: The write.
-    StoreState:
-      type: string
-      description: Whether the metrics store answered, as the person. An open set.
-      enum:
-      - available
-      - not-configured
-      - unreadable
-      - unavailable
     StoreStorageForm:
       type: object
       description: The size of a store's disks.
@@ -25518,26 +25533,22 @@ components:
       description: How full a project's volumes are.
       required:
       - id
-      - state
-      - items
+      - volumes
       - errors
       properties:
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: The settings ConfigMap or the store, when the person may not read it.
+          description: The settings ConfigMap, when it could not be read.
         id:
           type: string
           description: "`projects/{project}/volumes`."
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/VolumeUsage"
-          description: Every claim the store has values for, by claim.
-        state:
-          $ref: "#/components/schemas/DiskState"
-          description: Whether the metrics store could be read.
+        volumes:
+          $ref: "#/components/schemas/Listed_VolumeUsage"
+          description: |-
+            Every claim the store has values for, by claim. Not read: `404` when there is no store, a
+            refusal, else that it did not answer.
     WaitFor:
       type: object
       description: Hosts an init container waits for, with the image that waits.

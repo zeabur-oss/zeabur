@@ -249,7 +249,11 @@ async fn compute(
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     let wanted = ChangeReads::of(&request.changes);
     let gateways = if wanted.gateways {
-        super::gateways::attachable(cluster, project).await?
+        match super::gateways::attachable(cluster, project).await {
+            Ok(gateways) => Some(gateways),
+            Err(error) if error.is_refused() => None,
+            Err(error) => return Err(ApiError::from(error.into_problem("the Gateways"))),
+        }
     } else {
         Some(Vec::new())
     };

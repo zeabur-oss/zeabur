@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_model::Listed;
 use zeabur_modules::prometheus_api::{PrometheusRange, pod_pattern};
 
 use crate::error::{ApiError, Problems};
@@ -29,26 +30,10 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
 use crate::services::metrics::{HistorySource, HistoryVia};
 use crate::services::store::{LOGS, Source, fetch, read};
-use crate::settings::{StoreRead, StoreState};
+use crate::settings::StoreRead;
 
 /// The most lines one history holds.
 const MAX_LINES: u32 = 1000;
-
-/// Whether the history could be read, as the person. An open set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum LogHistoryState {
-    /// It was read.
-    Available,
-    /// There is no log store: no such Service, and Zeabur Proxy has none either
-    /// (`proxy.logs.enabled`).
-    NotInstalled,
-    /// The person may not read the log history: `get` on `logs.proxy.zeabur.com` in the project's
-    /// namespace through Zeabur Proxy, else `get` on the log store's `services/proxy`.
-    Unreadable,
-    /// Zeabur Proxy, kube-apiserver or VictoriaLogs did not answer, or refused the query.
-    Unavailable,
-}
 
 /// One line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -70,23 +55,19 @@ pub struct LogHistoryLine {
 pub struct LogHistory {
     /// `projects/{project}/services/{kind}/{name}/logs/history`.
     pub id: String,
-    /// Whether it could be read.
-    pub state: LogHistoryState,
     /// The log store.
     pub source: HistorySource,
     /// The range.
     pub range: PrometheusRange,
-    /// The lines, oldest first: the newest ones when there were more than `limit`.
-    pub lines: Vec<LogHistoryLine>,
+    /// The lines, oldest first: the newest ones when there were more than `limit`. Not read:
+    /// `404` when there is no log store, a refusal when the person may not read it (`get` on
+    /// `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
+    /// log store's `services/proxy`), else what did not answer.
+    pub lines: Listed<LogHistoryLine>,
     /// The most lines returned.
     pub limit: u32,
     /// Whether there were more lines in the range than returned.
     pub truncated: bool,
-    /// Zeabur Proxy's, kube-apiserver's or VictoriaLogs' words when it was not read.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    /// The right the person lacks, when they may not read the history.
-    pub errors: Vec<Status>,
 }
 
 /// The parameters of a log history (for the description; parsed by hand).
@@ -249,17 +230,14 @@ pub(crate) async fn history(
             "projects/{project}/services/{}/{name}/logs/history",
             kind.to_ascii_lowercase()
         ),
-        state: LogHistoryState::Available,
         source: HistorySource {
             service: store.to_string(),
             via: HistoryVia::ServiceProxy,
         },
         range: params.range,
-        lines: Vec::new(),
+        lines: Listed::Items(Vec::new()),
         limit: params.limit,
         truncated: false,
-        message: None,
-        errors: Vec::new(),
     };
     let start = (state.clock)()
         .as_second()
@@ -291,24 +269,14 @@ pub(crate) async fn history(
     if proxied {
         history.source.via = HistoryVia::ZeaburProxy;
     }
-    match body {
-        Ok(body) => {
-            history.lines = lines(body.as_bytes());
-            history.truncated =
-                u32::try_from(history.lines.len()).unwrap_or(u32::MAX) >= params.limit;
-        }
-        Err(missed) => {
-            let (state, refusal, message) = missed.into_failure();
-            history.state = match state {
-                StoreState::Available => LogHistoryState::Available,
-                StoreState::NotConfigured => LogHistoryState::NotInstalled,
-                StoreState::Unreadable => LogHistoryState::Unreadable,
-                StoreState::Unavailable => LogHistoryState::Unavailable,
-            };
-            history.message = Some(message);
-            history.errors.extend(refusal);
-        }
-    }
+    history.lines = body
+        .map(|body| lines(body.as_bytes()))
+        .map_err(Status::from)
+        .into();
+    history.truncated = history
+        .lines
+        .items()
+        .is_some_and(|lines| u32::try_from(lines.len()).unwrap_or(u32::MAX) >= params.limit);
     Ok(Json(history))
 }
 

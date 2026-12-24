@@ -35,7 +35,7 @@ import { ReviewWord, useDraft } from "@/components/plan/draft"
 import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
 import { usePlanner, type PlanAsk } from "@/components/plan/planner"
-import { refusedAmong, RefusedKinds } from "@/components/refused"
+import { refusedAmong, RefusedKinds, Unusable } from "@/components/refused"
 import { FilterField } from "@/components/filter-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { Problem } from "@/components/problem"
@@ -67,6 +67,7 @@ import {
 } from "@/model/domains"
 import { stagedDomains, stagedSettings } from "@/model/draft"
 import type { Gate } from "@/components/gate"
+import { listItems, unreadError } from "@/lib/status"
 import { canIssue } from "@/model/cluster-issuers"
 import { offered, parentOf } from "@/model/gateways"
 import { isLongList } from "@/model/lists"
@@ -1048,9 +1049,12 @@ function HostForm({
   const drafting = useDraft() !== null
   const [issuer, setIssuer] = useState("")
   const [gateway, setGateway] = useState("")
-  const gateways =
-    useQuery({ ...projectGatewaysQuery(choices ?? ""), enabled: choices !== undefined }).data
-      ?.gateways ?? []
+  const read = useQuery({
+    ...projectGatewaysQuery(choices ?? ""),
+    enabled: choices !== undefined,
+  }).data?.gateways
+  const gateways = listItems(read) ?? []
+  const unread = unreadError(read)
   const form = useForm({
     defaultValues: { host: value },
     onSubmit: ({ value: { host } }) => {
@@ -1109,6 +1113,7 @@ function HostForm({
             const chosen = listeners.includes(gateway) ? gateway : ""
             return (
               <>
+                {unread ? <Unusable errors={[unread]} /> : null}
                 <GatewayChoice listeners={listeners} value={chosen} onChange={setGateway} />
                 {chosen ? null : <IssuerChoice host={host} value={issuer} onChange={setIssuer} />}
               </>

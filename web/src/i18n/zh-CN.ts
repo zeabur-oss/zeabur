@@ -379,9 +379,9 @@ export const zhCN: Messages = {
   "cluster.disk": "磁盘",
   "cluster.usedOf": (used, whole) => `已使用 ${used}/${whole}`,
   "cluster.reservedShare": (share) => `已预留 ${share}`,
-  "cluster.diskState.not-configured": "未显示磁盘用量：没有指标存储服务。",
-  "cluster.diskState.unreadable": "未显示磁盘用量：没有读取指标存储服务的权限。",
-  "cluster.diskState.unavailable": "未显示磁盘用量：指标存储服务没有响应。",
+  "cluster.diskState.not-installed": "未显示磁盘用量：没有指标存储服务。",
+  "cluster.diskState.refused": "未显示磁盘用量：没有读取指标存储服务的权限。",
+  "cluster.diskState.failed": "未显示磁盘用量：指标存储服务没有响应。",
   "cluster.diskState.not-collected":
     "未显示磁盘用量：指标存储服务没有这些节点的 node-exporter 文件系统指标。",
   "cluster.sortNodes": "节点排序",
@@ -492,9 +492,9 @@ export const zhCN: Messages = {
   "clusterUsage.servicesUnreadable": "无法读取此项目的服务。",
   "clusterUsage.unknown.not-installed":
     "无法得知实际用量：没有安装 metrics-server。下方列出副本的预留量。",
-  "clusterUsage.unknown.unavailable":
+  "clusterUsage.unknown.failed":
     "无法得知实际用量：metrics-server 没有响应。下方列出副本的预留量。",
-  "clusterUsage.unknown.unreadable": "下方列出副本的预留量。",
+  "clusterUsage.unknown.refused": "下方列出副本的预留量。",
   "clusterUsage.whatUsage": "副本的用量",
   "clusterUsage.whatPods": "每个 Namespace 的用量",
   "clusterUsage.whatProjects": "哪些 Namespace 是项目",
@@ -1206,9 +1206,9 @@ export const zhCN: Messages = {
     grows
       ? "用满后应用写入会失败。请腾出空间，或设置更大的容量后应用。"
       : "用满后应用写入会失败。此卷的存储类无法扩容，只能腾出空间。",
-  "volume.state.not-configured": "集群没有指标存储服务，所以无法显示卷用量。",
-  "volume.state.unreadable": "你没有读取指标存储服务的权限，所以无法显示卷用量。",
-  "volume.state.unavailable": "指标存储服务没有响应，所以无法显示卷用量。",
+  "volume.state.not-installed": "集群没有指标存储服务，所以无法显示卷用量。",
+  "volume.state.refused": "你没有读取指标存储服务的权限，所以无法显示卷用量。",
+  "volume.state.failed": "指标存储服务没有响应，所以无法显示卷用量。",
   "volume.state.not-collected": "指标存储服务没有此服务的卷的 kubelet 指标，所以无法显示用量。",
   "storage.about":
     "写入卷的文件，在副本重启或迁移到其他节点后仍会保留。容器里其他位置的文件，重启后就会丢失。",
@@ -3689,10 +3689,9 @@ export const zhCN: Messages = {
   "settings.storeIsDefault": "（默认）",
   "settings.storeChosen": "在 Zeabur 中设置",
   "settings.storeState": "状态",
-  "settings.storeState.available": "有响应",
-  "settings.storeState.not-configured": "找不到",
-  "settings.storeState.unreadable": "没有权限",
-  "settings.storeState.unavailable": "没有响应",
+  "settings.storeState.installed": "有响应",
+  "settings.storeState.not-installed": "找不到",
+  "settings.storeState.failed": "没有响应",
   "settings.storeSave": "保存",
   "settings.storeReset": "改回默认",
   "settings.storeSaved": "已保存",

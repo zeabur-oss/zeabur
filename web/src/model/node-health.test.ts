@@ -76,10 +76,10 @@ describe("a volume's fill", () => {
 
   test("a volume without a fill says why, never zero", () => {
     const fill = volumeFill([volume("uploads", 10, 2.4)], "uploads", "web")
-    expect(missingReason("available", [fill])).toBeUndefined()
-    expect(missingReason("available", [fill, undefined])).toBe("not-collected")
-    expect(missingReason("not-configured", [undefined])).toBe("not-configured")
-    expect(missingReason("unreadable", [undefined])).toBe("unreadable")
+    const refused = { error: { code: 403, reason: "Forbidden", message: "no" } }
+    expect(missingReason({ items: [] }, [fill])).toBeUndefined()
+    expect(missingReason({ items: [] }, [fill, undefined])).toBe("not-collected")
+    expect(missingReason(refused, [undefined])).toBe("refused")
   })
 })
 
