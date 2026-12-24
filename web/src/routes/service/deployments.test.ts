@@ -71,7 +71,7 @@ describe("An empty Deployments tab", () => {
 
   test("still shows the service's recent warnings", () => {
     const html = emptyTab("CronJob", "nightly", [entry("warning", "2026-10-04T00:00:00Z")])
-    expect(html).toMatch(/Recent warnings/)
+    expect(html).toMatch(/Recent events/)
     expect(html).not.toMatch(/No recent warnings/)
   })
 })

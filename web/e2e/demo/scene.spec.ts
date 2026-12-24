@@ -18,6 +18,6 @@ test("a rolled-back service runs its first image again", async ({ page }) => {
   await page.goto("/projects/crashloop/services/Deployment/web?tab=deployments")
   const history = page.getByRole("region", { name: "Deployments" })
   const current = history.getByRole("listitem").first()
-  await expect(current).toContainText("Running")
-  await expect(current).toContainText("nginx:1.27-alpine")
+  await expect(current).toContainText("in use")
+  await expect(current).toContainText("1.27-alpine")
 })

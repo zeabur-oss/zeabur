@@ -2,8 +2,12 @@
 //! name a release by it.
 //!
 //! The settings themselves are compared, never their text. A short text shows a value, and the
-//! whole value shows where two short texts read the same. A difference that no setting here names
-//! is still one: it is given by its path.
+//! whole value shows where two short texts read the same. A field that has no name here is given by
+//! its path.
+//!
+//! Every field is compared, whatever else changed: a named setting takes its fields out of the
+//! object, and the rest is compared by path. The entries of a list are compared by name, and then
+//! by their order.
 //!
 //! A value from a Secret or a ConfigMap shows as the reference the template holds, never as the
 //! value itself.
@@ -36,8 +40,7 @@ const CHECKSUM: &str = "checksum/";
 #[serde(rename_all = "camelCase")]
 pub struct Difference {
     /// The setting: `release.setting.<image|variable|…>`, with the `container` when the template
-    /// has several. `release.setting.field` names the `path` of a field without a name here; when
-    /// it has no value on either side, the templates show the difference.
+    /// has several. `release.setting.field` names the `path` of a field without a name here.
     pub setting: Message,
     /// Its value in this release; absent when the setting is not set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -144,89 +147,32 @@ fn changes(before: &PodTemplateSpec, after: &PodTemplateSpec) -> Vec<Changed> {
     out.metadata(before, after);
     let (old, new) = (containers(before), containers(after));
     let several = old.len() > 1 || new.len() > 1;
-    let names: BTreeSet<&str> = old.keys().chain(new.keys()).copied().collect();
-    for name in names {
-        out.container = several.then(|| name.to_owned());
-        match (old.get(name), new.get(name)) {
-            (Some(a), Some(b)) => out.containers(a, b),
-            (a, b) => {
+    let entries: BTreeSet<&Entry> = old.keys().chain(new.keys()).collect();
+    for entry in entries {
+        let name = &entry.name;
+        let container = || Message::new("release.setting.container").with("name", name.clone());
+        match (old.get(entry), new.get(entry)) {
+            (Some((was, a)), Some((is, b))) => {
+                if was != is {
+                    out.add(
+                        Topic::Containers,
+                        container(),
+                        Some((*was).to_owned()),
+                        Some((*is).to_owned()),
+                    );
+                }
+                out.container = several.then(|| name.clone());
+                out.containers(a, b);
                 out.container = None;
-                let image = |c: Option<&&Container>| c.and_then(|c| c.image.clone());
-                out.add(
-                    Topic::Containers,
-                    Message::new("release.setting.container").with("name", name),
-                    image(a),
-                    image(b),
-                );
+            }
+            (a, b) => {
+                let image = |c: Option<&(&str, &Container)>| c.and_then(|(_, c)| c.image.clone());
+                out.add(Topic::Containers, container(), image(a), image(b));
             }
         }
     }
-    out.container = None;
     out.pod(before, after);
-    if out.found.iter().all(|c| c.topic.only_replaces())
-        && let Some(path) = differing_path(&unmarked(before), &unmarked(after))
-    {
-        out.add(Topic::Other, field(&path), None, None);
-    }
     out.found
-}
-
-/// The template without the marks that only replace the pods.
-fn unmarked(template: &PodTemplateSpec) -> PodTemplateSpec {
-    let mut template = template.clone();
-    if let Some(annotations) = template
-        .metadata
-        .as_mut()
-        .and_then(|m| m.annotations.as_mut())
-    {
-        annotations.retain(|name, _| annotation_topic(name) == Topic::Other);
-    }
-    for container in template.spec.iter_mut().flat_map(|s| {
-        s.init_containers
-            .iter_mut()
-            .flatten()
-            .chain(&mut s.containers)
-    }) {
-        if let Some(env) = &mut container.env {
-            env.retain(|v| !is_reloader_variable(&v.name));
-        }
-    }
-    template
-}
-
-/// The path of the innermost object field that holds every difference, or of the first one when
-/// they have no field in common.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the difference is in a field that no type here names"
-)]
-fn differing_path(before: &PodTemplateSpec, after: &PodTemplateSpec) -> Option<String> {
-    use serde_json::Value;
-    let whole = (
-        serde_json::to_value(before).ok()?,
-        serde_json::to_value(after).ok()?,
-    );
-    let (mut old, mut new) = (Some(&whole.0), Some(&whole.1));
-    let mut path = Vec::new();
-    while let (Some(Value::Object(a)), Some(Value::Object(b))) = (old, new) {
-        let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
-        let differing: Vec<&String> = names
-            .into_iter()
-            .filter(|name| {
-                let (x, y) = (a.get(*name), b.get(*name));
-                x != y && !(is_unset(x) && is_unset(y))
-            })
-            .collect();
-        let [name] = differing[..] else {
-            if path.is_empty() {
-                path.extend(differing.first().map(|name| name.as_str()));
-            }
-            break;
-        };
-        path.push(name.as_str());
-        (old, new) = (a.get(name), b.get(name));
-    }
-    (!path.is_empty()).then(|| path.join("."))
 }
 
 /// Whether a field says nothing: absent, or an empty value of its type.
@@ -254,13 +200,53 @@ fn annotation_topic(name: &str) -> Topic {
     }
 }
 
-/// The containers and init containers by name.
-fn containers(template: &PodTemplateSpec) -> BTreeMap<&str, &Container> {
-    template
+/// An entry of a list by its name. Of entries with the same name, the last one counts, so `nth`
+/// counts from the end.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Entry {
+    name: String,
+    nth: usize,
+}
+
+fn entries<'a>(names: impl DoubleEndedIterator<Item = &'a str>) -> Vec<Entry> {
+    let mut seen = BTreeMap::<&str, usize>::new();
+    let mut entries: Vec<Entry> = names
+        .rev()
+        .map(|name| {
+            let count = seen.entry(name).or_default();
+            *count += 1;
+            Entry {
+                name: name.to_owned(),
+                nth: *count,
+            }
+        })
+        .collect();
+    entries.reverse();
+    entries
+}
+
+fn by_entry<T: Clone>(list: Option<&Vec<T>>, name: fn(&T) -> &str) -> BTreeMap<Entry, T> {
+    let list = list.map_or(&[][..], Vec::as_slice);
+    entries(list.iter().map(name))
+        .into_iter()
+        .zip(list.iter().cloned())
+        .collect()
+}
+
+/// The containers and init containers, each with the list it is in.
+fn containers(template: &PodTemplateSpec) -> BTreeMap<Entry, (&'static str, &Container)> {
+    let all: Vec<(&str, &Container)> = template
         .spec
         .iter()
-        .flat_map(|s| s.init_containers.iter().flatten().chain(&s.containers))
-        .map(|c| (c.name.as_str(), c))
+        .flat_map(|s| {
+            let init = s.init_containers.iter().flatten();
+            init.map(|c| ("initContainers", c))
+                .chain(s.containers.iter().map(|c| ("containers", c)))
+        })
+        .collect();
+    entries(all.iter().map(|(_, c)| c.name.as_str()))
+        .into_iter()
+        .zip(all)
         .collect()
 }
 
@@ -310,28 +296,37 @@ impl Changes {
         });
     }
 
-    /// Adds a change of the order of the names that both lists have.
-    fn order(&mut self, setting: &'static str, before: &[&str], after: &[&str]) {
-        let shared = |list: &[&str], other: &[&str]| {
-            let kept: Vec<&str> = list.iter().copied().filter(|n| other.contains(n)).collect();
-            kept.join(", ")
+    /// Adds a change of the order of the entries that both lists have.
+    fn order<'a>(
+        &mut self,
+        setting: Message,
+        before: impl DoubleEndedIterator<Item = &'a str>,
+        after: impl DoubleEndedIterator<Item = &'a str>,
+    ) {
+        let (before, after) = (entries(before), entries(after));
+        let shared = |list: &[Entry], other: &[Entry]| {
+            list.iter()
+                .filter(|entry| other.contains(entry))
+                .map(|entry| entry.name.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
         };
-        let (old, new) = (shared(before, after), shared(after, before));
+        let (old, new) = (shared(&before, &after), shared(&after, &before));
         if old != new {
-            self.add(Topic::Order, Message::new(setting), Some(old), Some(new));
+            self.add(Topic::Order, setting, Some(old), Some(new));
         }
     }
 
     /// Compares two maps key by key; `setting` names a key.
-    fn each<T: PartialEq + Serialize>(
+    fn each<K: Ord, T: PartialEq + Serialize>(
         &mut self,
         topic: Topic,
-        before: &BTreeMap<String, T>,
-        after: &BTreeMap<String, T>,
-        setting: impl Fn(&str) -> Message,
+        before: &BTreeMap<K, T>,
+        after: &BTreeMap<K, T>,
+        setting: impl Fn(&K) -> Message,
         short: impl Fn(&T) -> String,
     ) {
-        let keys: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+        let keys: BTreeSet<&K> = before.keys().chain(after.keys()).collect();
         for key in keys {
             self.push(topic, setting(key), before.get(key), after.get(key), &short);
         }
@@ -368,9 +363,16 @@ impl Changes {
             |key| field(&format!("metadata.labels.{key}")),
             String::clone,
         );
+        let rest = |t: &PodTemplateSpec| {
+            let mut metadata = t.metadata.clone().unwrap_or_default();
+            metadata.annotations = None;
+            metadata.labels = None;
+            metadata
+        };
+        self.fields("metadata.", &rest(before), &rest(after));
     }
 
-    fn containers(&mut self, before: &Container, after: &Container) {
+    fn containers<'a>(&mut self, before: &'a Container, after: &'a Container) {
         self.push(
             Topic::Image,
             Message::new("release.setting.image"),
@@ -423,7 +425,7 @@ impl Changes {
             Topic::Resources,
             &resources(before),
             &resources(after),
-            |key| match key {
+            |key| match key.as_str() {
                 "requests.cpu" => Message::new("release.setting.cpuRequest"),
                 "limits.cpu" => Message::new("release.setting.cpuLimit"),
                 "requests.memory" => Message::new("release.setting.memoryRequest"),
@@ -439,13 +441,7 @@ impl Changes {
             filled(after.ports.as_ref()),
             |ports| ports.iter().map(port).collect::<Vec<_>>().join(", "),
         );
-        self.each(
-            Topic::Storage,
-            &mounts(before),
-            &mounts(after),
-            |path| Message::new("release.setting.mount").with("path", path),
-            text,
-        );
+        self.mounts(before, after);
         let rest = |c: &Container| Container {
             name: String::new(),
             image: None,
@@ -468,10 +464,27 @@ impl Changes {
         self.fields("", &rest(before), &rest(after));
     }
 
+    fn mounts<'a>(&mut self, before: &'a Container, after: &'a Container) {
+        self.each(
+            Topic::Storage,
+            &mounts(before),
+            &mounts(after),
+            |path| Message::new("release.setting.mount").with("path", path.name.clone()),
+            text,
+        );
+        let paths = |c: &'a Container| {
+            c.volume_mounts
+                .iter()
+                .flatten()
+                .map(|m| m.mount_path.as_str())
+        };
+        self.order(field("volumeMounts"), paths(before), paths(after));
+    }
+
     fn variables<'a>(&mut self, before: &'a Container, after: &'a Container) {
         let (mut old, mut new) = (variables(before), variables(after));
-        let reloader = |vars: &mut BTreeMap<String, EnvVar>| {
-            vars.extract_if(.., |name, _| is_reloader_variable(name))
+        let reloader = |vars: &mut BTreeMap<Entry, EnvVar>| {
+            vars.extract_if(.., |entry, _| is_reloader_variable(&entry.name))
                 .collect::<Vec<_>>()
         };
         let (marked, marks) = (reloader(&mut old), reloader(&mut new));
@@ -482,18 +495,18 @@ impl Changes {
             Topic::Variables,
             &old,
             &new,
-            |name| Message::new("release.setting.variable").with("name", name),
+            |entry| Message::new("release.setting.variable").with("name", entry.name.clone()),
             variable_text,
         );
         // A variable reads only those before it, so the same ones in another order can differ.
-        let in_order = |c: &'a Container| -> Vec<&'a str> {
+        let in_order = |c: &'a Container| {
             let names = c.env.iter().flatten().map(|v| v.name.as_str());
-            names.filter(|name| !is_reloader_variable(name)).collect()
+            names.filter(|name| !is_reloader_variable(name))
         };
         self.order(
-            "release.setting.variableOrder",
-            &in_order(before),
-            &in_order(after),
+            Message::new("release.setting.variableOrder"),
+            in_order(before),
+            in_order(after),
         );
         self.push(
             Topic::Variables,
@@ -505,40 +518,48 @@ impl Changes {
     }
 
     fn pod<'a>(&mut self, before: &'a PodTemplateSpec, after: &'a PodTemplateSpec) {
-        if let (Some(old), Some(new)) = (&before.spec, &after.spec) {
-            let names = |list: &'a [Container]| -> Vec<&'a str> {
-                list.iter().map(|c| c.name.as_str()).collect()
-            };
-            // Init containers run one after the other.
-            self.order(
-                "release.setting.initContainerOrder",
-                &names(old.init_containers.as_deref().unwrap_or_default()),
-                &names(new.init_containers.as_deref().unwrap_or_default()),
-            );
-            self.order(
-                "release.setting.containerOrder",
-                &names(&old.containers),
-                &names(&new.containers),
-            );
-        }
-        let volumes = |t: &PodTemplateSpec| -> BTreeMap<String, Volume> {
-            t.spec
+        let init = |t: &'a PodTemplateSpec| {
+            let list = t
+                .spec
                 .iter()
-                .flat_map(|s| s.volumes.iter().flatten())
-                .map(|v| {
-                    let mut source = v.clone();
-                    source.name = String::new();
-                    (v.name.clone(), source)
-                })
-                .collect()
+                .flat_map(|s| s.init_containers.iter().flatten());
+            list.map(|c| c.name.as_str())
+        };
+        // Init containers run one after the other.
+        self.order(
+            Message::new("release.setting.initContainerOrder"),
+            init(before),
+            init(after),
+        );
+        let main = |t: &'a PodTemplateSpec| {
+            let list = t.spec.iter().flat_map(|s| &s.containers);
+            list.map(|c| c.name.as_str())
+        };
+        self.order(
+            Message::new("release.setting.containerOrder"),
+            main(before),
+            main(after),
+        );
+        let volumes = |t: &PodTemplateSpec| {
+            let list = t.spec.as_ref().and_then(|s| s.volumes.as_ref());
+            let mut volumes = by_entry(list, |v: &Volume| &v.name);
+            for volume in volumes.values_mut() {
+                volume.name = String::new();
+            }
+            volumes
         };
         self.each(
             Topic::Storage,
             &volumes(before),
             &volumes(after),
-            |name| Message::new("release.setting.volume").with("name", name),
+            |entry| Message::new("release.setting.volume").with("name", entry.name.clone()),
             text,
         );
+        let names = |t: &'a PodTemplateSpec| {
+            let list = t.spec.iter().flat_map(|s| s.volumes.iter().flatten());
+            list.map(|v| v.name.as_str())
+        };
+        self.order(field("spec.volumes"), names(before), names(after));
         let rest = |t: &PodTemplateSpec| {
             let mut spec = t.spec.clone().unwrap_or_default();
             spec.containers = Vec::new();
@@ -610,13 +631,8 @@ fn filled<T>(list: Option<&Vec<T>>) -> Option<&Vec<T>> {
     list.filter(|list| !list.is_empty())
 }
 
-fn variables(container: &Container) -> BTreeMap<String, EnvVar> {
-    container
-        .env
-        .iter()
-        .flatten()
-        .map(|v| (v.name.clone(), v.clone()))
-        .collect()
+fn variables(container: &Container) -> BTreeMap<Entry, EnvVar> {
+    by_entry(container.env.as_ref(), |v| &v.name)
 }
 
 /// A variable's value as the template has it: a reference stays a reference.
@@ -676,17 +692,12 @@ fn port(port: &ContainerPort) -> String {
     }
 }
 
-fn mounts(container: &Container) -> BTreeMap<String, VolumeMount> {
-    container
-        .volume_mounts
-        .iter()
-        .flatten()
-        .map(|m| {
-            let mut rest = m.clone();
-            rest.mount_path = String::new();
-            (m.mount_path.clone(), rest)
-        })
-        .collect()
+fn mounts(container: &Container) -> BTreeMap<Entry, VolumeMount> {
+    let mut mounts = by_entry(container.volume_mounts.as_ref(), |m| &m.mount_path);
+    for mount in mounts.values_mut() {
+        mount.mount_path = String::new();
+    }
+    mounts
 }
 
 fn port_text(port: &IntOrString) -> String {
@@ -882,25 +893,49 @@ mod tests {
             assert_ne!(sentences(&before, &after), [], "{json}");
             let found = differences(&before, &after);
             assert_ne!(found, [], "{json}");
-            for d in found {
-                let unnamed = d.setting.key == "release.setting.field";
-                assert!(d.this != d.current || unnamed, "{d:?} in {json}");
+            for d in &found {
+                assert_ne!(d.this, d.current, "{d:?} in {json}");
+            }
+            // Another change hides none of them.
+            let mut beside = after;
+            beside.spec.get_or_insert_default().priority_class_name = Some("high".to_owned());
+            for d in &found {
+                assert!(differences(&before, &beside).contains(d), "{d:?} in {json}");
             }
         }
     }
 
     #[test]
-    fn a_change_beside_a_restart_is_still_named() {
-        let with = |time: &str, containers: Value| -> PodTemplateSpec {
-            from_value(json!({"metadata": {"annotations": {RESTARTED_AT: time}},
-                "spec": containers}))
-            .unwrap()
+    fn a_container_that_no_longer_runs_first_is_a_change_beside_any_other() {
+        let with = |init: Value, main: Value| -> PodTemplateSpec {
+            from_value(json!({"spec": {"initContainers": init, "containers": main}})).unwrap()
         };
-        let one = json!({"name": "web", "image": "i"});
-        let before = with("1", json!({"containers": [], "initContainers": [one]}));
-        let after = with("2", json!({"containers": [one]}));
-        assert_eq!(keys(&before, &after), ["other"]);
-        assert_eq!(only(&before, &after).setting.params["path"], "spec");
+        let job = json!({"name": "job", "image": "j"});
+        let web = |image: &str| json!({"name": "web", "image": image});
+        let before = with(json!([job]), json!([web("a")]));
+        let after = with(json!([]), json!([web("b"), job]));
+        assert_eq!(keys(&before, &after), ["image", "containers"]);
+        let found = differences(&before, &after);
+        let moved = found
+            .iter()
+            .find(|d| d.setting.params.get("name").is_some_and(|n| n == "job"));
+        let moved = moved.unwrap();
+        assert_eq!(moved.this.as_deref(), Some("initContainers"));
+        assert_eq!(moved.current.as_deref(), Some("containers"));
+        assert_eq!(found.len(), 2, "{found:?}");
+    }
+
+    #[test]
+    fn a_variable_set_twice_shows_the_value_that_changed() {
+        let env = |first: &str| {
+            template(&json!({"image": first, "env": [
+                {"name": "A", "value": first}, {"name": "B", "value": "$(A)"},
+                {"name": "A", "value": "last"}]}))
+        };
+        assert_eq!(keys(&env("1"), &env("2")), ["image", "variables"]);
+        let found = differences(&env("1"), &env("2"));
+        assert_eq!(found[1].setting.params["name"], "A");
+        assert_eq!(found[1].current.as_deref(), Some("2"));
     }
 
     #[test]

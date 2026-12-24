@@ -929,9 +929,9 @@ test("Deployments lists the releases and rolls back to one through a plan", asyn
     await expect(earlier.getByRole("button", { name: "Roll back to this version" })).toBeVisible()
   }).toPass({ timeout: 15_000 })
   await expect(rows.first()).toContainText("Restarted")
-  await expect(rows.first()).toContainText("Running")
+  await expect(rows.first()).toContainText("in use")
   await earlier.getByRole("button", { name: "Compare" }).click()
-  await expect(earlier).toContainText("The settings are the same as in the running version.")
+  await expect(earlier).toContainText("The settings are the same as in the version in use.")
   await earlier.getByRole("button", { name: "Roll back to this version" }).click()
   await confirmPlan(
     page,

@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
-import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { Ago } from "@/components/bits"
@@ -10,42 +8,28 @@ import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { RefusedSome, Unusable } from "@/components/refused"
-import { Explain, FoldedRows, Section } from "@/components/section"
-import { StatusPill } from "@/components/status"
+import { Explain, FoldedRows } from "@/components/section"
 import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
 import { mergeErrors } from "@/lib/status"
-import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
-import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useSentence, useT } from "@/i18n"
-import { buildsOf, runsOf, type BuildRun, type Built } from "@/model/builds"
-import {
-  activityOf,
-  isTrouble,
-  releasesOf,
-  type Happening,
-  type TimelineEntry,
-} from "@/model/changes"
+import { buildsOf, runsOf, type BuildRun } from "@/model/builds"
+import { activityOf, releasesOf } from "@/model/changes"
 import { historyOf, type BuildOf, type HistoryRow } from "@/model/deployments"
-import { activityTone } from "@/model/severity"
 import { writerOf } from "@/routes/project/side"
 import type { ServicePlace } from "@/routes/search"
-import { phaseWord, RunMeta, RunRecord, RunRevision } from "@/routes/service/build-run"
-import { happeningKey, Row } from "@/routes/service/deployment-row"
-import { Warnings } from "@/routes/service/deployment-warnings"
+import { phaseWord, RunRecord, RunRevision, useRunFacts } from "@/routes/service/build-run"
+import { Row } from "@/routes/service/deployment-row"
+import { RecentEvents } from "@/routes/service/deployment-warnings"
+import { Group } from "@/routes/service/group"
 import { useReleaseWords } from "@/routes/service/release-words"
 import { Comparison } from "@/routes/service/release-comparison"
 import { SourceSection, useServiceBuilds } from "@/routes/service/builds"
 import { imageParts, isTask, type Event, type Health, type Service } from "@/model/service"
 
 type Release = Schemas.WorkloadRelease
+type ReleaseEntry = Extract<HistoryRow, { kind: "release" }>
 
 const SHOWN = 10
 
@@ -54,14 +38,11 @@ export function DeploymentsTab({
   project,
   service,
   events,
-  views,
   onTab,
 }: {
   project: string
   service: Service
   events: Event[]
-  /** Switches to the events. */
-  views?: ReactNode
   onTab: (place: ServicePlace) => void
 }) {
   const t = useT()
@@ -89,21 +70,22 @@ export function DeploymentsTab({
   const activity = activityOf(events, timeline.data?.items)
 
   return (
-    <div className="flex flex-col gap-8">
-      <Sources
-        project={project}
-        service={service}
-        built={built}
-        runs={runs}
-        views={views}
-        onTab={onTab}
-      />
-      <Section
-        id="deployments"
-        title={t("deployments.title")}
-        description={timeline.data?.truncated ? t("timeline.truncated") : undefined}
-        action={built.length > 0 ? undefined : views}
-      >
+    <div className="flex flex-col gap-5">
+      {built.map((b) => (
+        <SourceSection
+          key={`${b.container}/${b.build.name}`}
+          project={project}
+          service={service}
+          built={b}
+          runs={runs}
+          several={built.length > 1}
+          onTab={onTab}
+        />
+      ))}
+      <Group id="deployments" title={t("deployments.title")}>
+        {timeline.data?.truncated ? (
+          <p className="px-4 py-3 text-xs text-secondary">{t("timeline.truncated")}</p>
+        ) : null}
         <NoReleases
           error={releases.error}
           empty={!builds.incomplete && rows.length === 0}
@@ -124,56 +106,20 @@ export function DeploymentsTab({
             )
           }
         </FoldedRows>
-      </Section>
+      </Group>
       <UnreadHistory
         error={builds.error ?? timeline.error}
         errors={mergeErrors(builds.errors, timeline.data?.errors ?? [])}
       />
-      <Warnings
+      <RecentEvents
         project={project}
         service={service}
-        warnings={activity.filter(isTrouble)}
+        happenings={activity}
         incomplete={timeline.isError}
         onEvents={() => onTab("events")}
       />
-      <OtherChanges changes={activity.filter((h) => !isTrouble(h))} />
       {planner.dialog}
     </div>
-  )
-}
-
-/** What the service is built from, over its deployments, with the switch to the events. */
-function Sources({
-  project,
-  service,
-  built,
-  runs,
-  views,
-  onTab,
-}: {
-  project: string
-  service: Service
-  built: readonly Built[]
-  runs: readonly BuildRun[]
-  views?: ReactNode
-  onTab: (place: ServicePlace) => void
-}) {
-  if (built.length === 0) return null
-  return (
-    <>
-      {views ? <div className="-mb-4 ml-auto">{views}</div> : null}
-      {built.map((b) => (
-        <SourceSection
-          key={`${b.container}/${b.build.name}`}
-          project={project}
-          service={service}
-          built={b}
-          runs={runs}
-          several={built.length > 1}
-          onTab={onTab}
-        />
-      ))}
-    </>
   )
 }
 
@@ -199,13 +145,13 @@ function NoReleases({
   const t = useT()
   if (error)
     return (
-      <div className="px-5 py-4">
+      <div className="px-4 py-3">
         <Problem error={error} />
       </div>
     )
   if (!empty) return null
   return (
-    <p className="px-5 py-4 type-body text-secondary">
+    <p className="px-4 py-4 text-sm text-secondary">
       {t(isTask(kind) ? "releases.noneTask" : "releases.none")}
     </p>
   )
@@ -221,6 +167,7 @@ const isNewest = (runs: readonly BuildRun[], { build, run }: BuildOf) =>
 function BuildRow({ project, made, newest }: { project: string; made: BuildOf; newest: boolean }) {
   const t = useT()
   const { run, build } = made
+  const at = run.startedAt ?? run.createdAt
   return (
     <Row
       health={run.health}
@@ -230,8 +177,7 @@ function BuildRow({ project, made, newest }: { project: string; made: BuildOf; n
           <RunRevision run={run} />
         </>
       }
-      at={run.startedAt ?? run.createdAt ?? undefined}
-      meta={<RunMeta run={run} />}
+      facts={[at ? <Ago key="at" iso={at} /> : null, ...useRunFacts(run)]}
     >
       <RunRecord project={project} run={run} build={build} newest={newest} />
     </Row>
@@ -246,7 +192,7 @@ function ReleaseItem({
   onRollback,
 }: {
   project: string
-  entry: Extract<HistoryRow, { kind: "release" }>
+  entry: ReleaseEntry
   /** The release to compare with. */
   current?: Release
   managed?: string | null
@@ -254,20 +200,19 @@ function ReleaseItem({
 }) {
   const t = useT()
   const [compared, setCompared] = useState(false)
-  const { release, entry: said } = entry.row
+  const { release } = entry.row
   return (
     <Row
       health={release.current ? podsHealth(release) : "idle"}
       title={<ReleaseTitle release={release} />}
-      at={entry.at}
-      before={release.earlierRevisions?.length ? t("deployments.firstUsed") : undefined}
-      meta={<ReleaseMeta release={release} writer={said?.writer} />}
+      facts={useReleaseFacts(entry)}
+      aside={<Versions release={release} />}
       actions={
         release.current ? undefined : (
           <>
             <Button
               variant="ghost"
-              size="xs"
+              size="sm"
               aria-expanded={compared}
               onClick={() => setCompared(!compared)}
             >
@@ -278,16 +223,8 @@ function ReleaseItem({
         )
       }
     >
-      <Images release={release} />
       {entry.builds.map(({ run, build }) => (
-        <div key={run.name} className="flex min-w-0 flex-col">
-          <span className="flex flex-wrap items-baseline gap-x-2 type-meta text-secondary">
-            {phaseWord(t, run)}
-            <RunRevision run={run} />
-            <RunMeta run={run} />
-          </span>
-          <RunRecord project={project} run={run} build={build} newest={false} />
-        </div>
+        <ReleaseBuild key={run.name} project={project} run={run} build={build} />
       ))}
       {compared && current && current !== release ? (
         <Comparison release={release} current={current} />
@@ -296,112 +233,84 @@ function ReleaseItem({
   )
 }
 
-/** Its number, and who changed it and why when the cluster says so. */
-function ReleaseMeta({ release, writer }: { release: Release; writer?: TimelineEntry["writer"] }) {
+const isSettled = ({ current, pods }: Release) =>
+  pods.total === 0 || (current && pods.ready === pods.total)
+
+/** When it went out, whether it is the one in use, how many of its replicas are ready while some
+ * are not, and who changed it and why when the cluster says so. */
+function useReleaseFacts({ at, row }: ReleaseEntry): ReactNode[] {
   const t = useT()
-  const who = writerOf(t, writer)
+  const { release, entry } = row
+  const who = writerOf(t, entry?.writer)
   return [
-    t("changes.release", release.revision),
+    at ? (
+      <span key="at">
+        {release.earlierRevisions?.length ? `${t("deployments.firstUsed")} ` : null}
+        <Ago iso={at} />
+      </span>
+    ) : null,
+    release.current ? t("releases.current") : null,
+    isSettled(release) ? null : t("pod.readyCount", release.pods.ready, release.pods.total),
+    who ? t("timeline.by", who) : null,
     release.changeCause,
-    who ? t("timeline.by", who) : undefined,
   ]
-    .filter(Boolean)
-    .join(t("common.sep"))
+}
+
+/** The build a release came from. */
+function ReleaseBuild({ project, run, build }: BuildOf & { project: string }) {
+  const t = useT()
+  return (
+    <div className="flex min-w-0 flex-col">
+      <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-secondary">
+        {phaseWord(t, run)}
+        <RunRevision run={run} />
+        {useRunFacts(run).join(t("common.sep"))}
+      </span>
+      <RunRecord project={project} run={run} build={build} newest={false} />
+    </div>
+  )
 }
 
 const podsHealth = ({ pods }: Release): Health => (pods.ready === pods.total ? "ok" : "warn")
 
-/** The writes of any tool to the service, newest first, as a count that opens. */
-function OtherChanges({ changes }: { changes: Happening[] }) {
-  const t = useT()
-  if (changes.length === 0) return null
-  return (
-    <section aria-labelledby="activity-title" className="flex flex-col gap-4">
-      <SectionHeader id="activity-title" title={t("changes.activity")} />
-      <Collapsible>
-        <CollapsibleTrigger variant="disclosure">
-          <CaretRightIcon aria-hidden="true" />
-          {t("changes.others", changes.length)}
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="pt-3">
-            <Timeline aria-labelledby="activity-title">
-              {changes.map((change) =>
-                change.kind === "timeline" ? (
-                  <ActivityItem key={happeningKey(change)} entry={change.entry} />
-                ) : null,
-              )}
-            </Timeline>
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </section>
-  )
-}
-
-function ActivityItem({ entry }: { entry: TimelineEntry }) {
-  const t = useT()
-  const write = useSentence()
-  const who = writerOf(t, entry.writer)
-  return (
-    <TimelineItem
-      tone={activityTone(entry)}
-      time={<Ago iso={entry.at} />}
-      title={write(entry.message)}
-      meta={who ? t("timeline.by", who) : undefined}
-    />
-  )
-}
-
 function ReleaseTitle({ release }: { release: Release }) {
   const t = useT()
-  const changed = useReleaseWords()(release)
   return (
-    <>
-      {changed ? (
-        <span>{changed}</span>
-      ) : (
-        <Explain means={t("deployments.unknownBody")}>{t("deployments.unknown")}</Explain>
-      )}
-      {release.current ? <Badge variant="ok">{t("releases.current")}</Badge> : null}
-      {release.pods.total > 0 ? (
-        <StatusPill health={podsHealth(release)} size="sm">
-          {t("pod.readyCount", release.pods.ready, release.pods.total)}
-        </StatusPill>
-      ) : null}
-    </>
+    useReleaseWords()(release) ?? (
+      <Explain means={t("deployments.unknownBody")}>{t("deployments.unknown")}</Explain>
+    )
   )
 }
 
-function Images({ release }: { release: Release }) {
-  return (
-    <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5">
-      {release.images.map((image) => {
-        const { repository, tag, digest } = imageParts(image)
-        const version = tag ? `:${tag}` : digest ? `@${digest.slice(0, 12)}` : ""
-        return (
-          <span
-            key={image}
-            title={image}
-            className="truncate font-mono text-xs text-tertiary"
-            translate="no"
-          >
-            {repository}
-            {version}
-          </span>
-        )
-      })}
-    </span>
-  )
+/** The version of each image, with the image's name when there are several. */
+function Versions({ release }: { release: Release }) {
+  const several = release.images.length > 1
+  return release.images.map((image) => {
+    const { repository, tag, digest } = imageParts(image)
+    const version = tag || digest?.slice(0, 12)
+    return (
+      <span key={image} title={image} className="ml-3 type-mono text-tertiary" translate="no">
+        {several || !version
+          ? [repository.split("/").at(-1), version].filter(Boolean).join(":")
+          : version}
+      </span>
+    )
+  })
 }
 
 function RollbackButton({ managed, onClick }: { managed?: string | null; onClick: () => void }) {
   const t = useT()
   const gate = useHereGate("changeServices")
   const button = (
-    <Button variant="outline" size="xs" disabled={!!managed} onClick={onClick}>
-      <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-      {t("deployments.rollbackTo")}
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={!!managed}
+      aria-label={t("deployments.rollbackTo")}
+      onClick={onClick}
+    >
+      <span className="max-sm:hidden">{t("deployments.rollbackTo")}</span>
+      <span className="sm:hidden">{t("deployments.rollback")}</span>
     </Button>
   )
   return managed ? (
