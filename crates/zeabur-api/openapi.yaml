@@ -22693,8 +22693,16 @@ components:
       - leaving
       - lost
       - stillAllowed
+      - finishing
       - system
       properties:
+        finishing:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: |-
+            The `CronJob`s that lose the node but whose running Job stays on it until it ends:
+            Kubernetes takes no toleration from a running pod.
         leaving:
           type: array
           items:

@@ -254,9 +254,9 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_running_job_of_a_chosen_cron_job_stays() {
-        let app = app(&cluster_with(|shop| {
+    /// `shop` with the `CronJob` nightly, whose Job runs on vps-3.
+    fn with_nightly() -> MemoryCluster {
+        cluster_with(|shop| {
             shop.cron_jobs = vec![read(json!({
                 "metadata": {"name": "nightly", "namespace": "shop"},
                 "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template":
@@ -270,7 +270,12 @@ mod tests {
             }))];
             shop.pods
                 .push(read(pod("shop", ("Job", "nightly-1"), "vps-3")));
-        }));
+        })
+    }
+
+    #[tokio::test]
+    async fn a_running_job_of_a_chosen_cron_job_stays() {
+        let app = app(&with_nightly());
         let nightly = service("CronJob", "nightly");
         let now = get(&app).await;
         let services = now["services"].as_array().unwrap();
@@ -289,6 +294,17 @@ mod tests {
                 .any(|w| w["target"]["kind"] == "Pod" && w["target"]["name"] == "nightly-1-vps-3"),
             "{plan}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_running_job_of_a_cron_job_left_out_finishes_here() {
+        let app = app(&with_nightly());
+        let nightly = service("CronJob", "nightly");
+        let chosen = json!({"type": "chosen", "services": [nightly], "now": true});
+        let kept = reserve(&app, chosen).await;
+        assert_eq!(kept["finishing"], json!([]));
+        let left = reserve(&app, json!({"type": "chosen", "services": [], "now": true})).await;
+        assert_eq!(left["finishing"], json!([nightly]));
     }
 
     #[tokio::test]

@@ -680,8 +680,8 @@ pub struct ClusterWorkload {
     pub owner: Option<(String, String)>,
     /// The deployment tool that manages it.
     pub tool: Option<Tool>,
-    /// The tolerations of its pods: one list, or one for each replica set of a
-    /// `PerconaServerMongoDB` ([`toleration_lists`]).
+    /// The tolerations of its pods: one list, or one for each part of a database that
+    /// runs pods of its own ([`toleration_lists`]).
     ///
     /// [`toleration_lists`]: zeabur_model::tolerations::toleration_lists
     pub tolerations: Vec<Vec<Toleration>>,

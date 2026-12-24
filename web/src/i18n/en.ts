@@ -493,6 +493,9 @@ export const en = {
       ? "1 service you did not choose can still use it"
       : `${n} services you did not choose can still use it`,
   "reserve.still.why": "Their own settings allow this server.",
+  "reserve.finishing": (n: number) =>
+    n === 1 ? "1 job finishes its current run here" : `${n} jobs finish their current run here`,
+  "reserve.finishing.why": "The next runs start on other servers.",
   "reserve.system": "System parts on this server are affected",
   "reserve.system.now": (node: string) =>
     `They stop on ${node} at once and cannot start there again. Features that need them, such as metrics or volumes, can stop working there.`,

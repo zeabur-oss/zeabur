@@ -444,6 +444,8 @@ export const zhCN: Messages = {
   "reserve.leaving.why": "这些服务在其他服务器上的副本会继续运行。",
   "reserve.still": (n) => `${n} 个未勾选的服务仍然可以使用这台`,
   "reserve.still.why": "这些服务本身的设置允许使用这台服务器。",
+  "reserve.finishing": (n) => `${n} 个定时任务会在这台跑完当前这一次`,
+  "reserve.finishing.why": "下一次会在其他服务器运行。",
   "reserve.system": "会影响这台的系统组件",
   "reserve.system.now": (node) =>
     `这些组件会立即停止，也无法再在 ${node} 上启动。需要这些组件的功能，例如监控或存储，在这台可能会失效。`,

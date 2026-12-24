@@ -68,64 +68,105 @@ pub fn toleration_of(taint: &Taint) -> Toleration {
     }
 }
 
-/// Stands for each entry of a list in a path.
-const EACH: &str = "*";
-
-/// The databases of an operator that have a field for tolerations, by API group and kind, and the
-/// fields down to it, as each `CustomResourceDefinition` has them.
-const DATABASES: [(&str, &str, &[&str]); 6] = [
-    ("postgresql.cnpg.io", "Cluster", &["spec", "affinity"]),
-    ("k8s.mariadb.com", "MariaDB", &["spec"]),
-    ("dragonflydb.io", "Dragonfly", &["spec"]),
-    (
-        "moco.cybozu.com",
-        "MySQLCluster",
-        &["spec", "podTemplate", "spec"],
-    ),
-    (
-        "psmdb.percona.com",
-        "PerconaServerMongoDB",
-        &["spec", "replsets", EACH],
-    ),
-    ("seaweed.seaweedfs.com", "Seaweed", &["spec"]),
-];
-
 /// The pointers to the lists of tolerations of `object`, of `api_version` and `kind`.
 ///
-/// One, or one for each replica set of a `PerconaServerMongoDB`. Empty for a kind that has no such
-/// field. A list may be absent in `object`.
+/// One, or one for each part of a database that runs pods of its own. Empty for a kind that has no
+/// such field. A list may be absent in `object`.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a workload of any kind, as kube-apiserver answered it"
+)]
+pub fn toleration_lists(api_version: &str, kind: &str, object: &Value) -> Vec<String> {
+    if let Some(template) = pod_template_path(api_version, kind) {
+        return vec![format!("/{}/spec/tolerations", template.join("/"))];
+    }
+    let group = api_version.rsplit_once('/').map_or("", |(group, _)| group);
+    let parts = match (group, kind) {
+        ("postgresql.cnpg.io", "Cluster") => vec!["/spec/affinity".to_owned()],
+        ("k8s.mariadb.com", "MariaDB") | ("dragonflydb.io", "Dragonfly") => {
+            vec!["/spec".to_owned()]
+        }
+        ("moco.cybozu.com", "MySQLCluster") => vec!["/spec/podTemplate/spec".to_owned()],
+        ("psmdb.percona.com", "PerconaServerMongoDB") => mongodb_parts(object),
+        ("seaweed.seaweedfs.com", "Seaweed") => seaweed_parts(object),
+        _ => Vec::new(),
+    };
+    parts
+        .into_iter()
+        .map(|part| format!("{part}/tolerations"))
+        .collect()
+}
+
 #[expect(
     clippy::disallowed_types,
     clippy::disallowed_methods,
     reason = "a workload of any kind, as kube-apiserver answered it"
 )]
-pub fn toleration_lists(api_version: &str, kind: &str, object: &Value) -> Vec<String> {
-    let group = api_version.rsplit_once('/').map_or("", |(group, _)| group);
-    if let Some(template) = pod_template_path(api_version, kind) {
-        return vec![format!("/{}/spec/tolerations", template.join("/"))];
+fn enabled(object: &Value, part: &str) -> bool {
+    object.pointer(&format!("{part}/enabled")) == Some(&Value::Bool(true))
+}
+
+/// Whether `part` has a list of its own, which its operator uses in place of the shared one.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a workload of any kind, as kube-apiserver answered it"
+)]
+fn has_own(object: &Value, part: &str) -> bool {
+    object
+        .pointer(&format!("{part}/tolerations"))
+        .and_then(Value::as_array)
+        .is_some_and(|list| !list.is_empty())
+}
+
+/// The replica sets, those of a sharded cluster included, with the members that have settings of
+/// their own; then the routers and the search nodes.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a workload of any kind, as kube-apiserver answered it"
+)]
+fn mongodb_parts(object: &Value) -> Vec<String> {
+    let sharded = enabled(object, "/spec/sharding");
+    let sets = object.pointer("/spec/replsets").and_then(Value::as_array);
+    let sets = (0..sets.map_or(0, Vec::len))
+        .map(|i| format!("/spec/replsets/{i}"))
+        .chain(sharded.then(|| "/spec/sharding/configsvrReplSet".to_owned()));
+    let mut parts = Vec::new();
+    for set in sets {
+        let members = ["arbiter", "hidden", "nonvoting"]
+            .map(|member| format!("{set}/{member}"))
+            .into_iter()
+            .filter(|member| enabled(object, member));
+        let search = Some(format!("{set}/search")).filter(|search| has_own(object, search));
+        parts.extend(members.chain(search));
+        parts.push(set);
     }
-    let Some((.., path)) = DATABASES.iter().find(|(g, k, _)| *g == group && *k == kind) else {
-        return Vec::new();
+    parts.extend(sharded.then(|| "/spec/sharding/mongos".to_owned()));
+    parts.extend(enabled(object, "/spec/search").then(|| "/spec/search".to_owned()));
+    parts
+}
+
+/// The shared settings, and each component and volume group with a list of its own.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a workload of any kind, as kube-apiserver answered it"
+)]
+fn seaweed_parts(object: &Value) -> Vec<String> {
+    let under = |parent: &str| {
+        let fields = object.pointer(parent).and_then(Value::as_object);
+        let parts = fields.into_iter().flat_map(|fields| fields.keys());
+        parts
+            .map(|name| format!("{parent}/{name}"))
+            .filter(|part| has_own(object, part))
+            .collect::<Vec<_>>()
     };
-    path.iter()
-        .fold(vec![String::new()], |parents, field| {
-            parents
-                .into_iter()
-                .flat_map(|parent| {
-                    if *field != EACH {
-                        return vec![format!("{parent}/{field}")];
-                    }
-                    let entries = object.pointer(&parent).and_then(Value::as_array);
-                    (0..entries.map_or(0, Vec::len))
-                        .map(|i| format!("{parent}/{i}"))
-                        .collect()
-                })
-                .collect()
-        })
-        .into_iter()
-        .map(|parent| format!("{parent}/tolerations"))
-        .collect()
+    let mut parts = vec!["/spec".to_owned()];
+    parts.extend(under("/spec"));
+    parts.extend(under("/spec/volumeTopology"));
+    parts
 }
 
 #[cfg(test)]
@@ -216,19 +257,45 @@ mod tests {
             assert_eq!(toleration_lists(api_version, kind, &none), [at]);
         }
         assert_eq!(
-            toleration_lists(
-                "psmdb.percona.com/v1",
-                "PerconaServerMongoDB",
-                &json!({"spec": {"replsets": [{"name": "rs0"}, {"name": "rs1"}]}})
-            ),
-            [
-                "/spec/replsets/0/tolerations",
-                "/spec/replsets/1/tolerations"
-            ]
-        );
-        assert_eq!(
             toleration_lists("keda.sh/v1alpha1", "ScaledObject", &none),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_database_names_each_part_that_runs_pods_of_its_own() {
+        let mongodb = json!({"spec": {
+            "replsets": [
+                {"name": "rs0", "arbiter": {"enabled": true}, "hidden": {"enabled": false}},
+                {"name": "rs1", "search": {"tolerations": [{"operator": "Exists"}]}},
+            ],
+            "sharding": {"enabled": true, "configsvrReplSet": {"size": 3}, "mongos": {"size": 3}},
+            "search": {"enabled": true},
+        }});
+        assert_eq!(
+            toleration_lists("psmdb.percona.com/v1", "PerconaServerMongoDB", &mongodb),
+            [
+                "/spec/replsets/0/arbiter/tolerations",
+                "/spec/replsets/0/tolerations",
+                "/spec/replsets/1/search/tolerations",
+                "/spec/replsets/1/tolerations",
+                "/spec/sharding/configsvrReplSet/tolerations",
+                "/spec/sharding/mongos/tolerations",
+                "/spec/search/tolerations",
+            ]
+        );
+        let seaweed = json!({"spec": {
+            "master": {"replicas": 1},
+            "filer": {"tolerations": [{"operator": "Exists"}]},
+            "volumeTopology": {"rack1": {"tolerations": [{"operator": "Exists"}]}},
+        }});
+        assert_eq!(
+            toleration_lists("seaweed.seaweedfs.com/v1", "Seaweed", &seaweed),
+            [
+                "/spec/tolerations",
+                "/spec/filer/tolerations",
+                "/spec/volumeTopology/rack1/tolerations",
+            ]
         );
     }
 }

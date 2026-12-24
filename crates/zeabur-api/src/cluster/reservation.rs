@@ -190,6 +190,9 @@ pub struct ReservationPlan {
     pub lost: Vec<NodeWorkload>,
     /// The services not chosen that may still use the node, because of their own tolerations.
     pub still_allowed: Vec<NodeWorkload>,
+    /// The `CronJob`s that lose the node but whose running Job stays on it until it ends:
+    /// Kubernetes takes no toleration from a running pod.
+    pub finishing: Vec<NodeWorkload>,
     /// What runs on the node outside the projects and does not tolerate the taint: it leaves at
     /// once with `now`, else it does not start here again.
     pub system: Vec<NodeWorkload>,
@@ -539,6 +542,7 @@ pub(crate) async fn plan(
                 leaving: Vec::new(),
                 lost: Vec::new(),
                 still_allowed: Vec::new(),
+                finishing: Vec::new(),
                 system: Vec::new(),
             }));
         }
@@ -554,7 +558,15 @@ pub(crate) async fn plan(
     let changes = changes(&now, &chosen, current.as_ref(), &target, &taints)?;
 
     let edited = edit(cluster, changes.edits).await?;
-    let on_node = On::the_node(cluster, &name, &now, &chosen, &target).await?;
+    let on_node = On::the_node(
+        cluster,
+        &name,
+        &now,
+        &chosen,
+        &changes.still_allowed,
+        &target,
+    )
+    .await?;
     let mut writes = on_node.pods;
     let mut replaced = Vec::new();
     for (workload, write, stops) in edited {
@@ -568,6 +580,7 @@ pub(crate) async fn plan(
         leaving: on_node.leaving,
         lost: on_node.lost,
         still_allowed: changes.still_allowed,
+        finishing: on_node.finishing,
         system: on_node.system,
     }))
 }
@@ -697,6 +710,7 @@ struct On {
     pods: Vec<ClusterWrite>,
     leaving: Vec<ReservationEffect>,
     lost: Vec<NodeWorkload>,
+    finishing: Vec<NodeWorkload>,
     system: Vec<NodeWorkload>,
 }
 
@@ -706,19 +720,26 @@ impl On {
         name: &str,
         now: &Now,
         chosen: &BTreeSet<NodeWorkload>,
+        still_allowed: &[NodeWorkload],
         target: &NodeTaint,
     ) -> Result<Self, ApiError> {
         let evicts = target.effect == "NoExecute";
         let mut pods = Vec::new();
         let mut leaving = BTreeSet::new();
         let mut lost = Vec::new();
+        let mut finishing = BTreeSet::new();
         let mut system = BTreeSet::new();
         for pod in &now.pods {
             let tolerations = pod.spec.iter().flat_map(|s| s.tolerations.iter().flatten());
-            if tolerations.into_iter().any(|t| tolerates(t, target)) {
+            let stays = tolerations.into_iter().any(|t| tolerates(t, target));
+            let service = now.service_of(pod)?;
+            if stays {
+                let allowed = chosen.contains(&service) || still_allowed.contains(&service);
+                if evicts && service.kind == CronJob::KIND && !allowed {
+                    finishing.insert(service);
+                }
                 continue;
             }
-            let service = now.service_of(pod)?;
             if !now.projects.contains(&service.namespace) {
                 system.insert(service);
             } else if evicts && chosen.contains(&service) {
@@ -754,6 +775,7 @@ impl On {
                 })
                 .collect(),
             lost,
+            finishing: finishing.into_iter().collect(),
             system: system.into_iter().collect(),
         })
     }

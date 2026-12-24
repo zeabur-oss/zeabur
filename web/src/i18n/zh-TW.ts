@@ -445,6 +445,8 @@ export const zhTW: Messages = {
   "reserve.leaving.why": "這些服務在其他伺服器上的副本會繼續運作。",
   "reserve.still": (n) => `${n} 個未勾選的服務仍然可以使用這台`,
   "reserve.still.why": "這些服務本身的設定允許使用這台伺服器。",
+  "reserve.finishing": (n) => `${n} 個排程工作會在這台跑完目前這一次`,
+  "reserve.finishing.why": "下一次會在其他伺服器執行。",
   "reserve.system": "會影響這台的系統元件",
   "reserve.system.now": (node) =>
     `這些元件會立即停止，也無法再於 ${node} 啟動。需要這些元件的功能，例如監控或儲存空間，在這台可能會失效。`,

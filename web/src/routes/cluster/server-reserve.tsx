@@ -148,7 +148,7 @@ function Review({
 function Consequences({
   node,
   request,
-  plan: { replaced, leaving, lost, stillAllowed, system },
+  plan: { replaced, leaving, lost, stillAllowed, finishing, system },
 }: {
   node: string
   request: Schemas.ReservationRequest
@@ -159,7 +159,7 @@ function Consequences({
   const stops = [...replaced, ...leaving].filter((effect) => effect.stops)
   const names = (effects: Schemas.ReservationEffect[]) => effects.map((e) => e.workload)
   const steady = (effects: Schemas.ReservationEffect[]) => names(effects.filter((e) => !e.stops))
-  const affected = [replaced, leaving, lost, stillAllowed, system]
+  const affected = [replaced, leaving, lost, stillAllowed, finishing, system]
   if (affected.every((group) => group.length === 0))
     return <p className="text-pretty">{t("reserve.quiet", node)}</p>
   return (
@@ -190,6 +190,11 @@ function Consequences({
         services={stillAllowed}
         title={(n) => t("reserve.still", n)}
         why={t("reserve.still.why")}
+      />
+      <Effect
+        services={finishing}
+        title={(n) => t("reserve.finishing", n)}
+        why={t("reserve.finishing.why")}
       />
       <Effect
         warn
