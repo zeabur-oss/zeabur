@@ -35,6 +35,32 @@ for (const { what, path, name, title } of [
     await expect(heading).toHaveText(name)
   })
 
+test("a name being typed in the settings stays while the database gets another one", async ({
+  page,
+}) => {
+  await page.goto("/projects/shop/databases/postgresql/orders?tab=settings")
+  const field = page.getByRole("region", { name: "Name" }).getByRole("textbox")
+  await field.fill("Half typed")
+  await page.getByRole("button", { name: "Rename orders", exact: true }).click()
+  const title = page.getByRole("textbox", { name: "Display name" }).first()
+  await title.fill("Order book")
+  await title.press("Enter")
+  const save = page.getByRole("dialog").getByRole("button", { name: "Save", exact: true })
+  await save.click()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Order book")
+  await expect(field).toHaveValue("Half typed")
+
+  // Its own save ends the edit, so the field follows the database again.
+  await field.press("Enter")
+  await save.click()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Half typed")
+  await field.fill("")
+  await field.press("Enter")
+  await save.click()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("orders")
+  await expect(field).toHaveValue("")
+})
+
 test("what Argo CD manages has no pencil, and its settings say where to change it", async ({
   page,
 }) => {

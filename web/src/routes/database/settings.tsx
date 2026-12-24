@@ -61,7 +61,7 @@ export function DatabaseSettings({
 }) {
   const t = useT()
   const renaming = databaseRenaming(database)
-  const name = <NameGroup key={database.displayName ?? ""} project={project} renaming={renaming} />
+  const name = <NameGroup project={project} renaming={renaming} />
   if (database.unmanaged || unreadAsWhole(database.errors))
     return (
       <div className="flex flex-col gap-8">

@@ -49,7 +49,7 @@ export function ObjectStorageSettings({
         <>
           <ManagedNote tool={renaming.tool} />
           <Storage key={store.storage} project={project} store={store} />
-          <NameGroup key={store.displayName ?? ""} project={project} renaming={renaming} />
+          <NameGroup project={project} renaming={renaming} />
         </>
       )}
     </div>

@@ -178,9 +178,9 @@ export function NameRow({
 /** The name of a database or an object store in its settings, with a review of its own. */
 export function NameGroup({ project, renaming }: { project: string; renaming: Renaming }) {
   const t = useT()
-  const { value, set } = useEdit(renaming.displayName ?? "")
+  const { value, set, reset } = useEdit(renaming.displayName ?? "")
   const editable = useEditable(project, renaming)
-  const rename = useRename(project, renaming)
+  const rename = useRename(project, renaming, reset)
   return (
     <ReadOnlySettings value={!editable}>
       <SettingsGroup title={t("settings.group.name")}>
