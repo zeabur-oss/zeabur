@@ -681,8 +681,9 @@ fn shown(entry: Entry, secret: bool) -> FileEntry {
 }
 
 /// Whether `path` is one of the kubelet's own entries of the ConfigMap or Secret it is in, or
-/// below one.
-fn is_kubelets(mounts: &[FileMount], path: &FilePath) -> bool {
+/// below one: the keys are what the volume holds.
+#[must_use]
+pub fn is_kubelets(mounts: &[FileMount], path: &FilePath) -> bool {
     mount_of(mounts, path)
         .filter(|m| matches!(m.kind, FileMountKind::ConfigMap | FileMountKind::Secret))
         .and_then(|m| path.as_str().strip_prefix(m.path.as_str()))
@@ -690,13 +691,13 @@ fn is_kubelets(mounts: &[FileMount], path: &FilePath) -> bool {
         .is_some_and(|below| below.starts_with(KUBELET_ENTRY))
 }
 
-/// What a search below `folder` found, as shown: as [`file_list`] shows a folder's entries.
+/// What a search below `folder` found, as shown: as [`file_list`] shows a folder's entries. The
+/// search itself leaves out what [`is_kubelets`] names.
 #[must_use]
 pub fn file_matches(folder: &FilePath, found: Found, mounts: &[FileMount]) -> FileMatches {
     let mut items: Vec<FileMatch> = found
         .entries
         .into_iter()
-        .filter(|(path, _)| !is_kubelets(mounts, path))
         .filter_map(|(path, entry)| {
             Some(FileMatch {
                 folder: path.parent()?.as_str().to_owned(),
