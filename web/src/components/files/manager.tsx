@@ -25,7 +25,7 @@ import { useDropping, type Dropping } from "@/components/files/use-dropping"
 import { useEntries } from "@/components/files/use-entries"
 import { useItems, type Clip } from "@/components/files/use-items"
 import { useKeys } from "@/components/files/use-keys"
-import { usePane, useTrail, type Pane } from "@/components/files/use-pane"
+import { sameAt, usePane, useTrail, type Pane } from "@/components/files/use-pane"
 import { useSelection } from "@/components/files/use-selection"
 import { useWrites, type Writes } from "@/components/files/use-writes"
 import { Problem } from "@/components/problem"
@@ -184,7 +184,7 @@ function useGoing({
     focus()
   }
   const go = (to: At) => {
-    if (pathOf(to) !== pathOf(at)) {
+    if (!sameAt(at, to)) {
       trail.visit(to)
       return step(to)
     }

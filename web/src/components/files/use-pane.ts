@@ -66,7 +66,7 @@ export function usePane(folder: string) {
 
 export type Pane = ReturnType<typeof usePane>
 
-const same = (a: At | undefined, b: At) => a?.folder === b.folder && a.file === b.file
+export const sameAt = (a: At | undefined, b: At) => a?.folder === b.folder && a.file === b.file
 
 /** The places visited, read from the address as it changes, so that the browser's own Back moves
  * along them too. */
@@ -74,11 +74,11 @@ export function useTrail(at: At) {
   const [{ places, here }, setTrail] = useState({ places: [at], here: 0 })
   // On its way here, which is a step ahead even when the place before was the same.
   const [next, setNext] = useState<At>()
-  if (!same(places[here], at)) {
-    const ahead = same(next, at)
+  if (!sameAt(places[here], at)) {
+    const ahead = sameAt(next, at)
     setNext(undefined)
-    if (!ahead && same(places[here - 1], at)) setTrail({ places, here: here - 1 })
-    else if (!ahead && same(places[here + 1], at)) setTrail({ places, here: here + 1 })
+    if (!ahead && sameAt(places[here - 1], at)) setTrail({ places, here: here - 1 })
+    else if (!ahead && sameAt(places[here + 1], at)) setTrail({ places, here: here + 1 })
     else setTrail({ places: [...places.slice(0, here + 1), at], here: here + 1 })
   }
   return { back: places[here - 1], forward: places[here + 1], visit: setNext }
