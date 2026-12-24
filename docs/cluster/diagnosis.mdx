@@ -52,7 +52,7 @@ Zeabur OSS reads the container status kubelet reports, the replica's scheduling 
 - An app built from source doesn't listen on the port Zeabur OSS sets in `PORT`.
 - A domain has no DNS record, or points somewhere other than the cluster.
 
-Each problem is listed once, worst first, even when it breaks several addresses.
+Each problem is listed once, even when it breaks several addresses. Problems of the service come first, then those of its addresses.
 
 Only recent failures count. Once a container has run normally for 10 minutes or longer, earlier restarts drop off the list. kubelet uses the same rule when it resets backoff.
 
