@@ -2,6 +2,144 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.16 (2026-12-24)
+
+### Features
+
+#### See and filter the events of the whole cluster
+
+**Cluster** has a new **Events** tab with the Kubernetes events of every namespace, so you can find out why something outside your projects is stuck, such as a system replica that waits for a node. It shows warnings by default and filters by namespace, kind, reason and text. An event about a service links to that service. Kubernetes keeps events for one hour by default, so older ones aren't listed.
+
+`GET /api/v1/cluster/events` takes the new filters `kind`, `reason` and `text`, and names the service an event is about. The `scope` parameter is gone, and events from before a replica became ready are no longer left out.
+
+#### Components and templates share one form that starts with the choices most people make
+
+Installing a component now starts with its settings, with names and descriptions in your language and the values they start with. Click **Next** to keep the defaults, or change a setting and go back with **Use the default**. A key that a component needs, such as the OAuth client of Tailscale, has a name and a description in your language too. The YAML of a chart and the export for Flux and Argo CD are under **Advanced**.
+
+The form of an app template looks the same. What you must fill in comes first, and resources and the deployment history are under **Advanced**.
+
+#### Every way to deploy is on one page
+
+**Create service** replaces the **New** menu. The page lists your own code, databases, object storage and the ready-made apps, and one search finds any of them. Paste a Git URL or an image name into the search and its form opens filled in. A choice that needs a component the cluster doesn't have says which one before you open it. After you create a database, object storage or an app, Zeabur takes you to where it runs. **Create from YAML** is at the end of the page.
+
+#### Home shows what needs you first, and the cluster's settings are on one page
+
+**Home** starts with every problem across your projects, worst first, each with its cause and the next step. The projects you opened last and the cluster's usage follow. **Projects** shows a project's state as a label instead of a line that looked like its description, and **Members** lists admins before the members of projects.
+
+**Cluster** has the tabs **Overview**, **Events**, **Backups**, **Components** and **Settings**. Domains, public addresses, certificates, the GitHub App and notifications moved to **Settings**, one page with its contents at the left. The old addresses of **Notifications** and **GitHub** open the right section.
+
+**Warnings in the last hour** is gone from **Home** and **Cluster**. A warning that takes a service down is listed as a problem with its cause.
+
+### Fixes
+
+- Build history and service diagnoses follow Builder’s run order when timestamps tie
+- The chart rejects a conflicting issuer.url before it breaks sign-in with bundled Zeabur Identity
+- Show incomplete build reads without replacing workload diagnoses or reporting empty history
+
+#### Recovery views show the state and the action, and the commands are in the docs
+
+A project being deleted has a page of its own: how the deletion is going, what still cleans up and, when it is slow, **Force delete** with what it can leave behind. It no longer shows suggestions, **Add** or settings that can't apply. An empty project shows only the ways to add a service. Messages about nodes, certificates, permissions and leftover database objects name the next step in Zeabur OSS or who can help. The matching `kubectl` steps are in the docs.
+
+The template form no longer downloads a Kustomize project. It links to the docs, where `zeaburctl templates export` prints the template's YAML.
+
+#### The API no longer answers fields nothing used
+
+`GET /api/v1/projects/{project}/services/{kind}/{name}` and the fields that neither the web interface, `zeaburctl` nor the server read are gone. The pages look the same.
+
+#### A project that could not be read is never shown as healthy
+
+The home page and the projects list say when a project's services, builds or databases could not be read, and no longer count that project as fine. Settings that could not be read say so, and a change to them is refused until they can be read again. In the API, a project in the list has `workloads`, with its health and services or the error, in place of `health`, `services` and `read`.
+
+#### Each read in the API answers with its content or its error
+
+Usage, volumes, history, logs and Gateways in the API used to pair a list with a `state`, a `message` and `errors`. Each now has one value: `{"items": […]}` or `{"error": {…}}`, where `error.code` is `404` when the component is not installed and `403` when access is refused.
+
+#### Backups no longer offers to set up what it couldn't read
+
+When you weren't allowed to read Velero's storage locations or schedules, **Cluster > Backups** showed an empty setup form, as if none existed. The page now says that the location or schedule couldn't be read, and your backups stay above the settings. The same applies to a location or schedule whose definition isn't valid.
+
+#### Builds are in Deployments, and a replica's terminal and files are on its row
+
+**Deployments** shows what runs now, what is being built, where the source comes from and what came before, so a build and the version it became are one entry. **Terminal** and **Files** moved from the top of the page to each replica in **Overview**. **Auto-deploy new builds** is under **Settings**, **Build**.
+
+The terminal panel has one header row: the open terminals on the left, the replica and its controls on the right. When a container has no shell, or a shell ends, the panel says so and offers the next step. A screen reader now reads terminal output, and names repeated buttons such as **Copy** and **Show details** by what they act on.
+
+#### Cluster keeps its tabs when you may not open Backups or Components
+
+Someone without the rights for **Backups** or **Components** saw the whole **Cluster** page replaced by a note for administrators. The tabs now stay, and the page lists the missing rights with a ClusterRole to copy for an administrator.
+
+The ClusterRole for **Backups** now also lists Deployments, which Zeabur needs to find Velero. Without it, the page stayed closed even after an administrator applied the role. **Backups** also names a single right that is missing, and S3 destinations you may not list no longer look like an empty list.
+
+#### The ClusterRole for Components opens the page
+
+**Cluster** → **Components** stayed closed even after an administrator applied the ClusterRole the page offers. The role could only list objects, but Zeabur also reads some of them by name. The role now has both rights, and covers the objects of the components you install from the catalog. The missing rights on the page match it.
+
+If you applied the old role, copy it again from the page and apply it. Do the same if the page closes after someone installs another component.
+
+#### Delete a project with one deletion of its namespace
+
+Deleting a project now deletes its namespace and nothing else first. Kubernetes deletes what is in it. Zeabur no longer deletes the databases first and waits up to a minute for them, so the page answers at once, and a deletion cannot stop halfway. The review says that everything in the project goes, also what is added after you opened it.
+
+An empty project with a MySQL or MongoDB database can stay listed as **Deleting…** for a few minutes longer than before. You no longer need the right to delete its database objects, only the namespace.
+
+**Force delete** now appears only when an object still waits for its finalizer five minutes after the deletion started. Until then the operator is usually still cleaning up.
+
+#### Failed component installs explain what went wrong in the Helm Job
+
+A failed chart step shows the cause when the installer Pod still has evidence, with a link to troubleshooting steps. The Helm release and its workloads stay visible even when the installer log cannot be read.
+
+#### A list that could not be read says so
+
+A list Zeabur may not read, or could not read, now says so in its place instead of looking empty: cluster backups, S3 destinations, storage classes, build history, API tokens and pending setup links. The message names the exact right that is missing, and the role Zeabur offers to an administrator now covers every list on the cluster and backups pages.
+
+#### The log store's network policy lets Request metrics read it
+
+**Request metrics** from Zeabur Catalog counts requests from the log store. The `zeabur-log-store` NetworkPolicy that Zeabur OSS offers under **Missing setup** used to block it, so it recorded no requests. If you already applied that policy, delete it with `kubectl delete networkpolicy zeabur-log-store -n observability`, then press **Fix** again on the cluster page. Between the two steps, any replica can connect to the log store.
+
+#### A change that stops partway says exactly what was written
+
+Every change you apply, in a project, the cluster, or members, now goes through one path. When it stops, the answer names what Kubernetes confirmed, the step it stopped at, and a write whose answer was lost.
+
+A template upgrade that stops partway no longer blocks the next one. It stays in the deployment history as a version, so upgrade again or restore an earlier version.
+
+#### Fix pages that said the wrong thing or led nowhere
+
+- Before you isolate a project, the review says that other projects can no longer reach its services, and the button reads **Isolate** instead of **Allow**.
+- An address of a project or a service that doesn't exist says so and links back. It no longer looks like an empty project. `GET /api/v1/projects/{project}` answers 404 for a project without a namespace.
+- A database or object storage page shows its state once, next to the name.
+- The domains of a project no longer carry a green mark that was about the service, not the domain.
+- A database without a place for backups no longer says "No backups yet" above a list of backups.
+- A StatefulSet that keeps data on no volume gets instructions to export the data and create the service again, instead of a **Fix** that Kubernetes refuses.
+- When the browser refuses to copy, the text opens selected, so you can copy it yourself.
+
+#### Reviews say what a change does in plain words
+
+The review of an image change names the image it replaces and the new one, such as `nginx` to `kk`, or the two tags when only the tag changes. A Pod Security warning from Kubernetes is now one sentence that says whether it was there before the change and whether it stops new replicas from starting. Kubernetes's own words are one click below it, and any other warning keeps them in view.
+
+Reviews also stop repeating themselves. The general rule about restarts, the YAML paths of values the review already names and the second copy of each warning are gone. A service with one ready replica of two is no longer called a service with one replica, and a service that stops all its replicas first no longer says that it stays up.
+
+#### Updating a new service no longer drops requests
+
+A replica of a service created with a port waits 5 seconds before it stops, so requests move to the new one first. The review now says the same about interruptions for any number of changes: the replicas are replaced one at a time, or the service may be down briefly.
+
+#### A service's Overview shows its address first and every problem in one place
+
+The address is the largest thing on the page, with **Open website** beside it. Failed builds, stuck rollouts, crashes and domains that don't work are all listed under **Needs attention**, each with what to do. Replicas are listed on the page instead of in a popover, and words such as replica and private address explain themselves when you click them.
+
+#### Each problem of a service is listed once
+
+**Needs attention** on a service lists each problem once, with its cause and what to do. A failed build, an app that listens on another port and a domain without a DNS record now read the same way as every other problem, and also show on **Home** and the project page when they stop the service. An address that only waits for the service to start is no longer listed as a problem of its own.
+
+In the API, `diagnoses` covers failed builds, wrong ports and domains, and each entry has a `severity`. `refusedPort` and `consequence` are gone; `portFix` holds the port to change to.
+
+#### Agents check that data can come back before they delete it
+
+With the `zeabur-oss` skill, an agent that is asked to delete a project, volume, database or object storage first reads each volume's reclaim policy and the last finished backup, and tells you. If the data can't come back, it doesn't delete: it offers a backup, or you delete it in Zeabur OSS.
+
+#### Backups warns when the Velero component manages the default location
+
+Change the destination in the component settings or clear its list of backup storage locations and wait for Helm to finish before editing the destination in Backups. This prevents Helm from writing an old bucket back over the selected destination.
+
 ## 0.3.15 (2026-12-23)
 
 ### Fixes
