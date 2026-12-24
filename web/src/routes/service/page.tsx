@@ -1,3 +1,4 @@
+import { More } from "@/components/bits"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { getRouteApi, useBlocker } from "@tanstack/react-router"
@@ -76,7 +77,7 @@ import { MetricsTab } from "@/routes/service/metrics"
 import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { VariablesTab } from "@/routes/service/variables"
-import { Events, Logs, ModeSwitch } from "@/routes/service/views"
+import { Events, Logs } from "@/routes/service/views"
 import { StoreShell, type ShellTab } from "@/routes/store/shell"
 
 const tabIcons: Record<Page, Icon> = {
@@ -295,23 +296,16 @@ function ServiceView({
       />
     ),
     deployments: () => {
-      const views = <ModeSwitch tab="deployments" mode={mode} onMode={setMode} />
       return mode === "events" ? (
         <Events
           events={mine}
           pod={search.pod}
           unreadable={unreadable}
-          views={views}
+          views={<More onClick={() => setMode(undefined)}>{t("deployments.see")}</More>}
           onPod={setPod}
         />
       ) : (
-        <DeploymentsTab
-          project={project}
-          service={service}
-          events={mine}
-          views={views}
-          onTab={go}
-        />
+        <DeploymentsTab project={project} service={service} events={mine} onTab={go} />
       )
     },
     usage: () => <MetricsTab project={project} service={service} />,

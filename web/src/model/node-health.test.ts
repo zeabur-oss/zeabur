@@ -10,7 +10,7 @@ import {
   memoryReserved,
   memoryUsed,
 } from "@/model/node-health"
-import { missingReason, volumeFill } from "@/model/volume-use"
+import { databaseFill, missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
 
@@ -71,6 +71,20 @@ describe("a volume's fill", () => {
     ]
     const fill = volumeFill(items, "data", "db")
     expect(fill).toMatchObject({ claim: "data-db-1", replicas: 3, health: "fail" })
+  })
+
+  test("a database: the fullest of the claims it owns, by their exact names", () => {
+    const items = [
+      volume("orders-1", 10, 8),
+      volume("orders-2", 10, 1, "warn"),
+      volume("orders-10", 10, 0),
+    ]
+    expect(databaseFill(items, ["orders-1", "orders-2"])).toMatchObject({
+      claim: "orders-2",
+      replicas: 2,
+      health: "warn",
+    })
+    expect(databaseFill(items, [])).toBeUndefined()
   })
 
   test("a volume without a fill says why, never zero", () => {

@@ -12417,6 +12417,27 @@ export type Release = {
 }
 
 /**
+ * A setting that two releases of a workload have differently.
+ */
+export type ReleaseDifference = {
+  /**
+   * Its value in the release that runs now; absent when the setting is not set.
+   * @nullable
+   */
+  current?: string | null
+  /**
+   * The setting: `release.setting.<image|variable|…>`, with the `container` when the template
+   * has several. `release.setting.field` names the `path` of a field without a name here.
+   */
+  setting: Message
+  /**
+   * Its value in this release; absent when the setting is not set.
+   * @nullable
+   */
+  this?: string | null
+}
+
+/**
  * A release, as an entry names it.
  */
 export type ReleaseRef = {
@@ -13522,12 +13543,26 @@ export type WorkloadRelease = {
    */
   changeCause?: string | null
   /**
-   * When it was made.
+   * What it changed from the release before it, the most telling first:
+   * `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+   * release, so the change is not known.
+   * @nullable
+   */
+  changed?: Message[] | null
+  /**
+   * When its template was first used.
    * @nullable
    */
   createdAt?: string | null
   /** It is the template the workload runs now. */
   current: boolean
+  /** The settings it has differently from the release that runs now. */
+  differences?: ReleaseDifference[]
+  /**
+   * The numbers it had before it was used again. `createdAt` is not the time it was last put in
+   * use then.
+   */
+  earlierRevisions?: number[]
   /** The images of its containers, in order. */
   images: string[]
   /** The ReplicaSet or ControllerRevision that holds it. */
