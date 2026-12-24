@@ -39,6 +39,7 @@ const onServer = (...claims: string[]): ProjectStorage => ({
     items: claims.map((claim) => ({
       claim,
       origin,
+      owned: false,
       pinned: true,
       node: "vps-1",
       ignoresSize: true,
@@ -97,6 +98,7 @@ describe("the disks of a project", () => {
     const found = disks([mounting("api", "files")], {
       databases: [database],
       resources: [orphan("old"), orphan("pg-1")],
+      storage: onServer("old"),
     })
 
     expect(found.map((d) => [d.kind, d.disk.claims])).toEqual([
@@ -107,7 +109,19 @@ describe("the disks of a project", () => {
   })
 
   test("does not call a claim unused while something could not be read", () => {
-    const found = disks([], { resources: [orphan("old")], complete: false })
+    const found = disks([], {
+      resources: [orphan("old")],
+      storage: onServer("old"),
+      complete: false,
+    })
+
+    expect(found.map((d) => d.kind)).toEqual(["other"])
+  })
+
+  test("does not call a claim unused that another object owns", () => {
+    const storage = onServer("old")
+    if ("items" in storage.claims) storage.claims.items.forEach((c) => (c.owned = true))
+    const found = disks([], { resources: [orphan("old")], storage })
 
     expect(found.map((d) => d.kind)).toEqual(["other"])
   })

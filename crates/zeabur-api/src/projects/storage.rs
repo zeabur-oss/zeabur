@@ -138,6 +138,9 @@ pub struct ClaimStorage {
     pub origin: ObjectReference,
     /// Its name.
     pub claim: String,
+    /// Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+    /// runs. It is that object's to delete.
+    pub owned: bool,
     /// `spec.storageClassName`; absent when it names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
@@ -380,6 +383,11 @@ fn claim(
     ClaimStorage {
         origin: ObjectReference::complete("v1", "PersistentVolumeClaim", Some(project), &name),
         claim: name,
+        owned: claim
+            .metadata
+            .owner_references
+            .as_ref()
+            .is_some_and(|owners| !owners.is_empty()),
         storage_class,
         capacity: claim
             .status

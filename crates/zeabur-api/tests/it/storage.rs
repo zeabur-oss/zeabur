@@ -31,6 +31,13 @@ mod tests {
             "status": {"phase": "Bound", "capacity": {"storage": "5Gi"}}})
     }
 
+    /// The same claim, made by an operator for an object of its own.
+    fn owned(mut claim: Value) -> Value {
+        claim["metadata"]["ownerReferences"] =
+            json!([{"apiVersion": "example.com/v1", "kind": "Store", "name": "files", "uid": "1"}]);
+        claim
+    }
+
     fn cluster() -> MemoryCluster {
         let mut state = State {
             identity: Identity {
@@ -45,7 +52,7 @@ mod tests {
                     namespace: "shop".to_owned(),
                     persistent_volume_claims: vec![
                         from_value(claim("web-data", "local-path", "pvc-local")).unwrap(),
-                        from_value(claim("files", "longhorn", "pvc-replicated")).unwrap(),
+                        from_value(owned(claim("files", "longhorn", "pvc-replicated"))).unwrap(),
                     ],
                     ..NamespaceObjects::default()
                 },
@@ -188,7 +195,9 @@ mod tests {
         );
         assert_eq!(local["capacity"], "5Gi");
         assert_eq!(local["requested"], "5Gi");
+        assert_eq!(local["owned"], false);
         let replicated = claims["files"];
+        assert_eq!(replicated["owned"], true);
         assert_eq!(replicated["pinned"], false);
         assert!(replicated.get("node").is_none());
     }

@@ -3896,6 +3896,11 @@ export type ClaimStorage = {
   /** The PersistentVolumeClaim. */
   origin: ObjectReference
   /**
+   * Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+   * runs. It is that object's to delete.
+   */
+  owned: boolean
+  /**
    * Whether the PersistentVolume may be used only on some nodes (a required node affinity);
    * absent when it could not be read or there is none yet.
    * @nullable

@@ -20,7 +20,8 @@ type VolumeUsage = Schemas.VolumeUsage
 export type ProjectDisk = { key: string; disk: Disk } & (
   | { kind: "service"; users: Service[]; container: string; mount: Schemas.Mount }
   | { kind: "database"; database: Database }
-  /** `unused`: the server found nothing that refers to it, and everything that could was read. */
+  /** `unused`: the server found nothing that refers to it, and everything that could was read.
+   * A disk that another object owns is not. */
   | { kind: "unused" | "other" }
 )
 
@@ -117,7 +118,7 @@ function looseDisk(
   const storageClass = classNamed(storage, classOf(stored[0], claim))
   return {
     key: name,
-    kind: claim?.orphan && complete ? "unused" : "other",
+    kind: claim?.orphan && complete && stored[0]?.owned === false ? "unused" : "other",
     disk: {
       claims: [name],
       storageClass,

@@ -9844,6 +9844,7 @@ components:
       required:
       - origin
       - claim
+      - owned
       properties:
         capacity:
           type:
@@ -9879,6 +9880,11 @@ components:
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The PersistentVolumeClaim.
+        owned:
+          type: boolean
+          description: |-
+            Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+            runs. It is that object's to delete.
         pinned:
           type:
           - boolean
