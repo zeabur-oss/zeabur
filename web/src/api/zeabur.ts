@@ -5373,6 +5373,11 @@ export const InputItemType = {
  */
 export type InputItems = {
   format?: InputItemFormat | null
+  /**
+   * A regular expression each string matches, as `pattern` of the input.
+   * @nullable
+   */
+  pattern?: string | null
   /** The JSON type. */
   type: InputItemType
 }
@@ -5486,10 +5491,11 @@ export type ReleaseInput = {
   /** The input. */
   input: TemplateInput
   /**
-   * The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
-   * there is one.
+   * The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
+   * form sets to the same value. A key indexes a list where the value there is one.
+   * @minItems 1
    */
-  path: string[]
+  paths: string[][]
 }
 
 /**
@@ -5823,6 +5829,23 @@ export type ComponentApplied = {
   plan: ComponentPlan
   /** Each object written, in order; empty when no step was due. */
   written: ObjectWritten[]
+}
+
+/**
+ * Whether one installed component serves.
+ */
+export type ComponentHealth = {
+  /** The catalogue component (`traefik`). */
+  component: string
+  down?: ObjectReference | null
+}
+
+/**
+ * The health of the installed components.
+ */
+export type ComponentHealthList = {
+  /** Each component whose workloads were found, by id. One that is not here is not known. */
+  items: ComponentHealth[]
 }
 
 /**
@@ -13290,6 +13313,12 @@ export type TaskRun = {
 export type TaskRuns = {
   /** `projects/<project>/services/cronjob/<name>/runs`. */
   id: string
+  /**
+   * When the schedule starts the next one. Absent when the CronJob is suspended, or its
+   * schedule or time zone names no time.
+   * @nullable
+   */
+  nextAt?: string | null
   /** The newest runs first, at most 50. */
   runs: TaskRun[]
 }
@@ -13893,6 +13922,12 @@ export type WorkloadRelease = {
 export type WorkloadReleaseList = {
   /** Newest first. Jobs and CronJobs have none. */
   items: WorkloadRelease[]
+  /**
+   * The time from which every release is listed: Kubernetes removes old ones. Absent when none
+   * was removed.
+   * @nullable
+   */
+  knownSince?: string | null
 }
 
 /**
@@ -14539,6 +14574,23 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListComponentHealthUrl = () => {
+  return `/api/v1/cluster/components/health`
+}
+
+/**
+ * @summary Whether each installed component serves, from its workloads in every namespace, read as the
+person.
+ */
+export const listComponentHealth = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ComponentHealthList> => {
+  return zeaburFetch<ComponentHealthList>(getListComponentHealthUrl(), {
     ...options,
     method: "GET",
   })

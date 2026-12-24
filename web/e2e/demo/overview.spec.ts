@@ -1,0 +1,272 @@
+import type { Page, Route } from "@playwright/test"
+
+import type { Schemas } from "../../src/api/client"
+import { expect, test } from "../fixtures"
+
+const service = (name: string, kind = "Deployment") => `/projects/shop/services/${kind}/${name}`
+const status = (page: Page) => page.getByRole("region", { name: "Status" })
+const recent = (page: Page) => page.getByRole("region", { name: "Recent history" })
+
+/** Answers a read with what the demo says, changed. */
+const change =
+  <T>(edit: (body: T) => void) =>
+  async (route: Route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const body = (await response.json()) as T
+    edit(body)
+    await route.fulfill({ response, json: body })
+  }
+
+test("a healthy service says so and since when", async ({ page }) => {
+  await page.goto(service("web"))
+  await expect(status(page).getByRole("heading", { name: "Ready" })).toBeVisible()
+  await expect(status(page)).toContainText(/Started .+ ago/)
+})
+
+test("a domain's problem is written once, with the domain", async ({ page }) => {
+  await page.goto(service("api"))
+  const panel = page.getByRole("tabpanel", { name: "Overview" })
+  await expect(panel.getByText("No DNS record found")).toHaveCount(1)
+  await expect(status(page)).not.toContainText("DNS")
+  await panel.getByRole("button", { name: /^No DNS record found/ }).click()
+  await expect(page).toHaveURL(/tab=networking/)
+  await page.getByRole("button", { name: "Why and what to do api.shop.example.com" }).click()
+  const why = page.getByRole("dialog", { name: "api.shop.example.com has no DNS record." })
+  await why.getByRole("button", { name: /^Show connection checks/ }).click()
+  await expect(why.getByRole("list", { name: "Connection checks" })).toBeVisible()
+})
+
+test("the last deployment is named by its change and leads to Deployments", async ({ page }) => {
+  await page.goto(service("web"))
+  const panel = page.getByRole("tabpanel", { name: "Overview" })
+  const fact = panel.locator("dt", { hasText: "Last deployment" }).locator("..")
+  await expect(fact).toContainText("Image updated")
+  await fact.getByRole("button", { name: /^Image updated/ }).click()
+  await expect(page).toHaveURL(/tab=deployments/)
+})
+
+test("deployments, restarts, memory and CPU share one time axis", async ({ page }) => {
+  await page.goto(service("web"))
+  const history = recent(page)
+  await expect(history.getByRole("button", { name: "7d" })).toHaveAttribute("aria-pressed", "true")
+  await expect(history.getByRole("button", { name: /^Image updated/ })).toBeVisible()
+  await expect(history.getByRole("img", { name: /^Memory over the last 7 days/ })).toBeVisible()
+  await expect(history.getByRole("img", { name: /^CPU over the last 7 days/ })).toBeVisible()
+  await history.getByRole("button", { name: "1h" }).click()
+  await expect(history).toContainText("No deployments in the last hour")
+})
+
+test("a failing service gives the cause, the next step and its last log lines", async ({
+  page,
+}) => {
+  await page.goto(service("worker"))
+  await expect(status(page).getByRole("heading", { name: "Keeps crashing" })).toBeVisible()
+  await expect(status(page)).toContainText("worker keeps crashing and restarting.")
+  await expect(status(page).getByRole("button", { name: "View logs" })).toBeVisible()
+  const lines = page.getByRole("region", { name: "Latest logs" })
+  await expect(lines).toContainText("panic: queue unavailable")
+})
+
+test("the evidence of a cause opens beside the page", async ({ page }) => {
+  await page.goto(service("worker"))
+  await expect(status(page)).not.toContainText("Evidence")
+  await status(page).getByRole("button", { name: "Why and what to do" }).click()
+  const drawer = page.getByRole("dialog", { name: /worker keeps crashing and restarting/ })
+  await expect(drawer).toContainText("What to do")
+  await expect(drawer.getByRole("button", { name: /Evidence/ })).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Raw error" })).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Copy diagnosis" })).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Terminal" })).toBeVisible()
+})
+
+test("Overview says the state on its card only, and other tabs in the header", async ({ page }) => {
+  const header = page.locator("main header").first()
+  for (const path of [service("web"), "/projects/shop/databases/postgresql/orders"]) {
+    await page.goto(path)
+    const word = (await status(page).getByRole("heading").textContent()) ?? ""
+    expect(word).not.toBe("")
+    await expect(header).not.toContainText(word)
+    await page.getByRole("tab", { name: "Logs" }).click()
+    await expect(header).toContainText(word)
+  }
+})
+
+test("the menu says how old the page is and reads it again", async ({ page }) => {
+  await page.goto(service("web"))
+  await page.locator("main header").first().getByRole("button", { name: "More" }).click()
+  const refresh = page.getByRole("menuitem", { name: /^Refresh/ })
+  await expect(refresh).toContainText("Updated just now")
+  const asked = page.waitForResponse(/\/projects\/shop$/)
+  await refresh.click()
+  await asked
+})
+
+test("a history that could not be read does not look like nothing happened", async ({ page }) => {
+  await page.route(/services\/deployment\/web\/metrics/i, (route) =>
+    route.fulfill({ status: 500, json: { title: "Internal", status: 500 } }),
+  )
+  await page.route(/services\/deployment\/web\/releases/i, (route) =>
+    route.fulfill({ status: 500, json: { title: "Internal", status: 500 } }),
+  )
+  await page.goto(service("web"))
+  await expect(recent(page)).toContainText(
+    "The history of restarts, memory and CPU could not be read.",
+    { timeout: 30_000 },
+  )
+  await expect(recent(page)).toContainText("The deployments could not be read.")
+  await expect(recent(page)).not.toContainText("No deployments or restarts yet")
+})
+
+test("deployments still being read do not look like none", async ({ page }) => {
+  await page.route(/services\/deployment\/web\/releases/i, () => {})
+  await page.goto(service("web"))
+  await expect(recent(page).getByRole("img", { name: /^Memory over/ })).toBeVisible()
+  await expect(recent(page)).toContainText("Loading…")
+  await expect(recent(page)).not.toContainText("No deployments")
+})
+
+test("a history that starts late says from when it is known", async ({ page }) => {
+  await page.route(
+    /services\/deployment\/web\/releases/i,
+    change<{ knownSince?: string }>((list) => {
+      list.knownSince = "2026-10-22T09:00:00Z"
+    }),
+  )
+  await page.goto(service("web"))
+  await expect(recent(page)).toContainText(/The cluster keeps deployments only from .*22.* on\./)
+})
+
+test("without a metrics store, memory and CPU are facts and the history is a list", async ({
+  page,
+}) => {
+  await page.route(
+    /services\/deployment\/worker\/metrics/i,
+    change<{ samples: unknown }>((metrics) => {
+      metrics.samples = { error: { code: 404, reason: "NotInstalled", message: "none" } }
+    }),
+  )
+  await page.goto(service("worker"))
+  const panel = page.getByRole("tabpanel", { name: "Overview" })
+  await expect(panel.locator("dt", { hasText: "Memory" })).toBeVisible()
+  await expect(recent(page).getByRole("listitem").first()).toContainText("restarted")
+  await expect(recent(page).getByRole("button", { name: "7d" })).toHaveCount(0)
+})
+
+test("a scheduled job says when it ran and runs next, and can be paused or run", async ({
+  page,
+}) => {
+  await page.goto(service("nightly-report", "CronJob"))
+  await expect(status(page).getByRole("heading", { name: "Scheduled" })).toBeVisible()
+  await expect(status(page).getByRole("button", { name: "Pause schedule" })).toBeVisible()
+  await expect(status(page).getByRole("button", { name: "Run now" })).toBeVisible()
+  const panel = page.getByRole("tabpanel", { name: "Overview" })
+  await expect(panel.locator("dt", { hasText: "Next run" }).locator("..")).toContainText(
+    /Tomorrow|Oct|\d+\/\d+/,
+  )
+  await expect(panel.locator("dt", { hasText: "Last run" }).locator("..")).toContainText(
+    "succeeded",
+  )
+  const last = page.getByRole("region", { name: /^Last \d+ runs$/ })
+  await expect(last.getByLabel(/, failed/)).toBeVisible()
+  await expect(last.getByRole("link", { name: "Logs of" })).toHaveCount(0)
+  await last.getByRole("button", { name: "See all" }).click()
+  await expect(page).toHaveURL(/tab=deployments/)
+  await expect(page.getByRole("region", { name: "Runs" }).getByText("Failed")).toBeVisible()
+})
+
+test("a database shows its address, password, last backup and history", async ({ page }) => {
+  await page.goto("/projects/shop/databases/postgresql/orders")
+  const panel = page.getByRole("tabpanel", { name: "Overview" })
+  const fact = (name: string) => panel.locator("dt", { hasText: name }).locator("..")
+  await expect(fact("Private address")).toContainText("orders-rw.shop.svc")
+  await expect(fact("Password").getByRole("button", { name: "Reveal" })).toBeVisible()
+  await fact("Backups").getByRole("button").click()
+  await expect(page).toHaveURL(/tab=backups/)
+  await page.goto("/projects/shop/databases/postgresql/orders")
+  await expect(recent(page).getByRole("img", { name: /^Memory over/ })).toBeVisible()
+})
+
+test("a database whose disk is nearly full says so, and what to do", async ({ page }) => {
+  await page.route(
+    "**/projects/shop/volumes",
+    change<Schemas.VolumeUsageList>((list) => {
+      const items = "items" in list.volumes ? list.volumes.items : []
+      for (const volume of items ?? []) {
+        volume.availableBytes = volume.capacityBytes / 25
+        volume.health = "fail"
+      }
+    }),
+  )
+  await page.goto("/projects/shop/databases/postgresql/orders")
+  const disk = page.getByRole("tabpanel").locator("dt", { hasText: "Storage" }).locator("..")
+  await expect(disk).toContainText("When it is full")
+  await disk.getByRole("button", { name: /used/ }).click()
+  await expect(page).toHaveURL(/tab=settings/)
+})
+
+test("what a client needs to connect to a database opens beside its page", async ({ page }) => {
+  await page.goto("/projects/shop/databases/postgresql/orders")
+  await status(page).getByRole("button", { name: "See connection details" }).click()
+  const drawer = page.getByRole("dialog", { name: "Connection details" })
+  for (const name of ["Host", "Port", "User", "Database", "Connection string"])
+    await expect(drawer.locator("dt", { hasText: name }).first()).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Connect to a service" })).toBeVisible()
+  await expect(drawer.getByRole("region", { name: "Connect from outside" })).toBeVisible()
+})
+
+interface Listed {
+  services: {
+    kind: string
+    name: string
+    status: { health: string; word: string }
+    replicas?: { ready: number; desired: number }
+    pods: unknown[]
+  }[]
+}
+
+/** The project's answer, which its own page and the service's page both read. */
+const asWeb = (page: Page, edit: (web: Listed["services"][number]) => void) =>
+  page.route(
+    /\/projects\/shop(\?.*)?$/,
+    change<Listed>((body) => {
+      const web = body.services?.find((s) => s.kind === "Deployment" && s.name === "web")
+      if (web) edit(web)
+    }),
+  )
+
+test("a service scaled to zero leads to its replica settings", async ({ page }) => {
+  await asWeb(page, (web) => {
+    web.status = { health: "idle", word: "scaledToZero" }
+    web.replicas = { ready: 0, desired: 0 }
+    web.pods = []
+  })
+  await page.goto(service("web"))
+  await expect(status(page).getByRole("heading", { name: "Scaled to 0" })).toBeVisible()
+  await status(page).getByRole("button", { name: "Replica settings" }).click()
+  await expect(page).toHaveURL(/tab=settings.*#compute/)
+})
+
+test("an update on its way shows how far it is, under one headline", async ({ page }) => {
+  await asWeb(page, (web) => {
+    web.status = { health: "progress", word: "rollingOut" }
+    web.replicas = { ready: 1, desired: 2 }
+  })
+  await page.route(
+    /services\/deployment\/web\/rollout/i,
+    change<Record<string, unknown>>((rollout) => {
+      Object.assign(rollout, {
+        status: "progressing",
+        message: {
+          key: "rollout.progressing",
+          params: { name: "web", desired: "2", updated: "1" },
+        },
+        updated: 2,
+        updatedReady: 1,
+        old: 1,
+      })
+    }),
+  )
+  await page.goto(service("web"))
+  await expect(status(page)).toContainText("1 of 2 new replicas ready")
+})

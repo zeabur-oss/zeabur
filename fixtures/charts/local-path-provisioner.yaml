@@ -7,9 +7,9 @@ metadata:
   namespace: local-path-provisioner
   labels:
     app.kubernetes.io/name: local-path-provisioner
-    helm.sh/chart: local-path-provisioner-0.0.37
+    helm.sh/chart: local-path-provisioner-0.0.39
     app.kubernetes.io/instance: local-path-provisioner
-    app.kubernetes.io/version: "v0.0.37"
+    app.kubernetes.io/version: "v0.0.39"
     app.kubernetes.io/managed-by: Helm
 imagePullSecrets:
 
@@ -22,9 +22,9 @@ metadata:
   namespace: local-path-provisioner
   labels:
     app.kubernetes.io/name: local-path-provisioner
-    helm.sh/chart: local-path-provisioner-0.0.37
+    helm.sh/chart: local-path-provisioner-0.0.39
     app.kubernetes.io/instance: local-path-provisioner
-    app.kubernetes.io/version: "v0.0.37"
+    app.kubernetes.io/version: "v0.0.39"
     app.kubernetes.io/managed-by: Helm
 data:
   config.json: |-
@@ -54,9 +54,9 @@ data:
       namespace: local-path-provisioner
       labels:
         app.kubernetes.io/name: local-path-provisioner
-        helm.sh/chart: local-path-provisioner-0.0.37
+        helm.sh/chart: local-path-provisioner-0.0.39
         app.kubernetes.io/instance: local-path-provisioner
-        app.kubernetes.io/version: "v0.0.37"
+        app.kubernetes.io/version: "v0.0.39"
         app.kubernetes.io/managed-by: Helm
     spec:
       priorityClassName: system-node-critical
@@ -66,7 +66,7 @@ data:
           effect: NoSchedule
       containers:
         - name: helper-pod
-          image: docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+          image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
           imagePullPolicy: IfNotPresent
           resources:
             {}
@@ -76,12 +76,12 @@ data:
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
-  name: local-path
+  name: local-path-catalog
   labels:
     app.kubernetes.io/name: local-path-provisioner
-    helm.sh/chart: local-path-provisioner-0.0.37
+    helm.sh/chart: local-path-provisioner-0.0.39
     app.kubernetes.io/instance: local-path-provisioner
-    app.kubernetes.io/version: "v0.0.37"
+    app.kubernetes.io/version: "v0.0.39"
     app.kubernetes.io/managed-by: Helm
   annotations:
     storageclass.kubernetes.io/is-default-class: "false"
@@ -99,9 +99,9 @@ metadata:
   name: local-path-provisioner
   labels:
     app.kubernetes.io/name: local-path-provisioner
-    helm.sh/chart: local-path-provisioner-0.0.37
+    helm.sh/chart: local-path-provisioner-0.0.39
     app.kubernetes.io/instance: local-path-provisioner
-    app.kubernetes.io/version: "v0.0.37"
+    app.kubernetes.io/version: "v0.0.39"
     app.kubernetes.io/managed-by: Helm
 rules:
   - apiGroups: [""]
@@ -127,9 +127,9 @@ metadata:
   name: local-path-provisioner
   labels:
     app.kubernetes.io/name: local-path-provisioner
-    helm.sh/chart: local-path-provisioner-0.0.37
+    helm.sh/chart: local-path-provisioner-0.0.39
     app.kubernetes.io/instance: local-path-provisioner
-    app.kubernetes.io/version: "v0.0.37"
+    app.kubernetes.io/version: "v0.0.39"
     app.kubernetes.io/managed-by: Helm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -148,9 +148,9 @@ metadata:
   namespace: local-path-provisioner
   labels:
     app.kubernetes.io/name: local-path-provisioner
-    helm.sh/chart: local-path-provisioner-0.0.37
+    helm.sh/chart: local-path-provisioner-0.0.39
     app.kubernetes.io/instance: local-path-provisioner
-    app.kubernetes.io/version: "v0.0.37"
+    app.kubernetes.io/version: "v0.0.39"
     app.kubernetes.io/managed-by: Helm
 rules:
   - apiGroups: [""]
@@ -165,9 +165,9 @@ metadata:
   namespace: local-path-provisioner
   labels:
     app.kubernetes.io/name: local-path-provisioner
-    helm.sh/chart: local-path-provisioner-0.0.37
+    helm.sh/chart: local-path-provisioner-0.0.39
     app.kubernetes.io/instance: local-path-provisioner
-    app.kubernetes.io/version: "v0.0.37"
+    app.kubernetes.io/version: "v0.0.39"
     app.kubernetes.io/managed-by: Helm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -186,9 +186,9 @@ metadata:
   namespace: local-path-provisioner
   labels:
     app.kubernetes.io/name: local-path-provisioner
-    helm.sh/chart: local-path-provisioner-0.0.37
+    helm.sh/chart: local-path-provisioner-0.0.39
     app.kubernetes.io/instance: local-path-provisioner
-    app.kubernetes.io/version: "v0.0.37"
+    app.kubernetes.io/version: "v0.0.39"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -200,9 +200,9 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: local-path-provisioner
-        helm.sh/chart: local-path-provisioner-0.0.37
+        helm.sh/chart: local-path-provisioner-0.0.39
         app.kubernetes.io/instance: local-path-provisioner
-        app.kubernetes.io/version: "v0.0.37"
+        app.kubernetes.io/version: "v0.0.39"
         app.kubernetes.io/managed-by: Helm
     spec:
       serviceAccountName: local-path-provisioner
@@ -220,7 +220,7 @@ spec:
             capabilities:
               drop:
               - ALL
-          image: "docker.io/rancher/local-path-provisioner:v0.0.37@sha256:e757967a5ec338f6a9b371c5a9688bedaa8c3578ea3dd4db329ea0084be0a86f"
+          image: "docker.io/rancher/local-path-provisioner:v0.0.39@sha256:1032cd465cdc5be1a30ac0516d19faa853effcb8affba6b5a3d9c71779dc54a7"
           imagePullPolicy: IfNotPresent
           command:
             - local-path-provisioner
@@ -232,7 +232,7 @@ spec:
             - --provisioner-name
             - cluster.local/local-path-provisioner
             - --helper-image
-            - "docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"
+            - "docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"
             - --configmap-name
             - local-path-config
           volumeMounts:

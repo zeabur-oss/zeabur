@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use kube::core::params::Preconditions as EnginePreconditions;
+use kube::core::params::{DeleteParams, PropagationPolicy};
 use kube::core::response::{Status as KubeStatus, StatusCause, StatusDetails, StatusSummary};
 use kube::core::{ApiResource, DynamicObject};
 use zeabur_catalog_engine::cluster::{Cluster, ClusterError, Written};
@@ -233,22 +233,20 @@ impl Cluster for PersonCluster<'_> {
         resource: &ApiResource,
         namespace: Option<&str>,
         name: &str,
-        preconditions: &EnginePreconditions,
-        dry_run: bool,
+        params: &DeleteParams,
     ) -> Result<Written, ClusterError> {
-        let preconditions = Preconditions {
-            uid: preconditions.uid.clone(),
-            resource_version: preconditions.resource_version.clone(),
-            ..Preconditions::default()
-        };
-        self.send(
-            resource,
-            namespace,
-            name,
-            WriteBody::Delete(preconditions),
-            dry_run,
-        )
-        .await
+        let body = WriteBody::Delete(Preconditions {
+            uid: params.preconditions.as_ref().and_then(|p| p.uid.clone()),
+            resource_version: (params.preconditions.as_ref())
+                .and_then(|p| p.resource_version.clone()),
+            grace_period_seconds: params.grace_period_seconds,
+            foreground: matches!(
+                params.propagation_policy,
+                Some(PropagationPolicy::Foreground)
+            ),
+        });
+        self.send(resource, namespace, name, body, params.dry_run)
+            .await
     }
 }
 

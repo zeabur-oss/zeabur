@@ -188,10 +188,9 @@ test("the cluster page shows the cluster itself, and its components on their own
 
   await page.getByRole("tab", { name: "Components" }).click()
   await expect(page).toHaveURL(/\/cluster\/components$/)
-  const catalog = page.getByRole("region", { name: "Catalog" })
-  await catalog.getByRole("button", { name: /^Installed/ }).click()
-  await expect(catalog.getByRole("listitem").first()).toContainText(
-    /Installed|Failing|Incomplete|Update available|Changes to apply/,
+  const installed = page.getByRole("list", { name: "Installed" })
+  await expect(installed.getByRole("listitem").first()).toContainText(
+    /Installed|Running|Stopped working|Install not finished|Update available|Changes to apply/,
   )
   await page.goBack()
   await expect(page).toHaveURL(/\/cluster$/)
@@ -338,6 +337,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await header.getByRole("button", { name: "More", exact: true }).click()
   // The menu holds actions; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
+    /^Refresh/,
     "Copy diagnosis",
     "Copy name for kubectl",
     "Delete service",
@@ -345,7 +345,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await page.keyboard.press("Escape")
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
-  await expect(overview.getByRole("term").filter({ hasText: "Image" })).toBeVisible()
+  await expect(overview.getByRole("term").filter({ hasText: "Last deployment" })).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
@@ -967,12 +967,14 @@ test("an object's YAML is edited and planned", async ({ page }) => {
 
 test("a crash-looping service says why, with its fix and evidence", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${failing}`)
-  const diagnosis = page
+  const status = page
     .getByRole("tabpanel", { name: "Overview" })
-    .getByRole("region", { name: "Needs attention" })
-  await expect(diagnosis).toContainText(`${failing} keeps crashing and restarting.`, {
+    .getByRole("region", { name: "Status" })
+  await expect(status).toContainText(`${failing} keeps crashing and restarting.`, {
     timeout: 60_000,
   })
+  await status.getByRole("button", { name: "Why and what to do" }).click()
+  const diagnosis = page.getByRole("dialog", { name: `${failing} keeps crashing and restarting.` })
   await expect(diagnosis).toContainText(/It has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
   await diagnosis
@@ -1015,9 +1017,10 @@ test("the project's suggestions list what it misses, and a fix is planned and ap
 test("a component's install plan lists its steps before anything is written", async ({ page }) => {
   await page.goto("/cluster/components")
   await page
-    .getByRole("article")
-    .filter({ has: page.getByRole("heading", { name: /Reloader$/ }) })
-    .getByRole("button")
+    .getByRole("region", { name: "Can be installed" })
+    .getByRole("listitem")
+    .filter({ hasText: "Reloader" })
+    .getByRole("button", { name: "Install" })
     .click()
   const sheet = page.getByRole("dialog", { name: /^Install .*Reloader$/ })
   await expect(sheet.getByText("Steps")).toBeVisible({ timeout: 30_000 })
