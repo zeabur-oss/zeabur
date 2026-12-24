@@ -28,6 +28,7 @@ import {
 } from "@/model/compute-edit"
 import { suggestionFor } from "@/model/recommendation"
 import type { Service } from "@/model/service"
+import { ScalingRow, useScaling } from "@/routes/service/event-scaling"
 import { busiest, outOfMemory, rowWarnings, type TypedAmounts } from "@/model/usage-warning"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -53,7 +54,13 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   const { amount } = useQuantityFormat()
-  const { before, value: values, set: change } = useEdit(computeOf(service))
+  const scaled = useScaling(project, service).rule !== undefined
+  const now = computeOf(service)
+  const {
+    before,
+    value: values,
+    set: change,
+  } = useEdit(scaled ? { ...now, replicas: undefined } : now)
   const changes = readOnly ? [] : computeChanges(workload, before, values)
   useHold(
     "compute",
@@ -90,6 +97,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
           />
         </SettingRow>
       )}
+      <ScalingRow project={project} service={service} />
       {values.containers.map((container, index) => (
         <ContainerRows
           key={container.name}
