@@ -1496,8 +1496,7 @@ export const zhCN: Messages = {
   "title.buildLimits": (ns) => `${ns} 的构建上限`,
   "title.pauseAll": (ns) => `暂停 ${ns} 的所有服务`,
   "title.restartAll": (ns) => `重启 ${ns} 的所有服务`,
-  "confirm.createProject":
-    "创建带有项目标签的 Namespace。其中的服务可以用 root 身份运行，但无法访问主机（Pod Security baseline）。除此之外不会有任何更改。",
+  "confirm.createProject": "创建项目的 Namespace。其中的服务可以用 root 身份运行，但无法访问主机。",
   "confirm.adopt": "为此 Namespace 加上项目标签，其中的对象都不会改变。",
   "confirm.unadopt": "此 Namespace 不再显示为项目，其中的对象都不会删除。",
   "confirm.deleteProject":
@@ -1521,8 +1520,7 @@ export const zhCN: Messages = {
   "confirm.labelVolume": (claim) =>
     `给 ${claim} 加上标签和注解，之后只按此卷自己的定时备份，不会重启任何服务。`,
   "confirm.details": "把名称、描述和图标保存到 Namespace 上。",
-  "confirm.warnRestricted":
-    "为此 Namespace 加上 pod-security.kubernetes.io/warn: restricted 标签。服务照常运行，之后检查变更时会列出达不到“严格”的地方。",
+  "confirm.warnRestricted": "之后检查变更时，会列出没有达到“严格”安全标准的服务。服务照常运行。",
   "confirm.buildLimits": "把构建内存和 CPU 保存到 Namespace 上。之后开始的构建会应用。",
   "access.title": (ns) => `无法更改 ${ns}`,
   "access.you": "<你的用户名>",
@@ -1742,9 +1740,9 @@ export const zhCN: Messages = {
   "plan.expiresIn": (time: string) => `${time} 后过期`,
   "plan.expired": "已过期",
   "plan.warnings": "应用前须知",
-  "plan.kubeWarnings": "Kubernetes 的警告",
-  "plan.kubeWarning": (object: string, warning: string) =>
-    `Kubernetes 对 ${object} 发出警告：${warning}`,
+  "plan.kubeWarnings": "Kubernetes 的原文",
+  "plan.kubeWarning": (objects) =>
+    `Kubernetes 对${latinStart(objects)}${objects} 发出警告，但不会阻止这次变更。`,
   "plan.owners": "字段所有者",
   "plan.when": (tool) =>
     tool === "Helm"
@@ -1827,73 +1825,84 @@ export const zhCN: Messages = {
   "risk.removesDomain": "移除域名后，访问该域名的请求不会再进入此项目。",
   "risk.opensPort": "互联网上任何人都能连接到此端口，Zeabur 不会要求密码。",
   "risk.deletes": "删除后无法撤销。",
-  "warn.rightsMissing": (rights: string) => `集群可能会拒绝：你缺少 ${rights} 的权限。`,
+  "warn.rightsMissing": (rights: string) =>
+    `你缺少这次变更需要的权限（${rights}），集群可能会拒绝这次变更。请向集群管理员申请权限。`,
+  "warn.podSecurity": (names, _count, level, before) =>
+    before
+      ? `${names} 在变更前就没有达到“${level}”的安全标准。`
+      : `${names} 没有达到“${level}”的安全标准。`,
+  "warn.podSecurityAllowed":
+    "此项目不要求这项标准，所以不影响这次变更。要达到标准，可以到服务的“设置”中调整安全性。",
+  "warn.podSecurityRefused": (level) =>
+    `此项目要求达到“${level}”，所以新的副本会无法启动。请先到服务的“设置”中调整安全性。`,
   "warn.recreated": (names: string, tool: string) =>
-    `${names} 由 ${tool} 管理，删除后 ${tool} 可能会重新创建`,
-  "warn.removesFinalizers": (names: string) => `移除 ${names} 的 finalizer`,
-  "warn.cleanupSkipped": "这些对象在集群外创建的东西不会被清理，例如对象存储里的备份或云盘",
+    `${names} 由 ${tool} 管理，删除后 ${tool} 可能会重新创建。`,
+  "warn.removesFinalizers": (names: string) => `移除 ${names} 的 finalizer。`,
+  "warn.cleanupSkipped": "这些对象在集群外创建的东西不会被清理，例如对象存储里的备份或云盘。",
   "warn.kubernetesFinalizers":
-    "其中有 Kubernetes 自身的 finalizer，负责处理的控制器仍在运行。这通常是因为仍有副本在使用磁盘，或节点已宕机，请先处理该副本或节点。直接移除可能会留下 PersistentVolume 或磁盘",
-  "warn.restartNeeded": (names: string) => `重启后才会生效：${names}`,
-  "warn.reloaderRestarts": (names: string) => `Reloader 会重启 ${names}`,
-  "warn.reloaderMayRestart": (names: string) => `如果此集群运行了 Reloader，会重启 ${names}`,
+    "其中有 Kubernetes 自身的 finalizer，负责处理的控制器仍在运行。这通常是因为仍有副本在使用磁盘，或节点已宕机，请先处理该副本或节点。直接移除可能会留下 PersistentVolume 或磁盘。",
+  "warn.restartNeeded": (names: string) => `重启后才会生效：${names}。`,
+  "warn.reloaderRestarts": (names: string) => `Reloader 会重启 ${names}。`,
+  "warn.reloaderMayRestart": (names: string) => `如果此集群运行了 Reloader，会重启 ${names}。`,
   "warn.someNodes": (name: string, others: string, selected: boolean) =>
     selected
-      ? `${name} 无法在此集群的 ${others} 节点上运行，副本只会调度到其他节点`
-      : `${name} 无法在此集群的 ${others} 节点上运行，而且有些副本没有按架构选择节点，可能调度到这些节点而无法启动`,
+      ? `${name} 无法在此集群的 ${others} 节点上运行，副本只会调度到其他节点。`
+      : `${name} 无法在此集群的 ${others} 节点上运行，而且有些副本没有按架构选择节点，可能调度到这些节点而无法启动。`,
   "warn.tlsHostChanged": (host: string, route: string) =>
-    `${route} 的 HTTPS 配置仍是旧域名，${host} 需要新的证书`,
+    `${route} 的 HTTPS 配置仍是旧域名，${host} 需要新的证书。`,
   "warn.httpsCertificate": (host: string, issuer: string) =>
-    `${host} 会使用 HTTPS：应用后由 cert-manager（${issuer}）签发证书`,
+    `${host} 会使用 HTTPS：应用后由 cert-manager（${issuer}）签发证书。`,
   "warn.httpOnlyNoIssuer": (host: string) =>
-    `${host} 只有 HTTP。管理员指定 cert-manager 的签发者后，新域名会使用 HTTPS`,
+    `${host} 只有 HTTP。管理员指定 cert-manager 的签发者后，新域名会使用 HTTPS。`,
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
-    `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}`,
-  "warn.nodeCapacityUnknown": "无法读取节点：构建上限没有和最大的节点比对",
+    `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
+  "warn.nodeCapacityUnknown": "无法读取节点：构建上限没有和最大的节点比对。",
   "warn.configNotRolledBack": (workload: string) =>
-    `${workload} 读取配置文件或机密变量：回滚不会改动这些内容`,
+    `${workload} 读取配置文件或机密变量：回滚不会改动这些内容。`,
   "warn.storageClassUnknown": (claim: string) =>
-    `无法读取卷（${claim}）的 StorageClass：能否扩容由集群决定`,
+    `无法读取卷（${claim}）的 StorageClass：能否扩容由集群决定。`,
   "warn.readWriteOnceShared": (workload: string) =>
-    `${workload} 有多个副本：ReadWriteOnce 卷只能挂在一个节点上`,
+    `${workload} 有多个副本，但 ReadWriteOnce 卷只能挂在一个节点上，其他节点上的副本会无法启动。`,
   "warn.readWriteOncePodShared": (workload: string) =>
-    `${workload} 有多个副本：ReadWriteOncePod 卷一次只能给一个副本使用`,
+    `${workload} 有多个副本，但 ReadWriteOncePod 卷一次只能给一个副本使用，其他副本会无法启动。`,
   "warn.deletesDependents": (owner: string, names: string) =>
-    `也会删除 ${owner} 拥有的对象：${names}`,
+    `也会删除 ${owner} 拥有的对象：${names}。`,
   "warn.deletesOwned": (owner: string, names: string) =>
-    `也会删除 ${owner} 创建、且没有其他服务使用的对象：${names}`,
-  "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用`,
-  "warn.staysRoute": (object: string) => `保留 ${object}：也指向一个会保留的 Service`,
-  "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}`,
-  "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
+    `也会删除 ${owner} 创建、且没有其他服务使用的对象：${names}。`,
+  "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
+  "warn.staysRoute": (object: string) => `保留 ${object}：也指向一个会保留的 Service。`,
+  "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}。`,
+  "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理。`,
   "warn.staysRouteUses": (object: string, route: string) =>
-    `保留 ${object}：${route} 会保留，并且仍在使用此对象`,
-  "warn.staysNotSelected": (object: string) => `保留 ${object}：没有勾选`,
+    `保留 ${object}：${route} 会保留，并且仍在使用此对象。`,
+  "warn.staysNotSelected": (object: string) => `保留 ${object}：没有勾选。`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `保留 ${object}：数据库 ${database} 仍在使用`,
+    `保留 ${object}：数据库 ${database} 仍在使用。`,
   "warn.madeUnlisted":
     "你没有权限列出 Zeabur 为此数据库创建的所有对象，部分对象可能留下。请集群管理员删除剩下的对象。",
-  "warn.podReplaced": (pod: string, owner: string) => `${owner} 会启动新的副本替代 ${pod}`,
+  "warn.podReplaced": (pod: string, owner: string) => `${owner} 会启动新的副本替代 ${pod}。`,
   "warn.claimDataDeleted": (claim: string, volume: string) =>
-    `集群会删除卷（${claim}）的数据：PersistentVolume ${volume} 的回收策略是 Delete`,
+    `集群会删除卷（${claim}）的数据：PersistentVolume ${volume} 的回收策略是 Delete。`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
-    `卷（${claim}）的数据会留在 PersistentVolume ${volume}（回收策略 Retain），管理员移除之前都会保留`,
+    `卷（${claim}）的数据会留在 PersistentVolume ${volume}（回收策略 Retain），管理员移除之前都会保留。`,
   "warn.claimDataUnlessRetained": (claim: string) =>
-    `卷（${claim}）的数据会一起删除；集群设置为保留时，管理员还能恢复`,
+    `卷（${claim}）的数据会一起删除；集群设置为保留时，管理员还能恢复。`,
   "warn.stillUsed": (name: string, names: string) =>
-    `${names} 仍在读取 ${name}：删除后，新的副本无法启动`,
+    `${names} 仍在读取 ${name}：删除后，新的副本无法启动。`,
   "warn.claimStillMounted": (name: string, names: string) =>
-    `${names} 仍挂载卷（${name}）：没有副本使用之后，Kubernetes 才会移除`,
-  "warn.ingressOpened": (names: string) => `不再隔离：${names} 会接受任何来源的流量`,
-  "warn.egressOpened": (names: string) => `不再限制：${names} 可以把流量发送到任何地方`,
-  "warn.connectionsOpened": (pairs: string) => `恢复允许：${pairs}`,
+    `${names} 仍挂载卷（${name}）：没有副本使用之后，Kubernetes 才会移除。`,
+  "warn.ingressOpened": (names: string) => `不再隔离：${names} 会接受任何来源的流量。`,
+  "warn.egressOpened": (names: string) => `不再限制：${names} 可以把流量发送到任何地方。`,
+  "warn.connectionsOpened": (pairs: string) => `恢复允许：${pairs}。`,
   // 确认
-  "confirm.restartSingle": (name) => `${name} 只有一个副本，重启时可能中断几秒。`,
+  "confirm.restartSingle": (name, onlyOneReady) =>
+    `${name} ${onlyOneReady ? "当前只有一个副本就绪" : "只有一个副本"}，重启时可能中断几秒。`,
   "confirm.restartNone": (name) => `${name} 当前没有就绪的副本，重启会替换全部副本。`,
   "confirm.restartRoot": (name) =>
     `${name} 的副本会逐个重启，主副本最后。只有一个副本的数据库在重启时会暂停服务。`,
   "confirm.rolling": (name, pods) => `${name} 的 ${pods} 个副本会逐个替换，服务不会中断。`,
-  "confirm.rollingSingle": (name) => `${name} 只有一个副本，替换时可能中断几秒。`,
+  "confirm.rollingSingle": (name, onlyOneReady) =>
+    `${name} ${onlyOneReady ? "当前只有一个副本就绪" : "只有一个副本"}，替换时可能中断几秒。`,
   "confirm.rollingNone": (name) => `${name} 的副本会全部替换。`,
   "confirm.env": (removed, added, changed, service) =>
     `在 ${service} ${[
@@ -1904,7 +1913,7 @@ export const zhCN: Messages = {
       .filter(Boolean)
       .join("，")}。`,
   "confirm.data": (removed, added, changed, kind, name) =>
-    `在 ${kind} ${name} ${[
+    `在${latinStart(kind)}${kind} ${name} ${[
       removed && `删除 ${removed}`,
       changed && `更改 ${changed}`,
       added && `添加 ${added}`,
@@ -1942,7 +1951,8 @@ export const zhCN: Messages = {
   "confirm.addDomain": (host, service) => `${host} 会指向 ${service}。`,
   "confirm.port": (service, from, to) =>
     `${service} 从端口 ${from} 改用 ${to}：容器端口、健康检查和 PORT 都会跟着调整，私有地址也会把流量转发到 ${to}。`,
-  "confirm.image": (service, tag) => `${service} 会改为运行 ${tag}。`,
+  "confirm.image": (service, from, to) => `${service} 的镜像会从 ${from} 换成 ${to}。`,
+  "confirm.imageTo": (service, to) => `${service} 的镜像会换成 ${to}。`,
   "confirm.setBuild": (service) =>
     `Zeabur Builder 会用你的仓库构建 ${service}，每次构建完成就会上线。`,
   "confirm.setBuildUpload": (service) =>
@@ -1976,15 +1986,18 @@ export const zhCN: Messages = {
     `${service} 不再挂载 ${path}。卷和其中的数据会保留。要释放空间，请到“对象”删除对应的磁盘。`,
   "confirm.swapClaim": (service, from, to) =>
     `${service} 会先停止，再改为挂载卷 ${to}（替换 ${from}）并重启，期间会短暂无法使用。`,
-  "confirm.probeSet.readiness": (check, period) =>
-    `${check}成功之前，副本不会收到流量（每 ${period} 秒检查一次）。`,
-  "confirm.probeSet.liveness": (check, period, failures) =>
-    `${check}连续失败 ${failures} 次，集群就会重启容器（每 ${period} 秒检查一次）。`,
-  "confirm.probeSet.startup": (check, period, failures) =>
-    `${check}成功之前，其他检查先暂停；失败 ${failures} 次后，集群会重启容器（每 ${period} 秒检查一次）。`,
-  "confirm.probeRemoved.readiness": "移除后，副本一启动就会收到流量。",
-  "confirm.probeRemoved.liveness": "移除后，集群不会重启卡住的容器。",
-  "confirm.probeRemoved.startup": "移除后，其他检查会在容器一启动就开始。",
+  "confirm.probeSet.readiness": (service, check, period) =>
+    `${check}成功之前，${service} 的副本不会收到流量（每 ${period} 秒检查一次）。`,
+  "confirm.probeSet.liveness": (service, check, period, failures) =>
+    `${check}连续失败 ${failures} 次，集群就会重启 ${service} 的容器（每 ${period} 秒检查一次）。`,
+  "confirm.probeSet.startup": (service, check, period, failures) =>
+    `${check}成功之前，${service} 的其他检查先暂停；失败 ${failures} 次后，集群会重启容器（每 ${period} 秒检查一次）。`,
+  "confirm.probeRemoved.readiness": (service) =>
+    `移除就绪检查后，${service} 的副本一启动就会收到流量。`,
+  "confirm.probeRemoved.liveness": (service) =>
+    `移除存活检查后，${service} 的容器卡住时，集群不会重启它。`,
+  "confirm.probeRemoved.startup": (service) =>
+    `移除启动检查后，${service} 的容器一启动，其他检查就会开始。`,
   "confirm.check.http": (port, path) => `对 ${port} 端口的 ${path} 发 GET 请求`,
   "confirm.check.tcp": (port) => `连接 ${port} 端口`,
   "confirm.check.grpc": (port) => `${port} 端口的 gRPC 健康检查`,
@@ -1992,16 +2005,16 @@ export const zhCN: Messages = {
   "confirm.scale": (name, from, to) => `把 ${name} 从 ${from} 个副本调整为 ${to} 个。`,
   "confirm.scaleTo": (name, to) => `把 ${name} 调整为 ${to} 个副本。`,
   "confirm.scaleZero": (name) => `${name} 会停止，调高副本数之前不会有副本运行。`,
-  "confirm.resources": (pairs) =>
-    `${pairs.map(([label, value]) => `${label} ${value}`).join("，")}。`,
+  "confirm.resources": (service, pairs) =>
+    `${service} 的${pairs.map(([label, value]) => `${latinStart(label)}${label} ${value}`).join("，")}。`,
   "confirm.pullSecrets": (name: string, logins: string) =>
     `${name} 会用 ${logins} 登录 registry 来拉取镜像。`,
   "confirm.noPullSecrets": (name: string) => `${name} 拉取镜像时不再登录 registry。`,
   "confirm.yamlAsIs": "Zeabur 会原样写入 YAML，你改动的每个字段都会立即生效。",
-  "confirm.create": (kind, name) => `创建 ${kind} ${name}。`,
+  "confirm.create": (kind, name) => `创建${latinStart(kind)}${kind} ${name}。`,
   "confirm.scheduleTask": (name, service) =>
-    `添加 CronJob ${name}：在从 ${service} 复制的新容器中运行命令。${service} 不会重启。`,
-  "confirm.runTask": (name) => `立即以新的 Job 运行 ${name} 一次，定时设置不变。`,
+    `添加定时任务 ${name}，在从 ${service} 复制的新容器中运行命令。${service} 不会重启。`,
+  "confirm.runTask": (name) => `立即运行一次 ${name}，定时设置不变。`,
   "confirm.editTask": (name) =>
     `从下一次运行起，更改 ${name} 的运行时间与方式。正在运行的那次会继续。`,
   "confirm.pauseTask": (name) =>
@@ -2010,16 +2023,16 @@ export const zhCN: Messages = {
   "confirm.redirect": (host, to) => `把 ${host} 的访客重定向到 ${to}。`,
   "confirm.redirectOff": (host) => `取消 ${host} 的重定向。`,
   "confirm.envImport": (kind, name, service) =>
-    `${service} 把 ${kind} ${name} 的每个键都当作变量读取，副本会重启。`,
+    `${service} 把${latinStart(kind)}${kind} ${name} 的每个键都当作变量读取，副本会重启。`,
   "confirm.publicPort": (port, name) => `把 ${name} 的端口 ${port} 开放到互联网。`,
   "confirm.publicPortExternal": (port, name, external) =>
     `把 ${name} 的端口 ${port} 开放到互联网，外部端口为 ${external}。`,
   "confirm.publicPortOff": (port, name) =>
     `关闭 ${name} 的端口 ${port}，集群外的客户端将无法再连接。`,
   "confirm.envImportOff": (kind, name, service) =>
-    `${service} 不再读取 ${kind} ${name} 的键，副本会重启。`,
+    `${service} 不再读取${latinStart(kind)}${kind} ${name} 的键，副本会重启。`,
   "confirm.basicAuth": (route) =>
-    `Ingress ${route} 的每个域名都要求输入密码。集群只保存密码的 bcrypt 哈希值。`,
+    `Ingress ${route} 的每个域名都会要求输入密码。集群只保存哈希值，不会保存密码本身。`,
   "confirm.basicAuthOff": (route) => `Ingress ${route} 不再要求输入密码。`,
   "confirm.errorPageHtml": "把项目的错误页面写入页面服务器的配置文件。",
   "confirm.pageServer": "部署 Error pages 模板作为页面服务器，并放入这些页面。",
@@ -2046,7 +2059,9 @@ export const zhCN: Messages = {
     `用镜像创建服务 ${name}，并在 ${host} 公开，互联网上的任何人都能访问。`,
   "confirm.createImageServiceInside": (name) => `用镜像创建服务 ${name}，只有集群内的服务能访问。`,
   "confirm.isolates": (name) =>
-    `之后 ${name} 只收发此规则和其他连接规则允许的流量，集群会拦截其余流量。`,
+    name
+      ? `之后 ${name} 只收发此规则和其他连接规则允许的流量，集群会拦截其余流量。`
+      : "之后集群会拦截连接规则没有允许的流量。",
   "confirm.delete": (name: string) => `删除 ${name}。删除后无法恢复。`,
   "confirm.deleteDatabase": (name: string) =>
     `删除 ${name} 及其中的数据，无法恢复。对象存储中的备份会保留。`,
@@ -2303,8 +2318,6 @@ export const zhCN: Messages = {
   "reload.hint":
     "更改此服务的变量、镜像或资源，会立即重新部署。服务使用的配置文件或机密变量变更后，需要重启才会生效；打开此选项即可自动重启。",
   "reload.on": "已开启：服务使用的配置文件或机密变量变更时，无论由谁更改，服务都会重启。",
-  "restart.rule":
-    "变量、镜像或资源的变更会立即重新部署。配置文件或机密变量变更后，服务要重启才会生效，但开启自动重启的服务会自动重启。",
   "reload.notInstalled":
     "此集群未安装 Reloader，目前不会自动重启。请集群管理员安装 Stakater Reloader。",
   "reload.stopped": "Reloader 已安装但没有运行，恢复运行前不会重启。",
@@ -4142,7 +4155,8 @@ export const zhCN: Messages = {
   "part.display-name": "显示名称",
   "form.serviceNameHint": (name) =>
     `留空时使用应用标签或工作负载名称。Kubernetes 资源名仍为 ${name}。`,
-  "confirm.serviceName": (name, title) => `将 ${name} 显示为 ${title}，Kubernetes 资源名保持不变。`,
+  "confirm.serviceName": (name, title) =>
+    `将 ${name} 显示为${latinStart(title)}${title}，Kubernetes 资源名保持不变。`,
   "confirm.resetServiceName": (name) => `恢复 ${name} 的默认显示名称。`,
   "part.compute": "计算资源",
   "buildSource.hint": "Zeabur Builder 可以用 Git 仓库或你电脑上的文件夹构建此服务。",
@@ -4253,10 +4267,10 @@ export const zhCN: Messages = {
   "confirm.certificateOwn": (host) => `${host} 改用你自己的证书。`,
   "action.useCertificate": "使用证书",
   "warn.httpOnlyWildcard": (host) =>
-    `${host} 只有 HTTP：通配符域名的证书要由支持 DNS-01 的签发者签发。请集群管理员添加后，再回来选择`,
-  "warn.ownCertificate": (host, date) => `${host} 使用你的证书，${date} 到期，请在此之前更换`,
+    `${host} 只有 HTTP：通配符域名的证书要由支持 DNS-01 的签发者签发。请集群管理员添加后，再回来选择。`,
+  "warn.ownCertificate": (host, date) => `${host} 使用你的证书，${date} 到期，请在此之前更换。`,
   "warn.issuerShared": (route, issuer, hosts) =>
-    `${issuer} 也会签发 ${hosts} 的证书：Ingress ${route} 的所有域名使用同一个签发者`,
+    `${issuer} 也会签发 ${hosts} 的证书：Ingress ${route} 的所有域名使用同一个签发者。`,
   "domainCert.open": (host) => `${host} 的证书`,
   "domainCert.gateway": "此域名的证书来自集群的 Gateway，需要管理员在那里更改",
   "domainCert.title": (host) => `${host} 的证书`,
@@ -4490,17 +4504,17 @@ export const zhCN: Messages = {
   "vars.referenceKept": (source) => `${source} 和其中所有的键都会保留，只移除此变量。`,
   "useShared.stop": (name) => `停止读取 ${name}`,
   "warn.taskImageCopied": (service, image) =>
-    `任务使用 ${service} 当前的镜像 ${image}。之后 ${service} 更换镜像，任务不会跟着更换`,
-  "warn.domainMoved": (host, from, to) => `${host} 从 ${from} 移到自己的路由 ${to}`,
-  "warn.routeDeleted": (route, host) => `${route} 只用于 ${host}，所以会一起删除`,
+    `任务使用 ${service} 当前的镜像 ${image}。之后 ${service} 更换镜像，任务不会跟着更换。`,
+  "warn.domainMoved": (host, from, to) => `${host} 从 ${from} 移到自己的路由 ${to}。`,
+  "warn.routeDeleted": (route, host) => `${route} 只用于 ${host}，所以会一起删除。`,
   "warn.permanentRedirect": (host) =>
-    `浏览器会记住永久重定向：之后即使取消，来过的访客清除缓存前，打开 ${host} 仍会转到旧的域名`,
-  "warn.publicDatabase": (name) => `${name} 是数据库：面对互联网，只剩数据库自己的密码保护数据`,
+    `浏览器会记住永久重定向。即使之后取消，访问过 ${host} 的访客在清除缓存前，仍会转到原先设置的目标。`,
+  "warn.publicDatabase": (name) => `${name} 是数据库：面对互联网，只剩数据库自己的密码保护数据。`,
   "warn.publicPortBlocked": (port, policies) =>
-    `端口 ${port} 不会有响应：连接规则 ${policies} 不允许来自互联网的连接。请在此规则中加入一条 ingress 规则，允许端口 ${port} 的 ipBlock 0.0.0.0/0`,
+    `端口 ${port} 不会有响应：连接规则 ${policies} 不允许来自互联网的连接。请在此规则中加入一条 ingress 规则，允许端口 ${port} 的 ipBlock 0.0.0.0/0。`,
   "warn.publicPort": (port) =>
-    `端口 ${port} 会开在节点地址上。如果节点上已有其他程序占用此端口，端口会保持关闭`,
-  "warn.passwordOverHttp": (hosts) => `${hosts} 没有 HTTPS，密码会以明文在网络上传输`,
+    `端口 ${port} 会开在节点地址上。如果节点上已有其他程序占用此端口，端口会保持关闭。`,
+  "warn.passwordOverHttp": (hosts) => `${hosts} 没有 HTTPS，密码会以明文在网络上传输。`,
   "form.healthHint": "集群在每个副本上运行的检查：是否接收流量、是否需要重启，以及是否已启动。",
   "draft.add": "加入变更",
   "draft.pendingHere": "有等待检查的变更",

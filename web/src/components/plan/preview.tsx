@@ -44,12 +44,6 @@ function Line({ health, children }: { health: Health; children: ReactNode }) {
   )
 }
 
-/** A variable removed by name, which the plan's sentence already names. */
-const envEntry = /\.env\[name=[^\]]+\]/
-
-/** Whether a rollout says more than the sentences: a strategy other than one replica at a time. */
-const tellsMore = (r: Rollout) => r.strategy === "Recreate" || r.strategy === "OnDelete"
-
 /** What the plan does to running pods beyond what its sentences or rows already say. */
 export function PlanPreview({
   preview,
@@ -57,25 +51,29 @@ export function PlanPreview({
   said = [],
   rollouts: showRollouts = true,
   removals: showRemovals = true,
+  saidIn = [],
 }: {
   preview: Preview
   /** Deleted claims a plan warning already describes, with the volume's reclaim policy. */
   warnedClaims?: string[]
-  /** Workloads the sentences already speak of; their plain roll is not said again. */
+  /** Workloads the sentences already speak of; their rollout is not said again. */
   said?: readonly Schemas.WorkloadRef[]
   /** False where a table already says what happens to each service. */
   rollouts?: boolean
-  /** False where the rows already list the removed fields. */
+  /** False where the sentences or rows already say what is removed. */
   removals?: boolean
+  /** The plan's sentences; a domain they name is not said again. */
+  saidIn?: readonly string[]
 }) {
   const t = useT()
   const isSaid = (r: Rollout) =>
     said.some((w) => w.kind === r.workload.kind && w.name === r.workload.name)
   const rollouts = showRollouts
     ? preview.rollouts
-        .filter((r) => tellsMore(r) || !isSaid(r))
+        .filter((r) => !isSaid(r))
         .toSorted((a, b) => Number(b.downtime) - Number(a.downtime))
     : []
+  const named = new Set(saidIn.flatMap((line) => line.split(/[^\w.*-]+|\.(?=\s|$)/)))
   const startsToo: (readonly [string, string])[] = showRollouts
     ? [
         ...preview.databases.map(
@@ -85,12 +83,12 @@ export function PlanPreview({
               t("preview.database", d.name, engineName(d.engine), d.instances),
             ] as const,
         ),
-        ...preview.domains.map((host) => [`domain/${host}`, t("preview.domain", host)] as const),
+        ...preview.domains
+          .filter((host) => !named.has(host))
+          .map((host) => [`domain/${host}`, t("preview.domain", host)] as const),
       ]
     : []
-  const removals = showRemovals
-    ? preview.removals.filter((r) => r.leftOutOfEdit || !envEntry.test(r.path))
-    : []
+  const removals = showRemovals ? preview.removals : []
   const dataLoss = preview.dataLoss.filter(
     (loss) => !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
   )
@@ -114,7 +112,10 @@ export function PlanPreview({
                 >
                   {rolloutText(t, rollout)}
                   {rollout.downtime && !stops(rollout) ? (
-                    <span className="text-warn-strong"> {t("preview.downtime")}</span>
+                    <span className="text-warn-strong">
+                      {t("common.gap")}
+                      {t("preview.downtime")}
+                    </span>
                   ) : null}
                 </Line>
               ))}

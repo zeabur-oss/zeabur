@@ -875,7 +875,7 @@ test("a readiness probe is set through a plan", async ({ page }) => {
     page,
     `Save changes to ${editor}`,
     "Save health checks",
-    "A replica gets no traffic until running true succeeds (checked every 10 s).",
+    `A replica of ${editor} gets no traffic until running true succeeds (checked every 10 s).`,
   )
 })
 

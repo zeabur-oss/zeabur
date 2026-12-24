@@ -4,24 +4,38 @@ import { fixed, type Change, type OpsOf } from "@/components/plan/ops/op"
 import { fieldsOf } from "@/components/plan/ops/objects"
 import { plainAmount } from "@/lib/quantity"
 import { windowText } from "@/model/image-updates"
-import { imageTag } from "@/model/service"
+import { imageDifference } from "@/model/service"
 import type { PodsOf } from "@/model/undo"
 
 type WorkloadRef = Schemas.WorkloadRef
 
+/** How a workload's replicas are replaced. The plan's rollout tells a strategy that does not go one
+ * replica at a time. */
 export function rolling(
   t: Translate,
   workload: WorkloadRef,
   podsOf: PodsOf,
   restart: boolean,
+  plan?: { preview?: Schemas.Preview },
 ): string {
+  const rollout = plan?.preview?.rollouts.find(
+    (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
+  )
+  if (rollout?.strategy === "OnDelete") return t("preview.roll.onDelete", workload.name)
+  if (rollout?.strategy === "Recreate")
+    return t("common.sentences", [
+      t("preview.roll.recreate", workload.name),
+      rollout.downtime ? t("preview.downtime") : undefined,
+    ])
   const pods = podsOf(workload)
   const ready = pods?.ready ?? 0
   if (ready >= 2) return t("confirm.rolling", workload.name, ready)
-  if (ready === 1 || pods?.desired === 1)
+  if (ready === 1 || pods?.desired === 1) {
+    const onlyOneReady = (pods?.desired ?? 1) > 1
     return restart
-      ? t("confirm.restartSingle", workload.name)
-      : t("confirm.rollingSingle", workload.name)
+      ? t("confirm.restartSingle", workload.name, onlyOneReady)
+      : t("confirm.rollingSingle", workload.name, onlyOneReady)
+  }
   return restart ? t("confirm.restartNone", workload.name) : t("confirm.rollingNone", workload.name)
 }
 
@@ -29,10 +43,11 @@ export function rolling(
  * (https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes). */
 function probeSentence(
   t: Translate,
+  service: string,
   probe: Schemas.ProbeKind,
   set: Schemas.ProbeRequest | undefined,
 ): string {
-  if (!set) return t(`confirm.probeRemoved.${probe}`)
+  if (!set) return t(`confirm.probeRemoved.${probe}`, service)
   const port = String(set.port ?? "")
   const checks: Record<Schemas.ProbeHandler, () => string> = {
     HTTPGet: () => t("confirm.check.http", port, set.path ?? "/"),
@@ -43,7 +58,7 @@ function probeSentence(
   const check = checks[set.handler]()
   const period = set.periodSeconds ?? 10
   const failures = set.failureThreshold ?? 3
-  return t(`confirm.probeSet.${probe}`, check, period, failures)
+  return t(`confirm.probeSet.${probe}`, service, check, period, failures)
 }
 
 const resourceLabels = (t: Translate): Record<string, [string, string]> => ({
@@ -87,14 +102,26 @@ function boundPairs(
 /** Each value set, with what it was ("0.1 cores → 0.25 cores"); one the change drops, as no longer set. */
 function resourcesSentence(
   t: Translate,
+  service: string,
   requests: Record<string, string> = {},
   limits: Record<string, string> = {},
   fields: readonly Schemas.FieldChange[] = [],
 ): string {
-  return t("confirm.resources", [
+  return t("confirm.resources", service, [
     ...boundPairs(t, "requests", requests, fields),
     ...boundPairs(t, "limits", limits, fields),
   ])
+}
+
+/** A service's new image, with the one it replaces when the plan knows it. */
+function imageSentence(
+  t: Translate,
+  service: string,
+  before: string | null | undefined,
+  after: string,
+): string {
+  const { from, to } = imageDifference(before ?? undefined, after)
+  return from ? t("confirm.image", service, from, to) : t("confirm.imageTo", service, to)
 }
 
 function autoUpdateSentence(t: Translate, service: string, update: Schemas.Update): string {
@@ -138,7 +165,7 @@ export const workloadOps: OpsOf<
   | "clusterTools"
 > = {
   restart: {
-    sentence: (t, c, podsOf) => rolling(t, c.workload, podsOf, true),
+    sentence: (t, c, podsOf, plan) => rolling(t, c.workload, podsOf, true, plan),
     action: (t, _, changes) =>
       changes.length > 1 ? t("action.restartMany", changes.length) : t("action.restart"),
   },
@@ -161,7 +188,18 @@ export const workloadOps: OpsOf<
     action: (t, c, changes) => scaleAction(t, c.replicas, changes),
   },
   image: {
-    sentence: (t, c) => t("confirm.image", c.workload.name, imageTag(c.image)),
+    sentence: (t, c, _, plan) =>
+      imageSentence(
+        t,
+        c.workload.name,
+        fieldsOf(plan, c.workload.kind, c.workload.name).find(
+          (f) =>
+            f.path.endsWith(".image") &&
+            f.after === c.image &&
+            (!c.container || f.path.includes(`[name=${c.container}]`)),
+        )?.before,
+        c.image,
+      ),
     action: (t) => t("action.deploy"),
   },
   autoUpdate: {
@@ -195,6 +233,7 @@ export const workloadOps: OpsOf<
     sentence: (t, c, _, plan) =>
       resourcesSentence(
         t,
+        c.workload.name,
         c.requests ?? undefined,
         c.limits ?? undefined,
         fieldsOf(plan, c.workload.kind, c.workload.name),
@@ -202,7 +241,7 @@ export const workloadOps: OpsOf<
     action: (t) => t("action.saveResources"),
   },
   probe: {
-    sentence: (t, c) => probeSentence(t, c.probe, c.set ?? undefined),
+    sentence: (t, c) => probeSentence(t, c.workload.name, c.probe, c.set ?? undefined),
     action: (t) => t("action.saveHealthChecks"),
   },
   port: {

@@ -46,6 +46,29 @@ export function imageTag(image?: string | null): string {
   return tag ?? digest?.slice(0, 12) ?? "latest"
 }
 
+/** An image change in words: the versions when only they differ, else both references. A digest
+ * keeps its first 12 hex digits. */
+export function imageDifference(
+  before: string | undefined,
+  after: string,
+): { from?: string; to: string } {
+  const read = (image: string) => {
+    const ref = image.replace(/(@sha256:[0-9a-f]{12})[0-9a-f]+$/, "$1")
+    const [, name = ref, tag, digest] = /^(.*?)(?::([^/@:]+))?(?:@(.+))?$/.exec(ref) ?? []
+    return { ref, name, tag, digest }
+  }
+  const to = read(after)
+  if (!before) return { to: to.ref }
+  const from = read(before)
+  const versioned = (image: typeof to) => image.tag !== undefined || image.digest !== undefined
+  if (from.name !== to.name || !versioned(from) || !versioned(to))
+    return { from: from.ref, to: to.ref }
+  const retagged = from.tag !== undefined && to.tag !== undefined && from.tag !== to.tag
+  const version = ({ tag, digest }: typeof to) =>
+    retagged ? tag : [tag, digest].filter(Boolean).join("@")
+  return { from: version(from), to: version(to) ?? to.ref }
+}
+
 export function volumesOf(service: Service): Schemas.Mount[] {
   const seen = new Set<string>()
   const out: Schemas.Mount[] = []

@@ -9,20 +9,19 @@ import WarningFillIcon from "~icons/ph/warning-fill"
 import XIcon from "~icons/ph/x"
 
 import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
+import { namespaceQuery, projectQuery } from "@/api/queries"
 import { LoadingRows } from "@/components/page"
 import {
   actionOf,
   claimDataSaid,
   describe,
-  restartRuleApplies,
   undoTitle,
   type Description,
 } from "@/components/plan/describe"
 import { bounded, type MountsOf } from "@/components/plan/groups"
 import { ChangedFields } from "@/components/plan/changed-fields"
 import { PlanGroups } from "@/components/plan/groups-view"
-import { KubeWarnings, objectWarnings } from "@/components/plan/kube-warnings"
+import { KubeWarnings, warnedObject } from "@/components/plan/kube-warnings"
 import { carryOut } from "@/components/plan/outcome"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import { DescribeYaml } from "@/components/describe-yaml"
@@ -175,6 +174,7 @@ function usePlan(
         </div>
       ) : description ? (
         <PlanBody
+          project={project}
           plan={plan.data}
           skipped={ask.skipped}
           notes={ask.notes}
@@ -373,7 +373,7 @@ function Conclusion({
  * now that it did not, and what it no longer writes. */
 function Replanned({ reviewed, plan }: { reviewed: Reviewed; plan: Reviewed }) {
   const t = useT()
-  const { added, dropped } = changedSince(reviewed, plan)
+  const { added, dropped } = changedSince(t, reviewed, plan)
   return (
     <Alert variant="info" role="status">
       <ArrowsClockwiseIcon aria-hidden="true" />
@@ -484,12 +484,14 @@ function alertVariant(warnings: Schemas.PlanWarning[]): "destructive" | "warn" {
 }
 
 function PlanBody({
+  project,
   plan,
   skipped,
   notes = [],
   description,
   alerted,
 }: {
+  project: string
   plan: Schemas.PlanResponse
   skipped?: Skipped[]
   notes?: string[]
@@ -507,8 +509,10 @@ function PlanBody({
       return text ? [{ text }] : []
     }),
     ...toolNotes(plan, skipped).map((note) => noteText(t, note)),
-    ...objectWarnings(t, plan.objects).map((text) => ({ text })),
   ]
+  const warned = plan.objects.filter((o) => o.warnings?.length).map(warnedObject)
+  const enforced = useQuery({ ...namespaceQuery(project), enabled: warned.length > 0 }).data
+    ?.podSecurity
   const grouped = !!description.facts
   const described = (
     <>
@@ -517,7 +521,7 @@ function PlanBody({
           <WarningFillIcon aria-hidden="true" />
           <AlertDescription>
             {first}
-            {description.consequence ? ` ${description.consequence}` : null}
+            {description.consequence ? t("common.gap") + description.consequence : null}
           </AlertDescription>
         </Alert>
       ) : first ? (
@@ -538,9 +542,6 @@ function PlanBody({
       {!grouped && description.cost ? (
         <p className="text-sm text-muted-foreground">{description.cost}</p>
       ) : null}
-      {restartRuleApplies(plan) ? (
-        <p className="text-sm text-muted-foreground">{t("restart.rule")}</p>
-      ) : null}
       <PlanPreview
         preview={plan.preview}
         warnedClaims={plan.warnings.flatMap((w) =>
@@ -548,9 +549,10 @@ function PlanBody({
         )}
         said={description.said}
         rollouts={!description.outcomes}
-        removals={!description.edits && !description.removalsSaid}
+        removals={description.listsRemovals}
+        saidIn={lines}
       />
-      {warnings.length > 0 ? (
+      {warnings.length + warned.length > 0 ? (
         <ul className="flex flex-col gap-1.5" aria-label={t("plan.warnings")}>
           {warnings.map((warning) => (
             <li key={warning.text} className="flex items-start gap-2 text-sm">
@@ -558,6 +560,7 @@ function PlanBody({
               <Line said={warning} className="min-w-0" />
             </li>
           ))}
+          <KubeWarnings objects={warned} enforced={enforced ?? undefined} />
         </ul>
       ) : null}
       {grouped ? <PlanGroups edits={description.edits} outcomes={description.outcomes} /> : null}
@@ -648,13 +651,13 @@ function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named
       ) : null}
       {owned.length > 0 ? (
         <p className="type-meta text-muted-foreground">
-          {t("plan.owners")}:{" "}
+          {t("plan.owners")}
+          {t("common.colon")}
           <span className="font-mono" translate="no">
             {owned.map((o) => `${o.path} (${o.managers.join(", ")})`).join(t("common.sep"))}
           </span>
         </p>
       ) : null}
-      <KubeWarnings warnings={object.warnings} />
       <YamlDiff before={before} after={after} />
     </section>
   )
@@ -851,8 +854,18 @@ function warningSentence(
       )
     case "stillUsed":
       return warning.target.kind === "PersistentVolumeClaim"
-        ? t("warn.claimStillMounted", warning.target.name, names(t, warning.workloads))
-        : t("warn.stillUsed", warning.target.name, names(t, warning.workloads))
+        ? t(
+            "warn.claimStillMounted",
+            warning.target.name,
+            names(t, warning.workloads),
+            warning.workloads.length,
+          )
+        : t(
+            "warn.stillUsed",
+            warning.target.name,
+            names(t, warning.workloads),
+            warning.workloads.length,
+          )
     case "networkPolicyRemoved":
       return networkPolicyRemovedSentence(t, warning)
     case "debugContainerStays":
@@ -871,7 +884,7 @@ function networkPolicyRemovedSentence(
 ): string {
   return t("common.sentences", [
     warning.ingressOpened.length > 0
-      ? t("warn.ingressOpened", names(t, warning.ingressOpened))
+      ? t("warn.ingressOpened", names(t, warning.ingressOpened), warning.ingressOpened.length)
       : undefined,
     warning.egressOpened.length > 0
       ? t("warn.egressOpened", names(t, warning.egressOpened))
