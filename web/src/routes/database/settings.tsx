@@ -10,6 +10,7 @@ import { CreatedAt, ObjectYaml } from "@/components/store-detail"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { kindWord, useGrowth } from "@/components/storage-class"
 import { useDraftPlanner } from "@/components/plan/planner"
+import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
 import { useT, type Translate } from "@/i18n"
 import { claimObjectLink } from "@/lib/place"
 import { plainAmount } from "@/lib/quantity"
@@ -28,6 +29,7 @@ import {
   type Amounts,
   type Database,
 } from "@/model/databases"
+import { nameRoot } from "@/model/rename"
 import type { ServiceMode } from "@/routes/search"
 import { ModeSwitch } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -37,8 +39,17 @@ import { unreadAsWhole } from "@/lib/status"
 
 const parts = ["compute", "storage"] as const
 
-/** Instances, their CPU and memory, and storage; or, in its YAML view, the operator's object and kubectl. A
- * database Zeabur does not create shows only its object's YAML. */
+export const databaseRenaming = (database: Database): Renaming => ({
+  name: database.name,
+  displayName: database.displayName,
+  fallback: database.name,
+  tool: database.provenance.tool,
+  action: "changeDatabases",
+  change: (displayName) => nameRoot(databaseAddress(database), displayName),
+})
+
+/** Instances, their CPU and memory, storage and the name; or, in its YAML view, the operator's object
+ * and kubectl. A database Zeabur does not create shows only its name and its object's YAML. */
 export function DatabaseSettings({
   project,
   database,
@@ -51,8 +62,16 @@ export function DatabaseSettings({
   onMode: (mode?: ServiceMode) => void
 }) {
   const t = useT()
+  const renaming = databaseRenaming(database)
+  const name = <NameGroup project={project} renaming={renaming} />
   if (database.unmanaged || unreadAsWhole(database.errors))
-    return <DatabaseYaml project={project} database={database} />
+    return (
+      <div className="flex flex-col gap-8">
+        <ManagedNote tool={renaming.tool} />
+        {name}
+        <DatabaseYaml project={project} database={database} />
+      </div>
+    )
   return (
     <div className="flex flex-col gap-6">
       <ModeSwitch tab="settings" mode={mode} onMode={onMode}>
@@ -67,10 +86,12 @@ export function DatabaseSettings({
         </div>
       ) : (
         <>
+          <ManagedNote tool={renaming.tool} />
           {database.patchVersion ? (
             <PatchUpdate project={project} database={database} version={database.patchVersion} />
           ) : null}
           <Shape key={shapeKey(database)} project={project} database={database} />
+          {name}
           <CreatedAt at={database.createdAt} />
         </>
       )}

@@ -401,6 +401,8 @@ pub fn database(
         password_key: WRITABLE_KEY.to_owned(),
     });
     Ok(Database {
+        display_name: databases::display_name(&object.metadata),
+        provenance: zeabur_graph::provenance(&object.metadata),
         group: None,
         origin: zeabur_model::ObjectReference::complete(
             "moco.cybozu.com/v1beta2",

@@ -21,6 +21,7 @@ import {
   type NameProblem,
 } from "@/model/connect"
 import type { Service } from "@/model/service"
+import { storeTitle } from "@/model/rename"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Label } from "@zeabur-oss/design-system/components/label"
@@ -322,7 +323,7 @@ export function ConnectDrawer({
                 const next = usable.find((d) => d.name === name)
                 if (next) setChoice((c) => ({ ...c, name: undefined, extras: false }))
               }}
-              items={usable.map((d) => ({ value: d.name, label: d.name }))}
+              items={usable.map((d) => ({ value: d.name, label: storeTitle(d) }))}
             />
           </FormField>
         )}

@@ -11,6 +11,7 @@ import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
+import { PageName, type Renaming } from "@/components/rename"
 
 import { Freshness, RefreshItem } from "@/components/freshness"
 import { useT } from "@/i18n"
@@ -56,7 +57,7 @@ export type ShellTab<Tab extends string> = {
 export function StoreShell<Tab extends string>({
   project,
   icon,
-  name,
+  renaming,
   state,
   kind,
   updatedAt,
@@ -71,7 +72,7 @@ export function StoreShell<Tab extends string>({
 }: {
   project: string
   icon: ReactNode
-  name: string
+  renaming: Renaming
   /** Its state as a badge. Overview says it on its first card instead. */
   state: ReactNode
   /** The engine and version, or the resource's own name, beside the name. */
@@ -106,9 +107,7 @@ export function StoreShell<Tab extends string>({
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1 className="min-w-0 truncate type-name" title={name} translate="no">
-                  {name}
-                </h1>
+                <PageName project={project} renaming={renaming} />
                 {kind ? (
                   <span className="min-w-0 truncate text-sm text-secondary">{kind}</span>
                 ) : null}
@@ -130,6 +129,22 @@ export function StoreShell<Tab extends string>({
         {children}
       </PageColumn>
     </Tabs>
+  )
+}
+
+/** What is beside a store's title: its engine, and its own name when the title is another. */
+export function useStoreKind(
+  engine: ReactNode,
+  store: { name: string; displayName?: string | null },
+): ReactNode {
+  const t = useT()
+  if (!store.displayName) return engine
+  return (
+    <>
+      {engine}
+      {t("common.sep")}
+      <span translate="no">{store.name}</span>
+    </>
   )
 }
 

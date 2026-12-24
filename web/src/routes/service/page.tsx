@@ -27,6 +27,7 @@ import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
+import type { Renaming } from "@/components/rename"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -153,11 +154,22 @@ export function ServicePage() {
   return <ServiceView project={project} service={service} data={view.data} />
 }
 
-/** Keep the resource name visible under a custom title, including when two apps share a label. */
-function serviceHeading(service: Service) {
-  const name = serviceTitle(service)
-  return { name, kind: name === service.name ? undefined : service.name }
-}
+/** Two apps can share a label, so the resource name stays in sight under another title. */
+const kindOf = (service: Service) =>
+  serviceTitle(service) === service.name ? undefined : service.name
+
+const renamingOf = (service: Service): Renaming => ({
+  name: service.name,
+  displayName: service.displayName,
+  fallback: service.appName ?? service.name,
+  tool: service.provenance.tool,
+  action: "changeServices",
+  change: (displayName) => ({
+    op: "setServiceDisplayName",
+    workload: { kind: service.kind, name: service.name },
+    displayName,
+  }),
+})
 
 function ServiceView({
   project,
@@ -364,7 +376,8 @@ function ServiceView({
       <StoreShell
         project={project}
         icon={<ServiceIcon service={service} size="lg" />}
-        {...serviceHeading(service)}
+        renaming={renamingOf(service)}
+        kind={kindOf(service)}
         state={<ServiceStatus status={statusOf(service)} swap />}
         updatedAt={fresh.dataUpdatedAt}
         failed={fresh.isRefetchError}
