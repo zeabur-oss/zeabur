@@ -282,7 +282,12 @@ fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
         .iter()
         .map(|at| AffectedNode {
             name: at.node.clone(),
-            percent: at.issues.first().and_then(|issue| issue.share).map(percent),
+            percent: at
+                .issues
+                .iter()
+                .find(|issue| issue.kind == group.kind)
+                .and_then(|issue| issue.share)
+                .map(percent),
             since: None,
         })
         .collect();
@@ -298,4 +303,53 @@ fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
     problem.id = format!("{}/{node}", problem.id);
     problem.also = group.says.iter().skip(1).cloned().collect();
     Some(problem)
+}
+
+#[cfg(test)]
+mod tests {
+    use zeabur_core::message::Message;
+    use zeabur_model::Health;
+
+    use super::*;
+    use crate::cluster::node_health::{NodeIssue, NodeIssuesAt};
+
+    #[test]
+    fn each_nodes_percentage_is_of_the_problem_and_not_of_its_own_worst_issue() {
+        let issue = |kind, health, share| NodeIssue {
+            kind,
+            health,
+            share: Some(share),
+        };
+        let memory = |health, share| issue(NodeIssueKind::MemoryFull, health, share);
+        let disk = |health, share| issue(NodeIssueKind::DiskFull, health, share);
+        let group = NodeIssueGroup {
+            kind: NodeIssueKind::MemoryFull,
+            health: Health::Fail,
+            problem: true,
+            says: vec![Message::new("nodeIssue.memoryFull")],
+            nodes: vec![
+                NodeIssuesAt {
+                    node: "vps-1".to_owned(),
+                    issues: vec![memory(Health::Fail, 0.95), disk(Health::Warn, 0.85)],
+                },
+                NodeIssuesAt {
+                    node: "vps-2".to_owned(),
+                    issues: vec![disk(Health::Fail, 0.99), memory(Health::Warn, 0.94)],
+                },
+            ],
+        };
+        let shares: Vec<_> = on_nodes(&group)
+            .unwrap()
+            .nodes
+            .into_iter()
+            .map(|n| (n.name, n.percent))
+            .collect();
+        assert_eq!(
+            shares,
+            [
+                ("vps-1".to_owned(), Some(95)),
+                ("vps-2".to_owned(), Some(94))
+            ]
+        );
+    }
 }
