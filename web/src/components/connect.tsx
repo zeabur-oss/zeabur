@@ -300,9 +300,13 @@ export function UsedBy({ database, targets, choice, onChange }: ConnectionProps)
                   checked={choice.picked.includes(key)}
                   onCheckedChange={(on) => onChange(toggled(choice, key, on))}
                 />
-                <Label htmlFor={`${id}-${key}`} className="min-w-0">
-                  <span translate="no">{s.name}</span>
-                </Label>
+                <label
+                  htmlFor={`${id}-${key}`}
+                  translate="no"
+                  className="min-w-0 type-body text-main"
+                >
+                  {s.name}
+                </label>
               </span>
             )
           })}

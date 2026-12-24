@@ -128,7 +128,9 @@ export function ImageForm({ project, start }: { project: string; start: string }
     pull,
   })
 
-  const portProblem = servedPortProblem(port, publicUrl)
+  const badImage = imageProblem(image)
+  // Without an image there is no port to read yet: ask for the image alone.
+  const portProblem = badImage && !port.trim() ? undefined : servedPortProblem(port, publicUrl)
   const inside = {
     env: env.bad.length > 0,
     mountPath: volume && !MOUNT_PATH.test(extras.mountPath.trim()),
@@ -139,7 +141,7 @@ export function ImageForm({ project, start }: { project: string; start: string }
   const problems = {
     ...inside,
     port: portProblem,
-    image: imageProblem(image),
+    image: badImage,
     name: serviceNameProblem(name, taken),
     host: publicUrl ? hostProblem(host) : undefined,
   }
