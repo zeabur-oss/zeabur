@@ -119,6 +119,18 @@ describe("what is left to do", () => {
       problem({ applied: [written("a", "delete")] }),
     )
     expect(rest.changes).toEqual([{ op: "delete", resource: web.resource, name: "b" }])
+
+    const edited = plan(deletion("a"), object("stays"))
+    const stopped = problem({ applied: [written("a", "delete")] })
+    expect(restOf([web], edited, stopped).changes).toEqual([])
+  })
+
+  test("the deletion of a project is asked for again as it was", () => {
+    const project: Schemas.Change = { op: "deleteProject" }
+    const namespace = object("shop", { write: { type: "delete", resourceVersion: "1" } })
+    const rest = restOf([project], plan(namespace), problem({ unknown: written("shop", "delete") }))
+    expect(rest.changes).toEqual([project])
+    expect(rest.uncertain?.change).toBe(0)
   })
 
   test("goes on without a change whose object is already gone or there, and no other", () => {
@@ -136,7 +148,7 @@ describe("what is left to do", () => {
     }
     const rest = restOf(
       [edit],
-      plan(object("a"), object("b")),
+      plan(object("a", { change: 0 }), object("b", { change: 0 })),
       problem({ applied: [written("a")] }),
     )
     expect(rest.changes).toEqual([edit])

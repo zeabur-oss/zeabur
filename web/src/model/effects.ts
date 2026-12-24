@@ -109,27 +109,25 @@ interface Part {
 export function restOf(changes: readonly Schemas.Change[], plan: Planned, problem: Problem): Rest {
   const { done, uncertain } = effectsOf(problem) ?? { done: [] }
   const isDone = (object: Schemas.PlannedObject) => done.some((written) => same(written, object))
-  const deleting = [...done, uncertain].some((written) => written?.verb === "delete")
-  const parts = changes.map((change, index): Part[] | undefined => {
-    if (change.op === "delete" && deleting) return []
+  const isUncertain = (object: Schemas.PlannedObject) =>
+    uncertain !== undefined && same(uncertain, object)
+  const partsOf = (change: Schemas.Change, index: number): Part[] | undefined => {
     const objects = plan.objects.filter((object) => object.change === index)
     const left = objects.filter((object) => !isDone(object))
+    if (objects.length > 0 && left.length === 0) return []
     const whole = [{ change, objects }]
-    if (objects.length < 2) return objects.length === left.length ? whole : []
-    const touched =
-      objects.length > left.length || objects.some((o) => uncertain && same(uncertain, o))
-    if (!touched) return whole
+    if (change.op === "create" || !creations.has(change.op)) return whole
+    const untouched = !objects.some((object) => isDone(object) || isUncertain(object))
+    if (untouched) return whole
     return eachCreated(left) ?? (left.length === objects.length ? whole : undefined)
-  })
-  const deletions = deleting
-    ? plan.objects
-        .filter((object) => object.write.type === "delete" && !isDone(object))
-        .map((object) => ({ change: deletionAt(object.target), objects: [object] }))
-    : []
-  const known = parts.every((part) => part !== undefined) ? [...parts.flat(), ...deletions] : []
-  const at = known.findIndex(
-    ({ objects }) => uncertain && objects.some((object) => same(uncertain, object)),
-  )
+  }
+  // The plan does not say which change deletes an object, so only a request of nothing but
+  // deletions is taken apart.
+  const parts = changes.every(({ op }) => op === "delete")
+    ? [eachDeleted(plan.objects.filter((object) => !isDone(object)))]
+    : changes.map(partsOf)
+  const known = parts.every((part) => part !== undefined) ? parts.flat() : []
+  const at = known.findIndex(({ objects }) => objects.some(isUncertain))
   return {
     changes: known.map(({ change }) => change),
     uncertain: uncertain && {
@@ -151,6 +149,12 @@ function eachCreated(objects: Schemas.PlannedObject[]): Part[] | undefined {
       : [],
   )
   return parts.length === objects.length ? parts : undefined
+}
+
+/** A deletion of each object; `undefined` when the plan also changes one that stays. */
+function eachDeleted(objects: Schemas.PlannedObject[]): Part[] | undefined {
+  if (!objects.every(({ write }) => write.type === "delete")) return undefined
+  return objects.map((object) => ({ change: deletionAt(object.target), objects: [object] }))
 }
 
 const creations = new Set<Schemas.Change["op"]>([
