@@ -11,7 +11,7 @@ import { isTask, type Event, type Service } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
 import { serviceModes, type ServiceMode, type ServiceTab } from "@/routes/search"
 import { EventsTab } from "@/routes/service/events"
-import type { LogSource } from "@/routes/service/logs"
+import type { LogSource } from "@/routes/service/log-toolbar"
 
 const LogsTab = lazy(() => import("@/routes/service/logs").then((m) => ({ default: m.LogsTab })))
 
@@ -77,7 +77,7 @@ export function Logs({
   pod?: string
   onPodChange: (pod?: string) => void
   previous?: boolean
-  onPreviousChange: (previous: boolean) => void
+  onPreviousChange: (previous?: boolean) => void
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -93,7 +93,7 @@ export function Logs({
           }}
           pod={pod}
           onPodChange={onPodChange}
-          previous={previous ?? false}
+          previous={previous}
           onPreviousChange={onPreviousChange}
         />,
       )}
@@ -139,7 +139,7 @@ export function MemberLogs({
   pod?: string
   onPodChange: (pod?: string) => void
   previous?: boolean
-  onPreviousChange: (previous: boolean) => void
+  onPreviousChange: (previous?: boolean) => void
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -149,7 +149,7 @@ export function MemberLogs({
           source={source}
           pod={pod}
           onPodChange={onPodChange}
-          previous={previous ?? false}
+          previous={previous}
           onPreviousChange={onPreviousChange}
         />,
       )}

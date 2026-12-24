@@ -62,9 +62,8 @@ use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
-    ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisGroup, DiagnosisKind,
-    DiagnosisSeverity, Evidence, Health, Message, ObjectReference, PodSummary, Service, StatusWord,
-    WorkloadKind,
+    ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisKind, DiagnosisSeverity,
+    Evidence, Health, Message, ObjectReference, PodSummary, Service, StatusWord, WorkloadKind,
 };
 
 use crate::event::Event;
@@ -400,13 +399,12 @@ impl Found {
                 pods: gathered.pods.into_iter().collect(),
                 fault: fault::fault(kind, &gathered.cause),
                 remedy: fault::remedy(kind, &gathered.cause, &gathered.fix),
-                group: DiagnosisGroup::of(kind, &gathered.cause),
                 cause: gathered.cause,
                 why: gathered.why,
                 fix: gathered.fix,
                 evidence: gathered.evidence.into_iter().collect(),
                 last_seen_at: gathered.last,
-                incident: None,
+                caused_by: None,
                 port_fix: None,
             })
             .collect()
@@ -1484,13 +1482,12 @@ fn unexplained<'e, 's>(
         pods: affected.iter().map(|pod| pod.name.clone()).collect(),
         fault: fault::fault(DiagnosisKind::Unexplained, &cause),
         remedy: fault::remedy(DiagnosisKind::Unexplained, &cause, &fix),
-        group: DiagnosisGroup::of(DiagnosisKind::Unexplained, &cause),
         cause,
         why,
         fix,
         evidence,
         last_seen_at: last_seen,
-        incident: None,
+        caused_by: None,
         port_fix: None,
     }
 }

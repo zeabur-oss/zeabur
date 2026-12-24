@@ -8,7 +8,7 @@ import { zhTW } from "@/i18n/zh-TW"
 import { present } from "@/test/present"
 
 const crates = resolve(import.meta.dir, "../../../crates")
-const scopes = /^(diagnosis|gap|trace|incident|problem)\./
+const scopes = /^(diagnosis|gap|trace|problem)\./
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -28,6 +28,12 @@ function sentKeys() {
     read(join(crates, crate, "src"), /Message::new\("([^"]+)"/g)
   for (const crate of ["zeabur-modules", "zeabur-gaps"])
     read(join(crates, crate, "fixtures"), /"?\bkey"?: *"?([\w.]+)/g)
+  // `node_problem` builds its keys from a problem's name.
+  for (const file of ["zeabur-gaps/src/problem.rs", "zeabur-api/src/problems.rs"])
+    for (const [, name] of readFileSync(join(crates, file), "utf8").matchAll(
+      /"(node(?!Name)[A-Z]\w+)"/g,
+    ))
+      for (const part of ["cause", "why", "fix"]) found.add(`diagnosis.${name}.${part}`)
   return [...found].sort()
 }
 

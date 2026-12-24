@@ -1,7 +1,7 @@
-// What in the cluster needs someone: end of support, version skew, nodes down, full or under
-// pressure, components behind. Each item says what happens because of it and what to do; the same
-// outcome on many nodes is one item. The cluster page lists them, and Home lifts the ones that take
-// services down.
+// What in the cluster calls for maintenance although nothing is broken: end of support, version
+// skew, nodes that take no new replicas, components behind. Each item says what happens because of
+// it and what to do; the same outcome on many nodes is one item. The cluster page lists them under
+// the problems, and Home counts them.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
@@ -9,7 +9,6 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { capabilitiesQuery, nodesQuery, upgradesQuery } from "@/api/queries"
-import { DocsLink } from "@/components/docs-link"
 import { Entry } from "@/components/section"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
@@ -33,11 +32,7 @@ export interface ClusterItem {
   /** The nodes or components it covers when there are several, behind a disclosure. */
   members?: { key: string; label: string; note?: string }[]
   link?: ReactNode
-  /** The nodes it is about. */
-  nodes: string[]
-  /** It takes services down, or is about to; else it only limits what comes next. */
-  problem: boolean
-  /** Home lists it although it takes nothing down, because someone has to act. */
+  /** Home lists it although nothing is broken, because someone has to act. */
   lift?: boolean
 }
 
@@ -50,31 +45,24 @@ export interface Attention {
   unreachable: boolean
 }
 
-/** A node issue group's sentence: what, then what follows and the next step. */
-function useIssueText() {
-  const t = useT()
-  const { percent } = useQuantityFormat()
-  return (group: Schemas.NodeIssueGroup) => {
-    const first = group.issues[0]
-    const node = first?.node ?? ""
-    const share = first?.share != null ? percent(first.share) : ""
-    return nodeIssueText(t, group, node, share)
-  }
+type NodeNotice = Schemas.NodeIssueGroup & {
+  kind: "cordoned" | "draining" | "maintenance" | "reservedMemory" | "reservedCpu"
 }
 
-function nodeIssueText(t: Translate, group: Schemas.NodeIssueGroup, node: string, share: string) {
-  const n = group.issues.length
-  const { kind } = group
+/** A node's problem is in the problem list; these only limit what the node takes next. */
+const isNotice = (group: Schemas.NodeIssueGroup): group is NodeNotice => !group.problem
+
+/** A node issue group's sentence: what, then what follows and the next step. */
+function nodeIssueText(
+  t: Translate,
+  { kind, issues }: NodeNotice,
+  percent: (share: number) => string,
+) {
+  const [first] = issues
+  const n = issues.length
+  const node = first?.node ?? ""
+  const share = first?.share != null ? percent(first.share) : ""
   switch (kind) {
-    case "memoryFull":
-    case "diskFull":
-      return {
-        text: t(`node.${kind}`, n, node, share),
-        detail: t("common.sentences", [
-          t(`node.${kind}.${group.health === "fail" ? "fail" : "warn"}`),
-          t(`node.${kind}.fix`),
-        ]),
-      }
     case "cordoned":
       return {
         text: t("node.cordoned", n, node),
@@ -134,8 +122,6 @@ export function updateItem(t: Translate, zeabur: Schemas.ZeaburVersion, newer: N
       by ? t(HOW[by]) : undefined,
     ]),
     link: <UpdateLinks zeabur={zeabur} newer={newer} />,
-    nodes: [],
-    problem: false,
     lift: security,
   }
 }
@@ -175,8 +161,6 @@ export function componentsBehind(
         {t("settings.components")}
       </Link>
     ),
-    nodes: [],
-    problem: false,
   }
 }
 
@@ -207,8 +191,6 @@ export function eolItem(
       past ? t("cluster.attEol.why") : t("cluster.attEolSoon.why"),
       t("cluster.attEol.fix"),
     ]),
-    nodes: [],
-    problem: false,
   }
 }
 
@@ -231,19 +213,13 @@ export function skewItem(
       skewed.length > 1
         ? skewed.map((s) => ({ key: s.node, label: s.node, note: s.kubeletVersion }))
         : undefined,
-    nodes: skewed.map((s) => s.node),
-    problem: false,
   }
 }
 
-/** Freeing a disk takes steps on the node, which the docs have. */
-const DISK = new Set<Schemas.NodeIssueGroup["kind"]>(["diskFull", "diskPressure"])
-
-/** The server's node issue groups, one item each. */
+/** The server's node issue groups that are no problem, one item each. */
 function nodeItems(
   t: Translate,
   percent: (share: number) => string,
-  issueText: ReturnType<typeof useIssueText>,
   nodes?: Schemas.NodeList,
 ): ClusterItem[] {
   const items: ClusterItem[] = []
@@ -256,8 +232,8 @@ function nodeItems(
       {t("cluster.nodes")}
     </Link>
   )
-  for (const group of nodes?.attention ?? []) {
-    const { text, detail } = issueText(group)
+  for (const group of (nodes?.attention ?? []).filter(isNotice)) {
+    const { text, detail } = nodeIssueText(t, group, percent)
     items.push({
       key: `node-${group.kind}`,
       health: group.health,
@@ -271,20 +247,7 @@ function nodeItems(
               note: i.share != null ? percent(i.share) : undefined,
             }))
           : undefined,
-      link: DISK.has(group.kind) ? (
-        <>
-          <span className="flex px-1.5">
-            <DocsLink page="cluster/nodes" anchor={t("node.diskDocsAnchor")}>
-              {t("node.diskDocs")}
-            </DocsLink>
-          </span>
-          {nodesLink}
-        </>
-      ) : (
-        nodesLink
-      ),
-      nodes: group.issues.map((i) => i.node),
-      problem: group.problem,
+      link: nodesLink,
     })
   }
   return items
@@ -310,7 +273,6 @@ function useClusterAttention(): Attention {
   const t = useT()
   const date = useDate()
   const { percent } = useQuantityFormat()
-  const issueText = useIssueText()
   const upgradesRead = useQuery(upgradesQuery)
   const nodesRead = useQuery(nodesQuery)
   const capabilitiesRead = useQuery(capabilitiesQuery)
@@ -318,7 +280,7 @@ function useClusterAttention(): Attention {
   const items = [
     eolItem(t, date, upgrades),
     skewItem(t, upgrades),
-    ...nodeItems(t, percent, issueText, nodesRead.data),
+    ...nodeItems(t, percent, nodesRead.data),
     componentsBehind(capabilitiesRead.data, t),
   ]
   const reads = [upgradesRead, nodesRead, capabilitiesRead]

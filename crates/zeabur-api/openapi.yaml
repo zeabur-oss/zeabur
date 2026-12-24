@@ -790,26 +790,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/incidents:
-    get:
-      tags:
-      - cluster
-      summary: |-
-        Every incident on the cluster: a component down or a node not ready, with the domains and
-        projects it reaches, as far as the person can list Ingresses and pods. Services are not named:
-        they are a project's, see `listProjectIncidents`.
-      operationId: listClusterIncidents
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IncidentList"
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/issuers:
     get:
       tags:
@@ -1203,6 +1183,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/problems:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        What is wrong in the whole cluster: with its components and nodes, and with the services of
+        every project the person may read.
+      operationId: listClusterProblems
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemList"
+        "401":
           content:
             application/problem+json:
               schema:
@@ -3084,32 +3083,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/incidents":
-    get:
-      tags:
-      - projects
-      summary: |-
-        What on the cluster's side is breaking this project's services: a component down or a node
-        not ready, with the services, domains and projects it reaches.
-      operationId: listProjectIncidents
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IncidentList"
         "403":
           content:
             application/problem+json:
@@ -5043,6 +5016,32 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/problems":
+    get:
+      tags:
+      - projects
+      summary: |-
+        What is wrong in this project: with its services, and with the parts of the cluster that
+        reach them. Services that fail the same way are one problem.
+      operationId: listProjectProblems
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemList"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/recommendations":
     get:
       tags:
@@ -6413,14 +6412,39 @@ components:
       enum:
       - domain
       - private
+    AffectedNode:
+      type: object
+      description: A node a problem is on.
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: Its name.
+        percent:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: >-
+            How full its memory or disk is, in whole percent, when the problem is about
+            that.
+          minimum: 0
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Since when, when known.
     AffectedService:
       type: object
-      description: A service an incident reaches.
+      description: A service a problem reaches.
       required:
       - id
       - project
       - kind
       - name
+      - restarts
       properties:
         id:
           type: string
@@ -6434,13 +6458,10 @@ components:
         project:
           type: string
           description: The project.
-        symptoms:
-          type: array
-          items:
-            $ref: "#/components/schemas/DiagnosisKind"
-          description: >-
-            The kinds of its diagnoses this incident explains, sorted; empty when it shows
-            none yet.
+        restarts:
+          type: integer
+          format: int32
+          description: Restarts, summed over its pods.
     AgentBuilder:
       type: object
       description: "The `agent` `ClusterBuilder`: whether it builds, and how its runs sign in to the model."
@@ -12246,7 +12267,7 @@ components:
           description: By template id, then by instance.
     Diagnosis:
       type: object
-      description: One explained failure of a service's container.
+      description: "One explained failure: of a service's container, or of the cluster under it."
       required:
       - kind
       - severity
@@ -12257,16 +12278,22 @@ components:
       - evidence
       - fault
       - remedy
-      - group
       properties:
         cause:
           $ref: "#/components/schemas/Message"
           description: The cause, in one sentence.
+        causedBy:
+          type:
+          - string
+          - "null"
+          description: |-
+            The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
+            knows it.
         container:
           type: string
           description: |-
             The container it is about; absent for what is about the service as a whole (traffic,
-            quota, scheduling, the fallback).
+            quota, scheduling, the fallback) or about the cluster.
         evidence:
           type: array
           items:
@@ -12278,16 +12305,6 @@ components:
         fix:
           $ref: "#/components/schemas/Message"
           description: What to do about it, in one sentence.
-        group:
-          $ref: "#/components/schemas/DiagnosisGroup"
-          description: What it shares with the diagnoses of other services that fail the same way.
-        incident:
-          type:
-          - string
-          - "null"
-          description: |-
-            The cluster incident this is a symptom of ([`Incident::id`]); set only in answers that
-            read the incidents too.
         kind:
           $ref: "#/components/schemas/DiagnosisKind"
           description: What kind of failure.
@@ -12318,22 +12335,6 @@ components:
         why:
           $ref: "#/components/schemas/Message"
           description: "Why: the rule that applies, with this occurrence's numbers where Zeabur knows them."
-    DiagnosisGroup:
-      type: object
-      description: What diagnoses of several services share when they fail the same way.
-      required:
-      - key
-      properties:
-        key:
-          type: string
-          description: |-
-            The same for diagnoses of one kind and cause whose values differ only where they name
-            the service itself (its container, pods, address, restart count).
-        sharedCause:
-          type: boolean
-          description: |-
-            The cause names the service only by its container, so a group can say it once, with
-            the container replaced by words for each service.
     DiagnosisKind:
       type: string
       description: What kind of failure a diagnosis explains.
@@ -12352,6 +12353,14 @@ components:
       - configMissing
       - podSecurity
       - buildFailed
+      - componentDown
+      - nodeNotReady
+      - nodeMemoryPressure
+      - nodeDiskPressure
+      - nodeNetworkUnavailable
+      - nodeMemoryFull
+      - nodeDiskFull
+      - nodePidPressure
       - unexplained
     DiagnosisSeverity:
       type: string
@@ -14727,90 +14736,6 @@ components:
         source:
           $ref: "#/components/schemas/ValueSource"
           description: The imported ConfigMap or Secret.
-    Incident:
-      type: object
-      description: |-
-        One cause on the cluster's side with everything it reaches, told once instead of as a
-        separate problem of every service it breaks.
-      required:
-      - id
-      - kind
-      - cause
-      - why
-      - fix
-      - fault
-      - services
-      - domains
-      - projects
-      - evidence
-      properties:
-        cause:
-          $ref: "#/components/schemas/Message"
-          description: The cause, in one sentence.
-        domains:
-          type: array
-          items:
-            type: string
-          description: The public domains it reaches, sorted.
-        evidence:
-          type: array
-          items:
-            $ref: "#/components/schemas/Evidence"
-          description: The objects and fields it rests on.
-        fault:
-          $ref: "#/components/schemas/Fault"
-          description: Where it lies and who can fix it.
-        fix:
-          $ref: "#/components/schemas/Message"
-          description: What to do, and who does it.
-        id:
-          type: string
-          description: "`incidents/<kind>/<name>`, stable while the cause lasts, so diagnoses link to it."
-        kind:
-          $ref: "#/components/schemas/IncidentKind"
-          description: What kind of cause.
-        projects:
-          type: array
-          items:
-            type: string
-          description: The projects it reaches, sorted.
-        services:
-          type: array
-          items:
-            $ref: "#/components/schemas/AffectedService"
-          description: The services it reaches, sorted by id, as far as the reader could see them.
-        startedAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: Since when, when known.
-        why:
-          $ref: "#/components/schemas/Message"
-          description: What stops working because of it.
-    IncidentKind:
-      type: string
-      description: What kind of cluster-side cause an incident is.
-      enum:
-      - componentDown
-      - nodeNotReady
-    IncidentList:
-      type: object
-      description: The incidents found, and the reads that were refused.
-      required:
-      - items
-      - errors
-      properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: Reads the person was refused; incidents they would have shown are missing.
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/Incident"
-          description: The incidents, sorted by id.
     InputItemFormat:
       type: string
       description: What a string in an input's list is.
@@ -15349,6 +15274,53 @@ components:
         provider:
           type: string
           description: "`GitHub`, `Google`, or the upstream issuer of another provider."
+    ListedProblem:
+      type: object
+      description: "One line of a list of what is wrong: one cause, once, with everything it reaches."
+      required:
+      - id
+      - diagnosis
+      - services
+      properties:
+        diagnosis:
+          $ref: "#/components/schemas/Diagnosis"
+          description: The cause, how much it matters and what to do.
+        domains:
+          type: array
+          items:
+            type: string
+          description: The public domains it reaches, sorted.
+        id:
+          type: string
+          description: |-
+            `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+            `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
+        namesOne:
+          type: boolean
+          description: |-
+            The cause names one of several services in a way that does not hold for the others, so a
+            client says how many they are instead.
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AffectedNode"
+          description: The nodes it is on, worst first.
+        project:
+          type:
+          - string
+          - "null"
+          description: The project whose services cause it; absent for a cause in the cluster.
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/AffectedService"
+          description: The services it reaches, sorted by id, as far as the reader could see them.
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Since when, when known.
     Listed_ApiTokenView:
       oneOf:
       - type: object
@@ -20015,6 +19987,32 @@ components:
           format: int64
           description: The line of the change's YAML, from 1.
           minimum: 0
+    ProblemList:
+      type: object
+      description: What is wrong, and what could not be checked.
+      required:
+      - items
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: >-
+            Reads that failed or were refused; the problems they would have shown are
+            missing.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListedProblem"
+          description: "Each problem once: what stops a service first, then what reaches the most services."
+        unchecked:
+          type: array
+          items:
+            type: string
+          description: >-
+            The projects that could not be read, or not all of them. Only in the cluster's
+            list.
     Project:
       type: object
       description: >-
@@ -21545,6 +21543,8 @@ components:
       - setStorage
       - setSecurity
       - editObject
+      - seeComponents
+      - seeNodes
     Removal:
       type: object
       description: A field the plan removes.
@@ -23064,6 +23064,13 @@ components:
               description: |-
                 Whether Keel moves it to new images, and which policies its images allow; absent for a
                 Job or CronJob. Whether Keel runs is the cluster's.
+            - type: "null"
+          podSecurity:
+            oneOf:
+            - $ref: "#/components/schemas/PodSecurityLevel"
+              description: |-
+                The security profile its template has the settings of, `restricted` or `baseline`; absent
+                when it has a mix of the two.
             - type: "null"
           pods:
             type: array

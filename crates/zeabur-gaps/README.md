@@ -16,13 +16,13 @@ where the cause lies (the code, the configuration, the cluster, a component, an 
 registry) and who can remove it (you, a cluster administrator, the component's owner). See the
 `diagnose` module for the rules and their sources.
 
-## Incidents
+## Problems
 
-`incidents` reads the cluster's components (an ingress controller, cert-manager, cluster DNS,
-metrics-server, recognised by their labels) and nodes, and turns each one that is down into one
-incident with its blast radius: the services, domains and projects it reaches. `link` marks the
-diagnoses an incident explains, so a cluster's fault is not shown as each service's own. See the
-`incident` module for what each cause reaches.
+`problems` turns those diagnoses, the cluster's components (an ingress controller, cert-manager,
+cluster DNS, metrics-server, recognised by their labels) and its nodes into one list of what is
+wrong: each cause once, with the services and domains it reaches. A diagnosis that a cause in the
+cluster explains is not listed again, and services of a project that fail the same way are one
+line. `rank` puts what stops a service first. See the `problem` module for what each cause reaches.
 
 ## Route traces
 

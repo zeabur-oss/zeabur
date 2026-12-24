@@ -12,7 +12,7 @@ use zeabur_timeline::{Sources, Timeline, newest, of_workload};
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::incidents::allowed;
+use crate::problems::allowed;
 use crate::projects::not_found;
 
 pub(crate) async fn history(
