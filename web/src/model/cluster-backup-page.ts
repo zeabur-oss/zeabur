@@ -2,7 +2,7 @@
 // of backups and restores. The server concludes; this joins it.
 import type { Schemas } from "@/api/client"
 import { listItems } from "@/lib/status"
-import { covers, mainSchedule, takenAt } from "@/model/cluster-backups"
+import { covers, mainSchedule, scheduleSetup, takenAt } from "@/model/cluster-backups"
 
 type Data = Schemas.ClusterBackups
 type Point = Schemas.ProjectRestorePoint
@@ -202,6 +202,38 @@ export function causeOf(data: Data, rows: readonly ProjectRow[]): Cause {
     affected: kind === "data" ? failing.length : STOPS.includes(kind) ? stopped.length : 0,
     projects: failing.map((r) => r.project),
   }
+}
+
+export type NextStep =
+  | "updateKeys"
+  | "checkLocation"
+  | "addLocation"
+  | "addSchedule"
+  | "resume"
+  | "backupNow"
+  | "openVelero"
+  | "details"
+  | "openProject"
+
+const STEPS: Partial<Record<Cause["kind"], NextStep>> = {
+  serverDown: "openVelero",
+  noLocation: "addLocation",
+  noSchedule: "addSchedule",
+  paused: "resume",
+  failed: "details",
+  partial: "details",
+  data: "openProject",
+  waiting: "backupNow",
+  ok: "backupNow",
+}
+
+/** The one step for a cause. Only the schedule Zeabur set up can be resumed or run now. */
+export function nextStep(data: Data, cause: Cause): NextStep | undefined {
+  const step = STEPS[cause.kind]
+  if ((step === "resume" || step === "backupNow") && !mainSchedule(data))
+    return step === "resume" && scheduleSetup(data) === "none" ? "addSchedule" : undefined
+  if (cause.kind !== "location") return step
+  return cause.location?.problem === "accessDenied" ? "updateKeys" : "checkLocation"
 }
 
 export type HistoryEntry =

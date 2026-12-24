@@ -7,38 +7,9 @@ import { GateTip, type Gate } from "@/components/gate"
 import { ListRow } from "@/components/list-row"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
-import type { Cause } from "@/model/cluster-backup-page"
+import { nextStep, type Cause, type NextStep } from "@/model/cluster-backup-page"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
-
-export type NextStep =
-  | "updateKeys"
-  | "checkLocation"
-  | "addLocation"
-  | "addSchedule"
-  | "resume"
-  | "backupNow"
-  | "openVelero"
-  | "details"
-  | "openProject"
-
-const STEPS: Partial<Record<Cause["kind"], NextStep>> = {
-  serverDown: "openVelero",
-  noLocation: "addLocation",
-  noSchedule: "addSchedule",
-  paused: "resume",
-  failed: "details",
-  partial: "details",
-  data: "openProject",
-  waiting: "backupNow",
-  ok: "backupNow",
-}
-
-/** The one step for a cause. */
-function nextStep(cause: Cause): NextStep | undefined {
-  if (cause.kind !== "location") return STEPS[cause.kind]
-  return cause.location?.problem === "accessDenied" ? "updateKeys" : "checkLocation"
-}
 
 function what(t: Translate, cause: Cause): string {
   switch (cause.kind) {
@@ -99,7 +70,7 @@ export function CauseCard({
   const t = useT()
   const title = useTitle(cause)
   const detail = useDetail(cause, data)
-  const step = nextStep(cause)
+  const step = nextStep(data, cause)
   const writes = step === "backupNow" || step === "resume"
   const button = step ? (
     <Button

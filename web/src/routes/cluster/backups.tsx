@@ -14,14 +14,20 @@ import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { isNotInstalled, isRefused } from "@/lib/status"
-import { causeOf, projectRows, type Cause, type ProjectRow } from "@/model/cluster-backup-page"
+import {
+  causeOf,
+  projectRows,
+  type Cause,
+  type ProjectRow,
+  type NextStep,
+} from "@/model/cluster-backup-page"
 import {
   providerOf,
   scheduleForm,
   scheduleRequest,
   unreadableObjects,
 } from "@/model/cluster-backups"
-import { CauseCard, type NextStep } from "@/routes/cluster/backup-cause"
+import { CauseCard } from "@/routes/cluster/backup-cause"
 import { History } from "@/routes/cluster/backup-history"
 import { PlanDialog, type OnPlan, type Planning } from "@/routes/cluster/backup-plan"
 import { ProjectList } from "@/routes/cluster/backup-project-list"

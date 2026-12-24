@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { causeOf, historyOf, projectRows, rowsOfBackup } from "@/model/cluster-backup-page"
+import {
+  causeOf,
+  historyOf,
+  nextStep,
+  projectRows,
+  rowsOfBackup,
+} from "@/model/cluster-backup-page"
 
 const project = (name: string, patch: Partial<Schemas.BackupProject> = {}) =>
   ({
@@ -120,6 +126,13 @@ describe("the first line", () => {
     const whole = { ...failing, target: { kind: "namespace", name: "shop" } } as const
     const rows = projectRows([project("shop", { targets: [whole] }), project("tools")], [])
     expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
+  })
+
+  test("a schedule set up elsewhere is neither resumed nor run now from here", () => {
+    const paused = data("paused")
+    expect(nextStep(paused, causeOf(paused, []))).toBe("addSchedule")
+    const good = data("ok")
+    expect(nextStep(good, causeOf(good, []))).toBeUndefined()
   })
 
   test("a project that could not be read is not called safe", () => {
