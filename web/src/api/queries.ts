@@ -745,6 +745,21 @@ export const backupsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** A scan runs when an image changes, and about once a day after that. */
+export const serviceVulnerabilitiesQuery = (project: string, kind: string, name: string) =>
+  queryOptions({
+    queryKey: ["project", project, "vulnerabilities", kind, name],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceVulnerabilities(project, kind, name, { signal }),
+    staleTime: 60_000,
+  })
+
+export const clusterVulnerabilitiesQuery = queryOptions({
+  queryKey: ["cluster", "vulnerabilities"],
+  queryFn: async ({ signal }) => await zeabur.getClusterVulnerabilities({ signal }),
+  staleTime: 60_000,
+})
+
 export const projectAlertsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "alerts"],

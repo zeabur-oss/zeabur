@@ -21,6 +21,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
+import { VulnerableServices } from "@/components/vulnerable-services"
 import { useI18n, useT } from "@/i18n"
 import { dismissInstall, type Install, installOf, installs, startInstall } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
@@ -264,7 +265,7 @@ function Body({
         <ManagedElsewhere installation={installation} />
       ) : null}
       <Settings install={install} fresh={!installation} nameOf={nameOf} />
-      {installation ? <ComponentUsers id={component.id} /> : null}
+      {installation ? <InUse id={component.id} /> : null}
       <ComponentFacts entry={entry} parts={parts} />
       <div className="flex flex-wrap gap-2">
         <a
@@ -285,6 +286,11 @@ function Body({
       </div>
     </>
   )
+}
+
+/** What the component does now: the services it reports on, or the ones that use it. */
+function InUse({ id }: { id: string }) {
+  return id === "trivy-operator" ? <VulnerableServices /> : <ComponentUsers id={id} />
 }
 
 /** What is wrong, under way or to decide; nothing for a component that is fine. */

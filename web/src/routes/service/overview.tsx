@@ -35,6 +35,7 @@ import { Attention, Underway } from "@/routes/service/attention"
 import { Front, PrivateAddresses } from "@/routes/service/front"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { UsageGlance } from "@/routes/service/usage-glance"
+import { VulnerabilityFact } from "@/routes/service/vulnerabilities"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type OnTab = (place: ServicePlace) => void
@@ -185,6 +186,7 @@ function ServiceFacts({
           <CopyButton value={image} of={t("overview.image")} />
         </Fact>
       ) : null}
+      <VulnerabilityFact project={project} service={service} />
       {chain.length > 0 ? (
         <Fact label={t("overview.createdBy")}>
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
