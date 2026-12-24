@@ -46,8 +46,9 @@ export function formatDayTime(
     timeZone,
   }).format(date)
   const days = dayNumber(date, timeZone) - dayNumber(new Date(now), timeZone)
-  if (Math.abs(days) <= 1)
-    return `${new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day")} ${time}`
+  // "前天" has a word, "2 days ago" does not.
+  const near = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day")
+  if (!/\d/.test(near)) return `${near} ${time}`
   const day = new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",

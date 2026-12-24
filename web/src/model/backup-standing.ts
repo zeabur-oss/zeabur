@@ -18,11 +18,13 @@ const TONE = {
 } as const satisfies Record<Standing["state"], Tone>
 
 /** The headline: how far back the data can come, or why it cannot. */
-function headline(t: Translate, { state, restorableTo }: Standing, day: (iso: string) => string) {
+function headline(t: Translate, { backups }: Database, day: (iso: string) => string) {
+  const { state, restorableTo } = backups.standing
   if (restorableTo) return t("dbBackups.restorableTo", day(restorableTo))
   if (state === "unknown") return t("dbBackups.unknown")
   if (state === "waiting") return t("dbBackups.first")
-  if (state === "off" || state === "notInstalled") return t("backups.none")
+  if ((state === "off" || state === "notInstalled") && backups.runs.length === 0)
+    return t("backups.none")
   return t("dbBackups.nothing")
 }
 
@@ -50,7 +52,7 @@ export const backupStanding = (
   day: (iso: string) => string,
 ): { tone: Tone; headline: string; outlook: string } => ({
   tone: TONE[database.backups.standing.state],
-  headline: headline(t, database.backups.standing, day),
+  headline: headline(t, database, day),
   outlook: outlook(t, database, day),
 })
 

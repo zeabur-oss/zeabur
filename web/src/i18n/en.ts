@@ -3750,6 +3750,7 @@ export const en = {
   "dbBackups.offNone": "Data that is lost or deleted by mistake can't be recovered",
   "dbBackups.partlyRead": "Some backups couldn't be read, so there may be a newer one",
   "dbBackups.unread": "The backups couldn't be read. There may still be some",
+  "dbBackups.start": "Start backups",
   "dbBackups.adjust": "Change settings",
   "dbBackups.check": "Check settings",
   "dbBackups.settingsOf": (name: string) => `Backup settings of ${name}`,
@@ -3963,7 +3964,6 @@ export const en = {
   "db.backup.saidNow": (name: string, where: string) => `Back up ${name} to ${where} now.`,
   "db.backup.now": "Back up now",
   "db.backup.starting": "Ready once the database restarts with backups",
-  "db.backup.archiveFailing": "Archiving to the backup destination fails",
   "db.backup.archiveHint":
     "The S3 error is only in the backup plugin's log. Check the bucket name and the keys first.",
   "db.backup.planNow": (name: string) => `Back up ${name} now`,

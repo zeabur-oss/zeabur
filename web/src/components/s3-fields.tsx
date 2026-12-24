@@ -51,7 +51,6 @@ export function DestinationPicker({
   const t = useT()
   const found = useQuery(s3DestinationsQuery).data
   const items = listItems(found?.destinations) ?? []
-  const manualItem = { value: MANUAL, label: typed ?? t("s3d.manual") }
   const usable = found !== undefined && !found.canUseKeys.denied
   const started = useFirstPick(
     usable && blank && value === undefined ? items[0] : undefined,
@@ -59,25 +58,19 @@ export function DestinationPicker({
   )
   if (items.length === 0 && value === undefined)
     return found ? <NothingToPick found={found} /> : null
-  if (!usable)
-    return (
-      <FormField label={t("s3d.pick")} hint={found && t("s3d.denied", found.namespace)}>
-        <Select size="sm" disabled value={MANUAL} items={[manualItem]} />
-      </FormField>
-    )
+  const denied = found?.canUseKeys.denied ? t("s3d.denied", found.namespace) : undefined
+  const choices = usable ? items.map((d) => ({ value: d.name, label: d.name })) : []
   return (
-    <FormField
-      label={t("s3d.pick")}
-      hint={value === undefined ? undefined : t("s3d.copied", value)}
-    >
+    <FormField label={t("s3d.pick")} hint={denied ?? (value && t("s3d.copied", value))}>
       <Select
         size="sm"
+        disabled={!usable}
         value={value ?? MANUAL}
         onValueChange={(name) => {
           started.current = true
           onPick(items.find((d) => d.name === name))
         }}
-        items={[...items.map((d) => ({ value: d.name, label: d.name })), manualItem]}
+        items={[...choices, { value: MANUAL, label: typed ?? t("s3d.manual") }]}
       />
     </FormField>
   )

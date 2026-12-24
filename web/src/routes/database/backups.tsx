@@ -160,14 +160,7 @@ function Actions({ project, database, onOpen, start }: TabProps & { start: Backu
         </GateTip>
       ) : null}
       {changeable && !backupsOn(database) ? (
-        <>
-          <GateTip gate={gate}>
-            <Button variant="secondary" onClick={settings}>
-              {t("dbBackups.adjust")}
-            </Button>
-          </GateTip>
-          <StartButton project={project} database={database} target={start} onSettings={settings} />
-        </>
+        <StartButtons project={project} database={database} target={start} onSettings={settings} />
       ) : null}
       {backupsOn(database) ? <BackUpNow project={project} database={database} /> : null}
       {changeable && state === "failing" && ownBackups(database) ? (
@@ -180,7 +173,7 @@ function Actions({ project, database, onOpen, start }: TabProps & { start: Backu
 }
 
 /** Starts backups with the settings the card shows; without a place for them, asks for one. */
-function StartButton({
+function StartButtons({
   project,
   database,
   target,
@@ -195,7 +188,12 @@ function StartButton({
   const gate = useGate(project, "changeDatabases")
   const planner = useDraftPlanner(project)
   const start = useStartBackups(project, database, target)
-  const ready = target.destination !== undefined && !ownBackups(database)
+  if (target.destination === undefined || ownBackups(database))
+    return (
+      <GateTip gate={gate}>
+        <Button onClick={onSettings}>{t("db.backup.setUp")}</Button>
+      </GateTip>
+    )
   const plan = () => {
     const { request, plan } = start()
     planner.ask(request, plan)
@@ -203,7 +201,12 @@ function StartButton({
   return (
     <>
       <GateTip gate={gate}>
-        <Button onClick={ready ? plan : onSettings}>{t("db.backup.setUp")}</Button>
+        <Button variant="secondary" onClick={onSettings}>
+          {t("dbBackups.adjust")}
+        </Button>
+      </GateTip>
+      <GateTip gate={gate}>
+        <Button onClick={plan}>{t("dbBackups.start")}</Button>
       </GateTip>
       {planner.dialog}
     </>
@@ -214,12 +217,9 @@ function BackUpNow({ project, database }: { project: string; database: Database 
   const t = useT()
   const planner = useDraftPlanner(project)
   const gate = useGate(project, "backUpDatabases")
-  if (!database.backupAbilities?.onDemand) return null
-  const waits = database.backups.archiveFailure
-    ? t("db.backup.archiveFailing")
-    : database.backups.ready
-      ? undefined
-      : t("db.backup.starting")
+  // A base backup needs the log that is not archived, so it would fail too.
+  if (!database.backupAbilities?.onDemand || database.backups.archiveFailure) return null
+  const waits = database.backups.ready ? undefined : t("db.backup.starting")
   const plan = () =>
     planner.ask(zeabur.planDatabaseBackupNow(project, database.engine, database.name), {
       title: t("db.backup.planNow", database.name),

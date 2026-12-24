@@ -3395,6 +3395,7 @@ export const zhCN: Messages = {
   "dbBackups.offNone": "数据丢失或误删时，将无法找回",
   "dbBackups.partlyRead": "有些备份读取不到，可能还有更新的备份",
   "dbBackups.unread": "读取不到备份，不代表没有备份",
+  "dbBackups.start": "开始备份",
   "dbBackups.adjust": "调整设置",
   "dbBackups.check": "检查设置",
   "dbBackups.settingsOf": (name) => `${name} 的备份设置`,
@@ -3590,7 +3591,6 @@ export const zhCN: Messages = {
   "db.backup.saidNow": (name, where) => `立即把 ${name} 备份到 ${where}。`,
   "db.backup.now": "立即备份",
   "db.backup.starting": "数据库应用备份设置并重启后就能使用",
-  "db.backup.archiveFailing": "备份目的地写入失败",
   "db.backup.archiveHint":
     "S3 返回的错误只记录在备份插件的日志中。请先确认存储桶名称和密钥是否正确。",
   "db.backup.planNow": (name) => `立即备份 ${name}`,

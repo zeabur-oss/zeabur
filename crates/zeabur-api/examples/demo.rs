@@ -1878,7 +1878,7 @@ fn pg_backups() -> Vec<DynamicObject> {
     }));
     let schedule = from(json!({
         "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
-        "metadata": {"name": "pg-backups", "namespace": "lab", "labels": labels},
+        "metadata": {"name": "pg-scheduled", "namespace": "lab", "labels": labels},
         "spec": {"schedule": "0 0 2 * * *", "cluster": {"name": "pg"}, "method": "plugin",
             "pluginConfiguration": {"name": "barman-cloud.cloudnative-pg.io"}}
     }));
@@ -1966,7 +1966,8 @@ fn k8up() -> Vec<DynamicObject> {
             "spec": {"backend": backend, "snapshot": "3f9a6c1e7b2d4a58",
                 "restoreMethod": {"folder": {"claimName": "data-redis-0-copy"}}},
             "status": {"conditions": [{"type": "Completed", "status": "True",
-                "reason": "Succeeded", "lastTransitionTime": minutes_ago(88)}]}
+                "reason": "Succeeded", "message": "the job succeeded",
+                "lastTransitionTime": minutes_ago(88)}]}
         })),
     ]
     .into_iter()
@@ -3024,6 +3025,19 @@ fn s3_destinations(s: &mut State) {
                                  "zeabur.com/s3-destination-keys":
                                      "AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY"},
                              "resourceVersion": "22"},
+                "type": "Opaque"
+            })),
+            key_count: 3,
+        });
+    }
+    if let Some(lab) = s.objects.get_mut("lab") {
+        lab.secrets.push(SecretSummary {
+            secret: from(json!({
+                "metadata": {"name": "pg-backups-s3", "namespace": "lab", "labels": labels,
+                             "annotations": {
+                                 "zeabur.com/s3-destination-keys":
+                                     "ACCESS_KEY_ID,SECRET_ACCESS_KEY"},
+                             "resourceVersion": "23"},
                 "type": "Opaque"
             })),
             key_count: 3,
