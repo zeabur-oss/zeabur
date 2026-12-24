@@ -25,6 +25,7 @@
     { "file": "src/routes/project/create-service.tsx", "exports": ["CreateServicePage"] },
     { "file": "src/routes/project/create-template.tsx", "exports": ["TemplatePage"] },
     { "file": "src/routes/project/create.tsx", "exports": ["CreatePage"] },
+    { "file": "src/routes/project/changes.tsx", "exports": ["ChangesPage"] },
     { "file": "src/routes/project/objects.tsx", "exports": ["ObjectsPage"] },
     { "file": "src/routes/project/page.tsx", "exports": ["ProjectPage"] },
     { "file": "src/routes/project/settings.tsx", "exports": ["ProjectSettingsPage"] },

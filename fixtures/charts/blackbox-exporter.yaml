@@ -6,11 +6,12 @@ metadata:
   name: blackbox-exporter-prometheus-blackbox-exporter
   namespace: observability
   labels:
-    helm.sh/chart: prometheus-blackbox-exporter-11.20.2
+    helm.sh/chart: prometheus-blackbox-exporter-12.2.0
     app.kubernetes.io/name: prometheus-blackbox-exporter
     app.kubernetes.io/instance: blackbox-exporter
-    app.kubernetes.io/version: "v0.29.1"
+    app.kubernetes.io/version: "v0.30.0"
     app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: false
 
 ---
 # Source: prometheus-blackbox-exporter/templates/configmap.yaml
@@ -20,10 +21,10 @@ metadata:
   name: blackbox-exporter-prometheus-blackbox-exporter
   namespace: observability
   labels:
-    helm.sh/chart: prometheus-blackbox-exporter-11.20.2
+    helm.sh/chart: prometheus-blackbox-exporter-12.2.0
     app.kubernetes.io/name: prometheus-blackbox-exporter
     app.kubernetes.io/instance: blackbox-exporter
-    app.kubernetes.io/version: "v0.29.1"
+    app.kubernetes.io/version: "v0.30.0"
     app.kubernetes.io/managed-by: Helm
 data:
   blackbox.yaml: |
@@ -50,10 +51,10 @@ metadata:
   name: blackbox-exporter-prometheus-blackbox-exporter
   namespace: observability
   labels:
-    helm.sh/chart: prometheus-blackbox-exporter-11.20.2
+    helm.sh/chart: prometheus-blackbox-exporter-12.2.0
     app.kubernetes.io/name: prometheus-blackbox-exporter
     app.kubernetes.io/instance: blackbox-exporter
-    app.kubernetes.io/version: "v0.29.1"
+    app.kubernetes.io/version: "v0.30.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   type: ClusterIP
@@ -75,10 +76,10 @@ metadata:
   name: blackbox-exporter-prometheus-blackbox-exporter
   namespace: observability
   labels:
-    helm.sh/chart: prometheus-blackbox-exporter-11.20.2
+    helm.sh/chart: prometheus-blackbox-exporter-12.2.0
     app.kubernetes.io/name: prometheus-blackbox-exporter
     app.kubernetes.io/instance: blackbox-exporter
-    app.kubernetes.io/version: "v0.29.1"
+    app.kubernetes.io/version: "v0.30.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -95,25 +96,26 @@ spec:
   template:
     metadata:
       labels:
-        helm.sh/chart: prometheus-blackbox-exporter-11.20.2
-        app.kubernetes.io/name: prometheus-blackbox-exporter
         app.kubernetes.io/instance: blackbox-exporter
-        app.kubernetes.io/version: "v0.29.1"
         app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: prometheus-blackbox-exporter
+        app.kubernetes.io/version: v0.30.0
       annotations:
         checksum/config: 8ef369f00ab117747b758fece2091a5490fa2e9f4766aa96355f95df1e25db78
     spec:
       automountServiceAccountToken: false
       serviceAccountName: blackbox-exporter-prometheus-blackbox-exporter
       restartPolicy: Always
+      terminationGracePeriodSeconds: 30
       securityContext:
+        runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
       
       containers:
       
       - name: blackbox-exporter
-        image: quay.io/prometheus/blackbox-exporter:v0.29.1@sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13
+        image: quay.io/prometheus/blackbox-exporter:v0.30.0@sha256:d3ba6493692667093eba46635d7ab4ea31bc462825572990faac0bb824bdbd95
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
@@ -124,6 +126,8 @@ spec:
           runAsGroup: 1000
           runAsNonRoot: true
           runAsUser: 1000
+          seccompProfile:
+            type: RuntimeDefault
         args:
         - "--config.file=/config/blackbox.yaml"
         resources:

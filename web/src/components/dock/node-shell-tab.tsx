@@ -51,7 +51,10 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
           start.reset()
           if (!pod) closeTab(id)
         }}
-        onApplied={(created) => setNodeShellPod(id, created)}
+        onApplied={(created) => {
+          setNodeShellPod(id, created)
+          start.reset()
+        }}
       />
     )
   if (start.isError)

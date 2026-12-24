@@ -13,13 +13,13 @@ spec:
     resources:
       requests: {storage: 10Gi}
   extraArgs:
-    # Caches stop at 128MiB instead of 60% of the limit.
-    memory.allowedBytes: 128MiB
+    # Caches follow the memory limit, so raising the limit raises them too.
+    memory.allowedPercent: "30"
     search.maxConcurrentRequests: "2"
     defaultParallelReaders: "2"
   resources:
     requests: {cpu: 50m, memory: 64Mi}
-    limits: {memory: 384Mi}
+    limits: {memory: 768Mi}
 ---
 # One collector per node, reading container logs.
 apiVersion: operator.victoriametrics.com/v1
@@ -59,27 +59,3 @@ spec:
   resources:
     requests: {cpu: 20m, memory: 16Mi}
     limits: {memory: 128Mi}
----
-# Only the collector, the metrics stack's vmagent (the operator's scrape of
-# /metrics) and Zeabur Proxy in the zeabur namespace reach the log store.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: victoria-logs
-  namespace: observability
-spec:
-  podSelector:
-    matchLabels: {app.kubernetes.io/name: vlsingle, app.kubernetes.io/instance: victoria-logs}
-  policyTypes: [Ingress]
-  ingress:
-    - ports: [{port: 9428, protocol: TCP}]
-      from:
-        - podSelector:
-            matchLabels: {app.kubernetes.io/name: vlagent, app.kubernetes.io/instance: collector}
-        - podSelector:
-            matchLabels: {app.kubernetes.io/name: vmagent}
-        # Both selectors: anyone can label a pod in their own namespace.
-        - namespaceSelector:
-            matchLabels: {kubernetes.io/metadata.name: zeabur}
-          podSelector:
-            matchLabels: {app.kubernetes.io/name: zeabur-proxy}
