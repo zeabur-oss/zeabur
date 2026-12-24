@@ -1051,7 +1051,7 @@ pub async fn read(target: Target<'_>, path: &FilePath, limit: u64) -> Result<Vec
 /// # Errors
 ///
 /// When `body` is not `size` bytes or fails, or the command fails.
-pub async fn upload<E: std::fmt::Display>(
+pub async fn upload<E: std::fmt::Display + Send>(
     target: Target<'_>,
     folder: &FilePath,
     name: &str,
@@ -1132,7 +1132,7 @@ pub async fn upload<E: std::fmt::Display>(
 /// # Errors
 ///
 /// As [`upload`], and when the file does not exist.
-pub async fn replace<E: std::fmt::Display>(
+pub async fn replace<E: std::fmt::Display + Send>(
     target: Target<'_>,
     path: &FilePath,
     size: u64,

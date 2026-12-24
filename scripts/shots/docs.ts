@@ -807,7 +807,7 @@ test("terminal-connected", async ({ page, shot }) => {
   await shot({ clip: "body" })
 })
 test("terminal-no-shell", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/services/Deployment/error-pages", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
   await page.locator("section[aria-labelledby=replicas] li button").first().click()
   await expect(

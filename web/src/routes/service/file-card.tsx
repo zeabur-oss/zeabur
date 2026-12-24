@@ -26,8 +26,9 @@ function noteOf(t: Translate, { kind, object, lost }: Mount): string {
 }
 
 /** What happens to the files of a mount. */
-export function FileNote({ mount }: { mount: Mount }) {
+export function FileNote({ mount }: { mount?: Mount }) {
   const t = useT()
+  if (!mount) return null
   // A ConfigMap's and a Secret's files are read-only in every pod, and edited through the object.
   const readOnly = mount.readOnly && sourceOf(mount) === undefined
   return (

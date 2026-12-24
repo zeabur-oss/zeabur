@@ -42,14 +42,16 @@ test("a file is edited where it is shown, and typed text is not lost by leaving"
   await page.goto(`${web}?tab=files&path=/app&file=server.js`)
   await panel(page).getByRole("button", { name: "Edit file" }).click()
   const contents = panel(page).getByRole("textbox", { name: "Contents of server.js" })
-  await contents.fill("console.log(1)\n")
+  // The demo keeps what an earlier run wrote.
+  const text = `console.log(${Date.now()})`
+  await contents.fill(`${text}\n`)
   await page.getByRole("tab", { name: "Overview" }).click()
   const leave = page.getByRole("dialog", { name: "Leave without saving?" })
   await leave.getByRole("button", { name: "Stay" }).click()
-  await expect(contents).toHaveValue("console.log(1)\n")
+  await expect(contents).toHaveValue(`${text}\n`)
   await panel(page).getByRole("button", { name: "Save", exact: true }).click()
   await expect(contents).toBeHidden()
-  await expect(panel(page).getByText("console.log(1)")).toBeVisible()
+  await expect(panel(page).getByText(text)).toBeVisible()
 })
 
 test("a config file's file is saved as a reviewed change of the config file", async ({ page }) => {

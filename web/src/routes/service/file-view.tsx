@@ -3,12 +3,12 @@ import { useBlocker } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
-import { toProblem, type Problem as ProblemBody } from "@/api/client"
+import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
 import { previewQuery, refreshFiles, type Place } from "@/api/files"
 import { queryClient } from "@/api/queries"
 import { useDataObject } from "@/components/data-object"
 import { useSize, WriteButton } from "@/components/file-manager"
-import { useGateReason, useGates, useHereGate } from "@/components/gate"
+import { useGate, useGateReason, useHereGate } from "@/components/gate"
 import { LeaveDialog } from "@/components/leave-dialog"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
@@ -115,7 +115,7 @@ function Shown({
             </>
           )}
         </FileBar>
-        {problem}
+        {text === undefined ? null : problem}
         {text === undefined ? (
           children
         ) : (
@@ -132,7 +132,7 @@ function Shown({
           </div>
         )}
       </FileCard>
-      {mount ? <FileNote mount={mount} /> : null}
+      <FileNote mount={mount} />
       {dialog}
       {leaving.status === "blocked" ? (
         <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
@@ -186,8 +186,9 @@ function useSaveFile(place: Place, path: string, original: string, onSaved: () =
   return { busy, problem, run }
 }
 
-function SaveFailed({ problem }: { problem: SaveProblem }) {
+function SaveFailed({ problem }: { problem?: SaveProblem }) {
   const t = useT()
+  if (!problem) return null
   return (
     <div className="p-4">
       {problem === "changed" ? (
@@ -211,7 +212,7 @@ function PlainFile({ place, files, path, whose, mount, onOpen }: ViewProps & { m
   const why = useGateReason()(useHereGate("openTerminal"))
   // A link may lead to a file of another mount.
   const holder = preview.data ? mountOf(files.mounts, preview.data.path) : mount
-  const editable = original !== undefined && holder?.readOnly === false
+  const edit = holder?.readOnly === false ? original : undefined
   return (
     <Shown
       files={files}
@@ -220,34 +221,43 @@ function PlainFile({ place, files, path, whose, mount, onOpen }: ViewProps & { m
       mount={holder}
       typed={typed}
       save={{ label: t("draft.save"), busy: save.busy, run: (text) => void save.run(text) }}
-      problem={
-        save.problem && typed.text !== undefined ? <SaveFailed problem={save.problem} /> : undefined
-      }
+      problem={<SaveFailed problem={save.problem} />}
       actions={
         <>
-          {editable ? (
-            <WriteButton
-              why={why}
-              label={t("files.editFile")}
-              onClick={() => typed.setText(toLineFeeds(original))}
-            />
-          ) : null}
+          <EditFile text={edit} why={why} onText={typed.setText} />
           {preview.isError ? null : <Download place={place} path={path} />}
         </>
       }
       onOpen={onOpen}
     >
       <Contents reading={preview.isPending} error={preview.error} text={original}>
-        {preview.data?.tooLarge ? <TooLarge bytes={preview.data.size} /> : t("files.binary")}
+        <NoText data={preview.data} />
       </Contents>
     </Shown>
   )
 }
 
-function TooLarge({ bytes }: { bytes: number }) {
+/** Opens a file's text to be edited; nothing when it has none, or may not be written. */
+function EditFile({
+  text,
+  why,
+  onText,
+}: {
+  text?: string
+  why?: string
+  onText: (text: string) => void
+}) {
+  const t = useT()
+  if (text === undefined) return null
+  return (
+    <WriteButton why={why} label={t("files.editFile")} onClick={() => onText(toLineFeeds(text))} />
+  )
+}
+
+function NoText({ data }: { data?: Schemas.FilePreview }) {
   const t = useT()
   const size = useSize()
-  return t("files.tooLarge", size(bytes))
+  return data?.tooLarge ? t("files.tooLarge", size(data.size)) : t("files.binary")
 }
 
 /** A file's text; `children` says why there is none. */
@@ -277,6 +287,29 @@ function Contents({
   )
 }
 
+function Reveal({
+  visible,
+  onVisible,
+}: {
+  visible: boolean
+  onVisible: (visible: boolean) => void
+}) {
+  const t = useT()
+  return (
+    <Button variant="outline" size="sm" onClick={() => onVisible(!visible)}>
+      {t(visible ? "files.hideContents" : "files.showContents")}
+    </Button>
+  )
+}
+
+/** Why the person cannot change the object, in a sentence. */
+function useWhyNot(project: string, source: Source, managed?: string) {
+  const t = useT()
+  const gate = useGate(project, source.kind === "Secret" ? "changeSecrets" : "changeConfig")
+  const reason = useGateReason()(gate)
+  return managed ? t("ops.managedEdit", managed) : reason
+}
+
 /** A file made of a ConfigMap's or Secret's key: saving is a reviewed change of the object. */
 function KeyFile({
   place,
@@ -293,13 +326,11 @@ function KeyFile({
   const [visible, setVisible] = useState(!secret)
   const data = useDataObject(place.project, source.kind, source.name, { enabled: visible })
   const key = keyOf(mount, path)
-  const original = Object.hasOwn(data.values, key) ? data.values[key] : undefined
+  const original = new Map(Object.entries(data.values)).get(key)
+  const unreadable = visible && !data.pending && original === undefined
   const typed = useTyped(original)
   const { plan, dialog } = usePlanner(place.project, () => typed.setText(undefined), true)
-  const gates = useGates(place.project)
-  const reason = useGateReason()
-  const gate = gates(secret ? "changeSecrets" : "changeConfig")
-  const why = data.managed ? t("ops.managedEdit", data.managed) : reason(gate)
+  const why = useWhyNot(place.project, source, data.managed)
   const save = (text: string) =>
     void plan({
       title: t("title.data", kindName(t, source.kind), source.name),
@@ -323,19 +354,13 @@ function KeyFile({
       dialog={dialog}
       actions={
         <>
-          {secret ? (
-            <Button variant="outline" size="sm" onClick={() => setVisible(!visible)}>
-              {t(visible ? "files.hideContents" : "files.showContents")}
+          {secret ? <Reveal visible={visible} onVisible={setVisible} /> : null}
+          <EditFile text={original} why={why} onText={typed.setText} />
+          {unreadable ? (
+            <Button variant="outline" size="sm" onClick={() => onEdit(source)}>
+              {t("files.edit", source.name)}
             </Button>
           ) : null}
-          <EditKey
-            text={original}
-            why={why}
-            source={source}
-            ready={visible && !data.pending}
-            onText={typed.setText}
-            onObject={() => onEdit(source)}
-          />
           {secret ? null : <Download place={place} path={path} />}
         </>
       }
@@ -349,38 +374,5 @@ function KeyFile({
         <Say>{t("files.contentsHidden")}</Say>
       )}
     </Shown>
-  )
-}
-
-/** Edits a key's text here, and a key that is not text in the object's own editor. */
-function EditKey({
-  text,
-  why,
-  source,
-  ready,
-  onText,
-  onObject,
-}: {
-  text?: string
-  why?: string
-  source: Source
-  ready: boolean
-  onText: (text: string) => void
-  onObject: () => void
-}) {
-  const t = useT()
-  if (text !== undefined)
-    return (
-      <WriteButton
-        why={why}
-        label={t("files.editFile")}
-        onClick={() => onText(toLineFeeds(text))}
-      />
-    )
-  if (!ready) return null
-  return (
-    <Button variant="outline" size="sm" onClick={onObject}>
-      {t("files.edit", source.name)}
-    </Button>
   )
 }

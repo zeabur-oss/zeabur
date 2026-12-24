@@ -17,7 +17,7 @@ import { isRefusal } from "@/components/refused"
 import { useT } from "@/i18n"
 import { FileBar, GoTo } from "@/routes/service/file-bar"
 import { FileCard, FileNote, Say } from "@/routes/service/file-card"
-import { mountOf, sourceOf, type Entry, type Files, type Mount } from "@/routes/service/file-paths"
+import { mountOf, sourceOf, type Files, type Mount } from "@/routes/service/file-paths"
 import { RefusedFiles } from "@/routes/service/file-states"
 import { EntryTable, type Dialogs } from "@/routes/service/file-tables"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -26,11 +26,15 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-sys
 const kernel = ["proc", "sys", "dev"]
 
 /** The top folder leaves out what the kernel shows as files. */
-const shownIn = (path: string, entries: Entry[]) =>
-  path === "/" ? entries.filter((e) => !kernel.includes(e.name)) : entries
+const shownIn = (path: string, list?: Schemas.FileList) => {
+  const entries = list?.items ?? []
+  return path === "/" ? entries.filter((e) => !kernel.includes(e.name)) : entries
+}
 
 /** A list this long gets a filter. */
 const FILTERED = 12
+
+const takesFiles = (mount?: Mount) => mount !== undefined && !mount.readOnly
 
 export function FolderView({
   place,
@@ -58,31 +62,20 @@ export function FolderView({
   })
   const mount = mountOf(files.mounts, path)
   const why = useGateReason()(useHereGate("openTerminal"))
-  const writable = mount !== undefined && !mount.readOnly
+  const takes = takesFiles(mount) && !why && list.isSuccess
   const upload = (chosen: File[]) => onDialog({ kind: "upload", files: chosen })
-  const items = shownIn(path, list.data?.items ?? [])
-  const total = list.data?.totalSize ?? 0
+  const items = shownIn(path, list.data)
   return (
     <>
-      <DropZone path={path} onFiles={writable && !why && list.isSuccess ? upload : undefined}>
+      <DropZone path={path} onFiles={takes ? upload : undefined}>
         <FileCard>
           <FileBar whose={whose} path={path} onOpen={onOpen}>
             <GoTo files={files} onOpen={onOpen} />
             <FolderActions mount={mount} why={why} onFiles={upload} onDialog={onDialog} />
           </FileBar>
-          {total > FILTERED || filter ? (
-            <div className="px-3 py-2">
-              <FilterField value={filter} onChange={setFilter} label={t("files.filter")} />
-            </div>
-          ) : null}
+          <NameFilter total={list.data?.totalSize} value={filter} onChange={setFilter} />
           {list.isPending || list.isError ? (
-            <div className="p-4">
-              {list.isPending ? (
-                <LoadingRows label={t("files.loading")} />
-              ) : (
-                <FolderProblem error={list.error} project={place.project} />
-              )}
-            </div>
+            <Unlisted error={list.error} project={place.project} />
           ) : (
             <EntryTable
               place={place}
@@ -95,11 +88,29 @@ export function FolderView({
               onDialog={onDialog}
             />
           )}
-          {list.data ? <Capped list={list.data} shown={items.length} /> : null}
+          <Capped list={list.data} shown={items.length} />
         </FileCard>
       </DropZone>
-      {mount ? <FileNote mount={mount} /> : null}
+      <FileNote mount={mount} />
     </>
+  )
+}
+
+function NameFilter({
+  total = 0,
+  value,
+  onChange,
+}: {
+  total?: number
+  value: string
+  onChange: (value: string) => void
+}) {
+  const t = useT()
+  if (total <= FILTERED && !value) return null
+  return (
+    <div className="px-3 py-2">
+      <FilterField value={value} onChange={onChange} label={t("files.filter")} />
+    </div>
   )
 }
 
@@ -118,7 +129,7 @@ function FolderActions({
   const t = useT()
   const source = sourceOf(mount)
   const picker = useFilePicker(onFiles)
-  const writable = mount !== undefined && !mount.readOnly
+  const writable = takesFiles(mount)
   const menu = source ? (
     <MenuItem onClick={() => onDialog({ kind: "editor", source })}>
       <PencilSimpleIcon aria-hidden="true" />
@@ -220,8 +231,9 @@ function DropZone({
 }
 
 /** A list the server cut short says so. */
-function Capped({ list, shown }: { list: Schemas.FileList; shown: number }) {
+function Capped({ list, shown }: { list?: Schemas.FileList; shown: number }) {
   const t = useT()
+  if (!list) return null
   if (!list.more && list.items.length >= list.totalSize) return null
   return (
     <p className="flex items-center gap-1 px-4 py-2 type-meta text-secondary">
@@ -235,8 +247,19 @@ function Capped({ list, shown }: { list: Schemas.FileList; shown: number }) {
   )
 }
 
-function FolderProblem({ error, project }: { error: unknown; project: string }) {
-  const problem = toProblem(error)
-  if (isRefusal(problem)) return <RefusedFiles project={project} problem={problem} />
-  return <Problem problem={problem} />
+/** A folder that is being read, or could not be. */
+function Unlisted({ error, project }: { error: unknown; project: string }) {
+  const t = useT()
+  const problem = error ? toProblem(error) : undefined
+  return (
+    <div className="p-4">
+      {!problem ? (
+        <LoadingRows label={t("files.loading")} />
+      ) : isRefusal(problem) ? (
+        <RefusedFiles project={project} problem={problem} />
+      ) : (
+        <Problem problem={problem} />
+      )}
+    </div>
+  )
 }
