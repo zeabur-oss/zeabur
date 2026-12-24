@@ -158,7 +158,7 @@ describe("node items", () => {
     const [item, ...rest] = nodeItems(t, says, { attention: [group({})] })
     expect(rest).toEqual([])
     expect(item?.text).toContain("a ")
-    expect(item?.detail).toContain("Memory at 169%, cpu at 105%.")
+    expect(item?.detail).toContain("Memory at 169% and cpu at 105%.")
     expect(item?.members).toBeUndefined()
   })
 

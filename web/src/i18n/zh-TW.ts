@@ -335,6 +335,7 @@ export const zhTW: Messages = {
   "node.noRoom.fix": "調低上面服務的保留量，或新增伺服器。",
   "node.facts": (facts) => `${facts.join("，")}。`,
   "node.also": (facts) => `另外，${facts.join("，")}。`,
+  "node.words": (words) => words.join("，"),
   "node.view": (node) => `檢視 ${node}`,
   "node.notFound": (node) => `叢集中沒有名為 ${node} 的伺服器。`,
   "node.yamlOf": (node) => `${node} 的 YAML`,

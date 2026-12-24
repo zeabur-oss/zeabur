@@ -27,6 +27,7 @@ test("a server's page, terminal and menu are each reached with the keyboard", as
   await expect(terminal).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(terminal).toBeHidden()
+  await expect(card.getByRole("button", { name: "Server terminal on vps-3" })).toBeFocused()
 
   await page.keyboard.press("Tab")
   await expect(card.getByRole("button", { name: "Actions for vps-3" })).toBeFocused()
@@ -34,6 +35,7 @@ test("a server's page, terminal and menu are each reached with the keyboard", as
   await page.getByRole("menuitem", { name: "View YAML" }).click()
   await expect(page.getByRole("dialog", { name: "YAML of vps-3" })).toContainText("kind: Node")
   await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toBeHidden()
   await expect(page).toHaveURL(/\/cluster$/)
 
   await link.focus()
@@ -52,9 +54,8 @@ test("the list of servers stays chosen after a reload", async ({ page }) => {
 
 test("a figure that was not read is not zero", async ({ page }) => {
   await page.route("**/api/v1/cluster/nodes", async (route) => {
-    // Without the validator the answer always has a body.
-    const { "if-none-match": _, ...headers } = route.request().headers()
-    const response = await route.fetch({ headers })
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
     const answer = await response.json()
     for (const node of answer.items) delete node.disk
     await route.fulfill({ response, json: answer })

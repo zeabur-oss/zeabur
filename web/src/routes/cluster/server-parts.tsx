@@ -45,7 +45,7 @@ export function serverState(t: Translate, node: NodeView): { health: Health; wor
         return t(`node.word.${issue.kind}`)
     }
   })
-  return { health: worst.health, words: [...new Set(words)].join(t("common.sep")) }
+  return { health: worst.health, words: t("node.words", [...new Set(words)]) }
 }
 
 export function ServerState({ node, className }: { node: NodeView; className?: string }) {

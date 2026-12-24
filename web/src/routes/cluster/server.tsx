@@ -115,7 +115,7 @@ function Room({ node }: { node: NodeView }) {
   const placed = podsOf(node.requests)
   const most = podsOf(node.allocatable)
   return (
-    <StatGroup>
+    <StatGroup className="grid-cols-2 lg:grid-cols-4">
       {ROOMS.map((room) => {
         const fill = nodeFill(node, room)
         return (
