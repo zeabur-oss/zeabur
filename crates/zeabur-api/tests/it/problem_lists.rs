@@ -4,17 +4,22 @@
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::pin::Pin;
 
+    use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
+    use zeabur_api::resolve::{Resolve, Resolved};
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node, Pod, Service};
     use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, send};
-    use crate::support::{of_replica_set, replica_set};
+    use crate::common::send;
+    use crate::support::{TestApi, of_replica_set, replica_set};
+
+    const SERVED_ON: &str = "203.0.113.10";
 
     fn from<T: serde::de::DeserializeOwned>(value: Value) -> T {
         serde_json::from_value(value).unwrap()
@@ -47,7 +52,8 @@ mod tests {
                     "tls": [{"hosts": ["shop.example.test"], "secretName": "web-tls"}],
                     "rules": [{"host": "shop.example.test", "http": {"paths": [{"path": "/",
                         "pathType": "Prefix",
-                        "backend": {"service": {"name": "web", "port": {"number": 80}}}}]}}]}
+                        "backend": {"service": {"name": "web", "port": {"number": 80}}}}]}}]},
+                "status": {"loadBalancer": {"ingress": [{"ip": SERVED_ON}]}}
             }))],
             ..NamespaceObjects::default()
         }
@@ -108,16 +114,20 @@ mod tests {
         })
     }
 
+    /// With the domain pointing at the address the Ingress is served on.
     async fn list(cluster: &MemoryCluster, of: &str) -> Value {
-        let (status, list) = send(
-            &app(cluster),
-            "GET",
-            &format!("/api/v1/{of}/problems"),
-            None,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{list}");
-        list
+        let dns = [("shop.example.test".to_owned(), vec![SERVED_ON.to_owned()])];
+        list_of(&TestApi::new(cluster).with_dns(dns.into()).router(), of).await
+    }
+
+    async fn list_of(app: &Router, of: &str) -> Value {
+        get(app, &format!("/api/v1/{of}/problems")).await
+    }
+
+    async fn get(app: &Router, path: &str) -> Value {
+        let (status, answer) = send(app, "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer
     }
 
     fn ids(list: &Value) -> Vec<&str> {
@@ -329,6 +339,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_domain_that_does_not_work_is_listed_as_its_service_tells_it() {
+        for (answers, severity) in [
+            (BTreeMap::new(), "fail"),
+            (
+                [(
+                    "shop.example.test".to_owned(),
+                    vec!["198.51.100.7".to_owned()],
+                )]
+                .into(),
+                "warn",
+            ),
+        ] {
+            let app = TestApi::new(&healthy()).with_dns(answers).router();
+            let project = list_of(&app, "projects/shop").await;
+            assert_eq!(project["items"].as_array().unwrap().len(), 1, "{project}");
+            let problem = &project["items"][0];
+            assert_eq!(problem["diagnosis"]["severity"], severity);
+            assert_eq!(problem["domains"], json!(["shop.example.test"]));
+            assert_eq!(problem["services"][0]["name"], "web");
+
+            let service = "/api/v1/projects/shop/services/deployment/web/trace";
+            let service = get(&app, service).await;
+            assert_eq!(service["diagnoses"], json!([problem["diagnosis"]]));
+            assert_eq!(list_of(&app, "cluster").await["items"], project["items"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_domain_whose_lookup_did_not_answer_is_unchecked_and_no_problem() {
+        struct Silent;
+
+        impl Resolve for Silent {
+            fn resolve<'a>(
+                &'a self,
+                _name: &'a str,
+            ) -> Pin<Box<dyn Future<Output = Resolved> + Send + 'a>> {
+                Box::pin(async { Resolved::Unknown })
+            }
+        }
+
+        let app = TestApi::new(&healthy()).with_resolver(Silent).router();
+        for of in ["projects/shop", "cluster"] {
+            assert_eq!(
+                list_of(&app, of).await,
+                json!({"items": [], "errors": [], "unchecked": ["shop"]}),
+                "{of}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn certificates_the_person_may_not_read_are_no_all_clear() {
+        let cluster = healthy();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "cert-manager.io",
+                "v1",
+                "certificates",
+                "Certificate",
+                true,
+            ));
+            s.forbidden_in_namespaces
+                .insert("certificates.cert-manager.io".to_owned());
+        });
+        let project = list(&cluster, "projects/shop").await;
+        assert_eq!(project["items"], json!([]));
+        assert_eq!(project["errors"][0]["details"]["kind"], "certificates");
+        let whole = list(&cluster, "cluster").await;
+        assert_eq!(whole["unchecked"], json!(["shop"]), "{whole}");
+    }
+
+    #[tokio::test]
     async fn a_healthy_cluster_has_no_problem() {
         let cluster = healthy();
         for of in ["projects/shop", "cluster"] {
@@ -348,7 +430,8 @@ mod tests {
             if let Some(shop) = s.objects.get_mut("shop") {
                 for deployment in &mut shop.deployments {
                     deployment.status = Some(from(json!({"replicas": 1, "updatedReplicas": 1,
-                        "readyReplicas": 1, "availableReplicas": 1})));
+                        "readyReplicas": 1, "availableReplicas": 1,
+                        "conditions": [{"type": "Available", "status": "True"}]})));
                 }
                 for pod in &mut shop.pods {
                     pod.status = Some(from(json!({"phase": "Running",

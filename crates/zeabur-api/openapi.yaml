@@ -20020,9 +20020,9 @@ components:
           type: array
           items:
             type: string
-          description: >-
-            The projects that could not be read, or not all of them. Only in the cluster's
-            list.
+          description: |-
+            The projects that were not checked in full: a read of them failed or was refused, or the
+            lookup of a domain did not answer.
     Project:
       type: object
       description: >-

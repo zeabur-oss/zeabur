@@ -11161,7 +11161,10 @@ export type ProblemList = {
   errors: Status[]
   /** Each problem once: what stops a service first, then what reaches the most services. */
   items: ListedProblem[]
-  /** The projects that could not be read, or not all of them. Only in the cluster's list. */
+  /**
+   * The projects that were not checked in full: a read of them failed or was refused, or the
+   * lookup of a domain did not answer.
+   */
   unchecked?: string[]
 }
 

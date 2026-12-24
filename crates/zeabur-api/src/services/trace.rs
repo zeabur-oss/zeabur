@@ -7,13 +7,17 @@
 //! diagnosis, with a plan where Zeabur can write the fix: a Service whose `targetPort` names no
 //! port of the containers, when the containers declare exactly one, is pointed at it.
 
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
-use zeabur_gaps::{Certificate, Certificates, Challenge, TraceInput};
-use zeabur_kube::ResourceRef;
+use zeabur_gaps::{
+    Certificate, Certificates, Challenge, Component, IngressClassFact, Resolved, TraceInput,
+};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
+use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_model::{
     Diagnosis, DnsRecord, HopStatus, HopStep, RouteTrace, Service, WorkloadKind, id,
 };
@@ -106,62 +110,89 @@ pub(crate) async fn trace(
     Ok(Json(trace))
 }
 
-/// The trace of `service`, read from `read` and the reads only a trace makes.
-pub(crate) async fn of_service(
-    state: &AppState,
-    cluster: &dyn zeabur_kube::Cluster,
-    read: &ProjectRead,
-    service: &Service,
-) -> Result<ServiceTrace, ApiError> {
-    let project = &read.document.project.namespace;
-    let mut unreadable = read.document.errors.clone();
-    let refused = unreadable.len();
-    let classes = crate::gaps::ingress_class_facts(cluster, &mut unreadable).await?;
-    let classes_readable = unreadable.len() == refused;
-    let (components, all_components) =
-        crate::problems::components(cluster, &mut unreadable).await?;
-    let resource = certificates();
-    let listed = match cluster.list_objects(&resource, Some(project)).await {
-        Ok(Some(objects)) => Some(
-            objects
-                .into_iter()
-                .map(cert_manager::<Certificate>)
-                .collect::<Vec<_>>(),
-        ),
-        Ok(None) => None,
+/// What the traces of every project compare with.
+pub(crate) struct Entrances {
+    /// `None` when they could not be listed.
+    pub(crate) classes: Option<Vec<IngressClassFact>>,
+    /// `None` when their workloads could not be listed.
+    pub(crate) components: Option<Vec<Component>>,
+    /// The records the cluster's admin set.
+    pub(crate) records: Vec<DnsRecord>,
+}
+
+/// What cert-manager says of a project's certificates.
+pub(crate) enum Issued {
+    /// Its `Certificates`, and the challenges the ones that are not ready wait for.
+    Listed(Vec<Certificate>, Vec<Challenge>),
+    /// cert-manager is not installed.
+    NotInstalled,
+    /// The person may not list them.
+    Refused,
+}
+
+impl Issued {
+    /// Reads them; what was refused is added to `unreadable`.
+    pub(crate) async fn read(
+        cluster: &dyn Cluster,
+        project: &str,
+        unreadable: &mut Vec<Status>,
+    ) -> Result<Self, ApiError> {
+        let refused = unreadable.len();
+        let Some(listed) =
+            listed::<Certificate>(cluster, &certificates(), project, unreadable).await?
+        else {
+            return Ok(if unreadable.len() == refused {
+                Self::NotInstalled
+            } else {
+                Self::Refused
+            });
+        };
+        // The challenges say what an issuing certificate waits for; read only while one is.
+        let challenges = if listed.iter().all(Certificate::ready) {
+            Vec::new()
+        } else {
+            listed_challenges(cluster, project, unreadable).await?
+        };
+        Ok(Self::Listed(listed, challenges))
+    }
+}
+
+async fn listed_challenges(
+    cluster: &dyn Cluster,
+    project: &str,
+    unreadable: &mut Vec<Status>,
+) -> Result<Vec<Challenge>, ApiError> {
+    let found = listed(cluster, &challenges(), project, unreadable).await?;
+    Ok(found.unwrap_or_default())
+}
+
+/// The project's objects of `resource`; `None` when the cluster does not serve it or the person
+/// may not list it, which is added to `unreadable`.
+async fn listed<T: Default + serde::de::DeserializeOwned>(
+    cluster: &dyn Cluster,
+    resource: &ResourceRef,
+    project: &str,
+    unreadable: &mut Vec<Status>,
+) -> Result<Option<Vec<T>>, ApiError> {
+    match cluster.list_objects(resource, Some(project)).await {
+        Ok(objects) => Ok(objects.map(|o| o.into_iter().map(cert_manager).collect())),
         Err(error) => {
             let refusal = error
                 .into_unreadable(resource.listed_in(Some(project)))
-                .map_err(|other| ApiError::from(other.into_problem("Certificates")))?;
+                .map_err(|other| ApiError::from(other.into_problem(&resource.kind)))?;
             unreadable.push(refusal.into());
-            Some(Vec::new())
-        }
-    };
-    let certificate_refused = unreadable.iter().any(|u| u.resource() == resource.key());
-    let certificates = match &listed {
-        _ if certificate_refused => Certificates::Unreadable,
-        Some(listed) => Certificates::Listed(listed),
-        None => Certificates::NotInstalled,
-    };
-    // The challenges say what an issuing certificate waits for; read only while one is.
-    let mut challenge_values = Vec::new();
-    if let Certificates::Listed(listed) = certificates
-        && listed.iter().any(|c| !c.ready())
-    {
-        let resource = challenges();
-        match cluster.list_objects(&resource, Some(project)).await {
-            Ok(Some(objects)) => {
-                challenge_values = objects.into_iter().map(cert_manager::<Challenge>).collect();
-            }
-            Ok(None) => {}
-            Err(error) => {
-                let refusal = error
-                    .into_unreadable(resource.listed_in(Some(project)))
-                    .map_err(|other| ApiError::from(other.into_problem("Challenges")))?;
-                unreadable.push(refusal.into());
-            }
+            Ok(None)
         }
     }
+}
+
+/// What the traces of `read`'s services read.
+pub(crate) fn input<'a>(
+    read: &'a ProjectRead,
+    entrances: &'a Entrances,
+    issued: &'a Issued,
+    resolved: &'a BTreeMap<String, Resolved>,
+) -> TraceInput<'a> {
     let readable = |resource: &str| {
         !read
             .document
@@ -169,28 +200,57 @@ pub(crate) async fn of_service(
             .iter()
             .any(|u| u.resource() == resource)
     };
-    let (public, unread) = crate::settings::public_addresses::read(cluster, &state.settings).await;
-    unreadable.extend(unread);
-    let public = public.records;
-    let mut input = TraceInput {
+    let (certificates, challenges) = match issued {
+        Issued::Listed(certificates, challenges) => {
+            (Certificates::Listed(certificates), challenges.as_slice())
+        }
+        Issued::NotInstalled => (Certificates::NotInstalled, [].as_slice()),
+        Issued::Refused => (Certificates::Unreadable, [].as_slice()),
+    };
+    TraceInput {
         snapshot: &read.snapshot,
         http_routes: &read.http_routes,
-        classes: classes_readable.then_some(classes.as_slice()),
-        components: all_components.then_some(components.as_slice()),
+        classes: entrances.classes.as_deref(),
+        components: entrances.components.as_deref(),
         certificates,
-        challenges: &challenge_values,
-        resolved: &std::collections::BTreeMap::new(),
-        public_records: &public,
+        challenges,
+        resolved,
+        public_records: &entrances.records,
         services_readable: readable("services"),
         secrets_readable: readable("secrets"),
+    }
+}
+
+/// The trace of `service`, read from `read` and the reads only a trace makes.
+pub(crate) async fn of_service(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    read: &ProjectRead,
+    service: &Service,
+) -> Result<ServiceTrace, ApiError> {
+    let project = &read.document.project.namespace;
+    let mut unreadable = read.document.errors.clone();
+    let refused = unreadable.len();
+    let classes = crate::gaps::ingress_class_facts(cluster, &mut unreadable).await?;
+    let classes = (unreadable.len() == refused).then_some(classes);
+    let (components, all_components) =
+        crate::problems::components(cluster, &mut unreadable).await?;
+    let issued = Issued::read(cluster, project, &mut unreadable).await?;
+    let (public, unread) = crate::settings::public_addresses::read(cluster, &state.settings).await;
+    unreadable.extend(unread);
+    let entrances = Entrances {
+        classes,
+        components: all_components.then_some(components),
+        records: public.records,
     };
-    let names = zeabur_gaps::names_to_resolve(&input, service);
+    let unresolved = BTreeMap::new();
+    let names =
+        zeabur_gaps::names_to_resolve(&input(read, &entrances, &issued, &unresolved), service);
     // Zeabur uses the displayed ingress records to decide whether to collect
     // CNAME evidence. The trace compares each route with its own records.
-    let ingress_records = zeabur_gaps::ingress_records(&read.snapshot, &public);
+    let ingress_records = zeabur_gaps::ingress_records(&read.snapshot, &entrances.records);
     let resolved = crate::resolve::all(state.resolver.as_ref(), names, &ingress_records).await;
-    input.resolved = &resolved;
-    let traces = zeabur_gaps::trace(&input, service);
+    let traces = zeabur_gaps::trace(&input(read, &entrances, &issued, &resolved), service);
     let diagnoses = zeabur_gaps::trace_diagnoses(&traces, service);
     let routes = traces
         .into_iter()
