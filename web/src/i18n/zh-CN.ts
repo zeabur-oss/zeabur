@@ -1404,6 +1404,7 @@ export const zhCN: Messages = {
   "components.detail.license": "许可证",
   "components.detail.also": "一起安装",
   "components.detail.evidence": "检测依据",
+  "components.detail.homepage": "项目主页",
   "components.detail.runsOn": "支持的发行版",
   "components.idleTotal": (memory) => `空闲时共使用约 ${memory} 内存`,
   "components.about": (memory) => `约 ${memory}`,

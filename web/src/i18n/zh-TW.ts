@@ -1407,6 +1407,7 @@ export const zhTW: Messages = {
   "components.detail.license": "授權",
   "components.detail.also": "一起安裝",
   "components.detail.evidence": "偵測依據",
+  "components.detail.homepage": "專案首頁",
   "components.detail.runsOn": "支援的發行版",
   "components.idleTotal": (memory) => `閒置時共使用約 ${memory} 記憶體`,
   "components.about": (memory) => `約 ${memory}`,

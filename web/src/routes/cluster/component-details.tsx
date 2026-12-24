@@ -60,7 +60,7 @@ export function ComponentDetails({
       size="md"
       title={titleOf(component)}
       closeLabel={t("common.close")}
-      footer={<Next entry={entry} onClose={onClose} />}
+      footer={hasNext(entry) ? <Next entry={entry} onClose={onClose} /> : undefined}
     >
       <div className="flex flex-col gap-6">
         {installed?.word === "down" ? <Down id={component.id} down={installed.down} /> : null}
@@ -79,7 +79,9 @@ export function ComponentDetails({
             ) : null}
             {installation && installation.source !== "other" ? (
               <Fact label={t("components.detail.from")}>
-                {installation.managedBy ?? t(sources[installation.source])}
+                {installation.source === "k3s" || installation.source === "rke2"
+                  ? t(sources[installation.source])
+                  : (installation.managedBy ?? t(sources[installation.source]))}
               </Fact>
             ) : null}
             {component.memory ? (
@@ -110,7 +112,7 @@ export function ComponentDetails({
           rel="noreferrer noopener"
           className="inline-flex items-center gap-1 self-start type-meta text-secondary hover:text-main"
         >
-          {t("settings.homepage")}
+          {t("components.detail.homepage")}
           <ArrowSquareOutIcon className="size-3" aria-hidden="true" />
           <span className="sr-only">{t("settings.opensInNewTab")}</span>
         </a>
@@ -258,14 +260,16 @@ function Notes(props: {
   )
 }
 
-/** The button that opens the component's plan; none for one that K3s, RKE2 or Helm manages. */
+/** Zeabur can install, change or remove it: not one that K3s, RKE2 or Helm manages. */
+const hasNext = (entry: ComponentEntry) =>
+  !notHere(entry) && buttonOf(entry.installed?.installation) !== undefined
+
+/** The button that opens the component's plan. */
 function Next({ entry, onClose }: { entry: ComponentEntry; onClose: () => void }) {
   const t = useT()
   const install = useOpenComponent()
   const { component, installed } = entry
   const installation = installed?.installation
-  if (notHere(entry)) return null
-  if (installation && buttonOf(installation) !== "manage") return null
   const update = installation ? updateOf(installation) : undefined
   const label = () => {
     switch (installed?.word) {

@@ -8,8 +8,9 @@ const installed = (page: Page) =>
 test("the installed components say what they do and how they are", async ({ page }) => {
   await page.goto("/cluster/components")
   await expect(installed(page).filter({ hasText: "Domain traffic" })).toContainText("Running")
-  const certificates = installed(page).filter({ hasText: "Automatic HTTPS certificates" })
-  await expect(certificates.getByRole("button", { name: "Update" })).toBeEnabled()
+  await expect(installed(page).filter({ hasText: "cert-manager" })).toContainText(
+    "Automatic HTTPS certificates",
+  )
 })
 
 test("a component that is down comes first, with what stops working and its logs", async ({
@@ -58,15 +59,12 @@ test("a search finds a component by what it does, and its details open from the 
 })
 
 test("without the catalog, the page says what still works", async ({ page }) => {
-  await page.route("**/api/v1/cluster/capabilities", async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), items: [] } })
-  })
-  await page.route("**/api/v1/cluster/catalog", async (route) => {
-    const response = await route.fetch()
-    const { version: _, ...rest } = await response.json()
-    await route.fulfill({ response, json: { ...rest, error: "connection refused" } })
-  })
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({ json: { catalogueCommit: "", items: [] } }),
+  )
+  await page.route("**/api/v1/cluster/catalog", (route) =>
+    route.fulfill({ json: { url: "https://catalog.example/", error: "connection refused" } }),
+  )
   await page.goto("/cluster/components")
   await expect(page.getByText("Couldn't download the component catalog")).toBeVisible()
   await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled()

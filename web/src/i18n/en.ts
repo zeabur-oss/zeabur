@@ -1534,6 +1534,7 @@ export const en = {
   "components.detail.license": "License",
   "components.detail.also": "Installed with it",
   "components.detail.evidence": "Detected by",
+  "components.detail.homepage": "Project home page",
   "components.detail.runsOn": "Supported distributions",
   "components.idleTotal": (memory: string) => `About ${memory} of memory when idle`,
   "components.about": (memory: string) => `about ${memory}`,
