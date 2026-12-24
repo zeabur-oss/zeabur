@@ -120,3 +120,14 @@ test("a terminal that could not start says why and can be tried again", async ({
   await dock(page).getByRole("button", { name: "Try again" }).click()
   await expect(dock(page)).toContainText("You are root on vps-3.")
 })
+
+test("a terminal in use stays when asking for it again fails", async ({ page }) => {
+  await page.goto("/cluster")
+  const ask = page.getByRole("button", { name: "Server terminal on vps-3" })
+  await ask.click()
+  await expect(dock(page)).toContainText("You are root on vps-3.")
+  await page.route("**/api/v1/cluster/node-shells", (route) => route.abort())
+  await ask.click()
+  await expect(dock(page).getByRole("button", { name: "Try again" })).toBeVisible()
+  await expect(dock(page)).toContainText("You are root on vps-3.")
+})
