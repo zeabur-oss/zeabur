@@ -7,6 +7,7 @@ import {
   canonicalKind,
   domainsOf,
   envSecretsOf,
+  failedBefore,
   imageParts,
   imageTag,
   lastStop,
@@ -17,6 +18,7 @@ import {
 } from "@/model/service"
 import {
   container,
+  containerStatus,
   envVar,
   importedEnv,
   mount,
@@ -211,4 +213,42 @@ test("service titles prefer a saved name, then the app label, then the workload 
   expect(serviceTitle(workload)).toBe("service-abc")
   expect(serviceTitle(labeled)).toBe("cache")
   expect(serviceTitle({ ...labeled, displayName: "Session cache" })).toBe("Session cache")
+})
+
+describe("the run with the error", () => {
+  const ended = { exitCode: 1, reason: "Error" }
+  const crashing = (status: Parameters<typeof containerStatus>[0]) =>
+    pod({
+      name: "worker-1",
+      cause: "crashing",
+      containerStatuses: [containerStatus({ name: "worker", ...status })],
+    })
+
+  test("is the one before the restart while a replica keeps crashing", () => {
+    expect(failedBefore(crashing({ lastTermination: ended }), "worker")).toBe(true)
+  })
+
+  test("is the current one when that has just ended", () => {
+    const status = { lastTermination: ended, terminated: ended }
+    expect(failedBefore(crashing(status), "worker")).toBe(false)
+  })
+
+  test("is the current one for a replica that restarted once and runs", () => {
+    const restarted = { ...crashing({ lastTermination: ended }), cause: undefined }
+    expect(failedBefore(restarted, "worker")).toBe(false)
+  })
+
+  test("is the current one for a healthy container beside the one that crashes", () => {
+    const at = (finishedAt: string) => ({ lastTermination: { ...ended, finishedAt } })
+    const both = pod({
+      name: "worker-1",
+      cause: "crashing",
+      containerStatuses: [
+        containerStatus({ name: "worker", ...at("2026-10-26T08:00:00Z") }),
+        containerStatus({ name: "proxy", ...at("2026-10-26T08:59:00Z") }),
+      ],
+    })
+    expect(failedBefore(both, "worker")).toBe(false)
+    expect(failedBefore(both, "proxy")).toBe(true)
+  })
 })

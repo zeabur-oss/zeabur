@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, openReplicas, test } from "./fixtures.ts"
+import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -368,7 +368,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await logsPod(page).click()
   await page.getByRole("button", { name: new RegExp(`^${pod}`) }).click()
   await expect(logsPod(page)).toHaveAccessibleName(`Replica ${pod}`)
-  const follow = page.getByRole("button", { name: "Follow" })
+  const follow = page.getByRole("button", { name: "Live updates" })
   await follow.click()
   await expect(follow).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("log", { name: "Log lines" })).toContainText(logLine, {
@@ -376,8 +376,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   })
 
   // The terminal opens in the dock under the page; Logs stays.
-  const logs = page.getByRole("tabpanel", { name: "Logs" })
-  await logs.getByRole("button", { name: "Terminal", exact: true }).click()
+  await openTerminalFromLogs(page)
   await expect(page.getByRole("region", { name: "Terminal" })).toBeVisible()
   await expect(page).toHaveURL(tabUrl("logs"))
   await expect(tabs.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
@@ -428,11 +427,11 @@ test("a Secret's values appear only when revealed; they and the log filter stay 
 }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=logs`)
   const column = page.getByRole("navigation", { name: "Project sections" })
-  await page.getByRole("textbox", { name: "Filter lines" }).fill("zeabur-e2e-nothing-matches")
+  await page.getByRole("searchbox", { name: "Search logs" }).fill("zeabur-e2e-nothing-matches")
   await column.getByRole("link", { name: new RegExp(`^${failing}\\b`) }).click()
   await expect(page).toHaveURL(new RegExp(`/services/Deployment/${failing}\\?`))
   await expect(page).toHaveURL(tabUrl("logs"))
-  await expect(page.getByRole("textbox", { name: "Filter lines" })).toHaveValue("")
+  await expect(page.getByRole("searchbox", { name: "Search logs" })).toHaveValue("")
 
   await page.goto(`${project}/services/Deployment/${healthy}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
@@ -1034,10 +1033,7 @@ test("a service without a shell opens a debug terminal through a plan", async ({
   await page.goto(
     `/projects/${encodeURIComponent(noShellNamespace)}/services/Deployment/${noShellName}?tab=logs`,
   )
-  await page
-    .getByRole("tabpanel", { name: "Logs" })
-    .getByRole("button", { name: "Terminal", exact: true })
-    .click()
+  await openTerminalFromLogs(page)
   const dock = page.getByRole("region", { name: "Terminal" })
   await expect(dock.getByRole("group", { name: "This container has no shell" })).toBeVisible({
     timeout: 20_000,

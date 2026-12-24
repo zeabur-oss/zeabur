@@ -9,32 +9,32 @@ When a service has a problem, check the output in the **Logs** tab first. Then o
 
 - Viewing logs, events, and usage requires permission to read the project. Opening a terminal or using **Files** requires permission to run commands in replicas (`pods/exec`). Developers in the project have this permission.
 - All of these features require a running replica. If the replica count is 0 or the replicas haven't started, the screen shows **No replica is running**.
-- Log **History** and usage **History** require additional storage services in the cluster. See the sections below.
+- Logs from replaced replicas and usage **History** require additional storage services in the cluster. See the sections below.
 
 ## View logs
 
 Open the service's **Logs** tab to see output from one replica.
 
 - If the service has multiple replicas or containers, use the **Replica** and **Container** selectors at the top to switch between them.
-- **Follow** keeps receiving new lines. It pauses when you scroll up. Click **Jump to latest** to return to the bottom.
-- Enter text in **Filter lines** to keep only matching lines. Start with `-` to exclude matching lines, such as `-healthz`.
+- **Live updates** keeps receiving new lines. It pauses when you scroll up. Click **Jump to latest** to return to the bottom.
+- Enter text in **Search logs** to keep only matching lines. Start with `-` to exclude matching lines, such as `-healthz`.
 - Filter by log level: **Error**, **Warning**, or **Info**.
-- **Previous** shows output from before the container last crashed or restarted. Check here first when investigating a crash.
-- **Download** saves the current logs to a file.
+- The run selector shows the **Current run** or the one **Before the last restart**. A replica that keeps crashing opens on the run before the restart, because the error is there.
+- **⋯** holds **Show time**, **Wrap lines**, **Download logs**, and **Open terminal**.
 
 ![The service's Logs tab, with a replica selector at the top, output from one replica, and filters for errors, warnings, and info](../images/shots/service-logs.avif)
 
-When a replica is replaced, its logs disappear from the cluster. Use **History** to read logs from replaced replicas.
+When a replica is replaced, its logs disappear from the cluster. To read logs from replaced replicas, choose a time range such as **Last 24 hours** in the run selector.
 
-### History
+### Logs from replaced replicas
 
-**History** lists logs from all replicas, including those that have been replaced. It reads from a log storage service and requires a cluster administrator to enable `proxy.enabled` in Zeabur OSS's Helm chart. By default, it reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
+A time range lists logs from all replicas, including those that have been replaced. It reads from a log storage service and requires a cluster administrator to enable `proxy.enabled` in Zeabur OSS's Helm chart. By default, it reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
 
 ## View events
 
 Open the service's **Deployments** tab and switch to **Events**. It lists Kubernetes events, such as which node a replica was scheduled on, image downloads, failed health checks, and memory limit violations (OOMKilled), with the newest events first. Click **Warnings** to show only warnings.
 
-Kubernetes keeps events for about an hour. For older problems, check log **History**.
+Kubernetes keeps events for about an hour. For older problems, choose a time range in **Logs**.
 
 ## View usage
 
@@ -122,9 +122,9 @@ These examples use the project `demo` and Deployment `web`.
 
 | Zeabur OSS action | kubectl |
 | --- | --- |
-| **Logs**, **Follow** | `kubectl -n demo logs deployment/web -f` |
+| **Logs**, **Live updates** | `kubectl -n demo logs deployment/web -f` |
 | Select a replica and container | `kubectl -n demo logs web-7c9d8b6f5-x2k4p -c web` |
-| **Previous** | `kubectl -n demo logs web-7c9d8b6f5-x2k4p --previous` |
+| **Before the last restart** | `kubectl -n demo logs web-7c9d8b6f5-x2k4p --previous` |
 | **Events** | `kubectl -n demo events --for deployment/web` |
 | **Current usage** | `kubectl -n demo top pod -l app.kubernetes.io/name=web` |
 | **Terminal** | `kubectl -n demo exec -it deployment/web -- sh` |
@@ -168,7 +168,7 @@ Set `name` under `subjects` to that person's Kubernetes username.
 
 ## Verify the result
 
-**Logs** shows the replica's output. With **Follow** enabled, new lines keep appearing. The terminal is connected once its prompt appears. In a debug container, the top of the panel shows **Connected to the debug container**.
+**Logs** shows the replica's output. With **Live updates** enabled, new lines keep appearing. The terminal is connected once its prompt appears. In a debug container, the top of the panel shows **Connected to the debug container**.
 
 ```sh
 kubectl -n demo get pod -l app.kubernetes.io/name=web -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.ephemeralContainers[*].name}{"\n"}{end}'

@@ -60,6 +60,7 @@ import {
 } from "@/model/service"
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
+  podSearch,
   previousSearch,
   serviceTabs,
   type DraftPart,
@@ -196,10 +197,10 @@ function ServiceView({
     })
   const setPod = (pod?: string) =>
     void navigate({
-      search: (previous) => ({ ...previous, pod: pod || undefined }),
+      search: podSearch(pod),
       replace: true,
     })
-  const setPrevious = (previous: boolean) =>
+  const setPrevious = (previous?: boolean) =>
     void navigate({ search: previousSearch(previous), replace: true })
   const unreadable = data.errors
   const restartable =
