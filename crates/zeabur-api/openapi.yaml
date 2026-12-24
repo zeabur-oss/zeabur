@@ -344,6 +344,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/components/health:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        Whether each installed component serves, from its workloads in every namespace, read as the
+        person.
+      operationId: listComponentHealth
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComponentHealthList"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/components/{id}/apply":
     post:
       tags:
@@ -10521,6 +10540,35 @@ components:
           type: integer
           format: int64
           description: How long it may take once every step is ready, in seconds.
+    ComponentHealth:
+      type: object
+      description: Whether one installed component serves.
+      required:
+      - component
+      properties:
+        component:
+          type: string
+          description: The catalogue component (`traefik`).
+        down:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReference"
+            description: >-
+              The workload that wants replicas and has none ready; absent while the component
+              serves.
+          - type: "null"
+    ComponentHealthList:
+      type: object
+      description: The health of the installed components.
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentHealth"
+          description: >-
+            Each component whose workloads were found, by id. One that is not here is not
+            known.
     ComponentMemory:
       type: object
       description: "The memory a component uses: its measured idle use plus one unit of its heaviest work."
