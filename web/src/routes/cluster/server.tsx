@@ -39,6 +39,7 @@ import {
   useFillText,
 } from "@/routes/cluster/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
+import { ServerSettings } from "@/routes/cluster/server-settings"
 import { Notes } from "@/routes/cluster/servers"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
@@ -104,6 +105,7 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
         <NodeShellPods node={node.name} />
       </div>
       <RunningServices server={node.name} />
+      <ServerSettings node={node} servers={data.items} />
       <Section id="server-system" title={t("node.system")}>
         <SystemFacts node={node} />
       </Section>
@@ -191,27 +193,14 @@ function Room({ node }: { node: NodeView }) {
 function SystemFacts({ node }: { node: NodeView }) {
   const t = useT()
   const skew = useQuery(upgradesQuery).data?.skew.find((s) => s.node === node.name)
-  const roles = [
-    node.restricted ? t("node.restricted") : t("node.runsServices"),
-    managesCluster(node) ? t("node.managesCluster") : "",
-  ].filter(Boolean)
-  // Kubernetes sets those under this prefix for the node's state, which the page says in words.
-  const taints = node.taints.filter((taint) => !taint.key.startsWith("node.kubernetes.io/"))
   return (
     <Sheet>
       <Facts>
         <MemoryFact node={node} />
         <ReservedFact node={node} />
-        <Fact label={t("node.purpose")}>
-          <span>
-            {roles.join(t("common.sep"))}
-            {taints.length > 0 ? (
-              <span className="block type-mono text-secondary" translate="no">
-                {taints.map((taint) => `${taint.key}:${taint.effect}`).join(", ")}
-              </span>
-            ) : null}
-          </span>
-        </Fact>
+        {managesCluster(node) ? (
+          <Fact label={t("node.purpose")}>{t("node.managesCluster")}</Fact>
+        ) : null}
         <Fact label={t("node.version")}>
           <span>
             <span className="type-mono" translate="no">

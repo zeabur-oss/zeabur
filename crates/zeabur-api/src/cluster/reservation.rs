@@ -183,6 +183,8 @@ pub struct ReservationPlan {
     pub replaced: Vec<ReservationEffect>,
     /// The services whose replicas on the node leave at once.
     pub leaving: Vec<ReservationEffect>,
+    /// The pods on the node that go at once and that nothing starts again.
+    pub lost: Vec<NodeWorkload>,
     /// The services not chosen that may still use the node, because of their own tolerations.
     pub still_allowed: Vec<NodeWorkload>,
     /// What runs on the node outside the projects and does not tolerate the taint: it leaves at
@@ -260,7 +262,10 @@ impl Now {
             services,
             parents,
             projects,
-            pods: pods.into_iter().filter(|p| !is_mirror(p)).collect(),
+            pods: pods
+                .into_iter()
+                .filter(|p| runs(p) && !is_mirror(p))
+                .collect(),
         })
     }
 
@@ -291,6 +296,12 @@ fn taints_of(node: &DynamicObject) -> Vec<NodeTaint> {
         .pointer("/spec/taints")
         .and_then(|taints| Vec::deserialize(taints).ok())
         .unwrap_or_default()
+}
+
+/// Whether the containers of `pod` have not all ended for good.
+fn runs(pod: &Pod) -> bool {
+    let phase = pod.status.as_ref().and_then(|s| s.phase.as_deref());
+    !matches!(phase, Some("Succeeded" | "Failed"))
 }
 
 /// A static pod's mirror. The kubelet runs it whatever the taints of its node.
@@ -477,6 +488,7 @@ pub(crate) async fn plan(
                 writes: node_write(&name, &now.node, &taints).into_iter().collect(),
                 replaced: Vec::new(),
                 leaving: Vec::new(),
+                lost: Vec::new(),
                 still_allowed: Vec::new(),
                 system: Vec::new(),
             }));
@@ -505,6 +517,7 @@ pub(crate) async fn plan(
         writes,
         replaced,
         leaving: on_node.leaving,
+        lost: on_node.lost,
         still_allowed: changes.still_allowed,
         system: on_node.system,
     }))
@@ -634,6 +647,7 @@ struct On {
     /// The tolerations the running pods of the chosen services get before the taint.
     pods: Vec<ClusterWrite>,
     leaving: Vec<ReservationEffect>,
+    lost: Vec<NodeWorkload>,
     system: Vec<NodeWorkload>,
 }
 
@@ -648,6 +662,7 @@ impl On {
         let evicts = target.effect == "NoExecute";
         let mut pods = Vec::new();
         let mut leaving = BTreeSet::new();
+        let mut lost = Vec::new();
         let mut system = BTreeSet::new();
         for pod in &now.pods {
             let tolerations = pod.spec.iter().flat_map(|s| s.tolerations.iter().flatten());
@@ -659,6 +674,8 @@ impl On {
                 system.insert(service);
             } else if evicts && chosen.contains(&service) {
                 pods.push(tolerating(pod, target));
+            } else if evicts && service.kind == "Pod" {
+                lost.push(service);
             } else if evicts {
                 leaving.insert(service);
             }
@@ -687,6 +704,7 @@ impl On {
                     workload,
                 })
                 .collect(),
+            lost,
             system: system.into_iter().collect(),
         })
     }
@@ -710,6 +728,8 @@ fn tolerating(pod: &Pod, taint: &NodeTaint) -> ClusterWrite {
         json!({"op": "test", "path": "/metadata/uid", "value": uid}),
         add,
     ];
+    let before = json!(pod);
+    let after = zeabur_plan::json::apply_patch(&before, &operations).ok();
     let meta = &pod.metadata;
     ClusterWrite::new(
         WriteTarget::of(
@@ -718,8 +738,8 @@ fn tolerating(pod: &Pod, taint: &NodeTaint) -> ClusterWrite {
             meta.name.as_deref().unwrap_or_default(),
         ),
         Write::Patch { operations },
-        None,
-        None,
+        Some(&before),
+        after.as_ref(),
     )
 }
 

@@ -374,6 +374,89 @@ export const en = {
   "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
   "server.replicasHere": (here: number, total: number) =>
     `${here} of ${plural(total, "replica", "replicas")} on this server`,
+  "server.settings": "Settings",
+  "server.settings.edit": (setting: string) => `Edit: ${setting}`,
+  "reserve.who": "Who can use it",
+  "reserve.title": (node: string) => `Who can use ${node}`,
+  "reserve.review": (node: string) => `Changes to ${node}`,
+  "reserve.all": "All services",
+  "reserve.all.hint": "New replicas start here when there is room.",
+  "reserve.chosen": "Only chosen services",
+  "reserve.chosen.hint": "Other services do not start here.",
+  "reserve.for": (services: string[]) =>
+    `Reserved for ${new Intl.ListFormat("en").format(services)}`,
+  "reserve.nobody": "Reserved, with no service chosen yet",
+  "reserve.services": "Services that can use it",
+  "reserve.services.none": "No services yet. Search above to add one.",
+  "reserve.here": "running here",
+  "reserve.add": "Add a service",
+  "reserve.add.empty": "No service has this name.",
+  "reserve.fixed.tool": (tool: string) =>
+    `${tool} manages this service, so change this setting in ${tool}.`,
+  "reserve.fixed.owner": (kind: string, name: string) =>
+    `${kind} ${name} manages this service, so it cannot be changed here.`,
+  "reserve.fixed.everywhere": "Its own settings let it run on every server.",
+  "reserve.unticked": (n: number) =>
+    n === 1 ? "1 service here is not chosen" : `${n} services here are not chosen`,
+  "reserve.stay": "Stay for now",
+  "reserve.stay.hint": "They move to other servers the next time their replicas are replaced.",
+  "reserve.now": "Move out now",
+  "reserve.now.hint": "They stop here at once and start on other servers with room.",
+  "reserve.advanced": "Advanced settings",
+  "reserve.taint.custom": "Use another taint",
+  "reserve.taint.auto": "Back to automatic",
+  "reserve.taint.key": "Taint name",
+  "reserve.taint.value": "Value (optional)",
+  "reserve.taint.hint":
+    "Needed only when another tool already uses a taint here, such as nvidia.com/gpu on a GPU server. The chosen services can then use every server that has the same taint.",
+  "reserve.taint.others": "Other taints on this server, which stay as they are:",
+  "reserve.open": (node: string) =>
+    `Every service can use ${node}. Nothing restarts, and new replicas start there when there is room.`,
+  "reserve.quiet": (node: string) =>
+    `No running service is affected. Services you did not choose cannot start on ${node}.`,
+  "reserve.lost": (n: number) =>
+    n === 1 ? "1 replica is removed for good" : `${n} replicas are removed for good`,
+  "reserve.lost.why": "Without a service behind it, a replica does not start again.",
+  "reserve.stops": (n: number) =>
+    n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
+  "reserve.stops.why": "No other replica takes over until a new one is ready.",
+  "reserve.replaced": (n: number) =>
+    n === 1 ? "1 service gets new replicas" : `${n} services get new replicas`,
+  "reserve.replaced.why": "They keep running while their replicas are replaced.",
+  "reserve.leaving": (n: number) =>
+    n === 1 ? "1 service moves out now" : `${n} services move out now`,
+  "reserve.leaving.why": "Their replicas on other servers keep running.",
+  "reserve.still": (n: number) =>
+    n === 1
+      ? "1 service you did not choose can still use it"
+      : `${n} services you did not choose can still use it`,
+  "reserve.still.why": "Their own settings allow this server.",
+  "reserve.system": "System parts on this server are affected",
+  "reserve.system.now": (node: string) =>
+    `They stop on ${node} at once and cannot start there again. Features that need them, such as metrics or volumes, can stop working there.`,
+  "reserve.system.later": (node: string) =>
+    `They keep running, but cannot start on ${node} again after an update or a restart. Features that need them, such as metrics or volumes, can then stop working there.`,
+  "labels.title": "Labels",
+  "labels.none": "No labels. Services can choose servers by label.",
+  "labels.of": (node: string) => `Labels of ${node}`,
+  "labels.lead":
+    "Services can choose servers by label. Changing a label does not move running replicas.",
+  "labels.elsewhere": "Labels on other servers",
+  "labels.addOne": (label: string) => `Add ${label}`,
+  "labels.key": "Name",
+  "labels.value": "Value (optional)",
+  "labels.keyOf": (n: number) => `Name of label ${n}`,
+  "labels.valueOf": (n: number) => `Value of label ${n}`,
+  "labels.remove": (n: number) => `Remove label ${n}`,
+  "labels.example": "For example, disk and ssd for a server that has an SSD.",
+  "labels.add": "Add a label",
+  "labels.save": "Save labels",
+  "labels.problem.key":
+    "Use letters, digits, -, _ or ., and begin and end with a letter or digit. A domain can come first, as in example.com/disk.",
+  "labels.problem.value":
+    "Use up to 63 letters, digits, -, _ or ., and begin and end with a letter or digit.",
+  "labels.problem.twice": "Another label already has this name.",
+  "labels.problem.system": "Kubernetes sets the labels under this domain.",
   "node.yamlOf": (node: string) => `YAML of ${node}`,
   "node.address": "Internal address",
   "node.system": "System",
@@ -382,7 +465,6 @@ export const en = {
   "node.kubernetes": (version: string) => `Kubernetes ${version}`,
   "node.version": "Kubernetes version",
   "node.os": "Operating system",
-  "node.runsServices": "Runs services",
   "node.managesCluster": "Manages the cluster",
   "node.restricted": "Only for chosen services",
   "node.notRead": "Not read",

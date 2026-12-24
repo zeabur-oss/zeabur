@@ -22397,6 +22397,7 @@ components:
       - writes
       - replaced
       - leaving
+      - lost
       - stillAllowed
       - system
       properties:
@@ -22405,6 +22406,11 @@ components:
           items:
             $ref: "#/components/schemas/ReservationEffect"
           description: The services whose replicas on the node leave at once.
+        lost:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: The pods on the node that go at once and that nothing starts again.
         replaced:
           type: array
           items:

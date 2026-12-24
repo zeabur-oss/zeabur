@@ -12769,6 +12769,8 @@ export type ReservationMark = {
 export type ReservationPlan = {
   /** The services whose replicas on the node leave at once. */
   leaving: ReservationEffect[]
+  /** The pods on the node that go at once and that nothing starts again. */
+  lost: NodeWorkload[]
   /** The services whose replicas are replaced. */
   replaced: ReservationEffect[]
   /** The services not chosen that may still use the node, because of their own tolerations. */

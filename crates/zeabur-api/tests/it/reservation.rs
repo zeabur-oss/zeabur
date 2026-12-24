@@ -80,6 +80,16 @@ mod tests {
                          "template": {"spec": {"containers": []}}}
             }))],
             pods: vec![
+                read(
+                    json!({"metadata": {"name": "toolbox", "namespace": "shop", "uid": "t"},
+                            "spec": {"nodeName": "vps-3", "containers": []},
+                            "status": {"phase": "Running"}}),
+                ),
+                read(
+                    json!({"metadata": {"name": "done", "namespace": "shop", "uid": "n"},
+                            "spec": {"nodeName": "vps-3", "containers": []},
+                            "status": {"phase": "Succeeded"}}),
+                ),
                 read(pod("shop", ("ReplicaSet", "api"), "vps-3")),
                 read(pod("shop", ("ReplicaSet", "web"), "vps-3")),
                 read(pod("shop", ("ReplicaSet", "web"), "vps-1")),
@@ -258,6 +268,7 @@ mod tests {
                    {"workload": service("Deployment", "web"), "stops": false},
                    {"workload": service("MariaDB", "orders"), "stops": true}])
         );
+        assert_eq!(plan["lost"], json!([service("Pod", "toolbox")]));
         assert_eq!(taints(&cluster)[0]["effect"], "NoExecute");
     }
 

@@ -35,6 +35,28 @@ Zeabur OSS doesn't add nodes. On a cluster set up with Zeatend, follow Zeatend's
 
 On RKE2, etcd needs a majority of servers to operate. To keep running with one server down, you need at least three servers. With only two, taking either server down stops the entire cluster. A K3s cluster has one server; when it goes down, the control plane stops until it returns.
 
+## Reserve a node for chosen services
+
+By default, any service can run on a node with room. To keep a node for some of them, such as a GPU server or one for databases, open the server, click **Edit** next to **Who can use it**, and select **Only chosen services**. The services running there are selected already; clear the others and add more by name.
+
+For services on the node that you didn't select, choose whether they **stay for now**, until their replicas are next replaced, or **move out now**. Moving out stops their replicas at once.
+
+**Review changes** lists the effects before anything is written:
+
+- Selected services get new replicas, because their settings change. A service with one replica that can't run beside its replacement, such as a database, stops for a short time.
+- Parts of the system on the node, such as metrics or volume drivers, are affected when their own settings don't allow the reserved node.
+- A selected service can use the node, but can still run on other nodes too.
+
+A service that Helm, Argo CD, or Flux manages can't be selected here, because the tool would write its settings back. Add the toleration below to its chart or Git repository instead.
+
+Zeabur OSS writes the taint `dedicated=<node>:NoSchedule` on the node, or `NoExecute` for **move out now**, and a matching toleration on each selected service. If another tool already uses a taint on the node, such as `nvidia.com/gpu`, set it under **Advanced settings**. Selected services can then use every node with that taint.
+
+When you select **All services** again, Zeabur OSS removes only the taint. The tolerations stay on the services, where they have no effect without the taint, so nothing restarts.
+
+## Label a node
+
+Services can choose nodes by label. Open the server and click **Edit** next to **Labels**. Labels that Kubernetes, K3s, or RKE2 set aren't shown, and a change keeps them. Changing a label doesn't move running replicas. If a service needs a label that you remove, its next replica stays `Pending` until a node has it.
+
 ## Take a node down for maintenance
 
 ### Reboot only
