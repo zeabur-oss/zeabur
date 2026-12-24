@@ -41,8 +41,8 @@ import {
 
 type Route = Schemas.RouteTraceView
 
-/** The addresses that only wait on the service, by the rule Overview uses. */
-const waitingOf = (service: Service, routes: Route[]) =>
+/** What the address waits for in the service, by the rule Overview uses. */
+const waitingOf = (service: Service, route: Route) =>
   overviewOf(
     {
       diagnoses: service.diagnoses,
@@ -50,14 +50,14 @@ const waitingOf = (service: Service, routes: Route[]) =>
       replicas: service.replicas,
     },
     undefined,
-    routes,
+    [route],
     [],
-  ).waiting
+  ).waiting.get(route.address)
 
 /** The domain whose DNS block is open: the one the person chose, else the first without a
  * record. */
 function openOf(chosen: string | undefined, entries: DomainEntry[], routes: Route[]) {
-  if (chosen === "" || entries.some((e) => e.host === chosen)) return chosen
+  if (chosen === "" || (chosen && entries.some((e) => e.host === chosen))) return chosen
   return entries.find((e) =>
     routes.some((r) => r.address === e.host && r.domain?.dns === "missing"),
   )?.host
@@ -69,7 +69,6 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
   const [checking, setChecking] = useState<string>()
   const trace = useQuery({ ...traceQuery(project, service.kind, service.name), enabled: on })
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
-  const waiting = waitingOf(service, routes)
   const open = openOf(chosen, entries, routes)
   const check = async (host: string) => {
     const route = routes.find((r) => r.address === host)
@@ -83,16 +82,19 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
   return {
     trace,
     choose: setChosen,
-    of: ({ host, ingress }: DomainEntry) => ({
-      route: traceOf(routes, { host, ingress }),
-      waiting: waiting.get(host ?? "*"),
-      loading: trace.isPending,
-      checkedAt: trace.dataUpdatedAt,
-      checking: host !== undefined && checking === host,
-      onCheck: (name: string) => void check(name),
-      dnsOpen: host !== undefined && open === host,
-      onDns: (next: boolean) => setChosen(next ? host : ""),
-    }),
+    of: ({ host, ingress }: DomainEntry) => {
+      const route = traceOf(routes, { host, ingress })
+      return {
+        route,
+        waiting: route && waitingOf(service, route),
+        loading: trace.isPending,
+        checkedAt: trace.dataUpdatedAt,
+        checking: host !== undefined && checking === host,
+        onCheck: (name: string) => void check(name),
+        dnsOpen: host !== undefined && open === host,
+        onDns: (next: boolean) => setChosen(next ? host : ""),
+      }
+    },
   }
 }
 

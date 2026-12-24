@@ -1,5 +1,6 @@
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
+import { stopsAtReady } from "@/model/overview"
 import type { PublicRoute } from "@/model/service"
 
 /** One domain of an Ingress or HTTPRoute, with every path of it that leads to the service. */
@@ -100,14 +101,18 @@ export const middlewareAddress = (name: string) => ({
   name,
 })
 
-const byState = ["failed", "unknown", "ok"] as const
+type Checked = Pick<Schemas.RouteTraceView, "address" | "via" | "status" | "hops">
+
+/** The one that tells the most about the domain comes first. */
+const rank = (route: Checked) =>
+  route.status === "failed" ? (stopsAtReady(route) ? 1 : 0) : route.status === "unknown" ? 2 : 3
 
 /** How a domain stands. The server checks each Service a route sends the domain to by itself, so a
- * broken one speaks for the domain. */
-export function traceOf<T extends Pick<Schemas.RouteTraceView, "address" | "via" | "status">>(
+ * broken one speaks for the domain, and one that only waits for the replicas comes after it. */
+export const traceOf = <T extends Checked>(
   routes: T[],
   { host, ingress }: Pick<DomainEntry, "host" | "ingress">,
-) {
-  const own = routes.filter((r) => r.address === (host ?? "*") && r.via.name === ingress)
-  return byState.map((state) => own.find((r) => r.status === state)).find((r) => r !== undefined)
-}
+): T | undefined =>
+  routes
+    .filter((r) => r.address === (host ?? "*") && r.via.name === ingress)
+    .toSorted((a, b) => rank(a) - rank(b))[0]
