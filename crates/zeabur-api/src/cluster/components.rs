@@ -2,8 +2,15 @@
 //!
 //! | Route | What it does |
 //! |---|---|
-//! | `POST /api/v1/cluster/components/{id}/plan` | what installing or removing the component writes, step by step, and how far each step has come; writes nothing |
-//! | `POST /api/v1/cluster/components/{id}/apply` | writes the next step whose earlier steps are ready, and answers with each write's result and the plan |
+//! | `POST /api/v1/cluster/components/{id}/plan` | what installing or removing the component writes, step by step, how far each step has come, what it waits for and which one may be written next; writes nothing |
+//! | `POST /api/v1/cluster/components/{id}/apply` | writes the one step the request names, and answers with what it wrote and the plan after it |
+//!
+//! `plan` is also how a client reads progress, as often as it likes. It is made from the cluster
+//! each time, so a client that comes back after its tab closed or the server restarted sees the
+//! same as one that stayed. Only `apply` writes, and only the step the person reviewed: it names
+//! the step and the objects the review listed. It writes nothing when that step is not the next
+//! one, as when another tab wrote it, and answers `409` when the step has a write the review did
+//! not list. No later step starts on its own.
 //!
 //! An install is the steps of [`zeabur_catalog_engine::install::install`]: each release's objects,
 //! with the files of manifest releases downloaded and checked by
@@ -13,11 +20,10 @@
 //! and the step fails. The person can take the fields over: the request lists them, and the write
 //! of the object is forced. A release often needs
 //! the one before it (cert-manager's `ClusterIssuers` need its CRDs), so `apply` writes one step at
-//! a time, with a dry run first, and the page calls it again until every step and health check is
-//! ready. A component's health checks run once its steps are ready, and the next component's steps
-//! wait for them. The server keeps nothing between calls, and calling `apply` again writes the same
-//! objects, which changes nothing. A release with `skipIfPresent` is left out when every CRD it
-//! lists exists and Zeabur did not write it.
+//! a time, with a dry run first. A component's health checks run once its steps are ready, and the
+//! next component's steps wait for them. The server keeps nothing between calls, and calling
+//! `apply` again writes the same objects, which changes nothing. A release with `skipIfPresent` is
+//! left out when every CRD it lists exists and Zeabur did not write it.
 //!
 //! A component that adds values to another's release writes that release again, as
 //! [`zeabur_catalog_engine::plan`] describes. Zeabur never changes a `HelmChartConfig` it did not
@@ -74,13 +80,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
-use zeabur_catalog::cluster::{PersonCluster, resource_ref, target, to_zeabur};
+use zeabur_catalog::cluster::{PersonCluster, request, resource_ref, target, to_zeabur};
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{InlineRelease, Release};
 use zeabur_catalog::templates::{InputLocale, TemplateInput};
 use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
 use zeabur_catalog_engine as engine;
-use zeabur_catalog_engine::apply::{ApplyError, apply_next};
+use zeabur_catalog_engine::apply::{ApplyError, ObjectWritten as EngineWritten, apply_next};
 use zeabur_catalog_engine::cluster::{
     Cluster as EngineCluster, ClusterError as EngineClusterError,
 };
@@ -93,10 +99,10 @@ use zeabur_catalog_engine::plan::{
     Action, Check, Op, Place, Plan, PlanError, Request, StepPlan, Write, holds,
 };
 use zeabur_catalog_engine::pod_security::Level;
-use zeabur_catalog_engine::progress::Progress;
+use zeabur_catalog_engine::progress::{Awaited as EngineAwaited, Progress};
 use zeabur_catalog_engine::steps::Step;
 use zeabur_core::message::Message;
-use zeabur_core::problem::{AppliedObject, Denied, Kind, Problem};
+use zeabur_core::problem::{AppliedObject, Kind, Problem};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
 use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::Resource as _;
@@ -123,6 +129,8 @@ use crate::conflicts::conflicts;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
+use crate::writes::refusals::verb;
+use crate::writes::{Stopped, after};
 
 #[expect(
     clippy::disallowed_types,
@@ -150,10 +158,6 @@ pub enum ComponentAction {
 pub struct ComponentRequest {
     /// Install or remove.
     pub action: ComponentAction,
-    /// For `apply`: the catalog release the plan was made from; `409` when Zeabur has read
-    /// another since.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub catalog_version: Option<String>,
     /// For an install: what the person sets, by component. Send the same to `plan` and to every
     /// `apply`. A release or Secret key left out keeps what is on the cluster.
     #[serde(default)]
@@ -163,6 +167,66 @@ pub struct ComponentRequest {
     /// `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub take_over: Vec<TakeOver>,
+}
+
+/// Which step of a reviewed plan to write.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentStepRequest {
+    /// What was planned: the same as `plan` was asked.
+    #[serde(flatten)]
+    pub request: ComponentRequest,
+    /// The catalog release the plan was made from; `409` when Zeabur has read another since.
+    pub catalog_version: String,
+    /// The step to write.
+    pub step: ReviewedStep,
+}
+
+/// A step as the person reviewed it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewedStep {
+    /// The step's `id`.
+    pub id: String,
+    /// The writes the reviewed plan listed for it; `409` when it now has another.
+    pub writes: Vec<ReviewedWrite>,
+}
+
+/// A write as the person reviewed it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewedWrite {
+    /// What the write does.
+    pub op: WriteOp,
+    /// The object's kind.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+    /// Its namespace, as the plan showed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+}
+
+impl ReviewedWrite {
+    fn of(write: &ObjectWrite) -> Self {
+        Self {
+            op: write.op,
+            kind: write.kind.clone(),
+            name: write.name.clone(),
+            namespace: write.namespace.clone(),
+        }
+    }
+
+    /// Whether this is the review of `write`. A plan shows a namespace for a cluster-scoped
+    /// object while the cluster does not serve its kind yet, so a missing one matches any.
+    fn covers(&self, write: &ObjectWrite) -> bool {
+        self.op == write.op
+            && self.kind == write.kind
+            && self.name == write.name
+            && (self.namespace.is_none()
+                || write.namespace.is_none()
+                || self.namespace == write.namespace)
+    }
 }
 
 pub use zeabur_plan::{FieldConflict, TakeOver};
@@ -225,42 +289,22 @@ pub struct ObjectWrite {
     pub take_over: bool,
 }
 
-/// What one write of `apply` left on the cluster.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ObjectWritten {
-    /// The object's kind.
-    pub kind: String,
-    /// Its name.
-    pub name: String,
-    /// Its namespace, for a namespaced object.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
-    /// `metadata.uid` after the write; absent for a deletion.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub uid: Option<String>,
-    /// `metadata.resourceVersion` after the write, when the cluster answered with the object.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resource_version: Option<String>,
-    /// `metadata.generation` after the write, for the kinds that keep one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub generation: Option<i64>,
-}
-
 /// What `apply` wrote, and the plan as it is after the writes.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentApplied {
     /// The plan after the writes, as `plan` answers it.
     pub plan: ComponentPlan,
-    /// Each object written, in order; empty when no step was due.
-    pub written: Vec<ObjectWritten>,
+    /// Each object written, in order; empty when the step was not the next one.
+    pub written: Vec<AppliedObject>,
 }
 
 /// One step: a release's objects.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentStep {
+    /// Names the step in `next` and in `apply`. It stays the same while the plan is carried out.
+    pub id: String,
     /// The component.
     pub component: String,
     /// The release.
@@ -270,11 +314,43 @@ pub struct ComponentStep {
     /// Why it failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// What it waits for, while it is `waiting`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<Awaited>,
     /// What it writes or deletes.
     pub writes: Vec<ObjectWrite>,
     /// What the cluster holds of the chart of a failed step.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart: Option<ChartState>,
+}
+
+/// The object that a step or check waits for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Awaited {
+    /// Its kind.
+    pub kind: String,
+    /// Its namespace, where it has one and exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// Its name; absent for a check that selects its objects by label and finds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The kstatus reason, such as `JobRunning`; absent while nothing can be judged, as for a
+    /// `HelmChart` whose Job helm-controller has not created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl From<&EngineAwaited> for Awaited {
+    fn from(on: &EngineAwaited) -> Self {
+        Self {
+            kind: on.kind.clone(),
+            namespace: on.namespace.clone(),
+            name: on.name.clone(),
+            reason: on.reason.map(|reason| reason.to_string()),
+        }
+    }
 }
 
 /// What the cluster holds of a chart, apart from helm-controller's answer: the Job, the Helm
@@ -367,6 +443,9 @@ pub struct ComponentCheck {
     /// Why it failed: the object, and its kstatus reason or the condition that says so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// What it waits for, while it is `waiting`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<Awaited>,
     /// How long it may take once every step is ready, in seconds.
     pub timeout_seconds: i64,
 }
@@ -563,7 +642,29 @@ pub struct ComponentPlan {
     pub leftovers: Vec<String>,
     /// Every step and check is ready.
     pub done: bool,
+    /// The `id` of the step that `apply` may write now. Absent while the plan is done, waits,
+    /// needs a value or has failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
 }
+
+impl ComponentPlan {
+    /// The step of [`Self::next`], as someone who read this plan reviewed it.
+    #[must_use]
+    pub fn reviewed_next(&self) -> Option<ReviewedStep> {
+        let step = self.next_step()?;
+        Some(ReviewedStep {
+            id: step.id.clone(),
+            writes: step.writes.iter().map(ReviewedWrite::of).collect(),
+        })
+    }
+
+    fn next_step(&self) -> Option<&ComponentStep> {
+        let next = self.next.as_ref()?;
+        self.steps.iter().find(|step| step.id == *next)
+    }
+}
+
 /// What a person sets for one component: the person's layer of each release, and the value of
 /// each Secret key.
 #[derive(ToSchema)]
@@ -653,12 +754,12 @@ pub(crate) async fn plan(
     Ok(Json(view))
 }
 
-/// Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
-/// each write's result and the plan after it. `409` when Zeabur has read another catalog release
-/// than the plan's; `422` while a required Secret key has no value or a release's values fail its
-/// schema.
+/// Writes the step the request names, dry run first, and answers with each object written and the
+/// plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
+/// read another catalog release than the plan's, or the step has a write the review did not list;
+/// `422` while a required Secret key has no value or a release's values fail its schema.
 #[utoipa::path(post, path = "/api/v1/cluster/components/{id}/apply", tag = "cluster",
-    operation_id = "applyComponent", request_body = ComponentRequest,
+    operation_id = "applyComponent", request_body = ComponentStepRequest,
     params(("id" = String, Path)),
     responses((status = 200, body = ComponentApplied),
               Problems<403>,
@@ -669,12 +770,20 @@ pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path(id): Path<String>,
-    Json(request): Json<ComponentRequest>,
+    Json(asked): Json<ComponentStepRequest>,
 ) -> Result<Json<ComponentApplied>, ApiError> {
+    let ComponentStepRequest {
+        request,
+        catalog_version,
+        step: reviewed,
+    } = asked;
     require_admin(cluster.as_ref(), WHAT, WHY).await?;
+    // A plan generates new values until its Secret exists, so of two applies of one step the
+    // second plans after the first has written it.
+    let one_at_a_time = state.component_step.lock().await;
     let world = World::read(&state, cluster.as_ref()).await?;
     let version = &world.snapshot.index.catalog.version;
-    if request.catalog_version.as_deref() != Some(version.as_str()) {
+    if catalog_version != *version {
         return Err(ApiError::from(Problem::new(
             Kind::Changed,
             format!("Zeabur now reads Zeabur Catalog {version}. Review the plan again."),
@@ -684,38 +793,36 @@ pub(crate) async fn apply(
     if let Some(missing) = &plan.missing {
         return Err(refusal(missing));
     }
-    // A step fails in the view, and stays pending in the engine's plan, while other managers own
-    // fields it writes that the request does not take over.
-    let next = view.steps.iter().find(|s| s.state != StepState::Ready);
-    if next.is_none_or(|s| s.state == StepState::Failed) {
+    let Some(step) = view.next_step().filter(|step| step.id == reviewed.id) else {
         return Ok(Json(ComponentApplied {
             plan: view,
             written: Vec::new(),
         }));
+    };
+    if let Some(write) = (step.writes.iter()).find(|w| !reviewed.writes.iter().any(|r| r.covers(w)))
+    {
+        return Err(ApiError::from(Problem::new(
+            Kind::Changed,
+            format!(
+                "The plan now writes {} {}, which it did not when it was reviewed.",
+                write.kind, write.name
+            ),
+        )));
     }
-    let installs = next.is_some_and(|s| completes_install(&request, &view, s));
-    let applied = apply_step(cluster.as_ref(), &plan).await?;
+    let installs = completes_install(&request, &view, step);
+    let written = apply_step(cluster.as_ref(), &plan).await?;
+    drop(one_at_a_time);
     if installs
-        && applied.step.is_some()
+        && !written.is_empty()
         && let Some((listed, _)) = world.snapshot.components.get_key_value(&id)
     {
         let installed = zeabur_telemetry::Feature::ComponentInstalled(listed.clone());
         crate::used::tell(&state, installed);
     }
-    let written = applied
-        .written
-        .into_iter()
-        .map(|w| ObjectWritten {
-            kind: w.place.resource.kind,
-            name: w.place.name,
-            namespace: w.place.namespace,
-            uid: w.written.uid,
-            resource_version: w.written.resource_version,
-            generation: w.written.generation,
-        })
-        .collect();
-    let plan = world.plan(cluster.as_ref(), &id, &request).await?.view;
-    Ok(Json(ComponentApplied { plan, written }))
+    match world.plan(cluster.as_ref(), &id, &request).await {
+        Ok(Planned { view: plan, .. }) => Ok(Json(ComponentApplied { plan, written })),
+        Err(error) => Err(after(error, written)),
+    }
 }
 
 /// Whether Zeabur plans a component installed as `source`: one it installed, or one that no tool
@@ -1011,10 +1118,11 @@ impl World {
             action: request.action,
             catalog_version: self.snapshot.index.catalog.version.clone(),
             components: plan.components.clone(),
-            steps: plan
-                .steps
-                .iter()
-                .map(|s| step_view(s, &conflicts, &taken))
+            steps: (plan.steps.iter().enumerate())
+                .map(|(i, step)| {
+                    let earlier = plan.steps.get(..i).unwrap_or_default();
+                    step_view(step_id(step, earlier), step, &conflicts, &taken)
+                })
                 .collect(),
             checks: plan.checks.iter().map(check_view).collect(),
             warnings,
@@ -1022,7 +1130,14 @@ impl World {
             secrets: plan.secrets.iter().map(secret_view).collect(),
             leftovers: plan.leftovers.clone(),
             done: plan.done,
+            next: None,
         };
+        // A step whose fields another manager owns is failed here and pending in the engine's
+        // plan.
+        view.next = (view.steps.iter())
+            .find(|step| step.state != StepState::Ready)
+            .filter(|step| step.state == StepState::Pending && !plan.held && plan.missing.is_none())
+            .map(|step| step.id.clone());
         for (step, shown) in plan.steps.iter().zip(&mut view.steps) {
             if matches!(step.progress, Progress::Failed(_)) {
                 shown.chart = chart_of(cluster, step).await?;
@@ -1192,9 +1307,20 @@ async fn restarts(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<ComponentWar
     Ok(warnings)
 }
 
+/// The id of `step`: its component and release, numbered from the second time a plan has them. A
+/// release that others add values to is written before and after them.
+fn step_id(step: &StepPlan, earlier: &[StepPlan]) -> String {
+    let same = |s: &&StepPlan| s.component == step.component && s.release == step.release;
+    let id = format!("{}/{}", step.component, step.release);
+    match earlier.iter().filter(same).count() {
+        0 => id,
+        n => format!("{id}/{}", n + 1),
+    }
+}
+
 /// A step as the plan shows it. A pending step fails while other managers own fields it writes
 /// that the request does not take over.
-fn step_view(step: &StepPlan, conflicts: &Conflicts, taken: &[Place]) -> ComponentStep {
+fn step_view(id: String, step: &StepPlan, conflicts: &Conflicts, taken: &[Place]) -> ComponentStep {
     let mut refused = None;
     let writes = step
         .writes
@@ -1218,10 +1344,12 @@ fn step_view(step: &StepPlan, conflicts: &Conflicts, taken: &[Place]) -> Compone
         |message| (StepState::Failed, Some(message)),
     );
     ComponentStep {
+        id,
         component: step.component.clone(),
         release: step.release.clone(),
         state,
         message,
+        waits_for: awaited(&step.progress),
         writes,
         chart: None,
     }
@@ -1400,8 +1528,15 @@ fn state_of(progress: &Progress) -> (StepState, Option<String>) {
     match progress {
         Progress::Ready => (StepState::Ready, None),
         Progress::Failed(why) => (StepState::Failed, Some(why.clone())),
-        Progress::Waiting => (StepState::Waiting, None),
+        Progress::Waiting(_) => (StepState::Waiting, None),
         Progress::Pending => (StepState::Pending, None),
+    }
+}
+
+fn awaited(progress: &Progress) -> Option<Awaited> {
+    match progress {
+        Progress::Waiting(on) => Some(on.into()),
+        Progress::Ready | Progress::Pending | Progress::Failed(_) => None,
     }
 }
 
@@ -1446,6 +1581,7 @@ fn check_view(check: &Check) -> ComponentCheck {
         state,
         advice: check.advice.clone(),
         message,
+        waits_for: awaited(&check.progress),
         timeout_seconds: check.timeout_seconds,
     }
 }
@@ -1514,86 +1650,78 @@ fn read_problem(error: EngineClusterError, what: &str) -> ApiError {
     ApiError::from(to_zeabur(error).into_problem(what))
 }
 
-// The engine returns only the failing operation on error. Retain acknowledgements
-// from this request, never the objects or their Secret values.
-async fn apply_step(
-    cluster: &dyn Cluster,
-    plan: &Plan,
-) -> Result<engine::apply::Applied, ApiError> {
-    let confirmed = std::sync::Mutex::new(Vec::new());
-    let person = PersonCluster::new(cluster);
-    let result = apply_next(
-        &person.observing(&|target, written| {
-            confirmed
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(AppliedObject {
-                    verb: "patch".to_owned(),
-                    api_version: target.api_version.clone(),
-                    kind: target.kind.clone(),
-                    namespace: (!target.namespace.is_empty()).then(|| target.namespace.clone()),
-                    name: target.name.clone(),
-                    resource_version: written.resource_version.clone(),
-                    uid: written.uid.clone(),
-                    generation: written.generation,
-                });
-        }),
-        plan,
+/// Writes the next step of `plan` and returns what kube-apiserver confirmed.
+///
+/// # Errors
+///
+/// The refusal of a missing value; else the write the step stopped at, as
+/// [`crate::writes::run()`] answers one.
+async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObject>, ApiError> {
+    let stopped = match apply_next(&PersonCluster::new(cluster), plan).await {
+        Ok(applied) => return Ok(applied.written.iter().map(written).collect()),
+        Err(ApplyError::Missing(missing)) => return Err(refusal(&missing)),
+        Err(ApplyError::Stopped(stopped)) => *stopped,
+    };
+    let writes = plan
+        .steps
+        .get(stopped.step)
+        .map_or(&[][..], |step| step.writes.as_slice());
+    let failed = |write: &Write| write.place.as_ref() == Some(&stopped.place);
+    let confirmed = |write: &Write| {
+        let place = write.place.as_ref();
+        (stopped.written.iter()).position(|w| Some(&w.place) == place)
+    };
+    // The order the engine sent them in: what it confirmed, the write it stopped at, the rest.
+    let mut sent: Vec<&Write> = writes.iter().collect();
+    sent.sort_by_key(|write| match confirmed(write) {
+        Some(at) => (0, at),
+        None if failed(write) => (1, 0),
+        None => (2, 0),
+    });
+    let steps = sent
+        .into_iter()
+        .filter_map(|write| {
+            let request = request(write)?;
+            Some(crate::writes::Step {
+                shown: format!("{} {}", request.target.kind, request.target.name),
+                request,
+                change: None,
+                owned: false,
+            })
+        })
+        .collect::<Vec<_>>();
+    let at = stopped.written.len();
+    let verb = steps.get(at).map_or("patch", |s| verb(&s.request.body));
+    let mut problem = crate::writes::problem(
+        cluster,
+        &steps,
+        Stopped {
+            applied: stopped.written.iter().map(written).collect(),
+            step: at,
+            dry_run: stopped.dry_run,
+            verb,
+            error: to_zeabur(stopped.error.clone()),
+        },
     )
     .await;
-    result.map_err(|error| {
-        let mut problem = write_problem(error);
-        problem.0.applied = confirmed
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        problem
-    })
+    if let Some(write) = &mut problem.failed {
+        write.step = writes.iter().position(failed).unwrap_or(at);
+    }
+    Err(ApiError::from(problem))
 }
 
-/// The problem of a write the engine sent.
-fn write_problem(error: ApplyError) -> ApiError {
-    match error {
-        ApplyError::Missing(missing) => refusal(&missing),
-        ApplyError::Write {
-            place,
-            op,
-            error,
-            dry_run,
-        } => {
-            let verb = if matches!(op, Op::Delete(_)) {
-                "delete"
-            } else {
-                "patch"
-            };
-            let refused = Denied::new(
-                verb,
-                &place.resource.group,
-                &place.resource.plural,
-                place.namespace.as_deref(),
-                Some(&place.name),
-            );
-            let phase = if dry_run { " (dry run)" } else { "" };
-            let what = format!("{} {}{phase}", place.resource.kind, place.name);
-            let uncertain = !dry_run
-                && matches!(
-                    &error,
-                    EngineClusterError::Transport(_) | EngineClusterError::Decode(_)
-                );
-            let mut problem = crate::error::read_problem(to_zeabur(error), &what, refused);
-            if uncertain {
-                problem.0.unknown = Some(AppliedObject {
-                    verb: verb.to_owned(),
-                    api_version: place.resource.api_version,
-                    kind: place.resource.kind,
-                    namespace: place.namespace,
-                    name: place.name,
-                    resource_version: None,
-                    uid: None,
-                    generation: None,
-                });
-            }
-            problem
-        }
+/// An object the engine wrote, as every apply answers one.
+fn written(object: &EngineWritten) -> AppliedObject {
+    let place = &object.place;
+    AppliedObject {
+        verb: "patch".to_owned(),
+        api_version: place.resource.api_version.clone(),
+        kind: place.resource.kind.clone(),
+        namespace: place.namespace.clone(),
+        name: place.name.clone(),
+        resource_version: object.written.resource_version.clone(),
+        uid: object.written.uid.clone(),
+        generation: object.written.generation,
     }
 }
 

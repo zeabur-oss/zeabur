@@ -3,7 +3,7 @@
 //! before anyone signs in.
 //!
 //! The API runs in this process (a service call on `zeabur_api::router`, no listener). The
-//! command asks for the plan and applies it, one step at a time, until every step and health
+//! command asks for the plan and applies its next step, one at a time, until every step and health
 //! check is ready, as the page does.
 
 use std::collections::BTreeMap;
@@ -20,7 +20,8 @@ use tokio::time::Instant;
 use tower::ServiceExt as _;
 use zeabur_api::access::SingleCluster;
 use zeabur_api::cluster::components::{
-    ComponentAction, ComponentApplied, ComponentPlan, ComponentRequest, StepState,
+    ComponentAction, ComponentApplied, ComponentPlan, ComponentRequest, ComponentStepRequest,
+    StepState,
 };
 use zeabur_api::views::CapabilityList;
 use zeabur_catalog::InstallSource;
@@ -147,7 +148,6 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
     loop {
         let request = ComponentRequest {
             action: ComponentAction::Install,
-            catalog_version: None,
             values: BTreeMap::new(),
             take_over: Vec::new(),
         };
@@ -164,13 +164,16 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
             }
             Progress::Waiting(_) => {}
         }
-        let request = ComponentRequest {
-            catalog_version: Some(plan.catalog_version),
-            ..request
-        };
-        api.post::<_, ComponentApplied>(&apply_path, &request)
-            .await
-            .map_err(describe)?;
+        if let Some(step) = plan.reviewed_next() {
+            let request = ComponentStepRequest {
+                request,
+                catalog_version: plan.catalog_version,
+                step,
+            };
+            api.post::<_, ComponentApplied>(&apply_path, &request)
+                .await
+                .map_err(describe)?;
+        }
         tokio::time::sleep(POLL).await;
     }
 }

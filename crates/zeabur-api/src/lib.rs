@@ -587,6 +587,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         project_reads: Arc::default(),
         access,
         catalog,
+        component_step: Arc::default(),
         plan_key,
         clock,
         terminal_idle,

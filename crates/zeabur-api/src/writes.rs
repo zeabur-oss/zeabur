@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kube::api::TypeMeta;
-pub(crate) use run::{Step, after, run};
+pub(crate) use run::{Step, Stopped, after, problem, run};
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,
@@ -227,7 +227,7 @@ pub(crate) fn body(write: &Write) -> WriteBody {
         } => WriteBody::Delete(Preconditions {
             uid: uid.clone(),
             resource_version: resource_version.clone(),
-            grace_period_seconds: None,
+            ..Preconditions::default()
         }),
     }
 }
