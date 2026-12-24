@@ -161,6 +161,14 @@ describe("the run whose last lines are shown", () => {
     expect(failedRunOf(failing)?.pod).toBe("web-9")
   })
 
+  test("an init container that ended well is not the one that fails", () => {
+    const migrated = containerStatus({ name: "migrate", init: true, terminated: { exitCode: 0 } })
+    const app = containerStatus({ terminated: { exitCode: 1 } })
+    const failing = service({ pods: [pod({ ready: false, containerStatuses: [migrated, app] })] })
+    failing.status = { ...failing.status, health: "fail" }
+    expect(failedRunOf(failing)?.container).toBe(app.name)
+  })
+
   test("a service that works, or never ran, has none", () => {
     expect(failedRunOf(service({ pods: [crashed] }))).toBeUndefined()
   })

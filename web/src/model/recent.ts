@@ -136,15 +136,21 @@ export function failedRunOf(
 ): { pod: string; container: string; previous: boolean } | undefined {
   if (service.status.health !== "fail") return undefined
   const named = new Set((service.diagnoses ?? []).flatMap((d) => d.pods))
+  const blamed = new Set((service.diagnoses ?? []).map((d) => d.container))
   const pods = [
     ...service.pods.filter((pod) => named.has(pod.name)),
     ...service.pods.filter((pod) => !named.has(pod.name) && !pod.ready),
   ]
   for (const pod of pods) {
-    const stopped = (pod.containerStatuses ?? []).find(
-      (c) => c.terminated || (c.waiting && c.lastTermination),
+    const containers = pod.containerStatuses ?? []
+    // An init container that ended well stays terminated beside the one that fails.
+    const stopped = containers.filter((c) =>
+      c.terminated ? !(c.init && c.terminated.exitCode === 0) : c.waiting && c.lastTermination,
     )
-    const container = stopped ?? (pod.containerStatuses ?? []).find((c) => !c.init && !c.waiting)
+    const container =
+      stopped.find((c) => blamed.has(c.name)) ??
+      stopped[0] ??
+      containers.find((c) => !c.init && !c.waiting)
     if (container)
       return {
         pod: pod.name,
