@@ -67,7 +67,7 @@ import {
   type Service,
 } from "@/model/service"
 import { folded, serviceOf, type Alert } from "@/model/alerts"
-import { isTrouble } from "@/model/project-summary"
+import { isTrouble, unreadOf } from "@/model/project-summary"
 import { activityTone, warningTone } from "@/model/severity"
 import { refusedPlaces, workloadKinds } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
@@ -852,8 +852,8 @@ export function SuggestionList({ project, data }: { project: string; data: Proje
 /** What Falco saw in the project's containers, when there is something to say. */
 function useProjectAlerts(project: string) {
   const data = useQuery(projectAlertsQuery(project)).data
-  const said = isRefused(data?.error) || (!data?.error && (data?.items.length ?? 0) > 0)
-  return said ? data : undefined
+  if (!data) return undefined
+  return data.items.length > 0 || unreadOf([data.error, ...data.errors]) ? data : undefined
 }
 
 /** Every runtime alert, newest first: the Runtime alerts drawer. */
@@ -945,7 +945,7 @@ function useStorageLine(
 const alertsLine = (t: Translate, alerts: Schemas.RuntimeAlerts): Line => ({
   part: "alerts",
   title: t("alerts.title"),
-  count: isRefused(alerts.error) ? "—" : folded(alerts.items).length,
+  count: alerts.items.length > 0 ? folded(alerts.items).length : "—",
   ...(alerts.items.length > 0 ? { health: "warn" as const } : {}),
 })
 

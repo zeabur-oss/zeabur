@@ -9,6 +9,7 @@ import {
   changesLine,
   disksLine,
   domainsLine,
+  optionalLine,
   suggestionsLine,
   unreadOf,
 } from "@/model/project-summary"
@@ -159,4 +160,14 @@ test("suggestions whose checks were refused are not none", () => {
   expect(suggestionsLine(t, 0).text).toBe("No suggestions")
   expect(suggestionsLine(t, 0, "refused").text).toBe(refused)
   expect(suggestionsLine(t, 2).text).toBe("2 suggestions")
+})
+
+test("a part most projects do not have shows once it has something or did not read", () => {
+  const line = (items: string[], errors: Schemas.Status[] = [], error?: Schemas.Status) =>
+    optionalLine(t, { items, error, errors }, { count: (all) => all.length, health: "warn" })
+  expect(line([])).toBeUndefined()
+  expect(line([], [], status(404))).toBeUndefined()
+  expect(line([], [status(500)])).toEqual({ text: failed })
+  expect(line(["a"], [status(500)])?.text).toContain("1")
+  expect(line(["a"], [status(500)])).not.toEqual(line(["a"]))
 })

@@ -390,7 +390,7 @@ test("shared-variables-use", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('[data-testid="use-shared"]')).toBeVisible()
+  await page.getByRole("button", { name: /^(More options|更多選項|更多选项)$/ }).click()
   await page.locator('[data-testid="use-shared"]').click()
   await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
@@ -503,18 +503,17 @@ test("cron-job-form", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("variables-edit", async ({ page, shot }) => {
-  await editVariables(page)
-  await expect(page.locator('main [data-slot="tabs-content"] input').first()).toBeVisible()
+  await addVariable(page, "CACHE_TTL", "300")
   await shot({ clip: 'main [data-slot="tabs-content"]' })
 })
 test("variables-secret", async ({ page, shot }) => {
-  await editVariables(page)
-  await page.getByRole("button", { name: /^Add a variable$|^新增變數$|^添加变量$/ }).click()
-  const row = page.locator('main [data-slot="tabs-content"] li:has(input)').last()
-  await row.locator("input").first().fill("STRIPE_SECRET_KEY")
-  await row.locator("input").nth(1).fill("sk_test_example")
-  await row
-    .getByRole("button", { name: /STRIPE_SECRET_KEY (to a secret|移到機密變數|移到机密变量)$/ })
+  await addVariable(page, "STRIPE_SECRET_KEY", "sk_test_example")
+  await page.locator('main [data-slot="tabs-content"] li:has(input) button').click()
+  await page
+    .getByRole("button", { name: /STRIPE_SECRET_KEY( 的動作| 的操作)$|^Actions for STRIPE/ })
+    .click()
+  await page
+    .getByRole("menuitem", { name: /^(Move to a secret|移到機密變數|移到机密变量)$/ })
     .click()
   const dialog = page.locator('[data-slot="dialog-content"]')
   await dialog.getByRole("combobox").click()
@@ -523,8 +522,7 @@ test("variables-secret", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("variables-review", async ({ page, shot }) => {
-  await editVariables(page)
-  await page.locator('main [data-slot="tabs-content"] input').nth(1).fill("staging")
+  await changeNodeEnv(page)
   await page.locator('[data-slot="draft-bar"] button:last-child').click()
   await expect(page.locator('[data-slot="dialog-content"] [role="group"]')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
@@ -961,27 +959,27 @@ test("cluster", async ({ page, shot }) => {
 })
 // Change NODE_ENV, save, and open the technical details of the review.
 test("change-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
-    waitUntil: "networkidle",
-  })
-  await page
-    .locator(
-      '[data-slot="tabs-content"] [data-slot="section-header"] button[data-slot="button"]:nth-of-type(3)',
-    )
-    .click()
-  await page.locator('[data-slot="tabs-content"] input[data-slot="input"]').nth(1).fill("staging")
+  await changeNodeEnv(page)
   await page.locator('[data-slot="draft-bar"] button[data-slot="button"]:last-child').click()
   await page.locator('[role="dialog"] button:text-is("YAML")').click()
   await expect(page.locator('[role="dialog"] pre, [role="dialog"] code').first()).toBeVisible()
   await shot({ clip: '[role="dialog"]' })
 })
 
-async function editVariables(page: Page) {
+async function addVariable(page: Page, name: string, value: string) {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('main [data-slot="section-header"]')).toBeVisible()
-  await page
-    .locator('main [data-slot="section-header"] [role="group"] ~ button:last-of-type')
-    .click()
+  await page.getByRole("button", { name: /^(Add variable|新增變數|添加变量)$/ }).click()
+  const inputs = page.locator('main [data-slot="tabs-content"] li input')
+  await inputs.first().fill(name)
+  await inputs.nth(1).fill(value)
+}
+
+async function changeNodeEnv(page: Page) {
+  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
+    waitUntil: "networkidle",
+  })
+  await page.getByRole("button", { name: /^(Edit|編輯|编辑) NODE_ENV$/ }).click()
+  await page.locator('main [data-slot="tabs-content"] li input').nth(1).fill("staging")
 }

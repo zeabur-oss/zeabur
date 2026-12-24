@@ -21,19 +21,20 @@ import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
-import { isNotInstalled, isRefused } from "@/lib/status"
+import { isRefused } from "@/lib/status"
 import { folded } from "@/model/alerts"
 import { storageRows, withoutDatabases } from "@/model/database-parts"
 import { suggestionsOf } from "@/model/overview"
 import {
   backupsLine,
   changesLine,
-  countLine,
   disksLine,
   domainsLine,
+  optionalLine,
   suggestionsLine,
   unreadLine,
   unreadOf,
+  type PartialList,
   type SummaryLine,
 } from "@/model/project-summary"
 import { claimsOf, projectDomains } from "@/model/service"
@@ -129,20 +130,17 @@ function useSuggestions(project: string): Read {
 
 /** A part that most projects do not have: a row only when there is some, or it did not read. */
 function useOptional<Item>(
-  query: UseQueryResult<{ items: Item[]; error?: Schemas.Status | null }>,
+  query: UseQueryResult<PartialList<Item>>,
   count: (items: Item[]) => number,
   health?: SummaryLine["health"],
 ): Read | undefined {
   const t = useT()
-  const { data } = query
   if (query.isPending) return undefined
-  if (data && data.items.length === 0 && (!data.error || isNotInstalled(data.error)))
-    return undefined
-  const read = readOf(t, query, ({ items, error }) =>
-    countLine(t, count(items), { unread: unreadOf([error]), health }),
-  )
+  const read = readOf(t, query, (data) => optionalLine(t, data, { count, health }))
+  if (!read.line) return undefined
+  const error = query.data?.error
   // The lists themselves say why they were refused.
-  return data?.error && !isRefused(data.error) ? { ...read, failed: { status: data.error } } : read
+  return error && !isRefused(error) ? { ...read, failed: { status: error } } : read
 }
 
 function useRows(project: string): Row[] {

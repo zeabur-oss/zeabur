@@ -84,3 +84,16 @@ test("a row that loads or did not read shows no number, and its list says why", 
   await row("Domains").getByRole("button").click()
   await expect(page.getByRole("dialog", { name: "Domains" })).toContainText("Ingresses")
 })
+
+test("a runtime alert that cannot be read still has a row, and its list says so", async ({
+  page,
+}) => {
+  const errors = [{ code: 500, reason: "InternalError", message: "the report has no results" }]
+  await page.route("**/api/v1/projects/shop/alerts", (route) =>
+    route.fulfill({ json: { items: [], errors } }),
+  )
+  await page.goto("/projects/shop/settings")
+  await expect(overview(page)).toContainText("Couldn't read this")
+  await overview(page).getByRole("button", { name: "View Runtime alerts" }).click()
+  await expect(page.getByRole("dialog", { name: "Runtime alerts" })).toContainText("Details")
+})

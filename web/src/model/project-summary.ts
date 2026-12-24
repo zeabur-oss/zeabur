@@ -137,10 +137,21 @@ export const suggestionsLine = (t: Translate, n: number, unread?: Unread): Summa
     none: t("projectSummary.suggestions.none"),
   })
 
-/** The line of a part that has a row only when there are `n` of it or some did not read. */
-export const countLine = (
+/** A list that names what it could not read. */
+export interface PartialList<Item> {
+  items: Item[]
+  error?: Status | null
+  errors: Status[]
+}
+
+/** The line of a part that most projects do not have: none when there is nothing and all of it
+ * was read. */
+export function optionalLine<Item>(
   t: Translate,
-  n: number,
-  { unread, health }: { unread?: Unread; health?: Health },
-): SummaryLine =>
-  lineOf(t, [counted(n, (i) => t("projectSummary.count", i))], { none: "", unread, health })
+  { items, error, errors }: PartialList<Item>,
+  { count, health }: { count: (items: Item[]) => number; health?: Health },
+): SummaryLine | undefined {
+  const unread = unreadOf([error, ...errors])
+  if (items.length === 0) return unread && unreadLine(t, unread)
+  return lineOf(t, [t("projectSummary.count", count(items))], { none: "", unread, health })
+}

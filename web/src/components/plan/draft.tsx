@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 import type { Schemas } from "@/api/client"
 import type { PlanAsk } from "@/components/plan/planner"
-import { useT, type Translate } from "@/i18n"
-import { draftable, dropChanges, editCount, mergeChanges, partOf, partOrder } from "@/model/draft"
+import { useT } from "@/i18n"
+import { draftable, dropChanges, editCount, mergeChanges, partOf } from "@/model/draft"
 import type { DraftPart } from "@/routes/search"
 
 /** Which staged changes a form's edits stand in for: these ops, of this workload (and probe). */
@@ -140,10 +140,3 @@ export function ReviewWord() {
   const t = useT()
   return useDraft() ? t("draft.add") : t("edit.review")
 }
-
-/** The parts the draft changes, in the order of the tabs. */
-export const describeDraft = (t: Translate, draft: Pick<Draft, "parts">) =>
-  t(
-    "common.list",
-    partOrder.filter((p) => draft.parts.includes(p)).map((p) => t(`part.${p}`)),
-  )
