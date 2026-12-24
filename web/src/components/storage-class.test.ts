@@ -14,6 +14,7 @@ const local: StorageClass = {
   default: true,
   allowExpansion: false,
   reclaimPolicy: "Delete",
+  ignoresSize: true,
 }
 
 const kept: StorageClass = {
@@ -37,7 +38,7 @@ const field = (value: string) =>
 
 describe("Choosing where a new volume goes", () => {
   test("says whether its data stays after the volume is deleted", () => {
-    expect(field("local-path")).toContain("Deleting the volume deletes its data.")
-    expect(field("kept")).toContain("Data stays after the volume is deleted.")
+    expect(field("local-path")).toContain("Deleting the disk deletes its data.")
+    expect(field("kept")).toContain("Data stays after the disk is deleted.")
   })
 })

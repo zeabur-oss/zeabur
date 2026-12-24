@@ -68,6 +68,7 @@ describe("a volume's fill", () => {
       volume("data-db-1", 10, 0.5, "fail"),
       volume("data-db-2", 10, 6),
       volume("data-dbx-0", 10, 0),
+      volume("data-db-extra-0", 10, 0),
     ]
     const fill = volumeFill(items, "data", "db")
     expect(fill).toMatchObject({ claim: "data-db-1", replicas: 3, health: "fail" })

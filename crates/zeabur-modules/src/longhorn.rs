@@ -94,6 +94,9 @@ pub struct Volume {
     pub replicas: Option<i64>,
     /// The healthy copies, as Longhorn counts them.
     pub ready_replicas: i64,
+    /// The nodes that hold a healthy copy, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<String>,
     /// The volume or a replica of it that does not read, so the fields above are not known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<Status>,
@@ -124,13 +127,22 @@ pub fn volumes(volumes: &[DynamicObject], replicas: &[DynamicObject]) -> Vec<Vol
             continue;
         };
         match try_parsed::<crd::Replica>(object) {
-            Ok(replica) if healthy(&replica) => owner.ready_replicas += 1,
+            Ok(replica) if healthy(&replica) => {
+                owner.ready_replicas += 1;
+                owner
+                    .nodes
+                    .extend(crate::filled(replica.spec.node_id.as_ref()));
+            }
             Ok(_) => {}
             Err(error) => {
                 owner.robustness = Robustness::Unknown;
                 owner.errors.push(error.status());
             }
         }
+    }
+    for volume in &mut found {
+        volume.nodes.sort();
+        volume.nodes.dedup();
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
     found
@@ -155,6 +167,7 @@ fn volume(object: &DynamicObject) -> Volume {
         robustness: Robustness::Unknown,
         replicas: None,
         ready_replicas: 0,
+        nodes: Vec::new(),
         errors: Vec::new(),
     };
     match try_parsed::<crd::Volume>(object) {
@@ -295,9 +308,10 @@ mod tests {
 
     #[test]
     fn only_active_replicas_healthy_since_their_last_rebuild_count() {
-        let healthy = json!({"healthyAt": "2026-12-01T00:00:00Z", "active": true});
+        let healthy = json!({"healthyAt": "2026-12-01T00:00:00Z", "active": true,
+            "nodeID": "vps-1"});
         let failed = json!({"healthyAt": "2026-12-01T00:00:00Z", "failedAt": "2026-12-02T00:00:00Z",
-            "active": true});
+            "active": true, "nodeID": "vps-2"});
         let rebuilding = json!({"healthyAt": "", "active": true});
         let volumes = volumes(
             &[degraded()],
@@ -309,6 +323,7 @@ mod tests {
             ],
         );
         assert_eq!(volumes[0].ready_replicas, 1);
+        assert_eq!(volumes[0].nodes, ["vps-1"]);
         assert_eq!(volumes[0].replicas, Some(3));
         assert_eq!(volumes[0].robustness, Robustness::Degraded);
         assert_eq!(volumes[0].state.as_deref(), Some("attached"));

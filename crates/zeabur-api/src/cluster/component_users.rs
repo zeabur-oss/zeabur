@@ -31,6 +31,12 @@ const SCALED_OBJECTS: Read = Read {
     kind: "ScaledObject",
 };
 
+const SCALED_JOBS: Read = Read {
+    resource: "scaledjobs",
+    kind: "ScaledJob",
+    ..SCALED_OBJECTS
+};
+
 const HTTP_ROUTES: Read = Read {
     group: "http.keda.sh",
     version: "v1beta1",
@@ -126,15 +132,8 @@ async fn users_of(
     }
     match id {
         "seaweedfs-operator" => objects(cluster, &seaweedfs::SEAWEEDS, None).await,
-        "keda" => objects(cluster, &SCALED_OBJECTS, None).await,
-        "keda-http-add-on" => {
-            let (mut routes, scaled) = futures_util::try_join!(
-                objects(cluster, &HTTP_ROUTES, None),
-                objects(cluster, &HTTP_SCALED_OBJECTS, None),
-            )?;
-            routes.extend(scaled);
-            Ok(routes)
-        }
+        "keda" => both(cluster, &SCALED_OBJECTS, &SCALED_JOBS).await,
+        "keda-http-add-on" => both(cluster, &HTTP_ROUTES, &HTTP_SCALED_OBJECTS).await,
         "external-secrets" => objects(cluster, &EXTERNAL_SECRETS, None).await,
         "longhorn" => claims(cluster, "driver.longhorn.io").await,
         "local-path-provisioner" => claims(cluster, "rancher.io/local-path").await,
@@ -176,6 +175,19 @@ async fn objects(
         .into_iter()
         .filter_map(|object| user(read.kind, object.metadata, database))
         .collect())
+}
+
+async fn both(
+    cluster: &dyn Cluster,
+    first: &Read,
+    second: &Read,
+) -> Result<Vec<ComponentUser>, ClusterError> {
+    let (mut users, others) = futures_util::try_join!(
+        objects(cluster, first, None),
+        objects(cluster, second, None),
+    )?;
+    users.extend(others);
+    Ok(users)
 }
 
 /// The claims whose class has `provisioner`.
