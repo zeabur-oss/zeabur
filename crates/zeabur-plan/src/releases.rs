@@ -232,24 +232,23 @@ pub fn releases(
 
 /// The time from which `releases`, newest first, hold every release.
 ///
-/// `None` when no revision from the first to the newest is missing. A release used again keeps its
-/// first creation time, so it does not date the others.
+/// `None` when no revision from the first to the newest is missing, else the first release after
+/// the newest missing one. A release used again keeps its first creation time, so it does not date
+/// the others.
 #[must_use]
 pub fn known_since(releases: &[Release]) -> Option<Timestamp> {
     let held: BTreeSet<i64> = releases
         .iter()
         .flat_map(|r| std::iter::once(r.revision).chain(r.earlier_revisions.iter().copied()))
         .collect();
-    if (1..)
-        .zip(&held)
-        .all(|(expected, &revision)| expected == revision)
-    {
-        return None;
-    }
+    let newest = *held.last()?;
+    let missing = (1..newest)
+        .rev()
+        .find(|revision| !held.contains(revision))?;
     releases
         .iter()
         .rev()
-        .find(|r| r.earlier_revisions.is_empty())
+        .find(|r| r.revision > missing && r.earlier_revisions.is_empty())
         .and_then(|r| r.created_at)
 }
 
@@ -483,6 +482,16 @@ mod tests {
             ])
             .as_deref(),
             Some("2026-10-11T00:00:00Z")
+        );
+        assert_eq!(
+            known(&[
+                (13, "", "2026-10-13T00:00:00Z"),
+                (12, "", "2026-10-12T00:00:00Z"),
+                (10, "", "2026-10-10T00:00:00Z"),
+            ])
+            .as_deref(),
+            Some("2026-10-12T00:00:00Z"),
+            "one between is gone"
         );
         // The first one is in use again, but those between are gone.
         assert_eq!(
