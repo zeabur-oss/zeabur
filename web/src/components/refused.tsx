@@ -174,6 +174,12 @@ export function refusedAmong(
   return refusals(errors).filter((e) => resources.includes(resourceOf(e)))
 }
 
+/** What did not read of these kinds, whatever the reason. */
+export const errorsAmong = (
+  errors: readonly Schemas.Status[],
+  resources: readonly string[],
+): Schemas.Status[] => errors.filter((e) => resources.includes(resourceOf(e)))
+
 export function refusedElsewhere(
   errors: readonly Schemas.Status[],
   placed: readonly string[],

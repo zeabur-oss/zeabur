@@ -97,6 +97,9 @@ export const refusedPlaces = {
   claims: ["persistentvolumeclaims"],
 } as const
 
+/** The kinds services are made from. Domains and disks follow from them. */
+export const workloadKinds: readonly string[] = refusedPlaces.services.filter((k) => k !== "pods")
+
 /** The kinds a tab of the service page shows in place: Variables, Networking, Storage, Events.
  * The rest (pods, workloads) share one line under the service's header. */
 export const inServiceTabs: readonly string[] = [

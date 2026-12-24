@@ -204,6 +204,7 @@ export function compareProjects(
 
 /** The parts of a project's Settings, each named by what it is for. */
 export type ProjectPart =
+  | "overview"
   | "project"
   | "builds"
   | "connections"
@@ -220,6 +221,7 @@ export function projectPartsOf(
 ): ProjectPart[] {
   if (!namespace.adopted) return ["project"]
   return [
+    "overview",
     "project",
     "builds",
     ...(has.network ? (["connections"] as const) : []),

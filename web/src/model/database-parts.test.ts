@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  isUnused,
   databaseEdges,
   databaseNodes,
   engineVersion,
@@ -205,6 +206,11 @@ describe("the Storage card", () => {
       ["uploads", undefined, 2 ** 30],
     ])
     expect(rows[0]?.claims[0]?.services).toStrictEqual([])
+  })
+
+  test("a volume of a database that was not read is not unused", () => {
+    const [row] = storageRows([claim("mongod-data-mongo-rs0-0", [rs0])], [], [psmdb])
+    expect(row && isUnused(row)).toBe(false)
   })
 
   test("keeps a database's volume that a service also mounts as its own row", () => {

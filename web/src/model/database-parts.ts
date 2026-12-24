@@ -135,10 +135,15 @@ export interface StorageRow {
   bytes?: number
 }
 
+/** The services that mount it, without those of its own database. */
+const usersOf = (claim: Claim, database: Database | undefined, owners: readonly Owner[]) =>
+  database ? claim.services.filter((s) => !databaseOwner(s, owners)) : claim.services
+
 /**
  * Volumes as Storage lists them. `claims` come from the whole project, so a database's volumes
  * still carry their size; a volume a database owns is one row with the database's others, and
- * its services are the ones outside the database (`owners` tells them apart).
+ * its services are the ones outside the database (`owners` tells them apart). The volume of a
+ * database that is not in `databases` keeps its workloads, so it does not look unused.
  */
 export function storageRows(
   claims: Claim[],
@@ -149,7 +154,7 @@ export function storageRows(
   const byDatabase = new Map<string, StorageRow>()
   for (const claim of claims) {
     const database = databases.find((d) => d.claims.includes(claim.name))
-    const services = claim.services.filter((s) => !databaseOwner(s, owners))
+    const services = usersOf(claim, database, owners)
     const own = { ...claim, services, orphan: claim.orphan && !database }
     const bytes =
       claim.sizeBytes ?? (database?.storage ? parseQuantity(database.storage) : undefined)
@@ -173,4 +178,20 @@ export function storageRows(
     }
   }
   return rows
+}
+
+/** Whether nothing mounts it. */
+export const isUnused = (row: StorageRow) =>
+  !row.database && row.claims.every((claim) => claim.services.length === 0)
+
+export function storageTotals(rows: readonly StorageRow[]) {
+  const sizes = rows.flatMap((row) => (row.bytes === undefined ? [] : [row.bytes]))
+  return {
+    count: rows.reduce((sum, row) => sum + row.claims.length, 0),
+    unused: rows.filter(isUnused).length,
+    /** Bytes asked for by the volumes whose size is known; absent when none is. */
+    bytes: sizes.length > 0 ? sizes.reduce((sum, size) => sum + size, 0) : undefined,
+    /** The size of every volume is known. */
+    complete: sizes.length === rows.length,
+  }
 }

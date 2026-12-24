@@ -63,6 +63,13 @@ Zeabur OSS only adds the project label `zeabur.com/project: "true"` to the names
 
 To stop showing it in Zeabur OSS, go to **Danger zone** in the project's **Settings** and click **Remove from Zeabur OSS**. This only removes the project label. The namespace and everything in it stay intact. To delete it along with its contents, see [Delete a project](./delete-project.mdx).
 
+## See what a project has
+
+**Overview** at the top of the project's **Settings** has one row each for domains, disks, backups, recent changes, and suggestions. Object storage and runtime alerts have a row when the project has any. Click **View** in a row to open the full list.
+
+- **At least** before a size means that Zeabur OSS doesn't know the size of every disk, for example because no service uses one of them.
+- **You don't have permission to read this** means that your role doesn't include those objects. Ask a cluster administrator for access.
+
 ## Change the name, description, and icon
 
 1. Go to **Basic information** in the project's **Settings** and change these:

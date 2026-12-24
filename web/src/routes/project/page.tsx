@@ -20,7 +20,6 @@ import { useDatabases } from "@/components/databases"
 import { CreateServiceButton } from "@/components/add/menu"
 import { Freshness } from "@/components/freshness"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
-import { GapList } from "@/components/gaps"
 import { IncidentRow, isTakenDown, takenDown } from "@/components/incident"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
 import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
@@ -46,7 +45,7 @@ import { mapLayout, ProjectMap } from "@/routes/project/architecture"
 import { ProjectData, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import { NextStep } from "@/routes/project/next-step"
 import { ServicesTable } from "@/routes/project/services-table"
-import { Activity, Resources } from "@/routes/project/side"
+import { Activity, Resources, SuggestionList } from "@/routes/project/side"
 import { projectSearch, type ProjectView } from "@/routes/search"
 
 const route = getRouteApi("/projects/$project")
@@ -259,10 +258,7 @@ function Suggestions({ project, data }: { project: string; data: Project }) {
         description={t("project.suggestionsBody")}
         closeLabel={t("common.close")}
       >
-        <GapList gaps={items} project={project} document={data} />
-        {gaps.data && gaps.data.errors.length > 0 ? (
-          <p className="type-meta text-muted-foreground">{t("gap.unreadable")}</p>
-        ) : null}
+        <SuggestionList project={project} data={data} />
       </Drawer>
     </>
   )

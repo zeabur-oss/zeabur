@@ -10,10 +10,22 @@ import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
 import type { Schemas } from "@/api/client"
-import { projectAlertsQuery, projectQuery, projectTimelineQuery } from "@/api/queries"
+import {
+  projectAlertsQuery,
+  projectGapsQuery,
+  projectQuery,
+  projectTimelineQuery,
+} from "@/api/queries"
 import { AlertList, AlertsRefused, RecentNote } from "@/components/alerts"
 import { Ago } from "@/components/bits"
-import { refusedAmong, RefusedKinds, Unusable } from "@/components/refused"
+import { GapList } from "@/components/gaps"
+import {
+  errorsAmong,
+  refusedAmong,
+  RefusedKinds,
+  UnreadKinds,
+  Unusable,
+} from "@/components/refused"
 import { StatusDot, StatusPill } from "@/components/status"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
@@ -32,10 +44,10 @@ import {
   useObjectStorage,
 } from "@/components/object-storage"
 import { useDatabases } from "@/components/databases"
-import { storageRows, type StorageRow } from "@/model/database-parts"
+import { isUnused, storageRows, storageTotals, type StorageRow } from "@/model/database-parts"
 import { engineName } from "@/model/databases"
 import { useSentence, useT, type Translate } from "@/i18n"
-import { isRefused, reasonOf } from "@/lib/status"
+import { isRefused, mergeErrors, reasonOf } from "@/lib/status"
 import { databaseLink, podEventsLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
@@ -55,8 +67,9 @@ import {
   type Service,
 } from "@/model/service"
 import { folded, serviceOf, type Alert } from "@/model/alerts"
+import { isTrouble } from "@/model/project-summary"
 import { activityTone, warningTone } from "@/model/severity"
-import { refusedPlaces } from "@/routes/project/data"
+import { refusedPlaces, workloadKinds } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
 import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
 
@@ -98,14 +111,11 @@ export const writerOf = (t: Translate, writer: Entry["writer"]) =>
       : t(`timeline.tool.${writer.tool}`)
     : undefined
 
-/** Warnings and crashes: a service's status and Needs attention already say them. */
-const isTrouble = (entry: Entry) => entry.kind === "warning" || entry.kind === "termination"
-
 /**
  * What changed in the project, newest first: releases, writes and who made them. Warnings and
  * crashes are left out; Needs attention and each service's status carry them. Before the timeline
  * loads, or where it cannot be read, the events that are not warnings stand in. `framed` holds the
- * list in a frame of its own height.
+ * list in a frame of its own height; `bare` is for a drawer, which has the title.
  */
 export function Activity({
   project,
@@ -113,17 +123,19 @@ export function Activity({
   events,
   unreadable,
   framed = false,
+  bare = false,
 }: {
   project: string
   services: Service[]
   events: Event[]
   unreadable: Schemas.Status[]
   framed?: boolean
+  bare?: boolean
 }) {
   const t = useT()
   const timeline = useQuery(projectTimelineQuery(project))
   const items = timeline.data?.items
-  const limit = framed ? undefined : ACTIVITY_SHOWN
+  const limit = framed || bare ? undefined : ACTIVITY_SHOWN
   const list = items ? (
     <TimelineEntries
       project={project}
@@ -139,6 +151,18 @@ export function Activity({
       empty={t("events.empty")}
     />
   )
+  if (bare)
+    return (
+      <div className="flex flex-col gap-3">
+        <UnreadKinds
+          errors={mergeErrors(
+            timeline.data?.errors ?? [],
+            refusedAmong(unreadable, refusedPlaces.events),
+          )}
+        />
+        {list}
+      </div>
+    )
   return (
     <section aria-labelledby="project-activity" className="flex flex-col gap-3">
       <Heading id="project-activity" title={t("project.activity")} />
@@ -501,20 +525,20 @@ function UnreadRoutes({ routes }: { routes: Schemas.Route[] }) {
 function Domains({
   project,
   data,
-  refused,
+  unread,
 }: {
   project: string
   data: Project
-  refused: Schemas.Status[]
+  unread: Schemas.Status[]
 }) {
   const t = useT()
   const [query, setQuery] = useState("")
   const domains = byException(projectDomains(data))
-  const unread = data.routes.filter((r) => (r.errors?.length ?? 0) > 0)
+  const unreadRoutes = data.routes.filter((r) => (r.errors?.length ?? 0) > 0)
   return (
     <div className="flex flex-col gap-3">
-      <RefusedKinds errors={refused} line />
-      <UnreadRoutes routes={unread} />
+      <UnreadKinds errors={unread} />
+      <UnreadRoutes routes={unreadRoutes} />
       <FilterBox value={query} onChange={setQuery} label={t("domains.filter")} />
       <DomainList project={project} domains={domains} needle={query.trim().toLowerCase()} />
     </div>
@@ -530,9 +554,6 @@ interface Sized {
   /** Its part of the meter. */
   part: number
 }
-
-const unusedVolume = (v: Sized) =>
-  !v.row.database && v.row.claims.every((claim) => claim.services.length === 0)
 
 function useVolumes(project: string, data: Project) {
   const databases = useDatabases(project).data?.items ?? []
@@ -555,21 +576,15 @@ function useVolumes(project: string, data: Project) {
     // Unused first, then the largest.
     .toSorted(
       (a, b) =>
-        Number(unusedVolume(b)) - Number(unusedVolume(a)) ||
+        Number(isUnused(b.row)) - Number(isUnused(a.row)) ||
         (b.bytes ?? 0) - (a.bytes ?? 0) ||
         a.row.key.localeCompare(b.row.key),
     )
   const parts = Array.from({ length: METER_PARTS + 1 }, (_, part) =>
     sized.filter((s) => s.part === part).reduce((sum, s) => sum + (s.bytes ?? 0), 0),
   )
-  return {
-    sized,
-    parts,
-    total: sized.reduce((sum, c) => sum + (c.bytes ?? 0), 0),
-    known: sized.some((c) => c.bytes !== undefined),
-    unused: sized.filter(unusedVolume).length,
-    count: rows.reduce((sum, r) => sum + r.claims.length, 0),
-  }
+  const { bytes, unused } = storageTotals(rows)
+  return { sized, parts, total: bytes ?? 0, known: bytes !== undefined, unused }
 }
 
 const volumeNames = (row: StorageRow) => row.claims.map((claim) => claim.name).join(", ")
@@ -637,7 +652,7 @@ function VolumeRow({ project, volume }: { project: string; volume: Sized }) {
         )}
       />
       <VolumeName project={project} row={row} />
-      {unusedVolume(volume) ? (
+      {isUnused(row) ? (
         <Tooltip content={t("storage.notMounted")}>
           <span className="flex shrink-0">
             <StatusPill health="warn" size="sm" dot={false}>
@@ -697,11 +712,11 @@ function VolumeList({
 function Storage({
   project,
   data,
-  refused,
+  unread,
 }: {
   project: string
   data: Project
-  refused: Schemas.Status[]
+  unread: Schemas.Status[]
 }) {
   const t = useT()
   const { memoryParts } = useQuantityFormat()
@@ -710,7 +725,7 @@ function Storage({
   const [totalValue, totalUnit] = memoryParts(total)
   return (
     <div className="flex flex-col gap-3">
-      <RefusedKinds errors={refused} line />
+      <UnreadKinds errors={unread} />
       {known ? (
         <p className="type-meta text-muted-foreground">
           {t("storage.onVolumes", `${totalValue} ${totalUnit}`, sized.length)}
@@ -813,7 +828,24 @@ function Backups({ project }: { project: string }) {
         ))}
       </ul>
       <ProviderNotes data={data} />
+      <UnreadKinds errors={data.errors} />
+      <Unusable errors={data.providers.flatMap((p) => p.error ?? [])} />
     </div>
+  )
+}
+
+/** What the project's services run without: the Suggestions drawer. */
+export function SuggestionList({ project, data }: { project: string; data: Project }) {
+  const t = useT()
+  const gaps = useQuery(projectGapsQuery(project)).data
+  if (!gaps) return null
+  return (
+    <>
+      <GapList gaps={gaps.items} project={project} document={data} />
+      {gaps.errors.length > 0 ? (
+        <p className="type-meta text-muted-foreground">{t("gap.unreadable")}</p>
+      ) : null}
+    </>
   )
 }
 
@@ -851,10 +883,10 @@ function Alerts({ project, services }: { project: string; services: Service[] })
   )
 }
 
-type Part = "alerts" | "domains" | "storage" | "objectStorage" | "backups"
+export type ResourcePart = "alerts" | "domains" | "storage" | "objectStorage" | "backups"
 
 interface Line {
-  part: Part
+  part: ResourcePart
   title: string
   /** The count or fraction beside the title. */
   count: ReactNode
@@ -988,6 +1020,48 @@ function ResourceButton({ line, onOpen }: { line: Line; onOpen: () => void }) {
   )
 }
 
+/** The whole list behind a line, for a drawer. */
+export function ResourceBody({
+  part,
+  project,
+  data,
+  unreadable,
+}: {
+  part: ResourcePart
+  project: string
+  data: Project
+  unreadable: Schemas.Status[]
+}) {
+  switch (part) {
+    case "alerts":
+      return <Alerts project={project} services={data.services} />
+    case "domains":
+      return (
+        <Domains
+          project={project}
+          data={data}
+          unread={errorsAmong(unreadable, [
+            ...workloadKinds,
+            ...refusedPlaces.endpoints,
+            ...refusedPlaces.routes,
+          ])}
+        />
+      )
+    case "storage":
+      return (
+        <Storage
+          project={project}
+          data={data}
+          unread={errorsAmong(unreadable, [...workloadKinds, ...refusedPlaces.claims])}
+        />
+      )
+    case "objectStorage":
+      return <ObjectStorageSection project={project} bare />
+    case "backups":
+      return <Backups project={project} />
+  }
+}
+
 /**
  * The project's resources as one summary: runtime alerts, domains, storage, object storage and
  * backups, a line each with its count and what is wrong, opening the whole list in a drawer.
@@ -1003,24 +1077,13 @@ export function Resources({
   unreadable: Schemas.Status[]
 }) {
   const t = useT()
-  const [open, setOpen] = useState<Part>()
+  const [open, setOpen] = useState<ResourcePart>()
   const refused = (resources: readonly string[]) => refusedAmong(unreadable, resources)
   const lines = useResourceLines(project, data, {
     routes: refused(refusedPlaces.routes).length > 0,
     claims: refused(refusedPlaces.claims).length > 0,
   })
   if (lines.length === 0) return null
-  const bodies: Record<Part, () => ReactNode> = {
-    alerts: () => <Alerts project={project} services={data.services} />,
-    domains: () => (
-      <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} />
-    ),
-    storage: () => (
-      <Storage project={project} data={data} refused={refused(refusedPlaces.claims)} />
-    ),
-    objectStorage: () => <ObjectStorageSection project={project} bare />,
-    backups: () => <Backups project={project} />,
-  }
   const titles = Object.fromEntries(lines.map((line) => [line.part, line.title]))
   return (
     <section aria-labelledby="project-resources" className="flex flex-col gap-1">
@@ -1041,7 +1104,9 @@ export function Resources({
         closeLabel={t("common.close")}
         size="xl"
       >
-        {open ? bodies[open]() : null}
+        {open ? (
+          <ResourceBody part={open} project={project} data={data} unreadable={unreadable} />
+        ) : null}
       </Drawer>
     </section>
   )

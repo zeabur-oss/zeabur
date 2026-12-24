@@ -23,6 +23,7 @@ import { formatAgo } from "@/lib/format"
 import { useProjectSummary } from "@/lib/project-name"
 import { BuildLimits } from "@/routes/project/build-limits"
 import { NetworkSettings } from "@/routes/project/network-settings"
+import { ProjectSummary } from "@/routes/project/summary"
 import {
   mayChange,
   projectIcons,
@@ -86,7 +87,9 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
         <Part key={id} id={id} label={t(`projectPart.${id}`)}>
           <header className="mb-2 flex flex-col gap-1">
             <h2 className="type-name text-main">{t(`projectPart.${id}`)}</h2>
-            <p className="type-meta text-secondary">{t(`projectPart.${id}.about`)}</p>
+            {id === "overview" ? null : (
+              <p className="type-meta text-secondary">{t(`projectPart.${id}.about`)}</p>
+            )}
           </header>
           <PartBody id={id} namespace={namespace} backups={backups} />
         </Part>
@@ -106,6 +109,8 @@ function PartBody({
 }) {
   const project = namespace.name
   switch (id) {
+    case "overview":
+      return <ProjectSummary project={project} />
     case "project":
       return <ProjectDetails namespace={namespace} />
     case "builds":
@@ -113,7 +118,7 @@ function PartBody({
     case "connections":
       return <NetworkSettings project={project} />
     case "backups":
-      return backups ? <ClusterBackups coverage={backups} /> : null
+      return <ClusterBackups coverage={backups} />
     case "notifications":
       return <Notifications project={project} />
     case "services":
@@ -501,9 +506,10 @@ function BatchActions({ project }: { project: string }) {
 }
 
 /** Whether the cluster's Velero backups cover the project. */
-function ClusterBackups({ coverage }: { coverage: ClusterCoverage }) {
+function ClusterBackups({ coverage }: { coverage?: ClusterCoverage | null }) {
   const t = useT()
   const { locale } = useI18n()
+  if (!coverage) return null
   const line = (() => {
     switch (coverage.type) {
       case "noVelero":

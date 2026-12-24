@@ -297,6 +297,7 @@ describe("A project's Settings parts", () => {
   const adopted = { adopted: true, system: false, deleting: null }
   test("group by object, with the danger zone last", () => {
     expect(projectPartsOf(adopted, { network: true, backups: true })).toStrictEqual([
+      "overview",
       "project",
       "builds",
       "connections",
@@ -310,7 +311,7 @@ describe("A project's Settings parts", () => {
   test("leave out what the cluster can't show and what can't be removed", () => {
     expect(
       projectPartsOf({ ...adopted, system: true }, { network: false, backups: false }),
-    ).toStrictEqual(["project", "builds", "notifications", "services"])
+    ).toStrictEqual(["overview", "project", "builds", "notifications", "services"])
     expect(
       projectPartsOf({ ...adopted, adopted: false }, { network: true, backups: true }),
     ).toStrictEqual(["project"])
