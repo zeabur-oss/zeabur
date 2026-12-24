@@ -3651,7 +3651,6 @@ export const zhTW: Messages = {
   "usage.liveHint":
     "數值是近似值，來自 metrics-server，大約每 15 秒測量一次。記憶體是 working set，也就是 kubelet 判斷時看的數字。刻度是每個副本的保留量（request），長條的盡頭是上限（limit），沒有上限時畫成斜線。",
   "usage.cores": (n) => `${n} 核心`,
-  "usage.coresUnit": "核心",
   "usage.usedWord": (v) => `已用 ${v}`,
   "usage.reservedWord": (v) => `保留 ${v}`,
   "usage.maxWord": (v) => `上限 ${v}`,
@@ -3659,6 +3658,10 @@ export const zhTW: Messages = {
   "usage.noReserved": "沒有保留量",
   "usage.acrossPods": (n) => `（${n} 個副本合計）`,
   "usage.ofMax": (pct) => `上限的 ${pct}`,
+  "usage.together": (n) => `${n} 個副本合計`,
+  "usage.shareOfMax": (pct, v) => `上限 ${v} 的 ${pct}`,
+  "usage.maxEach": (v) => `每個副本上限 ${v}`,
+  "usage.reservedEach": (v) => `每個副本保留 ${v}`,
   "usage.sampledOf": (a, b) => `已測量 ${a}/${b} 個副本`,
   "usage.perPodTemplate": (n, cpu, memory) =>
     `每個副本（×${n}）：CPU ${cpu}，記憶體 ${memory}（保留量 / 上限）`,
@@ -3668,6 +3671,9 @@ export const zhTW: Messages = {
     `${pod} 上次停止是因為記憶體用量超過上限。如果再發生，請調高記憶體上限。`,
   "usage.outOfMemoryMany": (n) =>
     `${n} 個副本上次停止是因為記憶體用量超過上限。如果再發生，請調高記憶體上限。`,
+  "usage.nearMax": (pod, pct) =>
+    `${pod} 的記憶體用量已達上限的 ${pct}。超過上限時，副本會重新啟動。`,
+  "usage.changeMax": "調整上限",
   "usage.needsMetricsServer": "即時用量需要 metrics-server。",
   "usage.install": "安裝",
   "usage.whatLive": "檢視即時用量",
@@ -3692,8 +3698,6 @@ export const zhTW: Messages = {
   "usage.rangeLong.6h": "6 小時",
   "usage.rangeLong.24h": "24 小時",
   "usage.rangeLong.7d": "7 天",
-  "usage.reservedLine": "保留量",
-  "usage.maxLine": "上限",
   "usage.chartLabel": (metric, range) => `${metric}，最近 ${range}`,
   "usage.noSampleShort": "沒有資料",
   "usage.replacedPods": (n) => `${n} 個已替換的副本（淡色）`,
@@ -3702,6 +3706,7 @@ export const zhTW: Messages = {
   "usage.restartsUnknown": "重新啟動次數不明",
   "usage.restartsUnknownHint": "指標儲存服務沒有收集 kube-state-metrics，所以沒有重新啟動次數。",
   "usage.needsStore": "歷史紀錄需要指標儲存服務。",
+  "usage.needsStoreWhat": "安裝後可以檢視最近 7 天的用量變化，以及副本重新啟動的時間。",
   "usage.installVm": "安裝 VictoriaMetrics",
   "usage.chooseStore": "改用其他儲存服務",
   "usage.needsStoreHint": (service) =>
@@ -3714,7 +3719,8 @@ export const zhTW: Messages = {
   "usage.noSeries": (name, range) => `最近 ${range} 沒有 ${name} 的資料。`,
   "usage.noSeriesHint":
     "儲存服務有回應，但沒有這些副本的資料：可能沒有收集此節點的容器指標，或沒有保留這麼久。",
-  "usage.source": "來源",
+  "usage.source": "歷史紀錄來自",
+  "usage.liveSource": "目前用量來自 metrics-server",
   "usage.stepSeconds": (n) => `每 ${n} 秒一個資料點`,
   "usage.stepMinutes": (n) => `每 ${n} 分鐘一個資料點`,
   "usage.tenancy": "誰可以檢視",
