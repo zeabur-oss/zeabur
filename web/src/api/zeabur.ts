@@ -185,30 +185,26 @@ export const AddressKind = {
 } as const
 
 /**
- * What kind of failure a diagnosis explains.
+ * A node a problem is on.
  */
-export type DiagnosisKind = (typeof DiagnosisKind)[keyof typeof DiagnosisKind]
-
-export const DiagnosisKind = {
-  crashLoop: "crashLoop",
-  runFailed: "runFailed",
-  outOfMemory: "outOfMemory",
-  imagePull: "imagePull",
-  probeFailure: "probeFailure",
-  wrongPort: "wrongPort",
-  unreachable: "unreachable",
-  routeNotAccepted: "routeNotAccepted",
-  domain: "domain",
-  quotaBlocked: "quotaBlocked",
-  unschedulable: "unschedulable",
-  configMissing: "configMissing",
-  podSecurity: "podSecurity",
-  buildFailed: "buildFailed",
-  unexplained: "unexplained",
-} as const
+export type AffectedNode = {
+  /** Its name. */
+  name: string
+  /**
+   * How full its memory or disk is, in whole percent, when the problem is about that.
+   * @minimum 0
+   * @nullable
+   */
+  percent?: number | null
+  /**
+   * Since when, when known.
+   * @nullable
+   */
+  since?: string | null
+}
 
 /**
- * A service an incident reaches.
+ * A service a problem reaches.
  */
 export type AffectedService = {
   /** Its id, `projects/<project>/services/<kind>/<name>`. */
@@ -219,8 +215,8 @@ export type AffectedService = {
   name: string
   /** The project. */
   project: string
-  /** The kinds of its diagnoses this incident explains, sorted; empty when it shows none yet. */
-  symptoms?: DiagnosisKind[]
+  /** Restarts, summed over its pods. */
+  restarts: number
 }
 
 /**
@@ -7486,20 +7482,35 @@ export type Fault = {
 }
 
 /**
- * What diagnoses of several services share when they fail the same way.
+ * What kind of failure a diagnosis explains.
  */
-export type DiagnosisGroup = {
-  /**
-   * The same for diagnoses of one kind and cause whose values differ only where they name
-   * the service itself (its container, pods, address, restart count).
-   */
-  key: string
-  /**
-   * The cause names the service only by its container, so a group can say it once, with
-   * the container replaced by words for each service.
-   */
-  sharedCause?: boolean
-}
+export type DiagnosisKind = (typeof DiagnosisKind)[keyof typeof DiagnosisKind]
+
+export const DiagnosisKind = {
+  crashLoop: "crashLoop",
+  runFailed: "runFailed",
+  outOfMemory: "outOfMemory",
+  imagePull: "imagePull",
+  probeFailure: "probeFailure",
+  wrongPort: "wrongPort",
+  unreachable: "unreachable",
+  routeNotAccepted: "routeNotAccepted",
+  domain: "domain",
+  quotaBlocked: "quotaBlocked",
+  unschedulable: "unschedulable",
+  configMissing: "configMissing",
+  podSecurity: "podSecurity",
+  buildFailed: "buildFailed",
+  componentDown: "componentDown",
+  nodeNotReady: "nodeNotReady",
+  nodeMemoryPressure: "nodeMemoryPressure",
+  nodeDiskPressure: "nodeDiskPressure",
+  nodeNetworkUnavailable: "nodeNetworkUnavailable",
+  nodeMemoryFull: "nodeMemoryFull",
+  nodeDiskFull: "nodeDiskFull",
+  nodePidPressure: "nodePidPressure",
+  unexplained: "unexplained",
+} as const
 
 /**
  * The port a container should use instead: the lowest its image declares.
@@ -7538,6 +7549,8 @@ export const Remedy = {
   setStorage: "setStorage",
   setSecurity: "setSecurity",
   editObject: "editObject",
+  seeComponents: "seeComponents",
+  seeNodes: "seeNodes",
 } as const
 
 /**
@@ -7551,14 +7564,20 @@ export const DiagnosisSeverity = {
 } as const
 
 /**
- * One explained failure of a service's container.
+ * One explained failure: of a service's container, or of the cluster under it.
  */
 export type Diagnosis = {
   /** The cause, in one sentence. */
   cause: Message
   /**
+   * The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
+   * knows it.
+   * @nullable
+   */
+  causedBy?: string | null
+  /**
    * The container it is about; absent for what is about the service as a whole (traffic,
-   * quota, scheduling, the fallback).
+   * quota, scheduling, the fallback) or about the cluster.
    */
   container?: string
   /** The status fields and events it rests on. */
@@ -7567,14 +7586,6 @@ export type Diagnosis = {
   fault: Fault
   /** What to do about it, in one sentence. */
   fix: Message
-  /** What it shares with the diagnoses of other services that fail the same way. */
-  group: DiagnosisGroup
-  /**
-   * The cluster incident this is a symptom of ([`Incident::id`]); set only in answers that
-   * read the incidents too.
-   * @nullable
-   */
-  incident?: string | null
   /** What kind of failure. */
   kind: DiagnosisKind
   /**
@@ -8810,58 +8821,6 @@ export type ImageUpdates = {
 }
 
 /**
- * What kind of cluster-side cause an incident is.
- */
-export type IncidentKind = (typeof IncidentKind)[keyof typeof IncidentKind]
-
-export const IncidentKind = {
-  componentDown: "componentDown",
-  nodeNotReady: "nodeNotReady",
-} as const
-
-/**
- * One cause on the cluster's side with everything it reaches, told once instead of as a
- * separate problem of every service it breaks.
- */
-export type Incident = {
-  /** The cause, in one sentence. */
-  cause: Message
-  /** The public domains it reaches, sorted. */
-  domains: string[]
-  /** The objects and fields it rests on. */
-  evidence: Evidence[]
-  /** Where it lies and who can fix it. */
-  fault: Fault
-  /** What to do, and who does it. */
-  fix: Message
-  /** `incidents/<kind>/<name>`, stable while the cause lasts, so diagnoses link to it. */
-  id: string
-  /** What kind of cause. */
-  kind: IncidentKind
-  /** The projects it reaches, sorted. */
-  projects: string[]
-  /** The services it reaches, sorted by id, as far as the reader could see them. */
-  services: AffectedService[]
-  /**
-   * Since when, when known.
-   * @nullable
-   */
-  startedAt?: string | null
-  /** What stops working because of it. */
-  why: Message
-}
-
-/**
- * The incidents found, and the reads that were refused.
- */
-export type IncidentList = {
-  /** Reads the person was refused; incidents they would have shown are missing. */
-  errors: Status[]
-  /** The incidents, sorted by id. */
-  items: Incident[]
-}
-
-/**
  * The image to read.
  */
 export type InspectRequest = {
@@ -8999,6 +8958,40 @@ export type LinkedAccountView = {
   origin: ObjectReference
   /** `GitHub`, `Google`, or the upstream issuer of another provider. */
   provider: string
+}
+
+/**
+ * One line of a list of what is wrong: one cause, once, with everything it reaches.
+ */
+export type ListedProblem = {
+  /** The cause, how much it matters and what to do. */
+  diagnosis: Diagnosis
+  /** The public domains it reaches, sorted. */
+  domains?: string[]
+  /**
+   * `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+   * `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
+   */
+  id: string
+  /**
+   * The cause names one of several services in a way that does not hold for the others, so a
+   * client says how many they are instead.
+   */
+  namesOne?: boolean
+  /** The nodes it is on, worst first. */
+  nodes?: AffectedNode[]
+  /**
+   * The project whose services cause it; absent for a cause in the cluster.
+   * @nullable
+   */
+  project?: string | null
+  /** The services it reaches, sorted by id, as far as the reader could see them. */
+  services: AffectedService[]
+  /**
+   * Since when, when known.
+   * @nullable
+   */
+  since?: string | null
 }
 
 /**
@@ -11133,6 +11126,18 @@ export type PodTemplates = PodTemplatesItem[]
 export type PresetList = {
   /** Isolate first, then allow the ingress controller, then one per other service. */
   items: NetworkPolicyPreset[]
+}
+
+/**
+ * What is wrong, and what could not be checked.
+ */
+export type ProblemList = {
+  /** Reads that failed or were refused; the problems they would have shown are missing. */
+  errors: Status[]
+  /** Each problem once: what stops a service first, then what reaches the most services. */
+  items: ListedProblem[]
+  /** The projects that could not be read, or not all of them. Only in the cluster's list. */
+  unchecked?: string[]
 }
 
 /**
@@ -14419,24 +14424,6 @@ export const getClusterHealth = async (
   })
 }
 
-export const getListClusterIncidentsUrl = () => {
-  return `/api/v1/cluster/incidents`
-}
-
-/**
- * @summary Every incident on the cluster: a component down or a node not ready, with the domains and
-projects it reaches, as far as the person can list Ingresses and pods. Services are not named:
-they are a project's, see `listProjectIncidents`.
- */
-export const listClusterIncidents = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IncidentList> => {
-  return zeaburFetch<IncidentList>(getListClusterIncidentsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetClusterIssuersUrl = () => {
   return `/api/v1/cluster/issuers`
 }
@@ -14686,6 +14673,23 @@ export const planClusterNotifications = async (
   return zeaburFetch<NotificationsPlan>(getPlanClusterNotificationsUrl(), {
     ...options,
     ...jsonRequestOptions("POST", notificationsPlanRequest, options?.headers),
+  })
+}
+
+export const getListClusterProblemsUrl = () => {
+  return `/api/v1/cluster/problems`
+}
+
+/**
+ * @summary What is wrong in the whole cluster: with its components and nodes, and with the services of
+every project the person may read.
+ */
+export const listClusterProblems = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProblemList> => {
+  return zeaburFetch<ProblemList>(getListClusterProblemsUrl(), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -15805,24 +15809,6 @@ export const inspectImage = async (
   })
 }
 
-export const getListProjectIncidentsUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/incidents`
-}
-
-/**
- * @summary What on the cluster's side is breaking this project's services: a component down or a node
-not ready, with the services, domains and projects it reaches.
- */
-export const listProjectIncidents = async (
-  project: ProjectName,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IncidentList> => {
-  return zeaburFetch<IncidentList>(getListProjectIncidentsUrl(project), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetProjectNamespaceUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/namespace`
 }
@@ -16888,6 +16874,24 @@ export const followPodLogs = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
   return zeaburFetch<unknown>(getFollowPodLogsUrl(project, pod, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListProjectProblemsUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/problems`
+}
+
+/**
+ * @summary What is wrong in this project: with its services, and with the parts of the cluster that
+reach them. Services that fail the same way are one problem.
+ */
+export const listProjectProblems = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProblemList> => {
+  return zeaburFetch<ProblemList>(getListProjectProblemsUrl(project), {
     ...options,
     method: "GET",
   })

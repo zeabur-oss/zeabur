@@ -118,7 +118,7 @@ pub(crate) async fn of_service(
     let refused = unreadable.len();
     let classes = crate::gaps::ingress_class_facts(cluster, &mut unreadable).await?;
     let classes_readable = unreadable.len() == refused;
-    let components = crate::incidents::components(cluster, &mut unreadable).await?;
+    let components = crate::problems::components(cluster, &mut unreadable).await?;
     let resource = certificates();
     let listed = match cluster.list_objects(&resource, Some(project)).await {
         Ok(Some(objects)) => Some(
