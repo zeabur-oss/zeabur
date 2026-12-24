@@ -3222,16 +3222,6 @@ export type BucketListing = {
 }
 
 /**
- * A rename of one object.
- */
-export type BucketMove = {
-  /** The object's key. */
-  from: string
-  /** Its new key; no object may have it. */
-  to: string
-}
-
-/**
  * A folder to make.
  */
 export type BucketNewFolder = {
@@ -3264,6 +3254,18 @@ export type BucketPreview = {
   text?: string | null
   /** Larger than `limits.preview`. */
   tooLarge: boolean
+}
+
+/**
+ * A move, a rename or a copy of one object.
+ */
+export type BucketTransfer = {
+  /** The object's key. */
+  from: string
+  /** Replace the object that has the key `to`. */
+  replace?: boolean
+  /** Its new key. */
+  to: string
 }
 
 /**
@@ -3874,6 +3876,8 @@ export type LonghornVolume = {
   errors?: Status[]
   /** Its name. */
   name: string
+  /** The nodes that hold a healthy copy, by name. */
+  nodes?: string[]
   /** The `Volume`. */
   origin: ObjectReference
   /** The healthy copies, as Longhorn counts them. */
@@ -3897,12 +3901,18 @@ export type LonghornVolume = {
  */
 export type ClaimStorage = {
   /**
-   * The size it has (`status.capacity.storage`), once bound.
+   * The size it has (`status.capacity.storage`), once bound. No limit where `ignoresSize`.
    * @nullable
    */
   capacity?: string | null
   /** Its name. */
   claim: string
+  /**
+   * Its provisioner is known to ignore the size it asks for; absent when its provisioner is
+   * not known.
+   * @nullable
+   */
+  ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
@@ -3917,6 +3927,12 @@ export type ClaimStorage = {
    * @nullable
    */
   pinned?: boolean | null
+  /**
+   * The size it asks for (`spec.resources.requests.storage`): larger than `capacity` while the
+   * disk grows.
+   * @nullable
+   */
+  requested?: string | null
   /**
    * `spec.storageClassName`; absent when it names none.
    * @nullable
@@ -5817,6 +5833,23 @@ export type ComponentApplied = {
 }
 
 /**
+ * Whether one installed component serves.
+ */
+export type ComponentHealth = {
+  /** The catalogue component (`traefik`). */
+  component: string
+  down?: ObjectReference | null
+}
+
+/**
+ * The health of the installed components.
+ */
+export type ComponentHealthList = {
+  /** Each component whose workloads were found, by id. One that is not here is not known. */
+  items: ComponentHealth[]
+}
+
+/**
  * The person's layer of each release, by release name: for a chart release, Helm values
  * that helm-controller merges over the catalog's; for an inline release, the value of each
  * input by name. A release given here replaces the layer on the cluster; a release left out
@@ -5904,6 +5937,41 @@ export type ComponentStepRequest = ComponentRequest & {
   catalogVersion: string
   /** The step to write. */
   step: ReviewedStep
+}
+
+/**
+ * What runs a database, with the fields of `Database`.
+ */
+export type UserDatabase = {
+  /** Its engine. */
+  engine: DatabaseEngine
+  /** The provider (module id). */
+  provider: string
+  /** Zeabur shows it and cannot create or change it. */
+  unmanaged: boolean
+}
+
+/**
+ * One object that uses a component.
+ */
+export type ComponentUser = {
+  database?: UserDatabase | null
+  /** Its kind (`Cluster`, `Deployment`). */
+  kind: string
+  /** Its name. */
+  name: string
+  /** Its namespace. */
+  namespace: string
+}
+
+/**
+ * What uses a component.
+ */
+export type ComponentUsers = {
+  /** The users, by namespace and name. */
+  items: ComponentUser[]
+  /** Zeabur knows what uses this component. When false, `items` is empty and says nothing. */
+  known: boolean
 }
 
 /**
@@ -6708,6 +6776,31 @@ export type DatabaseAppUser = {
 }
 
 /**
+ * How many backups of a database are kept, as its operator counts them.
+ */
+export type DatabaseBackupKeeps = (typeof DatabaseBackupKeeps)[keyof typeof DatabaseBackupKeeps]
+
+export const DatabaseBackupKeeps = {
+  days: "days",
+  count: "count",
+  everything: "everything",
+} as const
+
+/**
+ * What Zeabur can do with the backups of an engine.
+ */
+export type DatabaseBackupAbilities = {
+  /** The log is archived too, so a time between two backups can be restored. */
+  anyTime: boolean
+  /** The folder in the bucket can be chosen. */
+  folder: boolean
+  /** How old backups go. */
+  keeps: DatabaseBackupKeeps
+  /** A backup can start on request, not only on the schedule. */
+  onDemand: boolean
+}
+
+/**
  * Why a database cannot archive its write-ahead log.
  */
 export type DatabaseArchiveFailure = {
@@ -6730,17 +6823,58 @@ export type DatabaseArchiveFailure = {
 }
 
 /**
- * The times a new database can recover to.
+ * Whether a database is still being backed up.
  */
-export type DatabaseRecoveryWindow = {
-  /** The earliest time: when the oldest backup in the store finished. */
-  earliestAt: string
+export type DatabaseBackupState = (typeof DatabaseBackupState)[keyof typeof DatabaseBackupState]
+
+export const DatabaseBackupState = {
+  ok: "ok",
+  failing: "failing",
+  stalled: "stalled",
+  waiting: "waiting",
+  unscheduled: "unscheduled",
+  off: "off",
+  notInstalled: "notInstalled",
+  unknown: "unknown",
+} as const
+
+/**
+ * How a database's backups stand.
+ */
+export type DatabaseBackupStanding = {
   /**
-   * The newest time is this many seconds before now: the archive may not hold the most
-   * recent writes yet.
-   * @minimum 0
+   * Any time from this one to `restorable_to` can be restored; absent when only the times of
+   * backups can.
+   * @nullable
    */
-  lagSeconds: number
+  anyTimeFrom?: string | null
+  /** What did not read, while `state` is `unknown`. */
+  errors?: Status[]
+  /**
+   * Since when it is not backed up, while `state` is `failing`.
+   * @nullable
+   */
+  failingSince?: string | null
+  /**
+   * Why, in the provider's words.
+   * @nullable
+   */
+  message?: string | null
+  /**
+   * When the next scheduled backup starts, for a schedule that runs daily or weekly.
+   * @nullable
+   */
+  nextAt?: string | null
+  /**
+   * The newest time its data can be restored to; absent when it cannot be restored, or that is
+   * not known.
+   * @nullable
+   */
+  restorableTo?: string | null
+  /** The names of its backups that have stalled. */
+  stalled?: string[]
+  /** Whether it is still being backed up. */
+  state: DatabaseBackupState
 }
 
 /**
@@ -6793,11 +6927,15 @@ export type DatabaseBackups = {
    * backups and the operator restarting the members with them.
    */
   ready: boolean
-  recoveryWindow?: DatabaseRecoveryWindow | null
   /** Its backups, newest first. */
   runs: BackupRun[]
   /** The schedules that back it up. */
   schedules: BackupSchedule[]
+  /**
+   * How they stand, worked out by [`crate::database_standing::standing`] when the project's
+   * databases are listed.
+   */
+  standing: DatabaseBackupStanding
   store?: DatabaseBackupStore | null
 }
 
@@ -6920,6 +7058,17 @@ export type Provenance = {
 }
 
 /**
+ * How far a restore into a new database is.
+ */
+export type DatabaseRestoreStage = (typeof DatabaseRestoreStage)[keyof typeof DatabaseRestoreStage]
+
+export const DatabaseRestoreStage = {
+  restoring: "restoring",
+  restored: "restored",
+  failed: "failed",
+} as const
+
+/**
  * The backup a database was made from, as Zeabur noted it on the object when it planned the
  * restore.
  */
@@ -6931,6 +7080,8 @@ export type DatabaseRestored = {
   backup?: string | null
   /** The database the backup is of. */
   from: string
+  /** How far the restore is. */
+  stage: DatabaseRestoreStage
   /**
    * When the backup was taken.
    * @nullable
@@ -6990,6 +7141,7 @@ export type Database = {
   /** The object's `apiVersion`. */
   apiVersion: string
   app?: DatabaseAppUser | null
+  backupAbilities?: DatabaseBackupAbilities | null
   /** Its backups. */
   backups: DatabaseBackups
   /**
@@ -8270,6 +8422,36 @@ export const FileLost = {
 } as const
 
 /**
+ * One entry a search found.
+ */
+export type FileMatch = {
+  /** The entry. */
+  entry: FileEntry
+  /** The folder it is in. */
+  folder: string
+}
+
+/**
+ * What a search found below a folder.
+ */
+export type FileMatches = {
+  /** The entries, folders first, then by name. */
+  items: FileMatch[]
+  /** The search stopped at a limit of time or number, so there may be more. */
+  more: boolean
+  /** The folder searched. */
+  path: string
+}
+
+/**
+ * The key of `object` each file of the volume is made of, by the file's path in the volume.
+ * Absent when every key is a file under its own name. A file that is not listed is made of
+ * something else.
+ * @nullable
+ */
+export type FileMountItems = { [key: string]: string } | null
+
+/**
  * What a mount is.
  */
 export type FileMountKind = (typeof FileMountKind)[keyof typeof FileMountKind]
@@ -8292,6 +8474,13 @@ export type FileMount = {
    * The container says so; `false` while its files are not reached (`reader`).
    */
   file: boolean
+  /**
+   * The key of `object` each file of the volume is made of, by the file's path in the volume.
+   * Absent when every key is a file under its own name. A file that is not listed is made of
+   * something else.
+   * @nullable
+   */
+  items?: FileMountItems
   /** What it is. */
   kind: FileMountKind
   lost?: FileLost | null
@@ -8392,18 +8581,20 @@ export type FileReader = {
 }
 
 /**
- * A rename within a folder.
+ * A move, a rename or a copy.
  */
-export type FileRename = {
+export type FileTransfer = {
   /**
    * The container.
    * @nullable
    */
   container?: string | null
-  /** Its new name, in the same folder. */
-  name: string
   /** The entry's absolute path. */
   path: string
+  /** Replace what is at `to`. */
+  replace?: boolean
+  /** Its new absolute path, with its name. */
+  to: string
   /**
    * Zeabur's debug container to write through.
    * @nullable
@@ -8425,6 +8616,12 @@ export type Files = {
   pod: string
   /** How the files are reached. */
   reader: FileReader
+  /**
+   * The folder the program starts in, links resolved; absent when neither the container nor
+   * the pod's spec says.
+   * @nullable
+   */
+  workingDir?: string | null
 }
 
 /**
@@ -8829,6 +9026,16 @@ export type Hop = {
 }
 
 /**
+ * An image a release replaced.
+ */
+export type ImageChange = {
+  /** The image of this release. */
+  after: string
+  /** The image of the release before. */
+  before: string
+}
+
+/**
  * Why an image's configuration could not be read.
  */
 export type UnreadableReason = (typeof UnreadableReason)[keyof typeof UnreadableReason]
@@ -8921,6 +9128,24 @@ export type InspectRequest = {
    */
   pullSecret?: string | null
   registry?: RegistryLogin | null
+}
+
+/**
+ * The part of a repository to look into.
+ */
+export type InspectSourceRequest = {
+  /**
+   * The branch; the default one without it.
+   * @nullable
+   */
+  branch?: string | null
+  /**
+   * The folder to build, from the repository's root.
+   * @nullable
+   */
+  directory?: string | null
+  /** The repository's address, `https://…`, `ssh://…` or `git@host:path`. */
+  url: string
 }
 
 /**
@@ -9373,6 +9598,53 @@ export type ListedProjectBuildRun =
     }
 
 /**
+ * The time to answer, in seconds, as quantiles; none without a request.
+ */
+export type RequestLatency = {
+  /**
+   * Half of the requests took at most this long.
+   * @nullable
+   */
+  p50?: number | null
+  /**
+   * 95% of the requests took at most this long.
+   * @nullable
+   */
+  p95?: number | null
+}
+
+/**
+ * The requests of one step.
+ */
+export type RequestPoint = {
+  /** How fast they were answered. */
+  latency: RequestLatency
+  /**
+   * All requests.
+   * @minimum 0
+   */
+  requests: number
+  /**
+   * Those answered with a 5xx.
+   * @minimum 0
+   */
+  serverErrors: number
+  /** The end of the step. */
+  timestamp: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedRequestPoint =
+  | {
+      items: RequestPoint[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * One S3 destination, without its keys.
  */
 export type S3Destination = {
@@ -9423,8 +9695,19 @@ export const StorageKind = {
 export type StorageClassView = {
   /** `allowVolumeExpansion`: its claims may grow. */
   allowExpansion: boolean
+  /**
+   * How many nodes keep a copy of a volume's data, when the class says so.
+   * @minimum 0
+   * @nullable
+   */
+  copies?: number | null
   /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
   default: boolean
+  /**
+   * The provisioner is known to ignore the size a claim asks for: its volumes have no limit of
+   * their own and share the free space of their node. `false` says only that this is not known.
+   */
+  ignoresSize: boolean
   /** What kind of disk it gives. */
   kind: StorageKind
   /** Its name. */
@@ -11167,7 +11450,7 @@ export type RiskCause = {
   /** The reason. */
   reason: RiskReason
   /**
-   * For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+   * For `interrupts`, the workloads that are interrupted; for `scaleToZero`, the
    * stopped workloads; empty otherwise.
    */
   workloads?: WorkloadRef[]
@@ -11225,7 +11508,10 @@ export type ProblemList = {
   errors: Status[]
   /** Each problem once: what stops a service first, then what reaches the most services. */
   items: ListedProblem[]
-  /** The projects that could not be read, or not all of them. Only in the cluster's list. */
+  /**
+   * The projects that were not checked in full: a read of them failed or was refused, or the
+   * lookup of a domain did not answer.
+   */
   unchecked?: string[]
 }
 
@@ -12905,6 +13191,39 @@ export type ServiceMetrics = {
 }
 
 /**
+ * The requests Traefik sent to a service over a range. Connections from inside the cluster do
+ * not pass Traefik and are not counted; neither are WebSocket connections.
+ */
+export type ServiceRequests = {
+  /** The time of the range's last step: the range is `range` long and ends here. */
+  end: string
+  /** The settings ConfigMap, when it could not be read. */
+  errors: Status[]
+  /** `projects/{project}/services/{kind}/{name}/requests`. */
+  id: string
+  /**
+   * When requests were last counted in the project, whether or not there was one. Absent when
+   * they never were in the last 7 days: the Request metrics component is not installed.
+   * @nullable
+   */
+  lastCounted?: string | null
+  /** How fast the range's requests were answered. */
+  latency: RequestLatency
+  /**
+   * One point per step in which requests were counted, oldest first. A counted step without a
+   * request has a point with 0; one that was not counted has none. Not read: `404` when there
+   * is no store, a refusal, else that it did not answer.
+   */
+  points: ListedRequestPoint
+  /** The range. */
+  range: PrometheusRange
+  /** The store. */
+  source: HistorySource
+  /** Seconds between two points. */
+  step: number
+}
+
+/**
  * Every way to a service, and the diagnoses where they stop.
  */
 export type ServiceTrace = {
@@ -12988,6 +13307,23 @@ export type SignInSetting = {
   storedIn: ObjectReference
   /** How many teams share the cluster. */
   teams: Teams
+}
+
+/**
+ * What the folder of a repository says about building it.
+ */
+export type SourceInspection = {
+  /**
+   * Whether the folder has a `Dockerfile`. Absent when Zeabur could not look: the repository is
+   * private or not on GitHub, or GitHub did not answer.
+   * @nullable
+   */
+  dockerfile?: boolean | null
+  /**
+   * The ports the `Dockerfile` declares with `EXPOSE` in its last stage; empty when it declares
+   * none or was not read.
+   */
+  exposedPorts: ExposedPort[]
 }
 
 /**
@@ -13265,6 +13601,13 @@ export type TimelineEntry = {
   /** When: the release's creation, the write, the last event, the termination. */
   at: string
   /**
+   * What a release or a write changed, one short sentence for each part, the most telling
+   * first: those of the release, or
+   * `timeline.changed.<created|replicas|deployed|settings>`. `managedFields` do not say which
+   * field a write changed, so a write that is no release is `settings`.
+   */
+  changed?: Message[]
+  /**
    * How many times, for warnings.
    * @nullable
    */
@@ -13273,6 +13616,8 @@ export type TimelineEntry = {
   evidence?: ObjectReference[]
   /** The fields the manager owns, for a write. */
   fields?: string[]
+  /** The images a release replaced. */
+  images?: ImageChange[]
   /** What it records. */
   kind: EntryKind
   /**
@@ -13547,6 +13892,12 @@ export type VolumeRestores = {
   error?: Status | null
   /** What could not be read. A K8up object that does not read leaves out only itself. */
   errors: Status[]
+  /**
+   * The claim this one was restored from, while that one is still there: a service that moved
+   * to this claim can go back to it.
+   * @nullable
+   */
+  restoredFrom?: string | null
   /** The restores of the claim's backups, newest first. */
   restores: VolumeRestore[]
   /**
@@ -13899,7 +14250,20 @@ export type GetFilesParams = {
   via?: string
   /** The absolute path. */
   path?: string
-  /** Only names that contain this, ignoring case (a listing). */
+  /** Only names that contain this, ignoring case (a listing; a search needs it). */
+  filter?: string
+  /** Replace a file of the same name (an upload). */
+  replace?: boolean
+}
+
+export type DownloadFolderParams = {
+  /** The container; by default the pod's default container. */
+  container?: string
+  /** Zeabur's debug container to read through (`reader.via`). */
+  via?: string
+  /** The absolute path. */
+  path?: string
+  /** Only names that contain this, ignoring case (a listing; a search needs it). */
   filter?: string
   /** Replace a file of the same name (an upload). */
   replace?: boolean
@@ -13912,7 +14276,7 @@ export type DownloadFileParams = {
   via?: string
   /** The absolute path. */
   path?: string
-  /** Only names that contain this, ignoring case (a listing). */
+  /** Only names that contain this, ignoring case (a listing; a search needs it). */
   filter?: string
   /** Replace a file of the same name (an upload). */
   replace?: boolean
@@ -13925,7 +14289,7 @@ export type UploadFileParams = {
   via?: string
   /** The absolute path. */
   path?: string
-  /** Only names that contain this, ignoring case (a listing). */
+  /** Only names that contain this, ignoring case (a listing; a search needs it). */
   filter?: string
   /** Replace a file of the same name (an upload). */
   replace?: boolean
@@ -13938,7 +14302,7 @@ export type ListFilesParams = {
   via?: string
   /** The absolute path. */
   path?: string
-  /** Only names that contain this, ignoring case (a listing). */
+  /** Only names that contain this, ignoring case (a listing; a search needs it). */
   filter?: string
   /** Replace a file of the same name (an upload). */
   replace?: boolean
@@ -13951,7 +14315,20 @@ export type DeleteFileParams = {
   via?: string
   /** The absolute path. */
   path?: string
-  /** Only names that contain this, ignoring case (a listing). */
+  /** Only names that contain this, ignoring case (a listing; a search needs it). */
+  filter?: string
+  /** Replace a file of the same name (an upload). */
+  replace?: boolean
+}
+
+export type SearchFilesParams = {
+  /** The container; by default the pod's default container. */
+  container?: string
+  /** Zeabur's debug container to read through (`reader.via`). */
+  via?: string
+  /** The absolute path. */
+  path?: string
+  /** Only names that contain this, ignoring case (a listing; a search needs it). */
   filter?: string
   /** Replace a file of the same name (an upload). */
   replace?: boolean
@@ -13964,7 +14341,7 @@ export type PreviewFileParams = {
   via?: string
   /** The absolute path. */
   path?: string
-  /** Only names that contain this, ignoring case (a listing). */
+  /** Only names that contain this, ignoring case (a listing; a search needs it). */
   filter?: string
   /** Replace a file of the same name (an upload). */
   replace?: boolean
@@ -14016,6 +14393,21 @@ export type GetServiceMetricsParams = {
 export type GetPrivateAddressParams = {
   /** The port the app answers on, 1 to 65535. */
   port: number
+}
+
+export type GetServiceRequestsParams = {
+  /** `1h` (the default, a point every 15 s), `6h` (1 min), `24h` (5 min) or `7d` (30 min). */
+  range?: string
+}
+
+export type GetProjectTimelineParams = {
+  /**
+   * `true`: only what people and tools changed, without warnings, stops and the writes of the
+   * cluster's controllers.
+   */
+  changes?: boolean
+  /** Only the entries of this workload, as `Deployment/web`. */
+  workload?: string
 }
 
 const getHeaders = (
@@ -14290,6 +14682,23 @@ export const getCatalog = async (
   })
 }
 
+export const getListComponentHealthUrl = () => {
+  return `/api/v1/cluster/components/health`
+}
+
+/**
+ * @summary Whether each installed component serves, from its workloads in every namespace, read as the
+person.
+ */
+export const listComponentHealth = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ComponentHealthList> => {
+  return zeaburFetch<ComponentHealthList>(getListComponentHealthUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getApplyComponentUrl = (id: string) => {
   return `/api/v1/cluster/components/${encodeURIComponent(String(id))}/apply`
 }
@@ -14331,6 +14740,23 @@ export const planComponent = async (
   return zeaburFetch<ComponentPlan>(getPlanComponentUrl(id), {
     ...options,
     ...jsonRequestOptions("POST", componentRequest, options?.headers),
+  })
+}
+
+export const getListComponentUsersUrl = (id: string) => {
+  return `/api/v1/cluster/components/${encodeURIComponent(String(id))}/users`
+}
+
+/**
+ * @summary What uses component `id`, in every namespace, read as the person.
+ */
+export const listComponentUsers = async (
+  id: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ComponentUsers> => {
+  return zeaburFetch<ComponentUsers>(getListComponentUsersUrl(id), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -15903,6 +16329,25 @@ export const listProjectGateways = async (
   })
 }
 
+export const getInspectGitSourceUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/git/inspect`
+}
+
+/**
+ * @summary Looks for a `Dockerfile` in a public repository on GitHub, and reads the ports it declares.
+Refused with `403` unless the person may create Deployments in the project.
+ */
+export const inspectGitSource = async (
+  project: ProjectName,
+  inspectSourceRequest: InspectSourceRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SourceInspection> => {
+  return zeaburFetch<SourceInspection>(getInspectGitSourceUrl(project), {
+    ...options,
+    ...jsonRequestOptions("POST", inspectSourceRequest, options?.headers),
+  })
+}
+
 export const getGetProjectGitHubAppUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/github-app`
 }
@@ -16223,6 +16668,27 @@ export const planNewBucket = async (
   })
 }
 
+export const getCopyBucketObjectUrl = (project: ProjectName, store: string, bucket: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/buckets/${encodeURIComponent(String(bucket))}/copies`
+}
+
+/**
+ * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
+with `replace`.
+ */
+export const copyBucketObject = async (
+  project: ProjectName,
+  store: string,
+  bucket: string,
+  bucketTransfer: BucketTransfer,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getCopyBucketObjectUrl(project, store, bucket), {
+    ...options,
+    ...jsonRequestOptions("POST", bucketTransfer, options?.headers),
+  })
+}
+
 export const getPlanDeleteBucketUrl = (project: ProjectName, store: string, bucket: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/buckets/${encodeURIComponent(String(bucket))}/delete/plan`
 }
@@ -16262,23 +16728,25 @@ export const makeBucketFolder = async (
   })
 }
 
-export const getRenameBucketObjectUrl = (project: ProjectName, store: string, bucket: string) => {
+export const getMoveBucketObjectUrl = (project: ProjectName, store: string, bucket: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/buckets/${encodeURIComponent(String(bucket))}/moves`
 }
 
 /**
- * @summary Renames one object: copies it to the new key, then deletes the old one.
+ * It answers when both are done.
+ * @summary Moves or renames one object: copies it to the new key, then deletes the old one. An object that
+has the key `to` is a `409`, or is replaced with `replace`.
  */
-export const renameBucketObject = async (
+export const moveBucketObject = async (
   project: ProjectName,
   store: string,
   bucket: string,
-  bucketMove: BucketMove,
+  bucketTransfer: BucketTransfer,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<void> => {
-  return zeaburFetch<void>(getRenameBucketObjectUrl(project, store, bucket), {
+  return zeaburFetch<void>(getMoveBucketObjectUrl(project, store, bucket), {
     ...options,
-    ...jsonRequestOptions("POST", bucketMove, options?.headers),
+    ...jsonRequestOptions("POST", bucketTransfer, options?.headers),
   })
 }
 
@@ -16752,6 +17220,43 @@ export const getFiles = async (
   })
 }
 
+export const getDownloadFolderUrl = (
+  project: ProjectName,
+  pod: string,
+  params?: DownloadFolderParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/pods/${encodeURIComponent(String(pod))}/files/archive?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/pods/${encodeURIComponent(String(pod))}/files/archive`
+}
+
+/**
+ * `/`, a folder in a Secret's volume and a folder that holds a mount point are refused.
+ * @summary A folder as a tar archive, streamed as the container packs it, up to [`MAX_TRANSFER`] bytes of
+files. Links are kept as links.
+ */
+export const downloadFolder = async (
+  project: ProjectName,
+  pod: string,
+  params?: DownloadFolderParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<unknown> => {
+  return zeaburFetch<unknown>(getDownloadFolderUrl(project, pod, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getDownloadFileUrl = (
   project: ProjectName,
   pod: string,
@@ -16821,6 +17326,28 @@ export const uploadFile = async (
     method: "PUT",
     headers: getHeaders({ "Content-Type": "application/octet-stream" }, options?.headers),
     body: uploadFileBody,
+  })
+}
+
+export const getCopyFileUrl = (project: ProjectName, pod: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/pods/${encodeURIComponent(String(pod))}/files/copies`
+}
+
+/**
+ * Links are copied as links, but a file of a ConfigMap is copied as a file. A Secret's files are
+ * not copied.
+ * @summary Copies a file or folder, up to [`MAX_COPY`] bytes. Something at `to` is a `409`
+(`files.exists`), or is replaced with `replace`.
+ */
+export const copyFile = async (
+  project: ProjectName,
+  pod: string,
+  fileTransfer: FileTransfer,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getCopyFileUrl(project, pod), {
+    ...options,
+    ...jsonRequestOptions("POST", fileTransfer, options?.headers),
   })
 }
 
@@ -16908,22 +17435,61 @@ export const makeFolder = async (
   })
 }
 
-export const getRenameFileUrl = (project: ProjectName, pod: string) => {
+export const getSearchFilesUrl = (
+  project: ProjectName,
+  pod: string,
+  params?: SearchFilesParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/pods/${encodeURIComponent(String(pod))}/files/matches?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/pods/${encodeURIComponent(String(pod))}/files/matches`
+}
+
+/**
+ * At most [`MAX_MATCHES`], and those found within a few seconds. The kernel's folders and folders
+ * behind links are not searched. A Secret's files are named without sizes.
+ * @summary The entries below a folder whose name contains `filter`.
+ */
+export const searchFiles = async (
+  project: ProjectName,
+  pod: string,
+  params?: SearchFilesParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<FileMatches> => {
+  return zeaburFetch<FileMatches>(getSearchFilesUrl(project, pod, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getMoveFileUrl = (project: ProjectName, pod: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/pods/${encodeURIComponent(String(pod))}/files/moves`
 }
 
 /**
- * @summary Renames a file or folder within its folder; refused when the new name is taken.
+ * A move to another mount copies the bytes, up to [`MAX_COPY`].
+ * @summary Moves or renames a file or folder. Something at `to` is a `409` (`files.exists`), or is replaced
+with `replace`.
  */
-export const renameFile = async (
+export const moveFile = async (
   project: ProjectName,
   pod: string,
-  fileRename: FileRename,
+  fileTransfer: FileTransfer,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<void> => {
-  return zeaburFetch<void>(getRenameFileUrl(project, pod), {
+  return zeaburFetch<void>(getMoveFileUrl(project, pod), {
     ...options,
-    ...jsonRequestOptions("POST", fileRename, options?.headers),
+    ...jsonRequestOptions("POST", fileTransfer, options?.headers),
   })
 }
 
@@ -17271,6 +17837,47 @@ export const listServiceReleases = async (
   })
 }
 
+export const getGetServiceRequestsUrl = (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestsParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/requests?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/requests`
+}
+
+/**
+ * @summary The requests Traefik sent to a service over the last hour, 6 hours, day or week, as you: how
+many, how many were answered with a 5xx, and how fast. They come from the Request metrics
+component of Zeabur Catalog, about 2 minutes late. The requests are those to the Kubernetes
+Services that select the workload, so two workloads behind one Service have the same. Who may
+read them: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+ */
+export const getServiceRequests = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestsParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceRequests> => {
+  return zeaburFetch<ServiceRequests>(getGetServiceRequestsUrl(project, kind, name, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetServiceRolloutUrl = (project: ProjectName, kind: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/rollout`
 }
@@ -17425,8 +18032,23 @@ export const getTerminalAccessRequest = async (
   })
 }
 
-export const getGetProjectTimelineUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
+export const getGetProjectTimelineUrl = (
+  project: ProjectName,
+  params?: GetProjectTimelineParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/timeline?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
 }
 
 /**
@@ -17435,9 +18057,10 @@ last write, warnings folded by reason and containers that stopped, for every wor
  */
 export const getProjectTimeline = async (
   project: ProjectName,
+  params?: GetProjectTimelineParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<Timeline> => {
-  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project), {
+  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project, params), {
     ...options,
     method: "GET",
   })

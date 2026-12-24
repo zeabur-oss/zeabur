@@ -1,89 +1,81 @@
 ---
-title: Store files and back up volumes
-description: Mount persistent volumes for a service, expand their capacity, and use K8up to back up files to S3-compatible storage.
+title: Store files and back up disks
+description: Mount persistent disks for a service, expand their capacity, and use K8up to back up files to S3-compatible storage.
 ---
 
-To keep files uploaded to an application, open the service's **Settings** → **Volumes and schedules**, add a volume, and specify the path the application writes to. After you apply the changes, files written to this path persist when replicas restart or move to another node. Use the separate **Backups** group to configure K8up to copy the volume's files to S3-compatible storage on a schedule.
+To keep files uploaded to an application, open the service's **Settings** → **Disks and schedules**, add a disk, and specify the path the application writes to. After you apply the changes, files written to this path persist when replicas restart or move to another node. Use the separate **Backups** group to configure K8up to copy the disk's files to S3-compatible storage on a schedule.
 
 ## Before you begin
 
-- Know the path the application writes data to, such as `/data`. Files in the container that aren't on a volume disappear when the replica is replaced.
-- The cluster must have an available storage class, and you must have permission to add volumes and modify the service.
+- Know the path the application writes data to, such as `/data`. Files in the container that aren't on a disk disappear when the replica is replaced.
+- The cluster must have an available storage class, and you must have permission to add disks and modify the service.
 - If Helm, Argo CD, or Flux manages the service, make changes in the original values or Git repository.
 - For backups, the cluster must have K8up installed, and you'll need writable S3-compatible storage and access keys. An administrator can register an [S3 destination](../cluster/s3-destinations.mdx) so you can select it in the backup form.
 - When you upgrade the K8up Helm chart, Helm doesn't update the CRDs in `crds/`. After upgrading, run `kubectl apply` yourself to apply the new CRDs.
 
-![Storage and volume backup settings for the redis service](../images/shots/service-storage.avif)
+![Storage and disk backup settings for the redis service](../images/shots/service-storage.avif)
 
-## Add a volume
+## Add a disk
 
 <Steps>
 <Step>
 
-### Set the mount path and size
+### Choose the path and where the data is kept
 
-Open the service's **Settings** → **Volumes and schedules**. Click **Add a volume** to open the drawer.
+Open the service's **Settings** → **Disks and schedules** and click **Add disk**. A service without a disk loses its files when it restarts.
 
-Enter a **Mount path** (such as `/data`) and **Size** (such as `5Gi`; the default is `1Gi`). The mount path must be absolute and must not duplicate an existing mount in this service.
+Enter the **Mount path**, the folder the application keeps its files in, such as `/data`. It must be an absolute path that no other mount in this service uses.
 
-![A new volume row in Storage with mount path /data, size 5Gi, and status Added](../images/shots/volume-add.avif)
+If the cluster has more than one kind of storage, choose a **Location**:
 
-If the service has multiple containers, use **Mount in container** in the drawer to select a container. The review screen also shows the container name.
+- **A copy on each of 2 servers** (the number comes from the cluster) keeps the data usable when one server fails.
+- **On one server only** reads and writes faster, but the data can't be used when that server fails.
 
-</Step>
-<Step>
+Then enter a **Size** if the form asks for one; the default is `1Gi`. K3s's built-in local storage doesn't enforce a size. A disk there shares the space of its server, so the form doesn't ask.
 
-### Choose a storage class
+![The Add disk form with mount path /data](../images/shots/volume-add.avif)
 
-Use **Storage class** to choose where to store the data. Each option shows whether it supports expansion and how the volume relates to nodes:
-
-- **Local disk** is the fastest option, but it's tied to one node. Replicas that use it can only run on that node.
-- **Replicated disk** replicates data across multiple nodes. The data moves with a replica when it changes nodes.
-- Other storage classes behave according to their drivers.
-
-Leave this unset to use the cluster's default storage class. If you choose a class that doesn't support expansion, allocate enough capacity up front.
-
-To customize names, expand **Advanced** and edit **Name**, **Disk name**, and **Access mode**. This form always creates a new disk. The cluster rejects a disk name that's already in use.
+To choose a storage class yourself, or to change **Disk name**, **Name in the YAML**, or **Access mode**, expand **Advanced**. If the service has several containers, the form also asks which one mounts the disk. This form always creates a new disk. The cluster rejects a disk name that's already in use.
 
 </Step>
 <Step>
 
-### Review and apply
+### Add the disk
 
-Click **Add to changes** in the drawer, then click **Review changes** at the bottom of the page. Check the volumes to create, their sizes, and their mount paths, then apply the changes. Zeabur OSS creates the disk first, then mounts it at the path in the container.
+**What happens when you add it** says whether the service is interrupted. A new disk starts empty, and files already at that path in the container aren't moved to it. To keep those files, copy them out first, add the disk, then copy them back.
 
-Adding or changing a mount updates the replica template. Continuously running services replace their replicas. A new volume starts empty; existing files at that path in the container aren't moved to it. To keep those files, copy them out first, mount the volume, then copy them back.
+Click **Add disk**. Zeabur OSS creates the disk, then mounts it at the path. If the service would be interrupted, or its replicas can't share the disk, a review opens first.
 
 </Step>
 <Step>
 
-### Verify the mount and data
+### Check the disk and its data
 
-Wait for the volume's status to show **Ready** and for the service's replicas to be ready. Upload a file through the application, then **Restart** the service and check that the file is still there.
+Wait for the service's replicas to be ready. Upload a file through the application, then **Restart** the service and check that the file is still there.
 
-Each volume row shows its storage class, which node holds the data, whether it supports expansion, and whether the data remains after you delete the volume. Usage also appears if the cluster collects kubelet volume metrics. To find the disk's name, its backing PersistentVolume, and its access mode, open the project's **Objects** page or use kubectl.
+Each disk's row shows its path, its space, and the servers that have the data. Click **Edit** or **View** for its use, replicas, and latest backup. Usage appears if the cluster collects kubelet volume metrics. The storage class and access mode are under **Advanced**.
 
 </Step>
 </Steps>
 
-A StatefulSet's volumes are fixed at creation (`volumeClaimTemplates` can't change after creation), so you can't add or remove its volumes here. You can only expand capacity or change mounts. A Job's replica template can't change after creation. To add a volume to a Job, edit its YAML.
+A StatefulSet's disks are fixed at creation (`volumeClaimTemplates` can't change after creation), so you can't add or remove its disks here. You can only expand capacity or change mounts. A Job's replica template can't change after creation. To add a disk to a Job, edit its YAML.
 
 ## Expand capacity or change mounts
 
-In **Volumes and schedules**, click **Edit** on the volume's row. In the drawer, you can update **Mount path**, **Size**, or **Read-only**. To expand the volume, increase **Size**, click **Add to changes**, then click **Review changes** at the bottom of the page and apply. Only storage classes that support expansion can grow, and volumes can't shrink. If multiple services mount the same disk, they all share the expanded space.
+In **Disks and schedules**, click **Edit** on the disk's row. To expand the disk, increase **Size**, click **Add to changes**, then click **Review changes** at the bottom of the page and apply. Only storage classes that support expansion can grow, and disks can't shrink. If the drawer has no **Size**, it says why. If multiple services mount the same disk, they all share the expanded space.
 
-You can also change an existing mount's **Mount path** or **Read-only** setting. Changing the path only changes where the data appears in the container. Update the data path in the application's configuration too. If the path is set in an [environment variable](./variables.mdx), you can review the variable and mount changes together in the same draft.
+You can also change **Mount path**, or **Read-only** under **Advanced**. Changing the path only changes where the data appears in the container. Update the data path in the application's configuration too. If the path is set in an [environment variable](./variables.mdx), you can review the variable and mount changes together in the same draft.
 
-If the storage class doesn't support expansion, create a new volume with a class that does, copy the data to it, then switch the service to the new volume. You can't change an existing disk's storage class.
+If the storage class doesn't support expansion, create a new disk with a class that does, copy the data to it, then switch the service to the new disk. You can't change an existing disk's storage class.
 
-## Set up volume backups
+## Set up disk backups
 
 <Steps>
 <Step>
 
-### Choose a volume to back up
+### Choose a disk to back up
 
-In the service's **Settings**, find the volume under **Backups** and click **Back up this volume**. If the cluster doesn't have K8up installed, click **Open K8up** and ask an administrator to install it.
+In the service's **Settings**, find the disk under **Backups** and click **Back up this disk**. If the cluster doesn't have K8up installed, click **Open the component** and ask an administrator to install it.
 
 </Step>
 <Step>
@@ -102,7 +94,7 @@ Select a registered S3 destination, or enter the **Endpoint**, **Bucket**, **Acc
 
 If you leave **Folder** blank, it defaults to `<project>/<PVC name>`. For example, the disk `data-redis-0` in project `shop` uses `shop/data-redis-0`.
 
-For **Schedule**, choose **Every day** or **Every week**, then the **Day** for weekly backups and the **Time**, in your browser's time zone. The line below shows the same time in UTC. New backups default to 03:00 UTC every day. The default retention rules are **Keep the newest**: 3, **Keep daily, in days**: 7, and **Keep weekly, in weeks**: 4. K8up removes old backups according to these rules one hour after the backup.
+For **Schedule**, choose **Every day** or **Every week**, then the **Day** for weekly backups and the **Time**, in your browser's time zone. The line below shows the same time in UTC. New backups default to 02:00 every day in your time zone. The default retention rules are **Keep the newest**: 3, **Keep daily, in days**: 7, and **Keep weekly, in weeks**: 4. K8up removes old backups according to these rules one hour after the backup.
 
 </Step>
 <Step>
@@ -120,11 +112,11 @@ Review and apply the changes. If you select a registered S3 destination, its key
 
 ### Run a backup and check the result
 
-Creating a schedule doesn't start a backup immediately. Click **Back up now** for the volume, then review and apply. K8up runs a backup immediately.
+Creating a schedule doesn't start a backup immediately. Click **Back up now** for the disk, then review and apply. K8up runs a backup immediately.
 
-In **Backups of these volumes**, check the run's status, completion time, and failure message. Only **Succeeded** confirms that the files have been copied to S3.
+In **Backups of these disks**, check the run's status, completion time, and failure message. Only **Succeeded** confirms that the files have been copied to S3.
 
-If an existing K8up schedule already backs up this volume along with other volumes, **Back up now** uses that schedule's selection criteria. The other volumes are backed up too.
+If an existing K8up schedule already backs up this disk along with other disks, **Back up now** uses that schedule's selection criteria. The other disks are backed up too.
 
 </Step>
 </Steps>
@@ -135,7 +127,10 @@ Keep a separate copy of `RESTIC_PASSWORD` from the backup secret. This is the re
 
 ## Restore files from a backup
 
-In **Backups**, click **New volume from a backup point** next to a volume with restore points. Choose a point in time, then review and apply. K8up restores the files from that point in time to a new volume, leaving the original volume unchanged. For StatefulSet volumes, use **Stop the service, clear the volume, restore in place** instead.
+In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**, then where the files go:
+
+- **A new disk** restores the files to a new disk and leaves the original unchanged. Check the files, then click **Switch** in the same place to move the service to the new disk. If something is wrong, click **Switch back to the original data**. A StatefulSet always uses its own disks, so it can't choose this.
+- **The current disk** stops the service, clears the files there now, then puts the backup in their place. The cleared files can't be recovered, so **Clear and restore** opens only after you tick the confirmation. Check the files, then start the service.
 
 If you don't have permission to restore and need an administrator to do it, gather the following:
 
@@ -152,12 +147,12 @@ kubectl -n shop get secret data-redis-0-backup -o yaml
 
 This secret contains the S3 keys and repository password. Store it in the team's password manager. Don't paste it into an issue or chat message.
 
-**K8up: Restore** in the backup section links to the [K8up restore documentation](https://docs.k8up.io/k8up/2.16/how-tos/restore.html). Restore to a separate new volume first and check the files. Then stop writes to the service and switch it to the new volume.
+**K8up: Restore** in the backup section links to the [K8up restore documentation](https://docs.k8up.io/k8up/2.16/how-tos/restore.html). Restore to a separate new disk first and check the files. Then stop writes to the service and switch it to the new disk.
 
 ### Download files from a specific backup
 
-1. Follow the steps above to restore that point in time to a new volume. Don't click **Switch the service to the new volume**; that would make the running service use the older files.
-2. No service mounts the new volume. Mount it in a temporary replica. This example uses project `shop` and the new volume `data-restored-1025`:
+1. Follow the steps above to restore that point in time to a new disk. Don't click **Switch the service to the new disk**; that would make the running service use the older files.
+2. No service mounts the new disk. Mount it in a temporary replica. This example uses project `shop` and the new disk `data-restored-1025`:
 
    ```sh
    kubectl -n shop apply -f - <<'EOF'
@@ -198,22 +193,22 @@ This secret contains the S3 keys and repository password. Store it in the team's
    kubectl -n shop cp restore-view:/restored/path/to/file ./file
    ```
 
-4. After downloading, delete the temporary replica and the new volume:
+4. After downloading, delete the temporary replica and the new disk:
 
    ```sh
    kubectl -n shop delete pod restore-view
    kubectl -n shop delete pvc data-restored-1025
    ```
 
-For databases, use **More** → **Export** to download a dump. See [Download a database dump](../deploy/databases.mdx#download-a-database-dump). For data from an earlier point in time, first **Restore as a new database**, then export from the new database.
+For databases, use **More** → **Export** to download a dump. See [Download a database dump](../deploy/databases.mdx#download-a-database-dump). For data from an earlier point in time, first **Restore** it into a new database, then export from the new database.
 
-K8up copies files directly from the volume while the application keeps running. If the volume holds a database that's being written to, the copied files may be inconsistent. Use the [database's own backups](../deploy/databases.mdx) instead. To back up objects across the entire cluster, see [Cluster backups](../cluster/backups.mdx).
+K8up copies files directly from the disk while the application keeps running. If the disk holds a database that's being written to, the copied files may be inconsistent. Use the [database's own backups](../deploy/databases.mdx) instead. To back up objects across the entire cluster, see [Cluster backups](../cluster/backups.mdx).
 
 ## Do the same with kubectl
 
-Volumes use standard disks, and backups use K8up Schedules and secrets. Mounts and backup schedules keep working after you remove Zeabur OSS. The following examples use project `demo`, Deployment `web`, and volume name `uploads`.
+Disks use standard disks, and backups use K8up Schedules and secrets. Mounts and backup schedules keep working after you remove Zeabur OSS. The following examples use project `demo`, Deployment `web`, and disk name `uploads`.
 
-### Add a volume
+### Add a disk
 
 Zeabur OSS names the disk `<service>-<volume-name>` and defaults the access mode to `ReadWriteOnce`. To specify a storage class, add `storageClassName`:
 
@@ -239,7 +234,7 @@ kubectl -n demo patch deployment web --type=json -p='[
 ]'
 ```
 
-If the replica template doesn't have `volumes` or the container doesn't have `volumeMounts`, `/-` fails. Use `kubectl edit deployment web` to add these two sections directly instead. When you add a volume while creating a service, Zeabur OSS sets the Deployment to 1 replica and `strategy: Recreate` so old and new replicas don't compete for the same ReadWriteOnce disk. Adding a volume later doesn't change these two settings. The review screen warns about the restrictions on sharing a ReadWriteOnce disk across multiple replicas.
+If the replica template doesn't have `volumes` or the container doesn't have `volumeMounts`, `/-` fails. Use `kubectl edit deployment web` to add these two sections directly instead. When you add a disk while creating a service, Zeabur OSS sets the Deployment to 1 replica and `strategy: Recreate` so old and new replicas don't compete for the same ReadWriteOnce disk. Adding a disk later doesn't change these two settings. The review screen warns about the restrictions on sharing a ReadWriteOnce disk across multiple replicas.
 
 ### Expand capacity
 
@@ -345,7 +340,7 @@ kubectl -n demo delete schedule.k8up.io web-uploads-backup
 
 ## Verify the results
 
-In the service's **Settings** → **Volumes and schedules**, the volume's row should show its storage class and no status such as **Waiting for storage**. Under **Backups**, **Backups of these volumes** lists each run. Only **Succeeded** confirms that the files have been copied to S3.
+In the service's **Settings** → **Disks and schedules**, the disk's row should show where the data is and no status such as **Waiting for storage**. Under **Backups**, **Backups of these disks** lists each run. Only **Succeeded** confirms that the files have been copied to S3.
 
 Check with kubectl:
 
@@ -361,22 +356,22 @@ The disk's `STATUS` should be `Bound`, and `CAPACITY` shows its current size. Ex
 
 | What you see | What to do next |
 | --- | --- |
-| The volume stays at **Waiting for storage** | Check the replica and disk events, and confirm that the storage class is available. If the volume's row says **Kept on the node its first replica runs on**, the volume is created only after the replica is scheduled on a node. |
-| A replica can't start after moving to another node | Check whether the volume is tied to a specific node. Data on a local disk doesn't move to the new node with the replica. |
-| Multiple replicas can't mount the volume at the same time | The Deployment's replicas share one disk. With the ReadWriteOnce access mode, only replicas on the same node can mount it. Switch to a storage class and access mode that support multiple nodes. |
-| **This volume name exceeds 63 characters. K8up can't select it with a label.** | Zeabur OSS uses the disk's name as a label value to select the volume. If the name is too long, you can't configure backups here. Ask an administrator to write a K8up Schedule separately. |
+| The disk stays at **Waiting for storage** | Check the replica and disk events, and confirm that the storage class is available. If the disk's row says **On the server its first replica starts on**, the disk is created only after the replica is scheduled on a server. |
+| A replica can't start after moving to another node | Check whether the disk is tied to a specific node. Data on a local disk doesn't move to the new node with the replica. |
+| Multiple replicas can't mount the disk at the same time | The Deployment's replicas share one disk. With the ReadWriteOnce access mode, only replicas on the same node can mount it. Switch to a storage class and access mode that support multiple nodes. |
+| **This disk can't be backed up: its name is longer than 63 characters.** | Zeabur OSS uses the disk's name as a label value to select the disk. If the name is too long, you can't configure backups here. Ask an administrator to write a K8up Schedule separately. |
 | A backup shows **Failed** or **Partly failed** | Read the run's failure message. Check the S3 keys and whether the backup user can read the files. |
 | No run history after creation | Click **Back up now** to run a backup, then check the status of K8up and the backup replica. |
 | Backup settings or results aren't visible | The backup section explains whether the cluster is missing K8up or you don't have permission to read them. |
 
 ## Remove mounts and stop backups
 
-To discard storage changes you haven't applied, click **Discard** at the bottom of the page. To remove an applied mount, click **Edit** on its row, click **Unmount volume** in the drawer, then review and apply the pending change. Removing a mount only stops the container from mounting the volume. The disk and its data remain.
+To discard storage changes you haven't applied, click **Discard** at the bottom of the page. To remove an applied mount, click **Edit** on its row, click **Unmount disk** in the drawer, then review and apply the pending change. Removing a mount only stops the container from mounting the disk. The disk and its data remain.
 
-To stop backups, click **Stop backups** next to the volume in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the volume, but completed backups in S3 remain. The backup secret also remains, with the password needed to restore those backups. This button is available only for schedules created specifically for this volume. Ask an administrator to adjust schedules that cover multiple volumes.
+To stop backups, click **Stop backups** next to the disk in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret also remains, with the password needed to restore those backups. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
 
-To delete a volume entirely, click the delete button in its row in **Volumes and schedules**, review the changes, then click **Delete volume**. The service stops mounting this path, and the disk is deleted too. This button isn't available for StatefulSet or Job volumes.
+To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says whether the files can be restored from a backup. If there is no backup, click **Back up first**. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
 
 <Callout type="warn">
-Before deleting a disk, check the volume's row. If it says **Data is deleted with it** (reclaim policy `Delete`), the data is deleted too. If it says **Data stays after deletion** (`Retain`), an administrator must handle the remaining PersistentVolume manually.
+The dialog also says whether the data is deleted with the disk (reclaim policy `Delete`) or stays in the cluster (`Retain`). Data that stays must be handled by an administrator, through the remaining PersistentVolume.
 </Callout>

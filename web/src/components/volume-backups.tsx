@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -17,7 +17,7 @@ import { type PlanAsk, usePlanner, usePlanStep } from "@/components/plan/planner
 import { Problem } from "@/components/problem"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
-import { VolumeRestore } from "@/components/volume-restore"
+import { RestoreVolumeButton, VolumeRestores } from "@/components/volume-restore"
 import { type Translate, useT } from "@/i18n"
 import {
   backupUser,
@@ -75,19 +75,23 @@ export function VolumeBackups({
   )
   const inProject = rows.some((r) => r.scheduledBy.some((s) => s.startsWith("velero:")))
   return (
-    <section aria-labelledby="storage-backups" className="flex flex-col">
-      <h2 id="storage-backups" className="mb-1 flex items-baseline gap-1.5 text-sm font-medium">
+    <section aria-labelledby="storage-backups" className="flex flex-col gap-3">
+      <h2 id="storage-backups" className="flex items-baseline gap-1.5 text-sm font-medium">
         {t("backups.title")}
       </h2>
+      {claims.map((c) => (
+        <VolumeRestores key={c} project={project} service={service} claim={c} />
+      ))}
       <ul className="flex flex-col">
         {rows.map((c) => (
           <ClaimRow
             key={c.target.name}
             project={project}
+            service={service}
+            mount={mounts?.[c.target.name]}
             data={data}
             coverage={c}
             installed={state === "installed"}
-            user={backupUser(service)}
           />
         ))}
       </ul>
@@ -113,17 +117,6 @@ export function VolumeBackups({
           {t("backups.refused", "k8up")}
         </p>
       ) : null}
-      {claims
-        .filter((c) => scheduleOf(data, c))
-        .map((c) => (
-          <VolumeRestore
-            key={c}
-            project={project}
-            service={service}
-            claim={c}
-            mount={mounts?.[c]}
-          />
-        ))}
     </section>
   )
 }
@@ -133,16 +126,18 @@ type Ask = (request: Promise<Schemas.Draft>, plan: Omit<PlanAsk, "changes">) => 
 
 function ClaimRow({
   project,
+  service,
+  mount,
   data,
   coverage,
   installed,
-  user,
 }: {
   project: string
+  service: Service
+  mount?: Schemas.Mount
   data: ProjectBackups
   coverage: Schemas.BackupCoverage
   installed: boolean
-  user: BackupUser
 }) {
   const t = useT()
   const claim = coverage.target.name
@@ -166,9 +161,11 @@ function ClaimRow({
     </>
   ) : undefined
   const action = schedule ? (
-    <ScheduleActions project={project} claim={claim} schedule={schedule} ask={ask} />
+    <ScheduleActions project={project} claim={claim} schedule={schedule} ask={ask}>
+      <RestoreVolumeButton project={project} service={service} claim={claim} mount={mount} />
+    </ScheduleActions>
   ) : installed ? (
-    <SetUpBackups project={project} claim={claim} user={user} />
+    <SetUpBackups project={project} claim={claim} user={backupUser(service)} />
   ) : null
   return (
     <>
@@ -186,16 +183,20 @@ function ScheduleActions({
   claim,
   schedule,
   ask,
+  children,
 }: {
   project: string
   claim: string
   schedule: Schemas.BackupSchedule
   ask: Ask
+  /** Shown first. */
+  children: ReactNode
 }) {
   const t = useT()
   const gate = useGate(project, "backUpVolumes")
   return (
     <span className="flex items-center gap-1.5">
+      {children}
       {schedule.error ? null : (
         <GateTip gate={gate}>
           <Button
@@ -271,7 +272,8 @@ function SetUpBackups({
   )
 }
 
-function ScheduleDrawer({
+/** Sets up the backups of one volume. */
+export function ScheduleDrawer({
   project,
   claim,
   user,
@@ -355,18 +357,19 @@ function ScheduleDrawer({
             <ArrowSquareOutIcon aria-hidden="true" className="size-3" />
           </a>
         </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <BackupTimeField value={target.time} onChange={(time) => set({ time })} />
+          {count("keepDays", t("backups.volume.keepDaily"))}
+          {count("keepWeekly", t("backups.volume.keepWeekly"))}
+          {count("keepLast", t("backups.volume.keepLast"))}
+        </div>
         <S3Fields
           target={target}
           set={set}
           errors={errors}
           folder={`${project}/${claim}`}
           folderHint={t("backups.volume.folderHint", `${project}/${claim}`)}
-        >
-          <BackupTimeField value={target.time} onChange={(time) => set({ time })} />
-          {count("keepLast", t("backups.volume.keepLast"))}
-          {count("keepDays", t("backups.volume.keepDaily"))}
-          {count("keepWeekly", t("backups.volume.keepWeekly"))}
-        </S3Fields>
+        />
         {failure ? <Problem error={failure} /> : null}
       </ReviewForm>
     </PlanDrawer>

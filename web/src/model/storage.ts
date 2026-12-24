@@ -20,11 +20,6 @@ export function classNamed(
   return listItems(storage?.classes)?.find((c) => c.name === name)
 }
 
-export const claimStorage = (
-  storage: ProjectStorage | undefined,
-  claim: string,
-): ClaimStorage | undefined => listItems(storage?.claims)?.find((c) => c.claim === claim)
-
 /** The usable copies of a Longhorn volume and the copies it asks for; `undefined` when the claim
  * is not on Longhorn, Longhorn may not be read, or it does not know. */
 export function copiesOf(
@@ -87,7 +82,7 @@ export const chosenClass = (
 ): string | undefined => (choice && choice !== defaultClass(storage)?.name ? choice : undefined)
 
 /** Static volumes only: a claim waits until someone makes a PersistentVolume for it. */
-const STATIC = "kubernetes.io/no-provisioner"
+export const STATIC = "kubernetes.io/no-provisioner"
 
 /** The class a new database's volumes go on when the person picks none. With two or more
  * instances the engine copies the data itself, so a local class that makes its own volumes, one

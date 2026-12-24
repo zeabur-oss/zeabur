@@ -1,0 +1,501 @@
+// One component in one drawer: what it does and how it is, its settings, and the button that
+// installs, updates or changes it.
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { useState, type ReactNode } from "react"
+import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
+import CaretRightIcon from "~icons/ph/caret-right"
+
+import { isStatus, type Schemas } from "@/api/client"
+import { componentPlanQuery } from "@/api/queries"
+import { planComponent } from "@/api/zeabur"
+import { partNames, useComponentEntries } from "@/components/component-entries"
+import { ComponentFacts, ManagedElsewhere } from "@/components/component-facts"
+import { isOtherRefused, MainInputs, OtherInputs } from "@/components/component-inputs"
+import { useComponentLoss, useComponentTitle } from "@/components/component-names"
+import { Conflicts, Failures, LogsLink, Warnings } from "@/components/component-notices"
+import { Leftovers, RemovalDialog } from "@/components/component-removal"
+import { ComponentSteps } from "@/components/component-steps"
+import { ComponentUsers } from "@/components/component-users"
+import { DocsLink } from "@/components/docs-link"
+import { LoadingRows } from "@/components/page"
+import { Problem } from "@/components/problem"
+import { Entry, Sheet } from "@/components/section"
+import { StatusDot } from "@/components/status"
+import { useI18n, useT } from "@/i18n"
+import { dismissInstall, type Install, installOf, installs, startInstall } from "@/lib/installs"
+import { buttonOf } from "@/model/component-button"
+import { type ComponentEntry, notHere } from "@/model/component-list"
+import {
+  conflictsOf,
+  isChanged,
+  isMissing,
+  needsDecision,
+  type Next,
+  nextOf,
+  takeOverOf,
+  touchesOthers,
+  type Values,
+} from "@/model/component-plan"
+import { updateOf } from "@/model/component-state"
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
+import { Drawer } from "@zeabur-oss/design-system/components/drawer"
+
+type Plan = Schemas.ComponentPlan
+
+export function ComponentDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+  const { entries, error } = useComponentEntries()
+  // Closing forgets an install that ended; one that runs goes on.
+  const close = () => {
+    dismissInstall(id)
+    onClose()
+  }
+  const entry = entries?.find((e) => e.component.id === id)
+  if (entries && entry) return <Opened entry={entry} entries={entries} onClose={close} />
+  return (
+    <Frame title={id} onClose={close}>
+      <Unread error={error} loading={!entries} />
+    </Frame>
+  )
+}
+
+/** Why there is no component to show: it could not be read, or Zeabur has no copy of the catalog. */
+function Unread({ error, loading }: { error: Error | null; loading: boolean }) {
+  const t = useT()
+  if (error) return <Problem error={error} />
+  if (loading) return <LoadingRows label={t("common.loading")} rows={3} />
+  return (
+    <Sheet>
+      <Entry health="warn" title={t("components.catalogUnreachable")}>
+        <p className="text-pretty text-secondary">{t("components.catalogUnaffected")}</p>
+      </Entry>
+    </Sheet>
+  )
+}
+
+function Frame({
+  title,
+  footer,
+  onClose,
+  children,
+}: {
+  title: string
+  footer?: ReactNode
+  onClose: () => void
+  children: ReactNode
+}) {
+  const t = useT()
+  return (
+    <Drawer
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      size="md"
+      title={title}
+      closeLabel={t("common.close")}
+      footer={footer}
+    >
+      <div className="flex flex-col gap-6">{children}</div>
+    </Drawer>
+  )
+}
+
+/** The first plan, before the person gives any value. */
+function useFirstPlan(id: string, installed: ComponentEntry["installed"], manageable: boolean) {
+  const { data, error, isLoading } = useQuery({
+    ...componentPlanQuery(id, { action: "install", takeOver: [] }),
+    enabled: manageable,
+  })
+  // Someone installed it without Zeabur, and Zeabur refuses to change it.
+  const foreign = installed?.installation?.source === "other" && isStatus(error, 409)
+  return { data, foreign, loading: isLoading, error: foreign || data ? null : error }
+}
+
+/** The plan to show, the values the person gives, and what applies them. The plan is the one this
+ * tab last applied, else the last one checked, else the first one read. */
+function useInstall({ component, installed }: ComponentEntry, manageable: boolean) {
+  const { id, displayName: name } = component
+  const { job, install } = useJob(id)
+  const [draft, setDraft] = useState<Values>(() => install?.values ?? {})
+  // The last plan checked, and what the person let Zeabur take over in it.
+  const [checked, setChecked] = useState<{ plan: Plan; takeOver: Schemas.TakeOver[] }>()
+  const first = useFirstPlan(id, installed, manageable)
+  const plan = install?.plan ?? checked?.plan ?? first.data
+  const check = useMutation({
+    mutationFn: (request: Pick<Install, "values" | "takeOver">) =>
+      planComponent(id, { action: "install", ...request }),
+    onSuccess: (next, request) => {
+      setChecked({ plan: next, takeOver: request.takeOver })
+      if (!needsDecision(next, plan))
+        startInstall({ id, name, action: "install", ...request }, next)
+    },
+  })
+  /** Plans with the values as they are, and starts when the plan asks for nothing new. */
+  const submit = (seen: Plan) => {
+    const taken = install?.takeOver ?? checked?.takeOver ?? []
+    setChecked({ plan: seen, takeOver: taken })
+    dismissInstall(id)
+    check.mutate({ values: draft, takeOver: [...taken, ...takeOverOf(conflictsOf(seen))] })
+  }
+  return {
+    job,
+    plan,
+    next: plan && nextOf(plan, installed, attemptOf(plan, draft, install)),
+    foreign: first.foreign,
+    draft,
+    setDraft,
+    submit,
+    loading: first.loading,
+    checking: check.isPending,
+    // An installed component that misses a value says so at once.
+    tried: Boolean(checked ?? installed?.installation),
+    error: [job?.error, check.error, first.error].find(Boolean),
+  }
+}
+
+/** What this tab last installed or removed, and its install if that was the last. */
+function useJob(id: string) {
+  const job = installOf(installs.useValue(), id)
+  return { job, install: job?.action === "install" ? job : undefined }
+}
+
+/** How the values compare with what the cluster holds, and how the last install went. */
+const attemptOf = (plan: Plan, draft: Values, install: Install | undefined) => ({
+  changed: !(install?.plan?.done && install.values === draft) && isChanged(plan, draft),
+  stopped: Boolean(install?.error),
+})
+
+type Installing = ReturnType<typeof useInstall>
+
+function Opened({
+  entry,
+  entries,
+  onClose,
+}: {
+  entry: ComponentEntry
+  entries: ComponentEntry[]
+  onClose: () => void
+}) {
+  const titleOf = useComponentTitle()
+  const { component, installed } = entry
+  const manageable = !notHere(entry) && buttonOf(installed?.installation) !== undefined
+  const install = useInstall(entry, manageable)
+  const { plan, draft, tried } = install
+  // The other settings while the person edits them; "Apply" gives them to the drawer.
+  const [other, setOther] = useState<Values>()
+  const [removing, setRemoving] = useState(false)
+  const title = titleOf(component)
+  if (plan && other)
+    return (
+      <Frame
+        title={title}
+        onClose={onClose}
+        footer={
+          <OtherFooter
+            onBack={() => setOther(undefined)}
+            onApply={() => {
+              install.setDraft(other)
+              setOther(undefined)
+            }}
+          />
+        }
+      >
+        <OtherSettings plan={plan} values={other} checked={tried} onChange={setOther} />
+      </Frame>
+    )
+  const running = new Set(
+    entries.filter((e) => e.installed?.installation).map((e) => e.component.id),
+  )
+  return (
+    <>
+      <Frame
+        title={title}
+        onClose={onClose}
+        footer={
+          manageable && !install.foreign ? (
+            <Footer
+              entry={entry}
+              install={install}
+              calm={plan !== undefined && !touchesOthers(plan, component.id, running)}
+              onRemove={() => setRemoving(true)}
+            />
+          ) : undefined
+        }
+      >
+        <Body
+          entry={entry}
+          install={install}
+          parts={partNames(entries, component.id)}
+          nameOf={(id) => entries.find((e) => e.component.id === id)?.component.displayName ?? id}
+          onOther={() => setOther(draft)}
+        />
+      </Frame>
+      {removing ? (
+        <RemovalDialog component={component} onClose={() => setRemoving(false)} onStart={onClose} />
+      ) : null}
+    </>
+  )
+}
+
+function Body({
+  entry,
+  install,
+  parts,
+  nameOf,
+  onOther,
+}: {
+  entry: ComponentEntry
+  install: Installing
+  parts: string[]
+  nameOf: (id: string) => string
+  onOther: () => void
+}) {
+  const t = useT()
+  const { component } = entry
+  const installation = entry.installed?.installation
+  return (
+    <>
+      <Standing entry={entry} install={install} />
+      <Purpose component={component} />
+      {installation && (install.foreign || buttonOf(installation) === undefined) ? (
+        <ManagedElsewhere installation={installation} />
+      ) : null}
+      <Settings install={install} fresh={!installation} nameOf={nameOf} />
+      {installation ? <ComponentUsers id={component.id} /> : null}
+      <ComponentFacts entry={entry} parts={parts} />
+      <div className="flex flex-wrap gap-2">
+        <a
+          href={component.homepage}
+          target="_blank"
+          rel="noreferrer noopener"
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          {t("components.detail.homepage")}
+          <ArrowSquareOutIcon aria-hidden="true" />
+          <span className="sr-only">{t("settings.opensInNewTab")}</span>
+        </a>
+        {install.plan && !install.job?.running ? (
+          <Button variant="ghost" size="sm" onClick={onOther}>
+            {t("components.other")}
+          </Button>
+        ) : null}
+      </div>
+    </>
+  )
+}
+
+/** What is wrong, under way or to decide; nothing for a component that is fine. */
+function Standing({
+  entry: { component, installed },
+  install: { job, plan, error },
+}: {
+  entry: ComponentEntry
+  install: Installing
+}) {
+  return (
+    <>
+      {error ? <Problem error={error} /> : null}
+      <Progress job={job} checked={plan} />
+      {installed?.word === "down" ? <Down id={component.id} down={installed.down} /> : null}
+      {plan && !job?.running ? (
+        <Conflicts writes={conflictsOf(plan)} optional={Boolean(installed?.installation)} />
+      ) : null}
+    </>
+  )
+}
+
+function Purpose({ component: { summary, unsupported } }: { component: Schemas.Component }) {
+  const { t, locale } = useI18n()
+  return (
+    <div className="flex flex-col gap-2 type-body text-pretty">
+      <p className="text-main">{summary[locale] ?? summary.en}</p>
+      {unsupported ? (
+        <p className="text-secondary">{t(`components.unsupported.${unsupported}`)}</p>
+      ) : null}
+    </div>
+  )
+}
+
+/** What an install writes that needs a word first, and what to choose for it. */
+function Settings({
+  install,
+  fresh,
+  nameOf,
+}: {
+  install: Installing
+  /** It is not installed: only then are its rights and tests a decision. */
+  fresh: boolean
+  nameOf: (id: string) => string
+}) {
+  const t = useT()
+  const { job, plan, draft, tried } = install
+  if (!plan) return install.loading ? <PlanLoading /> : null
+  if (job?.running) return null
+  const refused = tried && isMissing(plan)
+  const warnings = plan.done
+    ? []
+    : plan.warnings.filter((w) => fresh || (w.type !== "privileged" && w.type !== "untested"))
+  return (
+    <>
+      <Warnings warnings={warnings} nameOf={nameOf} />
+      {refused && isOtherRefused(plan, draft) ? (
+        <p className="type-body text-pretty text-destructive">{t("components.otherRefused")}</p>
+      ) : null}
+      <MainInputs fields={plan} values={draft} checked={tried} onChange={install.setDraft} />
+    </>
+  )
+}
+
+function PlanLoading() {
+  const t = useT()
+  return <LoadingRows label={t("plan.planning")} rows={2} />
+}
+
+/** The install or removal of this tab: its steps while it runs, why it stopped, or what a removal
+ * left. `checked`: the plan that says how an earlier install stopped. */
+function Progress({ job, checked }: { job: Install | undefined; checked: Plan | undefined }) {
+  const t = useT()
+  const plan = job ? job.plan : checked
+  if (!plan) return null
+  if (job?.running) return <ComponentSteps plan={plan} />
+  if (!plan.done) return <Failures plan={plan} />
+  if (plan.action === "install") return null
+  return (
+    <>
+      <p className="type-body text-main" role="status">
+        {t("components.removed")}
+      </p>
+      <Leftovers items={plan.leftovers} />
+    </>
+  )
+}
+
+function Down({ id, down }: { id: string; down: Schemas.ObjectReference | undefined }) {
+  const t = useT()
+  const loss = useComponentLoss()(id)
+  return (
+    <Sheet>
+      <Entry
+        health="fail"
+        title={t("components.word.down")}
+        action={down ? <LogsLink workload={down} /> : null}
+      >
+        {loss ? <p className="text-pretty text-secondary">{loss}</p> : null}
+      </Entry>
+    </Sheet>
+  )
+}
+
+/** The rare settings, the values as YAML, and the steps that an install takes. */
+function OtherSettings({
+  plan,
+  values,
+  checked,
+  onChange,
+}: {
+  plan: Plan
+  values: Values
+  checked: boolean
+  onChange: (values: Values) => void
+}) {
+  const t = useT()
+  return (
+    <>
+      <OtherInputs fields={plan} values={values} checked={checked} onChange={onChange} />
+      <Collapsible>
+        <CollapsibleTrigger variant="disclosure">
+          <CaretRightIcon aria-hidden="true" />
+          {t("components.installSteps")}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="pt-3">
+            <ComponentSteps plan={plan} />
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+      <DocsLink page="cluster/components" anchor={t("components.gitopsAnchor")}>
+        {t("components.gitops")}
+      </DocsLink>
+    </>
+  )
+}
+
+function OtherFooter({ onBack, onApply }: { onBack: () => void; onApply: () => void }) {
+  const t = useT()
+  return (
+    <>
+      <Button variant="ghost" size="sm" className="mr-auto" onClick={onBack}>
+        {t("components.back")}
+      </Button>
+      <Button size="sm" onClick={onApply}>
+        {t("components.useSettings")}
+      </Button>
+    </>
+  )
+}
+
+const labels: Record<Exclude<Next, "update">, Parameters<ReturnType<typeof useT>>[0]> = {
+  install: "settings.installCommand",
+  reinstall: "components.reinstall",
+  takeOver: "components.takeOver",
+  continue: "components.continue",
+  applyChanges: "components.applyChanges",
+  save: "components.save",
+}
+
+type FooterProps = {
+  entry: ComponentEntry
+  install: Installing
+  /** Installing it changes nothing that runs now. */
+  calm: boolean
+  onRemove: () => void
+}
+
+function Footer(props: FooterProps) {
+  const { job } = props.install
+  if (job?.running) return <Running action={job.action} />
+  return (
+    <>
+      <RemoveOrNote {...props} />
+      <NextStep {...props} />
+    </>
+  )
+}
+
+function Running({ action }: { action: Install["action"] }) {
+  const t = useT()
+  return (
+    <p className="mr-auto flex items-center gap-2 type-body text-secondary" role="status">
+      <StatusDot health="progress" />
+      {t(action === "install" ? "components.installingHere" : "components.removingHere")}
+    </p>
+  )
+}
+
+function NextStep({ entry, install: { plan, next, submit, checking } }: FooterProps) {
+  const t = useT()
+  if (!plan || !next) return null
+  const installation = entry.installed?.installation
+  const update = installation && updateOf(installation)
+  return (
+    <Button size="sm" loading={checking} disabled={checking} onClick={() => submit(plan)}>
+      {next === "update" ? t("components.updateTo", update ?? "") : t(labels[next])}
+    </Button>
+  )
+}
+
+/** Removal of what is there, else what installing does to the rest. */
+function RemoveOrNote({ entry, install: { plan }, calm, onRemove }: FooterProps) {
+  const t = useT()
+  const written = plan?.steps.some((s) => s.state !== "pending")
+  if (entry.installed?.installation || written)
+    return (
+      <Button variant="secondary-destructive" size="sm" className="mr-auto" onClick={onRemove}>
+        {t("settings.removeCommand")}
+      </Button>
+    )
+  return calm ? <p className="mr-auto type-meta text-secondary">{t("components.calm")}</p> : null
+}

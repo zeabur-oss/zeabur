@@ -22,6 +22,8 @@ mod cluster_tools;
 #[cfg(test)]
 #[path = "../common/mod.rs"]
 mod common;
+mod component_health;
+mod component_users;
 mod components;
 mod creations;
 mod database_changes;
@@ -33,6 +35,7 @@ mod evidence;
 mod exec;
 mod feature_used;
 mod files;
+mod git_inspect;
 mod github_app;
 mod head;
 mod images;

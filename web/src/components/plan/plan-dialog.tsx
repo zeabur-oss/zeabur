@@ -25,6 +25,7 @@ import { KubeWarnings, warnedObject } from "@/components/plan/kube-warnings"
 import { carryOut } from "@/components/plan/outcome"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import { DescribeYaml } from "@/components/describe-yaml"
+import { plannedObjects } from "@/components/plan/planned-objects"
 import { PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
@@ -33,6 +34,7 @@ import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
   Collapsible,
   CollapsibleContent,
@@ -46,7 +48,6 @@ import {
 } from "@zeabur-oss/design-system/components/dialog"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
-import { YamlDiff } from "@/components/yaml"
 import { useI18n, useT, writeSentence, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { cn } from "@/lib/utils"
@@ -113,10 +114,7 @@ function usePlan(
   const description = plan.data ? describe(t, ask, plan.data, podsOf, mountsOf) : undefined
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const named = typedName(ask.changes, project)
-  const [typed, setTyped] = useState("")
-  const typedInput = useRef<HTMLInputElement>(null)
-  const unconfirmed = awaitsName(ask.changes, typed, project)
+  const confirmation = useConfirmation(project, ask)
 
   const confirm = () => {
     if (!plan.data) return
@@ -200,38 +198,80 @@ function usePlan(
           <ProjectDeletion project={project} plan={plan.data} reopen={reopen} />
         </>
       ) : null}
-      {named !== undefined && plan.data ? (
-        <div className="mt-4 flex flex-col gap-2">
-          <TypeNameLabel
-            name={named}
-            onFill={() => {
-              setTyped(named)
-              typedInput.current?.focus()
-            }}
-          />
-          <Input
-            ref={typedInput}
-            id="plan-typed-name"
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            translate="no"
-          />
-        </div>
-      ) : null}
+      {plan.data ? confirmation.field(plan.data) : null}
     </>
   )
   const action = (
     <ApplyButton
       plan={plan}
       high={level === "high"}
-      unconfirmed={unconfirmed}
+      unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
     />
   )
   return { light, cancel, conclusion, content, action }
+}
+
+/** What the person does before the plan can be applied: the ask's tick, else the name to type. */
+function useConfirmation(project: string, ask: PlanAsk) {
+  const [ticked, setTicked] = useState(false)
+  const [typed, setTyped] = useState("")
+  const { tick } = ask
+  if (tick)
+    return {
+      missing: !ticked,
+      field: (plan: Schemas.PlanResponse) => (
+        <label className="mt-4 flex items-start gap-2.5 type-body text-main">
+          <Checkbox checked={ticked} onCheckedChange={(on) => setTicked(on === true)} />
+          {tick(keepsData(plan))}
+        </label>
+      ),
+    }
+  const name = typedName(ask.changes, project)
+  return {
+    missing: awaitsName(ask.changes, typed, project),
+    field: () =>
+      name === undefined ? null : <TypeName name={name} typed={typed} onType={setTyped} />,
+  }
+}
+
+function TypeName({
+  name,
+  typed,
+  onType,
+}: {
+  name: string
+  typed: string
+  onType: (typed: string) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div className="mt-4 flex flex-col gap-2">
+      <TypeNameLabel
+        name={name}
+        onFill={() => {
+          onType(name)
+          input.current?.focus()
+        }}
+      />
+      <Input
+        ref={input}
+        id="plan-typed-name"
+        value={typed}
+        onChange={(event) => onType(event.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        translate="no"
+      />
+    </div>
+  )
+}
+
+/** Whether the data of every disk the plan deletes stays in the cluster. */
+const keepsData = ({ warnings }: Schemas.PlanResponse) => {
+  const claims = warnings.filter((w) => w.type === "claimDataMayBeLost")
+  return claims.length > 0 && claims.every((w) => w.reclaimPolicy === "Retain")
 }
 
 /** The plan's apply button; none for a plan the cluster refused. */
@@ -284,6 +324,11 @@ export function PlanDialog(props: PlanProps) {
             <Button variant="ghost" size="sm" onClick={cancel}>
               {t("plan.cancel")}
             </Button>
+            {props.ask.first ? (
+              <Button variant="outline" size="sm" onClick={props.ask.first.onClick}>
+                {props.ask.first.label}
+              </Button>
+            ) : null}
             {action}
           </span>
         </div>
@@ -603,79 +648,6 @@ function TypeNameLabel({ name, onFill }: { name: string; onFill: () => void }) {
       </button>
       {after}
     </Label>
-  )
-}
-
-/** The YAML of each object, or nothing when the plan writes none. */
-function plannedObjects(writes: Schemas.PlannedObject[]) {
-  // The second apply shares ownership of fields already shown in the full template object.
-  const objects = writes.filter(
-    (o) =>
-      !(
-        o.write.type === "apply" &&
-        !o.write.fieldManager &&
-        o.beforeYaml != null &&
-        o.beforeYaml === o.afterYaml &&
-        writes.some(
-          (first) =>
-            first.write.type === "apply" &&
-            first.write.fieldManager === "zeabur-catalog" &&
-            first.target.apiVersion === o.target.apiVersion &&
-            first.target.kind === o.target.kind &&
-            first.target.name === o.target.name,
-        )
-      ),
-  )
-  if (objects.length === 0) return undefined
-  return (
-    <div className="flex flex-col gap-4">
-      {objects.map((object) => (
-        <PlannedObject
-          key={`${object.target.kind}/${object.target.name}`}
-          object={object}
-          named={objects.length > 1}
-        />
-      ))}
-    </div>
-  )
-}
-
-function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named: boolean }) {
-  const t = useT()
-  const before = object.beforeYaml ?? ""
-  const after = object.afterYaml ?? ""
-  const owned = object.owners.filter((o) =>
-    o.managers.some((m) => m !== "zeabur" && m !== "zeabur-catalog"),
-  )
-  return (
-    <section
-      aria-label={`${object.target.kind}/${object.target.name}`}
-      className="flex flex-col gap-2"
-    >
-      {named ? (
-        <header className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-medium" translate="no">
-            {object.target.kind}/{object.target.name}
-          </span>
-          {object.before ? null : (
-            <span className="type-meta text-muted-foreground">{t("plan.create")}</span>
-          )}
-          {object.write.type === "delete" ? (
-            <span className="type-meta text-muted-foreground">{t("plan.delete")}</span>
-          ) : null}
-        </header>
-      ) : null}
-      {owned.length > 0 ? (
-        <p className="type-meta text-muted-foreground">
-          {t("plan.owners")}
-          {t("common.colon")}
-          <span className="font-mono" translate="no">
-            {owned.map((o) => `${o.path} (${o.managers.join(", ")})`).join(t("common.sep"))}
-          </span>
-        </p>
-      ) : null}
-      <YamlDiff before={before} after={after} />
-    </section>
   )
 }
 

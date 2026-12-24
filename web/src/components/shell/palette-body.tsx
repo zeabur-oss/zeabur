@@ -42,7 +42,6 @@ import {
   type Item,
 } from "@/components/shell/palette-items"
 import { localeName, locales, useI18n, useT, type Translate } from "@/i18n"
-import { openAdd } from "@/lib/adding"
 import { dock, openKubectl, openShell, toggleDock } from "@/lib/dock"
 import { databaseLink, objectStorageLink, serviceLink, usePlace } from "@/lib/place"
 import { palette, recent, remember } from "@/lib/stores"
@@ -392,7 +391,7 @@ function addItems(
       group,
       label: t("add.palette.image", project),
       icon: PackageIcon,
-      run: () => openAdd(project, "image"),
+      run: () => adds.open(project, "image"),
     })
   if (adds.git.open)
     items.push(
@@ -402,7 +401,7 @@ function addItems(
         group,
         label: t("add.palette.git", project),
         icon: GitBranchIcon,
-        run: () => openAdd(project, "git"),
+        run: () => adds.open(project, "git"),
       },
       {
         id: "action:add-upload",
@@ -410,7 +409,7 @@ function addItems(
         group,
         label: t("add.palette.upload", project),
         icon: UploadSimpleIcon,
-        run: () => openAdd(project, "upload"),
+        run: () => adds.open(project, "upload"),
       },
     )
   for (const { engine } of adds.databases.filter((d) => d.installed))
@@ -420,7 +419,7 @@ function addItems(
       group,
       label: t("add.palette.database", engineName(engine), project),
       icon: DatabaseIcon,
-      run: () => openAdd(project, engine),
+      run: () => adds.open(project, engine),
     })
   return items
 }

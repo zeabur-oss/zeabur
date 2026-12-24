@@ -1,13 +1,13 @@
 //! The routes of a service's and a project's timeline. The entries are assembled by
 //! `zeabur-timeline`; this reads the cluster and the request.
 
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::{WorkloadKind, id};
+use zeabur_model::{WorkloadKind, WorkloadRef, id};
 use zeabur_plan::releases::History;
-use zeabur_timeline::{Sources, Timeline, newest, of_workload};
+use zeabur_timeline::{Sources, Timeline, TimelineEntry, newest, of_workload};
 
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
@@ -38,19 +38,66 @@ pub(crate) async fn history(
     ))
 }
 
+/// The query of [`project`] (for the description; parsed by [`Shown`]).
+#[expect(
+    dead_code,
+    reason = "describes the parameters in the OpenAPI document; parsed by hand"
+)]
+#[derive(Debug, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct TimelineQuery {
+    /// `true`: only what people and tools changed, without warnings, stops and the writes of the
+    /// cluster's controllers.
+    changes: Option<bool>,
+    /// Only the entries of this workload, as `Deployment/web`.
+    workload: Option<String>,
+}
+
+/// The entries a request asks for, chosen before the newest are kept.
+#[derive(Debug, Default)]
+struct Shown {
+    changes: bool,
+    workload: Option<String>,
+}
+
+impl Shown {
+    fn parse(query: Option<&str>) -> Self {
+        let mut shown = Self::default();
+        for (name, value) in form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+            match name.as_ref() {
+                "changes" => shown.changes = value == "true",
+                "workload" => shown.workload = Some(value.into_owned()),
+                _ => {}
+            }
+        }
+        shown
+    }
+
+    fn holds(&self, workload: &WorkloadRef) -> bool {
+        self.workload
+            .as_ref()
+            .is_none_or(|w| *w == format!("{}/{}", workload.kind.as_str(), workload.name))
+    }
+}
+
 /// What changed in a project and what went wrong, newest first: releases, each field manager's
 /// last write, warnings folded by reason and containers that stopped, for every workload.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/timeline", tag = "projects",
     operation_id = "getProjectTimeline",
-    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           TimelineQuery),
     responses((status = 200, body = Timeline), Problems<403>))]
 pub(crate) async fn project(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path(project): Path<String>,
+    RawQuery(query): RawQuery,
 ) -> Result<Json<Timeline>, ApiError> {
+    let read = state
+        .project_reads
+        .get(&cluster, &project, state.clock)
+        .await?;
     let cluster = cluster.as_ref();
-    let read = crate::projects::read(cluster, &project, (state.clock)()).await?;
     let mut unreadable = read.document.errors.clone();
     let history = history(cluster, &project, &mut unreadable).await?;
     let sources = Sources {
@@ -58,9 +105,15 @@ pub(crate) async fn project(
         events: &read.events,
         history: &history,
     };
+    let shown = Shown::parse(query.as_deref());
     let mut items = Vec::new();
     for workload in zeabur_graph::workloads(&read.snapshot) {
-        items.extend(of_workload(&sources, workload, &mut unreadable)?);
+        if shown.holds(&workload.reference()) {
+            items.extend(of_workload(&sources, workload, &mut unreadable)?);
+        }
+    }
+    if shown.changes {
+        items.retain(TimelineEntry::is_change);
     }
     let (items, truncated) = newest(items);
     Ok(Json(Timeline {
@@ -87,8 +140,11 @@ pub(crate) async fn service(
     let Some(workload_kind) = WorkloadKind::parse(&kind) else {
         return Err(not_found(&project, &kind, &name));
     };
+    let read = state
+        .project_reads
+        .get(&cluster, &project, state.clock)
+        .await?;
     let cluster = cluster.as_ref();
-    let read = crate::projects::read(cluster, &project, (state.clock)()).await?;
     let workload = zeabur_graph::workloads(&read.snapshot)
         .into_iter()
         .find(|w| w.kind() == workload_kind && w.name() == name)

@@ -142,7 +142,7 @@ pub(crate) async fn get(
     let get = |resource: &str| Denied::new("get", "", resource, Some(&project), None);
     let (logs, secrets) = (get("pods/log"), get("secrets"));
     let ((can_change, can_adopt), logs, secrets) = futures_util::join!(
-        rights(cluster.as_ref(), &project, guarded),
+        rights(cluster.as_ref(), Some(&project), guarded),
         cluster.review_access(&logs),
         cluster.review_access(&secrets),
     );
@@ -174,13 +174,14 @@ pub(crate) async fn get(
 }
 
 /// Whether the person may patch the Namespace `project` (change its details), and whether they
-/// may adopt it or let it go: patch it, and where `guarded`, also [`MANAGE_VERB`] it.
+/// may adopt it or let it go: patch it, and where `guarded`, also [`MANAGE_VERB`] it. Without a
+/// `project`, whether they may do so to every Namespace.
 pub(crate) async fn rights(
     cluster: &dyn Cluster,
-    project: &str,
+    project: Option<&str>,
     guarded: bool,
 ) -> (AccessReview, AccessReview) {
-    let review = |verb: &str| Denied::new(verb, "", "namespaces", Some(project), Some(project));
+    let review = |verb: &str| Denied::new(verb, "", "namespaces", project, project);
     let patch = review("patch");
     let (patch, manage) = futures_util::join!(cluster.review_access(&patch), async {
         if guarded {

@@ -118,7 +118,7 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 **會傳送什麼**。一個普通的 GitHub 請求，不帶任何 ID 或 Cookie。除非你替 `zeaburctl` 設了權杖，否則也不帶權杖。GitHub 會看到請求來自哪個 IP 位址。Zeabur 開源版伺服器的 user agent 是 `zeabur`，`zeaburctl` 的是 `zeaburctl/<版本>`。
 
-**關閉**。以下任何一種都有效。關閉後，Zeabur 開源版伺服器完全不會連到 GitHub。
+**關閉**。以下任何一種都有效。關閉後，Zeabur 開源版伺服器不會再檢查更新。
 
 - 用 Helm 安裝時，設定 `updateCheck.enabled=false`。叢集頁就只顯示版本。
 - 在 Zeabur 開源版的環境變數設定 `DO_NOT_TRACK=1`。`zeaburctl` 則是在你自己的環境變數設定。這也會關閉體驗計畫。
@@ -142,3 +142,9 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 - 用 Helm 安裝時，設定 `templateFetch.enabled=false`。
 - 在 Zeabur 開源版的環境變數設定 `ZEABUR_TEMPLATE_FETCH=false`。
+
+## GitHub 上的公開儲存庫
+
+有人在**從 Git 部署**填入 GitHub 公開儲存庫的網址時，Zeabur 開源版伺服器會查看儲存庫有沒有 Dockerfile，用來決定建置方式和讀取連接埠。每次最多向 `https://api.github.com` 送出兩個請求：一個列出要建置的資料夾裡的檔案，有 Dockerfile 時再讀取 Dockerfile。
+
+請求不帶任何 ID、Cookie 或權杖。GitHub 會看到儲存庫名稱，以及請求來自哪個 IP 位址。這些請求和檢查更新共用每小時 60 次的額度。GitHub 沒有回應時，表單會請你選擇建置方式。其他 Git 主機的網址不會這樣查看。

@@ -100,6 +100,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_project_opened_with_its_problems_and_activity_is_read_once() {
+        let recorded = zeabur_kube::recording::Recording::new(cluster());
+        let app = app(&recorded);
+        let answers = tokio::join!(
+            send(&app, "GET", "/api/v1/projects/shop", None),
+            send(&app, "GET", "/api/v1/projects/shop/problems", None),
+            send(&app, "GET", "/api/v1/projects/shop/timeline", None),
+        );
+        for (status, body) in <[_; 3]>::from(answers) {
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+        assert_eq!(recorded.tally()["namespace_objects shop"], 1);
+    }
+
+    #[tokio::test]
     async fn a_timeline_lists_releases_writes_warnings_and_kills_newest_first() {
         let app = app(&cluster());
         let (status, body) = send(
@@ -118,7 +133,7 @@ mod tests {
             .collect();
         assert_eq!(
             kinds,
-            ["termination", "release", "write", "warning", "release"],
+            ["termination", "release", "warning", "release"],
             "{body}"
         );
         let items = &body["items"];
@@ -129,16 +144,39 @@ mod tests {
             json!({"changes": [{"op": "rollback",
                 "workload": {"kind": "Deployment", "name": "web"}, "revision": 1}]})
         );
-        assert_eq!(items[2]["writer"]["tool"], "zeabur");
-        assert_eq!(items[2]["fields"], json!(["spec.template"]));
-        assert_eq!(items[3]["message"]["key"], "timeline.warning.other");
-        assert_eq!(items[3]["message"]["params"]["reason"], "BackOff");
-        assert_eq!(items[3]["count"], 6);
-        assert_eq!(items[3]["at"], "2026-10-01T12:30:00Z");
-        assert!(items[4].get("revert").is_none());
+        assert_eq!(items[1]["writer"]["tool"], "zeabur");
+        assert_eq!(
+            items[1]["images"],
+            json!([{"before": "example/web:1", "after": "example/web:2"}])
+        );
+        assert_eq!(items[2]["message"]["key"], "timeline.warning.other");
+        assert_eq!(items[2]["message"]["params"]["reason"], "BackOff");
+        assert_eq!(items[2]["count"], 6);
+        assert_eq!(items[2]["at"], "2026-10-01T12:30:00Z");
+        assert!(items[3].get("revert").is_none());
 
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/timeline", None).await;
         assert_eq!(status, StatusCode::OK, "{project}");
         assert_eq!(project["items"], body["items"]);
+    }
+
+    #[tokio::test]
+    async fn a_project_timeline_can_hold_only_the_changes_of_one_workload() {
+        let app = app(&cluster());
+        for (workload, expected) in [
+            ("Deployment/web", vec!["release", "release"]),
+            ("Deployment/api", vec![]),
+        ] {
+            let path = format!("/api/v1/projects/shop/timeline?changes=true&workload={workload}");
+            let (status, body) = send(&app, "GET", &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let kinds: Vec<&str> = body["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["kind"].as_str().unwrap())
+                .collect();
+            assert_eq!(kinds, expected, "{workload}");
+        }
     }
 }

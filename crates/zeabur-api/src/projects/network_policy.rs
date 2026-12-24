@@ -133,16 +133,13 @@ pub(crate) async fn read(
     connections: &[Connection],
     unreadable: &mut Vec<Status>,
 ) -> Result<Option<Facts>, ApiError> {
-    // A namespace the person cannot list stays unread, and a selector on its labels stays Limited.
-    let (reading, namespaces) = futures_util::join!(
-        crate::cluster::modules::read_in(
-            cluster,
-            &network_policy::NETWORK_POLICIES,
-            Some(&snapshot.namespace),
-        ),
-        cluster.namespaces(),
-    );
-    let reading = reading.map_err(|e| ApiError::from(e.into_problem("network policies")))?;
+    let reading = crate::cluster::modules::read_in(
+        cluster,
+        &network_policy::NETWORK_POLICIES,
+        Some(&snapshot.namespace),
+    )
+    .await
+    .map_err(|e| ApiError::from(e.into_problem("network policies")))?;
     let objects = match reading {
         Reading::Objects(objects) => objects,
         Reading::NotInstalled(_) => return Ok(None),
@@ -150,6 +147,13 @@ pub(crate) async fn read(
             unreadable.push(refusal);
             return Ok(None);
         }
+    };
+    // Only a policy selects on their labels. A namespace the person cannot list stays unread, and
+    // a selector on its labels stays Limited.
+    let namespaces = if objects.is_empty() {
+        Vec::new()
+    } else {
+        cluster.namespaces().await.unwrap_or_default()
     };
     let workloads = services(snapshot);
     let connections: Vec<(String, String)> = connections
@@ -163,7 +167,7 @@ pub(crate) async fn read(
         .collect();
     Ok(Some(Facts {
         namespace: snapshot.namespace.clone(),
-        namespaces: namespaces.unwrap_or_default(),
+        namespaces,
         policies: objects
             .into_iter()
             .filter_map(|object| object.try_parse().ok())

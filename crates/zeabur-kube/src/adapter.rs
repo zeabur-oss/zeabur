@@ -120,7 +120,19 @@ where
     }
 }
 
-/// [`list_kind`] by metadata alone.
+/// The pods, without `managedFields`: nothing reads who wrote a pod's fields, and they take more
+/// memory than the rest of it.
+async fn list_pods(client: &kube::Client, namespace: &str) -> Result<Listed<Pod>, ClusterError> {
+    let mut listed = list_kind::<Pod>(client, namespace).await?;
+    if let Listed::Items(pods) = &mut listed {
+        for pod in pods {
+            pod.metadata.managed_fields = None;
+        }
+    }
+    Ok(listed)
+}
+
+/// [`list_kind`] by metadata alone, without `managedFields` (see [`list_pods`]).
 async fn list_kind_metadata<T>(
     client: &kube::Client,
     namespace: &str,
@@ -133,7 +145,13 @@ where
         .await
     {
         Ok(list) => Ok(Listed::Items(
-            list.items.into_iter().map(|item| item.metadata).collect(),
+            list.items
+                .into_iter()
+                .map(|item| ObjectMeta {
+                    managed_fields: None,
+                    ..item.metadata
+                })
+                .collect(),
         )),
         Err(error) => refusal(error, ResourceRef::of::<T>().listed_in(Some(namespace))),
     }
@@ -386,7 +404,7 @@ async fn workloads(
         list_kind::<DaemonSet>(client, namespace),
         list_kind::<Job>(client, namespace),
         list_kind::<CronJob>(client, namespace),
-        list_kind::<Pod>(client, namespace),
+        list_pods(client, namespace),
         list_kind_metadata::<ReplicaSet>(client, namespace),
     )?;
     let mut objects = NamespaceObjects {
