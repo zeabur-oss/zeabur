@@ -74,13 +74,21 @@ test("a plan with something to decide is shown before anything is applied", asyn
 })
 
 test("a service's settings and the YAML are edited from the form", async ({ page }) => {
+  const sent: string[] = []
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url())
+    if (request.method() === "POST" && /\/(plans?|apply)$/.test(pathname)) sent.push(pathname)
+  })
   await page.goto(form("memos"))
   await page.getByRole("button", { name: "More settings" }).click()
   await page.getByRole("button", { name: "Configure memos" }).click()
   const settings = page.getByRole("dialog", { name: "Configure memos" })
-  await expect(settings.getByRole("button", { name: "Done" })).toBeEnabled()
-  await settings.getByRole("button", { name: "Cancel" }).click()
+  await expect(settings.getByRole("textbox", { name: "Volume size" })).toBeVisible()
+  // Done keeps the edit; only Deploy sends the form.
+  await settings.getByRole("button", { name: "Done" }).click()
   await expect(settings).toBeHidden()
+  await expect(deploy(page)).toBeEnabled()
+  expect(sent).toEqual([])
 
   await page.getByRole("button", { name: "View YAML" }).click()
   const yaml = page.getByRole("dialog", { name: "YAML of this deployment" })

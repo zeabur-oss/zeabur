@@ -98,53 +98,56 @@ export function DeployTemplate({
   }
 
   return (
-    <form
-      ref={form}
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault()
-        submit()
-      }}
-    >
-      <DeployLayout
-        aside={
-          <>
-            <Creation inputs={inputs} />
-            <Button
-              type="submit"
-              loading={deployment.deploying}
-              disabled={lacking || objects.blocked}
-            >
-              {t("action.deploy")}
-            </Button>
-            <TemplateLinks template={template}>
-              <LinkButton
-                onClick={() => {
-                  if (check()) setListed(true)
-                }}
-              >
-                {t("deploy.yaml")}
-              </LinkButton>
-            </TemplateLinks>
-          </>
-        }
+    <>
+      <form
+        ref={form}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault()
+          submit()
+        }}
       >
-        <Refusal problem={deployment.refusal} />
-        <Requirements template={template} issuer={domains.clusterIssuer} />
-        <Conflicts state={objects} />
-        <FieldCard>
-          <RequiredFields inputs={inputs} />
-          <MoreSettings inputs={inputs}>
-            <SwitchField
-              label={t("add.recordRelease")}
-              description={t("add.recordNote")}
-              checked={record}
-              onChange={setRecord}
-            />
-            <ServiceSettings template={template} state={objects} mayOpen={check} />
-          </MoreSettings>
-        </FieldCard>
-      </DeployLayout>
+        <DeployLayout
+          aside={
+            <>
+              <Creation inputs={inputs} />
+              <Button
+                type="submit"
+                loading={deployment.deploying}
+                disabled={lacking || objects.blocked}
+              >
+                {t("action.deploy")}
+              </Button>
+              <TemplateLinks template={template}>
+                <LinkButton
+                  onClick={() => {
+                    if (check()) setListed(true)
+                  }}
+                >
+                  {t("deploy.yaml")}
+                </LinkButton>
+              </TemplateLinks>
+            </>
+          }
+        >
+          <Refusal problem={deployment.refusal} />
+          <Requirements template={template} issuer={domains.clusterIssuer} />
+          <Conflicts state={objects} />
+          <FieldCard>
+            <RequiredFields inputs={inputs} />
+            <MoreSettings inputs={inputs}>
+              <SwitchField
+                label={t("add.recordRelease")}
+                description={t("add.recordNote")}
+                checked={record}
+                onChange={setRecord}
+              />
+              <ServiceSettings template={template} state={objects} mayOpen={check} />
+            </MoreSettings>
+          </FieldCard>
+        </DeployLayout>
+      </form>
+      {/* Outside the form: React passes a submit in a drawer on to the form that renders it. */}
       {listed ? (
         <FormDrawer
           title={t("deploy.yamlTitle")}
@@ -157,7 +160,7 @@ export function DeployTemplate({
       ) : null}
       <ObjectDrawer project={project} state={objects} />
       {deployment.dialog}
-    </form>
+    </>
   )
 }
 
