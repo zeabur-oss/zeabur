@@ -1,217 +1,307 @@
-// Restoring a volume from its K8up backups: into a new volume the service can switch to, in
-// place for a StatefulSet's volume.
+// Restoring a volume from its backups: into a new volume the service can switch to, or over the
+// current one while the service is stopped.
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
-import WarningIcon from "~icons/ph/warning"
 
-import { type Schemas } from "@/api/client"
+import type { Schemas } from "@/api/client"
 import { volumeRestoresQuery } from "@/api/queries"
-import * as zeabur from "@/api/zeabur"
 import { rules } from "@/api/rules"
-import { Ago } from "@/components/bits"
-import { FormField, NameField } from "@/components/form-field"
+import * as zeabur from "@/api/zeabur"
 import { GateTip, useGate } from "@/components/gate"
-import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { Problem } from "@/components/problem"
-import { usePlanner, usePlanStep } from "@/components/plan/planner"
-import { StatusPill } from "@/components/status"
-import { Unusable } from "@/components/refused"
+import { usePlanner } from "@/components/plan/planner"
+import { UnreadKinds } from "@/components/refused"
+import { RestoreForm } from "@/components/restore-form"
+import { HideButton, RestoreRow, RestoreRows, useShownRestores } from "@/components/restore-rows"
 import { type Translate, useI18n, useT } from "@/i18n"
+import { formatDayTime } from "@/lib/format"
 import { plainAmount } from "@/lib/quantity"
-import type { Messages } from "@/i18n/en"
-import { formatTime } from "@/lib/format"
-import { outcomeHealth } from "@/model/cluster-backups"
 import { restoredName } from "@/model/database-restore"
+import type { RestoreChoice, RestoreForm as Form } from "@/model/restore-form"
 import { fits } from "@/model/rules"
 import { swapToVolume } from "@/model/volume-backups"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
-import { Label } from "@zeabur-oss/design-system/components/label"
-import { Select } from "@zeabur-oss/design-system/components/select"
-import { unusable } from "@/lib/status"
 
 type Service = Schemas.Service
-type Mount = Schemas.Mount
-type Restores = Schemas.VolumeRestores
 type Restore = Schemas.VolumeRestore
-type Mode = "new" | "inPlace"
 
 const VOLUME_NAME = rules["VolumeRequest.name"]
 const SHOWN = 5
 
-/** A volume's restores, and restoring it from a backup point. */
-export function VolumeRestore({
-  project,
-  service,
-  claim,
-  mount,
-}: {
+interface VolumeProps {
   project: string
   service: Service
   claim: string
-  mount?: Mount
-}) {
-  const data = useQuery(volumeRestoresQuery(project, claim)).data
-  if (!data || data.error) return null
-  if (data.schedule) {
-    return (
-      <Restorable project={project} service={service} claim={claim} mount={mount} data={data} />
-    )
-  }
-  if (unusable(data.errors).length === 0) return null
-  return (
-    <div className="border-t border-rule py-2.5">
-      <Unusable errors={data.errors} />
-    </div>
-  )
 }
 
-function Restorable({
+/** Opens the restore form, once the volume has a backup to go back to. */
+export function RestoreVolumeButton({
   project,
   service,
   claim,
   mount,
-  data,
-}: {
-  project: string
-  service: Service
-  claim: string
-  mount?: Mount
-  data: Restores
-}) {
+}: VolumeProps & { mount?: Schemas.Mount }) {
   const t = useT()
+  const [open, setOpen] = useState(false)
   const gate = useGate(project, "restoreVolumes")
-  const [mode, setMode] = useState<Mode | undefined>(undefined)
-  // A StatefulSet's volumes come from its claim templates: a new claim cannot take their place.
-  const stateful = service.kind === "StatefulSet"
-  const points = data.snapshots.length > 0
+  const data = useQuery(volumeRestoresQuery(project, claim)).data
+  if (!data?.schedule || data.snapshots.length === 0) return null
   return (
-    <div className="flex flex-col gap-1.5 border-t border-rule py-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-48 flex-1 type-meta text-muted-foreground">
-          {points ? t("volumeRestore.points", claim) : t("volumeRestore.noPoints", claim)}
-        </span>
-        {points ? (
-          <>
-            <GateTip gate={gate}>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => setMode(stateful ? "inPlace" : "new")}
-              >
-                <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-                {stateful ? t("volumeRestore.inPlace") : t("volumeRestore.new")}
-              </Button>
-            </GateTip>
-          </>
-        ) : null}
-      </div>
-      {points ? (
-        <div className="flex flex-col gap-0.5 type-meta text-muted-foreground">
-          <p>{t("volumeRestore.warnOverwrite")}</p>
-          <p>{t("volumeRestore.warnRepo")}</p>
-        </div>
-      ) : null}
-      <Unusable errors={data.errors} />
-      {data.restores.length > 0 ? (
-        <ul className="flex flex-col">
-          {data.restores.slice(0, SHOWN).map((r) => (
-            <RestoreRow
-              key={r.name}
-              project={project}
-              service={service}
-              claim={claim}
-              restore={r}
-            />
-          ))}
-        </ul>
-      ) : null}
-      {mode ? (
-        <RestoreDrawer
+    <>
+      <GateTip gate={gate}>
+        <Button variant="outline" size="xs" onClick={() => setOpen(true)}>
+          {t("restore.action")}
+        </Button>
+      </GateTip>
+      {open ? (
+        <VolumeRestore
           project={project}
           service={service}
           claim={claim}
           mount={mount}
-          data={data}
-          mode={mode}
-          onClose={() => setMode(undefined)}
+          snapshots={data.snapshots}
+          onClose={() => setOpen(false)}
         />
       ) : null}
-    </div>
+    </>
   )
 }
 
-function RestoreRow({
+/** Which of the two places a kind of service can restore into. A StatefulSet's volumes come from its
+ * claim templates, so a new one cannot take their place; only a service with replicas can stop. */
+function placesOf(t: Translate, service: Service) {
+  return {
+    noNew: service.kind === "StatefulSet" ? t("restore.volume.fixed") : undefined,
+    noCurrent:
+      service.kind === "StatefulSet" || service.kind === "Deployment"
+        ? undefined
+        : t("restore.volume.cannotStop"),
+    understood: t("restore.understood", service.name),
+  }
+}
+
+function stepsOf(t: Translate, service: string) {
+  return (when: string, into: Form["into"], name: string) =>
+    into === "current"
+      ? [
+          t("restore.volume.stop", service),
+          t("restore.volume.clear", when),
+          t("restore.volume.checkStart", service),
+        ]
+      : [
+          t("restore.volume.create", name, when),
+          t("restore.volume.unchanged", service),
+          t("restore.volume.check"),
+        ]
+}
+
+function VolumeRestore({
   project,
   service,
   claim,
-  restore,
-}: {
-  project: string
-  service: Service
-  claim: string
-  restore: Restore
+  mount,
+  snapshots,
+  onClose,
+}: VolumeProps & {
+  mount?: Schemas.Mount
+  snapshots: Schemas.VolumeSnapshot[]
+  onClose: () => void
 }) {
   const t = useT()
-  const done = restore.outcome === "succeeded"
+  const plan = async ({ backup, into }: RestoreChoice) => {
+    const target: Schemas.RestoreTarget =
+      into.type === "new"
+        ? { type: "newClaim", name: into.name }
+        : { type: "claim", workload: { kind: service.kind, name: service.name } }
+    const { changes } = await zeabur.planVolumeRestore(project, claim, {
+      snapshot: backup?.id ?? "",
+      into: target,
+    })
+    return {
+      title: t(
+        into.type === "new" ? "volumeRestore.newTitle" : "volumeRestore.inPlaceTitle",
+        claim,
+      ),
+      changes,
+      notes: [t("volumeRestore.asUser"), t("volumeRestore.warnRepo")],
+    }
+  }
   return (
-    <li className="flex flex-col gap-1 border-t border-rule py-2 first:border-t-0">
-      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-        <span className="min-w-0 flex-1 truncate type-meta" translate="no">
-          {restoreWords(t, claim, restore)}
-        </span>
-        <StatusPill health={outcomeHealth[restore.outcome]} size="sm">
-          {t(`backups.${restore.outcome}`)}
-        </StatusPill>
-        {restore.startedAt ? (
-          <Ago iso={restore.startedAt} className="shrink-0 type-meta text-muted-foreground" />
-        ) : null}
-      </div>
-      {restore.outcome === "failed" && restore.message ? (
-        <p className="type-meta text-fail-strong" translate="no">
-          {restore.message}
-        </p>
-      ) : null}
-      {done ? <Done project={project} service={service} claim={claim} restore={restore} /> : null}
-    </li>
+    <RestoreForm
+      project={project}
+      name={service.name}
+      moments={snapshots.map((s) => ({ id: s.id, at: s.takenAt }))}
+      places={placesOf(t, service)}
+      newName={{
+        label: t("volumeRestore.name"),
+        initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
+        hint:
+          mount?.size && mount.storageClass
+            ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
+            : undefined,
+        problem: (name) =>
+          fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
+      }}
+      steps={stepsOf(t, service.name)}
+      missing={(into) => t(into === "current" ? "restore.volume.lost" : "restore.volume.missing")}
+      plan={plan}
+      onClose={onClose}
+    />
   )
 }
 
-function restoreWords(t: Translate, claim: string, restore: Restore) {
-  const into = restore.into
-  if (!into) return restore.name
-  return into === claim ? t("volumeRestore.toItself", claim) : t("volumeRestore.toVolume", into)
-}
-
-/** The next step after a restore finished: start the service again, or switch it to the new
- * volume. */
-function Done({
-  project,
-  service,
-  claim,
-  restore,
-}: {
-  project: string
-  service: Service
-  claim: string
-  restore: Restore
-}) {
-  const t = useT()
-  const into = restore.into
-  if (!into) return null
+/** The restores of a volume that have something left to do, and the way back after a switch. */
+export function VolumeRestores({ project, service, claim }: VolumeProps) {
+  const data = useQuery(volumeRestoresQuery(project, claim)).data
+  const restores = (data?.restores ?? []).filter((r) => r.into).slice(0, SHOWN)
+  const { shown, hide } = useShownRestores(restores, (r) => `${project}/${r.name}`)
+  const original = data?.restoredFrom
+  const moved = useShownRestores(original ? [original] : [], () => `${project}/${claim}/moved`)
+  if (!data || data.error) return null
   return (
     <>
-      <p className="type-meta text-muted-foreground">{t("volumeRestore.check")}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {into === claim ? (
-          <StartAgain project={project} service={service} replicas={restore.replicas ?? 1} />
-        ) : (
-          <Swap project={project} service={service} claim={claim} into={into} />
-        )}
-      </div>
+      <UnreadKinds errors={data.errors} />
+      <RestoreRows>
+        {moved.shown.map((from) => (
+          <MovedRow
+            key={from}
+            project={project}
+            service={service}
+            claim={claim}
+            original={from}
+            onHide={() => moved.hide(from)}
+          />
+        ))}
+        {shown.map((r) => (
+          <VolumeRow
+            key={r.name}
+            project={project}
+            service={service}
+            claim={claim}
+            restore={r}
+            takenAt={data.snapshots.find((s) => s.id === r.snapshot)?.takenAt}
+            onHide={() => hide(r)}
+          />
+        ))}
+      </RestoreRows>
     </>
+  )
+}
+
+const workloadOf = (service: Service) => ({ kind: service.kind, name: service.name })
+
+type RowProps = VolumeProps & { restore: Restore; takenAt?: string; onHide: () => void }
+
+function VolumeRow(props: RowProps) {
+  const { restore, claim } = props
+  if (restore.outcome === "running" || restore.outcome === "unknown")
+    return <RunningRow {...props} />
+  if (restore.outcome !== "succeeded") return <FailedRow {...props} />
+  return restore.into === claim ? <DoneOverRow {...props} /> : <DoneNewRow {...props} />
+}
+
+function useDataFrom(takenAt: string | undefined) {
+  const { t, locale } = useI18n()
+  return takenAt && t("restore.dataFrom", formatDayTime(takenAt, locale))
+}
+
+function RunningRow({ claim, restore, takenAt }: RowProps) {
+  const t = useT()
+  const into = restore.into ?? restore.name
+  return (
+    <RestoreRow
+      tone="progress"
+      title={t(into === claim ? "restore.volume.restoring" : "restore.volume.creating", into)}
+      sub={[useDataFrom(takenAt), t("restore.mayLeave")]}
+    />
+  )
+}
+
+function FailedRow({ project, service, claim, restore, onHide }: RowProps) {
+  const t = useT()
+  const into = restore.into ?? restore.name
+  return (
+    <RestoreRow tone="fail" title={t("restore.volume.failed", into)} sub={[restore.message]}>
+      <HideButton onHide={onHide} />
+      {into === claim ? <StartAgain project={project} service={service} restore={restore} /> : null}
+    </RestoreRow>
+  )
+}
+
+function DoneNewRow({ project, service, claim, restore, takenAt, onHide }: RowProps) {
+  const t = useT()
+  const into = restore.into ?? restore.name
+  return (
+    <RestoreRow
+      tone="ok"
+      title={t("restore.volume.done", into)}
+      sub={[
+        useDataFrom(takenAt),
+        t("restore.volume.stillOriginal", service.name),
+        t("volumeRestore.check"),
+      ]}
+    >
+      <HideButton onHide={onHide} />
+      {/* A StatefulSet always mounts the volumes its claim templates made. */}
+      {service.kind === "StatefulSet" ? null : (
+        <Swap
+          project={project}
+          service={service}
+          from={claim}
+          to={into}
+          label={t("restore.move", [service.name])}
+          primary
+        />
+      )}
+    </RestoreRow>
+  )
+}
+
+function DoneOverRow({ project, service, restore, takenAt, onHide }: RowProps) {
+  const t = useT()
+  const stopped = !service.replicas?.desired
+  return (
+    <RestoreRow
+      tone="ok"
+      title={t("restore.volume.doneOver")}
+      sub={[
+        useDataFrom(takenAt),
+        stopped && t("restore.volume.stillStopped", service.name),
+        t("volumeRestore.check"),
+      ]}
+    >
+      {stopped ? (
+        <StartAgain project={project} service={service} restore={restore} />
+      ) : (
+        <HideButton onHide={onHide} />
+      )}
+    </RestoreRow>
+  )
+}
+
+/** After the switch: the original volume is still there, and the service can go back to it. */
+function MovedRow({
+  project,
+  service,
+  claim,
+  original,
+  onHide,
+}: VolumeProps & { original: string; onHide: () => void }) {
+  const t = useT()
+  return (
+    <RestoreRow
+      tone="ok"
+      title={t("restore.moved", service.name, claim)}
+      sub={[t("restore.volume.originalKept", original)]}
+    >
+      <HideButton onHide={onHide} />
+      <Swap
+        project={project}
+        service={service}
+        from={claim}
+        to={original}
+        label={t("restore.moveBack")}
+      />
+    </RestoreRow>
   )
 }
 
@@ -221,13 +311,17 @@ export const useRestorePlanner = (project: string) => usePlanner(project, undefi
 function Swap({
   project,
   service,
-  claim,
-  into,
+  from,
+  to,
+  label,
+  primary,
 }: {
   project: string
   service: Service
-  claim: string
-  into: string
+  from: string
+  to: string
+  label: string
+  primary?: boolean
 }) {
   const t = useT()
   const planner = useRestorePlanner(project)
@@ -236,20 +330,17 @@ function Swap({
     <>
       <GateTip gate={gate}>
         <Button
-          size="xs"
-          variant="outline"
+          size="sm"
+          variant={primary ? "default" : "secondary"}
           onClick={() =>
             planner.plan({
-              title: t("volumeRestore.swapTitle", service.name, into),
-              changes: swapToVolume({ kind: service.kind, name: service.name }, claim, into),
-              notes: [
-                t("volumeRestore.swapDowntime", service.name),
-                t("volumeRestore.keep", claim),
-              ],
+              title: t("volumeRestore.swapTitle", service.name, to),
+              changes: swapToVolume(workloadOf(service), from, to),
+              notes: [t("volumeRestore.swapDowntime", service.name), t("volumeRestore.keep", from)],
             })
           }
         >
-          {t("volumeRestore.swap")}
+          {label}
         </Button>
       </GateTip>
       {planner.dialog}
@@ -260,245 +351,29 @@ function Swap({
 function StartAgain({
   project,
   service,
-  replicas,
+  restore,
 }: {
   project: string
   service: Service
-  replicas: number
+  restore: Restore
 }) {
   const t = useT()
   const planner = useRestorePlanner(project)
   const gate = useGate(project, "scale")
   if ((service.replicas?.desired ?? 0) > 0) return null
+  const start = () =>
+    planner.plan({
+      title: t("volumeRestore.startTitle", service.name),
+      changes: [{ op: "scale", workload: workloadOf(service), replicas: restore.replicas ?? 1 }],
+    })
   return (
     <>
       <GateTip gate={gate}>
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() =>
-            planner.plan({
-              title: t("volumeRestore.startTitle", service.name),
-              changes: [
-                { op: "scale", workload: { kind: service.kind, name: service.name }, replicas },
-              ],
-            })
-          }
-        >
-          {t("volumeRestore.start")}
+        <Button size="sm" onClick={start}>
+          {t("volumeRestore.startTitle", service.name)}
         </Button>
       </GateTip>
       {planner.dialog}
     </>
-  )
-}
-
-function RestoreDrawer({
-  project,
-  service,
-  claim,
-  mount,
-  data,
-  mode,
-  onClose,
-}: {
-  project: string
-  service: Service
-  claim: string
-  mount?: Mount
-  data: Restores
-  mode: Mode
-  onClose: () => void
-}) {
-  const t = useT()
-  const { locale } = useI18n()
-  const step = usePlanStep(project, onClose)
-  const { snapshot, setSnapshot, point, into, setInto, understood, setUnderstood } = useChoice(
-    data,
-    claim,
-  )
-  const [tried, setTried] = useState(false)
-  const [failure, setFailure] = useState<unknown>(undefined)
-  const intoProblem = badName(into, claim)
-  const title = t(TITLE[mode], claim)
-  const ready = mode === "new" ? !intoProblem : understood
-  const review = () => {
-    setTried(true)
-    if (!point || !ready) return
-    const ask = { point, when: formatTime(point.takenAt, locale), claim, into, service }
-    const { target, notes } = PLANS[mode](t, ask)
-    setFailure(undefined)
-    void zeabur
-      .planVolumeRestore(project, claim, { snapshot: point.id, into: target })
-      .then(({ changes }) => step.plan({ title, changes, notes }))
-      .catch(setFailure)
-  }
-  return (
-    <PlanDrawer
-      step={step}
-      onClose={onClose}
-      title={title}
-      description={t("volumeRestore.onlyBackups")}
-      footer={
-        <ReviewFooter
-          onCancel={onClose}
-          onReview={review}
-          disabled={mode === "inPlace" && !understood}
-        />
-      }
-    >
-      <ReviewForm onReview={review}>
-        <SnapshotField snapshots={data.snapshots} value={snapshot} onChange={setSnapshot} />
-        {mode === "new" ? (
-          <NewVolumeField
-            mount={mount}
-            into={into}
-            onChange={setInto}
-            error={tried && !!intoProblem}
-          />
-        ) : (
-          <InPlaceWarning
-            service={service.name}
-            claim={claim}
-            understood={understood}
-            onUnderstood={setUnderstood}
-          />
-        )}
-        {failure ? <Problem error={failure} /> : null}
-      </ReviewForm>
-    </PlanDrawer>
-  )
-}
-
-function NewVolumeField({
-  mount,
-  into,
-  onChange,
-  error,
-}: {
-  mount?: Mount
-  into: string
-  onChange: (name: string) => void
-  error: boolean
-}) {
-  const t = useT()
-  return (
-    <NameField
-      label={t("volumeRestore.name")}
-      hint={sameAs(t, mount)}
-      error={error ? t("volumeRestore.badName") : undefined}
-      value={into}
-      onChange={onChange}
-    />
-  )
-}
-
-function useChoice(data: Restores, claim: string) {
-  const [snapshot, setSnapshot] = useState(data.snapshots[0]?.id ?? "")
-  const [into, setInto] = useState(() => restoredName(claim, new Date(), VOLUME_NAME.maxLength))
-  const [understood, setUnderstood] = useState(false)
-  const point = data.snapshots.find((s) => s.id === snapshot)
-  return { snapshot, setSnapshot, point, into, setInto, understood, setUnderstood }
-}
-
-const badName = (name: string, claim: string) => !fits(name, VOLUME_NAME) || name === claim
-
-const sameAs = (t: Translate, mount: Mount | undefined) =>
-  t(
-    "volumeRestore.sameAs",
-    mount?.size ? plainAmount(t, mount.size, "bytes") : "—",
-    mount?.storageClass ?? "—",
-  )
-
-function SnapshotField({
-  snapshots,
-  value,
-  onChange,
-}: {
-  snapshots: Restores["snapshots"]
-  value: string
-  onChange: (id: string) => void
-}) {
-  const t = useT()
-  const { locale } = useI18n()
-  return (
-    <FormField label={t("volumeRestore.point")} hint={t("volumeRestore.zone")}>
-      <Select
-        size="sm"
-        className="max-w-full"
-        value={value}
-        onValueChange={onChange}
-        items={snapshots.map((s) => ({
-          value: s.id,
-          label: `${formatTime(s.takenAt, locale)}${t("common.sep")}${s.id.slice(0, 8)}`,
-        }))}
-      />
-    </FormField>
-  )
-}
-
-const TITLE = {
-  new: "volumeRestore.newTitle",
-  inPlace: "volumeRestore.inPlaceTitle",
-} as const satisfies Record<Mode, keyof Messages>
-
-type Ask = {
-  point: { id: string }
-  when: string
-  claim: string
-  into: string
-  service: Service
-}
-
-const PLANS: Record<
-  Mode,
-  (t: Translate, ask: Ask) => { target: Schemas.RestoreTarget; notes: string[] }
-> = {
-  new: (t, a) => ({
-    target: { type: "newClaim", name: a.into },
-    notes: [
-      t("volumeRestore.newNote", a.into, a.when),
-      t("volumeRestore.keep", a.claim),
-      t("volumeRestore.asUser"),
-    ],
-  }),
-  inPlace: (t, a) => ({
-    target: { type: "claim", workload: { kind: a.service.kind, name: a.service.name } },
-    notes: [t("volumeRestore.cleared", a.claim, a.when), t("volumeRestore.stops", a.service.name)],
-  }),
-}
-
-/** What restoring in place costs, and the box that says it was read. */
-function InPlaceWarning({
-  service,
-  claim,
-  understood,
-  onUnderstood,
-}: {
-  service: string
-  claim: string
-  understood: boolean
-  onUnderstood: (on: boolean) => void
-}) {
-  const t = useT()
-  return (
-    <Alert variant="warn">
-      <WarningIcon aria-hidden="true" />
-      <AlertDescription>
-        <ul className="flex list-disc flex-col gap-1 pl-4">
-          <li>{t("volumeRestore.stops", service)}</li>
-          <li>{t("volumeRestore.clearedAll", claim)}</li>
-          <li>{t("volumeRestore.noUndo")}</li>
-        </ul>
-        <div className="mt-3 flex items-center gap-2">
-          <Checkbox
-            id="volume-restore-understood"
-            checked={understood}
-            onCheckedChange={(on) => onUnderstood(on === true)}
-          />
-          <Label htmlFor="volume-restore-understood">{t("volumeRestore.understood", claim)}</Label>
-        </div>
-      </AlertDescription>
-    </Alert>
   )
 }

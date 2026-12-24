@@ -3,6 +3,7 @@
 //! The names Zeabur gives the objects, the time as cron, the keys Secret's keys, and the form as
 //! the backups are now. Each engine's objects are in its own module's `writes`.
 
+use k8s_openapi::jiff::Timestamp;
 use zeabur_model::kernel::s3::is_bucket_name;
 
 use crate::backups::Schedule;
@@ -74,6 +75,19 @@ impl Time {
         } else {
             fields
         }
+    }
+
+    /// The first time it runs after `now`.
+    #[must_use]
+    pub fn next_after(self, now: Timestamp) -> Option<Timestamp> {
+        const DAY: i64 = 24 * 60 * 60;
+        let today = now.as_second().div_euclid(DAY);
+        (today..=today + 7)
+            // 1970-01-01 was a Thursday.
+            .filter(|day| !self.weekly || (day + 4).rem_euclid(7) == i64::from(self.day))
+            .map(|day| day * DAY + i64::from(self.minute) * 60)
+            .find(|second| *second > now.as_second())
+            .and_then(|second| Timestamp::from_second(second).ok())
     }
 
     /// The time of a cron expression of the shape [`Time::cron`] writes; none for another shape.
@@ -419,6 +433,37 @@ mod tests {
         assert_eq!(Time::of_cron("*/30 * * * *"), None);
         assert_eq!(Time::of_cron("0 0 0 * * *").map(|t| t.minute), Some(0));
         assert_eq!(Time::of_cron("0 0 * * * *"), None);
+    }
+
+    #[test]
+    fn the_next_run_is_the_first_one_after_now() {
+        let next = |time: Time, now: &str| {
+            time.next_after(now.parse().unwrap())
+                .map(|t| t.to_string())
+                .unwrap()
+        };
+        assert_eq!(
+            next(DEFAULT_TIME, "2026-10-26T02:59:59Z"),
+            "2026-10-26T03:00:00Z"
+        );
+        assert_eq!(
+            next(DEFAULT_TIME, "2026-10-26T03:00:00Z"),
+            "2026-10-27T03:00:00Z"
+        );
+        // A Monday; the next Sunday, and a Monday whose hour has passed.
+        let weekly = |day| Time {
+            weekly: true,
+            day,
+            ..DEFAULT_TIME
+        };
+        assert_eq!(
+            next(weekly(0), "2026-10-26T09:00:00Z"),
+            "2026-11-01T03:00:00Z"
+        );
+        assert_eq!(
+            next(weekly(1), "2026-10-26T09:00:00Z"),
+            "2026-11-02T03:00:00Z"
+        );
     }
 
     #[test]

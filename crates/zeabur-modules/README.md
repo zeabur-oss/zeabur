@@ -44,7 +44,7 @@ OSS (`zeabur-api` and the binaries) may depend on it, never the core crates;
 | Module | Capability | Reads |
 |---|---|---|
 | `metrics-server` | metrics | `metrics.k8s.io/v1beta1` nodes, pods |
-| `prometheus-api` | metrics | the Prometheus HTTP API of the metrics store's Service, through the service proxy |
+| `prometheus-api` | metrics | the Prometheus HTTP API of the metrics store's Service, through the service proxy; also the series of the catalog's `request-metrics` |
 | `system-upgrade-controller` | node-updates | `upgrade.cattle.io/v1` plans |
 | `network-policy` | network-policy | `networking.k8s.io/v1` networkpolicies |
 | `k8up` | volume-backup | `k8up.io/v1` schedules, backups |

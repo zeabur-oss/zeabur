@@ -10,6 +10,7 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_graph::{Stage, Workload};
 use zeabur_kube::k8s_openapi::api::core::v1::{
     PersistentVolumeClaim, PersistentVolumeClaimSpec, VolumeResourceRequirements,
 };
@@ -17,7 +18,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
-use zeabur_model::WorkloadRef;
+use zeabur_model::{WorkloadRef, readiness};
 use zeabur_modules::NotReadable;
 use zeabur_modules::k8up::{self, RestoreInto, RestoreView, SnapshotView};
 use zeabur_plan::{Change, Draft};
@@ -50,6 +51,10 @@ pub struct VolumeRestores {
     pub snapshots: Vec<SnapshotView>,
     /// The restores of the claim's backups, newest first.
     pub restores: Vec<RestoreView>,
+    /// The claim this one was restored from, while that one is still there: a service that moved
+    /// to this claim can go back to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restored_from: Option<String>,
     /// What could not be read. A K8up object that does not read leaves out only itself.
     pub errors: Vec<Status>,
 }
@@ -73,6 +78,26 @@ async fn k8up_objects(
     .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))
 }
 
+/// The claim that a restore made `claim` from, when it is still there.
+async fn origin(
+    cluster: &dyn Cluster,
+    project: &str,
+    claim: &str,
+) -> Result<Option<String>, zeabur_kube::ClusterError> {
+    let find = |name: String| async move {
+        cluster
+            .find::<PersistentVolumeClaim>(Some(project), &name)
+            .await
+    };
+    let Some(from) = find(claim.to_owned())
+        .await?
+        .and_then(|c| c.metadata.annotations?.remove(RESTORED_FROM))
+    else {
+        return Ok(None);
+    };
+    Ok(find(from).await?.and_then(|c| c.metadata.name))
+}
+
 /// What `claim` can be restored from: the snapshots K8up lists for it and its restores, read as
 /// the person.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/volumes/{claim}/restores", tag = "projects",
@@ -91,8 +116,13 @@ pub(crate) async fn get(
         schedule: None,
         snapshots: Vec::new(),
         restores: Vec::new(),
+        restored_from: None,
         errors: unreadable,
     };
+    match origin(cluster.as_ref(), &project, &claim).await {
+        Ok(from) => out.restored_from = from,
+        Err(error) => out.errors.push(crate::views::status_of(error)),
+    }
     match found {
         Ok([schedules, snapshots, restores]) => {
             let mut unread = Vec::new();
@@ -188,6 +218,51 @@ fn new_claim(claim: &PersistentVolumeClaim, name: &str, snapshot: &str) -> Persi
     }
 }
 
+/// A workload other than `workload` that runs and mounts `claim`: it would go on writing to it
+/// while a restore clears it.
+fn other_user(
+    snapshot: &zeabur_graph::Snapshot,
+    claim: &str,
+    workload: &WorkloadRef,
+) -> Option<String> {
+    zeabur_graph::workloads(snapshot)
+        .into_iter()
+        .filter(|w| w.kind() != workload.kind || w.name() != workload.name)
+        .filter(|w| may_write(snapshot, *w))
+        .find(|w| {
+            w.pod_spec()
+                .and_then(|spec| spec.volumes.as_ref())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.persistent_volume_claim.as_ref())
+                .any(|source| source.claim_name == claim)
+        })
+        .map(|w| w.name().to_owned())
+}
+
+/// Whether a pod of `workload` runs or can start on its own. A Job that finished, and a suspended
+/// Job or CronJob with no run left, have none.
+fn may_write(snapshot: &zeabur_graph::Snapshot, workload: Workload<'_>) -> bool {
+    let stage = zeabur_graph::stage(snapshot, workload);
+    match workload {
+        Workload::Job(_) => {
+            !matches!(stage, Stage::Completed | Stage::Suspended)
+                && zeabur_graph::readiness(workload).status != readiness::Status::Failed
+        }
+        Workload::CronJob(cron_job) => {
+            let runs = cron_job
+                .status
+                .as_ref()
+                .and_then(|status| status.active.as_ref())
+                .is_some_and(|active| !active.is_empty());
+            runs || !matches!(stage, Stage::Suspended)
+        }
+        Workload::Deployment(_) | Workload::StatefulSet(_) | Workload::DaemonSet(_) => {
+            zeabur_graph::replicas(workload).is_none_or(|r| r.desired > 0)
+        }
+    }
+}
+
 /// The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
 /// claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
 /// which notes the replicas to start it again with. Nothing is written.
@@ -196,7 +271,7 @@ fn new_claim(claim: &PersistentVolumeClaim, name: &str, snapshot: &str) -> Persi
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            ("claim" = String, Path, description = "The claim")),
     request_body = RestoreForm,
-    responses((status = 200, body = Draft), Problems<404>))]
+    responses((status = 200, body = Draft), Problems<404>, Problems<409>))]
 pub(crate) async fn draft(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -267,6 +342,15 @@ pub(crate) async fn draft(
                 .into_iter()
                 .find(|w| w.kind() == workload.kind && w.name() == workload.name)
                 .ok_or_else(|| missing(format!("{:?} named {}", workload.kind, workload.name)))?;
+            if let Some(other) = other_user(&snapshot, &claim, workload) {
+                return Err(ApiError::from(Problem::new(
+                    Kind::Conflict,
+                    format!(
+                        "{other} uses the disk {claim} too and is not stopped. Restore into a new \
+                         disk, or stop {other} first."
+                    ),
+                )));
+            }
             let replicas = zeabur_graph::replicas(found)
                 .map(|r| r.desired)
                 .filter(|r| *r > 0)
@@ -285,6 +369,9 @@ pub(crate) async fn draft(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use zeabur_model::WorkloadKind;
+
     use super::*;
 
     #[test]
@@ -295,5 +382,75 @@ mod tests {
         let name = restore_name(&long, now);
         assert_eq!(name.len(), NAME_MAX);
         assert!(name.ends_with("a-restore-20261208-090503"), "{name}");
+    }
+
+    /// Whether the restore of `data` is refused because of `object`, which mounts it.
+    fn blocks(kind: &str, mut object: serde_json::Value) -> bool {
+        object["metadata"] = json!({ "name": "other", "namespace": "shop" });
+        let pod = json!({ "spec": { "containers": [], "volumes": [
+            { "name": "data", "persistentVolumeClaim": { "claimName": "data" } },
+        ] } });
+        let template = match kind {
+            "CronJob" => "/spec/jobTemplate/spec",
+            _ => "/spec",
+        };
+        object.pointer_mut(template).unwrap()["template"] = pod;
+        let mut snapshot = zeabur_graph::Snapshot::default();
+        match kind {
+            "CronJob" => snapshot.cron_jobs = vec![serde_json::from_value(object).unwrap()],
+            _ => snapshot.jobs = vec![serde_json::from_value(object).unwrap()],
+        }
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        other_user(&snapshot, "data", &web).is_some()
+    }
+
+    #[test]
+    fn only_a_job_that_runs_or_can_run_blocks_a_restore() {
+        let ended = |kind: &str| json!({ "conditions": [{ "type": kind, "status": "True" }] });
+        for (kind, object, expected) in [
+            (
+                "Job",
+                json!({ "spec": {}, "status": { "active": 1 } }),
+                true,
+            ),
+            // Its next try has not started.
+            (
+                "Job",
+                json!({ "spec": {}, "status": { "failed": 1 } }),
+                true,
+            ),
+            (
+                "Job",
+                json!({ "spec": {}, "status": ended("Complete") }),
+                false,
+            ),
+            (
+                "Job",
+                json!({ "spec": {}, "status": ended("Failed") }),
+                false,
+            ),
+            ("Job", json!({ "spec": { "suspend": true } }), false),
+            (
+                "CronJob",
+                json!({ "spec": { "schedule": "@daily", "jobTemplate": { "spec": {} } } }),
+                true,
+            ),
+            (
+                "CronJob",
+                json!({ "spec": { "schedule": "@daily", "suspend": true, "jobTemplate": { "spec": {} } } }),
+                false,
+            ),
+            (
+                "CronJob",
+                json!({ "spec": { "schedule": "@daily", "suspend": true, "jobTemplate": { "spec": {} } },
+                "status": { "active": [{ "name": "run" }] } }),
+                true,
+            ),
+        ] {
+            assert_eq!(blocks(kind, object.clone()), expected, "{kind} {object}");
+        }
     }
 }

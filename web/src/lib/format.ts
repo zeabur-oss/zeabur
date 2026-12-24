@@ -17,6 +17,48 @@ export function formatTime(iso: string, locale: string, timeZone = shownZone()):
   }).format(date)
 }
 
+const DAY_MS = 86_400_000
+
+/** The calendar day of `date` in `timeZone`, as a count of days. */
+function dayNumber(date: Date, timeZone: string | undefined): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    timeZone,
+  }).formatToParts(date)
+  const part = (type: "year" | "month" | "day") => Number(parts.find((p) => p.type === type)?.value)
+  return Date.UTC(part("year"), part("month") - 1, part("day")) / DAY_MS
+}
+
+/** "today 02:00", "昨天 02:00", "12 月 20 日 02:00": a day as people say it, for a time near now. */
+export function formatDayTime(
+  iso: string,
+  locale: string,
+  now = Date.now(),
+  timeZone = shownZone(),
+): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const time = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone,
+  }).format(date)
+  const days = dayNumber(date, timeZone) - dayNumber(new Date(now), timeZone)
+  // "前天" has a word, "2 days ago" does not.
+  const near = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day")
+  if (!/\d/.test(near)) return `${near} ${time}`
+  const day = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    year: Math.abs(days) > 180 ? "numeric" : undefined,
+    timeZone,
+  }).format(date)
+  const spaced = day.replace(/(\d)(?=[年月日])/g, "$1 ").replace(/([年月])(?=\d)/g, "$1 ")
+  return `${spaced} ${time}`
+}
+
 export function formatAgo(iso: string, locale: string, now = Date.now()): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
@@ -61,3 +103,6 @@ export function formatSize(bytes: number, locale: string): string {
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 })
   return `${number.format(value)} ${SIZE_UNITS[unit]}`
 }
+
+/** A phrase as the start of a line: "today 02:00" as "Today 02:00". */
+export const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)

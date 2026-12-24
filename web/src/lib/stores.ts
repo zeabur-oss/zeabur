@@ -74,6 +74,13 @@ export function rememberProject(name: string) {
   openedProjects.set([name, ...openedProjects.get().filter((n) => n !== name)].slice(0, 12))
 }
 
+/** The finished restores whose steps the person put away. */
+export const hiddenRestores = persisted<string[]>("zeabur.restores.hidden", z.array(z.string()), [])
+
+export function hideRestore(key: string) {
+  hiddenRestores.set([key, ...hiddenRestores.get().filter((k) => k !== key)].slice(0, 100))
+}
+
 const projectViews = new Map<string, ReturnType<typeof viewStore>>()
 const viewStore = (project: string) =>
   persisted(`zeabur.project.view.${project}`, z.optional(z.enum(["map", "list"])), undefined)
