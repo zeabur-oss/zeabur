@@ -13,7 +13,7 @@
 //! Everything is read and written as the person: RBAC decides whether they may patch the node
 //! (`patch nodes`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
@@ -21,9 +21,10 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume};
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
 use zeabur_plan::Write;
 
+use super::node_services::NodeWorkload;
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -45,14 +46,16 @@ pub enum NodeAction {
     Remove,
 }
 
-/// Why removing a node may hurt. The plan shows each one; apply removes the node anyway.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+/// Why stopping or removing a node may hurt. The plan shows each one; apply goes on anyway.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
-pub enum RemovalWarning {
+pub enum MaintenanceWarning {
     /// It is the cluster's only node.
     OnlyNode,
     /// It is the last control-plane node.
     LastControlPlane,
+    /// Without it, etcd has no majority, so the control plane stops.
+    NoMajority,
     /// Fewer than three control-plane nodes are left, so one more failure stops the control
     /// plane.
     #[serde(rename_all = "camelCase")]
@@ -65,11 +68,34 @@ pub enum RemovalWarning {
         /// How many.
         pods: u64,
     },
-    /// Pods on it use a volume that only this node has.
+    /// Pods on it use a volume that only this node has: without the node they cannot start.
     LocalVolumes {
-        /// How many.
-        pods: u64,
+        /// What they run for.
+        workloads: Vec<NodeWorkload>,
     },
+}
+
+/// A command that takes a removed machine out of the cluster. Without it the kubelet registers
+/// the node again at its next start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LeaveCommand {
+    /// Whose command it is. The node does not say which one set the machine up.
+    pub by: LeaveTool,
+    /// The command to run on the machine.
+    pub command: String,
+    /// It also deletes the `local-path` volumes on the machine.
+    pub deletes_volumes: bool,
+}
+
+/// What set a machine up. An open set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum LeaveTool {
+    /// Zeatend.
+    Zeatend,
+    /// The distribution's own installer.
+    Distribution,
 }
 
 /// The action to plan.
@@ -91,8 +117,11 @@ pub struct MaintenancePlan {
     pub action: NodeAction,
     /// Whether the node is cordoned now.
     pub cordoned: bool,
-    /// For `remove`, why removing it may hurt; empty for the other actions.
-    pub warnings: Vec<RemovalWarning>,
+    /// Why it may hurt. `cordon` has only those about the machine being off, `uncordon` none.
+    pub warnings: Vec<MaintenanceWarning>,
+    /// For `remove`, what to run on the machine afterwards; empty when the distribution is not
+    /// one Zeabur knows, and for the other actions.
+    pub leave: Vec<LeaveCommand>,
 }
 
 /// The request of a plan, and its writes.
@@ -159,34 +188,134 @@ fn is_control_plane(node: &Node) -> bool {
         .any(|r| r == "control-plane")
 }
 
+/// The commands that take the machine of `node` out of the cluster.
+///
+/// K3s has one script for a server and one for an agent [k3s-uninstall], RKE2 one for both
+/// [rke2-uninstall]. The one of K3s deletes its data directory, where its `local-path` keeps the
+/// volumes. Zeatend keeps those.
+///
+/// [k3s-uninstall]: https://docs.k3s.io/installation/uninstall
+/// [rke2-uninstall]: https://docs.rke2.io/install/uninstall
+fn leave_commands(node: &Node) -> Vec<LeaveCommand> {
+    let version = node
+        .status
+        .as_ref()
+        .and_then(|s| s.node_info.as_ref())
+        .map_or("", |info| info.kubelet_version.as_str());
+    let distribution = super::distribution(version);
+    let script = match distribution.as_deref() {
+        Some("k3s") if is_control_plane(node) => Some("/usr/local/bin/k3s-uninstall.sh"),
+        Some("k3s") => Some("/usr/local/bin/k3s-agent-uninstall.sh"),
+        Some("rke2") => Some("rke2-uninstall.sh"),
+        Some("kubesolo") => None,
+        _ => return Vec::new(),
+    };
+    let zeatend = LeaveCommand {
+        by: LeaveTool::Zeatend,
+        command: "sudo zeatend uninstall".to_owned(),
+        deletes_volumes: false,
+    };
+    std::iter::once(zeatend)
+        .chain(script.map(|script| LeaveCommand {
+            by: LeaveTool::Distribution,
+            command: format!("sudo {script}"),
+            deletes_volumes: distribution.as_deref() == Some("k3s"),
+        }))
+        .collect()
+}
+
+/// Why the machine called `name` being off may hurt, from the cluster's nodes.
+fn off_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
+    let mut warnings = removal_warnings(name, nodes, None);
+    warnings.retain(|w| {
+        matches!(
+            w,
+            MaintenanceWarning::OnlyNode | MaintenanceWarning::LastControlPlane
+        )
+    });
+    if warnings.is_empty() && stops_etcd(name, nodes) {
+        warnings.push(MaintenanceWarning::NoMajority);
+    }
+    warnings
+}
+
+/// Whether etcd loses its majority when the machine called `name` is off. etcd needs more than
+/// half of its members [etcd-quorum].
+///
+/// K3s and RKE2 label the nodes that run etcd. Without the label, K3s keeps its data in another
+/// database, and another distribution runs etcd on its control-plane nodes.
+///
+/// [etcd-quorum]: https://etcd.io/docs/v3.6/faq/#what-is-failure-tolerance
+fn stops_etcd(name: &str, nodes: &[Node]) -> bool {
+    let with_role = |role: &str| -> Vec<&Node> {
+        nodes
+            .iter()
+            .filter(|n| {
+                super::roles(n.metadata.labels.as_ref())
+                    .iter()
+                    .any(|r| r == role)
+            })
+            .collect()
+    };
+    let k3s = nodes.iter().any(|n| {
+        let info = n.status.as_ref().and_then(|s| s.node_info.as_ref());
+        info.is_some_and(|i| super::distribution(&i.kubelet_version).as_deref() == Some("k3s"))
+    });
+    let mut members = with_role("etcd");
+    if members.is_empty() && !k3s {
+        members = with_role("control-plane");
+    }
+    let is_it = |n: &Node| n.metadata.name.as_deref() == Some(name);
+    if !members.iter().any(|n| is_it(n)) {
+        return false;
+    }
+    let left = members.iter().filter(|n| !is_it(n) && is_ready(n)).count();
+    left < members.len() / 2 + 1
+}
+
+fn is_ready(node: &Node) -> bool {
+    node.status
+        .iter()
+        .flat_map(|s| s.conditions.iter().flatten())
+        .any(|c| c.type_ == "Ready" && c.status == "True")
+}
+
+/// What is on a node to be removed.
+#[derive(Default)]
+struct Left {
+    pods: NodePods,
+    /// The workloads of its pinned pods.
+    pinned: Vec<NodeWorkload>,
+}
+
 /// Why removing the node called `name` may hurt, from the cluster's nodes and the pods on it
 /// (`None` when the pods cannot be listed).
-fn removal_warnings(name: &str, nodes: &[Node], pods: Option<NodePods>) -> Vec<RemovalWarning> {
+fn removal_warnings(name: &str, nodes: &[Node], left: Option<Left>) -> Vec<MaintenanceWarning> {
     let others: Vec<&Node> = nodes
         .iter()
         .filter(|n| n.metadata.name.as_deref() != Some(name))
         .collect();
     let mut warnings = Vec::new();
     if others.is_empty() {
-        warnings.push(RemovalWarning::OnlyNode);
+        warnings.push(MaintenanceWarning::OnlyNode);
     } else if nodes
         .iter()
         .any(|n| n.metadata.name.as_deref() == Some(name) && is_control_plane(n))
     {
         let left = others.iter().filter(|n| is_control_plane(n)).count() as u64;
         if left == 0 {
-            warnings.push(RemovalWarning::LastControlPlane);
+            warnings.push(MaintenanceWarning::LastControlPlane);
         } else if left < 3 {
-            warnings.push(RemovalWarning::FewControlPlanes { left });
+            warnings.push(MaintenanceWarning::FewControlPlanes { left });
         }
     }
-    if let Some(pods) = pods {
+    if let Some(Left { pods, pinned }) = left {
         let staying = pods.moving - pods.leaving;
         if staying > 0 {
-            warnings.push(RemovalWarning::PodsLeft { pods: staying });
+            warnings.push(MaintenanceWarning::PodsLeft { pods: staying });
         }
-        if pods.pinned > 0 {
-            warnings.push(RemovalWarning::LocalVolumes { pods: pods.pinned });
+        if !pinned.is_empty() {
+            warnings.push(MaintenanceWarning::LocalVolumes { workloads: pinned });
         }
     }
     warnings
@@ -194,20 +323,46 @@ fn removal_warnings(name: &str, nodes: &[Node], pods: Option<NodePods>) -> Vec<R
 
 /// Reads what [`removal_warnings`] needs; nodes, pods and PersistentVolumes the person may not
 /// list leave their warnings out.
-async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<RemovalWarning> {
-    let (nodes, pods) = futures_util::join!(
-        cluster.list::<Node>(None),
-        cluster.cluster_pods(super::WIDE_LIMIT)
-    );
+async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<MaintenanceWarning> {
+    let (nodes, pods) = futures_util::join!(cluster.list::<Node>(None), cluster.node_pods(name));
+    let pods = pods.and_then(|pods| {
+        pods.iter()
+            .map(ClusterPod::of)
+            .collect::<Result<Vec<_>, _>>()
+    });
     let nodes = nodes.unwrap_or_default();
-    let pods = match pods {
-        Ok(pods) => node_pods(cluster, &nodes, &pods.pods)
+    let left = match pods {
+        Ok(pods) => claimed_volumes(cluster, &pods)
             .await
             .ok()
-            .map(|mut by_node| by_node.remove(name).unwrap_or_default()),
+            .map(|volumes| left_on(name, &nodes, &pods, &volumes)),
         Err(_) => None,
     };
-    removal_warnings(name, &nodes, pods)
+    removal_warnings(name, &nodes, left)
+}
+
+fn left_on(
+    name: &str,
+    nodes: &[Node],
+    pods: &[ClusterPod],
+    volumes: &BTreeMap<String, PersistentVolume>,
+) -> Left {
+    let host = nodes
+        .iter()
+        .find(|n| n.metadata.name.as_deref() == Some(name))
+        .map_or_else(|| name.to_owned(), hostname);
+    let pinned: BTreeSet<NodeWorkload> = pods
+        .iter()
+        .filter(|p| p.node_name.as_deref() == Some(name) && movable(p) && !p.terminating)
+        .filter(|p| pinned(p, &host, volumes))
+        .map(NodeWorkload::of)
+        .collect();
+    Left {
+        pods: count_pods(nodes, pods, volumes)
+            .remove(name)
+            .unwrap_or_default(),
+        pinned: pinned.into_iter().collect(),
+    }
 }
 
 /// The node `name` as the cluster stores it.
@@ -259,10 +414,16 @@ pub(crate) async fn plan(
     Json(request): Json<MaintenanceRequest>,
 ) -> Result<Json<MaintenancePlan>, ApiError> {
     let node = read_node(cluster.as_ref(), &name).await?;
-    let warnings = if request.action == NodeAction::Remove {
-        read_removal_warnings(cluster.as_ref(), &name).await
-    } else {
-        Vec::new()
+    let (warnings, leave) = match request.action {
+        NodeAction::Remove => (
+            read_removal_warnings(cluster.as_ref(), &name).await,
+            leave_commands(&node),
+        ),
+        NodeAction::Cordon => {
+            let nodes = cluster.list::<Node>(None).await.unwrap_or_default();
+            (off_warnings(&name, &nodes), Vec::new())
+        }
+        NodeAction::Uncordon => (Vec::new(), Vec::new()),
     };
     let target = node_target(&name);
     let writes = match request.action {
@@ -286,6 +447,7 @@ pub(crate) async fn plan(
         node: name,
         action: request.action,
         warnings,
+        leave,
     }))
 }
 
@@ -371,13 +533,29 @@ pub(crate) struct NodePods {
 pub(crate) async fn node_pods(
     cluster: &dyn Cluster,
     nodes: &[Node],
-    pods: &[zeabur_kube::ClusterPod],
+    pods: &[ClusterPod],
 ) -> Result<BTreeMap<String, NodePods>, ClusterError> {
-    let volumes = if pods.iter().any(|p| !p.claims.is_empty()) {
-        bound_volumes(cluster).await?
+    let volumes = claimed_volumes(cluster, pods).await?;
+    Ok(count_pods(nodes, pods, &volumes))
+}
+
+/// The volumes behind the claims of `pods`, listed only when there is a claim.
+async fn claimed_volumes(
+    cluster: &dyn Cluster,
+    pods: &[ClusterPod],
+) -> Result<BTreeMap<String, PersistentVolume>, ClusterError> {
+    if pods.iter().any(|p| !p.claims.is_empty()) {
+        bound_volumes(cluster).await
     } else {
-        BTreeMap::new()
-    };
+        Ok(BTreeMap::new())
+    }
+}
+
+fn count_pods(
+    nodes: &[Node],
+    pods: &[ClusterPod],
+    volumes: &BTreeMap<String, PersistentVolume>,
+) -> BTreeMap<String, NodePods> {
     let hosts: BTreeMap<&str, String> = nodes
         .iter()
         .filter_map(|n| Some((n.metadata.name.as_deref()?, hostname(n))))
@@ -391,19 +569,19 @@ pub(crate) async fn node_pods(
             .get(node.as_str())
             .map_or(node.as_str(), String::as_str);
         let entry = out.entry(node.clone()).or_default();
-        if !pod.terminating && pinned(pod, host, &volumes) {
+        if !pod.terminating && pinned(pod, host, volumes) {
             entry.pinned += 1;
         } else {
             entry.moving += 1;
             entry.leaving += u64::from(pod.terminating);
         }
     }
-    Ok(out)
+    out
 }
 
 /// Whether maintenance would move a pod listed across the cluster: every unfinished pod but a
 /// DaemonSet's and a static pod's mirror.
-pub(crate) fn movable(pod: &zeabur_kube::ClusterPod) -> bool {
+pub(crate) fn movable(pod: &ClusterPod) -> bool {
     !pod.mirror
         && pod.controller.as_deref() != Some("DaemonSet")
         && !matches!(pod.phase.as_deref(), Some("Succeeded" | "Failed"))
@@ -428,11 +606,7 @@ async fn bound_volumes(
 
 /// Whether a pod listed across the cluster has a claim bound to a volume only the node called
 /// `host` can use: maintenance leaves it there unless the person opts in.
-fn pinned(
-    pod: &zeabur_kube::ClusterPod,
-    host: &str,
-    volumes: &BTreeMap<String, PersistentVolume>,
-) -> bool {
+fn pinned(pod: &ClusterPod, host: &str, volumes: &BTreeMap<String, PersistentVolume>) -> bool {
     pod.claims.iter().any(|claim| {
         volumes
             .get(&format!("{}/{claim}", pod.namespace))
@@ -501,7 +675,7 @@ mod tests {
     fn removing_the_only_node_warns_once() {
         assert_eq!(
             removal_warnings("vps-1", &[server("vps-1")], None),
-            [RemovalWarning::OnlyNode]
+            [MaintenanceWarning::OnlyNode]
         );
     }
 
@@ -510,9 +684,93 @@ mod tests {
         let nodes = [server("vps-1"), node("vps-2")];
         assert_eq!(
             removal_warnings("vps-1", &nodes, None),
-            [RemovalWarning::LastControlPlane]
+            [MaintenanceWarning::LastControlPlane]
         );
         assert_eq!(removal_warnings("vps-2", &nodes, None), []);
+    }
+
+    #[test]
+    fn a_machine_that_is_off_warns_only_when_the_cluster_stops_with_it() {
+        assert_eq!(
+            off_warnings("vps-1", &[server("vps-1"), node("vps-2")]),
+            [MaintenanceWarning::LastControlPlane]
+        );
+    }
+
+    #[test]
+    fn a_machine_that_is_off_warns_when_etcd_loses_its_majority() {
+        let not_ready = |mut n: Node| {
+            n.status.get_or_insert_default().conditions = None;
+            n
+        };
+        let two = [server("vps-1"), server("vps-2"), node("vps-3")];
+        assert_eq!(
+            off_warnings("vps-1", &two),
+            [MaintenanceWarning::NoMajority]
+        );
+        assert_eq!(off_warnings("vps-3", &two), [], "a worker is no member");
+
+        let three = [server("vps-1"), server("vps-2"), server("vps-3")];
+        assert_eq!(off_warnings("vps-1", &three), []);
+        let one_down = [server("vps-1"), server("vps-2"), not_ready(server("vps-3"))];
+        assert_eq!(
+            off_warnings("vps-1", &one_down),
+            [MaintenanceWarning::NoMajority]
+        );
+    }
+
+    #[test]
+    fn k3s_without_the_etcd_role_has_its_data_elsewhere() {
+        let k3s = |etcd: bool, name: &str| {
+            let mut n = server(name);
+            let status = n.status.get_or_insert_default();
+            status.node_info.get_or_insert_default().kubelet_version = "v1.34.10+k3s1".to_owned();
+            if etcd {
+                let labels = n.metadata.labels.get_or_insert_default();
+                labels.insert("node-role.kubernetes.io/etcd".to_owned(), "true".to_owned());
+            }
+            n
+        };
+        assert_eq!(off_warnings("a", &[k3s(false, "a"), k3s(false, "b")]), []);
+        assert_eq!(
+            off_warnings("a", &[k3s(true, "a"), k3s(true, "b")]),
+            [MaintenanceWarning::NoMajority]
+        );
+    }
+
+    #[test]
+    fn the_command_for_a_removed_machine_follows_its_distribution_and_role() {
+        let commands = |mut n: Node, version: &str| -> Vec<(String, bool)> {
+            let info = n.status.get_or_insert_default();
+            info.node_info.get_or_insert_default().kubelet_version = version.to_owned();
+            leave_commands(&n)
+                .into_iter()
+                .map(|c| (c.command, c.deletes_volumes))
+                .collect()
+        };
+        let zeatend = || ("sudo zeatend uninstall".to_owned(), false);
+        assert_eq!(
+            commands(node("vps-2"), "v1.34.10+k3s1"),
+            [
+                zeatend(),
+                (
+                    "sudo /usr/local/bin/k3s-agent-uninstall.sh".to_owned(),
+                    true
+                )
+            ]
+        );
+        assert_eq!(
+            commands(server("vps-1"), "v1.34.10+k3s1"),
+            [
+                zeatend(),
+                ("sudo /usr/local/bin/k3s-uninstall.sh".to_owned(), true)
+            ]
+        );
+        assert_eq!(
+            commands(node("vps-2"), "v1.34.10+rke2r1"),
+            [zeatend(), ("sudo rke2-uninstall.sh".to_owned(), false)]
+        );
+        assert_eq!(commands(node("vps-2"), "v1.34.10"), []);
     }
 
     #[test]
@@ -520,7 +778,7 @@ mod tests {
         let three = [server("vps-1"), server("vps-2"), server("vps-3")];
         assert_eq!(
             removal_warnings("vps-3", &three, None),
-            [RemovalWarning::FewControlPlanes { left: 2 }]
+            [MaintenanceWarning::FewControlPlanes { left: 2 }]
         );
         let four = [
             three[0].clone(),
@@ -534,22 +792,35 @@ mod tests {
     #[test]
     fn pods_still_on_the_node_and_on_its_own_volumes_warn() {
         let nodes = [node("vps-1"), node("vps-2")];
-        let pods = NodePods {
-            moving: 5,
-            leaving: 2,
-            pinned: 1,
+        let db = NodeWorkload {
+            namespace: "shop".to_owned(),
+            kind: "StatefulSet".to_owned(),
+            name: "db".to_owned(),
+        };
+        let left = Left {
+            pods: NodePods {
+                moving: 5,
+                leaving: 2,
+                pinned: 1,
+            },
+            pinned: vec![db.clone()],
         };
         assert_eq!(
-            removal_warnings("vps-2", &nodes, Some(pods)),
+            removal_warnings("vps-2", &nodes, Some(left)),
             [
-                RemovalWarning::PodsLeft { pods: 3 },
-                RemovalWarning::LocalVolumes { pods: 1 }
+                MaintenanceWarning::PodsLeft { pods: 3 },
+                MaintenanceWarning::LocalVolumes {
+                    workloads: vec![db]
+                }
             ]
         );
-        let gone = NodePods {
-            moving: 2,
-            leaving: 2,
-            pinned: 0,
+        let gone = Left {
+            pods: NodePods {
+                moving: 2,
+                leaving: 2,
+                pinned: 0,
+            },
+            pinned: Vec::new(),
         };
         assert_eq!(removal_warnings("vps-2", &nodes, Some(gone)), []);
     }
