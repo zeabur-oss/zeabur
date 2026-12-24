@@ -100,15 +100,12 @@ describe("who can use a server", () => {
     expect(reservationRequest(services, { ...form, who: "all" })).toStrictEqual({ type: "all" })
   })
 
-  it("leaves out what another tool writes once the taint is one it does not allow", () => {
+  it("shows what another tool writes as it is, and never asks for it", () => {
     const taint = { key: "gpu", value: "a", now: false, own: false }
-    const chart = service("chart", { allowed: true, fixed: helm })
-    const agent = service("agent", { allowed: true, fixed: { type: "everywhere" } })
-    const form = reservationForm(reservation([chart, agent], taint))
-    const ticked = (key: string) =>
-      [chart, agent].filter((s) => isTicked(s, { ...form, mark: { key, value: "a" } }))
-    expect(names(ticked("gpu"))).toStrictEqual(["chart", "agent"])
-    expect(names(ticked("other"))).toStrictEqual(["agent"])
+    const services = [service("chart", { allowed: true, fixed: helm }), service("web")]
+    const form = reservationForm(reservation(services, taint))
+    expect(names(services.filter((s) => isTicked(s, form)))).toStrictEqual(["chart"])
+    expect(reservationRequest(services, form)).toMatchObject({ services: [] })
   })
 
   it("refuses a taint Kubernetes refuses, only while it is used", () => {

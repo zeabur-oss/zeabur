@@ -443,7 +443,7 @@ export const zhTW: Messages = {
   "reserve.replaced.why": "更換期間服務會繼續運作。",
   "reserve.leaving": (n) => `${n} 個服務會立即移走`,
   "reserve.leaving.why": "這些服務在其他伺服器上的副本會繼續運作。",
-  "reserve.still": (n) => `${n} 個未勾選的服務仍然可以使用這台`,
+  "reserve.still": (n) => `另外 ${n} 個服務仍然可以使用這台`,
   "reserve.still.why": "這些服務本身的設定允許使用這台伺服器。",
   "reserve.staying": (n) => `${n} 個服務要等現有副本結束才會離開`,
   "reserve.staying.why":

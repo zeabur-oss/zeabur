@@ -420,6 +420,33 @@ mod tests {
         }
     }
 
+    /// Its toleration covers the taint only while the others stay for now.
+    #[tokio::test]
+    async fn a_service_of_another_tool_follows_its_own_tolerations() {
+        let tolerations = json!([{"key": "gpu", "value": "a", "effect": "NoSchedule"}]);
+        let cluster = cluster_with(|shop| {
+            let chart = shop.deployments.iter_mut();
+            for chart in chart.filter(|d| d.metadata.name.as_deref() == Some("chart")) {
+                let spec = chart.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
+                spec.tolerations = Some(read(tolerations.clone()));
+            }
+        });
+        let app = app(&cluster);
+        let chosen = |now: bool| {
+            json!({"type": "chosen", "services": [], "now": now,
+                   "taint": {"key": "gpu", "value": "a"}})
+        };
+        let chart = service("Deployment", "chart");
+        let here = reserve(&app, chosen(false)).await;
+        assert_eq!(here["stillAllowed"], json!([chart]));
+        assert_eq!(with(&get(&app).await, "allowed"), ["chart"]);
+
+        let gone = plan(&app, chosen(true)).await;
+        assert_eq!(gone["stillAllowed"], json!([]));
+        let leaving = gone["leaving"].as_array().unwrap();
+        assert!(leaving.iter().any(|e| e["workload"] == chart), "{gone}");
+    }
+
     #[tokio::test]
     async fn an_apply_writes_only_what_a_reservation_writes() {
         let app = app(&cluster());

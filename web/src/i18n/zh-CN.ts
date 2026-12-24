@@ -442,7 +442,7 @@ export const zhCN: Messages = {
   "reserve.replaced.why": "更换期间服务会继续运行。",
   "reserve.leaving": (n) => `${n} 个服务会立即移走`,
   "reserve.leaving.why": "这些服务在其他服务器上的副本会继续运行。",
-  "reserve.still": (n) => `${n} 个未勾选的服务仍然可以使用这台`,
+  "reserve.still": (n) => `另外 ${n} 个服务仍然可以使用这台`,
   "reserve.still.why": "这些服务本身的设置允许使用这台服务器。",
   "reserve.staying": (n) => `${n} 个服务要等现有副本结束才会离开`,
   "reserve.staying.why":

@@ -489,9 +489,7 @@ export const en = {
     n === 1 ? "1 service moves out now" : `${n} services move out now`,
   "reserve.leaving.why": "Their replicas on other servers keep running.",
   "reserve.still": (n: number) =>
-    n === 1
-      ? "1 service you did not choose can still use it"
-      : `${n} services you did not choose can still use it`,
+    n === 1 ? "1 other service can still use it" : `${n} other services can still use it`,
   "reserve.still.why": "Their own settings allow this server.",
   "reserve.staying": (n: number) =>
     n === 1
