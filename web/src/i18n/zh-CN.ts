@@ -2173,7 +2173,6 @@ export const zhCN: Messages = {
   "deployments.setting": "不同的设置",
   "deployments.this": "此版本",
   "deployments.running": "使用中",
-  "deployments.inYaml": "内容请看 YAML",
   "deployments.notSet": "未设置",
   "deployments.same": "设置与使用中的版本相同。",
   "deployments.yaml": "查看 YAML 差异",

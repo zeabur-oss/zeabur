@@ -36,20 +36,12 @@ export function Comparison({ release, current }: { release: Release; current: Re
           </TableHeader>
           <TableBody>
             {differences.map((d) => (
-              <TableRow key={write(d.setting)}>
+              <TableRow key={JSON.stringify(d)}>
                 <TableCell className="wrap-anywhere whitespace-normal">
                   {write(d.setting)}
                 </TableCell>
-                {d.this == null && d.current == null ? (
-                  <TableCell colSpan={2}>
-                    <span className="text-tertiary">{t("deployments.inYaml")}</span>
-                  </TableCell>
-                ) : (
-                  <>
-                    <Value>{d.this}</Value>
-                    <Value>{d.current}</Value>
-                  </>
-                )}
+                <Value>{d.this}</Value>
+                <Value>{d.current}</Value>
               </TableRow>
             ))}
           </TableBody>

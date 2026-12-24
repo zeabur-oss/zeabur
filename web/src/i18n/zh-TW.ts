@@ -2182,7 +2182,6 @@ export const zhTW: Messages = {
   "deployments.setting": "不同的設定",
   "deployments.this": "這個版本",
   "deployments.running": "使用中",
-  "deployments.inYaml": "內容請看 YAML",
   "deployments.notSet": "未設定",
   "deployments.same": "設定和使用中的版本相同。",
   "deployments.yaml": "檢視 YAML 差異",

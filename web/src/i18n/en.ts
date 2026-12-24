@@ -2405,7 +2405,6 @@ export const en = {
   "deployments.setting": "Setting",
   "deployments.this": "This version",
   "deployments.running": "In use",
-  "deployments.inYaml": "The values are in the YAML",
   "deployments.notSet": "Not set",
   "deployments.same": "The settings are the same as in the version in use.",
   "deployments.yaml": "View YAML diff",
