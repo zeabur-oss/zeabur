@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from "react"
+import type { ReactElement, ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CheckIcon from "~icons/ph/check"
 import CopyIcon from "~icons/ph/copy"
@@ -11,6 +11,7 @@ import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/componen
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo, formatTime } from "@/lib/format"
+import { useCopied } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 
 export function Panel({
@@ -85,16 +86,7 @@ export function CopyButton({
   className?: string
 }) {
   const t = useT()
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
-    } catch {
-      setCopied(false)
-    }
-  }
+  const { copied, copy } = useCopied()
   const label = copied ? t("common.copied") : t("common.copy")
   return (
     <Button
@@ -103,7 +95,7 @@ export function CopyButton({
       className={className}
       onClick={(event) => {
         event.stopPropagation()
-        void copy()
+        void copy(value)
       }}
       aria-label={of ? `${label} ${of}` : label}
       title={label}

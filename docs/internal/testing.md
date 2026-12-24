@@ -40,6 +40,7 @@ pull request):
 
 | File | Why |
 |---|---|
+| `page-states.spec.ts` | states a project seldom has read right on the page: an address of something that does not exist, a database that starts, a copy the browser refuses |
 | `scene.spec.ts` | the pages show the scene `crashloop` as the API reads it: the worker that keeps crashing needs attention, the rolled-back service runs its first image |
 
 In `web/e2e/full` (a cluster with Zeabur Identity, real people and roles):

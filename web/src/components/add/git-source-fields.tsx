@@ -6,6 +6,7 @@ import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import { toProblem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
+import { CopyField } from "@/components/copy-field"
 import { Note, type Shown } from "@/components/add/built-service"
 import { useGitRepository } from "@/components/add/git-repository"
 import {
@@ -21,7 +22,6 @@ import { useT } from "@/i18n"
 import { repositoryProblems, type Access, type GitSource } from "@/model/git-service"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { CopyInput } from "@zeabur-oss/design-system/components/copy-input"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
@@ -376,7 +376,7 @@ function KnownHostsFields({
   return (
     <div className="flex flex-col gap-4 pb-1.5">
       <FormField label={t("add.keyscan")} hint={t("add.keyscanHint")}>
-        <CopyInput value={command} copyLabel={t("common.copy")} />
+        <CopyField value={command} label={t("common.copy")} />
       </FormField>
       <FormField label={t("add.knownHosts")} hint={t("add.knownHostsHint")}>
         <Textarea
@@ -428,7 +428,7 @@ export function AddDeployKey({
       <p className="text-sm">{t("add.deployKeyMade")}</p>
       {reveal.data ? (
         <FormField label={t("add.deployKeyPublic")}>
-          <CopyInput value={reveal.data.publicKey} copyLabel={t("common.copy")} />
+          <CopyField value={reveal.data.publicKey} label={t("common.copy")} />
         </FormField>
       ) : reveal.isError ? (
         <Alert variant="destructive" role="alert">

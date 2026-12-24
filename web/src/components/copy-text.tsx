@@ -1,9 +1,9 @@
-import { useState } from "react"
 import CheckIcon from "~icons/ph/check"
 import CopyIcon from "~icons/ph/copy"
 
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
+import { useCopied } from "@/lib/copy"
 
 /** A labelled button that copies text made when it is pressed. */
 export function CopyText({
@@ -17,21 +17,12 @@ export function CopyText({
   primary?: boolean
 }) {
   const t = useT()
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(await value())
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
-    } catch {
-      setCopied(false)
-    }
-  }
+  const { copied, copy } = useCopied()
   return (
     <Button
       variant={primary ? "default" : "ghost"}
       size="sm"
-      onClick={() => void copy()}
+      onClick={async () => copy(await value())}
       aria-live="polite"
     >
       {copied ? (

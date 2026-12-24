@@ -421,10 +421,7 @@ function DomainRow({ project, domain }: { project: string; domain: Domain }) {
               : "HTTP"
         }
       >
-        <Lock
-          aria-hidden="true"
-          className={cn("size-3.5 shrink-0", domain.https ? "text-ok" : "text-muted-foreground")}
-        />
+        <Lock aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       </Tooltip>
       <div className="flex min-w-0 flex-1 flex-col">
         {domain.https ? <span className="sr-only">{t("domains.https")}</span> : null}
@@ -447,7 +444,6 @@ function DomainRow({ project, domain }: { project: string; domain: Domain }) {
           >
             {serviceTitle(domain.service)}
           </Link>
-          <StatusDot health={statusOf(domain.service).health} className="size-1.5" />
         </span>
       </div>
     </li>
