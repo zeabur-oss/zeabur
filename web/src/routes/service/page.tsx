@@ -58,6 +58,7 @@ import {
 } from "@/model/service"
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
+  previousSearch,
   serviceTabs,
   type DraftPart,
   type ServiceMode,
@@ -69,6 +70,7 @@ import { DeploymentsTab } from "@/routes/service/deployments"
 import { NetworkingTab } from "@/routes/service/networking"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
+import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { VariablesTab } from "@/routes/service/variables"
 import { Events, Logs, ModeSwitch } from "@/routes/service/views"
@@ -177,6 +179,7 @@ function ServiceView({
         tab: next === "overview" ? undefined : next,
         mode: undefined,
         pod: next === "logs" || next === "deployments" ? previous.pod : undefined,
+        previous: undefined,
       }),
       hash: "",
     })
@@ -190,6 +193,8 @@ function ServiceView({
       search: (previous) => ({ ...previous, pod: pod || undefined }),
       replace: true,
     })
+  const setPrevious = (previous: boolean) =>
+    void navigate({ search: previousSearch(previous), replace: true })
   const unreadable = data.errors
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
@@ -277,7 +282,16 @@ function ServiceView({
         onTab={go}
       />
     ),
-    logs: () => <Logs project={project} service={service} pod={search.pod} onPodChange={setPod} />,
+    logs: () => (
+      <Logs
+        project={project}
+        service={service}
+        pod={search.pod}
+        onPodChange={setPod}
+        previous={search.previous}
+        onPreviousChange={setPrevious}
+      />
+    ),
     deployments: () => {
       const views = <ModeSwitch tab="deployments" mode={mode} onMode={setMode} />
       return mode === "events" ? (
@@ -350,7 +364,7 @@ function ServiceView({
         {...serviceHeading(service)}
         state={
           <>
-            <ServiceStatus status={statusOf(service)} counts swap />
+            <ServiceStatus status={statusOf(service)} swap />
             {statusOf(service).unchecked ? (
               <Tooltip content={t("status.uncheckedHint")}>
                 <Button variant="muted" size="icon-xs" aria-label={t("status.uncheckedHint")}>
@@ -364,14 +378,17 @@ function ServiceView({
         updatedAt={fresh.dataUpdatedAt}
         failed={fresh.isRefetchError}
         actions={
-          <ServiceActions
-            project={project}
-            service={service}
-            onRestart={restart}
-            onDelete={planDeletion}
-            onCopyDiagnosis={() => void copyDiagnosis()}
-            onCopyName={() => void copyName()}
-          />
+          <>
+            <ReplicasMenu project={project} service={service} onTab={go} />
+            <ServiceActions
+              project={project}
+              service={service}
+              onRestart={restart}
+              onDelete={planDeletion}
+              onCopyDiagnosis={() => void copyDiagnosis()}
+              onCopyName={() => void copyName()}
+            />
+          </>
         }
         banner={
           <>

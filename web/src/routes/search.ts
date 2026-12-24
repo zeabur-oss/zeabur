@@ -89,6 +89,8 @@ interface ServiceSearch {
   /** The tab's own view when absent. */
   mode?: ServiceMode
   pod?: string
+  /** Logs of the run before the pod's last restart. */
+  previous?: true
   /** `1h` when absent. */
   range?: Range
   /** Per replica when absent. */
@@ -100,13 +102,15 @@ export const serviceSearch = z.pipe(
     tab: choice(serviceTabs),
     mode: choice(modes),
     pod: text,
+    previous: flag,
     range: choice(ranges),
     split: choice(splits),
   }),
-  z.transform(({ tab, mode, pod, range, split }): ServiceSearch => ({
+  z.transform(({ tab, mode, pod, previous, range, split }): ServiceSearch => ({
     tab: tab === "overview" ? undefined : tab,
     mode: mode && tab === serviceModes[mode] ? mode : undefined,
     pod,
+    previous: tab === "logs" ? previous : undefined,
     range,
     split,
   })),
@@ -123,22 +127,26 @@ interface StoreSearch<Tab> {
   /** Settings' YAML view; only with Settings. */
   mode?: "yaml"
   pod?: string
+  /** Logs of the run before the pod's last restart. */
+  previous?: true
 }
 
 const storeFields = <Tab extends string>(
   tab: Tab | undefined,
   mode: "yaml" | undefined,
   pod: string | undefined,
+  previous: true | undefined,
 ): StoreSearch<Tab> => ({
   tab: tab === "overview" ? undefined : tab,
   mode: tab === "settings" ? mode : undefined,
   pod: tab === "logs" || tab === "events" ? pod : undefined,
+  previous: tab === "logs" ? previous : undefined,
 })
 
 const storeSearch = <const Tabs extends readonly string[]>(tabs: Tabs) =>
   z.pipe(
-    z.object({ tab: choice(tabs), mode: choice(["yaml"]), pod: text }),
-    z.transform(({ tab, mode, pod }) => storeFields(tab, mode, pod)),
+    z.object({ tab: choice(tabs), mode: choice(["yaml"]), pod: text, previous: flag }),
+    z.transform(({ tab, mode, pod, previous }) => storeFields(tab, mode, pod, previous)),
   )
 
 export const databaseSearch = storeSearch(databaseTabs)
@@ -159,11 +167,12 @@ export const objectStorageSearch = z.pipe(
     tab: choice(objectStorageTabs),
     mode: choice(["yaml"]),
     pod: text,
+    previous: flag,
     bucket: text,
     prefix: text,
   }),
-  z.transform(({ tab, mode, pod, bucket, prefix }): ObjectStorageSearch => ({
-    ...storeFields(tab, mode, pod),
+  z.transform(({ tab, mode, pod, previous, bucket, prefix }): ObjectStorageSearch => ({
+    ...storeFields(tab, mode, pod, previous),
     bucket: tab === "files" ? bucket : undefined,
     prefix: tab === "files" && prefix?.endsWith("/") ? prefix : undefined,
   })),
@@ -249,3 +258,7 @@ export const modeSearch =
 export const podSearch =
   (pod?: string) =>
   <S extends { pod?: string }>(previous: S) => ({ ...previous, pod: pod || undefined })
+
+export const previousSearch =
+  (on: boolean) =>
+  <S extends object>(search: S) => ({ ...search, previous: on ? (true as const) : undefined })

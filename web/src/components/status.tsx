@@ -40,7 +40,7 @@ export function useStatusWord() {
     (status.unchecked ? t("status.readyUnchecked") : t(`status.${status.word}`))
 }
 
-export function useStatusFacts() {
+function useStatusFacts() {
   const t = useT()
   const { locale } = useI18n()
   return (reason: string | undefined, pod: PodFacts | undefined): string | undefined => {

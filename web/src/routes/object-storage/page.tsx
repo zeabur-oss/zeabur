@@ -151,7 +151,7 @@ function Body({
   const openFiles = (bucket: string, prefix?: string) =>
     void navigate({ search: { tab: "files", bucket, prefix }, hash: "" })
   const page = useStorePage(project, search.tab, objectStorageTabs)
-  const { tab, shown, gates, unreadable, deleter, setTab, setPod } = page
+  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
   const events = storeEvents(useProjectEvents(project), store)
   const entry = (id: ObjectStorageTab, render: () => ReactNode): ShellTab<ObjectStorageTab> => ({
     id,
@@ -197,6 +197,8 @@ function Body({
             source={{ name: store.name, pods: store.pods, containers: [] }}
             pod={search.pod}
             onPodChange={setPod}
+            previous={search.previous}
+            onPreviousChange={setPrevious}
           />
         )),
         entry("events", () => (
