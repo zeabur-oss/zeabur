@@ -14,5 +14,10 @@ export const edited = <Value>({ before }: Edit<Value>, next: Value): Edit<Value>
 export function useEdit<Value>(now: Value) {
   const [edit, setEdit] = useState<Edit<Value>>()
   const shown = edit ?? { before: now, value: now }
-  return { ...shown, set: (next: Value) => setEdit(edited(shown, next)) }
+  return {
+    ...shown,
+    set: (next: Value) => setEdit(edited(shown, next)),
+    /** Follows the cluster again, once the edit is saved. */
+    reset: () => setEdit(undefined),
+  }
 }

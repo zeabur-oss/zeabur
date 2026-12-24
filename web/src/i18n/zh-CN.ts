@@ -2127,6 +2127,7 @@ export const zhCN: Messages = {
   "title.env": (service: string) => `${service} 的环境变量`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restartReplica": (replica) => `重启副本 ${replica}`,
+  "title.rename": (name) => `重命名 ${name}`,
   "title.restart": (service: string) => `重启 ${service}`,
   "title.measure": (service) => `测量 ${service} 的用量`,
   "title.deployBuild": (service) => `把最新的构建部署到 ${service}`,
@@ -4251,7 +4252,8 @@ export const zhCN: Messages = {
   "part.networking": "网络",
   "part.storage": "存储",
   "part.display-name": "显示名称",
-  "form.serviceNameHint": "只更改界面上的名称，域名和私有地址不受影响",
+  "form.nameHint":
+    "只改 Zeabur 开源版显示的名称，域名、地址和 Kubernetes 名称都不会变，也不会重启。",
   "confirm.serviceName": (name, title) =>
     `将 ${name} 显示为${latinStart(title)}${title}，Kubernetes 资源名保持不变。`,
   "confirm.resetServiceName": (name) => `恢复 ${name} 的默认显示名称。`,

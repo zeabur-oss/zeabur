@@ -56,6 +56,7 @@ import {
 } from "@/model/service"
 import { folded, serviceOf, type Alert } from "@/model/alerts"
 import { activityTone, warningTone } from "@/model/severity"
+import { storeTitle } from "@/model/rename"
 import { refusedPlaces } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
 import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
@@ -587,7 +588,7 @@ function VolumeName({ project, row }: { project: string; row: StorageRow }) {
             className="truncate hover:underline"
             translate="no"
           >
-            <span className="type-mono">{row.database.name}</span>{" "}
+            <span className="type-mono">{storeTitle(row.database)}</span>{" "}
             <span className="text-muted-foreground">({engineName(row.database.engine)})</span>
           </Link>
           <span className="truncate type-meta type-mono text-muted-foreground" translate="no">
@@ -672,7 +673,7 @@ function VolumeList({
     (v) =>
       !needle ||
       [
-        v.row.database?.name ?? "",
+        ...(v.row.database ? [v.row.database.name, storeTitle(v.row.database)] : []),
         ...v.row.claims.flatMap((c) => [
           c.name,
           ...c.services.flatMap((s) => [s.name, serviceTitle(s)]),

@@ -2135,6 +2135,7 @@ export const zhTW: Messages = {
   "title.env": (service: string) => `${service} 的環境變數`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restartReplica": (replica) => `重新啟動副本 ${replica}`,
+  "title.rename": (name) => `重新命名 ${name}`,
   "title.restart": (service: string) => `重新啟動 ${service}`,
   "title.measure": (service) => `測量 ${service} 的用量`,
   "title.deployBuild": (service) => `把最新的建置部署到 ${service}`,
@@ -4269,7 +4270,8 @@ export const zhTW: Messages = {
   "part.networking": "網路",
   "part.storage": "儲存空間",
   "part.display-name": "顯示名稱",
-  "form.serviceNameHint": "只變更介面上的名稱，網域和私有位址不受影響",
+  "form.nameHint":
+    "只改 Zeabur 開源版顯示的名稱，網域、位址和 Kubernetes 名稱都不會變，也不會重新啟動。",
   "confirm.serviceName": (name, title) =>
     `將 ${name} 顯示為${latinStart(title)}${title}，Kubernetes 資源名稱維持不變。`,
   "confirm.resetServiceName": (name) => `還原 ${name} 的預設顯示名稱。`,

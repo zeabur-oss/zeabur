@@ -122,6 +122,19 @@ containers:
 
 專案會依 Pod Security 的 `restricted` 等級發出警告。專案沒有 `pod-security.kubernetes.io/warn` 標籤時，專案頁面會出現一項建議，由管理員套用，或執行 `kubectl label namespace <專案> pod-security.kubernetes.io/warn=restricted`。服務不符合時（例如以 root 執行或加了 capability），檢查畫面會顯示 Kubernetes 的警告，並寫出是哪些設定。嚴格不會改 `runAsUser: 0`、存取主機這類設定，要用 YAML 修改。管理員把專案的安全等級（Pod Security）改成 `restricted` 時，只有嚴格的服務能啟動，見[調整 Pod Security 等級](./projects.mdx#調整-pod-security-等級)。
 
+## 重新命名服務
+
+點服務頁面上方名稱旁的鉛筆，輸入想要的名稱後按 Enter，確認變更後按**儲存**。側邊欄、專案頁面和搜尋都會顯示新名稱。網域、位址和 Kubernetes 名稱都不會變，也不會重新啟動。想改回預設名稱，把欄位清空就好。**設定**裡的**顯示名稱**也能改。
+
+資料庫和物件儲存也是這樣改名。服務由 Argo CD、Flux 或 Helm 管理時不會有鉛筆，要到它的來源修改。
+
+名稱存在工作負載本身的 `zeabur.com/display-name` annotation，資料庫和物件儲存則存在 operator 的物件上。第一行指令設定名稱，第二行改回預設：
+
+```sh
+kubectl -n demo annotate deployment/web --overwrite zeabur.com/display-name='Shop front'
+kubectl -n demo annotate deployment/web zeabur.com/display-name-
+```
+
 ## 在側邊欄把服務分組
 
 專案側邊欄預設把服務列成一張清單。想改用你取的組名來分：
