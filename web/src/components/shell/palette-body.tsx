@@ -60,7 +60,7 @@ export function PaletteBody() {
   const deep = query.trim().length >= 2
   const views = useQueries({
     queries: adopted.map((p) => ({
-      ...projectQuery(p.name, { poll: false }),
+      ...projectQuery(p.name),
       enabled: deep || p.name === place.project,
     })),
   })

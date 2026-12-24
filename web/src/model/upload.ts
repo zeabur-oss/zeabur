@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { applyPlan } from "@/api/apply"
 import { ApiError, localProblem, toProblem, type Problem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { buildsQuery, refresh, refreshProject } from "@/api/queries"
+import { buildsQuery, refresh, projectChanged } from "@/api/queries"
 import { sendSource } from "@/api/source"
 import type { Translate } from "@/i18n"
 import { store } from "@/lib/stores"
@@ -108,7 +108,7 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
     await planAndApply(project, [{ op: "archiveDigest", build, digest }])
     change(key, { phase: "done" })
     void refresh(buildsQuery(project))
-    void refreshProject(project)
+    void projectChanged(project)
     toast.success(t("upload.sent", build))
   } catch (error) {
     change(key, { phase: "failed", stage, problem: toProblem(error) }, blob)

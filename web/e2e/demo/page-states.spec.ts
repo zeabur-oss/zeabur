@@ -1,26 +1,18 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { expect, test } from "../fixtures"
+import { comeBack, expect, test } from "../fixtures"
 
 /** Serves shop's Postgres as `change` makes it. */
 async function postgres(page: Page, change: (db: Schemas.Database) => Schemas.Database) {
-  await page.route("**/api/v1/projects/shop/databases", async (route: Route) => {
-    const response = await route.fetch()
-    const list = (await response.json()) as Schemas.ProjectDatabases
-    const items = list.items.map((db) => (db.name === "orders" ? change(db) : db))
-    await route.fulfill({ response, json: { ...list, items } })
-  })
+  const url = "/api/v1/projects/shop/databases"
+  const response = await page.request.get(url)
+  const list = (await response.json()) as Schemas.ProjectDatabases
+  const items = list.items.map((db) => (db.name === "orders" ? change(db) : db))
+  await page.route(`**${url}`, (route: Route) =>
+    route.fulfill({ response, json: { ...list, items } }),
+  )
   await page.goto("/projects/shop/databases/postgresql/orders")
-}
-
-/** Leaves the tab and comes back to it. */
-async function comeBack(page: Page) {
-  for (const state of ["hidden", "visible"])
-    await page.evaluate((now) => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => now })
-      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))
-    }, state)
 }
 
 test("a project that does not exist says so and leads to the projects", async ({ page }) => {
@@ -67,24 +59,61 @@ test("Home reads the problems again when the person comes back to it, not on a t
   }).toPass()
 })
 
-test("a project's problems are read again once the project changed", async ({ page }) => {
-  await page.clock.install()
-  let reads = 0
-  await page.route("**/api/v1/projects/shop/problems", async (route) => {
-    reads += 1
-    await route.fallback()
+/** Counts the reads of a project and of its problems, and serves the project as `moving` says. */
+async function countReads(page: Page, project: string, moving: () => boolean) {
+  const reads = { project: 0, problems: 0 }
+  const url = `/api/v1/projects/${project}`
+  const document = (await (await page.request.get(url)).json()) as Schemas.ProjectDocument
+  const problems = (await (await page.request.get(`${url}/problems`)).json()) as Schemas.ProblemList
+  await page.route(`**${url}/problems`, async (route) => {
+    reads.problems += 1
+    await route.fulfill({ json: problems })
   })
-  await page.goto("/projects/shop")
-  await expect(page.getByRole("region", { name: "Needs attention" })).toBeVisible()
-  const first = reads
+  await page.route(`**${url}`, async (route) => {
+    reads.project += 1
+    await route.fulfill({ json: { ...document, inProgress: moving() } })
+  })
+  return reads
+}
 
-  await page.route("**/api/v1/projects/shop", async (route) => {
-    const response = await route.fetch()
-    const document = (await response.json()) as Schemas.ProjectDocument
-    await route.fulfill({ response, json: { ...document, services: document.services.slice(1) } })
-  })
-  await page.clock.runFor(16_000)
-  await expect.poll(() => reads).toBe(first + 1)
+test("a project's page reads again while something moves and stops when it is done", async ({
+  page,
+}) => {
+  await page.clock.install()
+  let moving = true
+  const reads = await countReads(page, "internal-tools", () => moving)
+  await page.goto("/projects/internal-tools")
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  const first = { ...reads }
+  await expect(async () => {
+    await page.clock.runFor(5_000)
+    expect(reads.project).toBeGreaterThan(first.project + 1)
+  }).toPass()
+
+  // The read that finds it done also reads its problems again.
+  moving = false
+  await expect(async () => {
+    await page.clock.runFor(5_000)
+    expect(reads.problems).toBeGreaterThan(first.problems)
+  }).toPass()
+  const done = { ...reads }
+  await page.clock.runFor("02:00")
+  expect(reads).toEqual(done)
+})
+
+test("a project's page where nothing moves reads again when the person comes back", async ({
+  page,
+}) => {
+  await page.clock.install()
+  const reads = await countReads(page, "internal-tools", () => false)
+  await page.goto("/projects/internal-tools")
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await expect.poll(() => reads.problems).toBe(1)
+  await page.clock.runFor("02:00")
+  expect(reads).toEqual({ project: 1, problems: 1 })
+
+  await comeBack(page)
+  await expect.poll(() => reads).toEqual({ project: 2, problems: 2 })
 })
 
 test("a database that starts says so once", async ({ page }) => {

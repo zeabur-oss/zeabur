@@ -82,7 +82,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
-use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, id};
+use zeabur_model::{Health, ObjectReference, ProjectDetails, ProjectHealth, id};
 
 use crate::error::{ApiError, Problems, get_read, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -220,7 +220,8 @@ async fn workloads_of(
     if !projection.services.is_empty() {
         errors.extend(
             builds::apply_build_status(cluster.as_ref(), &project, &mut projection.services, now)
-                .await,
+                .await
+                .error,
         );
     }
     let databases = match databases {
@@ -412,7 +413,7 @@ pub(crate) async fn read(
         service.diagnoses = namespace.diagnose(service);
     }
     let mut policy_unreadable = Vec::new();
-    let (nodes_unreadable, build_error, network_policy) = futures_util::join!(
+    let (nodes_unreadable, builds, network_policy) = futures_util::join!(
         node_addresses(cluster, &snapshot, &mut projection.endpoints),
         builds::apply_build_status(cluster, project, &mut projection.services, now),
         network_policy::extension(
@@ -423,7 +424,7 @@ pub(crate) async fn read(
         ),
     );
     unreadable.extend(nodes_unreadable);
-    unreadable.extend(build_error);
+    unreadable.extend(builds.error);
     unreadable.extend(policy_unreadable);
     let extensions = ProjectExtensions {
         network_policy: network_policy?,
@@ -431,6 +432,11 @@ pub(crate) async fn read(
     Ok(ProjectRead {
         document: ProjectDocument {
             id: id::project(project),
+            in_progress: builds.moving
+                || projection
+                    .services
+                    .iter()
+                    .any(|s| s.status.health == Health::Progress),
             project: projection,
             errors: unreadable,
             extensions,

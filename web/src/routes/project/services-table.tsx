@@ -74,7 +74,8 @@ export function ServicesTable({
   const word = useStatusWord()
   const search = route.useSearch()
   const navigate = useNavigate({ from: "/projects/$project" })
-  const usageRead = useQuery(usageQuery(project))
+  // Read with the project; a service's own Usage tab keeps measuring.
+  const usageRead = useQuery({ ...usageQuery(project), refetchInterval: false })
   const usage = usageRead.data
   // The columns are held while metrics-server answers, so they do not push the rest aside.
   const measuring = usageRead.isPending

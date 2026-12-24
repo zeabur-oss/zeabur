@@ -67,6 +67,20 @@ export const refreshProject = (project: string, { logs = true } = {}) =>
     predicate: logs ? undefined : (query) => query.queryKey[2] !== "logs",
   })
 
+/** How long after a change its controllers may take to start on it. */
+const REACTS_WITHIN = 60_000
+
+const changed = new Map<string, number>()
+
+/** Reads a project again after a change to it, and lets its pages follow what comes of it. */
+export const projectChanged = (project: string) => {
+  changed.set(project, Date.now())
+  return refreshProject(project)
+}
+
+export const changedRecently = (project: string) =>
+  Date.now() - (changed.get(project) ?? 0) < REACTS_WITHIN
+
 /** The project list: how a project is named and described. */
 export const refreshProjects = () => queryClient.invalidateQueries({ queryKey: ["projects"] })
 
@@ -89,9 +103,7 @@ export const projectPlanQuery = (project: string, ask: { changes: Schemas.Change
     ...reviewOnce,
   })
 
-const POLL = 5_000
-/** How often a project is read while nothing in it is on its way. */
-export const SETTLED_POLL = 15_000
+export const POLL = 5_000
 
 export interface PollOptions {
   poll?: boolean
@@ -124,19 +136,40 @@ export function withoutOwnedJobs<
   return { ...document, services: document.services.filter((service) => !owned(service)) }
 }
 
-/** A project, polled faster while a service in it is rolling out. */
-export const projectQuery = (project: string, { poll = true }: PollOptions = {}) =>
+/**
+ * A project. Its pages read it again while something in it moves (`ProjectUpdates`), with what
+ * is worked out from it (`refreshFollowers`).
+ */
+export const projectQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project],
     queryFn: async ({ signal }) => await zeabur.getProject(project, { signal }),
     select: withoutOwnedJobs,
-    refetchInterval: (query) => {
-      if (!poll) return false
-      const moves = query.state.data?.services.some((s) => s.status.health === "progress")
-      return moves ? POLL : SETTLED_POLL
-    },
-    refetchIntervalInBackground: false,
   })
+
+/** What changes with a project's objects, so it is read again when they changed. */
+const followers = new Set<unknown>([
+  "alerts",
+  "backups",
+  "databases",
+  "events",
+  "object-storage",
+  "problems",
+  "rollout",
+  "timeline",
+  "trace",
+  "usage",
+])
+
+/** Reads again, of what a page shows, all that changes with the project's objects. */
+export const refreshFollowers = (project: string) =>
+  queryClient.invalidateQueries(
+    {
+      queryKey: ["project", project],
+      predicate: (query) => followers.has(query.queryKey[2]),
+    },
+    { cancelRefetch: false },
+  )
 
 export const namespaceQuery = (project: string) =>
   queryOptions({
@@ -144,12 +177,10 @@ export const namespaceQuery = (project: string) =>
     queryFn: async ({ signal }) => await zeabur.getProjectNamespace(project, { signal }),
   })
 
-export const eventsQuery = (project: string, { poll = true }: PollOptions = {}) =>
+export const eventsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "events"],
     queryFn: async ({ signal }) => await zeabur.listProjectEvents(project, undefined, { signal }),
-    refetchInterval: poll ? POLL : false,
-    refetchIntervalInBackground: false,
   })
 
 /** The templates deployed in a project, with what each install was given. */
@@ -612,7 +643,9 @@ export const traceQuery = (project: string, kind: string, name: string) =>
     queryKey: ["project", project, "trace", kind, name],
     queryFn: async ({ signal }) =>
       await zeabur.traceService(project, kind.toLowerCase(), name, { signal }),
-    refetchInterval: 15_000,
+    // A new domain works once its DNS record and its certificate are there; no object tells.
+    refetchInterval: (query) =>
+      query.state.data?.routes.some((r) => r.status !== "ok") ? 15_000 : false,
     refetchIntervalInBackground: false,
   })
 
@@ -625,7 +658,7 @@ export const rolloutQuery = (project: string, kind: string, name: string) =>
     refetchInterval: (query) =>
       query.state.data?.status === "progressing" || query.state.data?.status === "waitsForDeletion"
         ? 2_000
-        : POLL,
+        : false,
     refetchIntervalInBackground: false,
   })
 
@@ -644,16 +677,12 @@ export const serviceTimelineQuery = (project: string, kind: string, name: string
     queryKey: ["project", project, "timeline", kind, name],
     queryFn: async ({ signal }) =>
       await zeabur.getServiceTimeline(project, kind.toLowerCase(), name, { signal }),
-    refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
   })
 
 export const projectTimelineQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "timeline"],
     queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, { signal }),
-    refetchInterval: CLUSTER_POLL,
-    refetchIntervalInBackground: false,
   })
 
 /** A service's problems, trace, events and previous logs as one text, read when it is copied. */
@@ -665,14 +694,11 @@ export const evidenceQuery = (project: string, kind: string, name: string) =>
     staleTime: 0,
   })
 
-/** What is wrong in a project: each cause once, ranked by the server. The project's page also reads
- * it when the project changed. */
+/** What is wrong in a project: each cause once, ranked by the server. */
 export const projectProblemsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "problems"],
     queryFn: async ({ signal }) => await zeabur.listProjectProblems(project, { signal }),
-    refetchInterval: CLUSTER_POLL,
-    refetchIntervalInBackground: false,
   })
 
 /** What is wrong in the cluster and in every project the person may read. The server reads every
@@ -714,7 +740,10 @@ export const backupsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "backups"],
     queryFn: async ({ signal }) => await zeabur.getProjectBackups(project, { signal }),
-    refetchInterval: 60_000,
+    refetchInterval: (query) =>
+      query.state.data?.coverage.some((c) => c.points.some((run) => run.outcome === "running"))
+        ? POLL
+        : false,
     refetchIntervalInBackground: false,
   })
 
@@ -722,8 +751,6 @@ export const projectAlertsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "alerts"],
     queryFn: async ({ signal }) => await zeabur.getProjectAlerts(project, { signal }),
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
   })
 
 export const clusterAlertsQuery = queryOptions({
@@ -737,8 +764,6 @@ export const databasesQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "databases"],
     queryFn: async ({ signal }) => await zeabur.getProjectDatabases(project, { signal }),
-    refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
   })
 
 export const networkPresetsQuery = (project: string, service: string) =>
@@ -887,6 +912,4 @@ export const objectStorageQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "object-storage"],
     queryFn: async ({ signal }) => await zeabur.getProjectObjectStorage(project, { signal }),
-    refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
   })
