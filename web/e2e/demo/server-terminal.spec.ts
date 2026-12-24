@@ -131,3 +131,24 @@ test("a terminal in use stays when asking for it again fails", async ({ page }) 
   await expect(dock(page).getByRole("button", { name: "Try again" })).toBeVisible()
   await expect(dock(page)).toContainText("You are root on vps-3.")
 })
+
+test("asking again while a terminal starts does not start a second one", async ({ page }) => {
+  let applies = 0
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(APPLY, async (route) => {
+    applies += 1
+    await held
+    await route.fallback()
+  })
+  await page.goto("/cluster")
+  const ask = page.getByRole("button", { name: "Server terminal on vps-3" })
+  await ask.click()
+  await expect.poll(() => applies).toBe(1)
+  await ask.click()
+  release()
+  await expect(dock(page)).toContainText("You are root on vps-3.")
+  expect(applies).toBe(1)
+})
