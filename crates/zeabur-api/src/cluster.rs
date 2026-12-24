@@ -70,6 +70,7 @@ pub mod maintenance;
 pub(crate) mod memory_split;
 pub mod modules;
 pub mod node_health;
+pub mod node_manifest;
 pub mod node_shells;
 pub mod object_store;
 pub mod restore_copy;
@@ -341,6 +342,13 @@ pub(crate) fn roles(labels: Option<&BTreeMap<String, String>>) -> Vec<String> {
     roles
 }
 
+/// Whether `taint` keeps pods off a node because someone chose which may run there. The taints
+/// Kubernetes sets for a condition or a cordon start with `node.kubernetes.io/`
+/// (<https://kubernetes.io/docs/reference/labels-annotations-taints/>).
+fn restricts(taint: &zeabur_kube::k8s_openapi::api::core::v1::Taint) -> bool {
+    taint.effect != "PreferNoSchedule" && !taint.key.starts_with("node.kubernetes.io/")
+}
+
 /// A node, without the pods' sums.
 fn node_view(node: &Node) -> NodeView {
     let name = node.metadata.name.clone().unwrap_or_default();
@@ -386,6 +394,13 @@ fn node_view(node: &Node) -> NodeView {
                 effect: t.effect.clone(),
             })
             .collect(),
+        restricted: spec
+            .and_then(|s| s.taints.as_ref())
+            .is_some_and(|taints| taints.iter().any(restricts)),
+        internal_ip: status
+            .and_then(|s| s.addresses.as_ref())
+            .and_then(|a| a.iter().find(|a| a.type_ == "InternalIP"))
+            .map(|a| a.address.clone()),
         kubelet_version: field(|i| &i.kubelet_version),
         os_image: field(|i| &i.os_image),
         kernel_version: field(|i| &i.kernel_version),
