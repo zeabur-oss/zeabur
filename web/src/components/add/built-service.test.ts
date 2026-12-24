@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import { resolveBuilt, type Choices } from "@/components/add/built-service"
-import { newGitService } from "@/model/git-service"
+import { resolveBuilt, type Choices, type FoundFiles } from "@/components/add/built-service"
+import { newGitService, type GitService } from "@/model/git-service"
 import { parseEnv } from "@/model/image-service"
 
 const untouched: Choices = {
@@ -13,55 +13,104 @@ const untouched: Choices = {
   securitySet: false,
 }
 
-const resolve = (suffix: string | undefined, choices: Partial<Choices> = {}, publicUrl = true) =>
+const options = { deploy: true, port: true, publicUrl: true, secrets: true, volume: true }
+
+const resolve = ({
+  form = {},
+  choices = {},
+  found = { dockerfile: false },
+  suffix,
+}: {
+  form?: Partial<GitService>
+  choices?: Partial<Choices>
+  found?: FoundFiles
+  suffix?: string
+} = {}) =>
   resolveBuilt(
-    { ...newGitService(), publicUrl },
+    { ...newGitService(), ...form },
     { ...untouched, ...choices },
     {
       project: "shop",
       suggested: "web",
-      dockerfileFound: false,
-      folderDockerfile: false,
-      options: { deploy: true, port: true, publicUrl: true, secrets: true, volume: true },
+      found,
+      options,
       suffix,
       env: parseEnv(""),
       buildEnv: parseEnv(""),
     },
   )
 
+describe("how Zeabur builds what it found", () => {
+  test("a Dockerfile is built, on the first port it declares", () => {
+    const built = resolve({ found: { dockerfile: true, ports: [3000, 9090] } })
+    expect(built).toMatchObject({
+      automatic: true,
+      method: "dockerfile",
+      port: "3000",
+      portUnknown: false,
+    })
+  })
+
+  test("a folder without one is built by Railpack, on the port Zeabur sets", () => {
+    expect(resolve()).toMatchObject({
+      automatic: true,
+      method: "railpack",
+      port: "8080",
+      portUnknown: false,
+    })
+  })
+
+  test("a Dockerfile that declares no port leaves the port to the person", () => {
+    expect(resolve({ found: { dockerfile: true, ports: [] } })).toMatchObject({
+      port: "",
+      portUnknown: true,
+    })
+  })
+
+  test("files Zeabur could not read leave the method to the person", () => {
+    expect(resolve({ found: {} })).toMatchObject({ automatic: false, method: "railpack" })
+  })
+
+  test("the person's method wins over the Dockerfile", () => {
+    const found = { dockerfile: true, ports: [3000] }
+    const built = resolve({ found, choices: { methoded: true }, form: { method: "railpack" } })
+    expect(built).toMatchObject({ automatic: false, method: "railpack", port: "8080" })
+  })
+
+  test("another Dockerfile's port is not the one Zeabur read", () => {
+    const built = resolve({
+      found: { dockerfile: true, ports: [3000] },
+      choices: { methoded: true },
+      form: { method: "dockerfile", dockerfile: "docker/Dockerfile.prod" },
+    })
+    expect(built).toMatchObject({ port: "", portUnknown: true })
+  })
+})
+
 describe("the public domain of a Git or folder service", () => {
   test("starts on with the host filled in when the cluster has a domain suffix", () => {
-    const built = resolve("apps.example.com")
+    const built = resolve({ suffix: "apps.example.com" })
     expect(built.publicUrl).toBe(true)
     expect(built.host).toContain("apps.example.com")
   })
 
   test("starts off when the cluster has no domain suffix, so nothing asks for a host", () => {
-    expect(resolve(undefined).publicUrl).toBe(false)
+    expect(resolve().publicUrl).toBe(false)
   })
 
   test("follows the switch once the person turns it on or off", () => {
-    expect(resolve(undefined, { published: true }, true).publicUrl).toBe(true)
-    expect(resolve("apps.example.com", { published: true }, false).publicUrl).toBe(false)
+    const choices = { published: true }
+    expect(resolve({ choices, form: { publicUrl: true } }).publicUrl).toBe(true)
+    expect(
+      resolve({ choices, form: { publicUrl: false }, suffix: "apps.example.com" }).publicUrl,
+    ).toBe(false)
   })
 })
 
 describe("the security profile of an agent build", () => {
-  const agent = (folderDockerfile: boolean | undefined) =>
-    resolveBuilt(
-      { ...newGitService(), method: "agent" },
-      { ...untouched, methoded: true },
-      {
-        project: "shop",
-        suggested: "web",
-        dockerfileFound: folderDockerfile ?? false,
-        folderDockerfile,
-        options: { deploy: true, port: true, publicUrl: true, secrets: true, volume: true },
-        suffix: undefined,
-        env: parseEnv(""),
-        buildEnv: parseEnv(""),
-      },
-    ).security
+  const agent = (dockerfile?: boolean) =>
+    resolve({ found: { dockerfile }, choices: { methoded: true }, form: { method: "agent" } })
+      .security
 
   test("starts Strict when the agent writes the Dockerfile", () => {
     expect(agent(false)).toBe("restricted")
@@ -71,7 +120,7 @@ describe("the security profile of an agent build", () => {
     expect(agent(true)).toBe("baseline")
   })
 
-  test("starts Compatible when the form cannot see the files, as for a Git repository", () => {
-    expect(agent(undefined)).toBe("baseline")
+  test("starts Compatible when Zeabur could not see the files", () => {
+    expect(agent()).toBe("baseline")
   })
 })

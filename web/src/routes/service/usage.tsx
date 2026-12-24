@@ -42,6 +42,7 @@ import {
   type Split,
 } from "@/model/usage"
 import { claimMounts, measuredBy } from "@/model/volume-use"
+import { Requests, useRequests } from "@/routes/service/requests"
 import { Trend, TrendCard } from "@/routes/service/trend"
 import type { TrendGuide } from "@/routes/service/trend-mark"
 import { UsageBar } from "@/routes/service/usage-bar"
@@ -83,9 +84,10 @@ interface Past {
   split: Split
 }
 
-/** CPU and memory now and over time, with what is reserved, the maximum and the restarts, then
- * the volumes and each replica. */
+/** Requests, then CPU and memory now and over time, with what is reserved, the maximum and the
+ * restarts, then the volumes and each replica. */
 export function ServiceUsage({ project, service }: { project: string; service: Service }) {
+  const t = useT()
   const { range = "1h", split = "replica" } = route.useSearch()
   const history = useQuery(historyQuery(project, service.kind, service.name, range))
   const live = useLive(project, service)
@@ -95,12 +97,33 @@ export function ServiceUsage({ project, service }: { project: string; service: S
     range,
     split,
   }
+  const shown = past.state !== "not-installed" && past.state !== "refused"
+  // Traefik sends requests to Kubernetes Services, so a worker without one gets none.
+  const traffic = shown && service.endpointNames.length > 0
+  const requests = useRequests(project, service, range, traffic)
   return (
     <div className="flex flex-col gap-5">
       <MemoryWarning project={project} service={service} rows={live.rows} />
-      {past.state === "not-installed" || past.state === "refused" ? null : (
-        <Controls service={service} past={past} />
-      )}
+      {shown ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <RangeControl range={range} />
+          {traffic ? null : <SplitControl service={service} past={past} />}
+        </div>
+      ) : null}
+      {traffic ? (
+        <>
+          <Requests
+            project={project}
+            service={service}
+            requests={requests}
+            restarts={past.data?.restarts}
+            sayUnreadable={past.state === "installed" || past.state === "empty"}
+          />
+          <div className="flex justify-end empty:hidden">
+            <SplitControl service={service} past={past} />
+          </div>
+        </>
+      ) : null}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         {metrics.map((metric) => (
           <MetricCard key={metric} metric={metric} service={service} live={live} past={past} />
@@ -109,7 +132,10 @@ export function ServiceUsage({ project, service }: { project: string; service: S
       <Volumes project={project} service={service} />
       <Replicas service={service} live={live} />
       <HistoryMissing service={service} past={past} />
-      <Sources live={live} past={past} />
+      <div className="flex flex-col gap-1 type-meta text-secondary empty:hidden">
+        {requests.state === "counted" ? <p>{t("usage.requestsSource")}</p> : null}
+        <Sources live={live} past={past} />
+      </div>
     </div>
   )
 }
@@ -152,35 +178,44 @@ function MemoryWarning({
   )
 }
 
-function Controls({ service, past }: { service: Service; past: Past }) {
-  const t = useT()
+function useSetSearch() {
   const navigate = route.useNavigate()
-  const set = (patch: { range?: Range; split?: Split }) =>
+  return (patch: { range?: Range; split?: Split }) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
+}
+
+function RangeControl({ range }: { range: Range }) {
+  const t = useT()
+  const set = useSetSearch()
+  return (
+    <Segmented
+      label={t("usage.range")}
+      value={range}
+      onChange={(value) => set({ range: value === "1h" ? undefined : value })}
+      options={ranges.map((r) => ({ value: r, label: t(`usage.range.${r}`) }))}
+    />
+  )
+}
+
+/** Whether CPU and memory have a line per replica or their sum. Requests are counted per service. */
+function SplitControl({ service, past }: { service: Service; past: Past }) {
+  const t = useT()
+  const set = useSetSearch()
   const drawn = past.data ? seriesOf(past.data).memory.length : 0
   const splits =
     (past.state === "loading" || past.state === "installed") &&
     (past.split === "total" || Math.max(service.pods.length, drawn) > 1)
+  if (!splits) return null
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <Segmented
-        label={t("usage.range")}
-        value={past.range}
-        onChange={(value) => set({ range: value === "1h" ? undefined : value })}
-        options={ranges.map((r) => ({ value: r, label: t(`usage.range.${r}`) }))}
-      />
-      {splits ? (
-        <Segmented
-          label={t("usage.split")}
-          value={past.split}
-          onChange={(value) => set({ split: value === "replica" ? undefined : value })}
-          options={[
-            { value: "replica", label: t("usage.perReplica") },
-            { value: "total", label: t("usage.total") },
-          ]}
-        />
-      ) : null}
-    </div>
+    <Segmented
+      label={t("usage.split")}
+      value={past.split}
+      onChange={(value) => set({ split: value === "replica" ? undefined : value })}
+      options={[
+        { value: "replica", label: t("usage.perReplica") },
+        { value: "total", label: t("usage.total") },
+      ]}
+    />
   )
 }
 
@@ -561,7 +596,7 @@ function Sources({ live, past }: { live: Live; past: Past }) {
   const history = past.state === "installed" ? past.data : undefined
   if (live.state !== "installed" && !history) return null
   return (
-    <div className="flex flex-col gap-1 type-meta text-secondary">
+    <>
       {live.state === "installed" ? (
         <p className="flex items-center gap-1.5">
           {t("usage.liveSource")}
@@ -569,7 +604,7 @@ function Sources({ live, past }: { live: Live; past: Past }) {
         </p>
       ) : null}
       {history ? <HistorySource history={history} /> : null}
-    </div>
+    </>
   )
 }
 

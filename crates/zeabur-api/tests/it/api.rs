@@ -2400,6 +2400,7 @@ mod tests {
         own::<RevealedSecret>(&mut expected);
         own::<zeabur_api::projects::usage::ProjectUsage>(&mut expected);
         own::<zeabur_api::services::metrics::ServiceMetrics>(&mut expected);
+        own::<zeabur_api::services::requests::ServiceRequests>(&mut expected);
         own::<zeabur_api::settings::MetricsStoreSetting>(&mut expected);
         own::<zeabur_api::settings::MetricsStoreChange>(&mut expected);
         own::<zeabur_core::problem::Problem>(&mut expected);

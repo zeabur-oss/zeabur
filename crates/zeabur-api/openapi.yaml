@@ -2987,6 +2987,38 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/git/inspect":
+    post:
+      tags:
+      - projects
+      summary: |-
+        Looks for a `Dockerfile` in a public repository on GitHub, and reads the ports it declares.
+        Refused with `403` unless the person may create Deployments in the project.
+      operationId: inspectGitSource
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InspectSourceRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceInspection"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/github-app":
     get:
       tags:
@@ -5352,6 +5384,57 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkloadReleaseList"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/requests":
+    get:
+      tags:
+      - services
+      summary: |-
+        The requests Traefik sent to a service over the last hour, 6 hours, day or week, as you: how
+        many, how many were answered with a 5xx, and how fast. They come from the Request metrics
+        component of Zeabur Catalog, about 2 minutes late. The requests are those to the Kubernetes
+        Services that select the workload, so two workloads behind one Service have the same. Who may
+        read them: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+      operationId: getServiceRequests
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: "`deployment`, `statefulset`, `daemonset`, `job` or `cronjob` (any case)"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: range
+        in: query
+        description: "`1h` (the default, a point every 15 s), `6h` (1 min), `24h` (5 min) or `7d` (30 min)."
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceRequests"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "404":
           content:
             application/problem+json:
@@ -15034,6 +15117,25 @@ components:
           - $ref: "#/components/schemas/RegistryLogin"
             description: Credentials typed in, used instead of `pullSecret`.
           - type: "null"
+    InspectSourceRequest:
+      type: object
+      description: The part of a repository to look into.
+      required:
+      - url
+      properties:
+        branch:
+          type:
+          - string
+          - "null"
+          description: The branch; the default one without it.
+        directory:
+          type:
+          - string
+          - "null"
+          description: The folder to build, from the repository's root.
+        url:
+          type: string
+          description: The repository's address, `https://…`, `ssh://…` or `git@host:path`.
     InstallMethod:
       type: string
       description: How Zeabur was installed, which says how to upgrade it.
@@ -15602,6 +15704,23 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/ProjectBuildRun"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_RequestPoint:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/RequestPoint"
       - type: object
         required:
         - error
@@ -20167,9 +20286,9 @@ components:
           type: array
           items:
             type: string
-          description: >-
-            The projects that could not be read, or not all of them. Only in the cluster's
-            list.
+          description: |-
+            The projects that were not checked in full: a read of them failed or was refused, or the
+            lookup of a domain did not answer.
     Project:
       type: object
       description: >-
@@ -21808,6 +21927,48 @@ components:
           type: integer
           format: int32
           description: Ready (or, for a Job, succeeded) pods.
+    RequestLatency:
+      type: object
+      description: The time to answer, in seconds, as quantiles; none without a request.
+      properties:
+        p50:
+          type:
+          - number
+          - "null"
+          format: double
+          description: Half of the requests took at most this long.
+        p95:
+          type:
+          - number
+          - "null"
+          format: double
+          description: 95% of the requests took at most this long.
+    RequestPoint:
+      type: object
+      description: The requests of one step.
+      required:
+      - timestamp
+      - requests
+      - serverErrors
+      - latency
+      properties:
+        latency:
+          $ref: "#/components/schemas/RequestLatency"
+          description: How fast they were answered.
+        requests:
+          type: integer
+          format: int64
+          description: All requests.
+          minimum: 0
+        serverErrors:
+          type: integer
+          format: int64
+          description: Those answered with a 5xx.
+          minimum: 0
+        timestamp:
+          type: string
+          format: date-time
+          description: The end of the step.
     Requirement:
       type: object
       description: A component a template needs.
@@ -23318,6 +23479,60 @@ components:
           type: integer
           format: int64
           description: Seconds between two samples of a pod.
+    ServiceRequests:
+      type: object
+      description: |-
+        The requests Traefik sent to a service over a range. Connections from inside the cluster do
+        not pass Traefik and are not counted; neither are WebSocket connections.
+      required:
+      - id
+      - source
+      - range
+      - step
+      - end
+      - latency
+      - points
+      - errors
+      properties:
+        end:
+          type: string
+          format: date-time
+          description: "The time of the range's last step: the range is `range` long and ends here."
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The settings ConfigMap, when it could not be read.
+        id:
+          type: string
+          description: "`projects/{project}/services/{kind}/{name}/requests`."
+        lastCounted:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When requests were last counted in the project, whether or not there was one. Absent when
+            they never were in the last 7 days: the Request metrics component is not installed.
+        latency:
+          $ref: "#/components/schemas/RequestLatency"
+          description: How fast the range's requests were answered.
+        points:
+          $ref: "#/components/schemas/Listed_RequestPoint"
+          description: |-
+            One point per step in which requests were counted, oldest first. A counted step without a
+            request has a point with 0; one that was not counted has none. Not read: `404` when there
+            is no store, a refusal, else that it did not answer.
+        range:
+          $ref: "#/components/schemas/PrometheusRange"
+          description: The range.
+        source:
+          $ref: "#/components/schemas/HistorySource"
+          description: The store.
+        step:
+          type: integer
+          format: int64
+          description: Seconds between two points.
     ServiceRole:
       type: string
       description: What a service does for its project, for how a client groups and draws it.
@@ -23693,6 +23908,26 @@ components:
         teams:
           $ref: "#/components/schemas/Teams"
           description: How many teams share the cluster.
+    SourceInspection:
+      type: object
+      description: What the folder of a repository says about building it.
+      required:
+      - exposedPorts
+      properties:
+        dockerfile:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Whether the folder has a `Dockerfile`. Absent when Zeabur could not look: the repository is
+            private or not on GitHub, or GitHub did not answer.
+        exposedPorts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExposedPort"
+          description: |-
+            The ports the `Dockerfile` declares with `EXPOSE` in its last stage; empty when it declares
+            none or was not read.
     SourceKind:
       type: string
       description: |-
