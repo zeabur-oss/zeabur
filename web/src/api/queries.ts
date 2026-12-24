@@ -212,7 +212,7 @@ export const logsQuery = (project: string, pod: string, options: LogOptions) =>
     staleTime: 0,
   })
 
-export const CLUSTER_POLL = 30_000
+const CLUSTER_POLL = 30_000
 
 export const nodesQuery = queryOptions({
   queryKey: ["cluster", "nodes"],
