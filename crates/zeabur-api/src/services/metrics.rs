@@ -130,7 +130,7 @@ pub(crate) struct HistoryParams {
 }
 
 /// The `range` of a query string; `1h` when it names none.
-fn range(raw: Option<&str>) -> Result<PrometheusRange, ApiError> {
+pub(super) fn range(raw: Option<&str>) -> Result<PrometheusRange, ApiError> {
     match form_urlencoded::parse(raw.unwrap_or_default().as_bytes()).find(|(key, _)| key == "range")
     {
         None => Ok(PrometheusRange::default()),
@@ -263,6 +263,25 @@ async fn read_all(
     Ok((cpu, memory, restarts))
 }
 
+/// Zeabur Proxy as a way to the metrics store, when Zeabur has one and the store in use is the one
+/// the proxy reads.
+pub(super) fn through_proxy<'a>(
+    state: &'a AppState,
+    handoff: Option<&'a crate::access::Handoff>,
+    store: SettingSource,
+    project: &'a str,
+) -> Option<Source<'a>> {
+    match (&state.zeabur_proxy, handoff, store) {
+        (Some(proxy), Some(handoff), SettingSource::Default) => Some(Source::Proxy(
+            proxy.as_ref(),
+            &handoff.token,
+            project,
+            METRICS,
+        )),
+        _ => None,
+    }
+}
+
 /// What a service's pods used over the last hour, 6 hours, day or week, from the metrics store,
 /// as you: CPU (nanocores) and memory (the working set, bytes) per pod, and restarts when the
 /// store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
@@ -326,15 +345,7 @@ pub(crate) async fn get(
         errors: store.stored.errors.clone().into_iter().collect(),
     };
     let direct = Source::Store(store.read(cluster.as_ref(), state.store_http.as_ref()));
-    let through_proxy = match (&state.zeabur_proxy, &handoff, store.source) {
-        (Some(proxy), Some(handoff), SettingSource::Default) => Some(Source::Proxy(
-            proxy.as_ref(),
-            &handoff.token,
-            project.as_str(),
-            METRICS,
-        )),
-        _ => None,
-    };
+    let through_proxy = through_proxy(&state, handoff.as_ref(), store.source, &project);
     let (readings, proxied) = read(through_proxy, direct, |source| {
         Box::pin(read_all(source, &queries, range, &times))
     })

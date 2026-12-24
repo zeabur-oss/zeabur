@@ -6,9 +6,10 @@
 //! the cause once, with its fault ([`Fault`]: a component, fixed by its owner, or the cluster,
 //! fixed by an administrator) and the services and domains it reaches.
 //!
-//! **Services.** Services of one project that fail the same way are one problem. A service that a
-//! cause in the cluster reaches keeps the problems of its own, which that cause does not explain.
-//! One that is still rolling out has none yet.
+//! **Services.** Services of one project that fail the same way are one problem, and so is each
+//! domain that does not lead to them. A service that a cause in the cluster reaches keeps the
+//! problems of its own, which that cause does not explain. One that is still rolling out has none
+//! yet.
 //!
 //! **Components.** A component is recognised by the labels its chart or manifest gives its
 //! workload, the way Zeabur Catalog detects an installation:
@@ -291,6 +292,9 @@ pub struct Reach<'a> {
     pub project: &'a Project,
     /// The namespace as read: its Ingresses and pods.
     pub snapshot: &'a Snapshot,
+    /// What keeps the addresses of a service from working ([`crate::trace_diagnoses`]), by the
+    /// service's id.
+    pub addresses: &'a BTreeMap<String, Vec<Diagnosis>>,
 }
 
 /// A cause in the cluster, with the diagnoses it explains.
@@ -336,7 +340,7 @@ pub fn problems(
         out.push(cause.problem);
     }
     for reach in projects {
-        out.extend(of_services(reach.project, &explained));
+        out.extend(of_services(reach, &explained));
     }
     out
 }
@@ -372,13 +376,16 @@ const fn severity_name(severity: DiagnosisSeverity) -> &'static str {
 }
 
 /// The same for diagnoses of one severity and cause whose values differ only where they
-/// name the service itself.
+/// name the service itself. A domain's DNS is a problem of that domain alone.
 fn cause_key(diagnosis: &Diagnosis) -> String {
     let shared: Vec<String> = diagnosis
         .cause
         .params
         .iter()
-        .filter(|(name, _)| !OWN_VALUES.contains(&name.as_str()))
+        .filter(|(name, _)| {
+            !OWN_VALUES.contains(&name.as_str())
+                || (name.as_str() == "address" && diagnosis.kind == DiagnosisKind::Domain)
+        })
         .map(|(name, value)| format!("{name}={value}"))
         .collect();
     format!(
@@ -391,7 +398,11 @@ fn cause_key(diagnosis: &Diagnosis) -> String {
 
 /// Whether `cause` names its service in another way than by its container, which a client can say
 /// for every service at once.
-fn names_service(cause: &Message) -> bool {
+fn names_service(Diagnosis { kind, cause, .. }: &Diagnosis) -> bool {
+    // The services behind one domain share it.
+    if *kind == DiagnosisKind::Domain {
+        return false;
+    }
     !cause.params.contains_key("container")
         || cause.params.keys().any(|name| {
             OWN_VALUES.contains(&name.as_str())
@@ -399,21 +410,29 @@ fn names_service(cause: &Message) -> bool {
         })
 }
 
-/// The problems of `project`'s own services, without the diagnoses in `explained`.
-fn of_services(project: &Project, explained: &Explained) -> Vec<ListedProblem> {
+/// Whether what is wrong with `service` is listed: not while it is rolling out. A Job with a
+/// controller is that object's run, not a service: a CronJob, a build and a backup each tell their
+/// own failure.
+#[must_use]
+pub fn has_problems(service: &Service) -> bool {
+    service.status.health != Health::Progress
+        && !zeabur_graph::OwnerGraph::is_owned_job(&service.workload)
+}
+
+/// The problems of a project's own services, without the diagnoses in `explained`. What keeps an
+/// address from working is left out when a component causes it: that component's problem has it.
+fn of_services(reach: &Reach<'_>, explained: &Explained) -> Vec<ListedProblem> {
+    let project = reach.project;
     let mut found: BTreeMap<String, ListedProblem> = BTreeMap::new();
     for service in &project.services {
-        // A Job with a controller is that object's run, not a service: a CronJob, a build and a
-        // backup each tell their own failure.
-        if service.status.health == Health::Progress
-            || zeabur_graph::OwnerGraph::is_owned_job(&service.workload)
-        {
+        if !has_problems(service) {
             continue;
         }
-        for (at, diagnosis) in service.diagnoses.iter().enumerate() {
-            if explained.contains(&(service.id.clone(), at)) {
-                continue;
-            }
+        let own = service.diagnoses.iter().enumerate();
+        let own = own.filter(|(at, _)| !explained.contains(&(service.id.clone(), *at)));
+        let addresses = reach.addresses.get(&service.id).into_iter().flatten();
+        let addresses = addresses.filter(|d| d.caused_by.is_none());
+        for diagnosis in own.map(|(_, d)| d).chain(addresses) {
             let key = cause_key(diagnosis);
             let problem = found.entry(key.clone()).or_insert_with(|| ListedProblem {
                 id: format!("projects/{}/problems/{key}", project.namespace),
@@ -435,7 +454,7 @@ fn of_services(project: &Project, explained: &Explained) -> Vec<ListedProblem> {
     let mut out: Vec<ListedProblem> = found.into_values().collect();
     for problem in &mut out {
         problem.services.sort();
-        problem.names_one = problem.services.len() > 1 && names_service(&problem.diagnosis.cause);
+        problem.names_one = problem.services.len() > 1 && names_service(&problem.diagnosis);
     }
     out
 }
@@ -932,7 +951,16 @@ mod tests {
         project: &Project,
         snapshot: &Snapshot,
     ) -> Vec<ListedProblem> {
-        let mut found = problems(components, nodes, &[], &[Reach { project, snapshot }]);
+        let mut found = problems(
+            components,
+            nodes,
+            &[],
+            &[Reach {
+                project,
+                snapshot,
+                addresses: &BTreeMap::new(),
+            }],
+        );
         rank(&mut found);
         found
     }
@@ -1049,6 +1077,7 @@ mod tests {
         let reach = [Reach {
             project: &project,
             snapshot: &other,
+            addresses: &BTreeMap::new(),
         }];
         for order in [[traefik.clone(), nginx.clone()], [nginx, traefik]] {
             let found = problems(&order, &[], &classes, &reach);
@@ -1216,6 +1245,55 @@ mod tests {
     }
 
     #[test]
+    fn each_domain_is_a_problem_of_its_own_and_a_component_keeps_what_it_causes() {
+        let missing = |domain: &str, service: &str| {
+            diagnosis(
+                DiagnosisKind::Domain,
+                Message::new("diagnosis.domain.cause.missing")
+                    .with("service", service)
+                    .with("address", domain),
+                Message::new("diagnosis.domain.why.missing"),
+                &[],
+            )
+        };
+        let id = |name: &str| format!("projects/shop/services/deployment/{name}");
+        let mut by_component = missing("c.example.test", "b");
+        by_component.kind = DiagnosisKind::Unreachable;
+        by_component.caused_by = Some(ComponentKind::IngressController.problem());
+        let addresses = BTreeMap::from([
+            (
+                id("a"),
+                vec![
+                    missing("a.example.test", "a"),
+                    missing("b.example.test", "a"),
+                ],
+            ),
+            (id("b"), vec![missing("b.example.test", "b"), by_component]),
+        ]);
+        let (project, snapshot) = (failing(vec![vec![], vec![]]), shop());
+        let reach = Reach {
+            project: &project,
+            snapshot: &snapshot,
+            addresses: &addresses,
+        };
+        let found = problems(&[], &[], &[], &[reach]);
+        let told: Vec<(&str, Vec<&str>, bool)> = found
+            .iter()
+            .map(|p| {
+                let domain = p.diagnosis.cause.params["address"].as_str();
+                (domain, names(p), p.names_one)
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("a.example.test", vec!["a"], false),
+                ("b.example.test", vec!["a", "b"], false),
+            ]
+        );
+    }
+
+    #[test]
     fn a_service_that_is_rolling_out_has_no_problem_yet() {
         let mut project = failing(vec![vec![crash("a", "1", &["a-1"])]]);
         project.services[0].status.health = Health::Progress;
@@ -1240,6 +1318,7 @@ mod tests {
             &[Reach {
                 project: &project,
                 snapshot: &snapshot,
+                addresses: &BTreeMap::new(),
             }],
         );
         assert_eq!(found[0].domains, Vec::<String>::new());
