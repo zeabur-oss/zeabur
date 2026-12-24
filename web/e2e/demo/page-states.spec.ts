@@ -128,6 +128,29 @@ test("a project's page reads on until the cluster answers in full", async ({ pag
   expect(reads).toEqual(done)
 })
 
+test("a database that could not be read shows once the cluster answers", async ({ page }) => {
+  await page.clock.install()
+  const url = "**/api/v1/projects/internal-tools/databases"
+  let reads = 0
+  await page.route(url, async (route) => {
+    reads += 1
+    await route.abort()
+  })
+  await countReads(page, "internal-tools", () => ({}))
+  await page.goto("/projects/internal-tools")
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  // The first read and its retries.
+  await expect(async () => {
+    await page.clock.runFor(5_000)
+    expect(reads).toBeGreaterThan(3)
+  }).toPass()
+
+  await page.unroute(url)
+  const answered = page.waitForResponse(url)
+  await page.clock.runFor(30_000)
+  expect((await answered).ok()).toBe(true)
+})
+
 test("a project's page where nothing moves reads again when the person comes back", async ({
   page,
 }) => {

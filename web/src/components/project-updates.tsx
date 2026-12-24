@@ -1,26 +1,16 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 
-import { isUnreachable, type Schemas } from "@/api/client"
 import {
   changedRecently,
   databasesQuery,
   objectStorageQuery,
-  POLL,
   projectQuery,
   refreshFollowers,
+  soon,
+  starting,
 } from "@/api/queries"
 import { usePageVisible } from "@/lib/page-visible"
-
-interface Read {
-  errors: Schemas.Status[]
-}
-
-/** Part of it got no answer, as opposed to a refusal: the next read may say what this one cannot. */
-const partlyFailed = (read?: Read) => read?.errors.some((error) => error.code >= 500) ?? false
-
-const starting = (list?: Read & { items: { status: { health: Schemas.Health } }[] }) =>
-  list?.items.some((item) => item.status.health === "progress") || partlyFailed(list)
 
 /**
  * Keeps an open project page up to date: every few seconds while something in the project is on
@@ -28,25 +18,25 @@ const starting = (list?: Read & { items: { status: { health: Schemas.Health } }[
  * person comes back to the tab.
  */
 export function ProjectUpdates({ project }: { project: string }) {
-  const every = (moves?: boolean) => (moves || changedRecently(project) ? POLL : false)
+  const recent = () => changedRecently(project)
   // Databases and object stores start before the project has a workload of theirs.
   const databases = useQuery({
     ...databasesQuery(project),
-    refetchInterval: ({ state }) => every(starting(state.data)),
+    refetchInterval: ({ state }) =>
+      soon(state, recent() || starting(state.data?.items), state.data?.errors),
   }).data
   const stores = useQuery({
     ...objectStorageQuery(project),
-    refetchInterval: ({ state }) => every(starting(state.data)),
+    refetchInterval: ({ state }) =>
+      soon(state, recent() || starting(state.data?.items), state.data?.errors),
   }).data
-  const started = starting(databases) || starting(stores)
+  const started = starting(databases?.items) || starting(stores?.items)
   const document = useQuery({
     ...projectQuery(project),
     select: undefined,
     refetchOnWindowFocus: true,
     refetchInterval: ({ state }) =>
-      every(
-        started || state.data?.inProgress || partlyFailed(state.data) || isUnreachable(state.error),
-      ),
+      soon(state, recent() || started || state.data?.inProgress, state.data?.errors),
   }).data
   const visible = usePageVisible()
 

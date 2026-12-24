@@ -6,7 +6,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query"
 
-import { ApiError, type Schemas } from "@/api/client"
+import { ApiError, isUnreachable, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 
 /** `setTimeout` fires at once for a delay above 2^31 - 1 ms. */
@@ -103,7 +103,19 @@ export const projectPlanQuery = (project: string, ask: { changes: Schemas.Change
     ...reviewOnce,
   })
 
-export const POLL = 5_000
+const POLL = 5_000
+
+/**
+ * When to read what a project's page shows again on its own: soon while it `moves`, and while the
+ * last read got no answer, in full or in part (`errors`). A refusal is an answer. Else the page
+ * waits for a change of the project (`ProjectUpdates`).
+ */
+export const soon = (
+  { error }: { error: unknown },
+  moves = false,
+  errors: Schemas.Status[] = [],
+): number | false =>
+  moves || isUnreachable(error) || errors.some((e) => e.code >= 500) ? POLL : false
 
 export interface PollOptions {
   poll?: boolean
@@ -147,6 +159,10 @@ export const projectQuery = (project: string) =>
     select: withoutOwnedJobs,
   })
 
+/** Whether one of a project's databases or object stores is on its way. */
+export const starting = (items: { status: { health: Schemas.Health } }[] = []) =>
+  items.some((item) => item.status.health === "progress")
+
 /** What changes with a project's objects, so it is read again when they changed. */
 const followers = new Set<unknown>([
   "alerts",
@@ -182,6 +198,8 @@ export const eventsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "events"],
     queryFn: async ({ signal }) => await zeabur.listProjectEvents(project, undefined, { signal }),
+    refetchInterval: ({ state }) => soon(state),
+    refetchIntervalInBackground: false,
   })
 
 /** The templates deployed in a project, with what each install was given. */
@@ -646,7 +664,7 @@ export const traceQuery = (project: string, kind: string, name: string) =>
       await zeabur.traceService(project, kind.toLowerCase(), name, { signal }),
     // A new domain works once its DNS record and its certificate are there; no object tells.
     refetchInterval: (query) =>
-      query.state.data?.routes.some((r) => r.status !== "ok") ? 15_000 : false,
+      query.state.data?.routes.some((r) => r.status !== "ok") ? 15_000 : soon(query.state),
     refetchIntervalInBackground: false,
   })
 
@@ -659,7 +677,7 @@ export const rolloutQuery = (project: string, kind: string, name: string) =>
     refetchInterval: (query) =>
       query.state.data?.status === "progressing" || query.state.data?.status === "waitsForDeletion"
         ? 2_000
-        : false,
+        : soon(query.state),
     refetchIntervalInBackground: false,
   })
 
@@ -678,12 +696,16 @@ export const serviceTimelineQuery = (project: string, kind: string, name: string
     queryKey: ["project", project, "timeline", kind, name],
     queryFn: async ({ signal }) =>
       await zeabur.getServiceTimeline(project, kind.toLowerCase(), name, { signal }),
+    refetchInterval: ({ state }) => soon(state),
+    refetchIntervalInBackground: false,
   })
 
 export const projectTimelineQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "timeline"],
     queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, { signal }),
+    refetchInterval: ({ state }) => soon(state),
+    refetchIntervalInBackground: false,
   })
 
 /** A service's problems, trace, events and previous logs as one text, read when it is copied. */
@@ -700,6 +722,8 @@ export const projectProblemsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "problems"],
     queryFn: async ({ signal }) => await zeabur.listProjectProblems(project, { signal }),
+    refetchInterval: ({ state }) => soon(state, false, state.data?.errors),
+    refetchIntervalInBackground: false,
   })
 
 /** What is wrong in the cluster and in every project the person may read. The server reads every
@@ -725,7 +749,7 @@ export const buildsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "builds"],
     queryFn: async ({ signal }) => await zeabur.getProjectBuilds(project, { signal }),
-    refetchInterval: (query) => (query.state.data?.building ? POLL : false),
+    refetchInterval: ({ state }) => soon(state, state.data?.building),
     refetchIntervalInBackground: false,
   })
 
@@ -741,10 +765,11 @@ export const backupsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "backups"],
     queryFn: async ({ signal }) => await zeabur.getProjectBackups(project, { signal }),
-    refetchInterval: (query) =>
-      query.state.data?.coverage.some((c) => c.points.some((run) => run.outcome === "running"))
-        ? POLL
-        : false,
+    refetchInterval: ({ state }) =>
+      soon(
+        state,
+        state.data?.coverage.some((c) => c.points.some((run) => run.outcome === "running")),
+      ),
     refetchIntervalInBackground: false,
   })
 
@@ -752,6 +777,8 @@ export const projectAlertsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "alerts"],
     queryFn: async ({ signal }) => await zeabur.getProjectAlerts(project, { signal }),
+    refetchInterval: ({ state }) => soon(state),
+    refetchIntervalInBackground: false,
   })
 
 export const clusterAlertsQuery = queryOptions({
@@ -765,6 +792,8 @@ export const databasesQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "databases"],
     queryFn: async ({ signal }) => await zeabur.getProjectDatabases(project, { signal }),
+    refetchInterval: ({ state }) => soon(state, starting(state.data?.items), state.data?.errors),
+    refetchIntervalInBackground: false,
   })
 
 export const networkPresetsQuery = (project: string, service: string) =>
@@ -913,4 +942,6 @@ export const objectStorageQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "object-storage"],
     queryFn: async ({ signal }) => await zeabur.getProjectObjectStorage(project, { signal }),
+    refetchInterval: ({ state }) => soon(state, starting(state.data?.items), state.data?.errors),
+    refetchIntervalInBackground: false,
   })
