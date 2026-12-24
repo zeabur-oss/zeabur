@@ -59,12 +59,12 @@ const amountOf = (resources: Schemas.Resources, resource: Resource) =>
 
 function useAmounts() {
   const t = useT()
-  const { cpu, cores, memory, percent } = useQuantityFormat()
+  const { cpu, cores, memory, share } = useQuantityFormat()
   return {
     used: (resource: Resource, value: number) => (resource === "cpu" ? cpu(value) : memory(value)),
     whole: (resource: Resource, value: number) =>
       resource === "cpu" ? t("usage.cores", cores(value)) : memory(value),
-    share: (ratio: number) => (ratio > 0 && ratio < 0.01 ? `<${percent(0.01)}` : percent(ratio)),
+    share,
   }
 }
 
@@ -225,7 +225,7 @@ function UseBar({
           <span>
             {used} / {all}
           </span>
-          <span>{t("clusterUsage.ofCluster", share)}</span>
+          <span>{t("projects.ofCluster", share)}</span>
         </span>
       }
     >
@@ -463,7 +463,7 @@ function OrderChoice({
     <Select
       value={order}
       onValueChange={onChange}
-      aria-label={t("clusterUsage.sort")}
+      aria-label={t("projects.sort")}
       className="max-sm:flex-1"
       items={orders.map((value) => ({ value, label: t(`projects.order.${value}`) }))}
     />

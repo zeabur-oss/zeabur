@@ -7,14 +7,13 @@ import { folded, hasNews } from "@/model/alerts"
 import { GapList } from "@/components/gaps"
 import { FoldedRows, PageState, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
-import { worstOf } from "@/model/severity"
 import { ClusterProblem } from "@/components/cluster-problem"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { AttentionEntry, useAttention } from "@/routes/cluster/attention"
 import { HealthSection } from "@/routes/cluster/health"
-import { NodesSection } from "@/routes/cluster/nodes"
 import { UsageSection } from "@/routes/cluster/usage"
 import { Section } from "@/routes/cluster/section"
+import { ServersSection } from "@/routes/cluster/servers"
 
 export function ClusterPage() {
   return (
@@ -22,7 +21,7 @@ export function ClusterPage() {
       <Attention />
       <ClusterGaps />
       <HealthSection />
-      <NodesSection />
+      <ServersSection />
       <UsageSection />
       <NodeAlerts />
     </ClusterFrame>
@@ -81,43 +80,36 @@ function useRows() {
   }
 }
 
+/** What to say while nothing is listed. */
+const quietWords = (checked: boolean, unreachable: boolean) => {
+  if (checked) return "cluster.allClear"
+  return unreachable ? "cluster.cannotCheck" : "cluster.notChecked"
+}
+
 function Attention() {
   const t = useT()
   const { rows, pending, checked, unreachable } = useRows()
   if (pending) return null
-  const worst = rows.length > 0 ? worstOf(rows.map((row) => row.health)) : undefined
+  if (rows.length === 0)
+    return (
+      <PageState health={checked ? "ok" : "idle"} sentence={t(quietWords(checked, unreachable))} />
+    )
   return (
-    <>
-      <PageState
-        health={worst ?? (checked ? "ok" : "idle")}
-        sentence={
-          worst
-            ? t("cluster.state.items", rows.length)
-            : checked
-              ? t("cluster.allClear")
-              : unreachable
-                ? t("cluster.cannotCheck")
-                : t("cluster.notChecked")
-        }
-      />
-      {worst ? (
-        <Section id="cluster-attention" title={t("attention.title")} count={rows.length}>
-          <Sheet>
-            <FoldedRows items={rows} limit={ATTENTION_SHOWN} keyOf={(row) => row.key}>
-              {(row) =>
-                "item" in row ? (
-                  <AttentionEntry item={row.item} />
-                ) : (
-                  <ClusterProblem problem={row.problem} on="cluster" />
-                )
-              }
-            </FoldedRows>
-            {checked ? null : (
-              <p className="px-5 py-3 type-meta text-secondary">{t("cluster.notChecked")}</p>
-            )}
-          </Sheet>
-        </Section>
-      ) : null}
-    </>
+    <Section id="cluster-attention" title={t("attention.title")} count={rows.length}>
+      <Sheet>
+        <FoldedRows items={rows} limit={ATTENTION_SHOWN} keyOf={(row) => row.key}>
+          {(row) =>
+            "item" in row ? (
+              <AttentionEntry item={row.item} />
+            ) : (
+              <ClusterProblem problem={row.problem} on="cluster" />
+            )
+          }
+        </FoldedRows>
+        {checked ? null : (
+          <p className="px-5 py-3 type-meta text-secondary">{t("cluster.notChecked")}</p>
+        )}
+      </Sheet>
+    </Section>
   )
 }
