@@ -76,29 +76,32 @@ function Head({ title }: { title: string }) {
   )
 }
 
-/** The copies of the template in the project, and the one the form upgrades: none while it makes a
- * new one. */
-function useCopies(project: string, template: AppTemplate) {
-  const installs = useQuery(deployedTemplatesQuery(project))
-  const [instance, setInstance] = useState<string>()
-  const [creating, setCreating] = useState(false)
-  const copies = (installs.data?.items ?? []).filter((d) => d.template === template.id)
-  const chosen = copies.find((d) => d.instance === instance) ?? copies.at(0)
-  return {
-    pending: installs.isPending,
-    copies,
-    installed: creating ? undefined : chosen,
-    setInstance,
-    setCreating,
-  }
-}
-
-/** Deploys the template, or upgrades the copy the project holds. A template with a name of its own
- * can be deployed again; any other has one copy in a project, so its form is the upgrade's. */
+/** Deploys the template, or upgrades the copy the project holds. */
 function Copies({ project, template }: { project: string; template: AppTemplate }) {
   const t = useT()
-  const { pending, copies, installed, setInstance, setCreating } = useCopies(project, template)
-  if (pending) return <LoadingRows label={t("common.loading")} rows={4} />
+  const installs = useQuery({ ...deployedTemplatesQuery(project), refetchOnMount: "always" })
+  if (!installs.isFetchedAfterMount) return <LoadingRows label={t("common.loading")} rows={4} />
+  const copies = (installs.data?.items ?? []).filter((d) => d.template === template.id)
+  return <CopyForm project={project} template={template} found={copies} />
+}
+
+/** A template with a name of its own can be deployed again; any other has one copy in a project, so
+ * its form is the upgrade's. The copies are those the page opened with (`found`): the one a deploy
+ * makes does not turn its form into an upgrade. */
+function CopyForm({
+  project,
+  template,
+  found,
+}: {
+  project: string
+  template: AppTemplate
+  found: DeployedTemplate[]
+}) {
+  const t = useT()
+  const [copies] = useState(found)
+  const [instance, setInstance] = useState(copies.at(0)?.instance)
+  const [creating, setCreating] = useState(false)
+  const installed = creating ? undefined : copies.find((d) => d.instance === instance)
   return (
     <>
       <Head title={t(installed ? "add.templateUpgrade" : "add.templateDeploy", template.name)} />
@@ -113,7 +116,7 @@ function Copies({ project, template }: { project: string; template: AppTemplate 
       ) : null}
       {installed ? (
         <UpgradeTemplate
-          key={`${installed.instance}/${installed.releaseRevision ?? ""}`}
+          key={installed.instance}
           project={project}
           template={template}
           installed={installed}

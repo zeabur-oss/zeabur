@@ -119,7 +119,7 @@ export function RequiredFields({
     <>
       {copyName ? <TemplateField input={copyName} inputs={inputs} /> : null}
       {template.main && !upgrading ? <DisplayNameField inputs={inputs} /> : null}
-      {template.needsDomain ? <DomainField inputs={inputs} /> : null}
+      {template.needsDomain ? <DomainField inputs={inputs} upgrading={upgrading} /> : null}
       {required.length > 0 ? (
         <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
           {required.map((input) => (
@@ -264,14 +264,20 @@ function DisplayNameField({ inputs: { template, name, setName } }: { inputs: Tem
   )
 }
 
-function DomainField({ inputs: { host, setHost, domains, shown } }: { inputs: TemplateInputs }) {
+function DomainField({
+  inputs: { host, setHost, domains, shown },
+  upgrading,
+}: {
+  inputs: TemplateInputs
+  upgrading?: boolean
+}) {
   const t = useT()
-  const suffixed = !!domains.suffixes?.length
+  const ready = domains.suffixes?.some((suffix) => host.endsWith(`.${suffix}`))
   const problem = shown?.domain
   return (
     <FormField
       label={t("deploy.domain")}
-      hint={t(suffixed ? "deploy.domainReady" : "deploy.domainOwn")}
+      hint={upgrading ? undefined : t(ready ? "deploy.domainReady" : "deploy.domainOwn")}
       errors={problem ? [t(`add.problem.host.${problem}`)] : []}
     >
       <TrimmedInput

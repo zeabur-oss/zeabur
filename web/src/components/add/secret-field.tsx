@@ -105,6 +105,7 @@ function SecretChoice({ template, input, value, fresh, secrets, problem, onChang
     >
       <Select
         size="sm"
+        className="w-full"
         value={fresh ? NEW : value}
         onValueChange={(choice) =>
           choice === NEW
