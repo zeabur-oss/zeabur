@@ -170,6 +170,7 @@ function usePlan(
         <RefusedPlan
           error={plan.error}
           where={hooks?.where}
+          again={!!reviewed}
           uncertain={uncertain}
           ask={ask}
           reopen={reopen}
@@ -388,6 +389,7 @@ function Since({
 function RefusedPlan({
   error,
   where,
+  again,
   uncertain,
   ask,
   reopen,
@@ -395,6 +397,8 @@ function RefusedPlan({
 }: {
   error: unknown
   where: PlanHooks["where"]
+  /** The plan was made after an apply that did not finish. */
+  again: boolean
   uncertain?: Uncertain
   ask: PlanAsk
   reopen: (ask: PlanAsk) => void
@@ -406,8 +410,8 @@ function RefusedPlan({
   return (
     <div className="flex flex-col gap-3">
       {place ? <p className="type-meta text-muted-foreground">{place}</p> : null}
-      {uncertain ? (
-        <RefusedAgain uncertain={uncertain} refusal={problem} ask={ask} reopen={reopen} />
+      {again ? (
+        <RefusedAgain uncertain={uncertain} error={error} ask={ask} reopen={reopen} />
       ) : (
         <Problem error={error} />
       )}

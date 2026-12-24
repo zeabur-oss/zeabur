@@ -1,6 +1,7 @@
 // What an apply that stopped had done, from the members the server sends with its problem, never
 // from the wording of `detail`.
 import type { Problem, Schemas } from "@/api/client"
+import { deletionAt } from "@/model/undo"
 
 type Written = Schemas.AppliedObject
 
@@ -66,6 +67,16 @@ export function verdictOfRefusal(
   return undefined
 }
 
+/** The changes without the one that `refusal` says is about an object already gone, or already
+ * there; `undefined` for another refusal, or when no other change is left. */
+export function withoutRefused(changes: readonly Schemas.Change[], refusal: Problem) {
+  const index = refusal.at?.change
+  if (index === undefined || !["not-found", "already-exists"].includes(refusal.kind))
+    return undefined
+  const others = changes.filter((_, i) => i !== index)
+  return others.length > 0 ? others : undefined
+}
+
 /** The write whose answer was lost, and the change that asks for it in the new plan. */
 export interface Uncertain {
   object: Written
@@ -77,27 +88,77 @@ const same = (a: Written, { target }: Schemas.PlannedObject) =>
 
 /** What an apply of `plan` that stopped leaves to do. */
 export interface Rest {
-  /** The changes without the creations the cluster confirmed, which a new plan would refuse. */
+  /** Empty when nothing is left, or when it cannot be asked for again without what is done. */
   changes: Schemas.Change[]
   uncertain?: Uncertain
   /** The objects after the write it stopped at, which were not sent. */
   notSent: Schemas.PlanTarget[]
 }
 
+/** A change, and the objects of the plan it stands for where the plan says. */
+interface Part {
+  change: Schemas.Change
+  objects: Schemas.PlannedObject[]
+}
+
+/**
+ * A plan of a creation refuses an object that is there, and one of a deletion an object that is
+ * gone. So a creation or deletion that is partly done is asked for again object by object, as it
+ * was reviewed. Any other change is planned again whole, and leaves what already is as asked.
+ */
 export function restOf(changes: readonly Schemas.Change[], plan: Planned, problem: Problem): Rest {
   const { done, uncertain } = effectsOf(problem) ?? { done: [] }
   const isDone = (object: Schemas.PlannedObject) => done.some((written) => same(written, object))
-  const kept = [...changes.keys()].filter((index) => {
-    const created = plan.objects.filter((object) => object.change === index)
-    return created.length === 0 || !created.every(isDone)
+  const deleting = [...done, uncertain].some((written) => written?.verb === "delete")
+  const parts = changes.map((change, index): Part[] | undefined => {
+    if (change.op === "delete" && deleting) return []
+    const objects = plan.objects.filter((object) => object.change === index)
+    const left = objects.filter((object) => !isDone(object))
+    const whole = [{ change, objects }]
+    if (objects.length < 2) return objects.length === left.length ? whole : []
+    const touched =
+      objects.length > left.length || objects.some((o) => uncertain && same(uncertain, o))
+    if (!touched) return whole
+    return eachCreated(left) ?? (left.length === objects.length ? whole : undefined)
   })
-  const planned = uncertain && plan.objects.find((object) => same(uncertain, object))
-  const at = kept.length === 1 ? 0 : kept.indexOf(planned?.change ?? -1)
+  const deletions = deleting
+    ? plan.objects
+        .filter((object) => object.write.type === "delete" && !isDone(object))
+        .map((object) => ({ change: deletionAt(object.target), objects: [object] }))
+    : []
+  const known = parts.every((part) => part !== undefined) ? [...parts.flat(), ...deletions] : []
+  const at = known.findIndex(
+    ({ objects }) => uncertain && objects.some((object) => same(uncertain, object)),
+  )
   return {
-    changes: kept.flatMap((index) => changes[index] ?? []),
-    uncertain: uncertain && { object: uncertain, change: at < 0 ? undefined : at },
+    changes: known.map(({ change }) => change),
+    uncertain: uncertain && {
+      object: uncertain,
+      change: at >= 0 ? at : known.length === 1 ? 0 : undefined,
+    },
     notSent: problem.failed
       ? plan.objects.slice(problem.failed.step + 1).map(({ target }) => target)
       : [],
   }
 }
+
+/** A creation of each object; `undefined` when the apply was to fill one in, such as a generated
+ * password, which the plan shows only as a stand-in. */
+function eachCreated(objects: Schemas.PlannedObject[]): Part[] | undefined {
+  const parts = objects.flatMap((object) =>
+    object.write.type === "create" && !object.fills?.length
+      ? [{ change: { op: "create" as const, object: object.write.body }, objects: [object] }]
+      : [],
+  )
+  return parts.length === objects.length ? parts : undefined
+}
+
+const creations = new Set<Schemas.Change["op"]>([
+  "create",
+  "createBuiltService",
+  "createImageService",
+])
+
+/** Whether `changes` only create objects, so deleting what they created takes them back. */
+export const onlyCreates = (changes: readonly Schemas.Change[]) =>
+  changes.every(({ op }) => creations.has(op))

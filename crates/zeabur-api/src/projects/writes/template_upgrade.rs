@@ -207,8 +207,7 @@ async fn plan_object(
     }
     let (resource_version, uid) = found
         .as_ref()
-        .map(|f| (f.metadata.resource_version.clone(), f.metadata.uid.clone()))
-        .unwrap_or_default();
+        .map_or_default(|f| (f.metadata.resource_version.clone(), f.metadata.uid.clone()));
     Ok(PlannedObject {
         target: Target {
             api_version: target.api_version,
@@ -251,9 +250,8 @@ fn generated_write(
     fills: Vec<Fill>,
 ) -> PlannedObject {
     let exists = found.is_some();
-    let (resource_version, uid) = found
-        .map(|f| (f.metadata.resource_version, f.metadata.uid))
-        .unwrap_or_default();
+    let (resource_version, uid) =
+        found.map_or_default(|f| (f.metadata.resource_version, f.metadata.uid));
     if !fills.is_empty()
         && let Some(version) = &resource_version
         && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)

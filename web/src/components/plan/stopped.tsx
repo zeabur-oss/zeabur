@@ -2,14 +2,21 @@
 // until the person closes it.
 import WarningCircleIcon from "~icons/ph/warning-circle"
 
-import type { Problem as ProblemBody, Schemas } from "@/api/client"
+import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
 import { fallback } from "@/components/plan/shell"
 import type { PlanAsk } from "@/components/plan/planner"
 import type { Reviewed } from "@/components/plan/replan"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { restOf, verdictOf, verdictOfRefusal, type Uncertain } from "@/model/effects"
+import {
+  onlyCreates,
+  restOf,
+  verdictOf,
+  verdictOfRefusal,
+  withoutRefused,
+  type Uncertain,
+} from "@/model/effects"
 import { cleanupOf } from "@/model/undo"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -34,7 +41,7 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
   const t = useT()
   const { project, ask, plan, problem } = stopped
   const rest = restOf(ask.changes, plan, problem)
-  const created = ask.changes.every(({ op }) => op === "create")
+  const created = onlyCreates(ask.changes)
     ? cleanupOf(
         problem.applied ?? [],
         plan.objects.map(({ target }) => target),
@@ -117,34 +124,33 @@ export function UncertainNow({
   )
 }
 
-/** The refusal of the new plan. When it is about the write whose answer was lost it answers what
- * became of that write, and the other changes can go on without it. */
+/** The refusal of a plan made again. When it is about the write whose answer was lost, it answers
+ * what became of that write. The other changes can go on without one whose object is already gone,
+ * or already there. */
 export function RefusedAgain({
   uncertain,
-  refusal,
+  error,
   ask,
   reopen,
 }: {
-  uncertain: Uncertain
-  refusal: ProblemBody
+  uncertain?: Uncertain
+  error: unknown
   ask: PlanAsk
   reopen: (ask: PlanAsk) => void
 }) {
   const t = useT()
-  const verdict = verdictOfRefusal(uncertain, refusal)
-  const name = nameOf(t, uncertain.object)
-  if (!verdict)
-    return (
-      <>
-        <Said>{t("effects.now.unread", name)}</Said>
-        <Problem problem={refusal} />
-      </>
-    )
-  const others = ask.changes.filter((_, index) => index !== uncertain.change)
+  const refusal = toProblem(error)
+  const verdict = uncertain && verdictOfRefusal(uncertain, refusal)
+  const others = withoutRefused(ask.changes, refusal)
   return (
     <>
-      <Said calm={verdict === "made"}>{t(`effects.now.${verdict}`, name)}</Said>
-      {others.length > 0 ? (
+      {uncertain ? (
+        <Said calm={verdict === "made"}>
+          {t(`effects.now.${verdict ?? "unread"}`, nameOf(t, uncertain.object))}
+        </Said>
+      ) : null}
+      {verdict ? null : <Problem error={error} />}
+      {others ? (
         <div>
           <Button variant="outline" size="sm" onClick={() => reopen({ ...ask, changes: others })}>
             {t("effects.others")}

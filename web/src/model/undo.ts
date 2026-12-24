@@ -71,15 +71,19 @@ function deletionOf(created: {
   resourceVersion?: string | null
 }): Change | undefined {
   if (!created.resourceVersion) return undefined
-  const [group = "", version = created.apiVersion] = created.apiVersion.includes("/")
-    ? created.apiVersion.split("/")
-    : ["", created.apiVersion]
-  return {
-    op: "delete",
-    resource: { group, version, resource: created.plural },
-    name: created.name,
-    resourceVersion: created.resourceVersion,
-  }
+  return { ...deletionAt(created), resourceVersion: created.resourceVersion }
+}
+
+/** The deletion of one object, whatever its version. */
+export function deletionAt({
+  apiVersion,
+  plural,
+  name,
+}: Pick<Schemas.PlanTarget, "apiVersion" | "plural" | "name">) {
+  const [group = "", version = apiVersion] = apiVersion.includes("/")
+    ? apiVersion.split("/")
+    : ["", apiVersion]
+  return { op: "delete" as const, resource: { group, version, resource: plural }, name }
 }
 
 /** Deletes what an apply created. The REST resource is the reviewed target's, and the version the one
