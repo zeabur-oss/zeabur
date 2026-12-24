@@ -181,6 +181,15 @@ export interface PodFacts {
   lastExit?: { code: number; finished?: string }
 }
 
+/** The containers of a replica that have logs: those it runs, then those that ran before them.
+ * `named` stands in for a replica that does not list its own. */
+export const logContainers = (pod: Pod, named: string[]): string[] => [
+  ...new Set([
+    ...(pod.containers.length > 0 ? pod.containers : named),
+    ...(pod.containerStatuses ?? []).flatMap((c) => (c.init ? [c.name] : [])),
+  ]),
+]
+
 /** The latest end of a container's earlier run: what the pod last restarted for. */
 export function lastStop(
   pod: Pod,
