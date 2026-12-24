@@ -13,7 +13,7 @@ import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
 import { mergeErrors } from "@/lib/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useSentence, useT } from "@/i18n"
+import { useT } from "@/i18n"
 import { buildsOf, runsOf, type BuildRun } from "@/model/builds"
 import { activityOf, releasesOf } from "@/model/changes"
 import { historyOf, type BuildOf, type HistoryRow } from "@/model/deployments"
@@ -22,7 +22,8 @@ import type { ServicePlace } from "@/routes/search"
 import { phaseWord, RunRecord, RunRevision, useRunFacts } from "@/routes/service/build-run"
 import { Row } from "@/routes/service/deployment-row"
 import { RecentEvents } from "@/routes/service/deployment-warnings"
-import { Group } from "@/routes/service/group"
+import { useReleaseWords } from "@/routes/service/release-words"
+import { Group } from "@/components/group"
 import { Comparison } from "@/routes/service/release-comparison"
 import { SourceSection, useServiceBuilds } from "@/routes/service/builds"
 import { imageParts, isTask, type Event, type Health, type Service } from "@/model/service"
@@ -278,20 +279,13 @@ function ReleaseBuild({ project, run, build }: BuildOf & { project: string }) {
 
 const podsHealth = ({ pods }: Release): Health => (pods.ready === pods.total ? "ok" : "warn")
 
-/** The changes a title names before it counts the rest. */
-const NAMED = 2
-
 function ReleaseTitle({ release }: { release: Release }) {
   const t = useT()
-  const write = useSentence()
-  const changed = release.changed ?? []
-  const more = changed.length - NAMED
-  if (changed.length === 0)
-    return <Explain means={t("deployments.unknownBody")}>{t("deployments.unknown")}</Explain>
-  return [
-    ...changed.slice(0, NAMED).map(write),
-    ...(more > 0 ? [t("deployments.andMore", more)] : []),
-  ].join(t("common.sep"))
+  return (
+    useReleaseWords()(release) ?? (
+      <Explain means={t("deployments.unknownBody")}>{t("deployments.unknown")}</Explain>
+    )
+  )
 }
 
 /** The version of each image, with the image's name when there are several. */

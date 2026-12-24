@@ -10,6 +10,14 @@ metadata:
     app.kubernetes.io/name: web
     app.kubernetes.io/part-of: shop
   name: web
+  managedFields:
+    - manager: zeabur
+      operation: Update
+      time: now-2d
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:template: {}
   uid: deployment-web
   namespace: shop
 spec:
@@ -101,6 +109,14 @@ metadata:
     app.kubernetes.io/name: api
     app.kubernetes.io/part-of: shop
   name: api
+  managedFields:
+    - manager: zeabur
+      operation: Update
+      time: now-3h
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:replicas: {}
   uid: deployment-api
   namespace: shop
 spec:
@@ -420,6 +436,14 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: redis
   name: redis
+  managedFields:
+    - manager: kubectl-edit
+      operation: Update
+      time: now-3d
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:template: {}
   uid: statefulset-redis
   namespace: shop
 spec:
@@ -467,6 +491,14 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: nightly-report
+  managedFields:
+    - manager: helm
+      operation: Update
+      time: now-1d
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:schedule: {}
   uid: cronjob-nightly-report
   namespace: shop
 spec:
@@ -490,9 +522,10 @@ spec:
               name: report
           restartPolicy: OnFailure
   schedule: 0 2 * * *
+  successfulJobsHistoryLimit: 14
 status:
-  lastScheduleTime: now-12d7h
-  lastSuccessfulTime: now-12d6h56m48s
+  lastScheduleTime: now-7h
+  lastSuccessfulTime: now-6h59m
 ---
 apiVersion: v1
 kind: Pod

@@ -27,12 +27,14 @@ describe("service places", () => {
 })
 
 describe("the logs of the previous run", () => {
-  test("are asked for in the address, on Logs only", () => {
+  test("and one container's are asked for in the address, on Logs only", () => {
     expect(serviceSearch.parse({ tab: "logs", previous: true }).previous).toBe(true)
     expect(serviceSearch.parse({ tab: "usage", previous: true }).previous).toBeUndefined()
     expect(databaseSearch.parse({ tab: "logs", previous: "true" }).previous).toBe(true)
     expect(serviceSearch.parse({ tab: "logs", previous: false }).previous).toBe(false)
     expect(serviceSearch.parse({ tab: "logs" }).previous).toBeUndefined()
+    expect(serviceSearch.parse({ tab: "logs", container: "app" }).container).toBe("app")
+    expect(serviceSearch.parse({ tab: "usage", container: "app" }).container).toBeUndefined()
   })
 })
 

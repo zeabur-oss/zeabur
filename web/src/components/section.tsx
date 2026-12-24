@@ -59,14 +59,22 @@ export function Facts({ children }: { children: ReactNode }) {
 export function Fact({
   label,
   action,
+  tall = false,
   children,
 }: {
   label: ReactNode
   action?: ReactNode
+  /** The value has several lines; the label lines up with the first. */
+  tall?: boolean
   children: ReactNode
 }) {
   return (
-    <div className="flex min-h-12 min-w-0 items-center gap-x-4 gap-y-0.5 px-5 py-2.5 type-body max-sm:flex-wrap">
+    <div
+      className={cn(
+        "flex min-h-12 min-w-0 gap-x-4 gap-y-0.5 px-5 type-body max-sm:flex-wrap",
+        tall ? "items-start py-3.5" : "items-center py-2.5",
+      )}
+    >
       <dt className="w-fact-label shrink-0 text-secondary max-sm:w-full">{label}</dt>
       <dd className="flex min-w-0 flex-1 items-center gap-2 text-main">{children}</dd>
       {action ? <dd className="flex shrink-0 items-center">{action}</dd> : null}

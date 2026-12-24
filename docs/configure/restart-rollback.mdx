@@ -39,6 +39,8 @@ Jobs and scheduled jobs don't have a **Restart** action. To run a scheduled job 
 
 Each time you change the image or a setting in the pod template, **Deployments** adds an entry named by what changed, such as **Image updated** or **2 variables changed**, with the image tag below it. The entry marked **in use** is the current version.
 
+To find which service changed last, open **Changes** in the project's sidebar. It lists the changes of all services by day, with the time and the tool that made each one. It shows only what the cluster still holds. Kubernetes doesn't record which person made a change.
+
 <Steps>
 <Step>
 
@@ -69,7 +71,7 @@ A rollback counts as a deployment. **Deployments** gives the restored revision a
 </Step>
 </Steps>
 
-When a deployment is stuck, **Needs attention** in **Overview** shows a **Roll back** button to return to the last working version.
+When a deployment is stuck, **Overview** shows a **Roll back** button to return to the last working version.
 
 How far back you can roll back depends on the workload's `revisionHistoryLimit`, which keeps 10 revisions by default. Jobs and CronJobs don't keep releases.
 

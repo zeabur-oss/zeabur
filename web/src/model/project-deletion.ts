@@ -22,6 +22,15 @@ export function dataFate(volume: Schemas.VolumeDeletion): DataFate {
   }
 }
 
+/** The volumes of each fate, the lost ones first. */
+export const volumeFates = (volumes: readonly Schemas.VolumeDeletion[]) =>
+  (["deleted", "kept", "unknown"] as const)
+    .map((fate) => ({
+      fate,
+      claims: volumes.filter((v) => dataFate(v) === fate).map((v) => v.claim),
+    }))
+    .filter(({ claims }) => claims.length > 0)
+
 /** Whether `run` is a backup that succeeded within the last day. */
 export function recentBackup(run: Run | null | undefined, now = Date.now()): boolean {
   if (!run || run.outcome !== "succeeded" || !run.finishedAt) return false

@@ -3,7 +3,7 @@ title: Understand status, warnings, and diagnoses
 description: When a service is down or the cluster has a problem, where to look for the cause, which Kubernetes data each screen reads, and how to query the same content with kubectl.
 ---
 
-When a service has a problem, start with **Needs attention** on **Home**, then open the service's **Overview** and read **Needs attention**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
+When a service has a problem, start with **Needs attention** on **Home**, then open the service and read the first block of its **Overview**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
 
 The sections below say where each screen is, what it reads, and how to query the same data with kubectl. Zeabur OSS reads with your rights. Anything it can't read is explained on the screen, for example **Some checks need rights you don't have.**
 
@@ -36,9 +36,11 @@ kubectl get deploy -A -l k8s-app=kube-dns
 
 Zeabur OSS works out which services are affected by matching Ingresses, nodes, and services. kubectl has no command that returns it directly.
 
-## Needs attention on a service
+## What is wrong with a service
 
-When a service has a problem, **Needs attention** appears at the top of **Overview**: one sentence for the cause, one sentence for **What to do**, and buttons such as **Open logs**, **Change memory**, and **Health checks** that take you straight to the change. Expand **Evidence** to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text.
+**Overview** starts with the service's state and since when. When something is wrong, it gives the cause in one line, how often the service restarted, and a button for the next step, such as **View logs** or **Change memory**. **Why and what to do** opens the rest. Expand **Evidence** there to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text.
+
+Below, **Latest logs** shows what the failing replica wrote last. **Recent history** puts deployments, restarts, memory, and CPU on one time axis of 1 hour, 24 hours, or 7 days, so you can see what changed before the problem began. The time axis needs a metrics store, as [usage history](../configure/logs-terminal.mdx#view-usage) does. Without one, **Recent history** lists the deployments and the last restart of each container.
 
 ![The worker service keeps crashing. Its overview offers logs, a terminal and Copy diagnosis](../images/shots/service-problem.avif)
 
@@ -141,7 +143,7 @@ To send alerts to Slack or email, see [Send cluster alerts to a notification cha
 
 ## Connection checks
 
-The service **Overview** shows each domain with its state: **Reachable**, **Not reachable**, or **Not verified from inside the cluster**. An address that can't be reached is under **Needs attention**. **Show connection checks** lists each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
+The service **Overview** lists each domain, with a few words when something is wrong. Select them to open **Networking**, where the row of the domain says what to do. **Why and what to do** there gives the cause, and its connection checks list each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
 
 | Hop | What Zeabur OSS checks | Check with kubectl or another command |
 | --- | --- | --- |
@@ -154,9 +156,9 @@ The service **Overview** shows each domain with its state: **Reachable**, **Not 
 | **Port** | The Service's `targetPort` is the container's port | `kubectl -n shop get svc web -o yaml` |
 | **Ready replicas** | At least one replica is ready | `kubectl -n shop get pods -l app.kubernetes.io/name=web` |
 
-A private address `<service>.<project>.svc.cluster.local` checks only the last three hops. This check doesn't cover whether the program listens on `0.0.0.0` instead of `127.0.0.1`, which is visible only from inside the container. When DNS finds nothing, or finds a different address, the row says **Not verified from inside the cluster**. A CDN or proxy in front of the domain produces that result, and so does DNS inside the cluster that answers differently from DNS outside.
+A private address `<service>.<project>.svc.cluster.local` checks only the last three hops. This check doesn't cover whether the program listens on `0.0.0.0` instead of `127.0.0.1`, which is visible only from inside the container. When DNS finds nothing, or finds a different address, the row says **Couldn't confirm that it can be reached**. A CDN or proxy in front of the domain produces that result, and so does DNS inside the cluster that answers differently from DNS outside.
 
-Each row shows one conclusion. When a domain's DNS record or certificate isn't set up, the row shows the record to add. When the cluster can't verify a domain, the row shows whether your browser reaches it, and the cluster's result moves under **Show connection checks**.
+Each row shows one conclusion. When a domain's DNS record or certificate isn't set up, the row shows the record to add. When the cluster can't verify a domain, the row shows whether your browser reaches it, and the cluster's result is under **Why and what to do**.
 
 ![The web service flags www.shop.example.com as misconfigured and offers to show the DNS record to add](../images/shots/service-overview.avif)
 
@@ -175,6 +177,6 @@ kubectl -n shop describe networkpolicy <name>
 
 After the fix:
 
-- **Needs attention** on the service **Overview** is gone, and its domains are **Reachable**.
+- The service's **Overview** shows **Ready**, and its domains have a green dot.
 - **Cluster** → **Overview** shows **Nothing needs attention.**
 - Every replica from `kubectl -n shop get pods` is `Running`, and the `READY` column is full.

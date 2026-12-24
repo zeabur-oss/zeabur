@@ -860,6 +860,16 @@ fn scenes() -> Vec<String> {
         .collect()
 }
 
+/// A Deployment of a component, with its one replica ready.
+fn component_workload(namespace: &str, name: &str, labels: &Value) -> DynamicObject {
+    from(json!({
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": name, "namespace": namespace, "labels": labels},
+        "spec": {"replicas": 1},
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+    }))
+}
+
 fn demo_components() -> Vec<DynamicObject> {
     let mut components: Vec<DynamicObject> = vec![
         from(
@@ -874,12 +884,28 @@ fn demo_components() -> Vec<DynamicObject> {
         from(
             json!({"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"certificates.cert-manager.io"}}),
         ),
-        from(
-            json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"cert-manager","namespace":"cert-manager","labels":{"app.kubernetes.io/name":"cert-manager","helm.sh/chart":"cert-manager-v1.19.1"}}}),
+        component_workload(
+            "kube-system",
+            "traefik",
+            &json!({"app.kubernetes.io/name": "traefik", "helm.sh/chart": "traefik-41.6.101_up41.6.1"}),
+        ),
+        component_workload(
+            "kube-system",
+            "metrics-server",
+            &json!({"k8s-app": "metrics-server"}),
+        ),
+        component_workload(
+            "cert-manager",
+            "cert-manager",
+            &json!({"app.kubernetes.io/name": "cert-manager", "helm.sh/chart": "cert-manager-v1.19.1"}),
         ),
     ];
     if std::env::var_os("ZEABUR_DEMO_KEEL").is_some() {
-        components.push(from(json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"keel","namespace":"keel","labels":{"app":"keel","helm.sh/chart":"keel-1.0.5"}}})));
+        components.push(component_workload(
+            "keel",
+            "keel",
+            &json!({"app": "keel", "helm.sh/chart": "keel-1.0.5"}),
+        ));
     }
     components
 }
@@ -988,6 +1014,7 @@ fn state() -> State {
         place(&mut project.pods);
         objects.insert(project.namespace.clone(), project);
     }
+    nightly_runs(&mut objects);
     let pods = demo_pods(&objects);
     let live = pod_metrics(&pods);
     PODS.get_or_init(|| pods);
@@ -1063,6 +1090,8 @@ fn state() -> State {
                 true,
             ),
             ServedResource::readable("upgrade.cattle.io", "v1", "plans", "Plan", true),
+            ServedResource::readable("longhorn.io", "v1beta2", "volumes", "Volume", true),
+            ServedResource::readable("longhorn.io", "v1beta2", "replicas", "Replica", true),
             ServedResource {
                 verbs: ["create", "delete", "get", "list"].map(str::to_owned).to_vec(),
                 ..ServedResource::readable(
@@ -2596,6 +2625,41 @@ fn demo_pods(objects: &BTreeMap<String, NamespaceObjects>) -> Vec<DemoPod> {
         .collect()
 }
 
+/// The last fourteen nights of shop's report, one of which failed.
+fn nightly_runs(objects: &mut BTreeMap<String, NamespaceObjects>) {
+    let Some(shop) = objects.get_mut("shop") else {
+        return;
+    };
+    shop.jobs.extend((0..14).map(|night| {
+        let started = 7 * 60 + night * 24 * 60;
+        let seconds = 38 + (night * 7) % 11 + if night == 6 { 74 } else { 0 };
+        let failed = night == 9;
+        let ended = minutes_ago(started)
+            .parse::<Timestamp>()
+            .and_then(|t| t.checked_add(SignedDuration::from_secs(seconds)))
+            .map_or_default(|t| t.to_string());
+        let condition =
+            |kind: &str| json!([{"type": kind, "status": "True", "lastTransitionTime": ended}]);
+        from(json!({
+            "metadata": {"name": format!("nightly-report-{}", 29_350_200 - night * 1440),
+                "namespace": "shop", "uid": format!("job-nightly-report-{night}"),
+                "creationTimestamp": minutes_ago(started),
+                "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
+                    "name": "nightly-report", "uid": "cronjob-nightly-report",
+                    "controller": true}]},
+            "spec": {"template": {"spec": {"restartPolicy": "OnFailure",
+                "containers": [{"name": "report", "image": "ghcr.io/example/shop-api:2.11.0"}]}}},
+            "status": if failed {
+                json!({"startTime": minutes_ago(started), "failed": 1,
+                    "conditions": condition("Failed")})
+            } else {
+                json!({"startTime": minutes_ago(started), "completionTime": ended,
+                    "succeeded": 1, "conditions": condition("Complete")})
+            }
+        }))
+    }));
+}
+
 /// metrics-server's `PodMetrics` for every running, ready pod: it has no sample of the others.
 fn pod_metrics(pods: &[DemoPod]) -> Vec<DynamicObject> {
     pods.iter()
@@ -2630,6 +2694,12 @@ fn pattern_name(pattern: &str) -> &str {
     .iter()
     .find_map(|suffix| pattern.strip_suffix(suffix))
     .unwrap_or(pattern)
+}
+
+/// Whether `pod` is `set` with an ordinal, as an operator names a database's pods.
+fn is_member(pod: &str, set: &str) -> bool {
+    pod.rsplit_once('-')
+        .is_some_and(|(name, ordinal)| name == set && ordinal.parse::<u32>().is_ok())
 }
 
 /// The text of `promql` between `start` and the next `"`.
@@ -2722,7 +2792,7 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
         .get()
         .into_iter()
         .flatten()
-        .filter(|p| p.namespace == namespace && p.app == service)
+        .filter(|p| p.namespace == namespace && (p.app == service || is_member(&p.name, &service)))
         .enumerate()
     {
         let rolled = !pod.stateful && start < rollout;
@@ -3514,7 +3584,10 @@ fn storage(s: &mut State) {
                 true,
                 "WaitForFirstConsumer",
             ),
-            class("longhorn", "driver.longhorn.io", true, false, "Immediate"),
+            from::<StorageClass>(json!({"metadata": {"name": "longhorn"},
+                "provisioner": "driver.longhorn.io", "allowVolumeExpansion": true,
+                "reclaimPolicy": "Delete", "volumeBindingMode": "Immediate",
+                "parameters": {"numberOfReplicas": "2"}})),
             from::<StorageClass>(json!({"metadata": {"name": "longhorn-local"},
                 "provisioner": "driver.longhorn.io", "allowVolumeExpansion": true,
                 "reclaimPolicy": "Delete", "volumeBindingMode": "Immediate",
@@ -3580,6 +3653,7 @@ fn storage(s: &mut State) {
                     "nodeAffinity": {"required": {"nodeSelectorTerms": [{"matchExpressions": [
                         {"key": "kubernetes.io/hostname", "operator": "In", "values": [node]}]}]}}})
             } else {
+                volumes.extend(longhorn_volume(&volume));
                 json!({"csi": {"driver": "driver.longhorn.io", "volumeHandle": volume}})
             };
             let mut spec = json!({"capacity": {"storage": size}, "accessModes": ["ReadWriteOnce"],
@@ -3593,6 +3667,24 @@ fn storage(s: &mut State) {
         }
     }
     s.dynamic.extend(volumes);
+}
+
+/// Longhorn's objects for a volume with a healthy copy on each of two nodes.
+fn longhorn_volume(name: &str) -> Vec<DynamicObject> {
+    let volume = json!({"apiVersion": "longhorn.io/v1beta2", "kind": "Volume",
+        "metadata": {"name": name, "namespace": "longhorn-system"},
+        "spec": {"numberOfReplicas": 2},
+        "status": {"state": "attached", "robustness": "healthy"}});
+    let replica = |node: &str| {
+        json!({"apiVersion": "longhorn.io/v1beta2", "kind": "Replica",
+            "metadata": {"name": format!("{name}-{node}"), "namespace": "longhorn-system",
+                "labels": {"longhornvolume": name}},
+            "spec": {"active": true, "healthyAt": "2026-10-01T00:00:00Z", "nodeID": node}})
+    };
+    [volume, replica("vps-2"), replica("vps-3")]
+        .into_iter()
+        .map(from)
+        .collect()
 }
 
 /// A registry that takes a folder pushed as an OCI artifact and keeps none of it.

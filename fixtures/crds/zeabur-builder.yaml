@@ -160,12 +160,74 @@
                                 ],
                                 "type": "object"
                               },
+                              "tokenExchange": {
+                                "description": "The token endpoint, its form, and the service account whose token the run exchanges.",
+                                "properties": {
+                                  "audience": {
+                                    "description": "The audience of the projected service account token, such as\n`api://AzureADTokenExchange`.",
+                                    "maxLength": 2048,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "form": {
+                                    "additionalProperties": {
+                                      "maxLength": 1024,
+                                      "type": "string"
+                                    },
+                                    "description": "The other form fields, sent as they are. The `ClusterBuilder` is not a Secret: put no\nsecret here.",
+                                    "maxProperties": 16,
+                                    "type": "object",
+                                    "x-kubernetes-validations": [
+                                      {
+                                        "message": "a form field name is at most 128 characters",
+                                        "rule": "self.all(k, size(k) <= 128)"
+                                      }
+                                    ]
+                                  },
+                                  "serviceAccountName": {
+                                    "description": "The Kubernetes service account, in each `Build`'s own namespace, whose token the run\nexchanges.",
+                                    "maxLength": 253,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "subjectField": {
+                                    "description": "The form field that carries the service account token, such as `client_assertion` or\n`subject_token`.",
+                                    "maxLength": 128,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "description": "The token endpoint, `https://…`.",
+                                    "maxLength": 2048,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "audience",
+                                  "serviceAccountName",
+                                  "subjectField",
+                                  "url"
+                                ],
+                                "type": "object",
+                                "x-kubernetes-validations": [
+                                  {
+                                    "message": "url must start with https://",
+                                    "rule": "self.url.startsWith('https://')"
+                                  },
+                                  {
+                                    "message": "form must not hold subjectField",
+                                    "rule": "!has(self.form) || !(self.subjectField in self.form)"
+                                  }
+                                ]
+                              },
                               "type": {
-                                "description": "`apiKey`: An API key in a Secret.\n\n`anthropicFederation`: Anthropic's workload identity federation: a service account token for a short-lived\naccess token.\n\n`openaiFederation`: OpenAI's workload identity federation: a service account token for a short-lived access\ntoken.",
+                                "description": "`apiKey`: An API key in a Secret.\n\n`anthropicFederation`: Anthropic's workload identity federation: a service account token for a short-lived\naccess token.\n\n`openaiFederation`: OpenAI's workload identity federation: a service account token for a short-lived access\ntoken.\n\n`tokenExchange`: A token endpoint that takes a service account token in one form field and returns a\nshort-lived access token.",
                                 "enum": [
                                   "apiKey",
                                   "anthropicFederation",
-                                  "openaiFederation"
+                                  "openaiFederation",
+                                  "tokenExchange"
                                 ],
                                 "type": "string"
                               }
@@ -186,6 +248,10 @@
                               {
                                 "message": "openaiFederation is required for type openaiFederation, and only for it",
                                 "rule": "has(self.openaiFederation) == (self.type == 'openaiFederation')"
+                              },
+                              {
+                                "message": "tokenExchange is required for type tokenExchange, and only for it",
+                                "rule": "has(self.tokenExchange) == (self.type == 'tokenExchange')"
                               }
                             ]
                           },
@@ -235,15 +301,17 @@
                             "properties": {
                               "cpu": {
                                 "description": "CPU, such as `500m`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               },
                               "memory": {
                                 "description": "Memory, such as `1Gi`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               }
                             },
                             "type": "object"
@@ -254,15 +322,17 @@
                             "properties": {
                               "cpu": {
                                 "description": "CPU, such as `500m`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               },
                               "memory": {
                                 "description": "Memory, such as `1Gi`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               }
                             },
                             "type": "object"
@@ -347,15 +417,17 @@
                             "properties": {
                               "cpu": {
                                 "description": "CPU, such as `500m`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               },
                               "memory": {
                                 "description": "Memory, such as `1Gi`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               }
                             },
                             "type": "object"
@@ -366,15 +438,17 @@
                             "properties": {
                               "cpu": {
                                 "description": "CPU, such as `500m`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               },
                               "memory": {
                                 "description": "Memory, such as `1Gi`.",
-                                "maxLength": 32,
+                                "maxLength": 64,
                                 "nullable": true,
-                                "type": "string"
+                                "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                                "x-kubernetes-int-or-string": true
                               }
                             },
                             "type": "object"
@@ -433,13 +507,15 @@
                         "description": "`--buildkitd-cpu-max`; missing: no ceiling.",
                         "maxLength": 64,
                         "nullable": true,
-                        "type": "string"
+                        "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                        "x-kubernetes-int-or-string": true
                       },
                       "memory": {
                         "description": "`--buildkitd-memory-max`; missing: no ceiling.",
                         "maxLength": 64,
                         "nullable": true,
-                        "type": "string"
+                        "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                        "x-kubernetes-int-or-string": true
                       }
                     },
                     "type": "object"
@@ -456,13 +532,15 @@
                             "description": "CPU, such as `100m` or `1`.",
                             "maxLength": 64,
                             "nullable": true,
-                            "type": "string"
+                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                            "x-kubernetes-int-or-string": true
                           },
                           "memory": {
                             "description": "Memory, such as `256Mi`.",
                             "maxLength": 64,
                             "nullable": true,
-                            "type": "string"
+                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                            "x-kubernetes-int-or-string": true
                           }
                         },
                         "type": "object"
@@ -475,13 +553,15 @@
                             "description": "CPU, such as `100m` or `1`.",
                             "maxLength": 64,
                             "nullable": true,
-                            "type": "string"
+                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                            "x-kubernetes-int-or-string": true
                           },
                           "memory": {
                             "description": "Memory, such as `256Mi`.",
                             "maxLength": 64,
                             "nullable": true,
-                            "type": "string"
+                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
+                            "x-kubernetes-int-or-string": true
                           }
                         },
                         "type": "object"
@@ -1015,7 +1095,7 @@
                     "type": "array"
                   },
                   "conditions": {
-                    "description": "`Ready`, `Reconciling` and `Stalled` as kstatus reads them, with `SourceReady` and\n`BuilderReady` as the causes. `Ready` is `True` only when the newest run of the current\n`metadata.generation` succeeded. A `Build` with no `observedGeneration` is a new one, and\nits first status write marks that the controller has cleared its repositories.",
+                    "description": "`Ready`, `Reconciling` and `Stalled` as kstatus reads them, with `SourceReady` and\n`BuilderReady` as the causes. `Ready` is `True` only when the newest run of the current\n`metadata.generation` succeeded. `Reconciling` is `False` once a run of the current\ngeneration has finished and none is under way. A `Build` with no `observedGeneration` is a\nnew one, and its first status write marks that the controller has cleared its repositories.",
                     "items": {
                       "description": "A status condition, as `metav1.Condition`.",
                       "properties": {
@@ -1402,7 +1482,7 @@
                     "type": "string"
                   },
                   "conditions": {
-                    "description": "`Reconciling`, `Stalled` and `Ready`, in kstatus terms. `Reconciling` is `True` while\nthe phase is `Pending`, `Planning` or `Building`; `Stalled` is `True` on `Failed` and\n`Cancelled`, with the run's `reason`; `Ready` is `True` on `Succeeded` and `False`\notherwise. `Reconciling` and `Stalled` are left out when they do not hold.",
+                    "description": "`Reconciling`, `Stalled` and `Ready`, in kstatus terms. `Reconciling` is `True` while\nthe phase is `Pending`, `Planning` or `Building` and `False` once the run has ended, so\n`kubectl wait --for=condition=Reconciling=False` ends on every outcome; `Stalled` is `True`\non `Failed` and `Cancelled`, with the run's `reason`; `Ready` is `True` on `Succeeded` and\n`False` otherwise. `Stalled` is left out when it does not hold.",
                     "items": {
                       "description": "A status condition, as `metav1.Condition`.",
                       "properties": {
@@ -1705,6 +1785,7 @@
                       "PreviousRunRunning",
                       "InsufficientResources",
                       "BuildkitdStarting",
+                      "BuildkitdNotStarted",
                       "RegistryCredentialsMissing",
                       "ModelKeyMissing",
                       "SourceFailed",

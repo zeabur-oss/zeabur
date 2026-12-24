@@ -283,7 +283,10 @@ function LastRestart({
       </p>
       {logs ? (
         <Link
-          {...podLogsLink(project, service, pod.name, { previous: true })}
+          {...podLogsLink(project, service, pod.name, {
+            previous: true,
+            container: stop?.container,
+          })}
           onClick={onLeave}
           className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
         >

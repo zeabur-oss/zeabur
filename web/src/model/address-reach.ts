@@ -30,20 +30,6 @@ export function reachOf(route: Route, checks: Checks): Reach {
   return browser === "unreachable" ? said("unreachable", true) : said("unknown")
 }
 
-const works = new Set<Reach["as"]>(["reachable", "issuing", "unknown"])
-
-/** The addresses that do not work; one that only waits on the service is left out. */
-export const brokenAddresses = (
-  routes: Route[],
-  waiting: Overview["waiting"],
-  checks: Checks,
-): Set<string> =>
-  new Set(
-    routes
-      .filter((r) => !waiting.has(r.address) && !works.has(reachOf(r, checks).as))
-      .map((r) => r.address),
-  )
-
 /** The addresses only this browser cannot reach: the server found nothing wrong with them. */
 export const unreachedHere = (
   routes: Route[],
@@ -78,6 +64,22 @@ export function routeOf(d: Diagnosis, routes: Route[]): Route | undefined {
     routes.find((r) => r.address === address) ??
     routes.find((r) => r.fix && r.via.kind === "Service" && r.via.name === endpoint)
   )
+}
+
+/** Each domain's problem by its address, so that it is written with the domain and nowhere else,
+ * and the problems about no domain. */
+export function problemsByDomain(
+  diagnoses: Diagnosis[],
+  routes: Route[],
+): { ofDomains: Map<string, Diagnosis>; others: Diagnosis[] } {
+  const ofDomains = new Map<string, Diagnosis>()
+  const others: Diagnosis[] = []
+  for (const d of diagnoses) {
+    const route = routeOf(d, routes)
+    if (route?.kind === "domain" && !ofDomains.has(route.address)) ofDomains.set(route.address, d)
+    else others.push(d)
+  }
+  return { ofDomains, others }
 }
 
 /** The order an address is worth showing in: one that works, one not known, one that does not,

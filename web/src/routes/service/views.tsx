@@ -69,12 +69,14 @@ export function Logs({
   service,
   pod,
   onPodChange,
+  container,
   previous,
   onPreviousChange,
 }: {
   project: string
   service: Service
   pod?: string
+  container?: string
   onPodChange: (pod?: string) => void
   previous?: boolean
   onPreviousChange: (previous?: boolean) => void
@@ -93,6 +95,7 @@ export function Logs({
           }}
           pod={pod}
           onPodChange={onPodChange}
+          container={container}
           previous={previous}
           onPreviousChange={onPreviousChange}
         />,

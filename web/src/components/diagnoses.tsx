@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import FileTextIcon from "~icons/ph/file-text"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
@@ -12,15 +12,15 @@ import { fixLead, originSentence } from "@/components/origin"
 import { usePlanner } from "@/components/plan/planner"
 import { Layers, Raw, type RawRow } from "@/components/problem"
 import { RouteChecks } from "@/components/route-trace"
-import { Entry, Section } from "@/components/section"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
 import { openShell } from "@/lib/dock"
 import { serviceLink } from "@/lib/place"
 import { writeBundle } from "@/model/bundle"
 import { originOf } from "@/model/origin"
 import { isTask, type Service } from "@/model/service"
-import { PortFixButton } from "@/components/wrong-port"
+import { nextStep, PortFixButton, quiet, type ButtonLook } from "@/components/wrong-port"
 import type { ServicePlace } from "@/routes/search"
 
 export type Diagnosis = Schemas.Diagnosis
@@ -98,23 +98,31 @@ function actionOf(d: Diagnosis): DiagnosisAction {
 function rawRows(t: Translate, d: Diagnosis, service?: Service): RawRow[] {
   const pod = service?.pods.find((p) => p.name === d.pods[0])
   const container = pod?.containerStatuses?.find((c) => c.name === d.container)
-  const ended = container?.lastTermination ?? container?.terminated ?? undefined
   // Other service-wide kinds (traffic, quota, scheduling) show their evidence, not this reason.
-  const reason =
-    container?.waiting?.reason ??
-    ended?.reason ??
-    pod?.reason ??
-    (d.kind === "unexplained" ? service?.status.reason : undefined)
+  const whole = d.kind === "unexplained" ? service?.status.reason : undefined
   return [
-    ...(pod ? [[t("diagnosis.replica"), pod.name] as const] : []),
-    ...(reason ? [[t("problem.reason"), reason] as const] : []),
-    ...(ended ? [[t("diagnosis.exitCode"), String(ended.exitCode)] as const] : []),
-    ...(container && container.restarts > 0
-      ? [[t("metric.restarts"), String(container.restarts)] as const]
-      : []),
-    ...(ended?.message ? [[t("problem.message"), ended.message] as const] : []),
+    ...rawRow(t("diagnosis.replica"), pod?.name),
+    ...rawRow(t("problem.reason"), reasonOf(container) ?? pod?.reason ?? whole),
+    ...(container ? stopRows(t, container) : []),
   ]
 }
+
+const lastStop = (c: Schemas.ContainerStatusSummary) => c.lastTermination ?? c.terminated
+
+const reasonOf = (c?: Schemas.ContainerStatusSummary) =>
+  c && (c.waiting?.reason ?? lastStop(c)?.reason)
+
+function stopRows(t: Translate, container: Schemas.ContainerStatusSummary): RawRow[] {
+  const ended = lastStop(container)
+  return [
+    ...rawRow(t("diagnosis.exitCode"), ended?.exitCode),
+    ...rawRow(t("metric.restarts"), container.restarts || undefined),
+    ...rawRow(t("problem.message"), ended?.message),
+  ]
+}
+
+const rawRow = (label: string, value?: string | number | null): RawRow[] =>
+  value == null || value === "" ? [] : [[label, String(value)]]
 
 /** The diagnosis as plain text, for a ticket or a chat with whoever can fix it. */
 function diagnosisText(
@@ -137,37 +145,10 @@ function diagnosisText(
   ].join("\n")
 }
 
-/** The diagnoses of a service on a page about something else, such as its database. */
-export function Diagnoses({
-  diagnoses,
-  service,
-  project,
-}: {
-  diagnoses?: Diagnosis[]
-  service: Service
-  project: string
-}) {
-  const t = useT()
-  if (!diagnoses || diagnoses.length === 0) return null
-  return (
-    <Section id="attention" title={t("attention.title")} count={diagnoses.length}>
-      {diagnoses.map((d) => (
-        <DiagnosisEntry key={diagnosisKey(d)} d={d} service={service} project={project} />
-      ))}
-    </Section>
-  )
-}
-
 export const diagnosisKey = (d: Diagnosis) =>
   [d.kind, d.container, d.cause.key, d.cause.params?.address].join("/")
 
-export function DiagnosisEntry({
-  d,
-  service,
-  project,
-  also,
-  route,
-}: {
+interface AboutDiagnosis {
   d: Diagnosis
   service: Service
   project: string
@@ -175,7 +156,31 @@ export function DiagnosisEntry({
   also?: ReactNode
   /** The address it is about. */
   route?: Schemas.RouteTraceView
-}) {
+  /** The tab this is shown on, which needs no link to itself. */
+  here?: "networking"
+}
+
+/** A diagnosis on its own: everything the page leaves out beside its cause. */
+export function DiagnosisDrawer({ onClose, ...about }: AboutDiagnosis & { onClose: () => void }) {
+  const t = useT()
+  const write = useSentence()
+  return (
+    <Drawer
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      size="md"
+      title={write(about.d.cause)}
+      closeLabel={t("common.close")}
+    >
+      <div className="flex flex-col gap-1.5 type-body">
+        <DiagnosisBody {...about} />
+      </div>
+    </Drawer>
+  )
+}
+
+/** Everything under a diagnosis's cause: why, what to do, and what it was read from. */
+function DiagnosisBody({ d, service, project, also, route, here }: AboutDiagnosis) {
   const t = useT()
   const write = useSentence()
   const raw = rawRows(t, d, service)
@@ -183,21 +188,10 @@ export function DiagnosisEntry({
   const lead = fixLead(t, fixer)
   const where = lead ? undefined : originSentence(t, origin)
   const copy = (
-    <CopyText
-      primary={lead !== undefined}
-      value={async () => {
-        try {
-          const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
-          return writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence))
-        } catch {
-          return diagnosisText(t, write, d, service, project)
-        }
-      }}
-      label={t("diagnosis.copy")}
-    />
+    <CopyDiagnosis d={d} service={service} project={project} primary={lead !== undefined} />
   )
   return (
-    <Entry health={d.severity} title={write(d.cause)}>
+    <>
       {where ? <p className="text-secondary">{where}</p> : null}
       {d.causedBy ? <ClusterCause project={project} id={d.causedBy} /> : null}
       <Layers
@@ -211,6 +205,7 @@ export function DiagnosisEntry({
             service={service}
             project={project}
             route={route}
+            here={here}
             copy={copy}
             copyFirst={lead !== undefined}
           />
@@ -221,7 +216,7 @@ export function DiagnosisEntry({
         {raw.length > 0 ? <Raw rows={raw} /> : null}
       </Layers>
       {route ? <RouteChecks route={route} /> : null}
-    </Entry>
+    </>
   )
 }
 
@@ -230,6 +225,7 @@ function DiagnosisActions({
   service,
   project,
   route,
+  here,
   copy,
   copyFirst,
 }: {
@@ -237,27 +233,29 @@ function DiagnosisActions({
   service: Service
   project: string
   route?: Schemas.RouteTraceView
+  here?: string
   copy: ReactNode
   copyFirst: boolean
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
-  const button = buttonVariants({ variant: "outline", size: "sm" })
   const action = diagnosisAction(d, logs)
   const pod = action.pod ?? d.pods[0]
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {copyFirst ? copy : null}
       <PlannedFix d={d} project={project} service={service} route={route} />
-      <Link
-        {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
-        className={button}
-      >
-        {action.tab === "logs" ? (
-          <FileTextIcon aria-hidden="true" data-icon="inline-start" />
-        ) : null}
-        {t(action.label)}
-      </Link>
+      {action.tab === here ? null : (
+        <Link
+          {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
+          className={buttonVariants(quiet)}
+        >
+          {action.tab === "logs" ? (
+            <FileTextIcon aria-hidden="true" data-icon="inline-start" />
+          ) : null}
+          {t(action.label)}
+        </Link>
+      )}
       {aboutReplicas(d) ? (
         <LogsAndTerminal
           project={project}
@@ -274,8 +272,37 @@ function DiagnosisActions({
 /** Whether the replicas' logs can say more; they know nothing of a build or of the way to them. */
 const aboutReplicas = (d: Diagnosis) => d.remedy !== "setNetworking" && d.remedy !== "readBuild"
 
-/** The change the server already worked out, one click from its review. */
-function PlannedFix({
+function CopyDiagnosis({
+  d,
+  service,
+  project,
+  ...look
+}: { d: Diagnosis; service: Service; project: string } & Pick<
+  ComponentProps<typeof CopyText>,
+  "primary" | "size"
+>) {
+  const t = useT()
+  const write = useSentence()
+  return (
+    <CopyText
+      {...look}
+      value={async () => {
+        try {
+          const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
+          return writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence))
+        } catch {
+          return diagnosisText(t, write, d, service, project)
+        }
+      }}
+      label={t("diagnosis.copy")}
+    />
+  )
+}
+
+/** The one step that removes `d`, as the page's main button: the change the server worked out, what
+ * to hand to the person who must act, or the tab where it is done. Nothing when that tab is Logs,
+ * which has a button of its own. */
+export function NextFix({
   d,
   project,
   service,
@@ -286,9 +313,44 @@ function PlannedFix({
   service: Service
   route?: Schemas.RouteTraceView
 }) {
-  if (d.portFix) return <PortFixButton project={project} service={service} fix={d.portFix} />
+  const t = useT()
+  const logs = useLogsReadable(project)
+  if (d.portFix != null || route?.fix != null)
+    return <PlannedFix d={d} project={project} service={service} route={route} look={nextStep} />
+  if (fixLead(t, originOf(d).fixer))
+    return <CopyDiagnosis d={d} service={service} project={project} primary size="default" />
+  const action = diagnosisAction(d, logs)
+  if (action.tab === "logs") return null
+  return (
+    <Link
+      {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
+      className={buttonVariants(nextStep)}
+    >
+      {t(action.label)}
+    </Link>
+  )
+}
+
+/** The change the server already worked out, one click from its review. */
+function PlannedFix({
+  d,
+  project,
+  service,
+  route,
+  look = quiet,
+}: {
+  d: Diagnosis
+  project: string
+  service: Service
+  route?: Schemas.RouteTraceView
+  look?: ButtonLook
+}) {
+  if (d.portFix)
+    return <PortFixButton project={project} service={service} fix={d.portFix} look={look} />
   if (!route?.fix) return null
-  return <RouteFixButton project={project} service={service} route={route} fix={route.fix} />
+  return (
+    <RouteFixButton project={project} service={service} route={route} fix={route.fix} look={look} />
+  )
 }
 
 function RouteFixButton({
@@ -296,19 +358,20 @@ function RouteFixButton({
   service,
   route,
   fix,
+  look,
 }: {
   project: string
   service: Service
   route: Schemas.RouteTraceView
   fix: NonNullable<Schemas.RouteTraceView["fix"]>
+  look: ButtonLook
 }) {
   const t = useT()
   const planner = usePlanner(project)
   return (
     <>
       <Button
-        variant="outline"
-        size="sm"
+        {...look}
         onClick={() =>
           void planner.plan({
             title: t("trace.fixTitle", route.address),

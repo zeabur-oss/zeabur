@@ -7,6 +7,7 @@ import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useDraft } from "@/components/plan/draft"
 import { fallback, next, type Open } from "@/components/plan/fallback"
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
+import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
 import { useI18n, useT } from "@/i18n"
 import type { Skipped } from "@/model/managed"
@@ -29,11 +30,16 @@ export interface PlanAsk {
   /** Sentences the changes cannot say themselves. */
   notes?: string[]
   /** A form's own words when its changes are only the means (`Asked.summary`). */
-  summary?: { lines: string[]; action: string }
+  summary?: Summary
   /** No toast once applied: what follows (a terminal opening) shows it. */
   quiet?: boolean
   /** Where the toast's View goes, when the changes do not say. */
   view?: string
+  /** What the person ticks to confirm, in place of typing a name; `kept` when the data of the disks it
+   * deletes stays. */
+  tick?: (kept: boolean) => string
+  /** Something to do first, offered beside the apply. */
+  first?: { label: string; onClick: () => void }
   /** The form that made the ask, when the apply should say so. */
   via?: Schemas.Via
 }
@@ -101,7 +107,8 @@ export function usePlanner(
       />
     </Suspense>
   ) : null
-  return { plan, reopen, dialog, fields: refusal?.fields ?? [], refusal }
+  const close = () => setOpen(null)
+  return { plan, reopen, close, dialog, fields: refusal?.fields ?? [], refusal }
 }
 
 /** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */
