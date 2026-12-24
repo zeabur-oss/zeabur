@@ -250,6 +250,11 @@ pub struct Coverage {
     pub state: CoverageState,
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
+    /// When the newest backup that can restore it on its own ended: for a claim, a succeeded
+    /// K8up backup while a K8up schedule covers it; for the namespace, a succeeded Velero
+    /// backup. Absent without one, and for a database, whose standing says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restorable_to: Option<Timestamp>,
     /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
     /// every unreadable one that names it.
     pub points: Vec<Run>,
@@ -287,6 +292,26 @@ fn state(scheduled: bool, points: &[Run], unreadable: bool) -> CoverageState {
         Some(Outcome::Unknown) => CoverageState::Unknown,
         Some(Outcome::Running) | None => CoverageState::Waiting,
     }
+}
+
+/// [`Coverage::restorable_to`], from every run of `target`: the last success may be older than
+/// the runs listed. A restore of a claim reads through its K8up schedule, paused or not.
+fn restorable_to(target: &Target, findings: &[Findings], runs: &[Run]) -> Option<Timestamp> {
+    let provider = match target.kind {
+        TargetKind::Volume => crate::k8up::MODULE.id,
+        TargetKind::Namespace => crate::velero::MODULE.id,
+        TargetKind::Database => return None,
+    };
+    let restores = target.kind == TargetKind::Namespace
+        || findings
+            .iter()
+            .flat_map(|f| &f.schedules)
+            .any(|s| s.provider == provider && s.targets.contains(target));
+    runs.iter()
+        .filter(|r| restores && r.provider == provider && r.error.is_none())
+        .filter(|r| r.outcome == Outcome::Succeeded)
+        .filter_map(|r| r.finished_at.or(r.started_at))
+        .max()
 }
 
 /// A project's targets in their documented order: its claims, its databases, then its
@@ -370,11 +395,13 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                 })
                 .collect::<Vec<_>>();
             let state = state(!scheduled_by.is_empty(), &points, !errors.is_empty());
+            let restorable_to = restorable_to(target, findings, &points);
             newest(&mut points, POINTS);
             Coverage {
                 target: target.clone(),
                 state,
                 scheduled_by,
+                restorable_to,
                 points,
                 errors,
             }
@@ -632,6 +659,39 @@ mod tests {
     }
 
     #[test]
+    fn only_a_backup_that_can_restore_the_target_says_how_far_back() {
+        let data = volume("data");
+        let ok = |day| run_of(&data, "ok", Outcome::Succeeded, day);
+        let restorable = |schedules: Vec<Schedule>, runs: Vec<Run>| {
+            let found = Findings {
+                schedules,
+                runs,
+                unread: Vec::new(),
+            };
+            coverage(std::slice::from_ref(&data), &[found])[0]
+                .restorable_to
+                .map(|at| at.as_second() / 86_400)
+        };
+        // Failures push the last success off the listed runs.
+        let mut runs: Vec<Run> = (2..20)
+            .map(|day| run_of(&data, "no", Outcome::Failed, day))
+            .collect();
+        runs.push(ok(1));
+        assert_eq!(restorable(vec![scheduled(&data)], runs), Some(1));
+        let paused = Schedule {
+            paused: true,
+            ..scheduled(&data)
+        };
+        assert_eq!(restorable(vec![paused], vec![ok(3)]), Some(3));
+        assert_eq!(restorable(Vec::new(), vec![ok(3)]), None);
+        let velero = Run {
+            provider: "velero".to_owned(),
+            ..ok(3)
+        };
+        assert_eq!(restorable(vec![scheduled(&data)], vec![velero]), None);
+    }
+
+    #[test]
     fn a_failed_newest_backup_fails_the_target_despite_an_older_success() {
         let data = volume("data");
         let runs = vec![
@@ -812,6 +872,7 @@ mod tests {
             },
             state: CoverageState::Unscheduled,
             scheduled_by: Vec::new(),
+            restorable_to: None,
             points: Vec::new(),
             errors: Vec::new(),
         }];

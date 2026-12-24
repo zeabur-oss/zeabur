@@ -7041,6 +7041,15 @@ components:
           description: |-
             Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
             every unreadable one that names it.
+        restorableTo:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the newest backup that can restore it on its own ended: for a claim, a succeeded
+            K8up backup while a K8up schedule covers it; for the namespace, a succeeded Velero
+            backup. Absent without one, and for a database, whose standing says it.
         scheduledBy:
           type: array
           items:
