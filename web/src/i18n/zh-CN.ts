@@ -328,8 +328,7 @@ export const zhCN: Messages = {
   "node.diskPressure": (n, node) =>
     n === 1 ? `${node} 磁盘空间快用完了` : `${n} 个节点磁盘空间快用完了`,
   "node.diskPressure.why": "kubelet 正在删除没用到的镜像并停掉副本来腾出空间，新的副本无法启动。",
-  "node.diskPressure.fix":
-    "腾出空间：删除没用到的镜像（crictl rmi --prune）、旧日志或卷，或扩大磁盘。",
+  "node.diskPressure.fix": "腾出空间：删除不需要的旧日志或卷，或扩大磁盘。",
   "node.pidPressure": (n, node) =>
     n === 1 ? `${node} 的进程数快用完了` : `${n} 个节点的进程数快用完了`,
   "node.pidPressure.why": "新的进程和副本可能无法启动。",
@@ -347,7 +346,9 @@ export const zhCN: Messages = {
     n === 1 ? `${node}：磁盘已用 ${share}` : `${n} 个节点磁盘快满了（最高 ${share}）`,
   "node.diskFull.warn": "到 90% 时 kubelet 会开始停掉副本来腾出空间。",
   "node.diskFull.fail": "kubelet 即将停掉副本来腾出空间。",
-  "node.diskFull.fix": "删除没用到的镜像（crictl rmi --prune）、旧日志或卷，或扩大磁盘。",
+  "node.diskFull.fix": "删除不需要的旧日志或卷，或扩大磁盘。",
+  "node.diskDocs": "如何释放空间",
+  "node.diskDocsAnchor": "常见问题",
   "node.cordoned": (n, node) => (n === 1 ? `${node} 已停止调度` : `${n} 个节点已停止调度`),
   "node.cordoned.why": "新的副本不会再放到此节点，运行中的副本会继续运行。",
   "node.cordoned.fix": (n, node) =>
@@ -424,7 +425,7 @@ export const zhCN: Messages = {
   "node.maintenance.fix": "维护完成后，从节点菜单恢复调度。",
   "node.draining": (n, node) => (n === 1 ? `正在把副本迁出 ${node}` : `正在把副本迁出 ${n} 个节点`),
   "node.draining.why": "这些副本会在其他节点重新启动。",
-  "node.draining.fix": "kubectl drain 执行期间，副本会陆续迁走。命令中断时，再执行一次。",
+  "node.draining.fix": "如果副本停止迁移，请在节点菜单中再选择一次“迁移副本”。",
   "cluster.cores": (n) => `${n} 核心`,
   "cluster.requestedOf": (requested, allocatable) => `已预留 ${requested}/${allocatable}`,
   "cluster.allocatable": (allocatable) => `可分配 ${allocatable}`,
@@ -583,7 +584,6 @@ export const zhCN: Messages = {
   "project.events": "事件",
   "project.noServices": "还没有服务",
   "project.ungrouped": "未分组",
-  "project.seeObjects": "查看所有对象",
   "project.healthyOf": (healthy, total) => `${healthy}/${total} 正常`,
   "project.deleting": "正在删除…",
   "deletion.goes": "会一起删除",
@@ -611,19 +611,20 @@ export const zhCN: Messages = {
   "deletion.openBackups": "打开备份",
   "deletion.restoreFromS3": "以后若要找回数据库或卷，可在新项目中用 S3 上的备份还原。",
   "deletion.restoreSteps": "如何从 S3 还原",
-  "deleting.title": "正在删除此项目",
-  "deleting.gone": "此项目已删除",
+  "deleting.gone": (title) => `${title} 已删除`,
   "deleting.toProjects": "返回项目列表",
-  "deleting.body":
-    "Kubernetes 会先删除 Namespace 中的内容，再删除 Namespace 本身，通常需要几分钟。",
-  "deleting.since": (ago) => `${ago}开始删除。`,
-  "deleting.count": (resource, count) => `${resource}（${count}）`,
-  "deleting.left": (list) => `还剩：${list}。`,
-  "deleting.held": "下列对象正在等待 finalizer。各控制器完成清理后，会移除自己添加的 finalizer。",
-  "deleting.forceHint":
-    "控制器通常会自行完成清理，多等待一段时间更稳妥。确定无法完成时，再强制删除。",
+  "deleting.underWay": "正在删除此项目，通常需要几分钟，你可以离开此页面。",
+  "deleting.since": (ago) => `${ago}开始`,
+  "deleting.left": (count) => `还剩 ${count} 个对象`,
+  "deleting.slow": "正在删除此项目，时间比平常久。",
+  "deleting.held": "还在清理",
+  "deleting.wait": "清理通常会自行完成，多等待一段时间更稳妥。",
+  "deleting.heldUnread": "你没有权限查看还在清理的对象。请集群管理员打开此页面查看。",
+  "deleting.stuck": "如果一直无法完成",
+  "deleting.forceHint": "强制删除会跳过清理。集群外的云盘和备份可能会留下来，需要自行移除。",
   "deleting.force": "强制删除",
-  "deleting.commandsLabel": "用 kubectl 查看",
+  "deleting.docs": "为什么项目还没删完",
+  "deleting.docsAnchor": "项目一直删不掉",
 
   "attention.title": "需要处理",
   "attention.ready": (ready, desired) => `${ready}/${desired} 就绪`,
@@ -1534,8 +1535,7 @@ export const zhCN: Messages = {
     "此权限也能修改 Namespace 的其他标签，包括 Pod 安全级别（pod-security.kubernetes.io/*）。Kubernetes 无法将权限限定在单个标签。",
   "access.role": "用 resourceNames 限定到此 Namespace 的 ClusterRole：",
   "access.roleLabel": "ClusterRole 与绑定",
-  "access.kubectl": "或由管理员运行：",
-  "access.kubectlLabel": "kubectl 命令",
+  "access.orThey": "也可以请管理员直接在 Zeabur 中进行这项更改。",
   "projectSettings.description": "描述",
   "projectSettings.icon": "图标",
   "projectSettings.tooLong": (max) => `缩短到 ${max} 个字符以内。`,
@@ -1871,8 +1871,8 @@ export const zhCN: Messages = {
   "warn.staysNotSelected": (object: string) => `保留 ${object}：没有勾选`,
   "warn.staysDatabase": (object: string, database: string) =>
     `保留 ${object}：数据库 ${database} 仍在使用`,
-  "warn.madeUnlisted": (label: string) =>
-    `无法列出 Zeabur 为此数据库创建的所有对象，部分对象可能留下。可以用 kubectl delete -l ${label} 删除。`,
+  "warn.madeUnlisted":
+    "你没有权限列出 Zeabur 为此数据库创建的所有对象，部分对象可能留下。请集群管理员删除剩下的对象。",
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 会启动新的副本替代 ${pod}`,
   "warn.claimDataDeleted": (claim: string, volume: string) =>
     `集群会删除卷（${claim}）的数据：PersistentVolume ${volume} 的回收策略是 Delete`,
@@ -2877,12 +2877,8 @@ export const zhCN: Messages = {
   "add.patchError": "请检查补丁路径、操作顺序和 test 条件。",
   "add.pinValue": "固定当前值",
   "add.followTemplate": "还原模板默认值",
-  "add.exportKustomize": "导出 Kustomize 项目",
-  "add.exportSecret": "模板包含 Secret，无法导出。",
-  "add.exportNotice":
-    "包含输入值和编辑后的配置，可能含有敏感数据。单独生成的 Secret 不会导出。解压后运行 kubectl kustomize overlay。",
-  "add.exportZip": "下载 ZIP",
-  "add.exportFailed": "无法导出此项目。",
+  "add.exportDocs": "导出 YAML，自行应用",
+  "add.exportDocsAnchor": "导出-yaml-再应用",
   "add.editYaml": "以 YAML 编辑",
   "add.planImage": (name) => `部署 ${name}`,
   "add.viewer": (project) => `你在 ${project} 只能查看，不能新建服务。需要开发者或管理员角色。`,
@@ -2899,7 +2895,6 @@ export const zhCN: Messages = {
   "add.card.mariadb": "兼容 MySQL",
   "add.card.dragonfly": "兼容 Redis 的缓存",
   "add.card.objectStorage": "兼容 S3 的文件存储",
-  "add.otherWays": "其他方式",
   "add.palette.image": (project) => `在 ${project} 部署镜像`,
   "add.palette.database": (engine, project) => `在 ${project} 新建 ${engine}`,
   "add.git": "从 Git 部署",
@@ -3986,7 +3981,7 @@ export const zhCN: Messages = {
   "sentence.problem.invalid.fix.ephemeralContainers": () =>
     "请集群管理员开启临时容器（Kubernetes 1.23 起默认开启），或改用带 shell 的镜像。",
   "sentence.problem.invalid.fix.componentUnsupported": () =>
-    "改用 Helm、Flux 或 Argo CD 安装。zeaburctl components export 会打印出要应用的内容。",
+    "此集群无法从这里安装。其他安装方式请参阅文档“查看与安装集群组件”。",
   "sentence.problem.invalid.fix.componentValue": (p) => `填好 ${p.input} 后，再检查一次变更。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "请从此集群可用的组件中选择。",
   "sentence.problem.invalid.fix.templateUpgrade": () =>
@@ -4257,7 +4252,7 @@ export const zhCN: Messages = {
   "confirm.certificateOwn": (host) => `${host} 改用你自己的证书。`,
   "action.useCertificate": "使用证书",
   "warn.httpOnlyWildcard": (host) =>
-    `${host} 只有 HTTP：通配符域名的证书要由支持 DNS-01 的签发者签发。请先用 kubectl 创建，再回来选择`,
+    `${host} 只有 HTTP：通配符域名的证书要由支持 DNS-01 的签发者签发。请集群管理员添加后，再回来选择`,
   "warn.ownCertificate": (host, date) => `${host} 使用你的证书，${date} 到期，请在此之前更换`,
   "warn.issuerShared": (route, issuer, hosts) =>
     `${issuer} 也会签发 ${hosts} 的证书：Ingress ${route} 的所有域名使用同一个签发者`,
@@ -4337,8 +4332,9 @@ export const zhCN: Messages = {
   "publicAddresses.saved": "对外地址已保存",
   "issuers.title": "证书",
   "issuers.wildcardsBy": (issuer) => `通配符域名可以由 ${issuer} 签发证书。`,
-  "issuers.noWildcards":
-    "目前没有签发者能签发通配符域名的证书。用 kubectl 创建 DNS-01 签发者后，就能使用 *.example.com 这类域名。",
+  "issuers.noWildcards": "目前没有签发者能签发 *.example.com 这类通配符域名的证书。",
+  "issuers.docs": "添加通配符域名的签发者",
+  "issuers.docsAnchor": "创建通配符域名的签发者",
   "issuers.notInstalled": "尚未安装 cert-manager，域名不会获得 HTTPS 证书。",
   "issuers.install": "前往安装",
   "issuers.ready.ready": "可以使用",
@@ -4527,10 +4523,6 @@ export const zhCN: Messages = {
   "project.resources": "资源",
   "project.activity": "动态",
   "project.next.title": "部署第一个服务",
-  "project.next.body":
-    "只要此项目中有工作负载在运行，服务就会出现在这里：Deployment、StatefulSet、DaemonSet、Job 或 CronJob。",
-  "project.next.command": "部署示例 Web 服务器试试",
-  "project.next.after": "用 kubectl 运行，或应用你自己的 YAML。页面会自动更新。",
   "freshness.failed": "无法刷新",
   "freshness.justNow": "刚刚更新",
   "freshness.ago": (count, unit) =>

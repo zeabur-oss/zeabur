@@ -19,7 +19,7 @@ import {
 import { useDatabases } from "@/components/databases"
 import { AddMenu } from "@/components/add/menu"
 import { Freshness } from "@/components/freshness"
-import { ProjectDeleting } from "@/components/project-deleting"
+import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { GapList } from "@/components/gaps"
 import { IncidentRow, isTakenDown, takenDown } from "@/components/incident"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
@@ -58,6 +58,8 @@ const PROBLEMS_SHOWN_PHONE = 3
 export function ProjectPage() {
   const { project } = route.useParams()
   useEffect(() => rememberProject(project), [project])
+  const deleting = useDeletion(project)
+  if (deleting) return <ProjectDeleting key={project} project={project} />
   return (
     <div className="flex min-h-full flex-1 flex-col">
       <ProjectData project={project}>
@@ -114,15 +116,12 @@ function ProjectBody({
   const refused = refusedAmong(unreadable, refusedPlaces.services)
   const databases = useProjectDatabases(project)
   const empty = [data.services, databases, refused].every((list) => list.length === 0)
-  const deleting = useProjectSummary(project)?.deleting ?? false
   return (
     <>
       <Header project={project} data={data} view={empty ? undefined : view} />
       <BuildWarning errors={unreadable} />
       {empty ? (
-        deleting ? null : (
-          <NextStep project={project} />
-        )
+        <NextStep project={project} />
       ) : view === "map" ? (
         <MapView project={project} data={data} unreadable={unreadable} />
       ) : (
@@ -203,7 +202,6 @@ function Header({ project, data, view }: { project: string; data: Project; view?
             </span>
           }
         />
-        <ProjectDeleting project={project} className="mt-4" />
       </PageColumn>
     </header>
   )

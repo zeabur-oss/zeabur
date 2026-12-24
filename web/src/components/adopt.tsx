@@ -53,7 +53,6 @@ function useAdopt(namespace: string, adopted: boolean) {
       {help ? (
         <AccessDialog
           namespace={namespace}
-          adopted={adopted}
           manage={help.guarded}
           guarded={help.guarded}
           onClose={() => setHelp(undefined)}
@@ -117,13 +116,11 @@ export function AdoptMenu({ namespace }: { namespace: string }) {
 
 export function AccessDialog({
   namespace,
-  adopted,
   manage,
   guarded,
   onClose,
 }: {
   namespace: string
-  adopted: boolean
   manage: boolean
   guarded: boolean
   onClose: () => void
@@ -143,12 +140,7 @@ export function AccessDialog({
           </DialogClose>
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-          <NamespaceAccess
-            namespace={namespace}
-            adopted={adopted}
-            manage={manage}
-            guarded={guarded}
-          />
+          <NamespaceAccess namespace={namespace} manage={manage} guarded={guarded} />
         </div>
       </DialogContent>
     </Dialog>

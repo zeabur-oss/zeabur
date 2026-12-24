@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Fragment, type ComponentType, type SVGProps } from "react"
+import type { ComponentType, SVGProps } from "react"
 import ArchiveIcon from "~icons/ph/archive"
-import CaretRightIcon from "~icons/ph/caret-right"
 import DatabaseIcon from "~icons/ph/database"
 import GitBranchIcon from "~icons/ph/git-branch"
 import PackageIcon from "~icons/ph/package"
@@ -13,18 +12,12 @@ import UploadSimpleIcon from "~icons/ph/upload-simple"
 import { objectStorageQuery } from "@/api/queries"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
 import { useOpenComponent } from "@/components/component-installs"
-import { CopyText } from "@/components/copy-text"
 import { useT } from "@/i18n"
 import { openAdd, type AddWhat } from "@/lib/adding"
 import { cn } from "@/lib/utils"
 import { ObjectStorageSection } from "@/routes/project/side"
 import { ActionTile } from "@zeabur-oss/design-system/components/action-tile"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import {
   Empty,
   EmptyContent,
@@ -85,7 +78,15 @@ export function NextStep({ project }: { project: string }) {
                 onInstall={onInstall}
               />
             ) : null}
-            <OtherWays project={project} yaml={!!choices?.yaml} />
+            {choices?.yaml ? (
+              <Link
+                to="/projects/$project/create"
+                params={{ project }}
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "self-start")}
+              >
+                {t("add.yaml")}
+              </Link>
+            ) : null}
           </div>
         </EmptyContent>
       </Empty>
@@ -150,55 +151,5 @@ function EntryTile({ entry, onClick }: { entry: AddEntry; onClick?: () => void }
         {body ? <span className="type-meta font-normal text-muted-foreground">{body}</span> : null}
       </span>
     </ActionTile>
-  )
-}
-
-/** YAML and kubectl, for people who already know them. */
-function OtherWays({ project, yaml }: { project: string; yaml: boolean }) {
-  const t = useT()
-  const command = `kubectl create deployment hello --image=nginx --port=80 -n ${project}`
-  return (
-    <Collapsible className="flex w-full flex-col items-center">
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("add.otherWays")}
-      </CollapsibleTrigger>
-      <CollapsibleContent className="w-full">
-        <div className="flex w-full flex-col gap-1.5 pt-3">
-          {yaml ? (
-            <Link
-              to="/projects/$project/create"
-              params={{ project }}
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mb-3 self-start")}
-            >
-              {t("add.yaml")}
-            </Link>
-          ) : null}
-          <span className="type-meta text-muted-foreground">{t("project.next.body")}</span>
-          <span className="type-meta text-muted-foreground">{t("project.next.command")}</span>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/40 py-1.5 pr-1.5 pl-3">
-            <code className="min-w-48 flex-1 type-mono break-words" translate="no">
-              {command.split(" ").map((word, i) => (
-                <Fragment key={i}>
-                  {i > 0 ? " " : null}
-                  <span className="whitespace-nowrap">{word}</span>
-                </Fragment>
-              ))}
-            </code>
-            <div className="ml-auto flex items-center">
-              <CopyText value={() => command} label={t("common.copy")} />
-            </div>
-          </div>
-          <span className="type-meta text-muted-foreground">{t("project.next.after")}</span>
-          <Link
-            to="/projects/$project/objects"
-            params={{ project }}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-2 self-start")}
-          >
-            {t("project.seeObjects")}
-          </Link>
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
   )
 }

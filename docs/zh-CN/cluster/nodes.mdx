@@ -141,6 +141,7 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 - 加入时无法连接服务器：在新 VM 上运行 `sudo zeatend plan`，这条命令会逐一检查端口。K3s 需要 TCP 6443，RKE2 需要 TCP 9345 和 6443，上表中的其他端口也要开放。
 - 新节点已就绪，但不同节点上的服务无法互相连接：检查 UDP 8472（由 Zeabur 开源版 0.2 安装的 K3s 集群是 4789），以及网络策略是否已放行新节点。
 - `drain` 一直没有进展：`drain` 在等待 PodDisruptionBudget 放行，或停在不属于任何控制器的副本上。用 `kubectl get pdb -A` 查看哪个预算阻止了驱逐，处理后再运行一次。
+- 节点的磁盘空间快用完：删除不需要的旧日志或卷，或扩大磁盘。空间不足时，kubelet 会自动删除没用到的镜像。要立即删除，在节点上运行 `sudo crictl rmi --prune`（K3s 用 `sudo k3s crictl rmi --prune`）。
 - 副本在新节点上处于 `Pending` 状态：副本使用的是旧节点的 `local-path` 卷，需要等待旧节点恢复运行。
 - 终端副本**无法启动**：查看该副本的事件，常见原因是镜像下载失败。
 - 服务器节点更换地址或整批替换后，日志和用量的**历史记录**无法加载：Zeabur Proxy 只能连接安装或上次升级 Zeabur 开源版时的 kube-apiserver 地址。按[升级](../upgrade/steps.mdx)使用原来的配置值再运行一次 `helm upgrade`，或将新地址填入 `proxy.apiServer`。
