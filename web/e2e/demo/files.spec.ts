@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures"
 
 const web = "/projects/shop/services/Deployment/web"
+const store = "/projects/lab/object-storage/files"
 
 const panel = (page: Page) => page.getByRole("tabpanel", { name: "Files", exact: true })
 const list = (page: Page) => panel(page).getByRole("grid", { name: "Files" })
@@ -295,6 +296,42 @@ test("a database's files open at its disk, and deleting one warns first", async 
   await expect(asked).toContainText("The database is using these files")
   await asked.getByRole("button", { name: "Cancel" }).click()
   await expect(row(page, "index-1.wt")).toBeVisible()
+})
+
+test("a bucket has the same files, and its folders cannot be moved", async ({ page }) => {
+  const folder = await scratch(
+    page,
+    `${store}?tab=files&bucket=uploads&prefix=exports/`,
+    "a.csv",
+    "b.csv",
+  )
+  await row(page, "a.csv").click()
+  await page.keyboard.press("F2")
+  await page.getByRole("textbox", { name: "New name" }).fill("c.csv")
+  await page.keyboard.press("Enter")
+  await expect(row(page, "c.csv")).toBeVisible()
+  await expect(row(page, "a.csv")).toHaveCount(0)
+
+  await panel(page).getByRole("button", { name: "Up one folder" }).click()
+  await row(page, folder).click({ button: "right" })
+  await expect(item(page, "Cut")).toHaveCount(0)
+  await expect(item(page, "Rename")).toHaveCount(0)
+  await item(page, "Delete").click()
+  const asked = dialog(page, `Delete ${folder}`)
+  await expect(asked).toContainText(/The \d+ files inside \(.+\) are deleted too/)
+  await asked.getByRole("button", { name: "Delete", exact: true }).click()
+  await expect(row(page, folder)).toHaveCount(0)
+})
+
+test("a bucket's folder of more than one page loads the rest on request", async ({ page }) => {
+  await page.goto(`${store}?tab=files&bucket=products`)
+  await expect(row(page, "0001.png")).toBeVisible()
+  await expect(row(page, "1340.png")).toHaveCount(0)
+  await drop(page, ["1340.png"])
+  await dialog(page, "1340.png is already here").getByRole("button", { name: "Skip" }).click()
+  await panel(page).getByRole("button", { name: "Load more" }).click()
+  await expect(row(page, "1340.png")).toBeAttached()
+  await expect(panel(page).getByRole("button", { name: "Load more" })).toHaveCount(0)
 })
 
 test.describe("on a phone", () => {
