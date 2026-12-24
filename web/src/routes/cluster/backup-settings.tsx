@@ -46,6 +46,8 @@ interface SettingsProps {
   editing: Editing | undefined
   onEdit: (editing: Editing | undefined) => void
   onPlan: OnPlan
+  /** Whether this list offers a backup now: the first line does when nothing is wrong. */
+  runNow: boolean
 }
 
 export function Settings(props: SettingsProps) {
@@ -181,7 +183,7 @@ function BackUpNow({ gate, onPlan }: Pick<SettingsProps, "gate" | "onPlan">) {
   )
 }
 
-function ScheduleActions({ data, gate, onEdit, onPlan }: SettingsProps) {
+function ScheduleActions({ data, gate, onEdit, onPlan, runNow }: SettingsProps) {
   const t = useT()
   const schedule = mainSchedule(data)
   if (!schedule) {
@@ -197,7 +199,7 @@ function ScheduleActions({ data, gate, onEdit, onPlan }: SettingsProps) {
   const action = schedule.paused ? "resume" : "pause"
   return (
     <>
-      <BackUpNow gate={gate} onPlan={onPlan} />
+      {runNow ? <BackUpNow gate={gate} onPlan={onPlan} /> : null}
       <GateTip gate={gate}>
         <Button
           size="sm"

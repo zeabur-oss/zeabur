@@ -31,6 +31,7 @@ const STEPS: Partial<Record<Cause["kind"], NextStep>> = {
   partial: "details",
   data: "openProject",
   waiting: "backupNow",
+  ok: "backupNow",
 }
 
 /** The one step for a cause. */

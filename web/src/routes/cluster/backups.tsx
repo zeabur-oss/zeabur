@@ -232,7 +232,14 @@ function Installed({
         gate={restoreGate}
         onRestore={(row) => onRestore({ project: row.project })}
       />
-      <Settings data={data} gate={gate} editing={editing} onEdit={setEditing} onPlan={onPlan} />
+      <Settings
+        data={data}
+        gate={gate}
+        editing={editing}
+        onEdit={setEditing}
+        onPlan={onPlan}
+        runNow={!["ok", "waiting"].includes(cause.kind)}
+      />
       <div id="backup-history">
         <History data={data} gate={restoreGate} onRestore={(backup) => onRestore({ backup })} />
       </div>
