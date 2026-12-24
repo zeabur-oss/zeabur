@@ -551,9 +551,9 @@ export const serverZhTw = {
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 的標籤，或讓路由改指向 ${p.service ?? ""} 自己的私有位址。`,
   "sentence.gap.databaseWithoutOperator.s3": (p: P) =>
-    `${p.service ?? ""} 直接執行 ${p.software ?? ""}，沒有 operator 管理，磁碟也沒有備份排程。${p.operator ?? ""} 能把資料備份到 S3、執行多個副本，並在主要副本故障時自動切換。新資料庫是空的，請先匯出資料再匯入。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，請到來源修改。` : ""}`,
+    `${p.service ?? ""} 直接執行 ${p.software ?? ""}，沒有 operator 管理，磁碟也沒有備份排程。${p.operator ?? ""} 管理的資料庫可以備份到 S3、執行多個副本，並在故障時自動切換。新資料庫是空的，請先匯出資料再匯入。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，請到那裡修改。` : ""}`,
   "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
-    `${p.service ?? ""} 直接執行 ${p.software ?? ""}，沒有 operator 管理，磁碟也沒有備份排程。${p.operator ?? ""} 執行的是 Dragonfly，Redis 用戶端可以直接連線，並提供存到磁碟的快照、多個副本和自動切換。新資料庫是空的，請把需要的資料複製過去。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，請到來源修改。` : ""}`,
+    `${p.service ?? ""} 直接執行 ${p.software ?? ""}，沒有 operator 管理，磁碟也沒有備份排程。${p.operator ?? ""} 執行的是 Dragonfly，可以把快照存到磁碟、執行多個副本，並在故障時自動切換。Redis 用戶端可以直接連線。新資料庫是空的，請把需要的資料複製過去。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，請到那裡修改。` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此路徑不在任何磁碟區上，每次更換副本，資料都會遺失。`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>

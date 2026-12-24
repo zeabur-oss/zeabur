@@ -144,7 +144,7 @@ zeaburctl lint --namespace shop --context production --output json
 
 JSON 有這些欄位：
 
-- `findings`：最嚴重的排在最前面。每一項有 `level`（`fail`、`warning` 或 `advice`）、所在的 `namespace`、相關的 `service`，以及 `gap` 或 `diagnosis`。`gap` 是少了什麼，附上 `rule`、物件（`subject`）、`message`、`fix` 和依據的 `citations`。`diagnosis` 說明服務為什麼出問題，附上 `cause`、`fix` 和從叢集讀到的 `evidence`。沒有 `namespace` 的項目屬於整個叢集。
+- `findings`：最嚴重的排在最前面。每一項有 `level`（`fail`、`warning` 或 `advice`）、`gap` 或 `diagnosis`，屬於某個 Namespace 或服務時還有 `namespace` 和 `service`。`gap` 是少了什麼，附上 `rule`、物件（`subject`）、`message`、`fix` 和依據的 `citations`。`diagnosis` 說明服務為什麼出問題，附上 `cause`、`fix` 和從叢集讀到的 `evidence`。沒有 `namespace` 的項目屬於整個叢集。
 - `omitted`：省略了幾項。指令最多印出 500 項。
 - `skipped`：哪些資料讀不到，以及原因。需要這些資料的項目不會列出。
 
@@ -156,7 +156,7 @@ JSON 有這些欄位：
 | `3` | 連不到叢集，或讀取失敗 |
 | `4` | 沒有權限列出 Namespace，也沒有指定 |
 
-多種結果同時出現時，依服務出問題、警告、讀取失敗的順序決定結束代碼。叢集不允許的讀取會列在 `skipped`，不影響結束代碼。
+多種結果同時出現時，依服務出問題、警告、讀取失敗的順序決定結束代碼。權限不足而讀不到的資料會列在 `skipped`，不影響結束代碼。
 
 ## `up`
 

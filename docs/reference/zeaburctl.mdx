@@ -144,7 +144,7 @@ zeaburctl lint --namespace shop --context production --output json
 
 The JSON output has these fields:
 
-- `findings`: The most serious come first. Each has a `level` (`fail`, `warning` or `advice`), its `namespace`, the `service` it is about, and either `gap` or `diagnosis`. A `gap` is something missing, with the `rule`, the object (`subject`), the `message`, the `fix` and the `citations` it rests on. A `diagnosis` says why a service fails, with the `cause`, the `fix` and the `evidence` from the cluster. A finding without a `namespace` is about the cluster.
+- `findings`: The most serious come first. Each has a `level` (`fail`, `warning` or `advice`), its `namespace` and `service` when it has them, and either `gap` or `diagnosis`. A `gap` is something missing, with the `rule`, the object (`subject`), the `message`, the `fix` and the `citations` it rests on. A `diagnosis` says why a service fails, with the `cause`, the `fix` and the `evidence` from the cluster. A finding without a `namespace` is about the cluster.
 - `omitted`: How many findings were left out. The command prints at most 500.
 - `skipped`: What it couldn't read, and why. Findings that need those reads are missing.
 

@@ -114,7 +114,7 @@ kubectl logs deployment/site --namespace shop --context prod --since=10m
 zeaburctl lint --namespace shop --context prod --output json
 ```
 
-有警告時結束代碼是 `1`，有服務出問題時是 `2`。修改物件後也可以執行一次，找出漏掉的 NetworkPolicy、沒有對應到任何 Pod 的 Service，或沒有備份的資料庫。見 [`lint`](../reference/zeaburctl.mdx#lint)。
+有服務出問題時，結束代碼是 `2`；只有警告時是 `1`。修改物件後也可以執行一次，找出漏掉的 NetworkPolicy、選不到任何 Pod 的 Service，或沒有備份的資料庫。見 [`lint`](../reference/zeaburctl.mdx#lint)。
 
 [看懂狀態、警告與診斷](../cluster/diagnosis.mdx)說明服務出問題時要去哪裡查，以及哪些 kubectl 指令能讀到各個畫面上的資料。
 
