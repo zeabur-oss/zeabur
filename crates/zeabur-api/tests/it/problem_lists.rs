@@ -221,7 +221,7 @@ mod tests {
             ];
         });
         let whole = list(&cluster, "cluster").await;
-        assert_eq!(ids(&whole), ["problems/nodeDiskPressure"]);
+        assert_eq!(ids(&whole), ["problems/nodeDiskPressure/node-a"]);
         assert_eq!(whole["items"][0]["nodes"][0]["name"], "node-a");
         assert_eq!(list(&cluster, "projects/shop").await["items"], json!([]));
     }

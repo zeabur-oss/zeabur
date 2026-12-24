@@ -22,6 +22,8 @@ export interface Place {
   database?: string
   /** The object store on its page. */
   objectStorage?: string
+  /** The server on its page. */
+  server?: string
 }
 
 const entries: Partial<Record<RouteId, ProjectEntry>> = {
@@ -34,26 +36,37 @@ const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project/settings": "settings",
 }
 
+type Match = ReturnType<typeof useMatches>[number]
+
+/** The one service, store or server a page is about; `undefined` on any other page. */
+function thingAt(match: Match): Place | undefined {
+  const route = match.routeId
+  if (match.routeId === "/projects/$project/services/$kind/$name") {
+    const { project, kind, name } = match.params
+    const { tab, mode } = match.search
+    return { route, project, service: `${kind}/${name}`, tab: mode ?? tab }
+  }
+  if (match.routeId === "/projects/$project/databases/$engine/$name") {
+    const { project, engine, name } = match.params
+    return { route, project, database: `${engine}/${name}` }
+  }
+  if (match.routeId === "/projects/$project/object-storage/$name") {
+    const { project, name } = match.params
+    return { route, project, objectStorage: name }
+  }
+  if (match.routeId === "/cluster/servers/$server") return { route, server: match.params.server }
+  return undefined
+}
+
 /** The place, from the route the router matched (the deepest match). */
 export function usePlace(): Place {
   return useMatches({
     select: (matches): Place => {
       const match = matches.at(-1)
       if (!match) return { route: "__root__" }
+      const thing = thingAt(match)
+      if (thing) return thing
       const route = match.routeId
-      if (match.routeId === "/projects/$project/services/$kind/$name") {
-        const { project, kind, name } = match.params
-        const { tab, mode } = match.search
-        return { route, project, service: `${kind}/${name}`, tab: mode ?? tab }
-      }
-      if (match.routeId === "/projects/$project/databases/$engine/$name") {
-        const { project, engine, name } = match.params
-        return { route, project, database: `${engine}/${name}` }
-      }
-      if (match.routeId === "/projects/$project/object-storage/$name") {
-        const { project, name } = match.params
-        return { route, project, objectStorage: name }
-      }
       const entry = entries[route]
       if (!entry || !("project" in match.params)) return { route }
       return {
