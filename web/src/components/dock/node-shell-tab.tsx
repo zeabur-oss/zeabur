@@ -43,44 +43,49 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- answers the ask, once per ask
   }, [asked])
 
-  if (start.data && "review" in start.data)
-    return (
-      <NodeShellDialog
-        request={{ op: "open", node }}
-        onClose={() => {
-          start.reset()
-          if (!pod) closeTab(id)
-        }}
-        onApplied={(created) => {
-          setNodeShellPod(id, created)
-          start.reset()
-        }}
-      />
-    )
-  if (start.isError)
-    return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
-        <Problem
-          error={start.error}
-          what={t("nodeShell.what")}
-          action={
-            <Button size="sm" variant="outline" onClick={() => start.mutate()}>
-              {t("common.retry")}
-            </Button>
-          }
-        />
-      </div>
-    )
-  if (!pod) return <Starting node={node} />
+  const review = start.data && "review" in start.data
+  // The shell stays mounted under a failed or reviewed ask: unmounting it ends its session.
   return (
-    <ShellInPod
-      key={pod}
-      node={node}
-      pod={pod}
-      shown={shown}
-      focus={focus}
-      ended={<Ended pod={pod} onReopen={() => start.mutate()} />}
-    />
+    <>
+      {review ? (
+        <NodeShellDialog
+          request={{ op: "open", node }}
+          onClose={() => {
+            start.reset()
+            if (!pod) closeTab(id)
+          }}
+          onApplied={(created) => {
+            setNodeShellPod(id, created)
+            start.reset()
+          }}
+        />
+      ) : null}
+      {start.isError ? (
+        <div className={pod ? "shrink-0 p-4" : "min-h-0 flex-1 overflow-y-auto p-4"}>
+          <Problem
+            error={start.error}
+            what={t("nodeShell.what")}
+            action={
+              <Button size="sm" variant="outline" onClick={() => start.mutate()}>
+                {t("common.retry")}
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
+      {pod ? (
+        <ShellInPod
+          key={pod}
+          node={node}
+          pod={pod}
+          shown={shown}
+          focus={focus}
+          ended={<Ended pod={pod} onReopen={() => start.mutate()} />}
+        />
+      ) : review || start.isError ? null : (
+        <Starting node={node} />
+      )}
+    </>
   )
 }
 
