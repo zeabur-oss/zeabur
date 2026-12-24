@@ -47,6 +47,7 @@ export interface RowsProps {
   /** Opens the entry's menu, from its button when `align` is `end`. */
   onMenu: (entry: Listed, point: Point, align?: "end") => void
   /** Nothing when the typing is given up; resolves to why the name cannot be. */
+  /** Without a name when the person gives up. */
   onNamed: (entry: Listed, name: string | undefined) => Promise<"taken" | undefined>
 }
 
@@ -164,7 +165,7 @@ function NameBox({
     const bad = wanted ? badName(wanted) : undefined
     if (bad) return setWrong(bad)
     field.over = true
-    const taken = await onNamed(wanted === entry.name ? undefined : wanted || undefined)
+    const taken = await onNamed(wanted === "" ? entry.name : wanted)
     if (!taken) return
     field.over = false
     setWrong(taken)

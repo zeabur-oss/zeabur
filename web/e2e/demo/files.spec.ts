@@ -136,6 +136,24 @@ test("Space looks into a file, and the arrows go to the one beside it", async ({
   await expect(row(page, "logo.png")).toHaveAttribute("aria-selected", "true")
 })
 
+test("Escape gives up a new entry, and Enter takes the name it came with", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`)
+  const field = page.getByRole("textbox", { name: "New name" })
+  const start = async () => {
+    await panel(page).getByRole("button", { name: "New", exact: true }).click()
+    await item(page, "New folder").click()
+  }
+  await start()
+  await field.press("Escape")
+  await expect(field).toHaveCount(0)
+  await page.reload()
+  await expect(panel(page).getByRole("button", { name: "Choose files" })).toBeVisible()
+
+  await start()
+  await field.press("Enter")
+  await expect(row(page, "new-folder")).toBeVisible()
+})
+
 test("a name that is taken is asked about before anything is written", async ({ page }) => {
   await scratch(page, `${web}?tab=files&path=/tmp`, "report.txt", "notes.txt")
   await drop(page, ["report.txt"], "second")
