@@ -36,6 +36,7 @@ mod port;
 mod project;
 mod project_deletion;
 mod public_port;
+mod release_changes;
 pub mod releases;
 mod reload;
 mod route;
@@ -75,12 +76,13 @@ pub use plan::{
     ClusterInputs, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
     Reads, StorageClassInfo, Words, class_of, plan, plan_with,
 };
-pub use project::{DEFAULT_ACCOUNT, project_namespace};
+pub use project::{DEFAULT_ACCOUNT, checked_display_name, project_namespace};
 pub use project_deletion::{
     BackupDeletion, BackupFate, BackupKind, BackupStore, DatabaseDeletion, DeletionInput, HeldBy,
     ProjectBackup, ProjectDeletion, ProjectObject, VolumeDeletion,
 };
 pub use public_port::public_service_name;
+pub use release_changes::Difference;
 pub use releases::{Release, ReleasePods};
 pub use rules::{EnvEdit, EnvValueFrom, FieldChange, LABEL_SERVICE, SERVICE_LABEL, service_labels};
 pub use tasks::{KEPT_RUNS_MAX, TASK_NAME_MAX};

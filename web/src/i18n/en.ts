@@ -1,6 +1,6 @@
 // English: the source of every message key. The other locales are typed as `Messages`, so a key
 // missing there (or added there only) is a TypeScript error.
-import { weekdayName, type P } from "@/i18n/sentence-parts"
+import { didEn, weekdayName, type P } from "@/i18n/sentence-parts"
 import { core } from "@/i18n/en-core"
 import { serverEn } from "@/i18n/server/en"
 
@@ -278,20 +278,17 @@ export const en = {
   "cluster.overview": "Overview",
   "clusterEvents.title": "Events",
   "clusterEvents.what": "the cluster's events",
-  "clusterEvents.reason": "Reason",
-  "clusterEvents.object": "Object",
-  "clusterEvents.count": "Count",
-  "clusterEvents.time": "Last seen",
-  "clusterEvents.anyNamespace": "All namespaces",
-  "clusterEvents.anyKind": "All kinds",
-  "clusterEvents.anyReason": "All reasons",
-  "clusterEvents.filter": "Filter events",
+  "clusterEvents.anyProject": "All projects",
+  "clusterEvents.project": "Project",
+  "clusterEvents.server": "Server",
+  "clusterEvents.servers": "Servers",
+  "clusterEvents.times": (n: number) => `${n} times`,
+  "clusterEvents.noneRead": "None of the events that were read match.",
+  "clusterEvents.filter": "Search services and messages",
   "clusterEvents.clear": "Clear filters",
   "clusterEvents.none": "No events.",
   "clusterEvents.noMatch": "No events match.",
-  "clusterEvents.kept":
-    "Kubernetes keeps events for one hour by default, so anything older is not listed here.",
-  "clusterEvents.total": (n: number) => (n === 1 ? "1 event." : `${n} events.`),
+  "clusterEvents.kept": "Kubernetes keeps events for about one hour.",
   "clusterEvents.newest": (shown: number, total: number) =>
     `Showing the newest ${shown} of ${total} events. Narrow the filters to find older ones.`,
   "clusterEvents.partial":
@@ -807,12 +804,12 @@ export const en = {
   "builds.rejected.token":
     "The Git host refused the access token. Check that it can still read the repository.",
   "builds.showKey": "Show deploy key",
-  "builds.defaultBranch": "default branch",
+  "builds.defaultBranch": "Default branch",
+  "builds.onBranch": (branch: string) => `Branch ${branch}`,
   "builds.suspended": "This Build is paused.",
   "builds.image": "Newest image",
-  "builds.auto": "Auto-deploy",
-  "builds.autoOn": "On. Each new build goes live as soon as it finishes.",
-  "builds.autoOff": "Off. New builds wait until you deploy them.",
+  "builds.autoOn": "new builds go live automatically",
+  "builds.autoOff": "new builds are deployed by hand",
   "builds.settings": "Build settings",
   "builds.notReady": "The build isn't ready",
   "builds.builder": "Builder",
@@ -2365,14 +2362,29 @@ export const en = {
   "yaml.notDeletable": "Kubernetes creates this kind itself; delete the object that owns it.",
   "title.rollback": (service: string, revision: number) => `Roll back ${service} to #${revision}`,
   "releases.none": "Each time the image or a setting changes, a new deployment shows up here.",
-  "deployments.now": "Now",
-  "deployments.earlier": "Earlier",
+  "deployments.title": "Deployments",
+  "deployments.unknown": "Change not recorded",
+  "deployments.unknownBody":
+    "The cluster no longer keeps the deployment before this one, so there is nothing to compare it with.",
+  "deployments.andMore": (n: number) => `and ${n} more`,
+  "deployments.firstUsed": "First used",
+  "deployments.setting": "Setting",
+  "deployments.this": "This version",
+  "deployments.running": "In use",
+  "deployments.notSet": "Not set",
+  "deployments.same": "The settings are the same as in the version in use.",
+  "deployments.yaml": "View YAML diff",
+  "deployments.rollbackTo": "Roll back to this version",
+  "deployments.rollback": "Roll back",
+  "deployments.noWarnings": "No recent warnings",
+  "deployments.seeLogs": "View logs",
+  "deployments.see": "See deployments",
+  "deployments.allEvents": "See all events",
+  "deployments.events": "Recent events",
+  "deployments.warningsUnread": "The history could not be read, so recent warnings may be missing",
   "releases.noneTask": "Jobs and CronJobs keep no releases.",
-  "releases.current": "Running",
+  "releases.current": "in use",
   "releases.compare": "Compare",
-  "releases.rollback": "Roll back",
-  "releases.diff": (from: number, to: number) => `#${from} → #${to}`,
-  "releases.same": "The two templates are the same.",
   "form.compute": "Compute",
   "form.health": "Health checks",
   "form.jobs": "Jobs run once. Change their template in YAML.",
@@ -3105,6 +3117,27 @@ export const en = {
   "createService.yaml": "Create from YAML",
   "createService.yamlHint": "Paste Kubernetes YAML to create any object.",
   "createService.yamlOpen": "Open editor",
+  "deploy.willBeCreated": "Will be created",
+  "deploy.name": "Name",
+  "deploy.domain": "Domain",
+  "deploy.domainReady": "You can use this one as it is, or enter your own.",
+  "deploy.domainOwn": "Point this domain's DNS at your cluster before people open it.",
+  "deploy.domainHttps": "Domain. Its HTTPS certificate is issued automatically.",
+  "deploy.domainHttp": "Domain, over HTTP only.",
+  "deploy.database": (engine: string) => `${engine}, used only by this app`,
+  "deploy.storage": "Object storage, used only by this app",
+  "deploy.helper": "Runs alongside the app",
+  "deploy.helpers": (n: number) => `${n} more services`,
+  "deploy.notes": "Good to know",
+  "deploy.yaml": "View YAML",
+  "deploy.yamlTitle": "YAML of this deployment",
+  "deploy.secretHint": "Saved as a secret in this project.",
+  "deploy.secretName": (label: string) => `Name of the secret for ${label}`,
+  "deploy.oneCopy": (name: string) =>
+    `This project already has ${name}, and it can hold only one. You can upgrade it here. To run another, deploy it in a different project.`,
+  "deploy.unknownTemplate": (id: string) => `There is no template called ${id}`,
+  "signIn.account": "Account",
+  "signIn.password": "Initial password",
   "add.image": "Docker image",
   "add.advanced": "Advanced",
   "add.yaml": "From YAML…",
@@ -3201,9 +3234,7 @@ export const en = {
   "add.deployServices": "Services to deploy",
   "add.templateDefault": "Template defaults",
   "add.configureService": (name: string) => `Configure ${name}`,
-  "add.browseObjects": "All objects",
   "add.serviceChanged": "The service list changed. Cancel and choose a service again.",
-  "add.allObjects": (n: number) => `All objects (${n})`,
   "add.identityError":
     "Keep the object’s API version, kind, name, namespace and template metadata.",
   "add.previousYaml": "Your previous YAML",
@@ -3222,11 +3253,10 @@ export const en = {
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
   "add.recordRelease": "Save deployment history",
   "add.recordNote":
-    "Save template settings and YAML edits in Secrets in this project. A ConfigMap lists the versions you can restore.",
+    "Keep the settings and YAML edits of each deployment, so you can go back to an earlier one.",
   "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
   "add.releaseAction": "Deployment action",
-  "add.replayNote":
-    "Zeabur reads the saved Secret and reapplies your YAML edits to the latest template.",
+  "add.replayNote": "An upgrade keeps the YAML edits you made.",
   "add.restoreTitle": (n: string) => `Restore settings from v${n}`,
   "add.restoreNote":
     "Zeabur reads the saved Secret and deploys those settings as a new version. This does not restore volume data or generated passwords.",
@@ -3248,7 +3278,7 @@ export const en = {
   "add.templateMissingBody": (many: boolean) =>
     `This app won't run without ${many ? "them" : "it"}. Install ${many ? "them" : "it"} on the cluster, then come back to deploy.`,
   "add.templateUnknown": (names: string) =>
-    `Zeabur can't tell whether ${names} is installed. If it isn't, the review says so.`,
+    `Zeabur can't tell whether ${names} is installed. If it isn't, Zeabur shows you before anything is deployed.`,
   "add.templateNoIssuer":
     "This app needs HTTPS, but Zeabur has no certificate issuer set. An administrator can set one with --cluster-issuer when starting Zeabur.",
   "plan.generated": (secrets: string) =>
@@ -3277,7 +3307,6 @@ export const en = {
     "Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.",
   "add.templateSecretHint":
     "Your key is saved as a secret in this project. Pick one or create it here.",
-  "add.templateRisks": (n: number) => `Before you deploy: ${plural(n, "thing", "things")} to know`,
   "add.templateRisksBody": "The template's author wrote these notes.",
   "add.templateRiskFix": "What to do",
   "add.composeTitle": "Import Docker Compose",
@@ -3956,7 +3985,6 @@ export const en = {
   "usage.liveHint":
     "Approximate values from metrics-server, measured about every 15 seconds. Memory is the working set, the figure the kubelet acts on. The tick marks what each replica reserves (its request); the bar ends at its maximum (its limit) and is hatched when there is none.",
   "usage.cores": (n: string) => (n === "1" ? "1 core" : `${n} cores`),
-  "usage.coresUnit": "cores",
   "usage.usedWord": (v: string) => `${v} used`,
   "usage.reservedWord": (v: string) => `${v} reserved`,
   "usage.maxWord": (v: string) => `max ${v}`,
@@ -3964,6 +3992,10 @@ export const en = {
   "usage.noReserved": "nothing reserved",
   "usage.acrossPods": (n: number) => `of ${n} replicas`,
   "usage.ofMax": (pct: string) => `${pct} of max`,
+  "usage.together": (n: number) => `${n} replicas combined`,
+  "usage.shareOfMax": (pct: string, v: string) => `${pct} of max ${v}`,
+  "usage.maxEach": (v: string) => `max ${v} per replica`,
+  "usage.reservedEach": (v: string) => `${v} reserved per replica`,
   "usage.sampledOf": (a: number, b: number) => `${a}/${b} replicas measured`,
   "usage.perPodTemplate": (n: number, cpu: string, memory: string) =>
     `Each replica (×${n}): CPU ${cpu}, memory ${memory} (reserved / max)`,
@@ -3973,6 +4005,9 @@ export const en = {
     `${pod} last stopped because it went over its memory maximum. Raise the maximum if this happens again.`,
   "usage.outOfMemoryMany": (n: number) =>
     `${n} replicas last stopped because they went over their memory maximum. Raise the maximum if this happens again.`,
+  "usage.nearMax": (pod: string, pct: string) =>
+    `${pod} uses ${pct} of its memory maximum. If it goes over, the replica is restarted.`,
+  "usage.changeMax": "Change the maximum",
   "usage.needsMetricsServer": "Live usage needs metrics-server.",
   "usage.install": "Install",
   "usage.whatLive": "Seeing live usage",
@@ -4001,8 +4036,6 @@ export const en = {
   "usage.rangeLong.6h": "6 hours",
   "usage.rangeLong.24h": "24 hours",
   "usage.rangeLong.7d": "7 days",
-  "usage.reservedLine": "reserved",
-  "usage.maxLine": "max",
   "usage.chartLabel": (metric: string, range: string) => `${metric}, last ${range}`,
   "usage.noSampleShort": "No sample",
   "usage.replacedPods": (n: number) =>
@@ -4013,6 +4046,8 @@ export const en = {
   "usage.restartsUnknownHint":
     "The metrics store has no restart counts: it does not collect kube-state-metrics.",
   "usage.needsStore": "History needs a metrics store.",
+  "usage.needsStoreWhat":
+    "Then you can see how usage changed over the last 7 days, and when replicas restarted.",
   "usage.installVm": "Install VictoriaMetrics",
   "usage.chooseStore": "Choose another store",
   "usage.needsStoreHint": (service: string) =>
@@ -4026,7 +4061,8 @@ export const en = {
   "usage.noSeries": (name: string, range: string) => `No samples for ${name} in the last ${range}.`,
   "usage.noSeriesHint":
     "The store answered but holds nothing for these replicas: it may not collect this node's container metrics, or not keep data this long.",
-  "usage.source": "From",
+  "usage.source": "History is from",
+  "usage.liveSource": "Current values are from metrics-server",
   "usage.stepSeconds": (n: number) => `a point every ${n} s`,
   "usage.stepMinutes": (n: number) => `a point every ${n} min`,
   "usage.tenancy": "Who can see this",
@@ -4542,21 +4578,44 @@ export const en = {
   "trace.waiting": (name: string) => `Waiting for ${name} to be ready`,
   "trace.stopped": (name: string) => `${name} is scaled to 0`,
   "trace.noReplica": "No replica is ready",
-  "event.word.retrying": "Retrying",
-  "event.word.checkFailed": "Check failed",
-  "event.word.stopping": "Stopping",
-  "event.word.failed": "Failed",
-  "event.word.noRoom": "Waiting for room",
-  "event.word.mountFailed": "Can't mount volume",
-  "event.word.createFailed": "Can't create replica",
-  "event.word.gaveUp": "Gave up",
-  "event.word.evicted": "Moved off its machine",
-  "event.word.outOfMemory": "Out of memory",
+  "event.word.restarting": didEn("keeps restarting"),
+  "event.word.imagePull": didEn("cannot pull its image"),
+  "event.word.checkFailed": didEn("fails its health check"),
+  "event.word.stopping": didEn("is stopping"),
+  "event.word.failed": didEn("failed"),
+  "event.word.noServer": didEn("has no server to run on"),
+  "event.word.mountFailed": didEn("cannot mount a volume"),
+  "event.word.createFailed": didEn("cannot create a replica"),
+  "event.word.startFailed": didEn("cannot start a replica"),
+  "event.word.gaveUp": didEn("failed too many times and stopped"),
+  "event.word.tookTooLong": didEn("ran out of time"),
+  "event.word.evicted": didEn("was moved off its server"),
+  "event.word.outOfMemory": didEn("ran out of memory"),
+  "event.word.lowMemory": didEn("is low on memory"),
+  "event.word.lowDisk": didEn("is low on disk space"),
+  "event.word.notReady": didEn("is not ready"),
+  "event.word.ready": didEn("is ready"),
+  "event.word.closed": didEn("takes no new replicas"),
+  "event.word.open": didEn("takes new replicas again"),
+  "event.word.rebooted": didEn("was rebooted"),
+  "event.word.notCreated": didEn("could not be created"),
+  "event.word.created": didEn("was created"),
+  "event.word.waitsForReplica": didEn("waits for a replica to use it"),
+  "event.word.placed": didEn("was given a server"),
+  "event.word.pulling": didEn("is pulling its image"),
+  "event.word.pulled": didEn("has its image"),
+  "event.word.containerCreated": didEn("created a container"),
+  "event.word.containerStarted": didEn("started a container"),
+  "event.word.scaling": didEn("is changing its number of replicas"),
+  "event.word.replicaCreated": didEn("created a replica"),
+  "event.word.replicaRemoved": didEn("removed a replica"),
+  "event.word.runStarted": didEn("started a run"),
+  "event.word.runRemoved": didEn("removed an old run"),
+  "event.word.runEnded": didEn("ended a run"),
+  "event.word.completed": didEn("completed"),
   "changes.release": (revision: number) => `Release #${revision}`,
-  "changes.warnings": (n: number) => plural(n, "warning", "warnings"),
   "changes.others": (n: number) => plural(n, "other change", "other changes"),
   "changes.activity": "Recent activity",
-  "changes.seeEvents": "See events",
   "common.on": "On",
   "common.off": "Off",
   "draft.fromTo": (what: string, before: string, after: string) => `${what} ${before} → ${after}`,
@@ -5112,6 +5171,56 @@ export const en = {
   "trace.fixTitle": (address: string) => `Fix the way to ${address}`,
   "rollout.rollBack": (name: string) => `Roll back ${name}`,
   "rollout.rollBackButton": "Roll back",
+  "sentence.release.changed.first": () => "First deployment",
+  "sentence.release.changed.image": () => "Image updated",
+  "sentence.release.changed.variables": (p: P) =>
+    `${plural(Number(p.count), "variable", "variables")} changed`,
+  "sentence.release.changed.command": () => "Start command changed",
+  "sentence.release.changed.healthCheck": () => "Health check changed",
+  "sentence.release.changed.resources": () => "CPU or memory changed",
+  "sentence.release.changed.ports": () => "Ports changed",
+  "sentence.release.changed.storage": () => "Mounts changed",
+  "sentence.release.changed.containers": () => "Containers added or removed",
+  "sentence.release.changed.order": () => "Order changed",
+  "sentence.release.changed.other": (p: P) =>
+    `${plural(Number(p.count), "setting", "settings")} changed`,
+  "sentence.release.changed.reloaded": () => "Restarted for a changed config file or secret",
+  "sentence.release.changed.restarted": () => "Restarted",
+  "sentence.release.setting.image": (p: P) => `Image${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variable": (p: P) =>
+    `Variable ${p.name}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variablesFrom": (p: P) =>
+    `Variables from config files and secrets${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.command": (p: P) =>
+    `Start command${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.args": (p: P) =>
+    `Start arguments${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.readiness": (p: P) =>
+    `Readiness check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.liveness": (p: P) =>
+    `Liveness check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.startup": (p: P) =>
+    `Startup check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.cpuRequest": (p: P) =>
+    `CPU reserved${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.cpuLimit": (p: P) =>
+    `CPU maximum${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.memoryRequest": (p: P) =>
+    `Memory reserved${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.memoryLimit": (p: P) =>
+    `Memory maximum${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.ports": (p: P) => `Ports${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.mount": (p: P) =>
+    `Mount ${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.volume": (p: P) =>
+    `Volume ${p.name}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.container": (p: P) => `Container ${p.name}`,
+  "sentence.release.setting.variableOrder": (p: P) =>
+    `Order of variables${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.initContainerOrder": () => "Order of init containers",
+  "sentence.release.setting.containerOrder": () => "Order of containers",
+  "sentence.release.setting.field": (p: P) =>
+    `Other setting ${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.timeline.release": (p: P) =>
     `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
   "sentence.timeline.write.zeabur": (p: P) => `Zeabur last changed ${p.fields || "it"}.`,
@@ -5149,7 +5258,9 @@ export const en = {
   "sentence.timeline.warning.failedCreate": (p: P) =>
     `${p.service} couldn't create a replica (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.other": (p: P) =>
-    `${p.reason} on ${p.service} (${plural(Number(p.count), "time", "times")}).`,
+    p.reason === "BackOff"
+      ? `${p.service} failed to start and was retried ${plural(Number(p.count), "time", "times")}.`
+      : `${p.reason} on ${p.service} (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.termination.oomKilled": (p: P) =>
     `${containerEn(p)} ran out of memory and was stopped.`,
   "sentence.timeline.termination.exited": (p: P) =>

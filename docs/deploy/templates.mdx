@@ -7,7 +7,7 @@ When you finish this page, the project has a new application, such as Miniflux, 
 
 ## Before you start
 
-- You need an existing project and permission to create services. Zeabur OSS creates the template's contents with your own permissions. Review changes lists any items you don't have permission to create.
+- You need an existing project and permission to create services. Zeabur OSS creates the template's contents with your own permissions. If one of them isn't yours to create, nothing is deployed and the form says which.
 - Install the components the template requires. For example, templates that use PostgreSQL need CloudNativePG. The **Create service** page shows **Needs …, which isn't installed yet** below each template that requires components.
 - If the template needs a public domain, prepare a domain that points to the cluster's entry point. For templates that require HTTPS, a cluster administrator must set a certificate issuer first. See [Add public domains and HTTPS](../configure/domains.mdx).
 
@@ -27,70 +27,78 @@ Open **Create service** and find **Ready-made apps**. Each template describes wh
 
 ### Install missing components
 
-If a required component isn't installed, every missing component is named above the form with a **How to install** button. Click it to see the install commands for all of them at once. Follow the steps in [View and install cluster components](../cluster/components.mdx), then return to deploy the template. **Review changes** doesn't continue while components are missing.
+If a required component isn't installed, every missing component is named above the form with a **How to install** button. Click it to see the install commands for all of them at once. Follow the steps in [View and install cluster components](../cluster/components.mdx), then return to deploy the template. **Deploy** stays off while components are missing.
 
 </Step>
 <Step>
 
-### Enter a domain and field values
+### Fill in the form
 
-- **Public domain**: Defaults to a combination of the template name and project name. You can change it to your own domain.
-- **Before you deploy**: Known risks and how to address them, listed by the template author. This section is collapsed by default; expand it to read the content, which is currently available only in English. Read it before deploying, for example to check who can create an admin account before the first startup.
-- **Setup guide**: The template's guide, in the interface language, or in English when the template has no translation. It is collapsed by default. It says how to sign in, configure the app and fix problems after you deploy.
-- Other fields: Names and descriptions match the interface language. A setting that already has a value works as it is; change it, or choose **Use the default** to go back. Less common settings are under **Advanced**.
+- **Name**: What the service is called in Zeabur OSS. Leave it as it is, or type your own, such as "Company blog". An upgrade keeps it. Database templates ask for the name of the database instead.
+- **Domain**: Starts as a combination of the template and the project. You can change it to your own domain.
+- Other fields: What the template can't run without, such as the owner's email or an SMTP server. If one is missing when you deploy, the form names it next to the field.
 
-Generated passwords and keys are created at apply time and stored in the secret specified by the template, such as `miniflux-secrets` for Miniflux. After deployment, you can reveal them in **Variables** for a service that uses them.
+**Will be created** beside the form lists the services, the databases and the domain, and how much CPU and memory they need.
 
-Some templates call a service you already pay for, such as Hermes Agent with an OpenRouter API key. Your key is kept as a secret in this project. The field lists the project's secrets that hold the key the template reads, or choose **New secret**, keep or change the offered name and paste the key. An optional field can be left as **Not set**. When you upgrade, the field keeps the secret you chose, and the review never shows the key.
+Below the **Deploy** button are three links. **Setup guide** says how to sign in, configure the app and fix problems after you deploy. **Good to know** has the notes of the template's author, such as who can create an admin account before the first startup, and the secret that will hold the generated passwords. Read it before you deploy. **View YAML** lists every object the template creates.
 
-Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.
+Some templates call a service you already pay for, such as Hermes Agent with an OpenRouter API key. Paste the key, and it is kept as a secret in this project. If the project already has a secret with the key the template reads, you can choose it instead.
 
-If the template has a name field, select **Create deployment** and enter a unique name to install it again in the same project.
+![Deploy Miniflux: the form on the left, what will be created and the Deploy button on the right](../images/shots/template-form.avif)
 
-For a new deployment, enter the required values and choose **Review changes** to use the defaults. To adjust a service, choose **Settings** next to it. For WordPress, you can choose a storage class and volume size separately for WordPress and MariaDB. Choose **Done** to keep the changes in the form.
+</Step>
+<Step>
 
-Choose **Edit as YAML** in the service settings or expand **All objects** to edit another object. Keep the object's identity and template metadata. If another input changes the same field, compare your previous YAML with the new preview and resolve the conflict before reviewing.
+### Change more settings
+
+A template works with its defaults, so you can skip this step. **More settings** has the optional fields and each service's settings. For WordPress, you can choose a storage class and volume size separately for WordPress and MariaDB. Choose **Done** to keep the changes in the form.
+
+Choose **Edit as YAML** in the service settings, or **View YAML** to edit another object. Keep the object's identity and template metadata. If another input changes the same field, compare your previous YAML with the new preview and resolve the conflict before deploying.
 
 Switch from **Full YAML** to **JSON Patch** to inspect or edit the generated operations. Keep the name test before an edit to a named list item. Use **Pin current value** to keep a setting even when it matches the preview, or **Restore template default** to follow the template again.
 
 To apply the template with your own tools instead, [export its YAML with `zeaburctl`](#export-the-yaml-and-apply-it). The export has the template's defaults and the values you pass. It doesn't include YAML edits you make in this form.
 
-![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
-
-Under **Advanced**, leave **Save deployment history** on to store each version's settings and YAML edits in a Secret in this project. A ConfigMap lists the versions. An upgrade that stops partway is a version too: upgrade again, or restore an earlier version. Upgrades reapply your edits to the latest template. If a patch no longer matches, Zeabur stops before applying changes.
-
-To restore settings, open the installed template and choose an earlier version under **Deployment action**. Review the changes before applying them. This creates a new version and leaves volume data and generated passwords in place. You can only restore versions with the same set of objects and generated keys.
+Leave **Save deployment history** on to store each version's settings and YAML edits in a Secret in this project. A ConfigMap lists the versions. Upgrades reapply your edits to the latest template.
 
 </Step>
 <Step>
 
-### Review and apply
+### Deploy
 
-Click **Review changes**, check the items to be created, then apply. **What starts** lists the template's services, databases, and domains. If the template is already deployed in this project, the form upgrades it instead. See [Upgrade a template](#upgrade-a-template). Every item is created in this project.
+Click **Deploy**. The page of the new service opens.
 
-![Deploy Miniflux shows where passwords are stored and lists the app, PostgreSQL and the public domain](../images/shots/template-review.avif)
+If something needs your decision first, such as a high risk or a warning from the cluster, Zeabur OSS shows the changes and waits for you to confirm them. If the cluster refuses the deployment, nothing is created and the reason is above the form.
 
 </Step>
 </Steps>
 
-## Verify the deployment
+## Open the application
 
-After you apply the changes, the template's services and databases appear in the project. Open each service's **Overview**, wait for its replicas to be ready, then open the template's public domain and confirm that the application's page loads.
+The service's **Overview** shows its address, and the account and initial password when the template creates them. Click **Reveal** to see the password. Other generated passwords and keys are in the secret the template names, such as `miniflux-secrets` for Miniflux. You can reveal them in **Variables** for a service that uses them.
+
+Wait for the service to be ready, then open the address and confirm that the application's page loads.
 
 ## Upgrade a template
 
-A new version of Zeabur OSS can bring a newer revision of a template. To upgrade, open **Create service** in the project. The page marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**.
+A new version of Zeabur OSS can bring a newer revision of a template. To upgrade, open **Create service** in the project. The page marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**: an upgrade changes something that runs, so it is always reviewed first.
 
 The review lists **Fields that differ from the template**. These are usually fields that someone changed after the deploy, such as a service's CPU and memory. Each field keeps its current value. To use the template's value instead, click **Use the template's value** next to the field, and the review is made again. A field that the new revision no longer sets is removed, unless someone changed it.
 
 - A template that an earlier version of Zeabur OSS deployed lists every field that differs from the new revision on its first upgrade.
+- If the template has a name field, a project can hold several copies. Choose **Create deployment** and enter another name to add one. Any other template has one copy in a project.
+- When a new version needs another secret, the secret is created first and then the upgrade is reviewed. It stays in the project if you cancel the upgrade.
 - An object that the new revision no longer has stays in the project. Delete it if you don't need it.
+
+An upgrade that stops partway is a version too: upgrade again, or restore an earlier version. If one of your YAML edits no longer matches the template, Zeabur stops before applying changes.
+
+To restore settings, open the installed template and choose an earlier version under **Deployment action**. Review the changes before applying them. This creates a new version and leaves volume data and generated passwords in place. You can only restore versions with the same set of objects and generated keys.
 
 ## Troubleshooting
 
-- Name already exists: Templates use fixed names. If the project has an object with one of these names that the template didn't create, such as a secret, Review changes lists the conflicts. Delete or rename it, or deploy to another project.
-- Field format doesn't match: The required format appears below the field. Update the value to match, then review changes again.
-- Review changes says the cluster doesn't support an object type: A required component isn't installed or is still starting. Check its status on the **Components** page.
+- Name already exists: Templates use fixed names. If the project has an object with one of these names that the template didn't create, such as a secret, the form lists them and nothing is deployed. Delete or rename it, or deploy to another project.
+- Field format doesn't match: The required format appears below the field. Update the value to match, then deploy again.
+- The form says the cluster doesn't support an object type: A required component isn't installed or is still starting. Check its status on the **Components** page.
 
 {/* The template pages of oss.zeabur.com/catalog link here by this title and its anchor. Keep both. */}
 

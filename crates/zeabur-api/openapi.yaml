@@ -492,7 +492,7 @@ paths:
           format: int64
       - name: namespace
         in: query
-        description: Only events in this namespace.
+        description: Only events about objects in this namespace.
         required: false
         schema:
           type: string
@@ -510,8 +510,8 @@ paths:
           type: string
       - name: text
         in: query
-        description: >-
-          Only events with this text in the object's name, the reason or the note (any
+        description: |-
+          Only events with this text in the object's kind or name, the reason or the note (any
           case).
         required: false
         schema:
@@ -9999,9 +9999,9 @@ components:
           type: array
           items:
             type: string
-          description: >-
-            The namespaces with events of the type asked for, whatever the other filters;
-            sorted.
+          description: |-
+            The namespaces of the objects with events of the type asked for, whatever the other
+            filters; sorted.
         partial:
           type: boolean
           description: |-
@@ -10026,8 +10026,8 @@ components:
             oneOf:
             - $ref: "#/components/schemas/ObjectReference"
               description: |-
-                The service the event is about: the workload itself, or the one its pod runs for. Absent
-                for any other object, and for a pod that is gone or may not be read.
+                The service the event is about: the workload itself, or the one its pod or `ReplicaSet`
+                runs for. Absent for any other object, and for one whose pods are gone or may not be read.
             - type: "null"
       description: One event of the whole cluster.
     ClusterHealth:
@@ -12256,6 +12256,11 @@ components:
           description: |-
             Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
             template's id otherwise.
+        main:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: Its main service, whose page a person opens.
+          - type: "null"
         releaseHistory:
           type: array
           items:
@@ -12280,6 +12285,11 @@ components:
           description: |-
             The template's `revision` it was rendered from; absent for an install that does not
             record it.
+        signIn:
+          oneOf:
+          - $ref: "#/components/schemas/SignIn"
+            description: The account its template made at the first start.
+          - type: "null"
         template:
           type: string
           description: The template's id (`miniflux`).
@@ -12979,7 +12989,9 @@ components:
         warning:
           oneOf:
           - $ref: "#/components/schemas/WarningKind"
-            description: What a `Warning` says went wrong; absent for a `Normal` event.
+            description: |-
+              What went wrong. Absent for a `Normal` event, except the one with which the kubelet waits
+              before it pulls an image again.
           - type: "null"
     Evidence:
       allOf:
@@ -21467,6 +21479,27 @@ components:
           type: string
           format: date
           description: Its first release.
+    ReleaseDifference:
+      type: object
+      description: A setting that two releases of a workload have differently.
+      required:
+      - setting
+      properties:
+        current:
+          type:
+          - string
+          - "null"
+          description: Its value in the release that runs now; absent when the setting is not set.
+        setting:
+          $ref: "#/components/schemas/Message"
+          description: |-
+            The setting: `release.setting.<image|variable|…>`, with the `container` when the template
+            has several. `release.setting.field` names the `path` of a field without a name here.
+        this:
+          type:
+          - string
+          - "null"
+          description: Its value in this release; absent when the setting is not set.
     ReleaseInput:
       type: object
       description: An input of a release, and where a form reads and writes its value.
@@ -23499,6 +23532,22 @@ components:
       - starting
       - running
       - ended
+    SignIn:
+      type: object
+      description: |-
+        The first sign-in of an install: the account its template made at the first start. The
+        password can be another one since, when someone changed it in the application.
+      required:
+      - password
+      properties:
+        account:
+          type:
+          - string
+          - "null"
+          description: The email address of the account, when the template asks for it.
+        password:
+          $ref: "#/components/schemas/SecretKey"
+          description: The Secret key that holds the password.
     SignInChange:
       type: object
       description: A change of how admin accounts sign in. A field left out stays as it is.
@@ -23708,6 +23757,16 @@ components:
       - local
       - replicated
       - other
+    StoreEngine:
+      type: string
+      description: A database engine an operator runs.
+      enum:
+      - postgresql
+      - mongodb
+      - mysql
+      - mariadb
+      - dragonfly
+      - seaweedfs
     StoreFenceApply:
       type: object
       description: The writes a plan returned.
@@ -24014,6 +24073,15 @@ components:
       - template
       - revision
       properties:
+        displayName:
+          type:
+          - string
+          - "null"
+          description: |-
+            The name shown for the install's main service, as `setServiceDisplayName` sets it later.
+            It is the person's own setting: the saved release does not hold it, and an upgrade keeps
+            it. A template without a main service takes none.
+          maxLength: 64
         domain:
           type:
           - string
@@ -24194,6 +24262,11 @@ components:
       required:
       - name
       properties:
+        engine:
+          oneOf:
+          - $ref: "#/components/schemas/StoreEngine"
+            description: What it stores data with, when it is a database or object storage.
+          - type: "null"
         name:
           type: string
           description: The name of its workload or database object.
@@ -24314,6 +24387,13 @@ components:
         license:
           type: string
           description: The licence of the application and its images (SPDX).
+        main:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: |-
+              The workload that takes the name a person gives the deploy; absent for a template without
+              one, such as a database.
+          - type: "null"
         name:
           type: string
           description: The application's name (`Miniflux`).
@@ -25673,7 +25753,7 @@ components:
           description: An image with `sh` and `nc`.
     WarningKind:
       type: string
-      description: What a `Warning` event says went wrong, from its reason. An open set.
+      description: What an event says went wrong, from its reason. An open set.
       enum:
       - crashLoop
       - imagePull
@@ -25780,15 +25860,38 @@ components:
           - string
           - "null"
           description: Why it was made, from `kubernetes.io/change-cause`.
+        changed:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Message"
+          description: |-
+            What it changed from the release before it, the most telling first:
+            `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+            release, so the change is not known.
         createdAt:
           type:
           - string
           - "null"
           format: date-time
-          description: When it was made.
+          description: When its template was first used.
         current:
           type: boolean
           description: It is the template the workload runs now.
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReleaseDifference"
+          description: The settings it has differently from the release that runs now.
+        earlierRevisions:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: |-
+            The numbers it had before it was used again. `createdAt` is not the time it was last put in
+            use then.
         images:
           type: array
           items:

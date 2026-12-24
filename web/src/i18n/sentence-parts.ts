@@ -33,6 +33,11 @@ export function weekdayName(locale: string, day: number, weekday: "long" | "shor
 export const latinStart = (text: string) => (/^[A-Za-z0-9]/.test(text) ? " " : "")
 export const latinEnd = (text: string) => (/[A-Za-z0-9]$/.test(text) ? " " : "")
 
+/** What happened to a subject ("redis keeps restarting"), or alone without one ("Keeps restarting"). */
+export const didEn = (what: string) => (subject: string) =>
+  subject ? `${subject} ${what}` : `${what.charAt(0).toUpperCase()}${what.slice(1)}`
+export const didZh = (what: string) => (subject: string) => `${subject}${latinEnd(subject)}${what}`
+
 /** A wait in its largest unit, rounded up: 90 s is 2 minutes. */
 export const waitZh = (s: number, [second, minute, hour]: [string, string, string]) =>
   s < 60

@@ -576,21 +576,9 @@ test("template-list", async ({ page, shot }) => {
   await shot({ clip: "main" })
 })
 test("template-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
-  await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="template-miniflux"]').click()
-  await expect(page.locator('[data-testid="template-guide"]')).toBeVisible()
-  await expect(page.locator('[data-slot="dialog-content"] form')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
-})
-test("template-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
-  await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="template-miniflux"]').click()
-  await expect(page.locator('[data-slot="dialog-content"] form')).toBeVisible()
-  await page.locator('[data-slot="dialog-footer"] button[type="submit"]').click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await page.goto("/projects/shop/create/template/miniflux", { waitUntil: "networkidle" })
+  await expect(page.locator('main form button[type="submit"]')).toBeVisible()
+  await shot({ clip: "main" })
 })
 // Upload a folder (docs/zh-TW/deploy/upload.mdx); Keel makes it available.
 test.describe(() => {
@@ -743,7 +731,7 @@ test("release-compare", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  const first = "section[aria-labelledby=earlier] li:last-child"
+  const first = "section[aria-labelledby=deployments-title] li:last-child"
   await page.locator(first).locator("button").first().click()
   await shot({ clip: first })
 })
@@ -752,7 +740,10 @@ test("rollback-review", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("section[aria-labelledby=earlier] li:last-child button").last().click()
+  await page
+    .locator("section[aria-labelledby=deployments-title] li:last-child button")
+    .last()
+    .click()
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
