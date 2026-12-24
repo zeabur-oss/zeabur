@@ -389,6 +389,7 @@ export const AlertmanagerEvent = {
   "backup-failed": "backup-failed",
   "volume-almost-full": "volume-almost-full",
   certificate: "certificate",
+  "domain-down": "domain-down",
   "node-not-ready": "node-not-ready",
   "runtime-security": "runtime-security",
 } as const
@@ -7869,6 +7870,72 @@ export type DomainCheck = {
 }
 
 /**
+ * The object that checks a URL.
+ */
+export type UptimeCheck = {
+  /** The `VMProbe`. */
+  object: ObjectReference
+  /** The other URLs it checks; deleting it stops their checks too. */
+  others: string[]
+  /**
+   * Why the operator did not take it.
+   * @nullable
+   */
+  refused?: string | null
+}
+
+/**
+ * One step of a check's history.
+ */
+export type UptimeStep = {
+  /** The end of the step. */
+  timestamp: string
+  /** Whether every check in it got a 2xx. */
+  up: boolean
+}
+
+/**
+ * What the checks of a URL measured.
+ */
+export type UptimeMeasured = {
+  /**
+   * The share of the last 7 days' checks that got a 2xx, from 0 to 1.
+   * @nullable
+   */
+  answered?: number | null
+  /**
+   * The seconds the last check took.
+   * @nullable
+   */
+  duration?: number | null
+  /** The steps of the last 24 hours in which a check ran, oldest first. */
+  history: UptimeStep[]
+  /**
+   * When a check last did not get a 2xx, in the last 7 days.
+   * @nullable
+   */
+  lastFailure?: string | null
+  /** Seconds between two steps of `history`. */
+  step: number
+  /**
+   * Whether the last check got a 2xx; absent when none ran in the last 5 minutes.
+   * @nullable
+   */
+  up?: boolean | null
+}
+
+/**
+ * The check of one URL.
+ */
+export type DomainUptime = {
+  check?: UptimeCheck | null
+  create?: KubeObject | null
+  measured?: UptimeMeasured | null
+  /** The URL. */
+  url: string
+}
+
+/**
  * A change of the suffixes.
  */
 export type DomainsChange = {
@@ -9207,12 +9274,15 @@ export type LinkedAccountView = {
  * One line of a list of what is wrong: one cause, once, with everything it reaches.
  */
 export type ListedProblem = {
+  /** What else is wrong with the same nodes, worst first: one sentence each. */
+  also?: Message[]
   /** The cause, how much it matters and what to do. */
   diagnosis: Diagnosis
   /** The public domains it reaches, sorted. */
   domains?: string[]
   /**
-   * `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+   * `problems/component/<name>`, `problems/<kind>` or `problems/<kind>/<node>` for a cause in
+   * the cluster, and
    * `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
    */
   id: string
@@ -10519,33 +10589,33 @@ export type NodeIssue = {
 }
 
 /**
- * One issue on a node, in a group.
+ * A node in a group, with what is wrong with it.
  */
-export type NodeIssueAt = {
-  /** How it shows there. */
-  health: Health
+export type NodeIssuesAt = {
+  /** Everything wrong with it, worst first. */
+  issues: NodeIssue[]
   /** The node. */
   node: string
-  /**
-   * The share it is about there.
-   * @nullable
-   */
-  share?: number | null
 }
 
 /**
- * One kind of issue over every node that has it, so twelve nodes over-reserved on memory read
- * as one line.
+ * The nodes with the same things wrong, so one server reads as one line, and so do twelve that
+ * are over-reserved on memory.
  */
 export type NodeIssueGroup = {
-  /** The worst health of its nodes. */
+  /** Its health on the worst node. */
   health: Health
-  /** Each node with it, worst first. */
-  issues: NodeIssueAt[]
-  /** What. */
+  /** The worst thing wrong with them. */
   kind: NodeIssueKind
+  /** The nodes, worst first. */
+  nodes: NodeIssuesAt[]
   /** It takes services down, or is about to. */
   problem: boolean
+  /**
+   * One sentence for each thing wrong, `kind`'s first (`nodeIssue.*`). A share in one is the
+   * highest of the nodes.
+   */
+  says: Message[]
 }
 
 /**
@@ -10587,6 +10657,11 @@ export type NodeView = {
   disk?: DiskUsage | null
   /** `cluster/nodes/<name>`. */
   id: string
+  /**
+   * Its address inside the cluster's network (`InternalIP`), when it has one.
+   * @nullable
+   */
+  internalIp?: string | null
   /** What is wrong with it, worst first. */
   issues: NodeIssue[]
   /** The kernel version. */
@@ -10625,6 +10700,11 @@ export type NodeView = {
   /** Its kstatus readiness. */
   readiness: ObjectReadiness
   requests?: ResourceList | null
+  /**
+   * It takes only pods that tolerate a taint someone set (`NoSchedule` or `NoExecute`), not one
+   * Kubernetes sets for a condition or a cordon.
+   */
+  restricted: boolean
   /**
    * Its roles (`control-plane`, `etcd`, …), from `node-role.kubernetes.io/<role>` labels;
    * empty for a plain worker.
@@ -10705,6 +10785,16 @@ export type NodeList = {
   worst?: string | null
   /** The nodes' names, worst first. */
   worstFirst: string[]
+}
+
+/**
+ * A node as YAML.
+ */
+export type NodeManifest = {
+  /** The node. */
+  origin: ObjectReference
+  /** The node as YAML, without its status and the server's bookkeeping. */
+  yaml: string
 }
 
 /**
@@ -12551,6 +12641,24 @@ export type ProjectStorage = {
 }
 
 /**
+ * The checks of a project's domains.
+ */
+export type ProjectUptime = {
+  /** Whether the person may turn a check on. */
+  canChange: AccessReview
+  component?: ComponentRef | null
+  /** One for each `url` asked for, in that order. */
+  domains: DomainUptime[]
+  error?: Status | null
+  /** What else could not be read. */
+  errors: Status[]
+  health?: Health | null
+  /** `projects/{project}/uptime`. */
+  id: string
+  metricsError?: Status | null
+}
+
+/**
  * What a project's pods use now.
  */
 export type ProjectUsage = {
@@ -14352,6 +14460,14 @@ export type GetProjectTimelineParams = {
   workload?: string
 }
 
+export type GetProjectUptimeParams = {
+  /**
+   * The address of a domain to report on, such as `https://shop.example.com`, without a path;
+   * repeat it for more, up to 64.
+   */
+  url: string[]
+}
+
 const getHeaders = (
   ...sources: (
     | RequestInit["headers"]
@@ -15108,6 +15224,23 @@ export const planNodeMaintenance = async (
   return zeaburFetch<MaintenancePlan>(getPlanNodeMaintenanceUrl(node), {
     ...options,
     ...jsonRequestOptions("POST", maintenanceRequest, options?.headers),
+  })
+}
+
+export const getGetNodeManifestUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/manifest`
+}
+
+/**
+ * @summary One node as YAML, read with the person's own credential.
+ */
+export const getNodeManifest = async (
+  node: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<NodeManifest> => {
+  return zeaburFetch<NodeManifest>(getGetNodeManifestUrl(node), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -18046,6 +18179,44 @@ export const openToolsTerminal = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
   return zeaburFetch<unknown>(getOpenToolsTerminalUrl(project, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectUptimeUrl = (project: ProjectName, params: GetProjectUptimeParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["url"]
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v))
+      })
+      return
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/uptime?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/uptime`
+}
+
+/**
+ * @summary Whether each URL answers, as Prometheus Blackbox Exporter sees it from inside the cluster: the
+`VMProbe` that checks it, or the one to create, the last check, the last 24 hours, and the
+share that answered over 7 days. Always `200` once the parameters are valid. Who may read the
+measurements: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+ */
+export const getProjectUptime = async (
+  project: ProjectName,
+  params: GetProjectUptimeParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectUptime> => {
+  return zeaburFetch<ProjectUptime>(getGetProjectUptimeUrl(project, params), {
     ...options,
     method: "GET",
   })

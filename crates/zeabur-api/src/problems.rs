@@ -30,7 +30,7 @@ use zeabur_model::{
     AffectedNode, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord, ListedProblem, Service,
 };
 
-use crate::cluster::node_health::{NodeIssueGroup, NodeIssueKind};
+use crate::cluster::node_health::{NodeIssueGroup, NodeIssueKind, percent};
 use crate::error::{ApiError, Problems, list_of, list_read};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -379,7 +379,8 @@ async fn read_projects(
     out
 }
 
-/// The problem `group` is, when it takes services down or is about to. A node that is not ready is
+/// The problem `group` is, when it takes services down or is about to: the worst thing wrong with
+/// its nodes, and in `also` what else is, so one server is one problem. A node that is not ready is
 /// told with the services on it, by [`zeabur_gaps::problems`].
 fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
     let (kind, name) = match group.kind {
@@ -400,29 +401,78 @@ fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
         | NodeIssueKind::ReservedCpu => return None,
     };
     let nodes = group
-        .issues
+        .nodes
         .iter()
-        .map(|issue| AffectedNode {
-            name: issue.node.clone(),
-            percent: issue.share.map(percent),
+        .map(|at| AffectedNode {
+            name: at.node.clone(),
+            percent: at
+                .issues
+                .iter()
+                .find(|issue| issue.kind == group.kind)
+                .and_then(|issue| issue.share)
+                .map(percent),
             since: None,
         })
         .collect();
-    zeabur_gaps::node_problem(
+    let mut problem = zeabur_gaps::node_problem(
         kind,
         name,
         DiagnosisSeverity::of(group.health),
         nodes,
         Vec::new(),
-    )
+    )?;
+    // Two groups can have the same worst thing wrong, never the same node.
+    let node = group.nodes.iter().map(|at| at.node.as_str()).min()?;
+    problem.id = format!("{}/{node}", problem.id);
+    problem.also = group.says.iter().skip(1).cloned().collect();
+    Some(problem)
 }
 
-/// `share` in whole percent.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a share is between 0 and a little over 1"
-)]
-fn percent(share: f64) -> u32 {
-    (share * 100.0).round() as u32
+#[cfg(test)]
+mod tests {
+    use zeabur_core::message::Message;
+    use zeabur_model::Health;
+
+    use super::*;
+    use crate::cluster::node_health::{NodeIssue, NodeIssuesAt};
+
+    #[test]
+    fn each_nodes_percentage_is_of_the_problem_and_not_of_its_own_worst_issue() {
+        let issue = |kind, health, share| NodeIssue {
+            kind,
+            health,
+            share: Some(share),
+        };
+        let memory = |health, share| issue(NodeIssueKind::MemoryFull, health, share);
+        let disk = |health, share| issue(NodeIssueKind::DiskFull, health, share);
+        let group = NodeIssueGroup {
+            kind: NodeIssueKind::MemoryFull,
+            health: Health::Fail,
+            problem: true,
+            says: vec![Message::new("nodeIssue.memoryFull")],
+            nodes: vec![
+                NodeIssuesAt {
+                    node: "vps-1".to_owned(),
+                    issues: vec![memory(Health::Fail, 0.95), disk(Health::Warn, 0.85)],
+                },
+                NodeIssuesAt {
+                    node: "vps-2".to_owned(),
+                    issues: vec![disk(Health::Fail, 0.99), memory(Health::Warn, 0.94)],
+                },
+            ],
+        };
+        let shares: Vec<_> = on_nodes(&group)
+            .unwrap()
+            .nodes
+            .into_iter()
+            .map(|n| (n.name, n.percent))
+            .collect();
+        assert_eq!(
+            shares,
+            [
+                ("vps-1".to_owned(), Some(95)),
+                ("vps-2".to_owned(), Some(94))
+            ]
+        );
+    }
 }

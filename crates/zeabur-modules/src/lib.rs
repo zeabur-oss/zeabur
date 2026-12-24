@@ -17,6 +17,7 @@ mod plain_resource;
 
 pub mod alertmanager;
 pub mod backups;
+pub mod blackbox_exporter;
 pub mod cert_manager;
 pub mod cloudnative_pg;
 pub mod database_backups;
@@ -158,6 +159,7 @@ pub fn modules() -> Vec<&'static Module> {
         &zeabur_builder::MODULE,
         &alertmanager::MODULE,
         &vertical_pod_autoscaler::MODULE,
+        &blackbox_exporter::MODULE,
         &longhorn::MODULE,
     ]
 }

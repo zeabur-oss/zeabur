@@ -13,7 +13,7 @@ description: 移除 Zeabur 開源版管理介面，保留應用程式、資料�
 
 1. 用 kubectl 連上目標叢集，確認 context 與目前權限。K3s 或 RKE2 的主機可用 root 保管的 `/etc/rancher/k3s/k3s.yaml`（K3s）或 `/etc/rancher/rke2/rke2.yaml`（RKE2），不要將這份管理員認證資訊交給一般成員。
 2. 記下 Zeabur 開源版的安裝方式、release 名稱與 Namespace。下文 Helm 範例使用 release `zeabur`、Namespace `zeabur`，自行安裝時要換成實際名稱。
-3. 關閉開著的容器終端機、kubectl 終端機與節點終端機，並把檢查過的變更套用或放棄。移除後這些連線會中斷，還沒套用的變更也會失效。
+3. 關閉開著的容器終端機、kubectl 終端機與伺服器終端機，並把檢查過的變更套用或放棄。移除後這些連線會中斷，還沒套用的變更也會失效。
 4. 移除時，chart 裝的 Zeabur Identity 也會停止，之後沒有人能用 Identity 的帳號登入。若成員還需要存取叢集，先安排其他登入方式和[替代 RBAC 與准入政策](#成員權限與准入政策)。Chart 提供的成員角色和 Zeabur 開源版建立的成員 binding 都會在移除時刪掉。
 5. 對重要資料依原本的備份工具完成備份，確認還原所需的 Secret、目的地與控制器都在。這個流程不會刪除應用程式磁碟區。
 
@@ -130,7 +130,7 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 
 ### 終端機物件
 
-關閉終端機後，先列出仍留下的 tools Pod 與節點終端機 Pod。tools Pod 都在 `zeabur-terminals` Namespace，移除 chart 時會跟著 Namespace 一起刪除：
+關閉終端機後，先列出仍留下的 tools Pod 與伺服器終端機 Pod。tools Pod 都在 `zeabur-terminals` Namespace，移除 chart 時會跟著 Namespace 一起刪除：
 
 ```sh
 kubectl get pods --namespace zeabur-terminals -l zeabur.com/tools
@@ -145,7 +145,7 @@ kubectl delete pod <pod-name> --namespace <namespace>
 
 tools Pod 到了最長執行時間會自己結束，但 Zeabur 開源版移除後，就沒有人刪除這些 Pod 物件。除錯容器會留到原本的副本替換為止。只為了移除除錯容器而重新啟動應用程式，會中斷那個副本，可以等下次部署時一起處理。
 
-節點終端機裡做過的主機修改不會因刪除終端機 Pod 自動還原。
+伺服器終端機裡做過的主機修改不會因刪除終端機 Pod 自動還原。
 
 ### S3 目的地
 

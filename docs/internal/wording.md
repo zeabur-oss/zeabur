@@ -129,6 +129,7 @@ why. Add a row before introducing a new concept.
 | namespace | Namespace | Namespace | Kubernetes kind, as the dashboard writes it. Only where the namespace is what's chosen (use an existing namespace); a name kept by Kubernetes is a name, not a namespace |
 | replica (a Pod; also a database's server: CNPG `spec.instances`, a replica set's `size`) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本), a database's replicas (主要副本 for the primary). Never 成員, which names a person on the Members page, or 執行個體/实例. YAML and the Objects page say Pod |
 | container | 容器 | 容器 | |
+| server (a Kubernetes node) | 伺服器 | 服务器 | On the cluster pages. A sentence that means the K3s or RKE2 server role says control-plane server (控制平面伺服器／控制平面服务器); "node" stays in commands, YAML and names such as node port |
 | image | 映像檔 | 镜像 | |
 | volume | 磁碟區 | 卷 | The Kubernetes field. On a service's page and in its documentation, what keeps the files is a disk |
 | port | 連接埠 | 端口 | |
@@ -213,7 +214,7 @@ why. Add a row before introducing a new concept.
 | storage class | 儲存類別 | 存储类 | `StorageClass` |
 | debug container (a shell added beside a container that has none) | 除錯容器 | 调试容器 | An ephemeral container; it stays until the replica is replaced |
 | kubectl terminal (a shell with kubectl and helm in the cluster) | kubectl 終端機 | kubectl 终端 | Runs as the signed-in user |
-| node terminal (a root shell on a node's host); terminal replica (the privileged replica it runs in) | 節點終端機；終端機副本 | 节点终端；终端副本 | For cluster administrators only. Say plainly that it is full root on the host and bypasses Zeabur OSS |
+| server terminal (a root shell on a server's host); terminal replica (the privileged replica it runs in) | 伺服器終端機；終端機副本 | 服务器终端；终端副本 | For cluster administrators only. Say plainly that it is full root on the host and bypasses Zeabur OSS |
 | scratch space (an `emptyDir`) | 暫存空間 | 临时空间 | Emptied when the replica is replaced |
 | Strict (a service's security; the project allowing only Strict services) | 嚴格 | 严格 | Pod Security `restricted`: runs as non-root, no privilege escalation. Zeabur OSS picks it for an image whose user is a numeric UID other than 0; the level is in the plan's YAML |
 | Compatible (security that lets a container run as root) | 相容 | 兼容 | Pod Security `baseline`, which a new project enforces |
