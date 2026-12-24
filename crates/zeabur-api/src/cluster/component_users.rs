@@ -5,7 +5,7 @@
 //! | a database operator, seaweedfs-operator | the databases, the object stores |
 //! | longhorn, local-path-provisioner | the claims of a StorageClass with its provisioner |
 //! | keel, reloader | the workloads whose annotations ask for it |
-//! | keda, keda-http-add-on, external-secrets | the objects of its kind |
+//! | keda, keda-http-add-on, external-secrets | the objects of its kinds |
 
 use axum::extract::{Path, State};
 use serde::Serialize;
@@ -57,6 +57,13 @@ const EXTERNAL_SECRETS: Read = Read {
     version: "v1",
     resource: "externalsecrets",
     kind: "ExternalSecret",
+};
+
+const PUSH_SECRETS: Read = Read {
+    version: "v1alpha1",
+    resource: "pushsecrets",
+    kind: "PushSecret",
+    ..EXTERNAL_SECRETS
 };
 
 /// One object that uses a component.
@@ -134,7 +141,7 @@ async fn users_of(
         "seaweedfs-operator" => objects(cluster, &seaweedfs::SEAWEEDS, None).await,
         "keda" => both(cluster, &SCALED_OBJECTS, &SCALED_JOBS).await,
         "keda-http-add-on" => both(cluster, &HTTP_ROUTES, &HTTP_SCALED_OBJECTS).await,
-        "external-secrets" => objects(cluster, &EXTERNAL_SECRETS, None).await,
+        "external-secrets" => both(cluster, &EXTERNAL_SECRETS, &PUSH_SECRETS).await,
         "longhorn" => claims(cluster, "driver.longhorn.io").await,
         "local-path-provisioner" => claims(cluster, "rancher.io/local-path").await,
         "keel" => {
