@@ -40,12 +40,10 @@ export function Disks({
   const read = useProjectDisks(project, data, unreadable)
   const gate = useGate(project, "changeServices")
   const [selected, setSelected] = useState<{ key: string; open: boolean }>()
-  const [query, setQuery] = useState("")
+  const nameOf = (shown: ProjectDisk) => diskName(shown, serviceTitle)
+  const { found, filter } = useFilter(read.disks, nameOf)
   if (read.pending) return <LoadingRows label={t("common.loading")} rows={4} />
   const { disks } = read
-  const nameOf = (shown: ProjectDisk) => diskName(shown, serviceTitle)
-  const needle = query.trim().toLowerCase()
-  const found = disks.filter((shown) => !needle || searched(shown, nameOf).includes(needle))
   const onOpen = (key: string) => setSelected({ key, open: true })
   const opened = disks.find((d) => d.key === selected?.key)
   return (
@@ -62,9 +60,7 @@ export function Disks({
         }
         onExpand={onOpen}
       />
-      {disks.length >= FILTERED ? (
-        <FilterBox value={query} onChange={setQuery} label={t("data.filter")} slash />
-      ) : null}
+      {filter}
       {disks.length === 0 ? (
         read.complete ? (
           <NoDisks />
@@ -96,6 +92,20 @@ export function Disks({
       ) : null}
     </>
   )
+}
+
+/** The disks that match what is typed. The field stays while it holds text. */
+function useFilter(disks: readonly ProjectDisk[], nameOf: (shown: ProjectDisk) => string) {
+  const t = useT()
+  const [query, setQuery] = useState("")
+  const needle = query.trim().toLowerCase()
+  return {
+    found: disks.filter((shown) => !needle || searched(shown, nameOf).includes(needle)),
+    filter:
+      disks.length >= FILTERED || query ? (
+        <FilterBox value={query} onChange={setQuery} label={t("data.filter")} slash />
+      ) : null,
+  }
 }
 
 const searched = (shown: ProjectDisk, nameOf: (shown: ProjectDisk) => string) =>
