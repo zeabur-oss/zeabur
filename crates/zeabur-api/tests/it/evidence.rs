@@ -130,8 +130,21 @@ mod tests {
     /// failure is not known, and the replica's previous run is where its log is.
     #[tokio::test]
     async fn a_failure_without_a_known_cause_says_what_was_looked_at() {
+        let cluster = cluster();
+        // An earlier warning about another container of the replica is not this failure.
+        cluster.update(|s| {
+            let event = json!({
+                "metadata": {"name": "proxy", "namespace": "shop"}, "eventTime": null,
+                "type": "Warning", "reason": "Unhealthy",
+                "regarding": {"kind": "Pod", "name": "web-1abcd-aaaaa",
+                              "fieldPath": "spec.containers{proxy}"},
+                "deprecatedFirstTimestamp": "2026-10-02T07:00:00Z"
+            });
+            let events = s.events.entry("shop".to_owned()).or_default();
+            events.push(from_value(event).unwrap());
+        });
         let (status, body) = send(
-            &app(&cluster()),
+            &app(&cluster),
             "GET",
             "/api/v1/projects/shop/services/deployment/web/failure",
             None,

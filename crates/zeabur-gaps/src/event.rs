@@ -64,7 +64,8 @@ impl Event {
 
     /// The container an event names in its `fieldPath`, written `spec.containers{name}` (or
     /// `spec.initContainers{name}`) by the kubelet.
-    pub(crate) fn container(&self) -> Option<&str> {
+    #[must_use]
+    pub fn container(&self) -> Option<&str> {
         let path = self.regarding.as_ref()?.field_path.as_deref()?;
         let (_, rest) = path.split_once('{')?;
         rest.strip_suffix('}')

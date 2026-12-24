@@ -164,10 +164,13 @@ struct Since {
 
 /// Since when `pod` fails.
 fn failing_since(pod: &PodSummary, snapshot: &Snapshot, events: &[Event]) -> Option<Since> {
-    let stop = pod
+    let failing: Vec<_> = pod
         .container_statuses
         .iter()
         .filter(|status| !status.ready)
+        .collect();
+    let stop = failing
+        .iter()
         .filter_map(|status| {
             let ends = [&status.last_termination, &status.terminated];
             let at = ends.into_iter().flatten().find_map(|t| t.finished_at)?;
@@ -192,6 +195,12 @@ fn failing_since(pod: &PodSummary, snapshot: &Snapshot, events: &[Event]) -> Opt
                 .regarding
                 .as_ref()
                 .is_some_and(|r| r.kind == "Pod" && r.name == pod.name)
+        })
+        // A warning about a container that works says nothing of this failure.
+        .filter(|event| {
+            event
+                .container()
+                .is_none_or(|name| failing.iter().any(|status| status.name == name))
         })
         .filter_map(|event| event.first_seen)
         .min();
@@ -314,9 +323,6 @@ fn before(
     oldest_replica: Option<Timestamp>,
     complete: bool,
 ) -> (Vec<ChangeBefore>, JustBefore, Option<PlanRequest>) {
-    // An object keeps only its last write, so one after the failure hides those before it.
-    let complete = complete
-        && since.is_none_or(|since| configuration.iter().all(|change| change.at <= since.at));
     let mut changes: Vec<(ChangeBefore, Option<PlanRequest>)> = entries
         .into_iter()
         .filter(TimelineEntry::is_change)
@@ -331,8 +337,12 @@ fn before(
             (change, entry.revert)
         })
         .chain(configuration.into_iter().map(|change| (change, None)))
-        .filter(|(change, _)| since.is_none_or(|since| change.at <= since.at))
         .collect();
+    let all = changes.len();
+    changes.retain(|(change, _)| since.is_none_or(|since| change.at <= since.at));
+    // An object keeps only the last write of each writer, so one after the failure may hide those
+    // before it.
+    let complete = complete && changes.len() == all;
     changes.sort_by_key(|(change, _)| std::cmp::Reverse(change.at));
     let newest = changes.first().map(|(change, _)| change.at);
     let just_before = match (since, newest) {
