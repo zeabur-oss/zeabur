@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
-import { Ago, CopyButton, Hint, More } from "@/components/bits"
+import { Ago, CopyButton, More } from "@/components/bits"
 import { DiagnosisDrawer, diagnosisKey, NextFix } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
 import {
@@ -26,7 +26,7 @@ import { StatusDot } from "@/components/status"
 import { Mono, RevealValue, useReveal } from "@/components/reveal"
 import { Warnings } from "@/components/store-detail"
 import { useStorage } from "@/components/storage-class"
-import { useDatabaseFill, VolumeFullNote } from "@/components/volume-use"
+import { useDatabaseFill, VolumeFullNote, VolumeUseMissing } from "@/components/volume-use"
 import { useSentence, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
 import { useNow } from "@/lib/page-visible"
@@ -339,12 +339,8 @@ function Disk({ project, database, onTab }: Shown) {
   if (!fill)
     return database.storage ? (
       <OverviewFact label={t("db.fact.storage")}>
-        <FactValue>
-          {amount(database.storage, "bytes")}
-          {missing ? (
-            <Hint label={t(`volume.state.${missing}`)}>{t(`volume.state.${missing}`)}</Hint>
-          ) : null}
-        </FactValue>
+        <FactValue>{amount(database.storage, "bytes")}</FactValue>
+        <VolumeUseMissing reason={missing} />
       </OverviewFact>
     ) : null
   const used = t("cluster.usedOf", memory(fill.takenBytes), memory(fill.capacityBytes))

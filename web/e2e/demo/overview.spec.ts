@@ -118,6 +118,14 @@ test("a history that could not be read does not look like nothing happened", asy
   await expect(recent(page)).not.toContainText("No deployments or restarts yet")
 })
 
+test("deployments still being read do not look like none", async ({ page }) => {
+  await page.route(/services\/deployment\/web\/releases/i, () => {})
+  await page.goto(service("web"))
+  await expect(recent(page).getByRole("img", { name: /^Memory over/ })).toBeVisible()
+  await expect(recent(page)).toContainText("Loading…")
+  await expect(recent(page)).not.toContainText("No deployments")
+})
+
 test("a history that starts late says from when it is known", async ({ page }) => {
   await page.route(
     /services\/deployment\/web\/releases/i,

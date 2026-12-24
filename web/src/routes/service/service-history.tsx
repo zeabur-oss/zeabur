@@ -89,7 +89,11 @@ export function ServiceHistory({
         label: t("recent.deployments"),
         items: deployments,
         empty: (range) => t("recent.noDeployments", range),
-        none: releases.data && items.length === 0 ? t("recent.noReleases") : undefined,
+        none: releases.isPending
+          ? t("common.loading")
+          : releases.data && items.length === 0
+            ? t("recent.noReleases")
+            : undefined,
         since: releases.data?.knownSince,
         sinceNote: (date) => t("recent.deploymentsSince", date),
         failed: releases.isError ? t("recent.deploymentsFailed") : undefined,
