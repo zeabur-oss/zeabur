@@ -263,6 +263,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn node_health_that_could_not_be_read_is_no_all_clear() {
+        let cluster = healthy();
+        cluster.update(|s| {
+            // The volumes are listed only when a pod has a claim.
+            if let Some(spec) = s
+                .objects
+                .get_mut("shop")
+                .and_then(|shop| shop.pods.first_mut()?.spec.as_mut())
+            {
+                spec.volumes = Some(vec![from(json!({
+                    "name": "data", "persistentVolumeClaim": {"claimName": "data"}
+                }))]);
+            }
+            s.served.push(ServedResource::readable(
+                "",
+                "v1",
+                "persistentvolumes",
+                "PersistentVolume",
+                false,
+            ));
+            s.dynamic.push(from(json!({
+                "apiVersion": "v1", "kind": "PersistentVolume",
+                "metadata": {"name": "data"}, "spec": "not a spec"
+            })));
+        });
+        let whole = list(&cluster, "cluster").await;
+        assert_eq!(whole["items"], json!([]));
+        assert_eq!(whole["errors"].as_array().unwrap().len(), 1, "{whole}");
+    }
+
+    #[tokio::test]
     async fn node_usage_that_could_not_be_read_is_no_all_clear() {
         let cluster = healthy();
         cluster.update(|s| {

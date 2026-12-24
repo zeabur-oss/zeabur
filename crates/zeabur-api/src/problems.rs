@@ -183,16 +183,21 @@ pub(crate) async fn cluster(
     );
     let Reads { read, unchecked } = reads;
     let mut items = of_projects(cluster.as_ref(), &read, &mut errors).await?;
-    // Without the right to list nodes, `of_projects` already named the refusal.
-    if let Ok(nodes) = nodes {
-        items.extend(nodes.attention.iter().filter_map(on_nodes));
-        // How full a node is stays unknown without them. Not installed, they have nothing to say.
-        errors.extend(
-            [nodes.usage_error, nodes.disk_error]
-                .into_iter()
-                .flatten()
-                .filter(|error| !error.is_not_found()),
-        );
+    match nodes {
+        Ok(nodes) => {
+            items.extend(nodes.attention.iter().filter_map(on_nodes));
+            // How full a node is stays unknown without them. Not installed, they have nothing to
+            // say.
+            errors.extend(
+                [nodes.usage_error, nodes.disk_error]
+                    .into_iter()
+                    .flatten()
+                    .filter(|error| !error.is_not_found()),
+            );
+        }
+        // `of_projects` already named the refusal to list nodes.
+        Err(error) if error.0.kind == Kind::Forbidden => {}
+        Err(error) => errors.push(error.0.to_status()),
     }
     zeabur_gaps::rank(&mut items);
     Ok(Json(ProblemList {
