@@ -26,7 +26,7 @@ description: 重新啟動服務、回到之前的版本，或一次暫停、重�
 
 ### 套用並等待新副本
 
-套用後，Kubernetes 依服務的更新方式換掉副本。Deployment 預設先啟動新副本，就緒後才停掉舊的。沒有就緒檢查、用了 `Recreate`，或只有一個副本的 StatefulSet，可能會短暫中斷。
+套用後，Kubernetes 依服務的更新方式換掉副本。Deployment 預設先啟動新副本，就緒後才停掉舊的。用了 `Recreate` 的服務，或只有一個副本的 StatefulSet，會短暫中斷。沒有[就緒檢查](./service-settings.mdx)時，新副本一啟動就會收到請求，部分請求可能失敗。
 
 在**概覽**看新副本就緒的數量，全部就緒、舊副本消失就完成了。
 

@@ -11038,10 +11038,7 @@ export const RolloutAction = {
 export type Rollout = {
   /** What happens to its pods. */
   actions: RolloutAction[]
-  /**
-   * Requests may fail while its pods are replaced: at some moment no pod serves (on a node, for
-   * a DaemonSet), or a new pod gets requests before it is ready, as it has no readiness probe.
-   */
+  /** Its strategy allows a moment with no pod serving (on a node, for a DaemonSet). */
   downtime: boolean
   /** The pod template fields that change, at most ten. */
   fields?: string[]
