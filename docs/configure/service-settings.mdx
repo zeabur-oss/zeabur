@@ -3,7 +3,7 @@ title: Adjust replicas, resources, and health checks
 description: Set a service's replica count, CPU and memory, health checks, startup command, and whether containers can run as root.
 ---
 
-When you finish this page, the service runs with the replica count, CPU, and memory you chose. Broken replicas restart on their own, and replicas that aren't ready get no traffic. All of these settings are on the service's **Settings** tab. After a change, select **Review changes** at the bottom of the page and apply it.
+When you finish this page, the service runs with the replica count, CPU, and memory you chose. Broken replicas restart on their own, and replicas that aren't ready get no traffic. All of these settings are grouped on the service's **Settings** tab. The bar at the bottom names each pending change. Select **Review changes** to review and apply them, or **Discard** to clear them. If you leave the service with changes waiting, Zeabur OSS asks for confirmation.
 
 A replica is one running copy of the service. More replicas can handle more requests at once, and the others take over when one breaks.
 
@@ -25,7 +25,7 @@ For how to use the tabs, see [View logs, events, and usage, and open a terminal]
 
 ## Before you start
 
-- You need permission to edit the service. If Helm, Argo CD, or Flux manages the service, these fields are read-only. Make changes in the original values or Git repository.
+- You need permission to edit the service. If Helm, Argo CD, or Flux manages the service, its settings show the current values as text and tell you where to make changes. Edit the original values or Git repository.
 - Changing any setting other than the replica count makes Zeabur OSS replace all replicas with the new settings. See [Restart, roll back, and pause services](./restart-rollback.mdx) for when that interrupts the service.
 
 ## Compute resources
@@ -35,21 +35,21 @@ For how to use the tabs, see [View logs, events, and usage, and open a terminal]
 
 ### Adjust the replica count
 
-Open the service's **Settings** → **Compute** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data.
+Open the service's **Settings** → **Replicas and resources** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data.
 
 </Step>
 <Step>
 
 ### Adjust CPU and memory
 
-Enter **Reserved CPU**, **Maximum CPU**, **Reserved memory**, and **Maximum memory**. For example, reserve 0.25 CPU cores and 256 MiB of memory, with a memory maximum of 512 MiB.
+Enter **Maximum CPU** and **Maximum memory** on the page. To set **Reserved CPU** and **Reserved memory**, select **Edit** on the **Reserved resources** row, fill in the drawer, and select **Add to changes**. For example, reserve 0.25 CPU cores and 256 MiB of memory, with a memory maximum of 512 MiB.
 
 - Reserved: The cluster sets aside this amount for each replica and uses it to pick a machine with room. Leave it blank to reserve nothing.
 - Maximum: A container restarts when its memory goes over the maximum. It slows down when its CPU reaches the maximum. Leave it blank to set no maximum.
 
-Below the fields, the form shows the CPU cores and memory of the **largest node** in the cluster. A node is one machine in the cluster. If the reserved amount is more than that, the replica fits on no machine.
+The drawer shows the CPU cores and memory of the **largest node** in the cluster. A node is one machine in the cluster. If the reserved amount is more than that, the replica fits on no machine.
 
-If the busiest replica uses more than the reserved CPU or memory, a warning appears below the fields and follows what you type. It shows only when usage data is available. If a container last stopped because it went over its memory maximum (`OOMKilled`), a warning below the memory fields says when.
+If the busiest replica uses more than the reserved CPU or memory, a warning appears in the **Reserved resources** row and updates as you edit the reserved amounts. It shows only when usage data is available. If a container last stopped because it went over its memory maximum (`OOMKilled`), a warning in the **Maximum memory** row says when.
 
 ![Compute resources in service settings, showing the replica count, reserved and maximum CPU and memory, and the largest node's resources below](../images/shots/service-compute.avif)
 
@@ -67,13 +67,13 @@ Select **Review changes** at the bottom of the page. The review screen shows how
 </Step>
 </Steps>
 
-You can't change a job that runs once (a Job) under **Compute**. Use YAML instead.
+You can't change resources for a job that runs once (a Job) under **Resources**. Use YAML instead.
 
-Below **Compute**, there's also **Restart when its config files or secrets change**. See [Get new values into running services](./variables.mdx#let-running-services-read-the-new-values). Turning it on or off doesn't replace replicas.
+Under **How it runs**, you can also set **Restart when its config files or secrets change**. See [Get new values into running services](./variables.mdx#let-running-services-read-the-new-values). Turning it on or off doesn't replace replicas.
 
 ## Health checks
 
-Health checks tell the cluster whether a replica is working. Open the service's **Settings** → **Health checks** and configure each of the three checks separately:
+Health checks tell the cluster whether a replica is working. Open the service's **Settings** → **Health checks** to see what each check does. Select **Edit** on the row for the check you want to change.
 
 | Check | Purpose |
 | --- | --- |
@@ -85,13 +85,13 @@ For each check, set **Check** to **None**, **HTTP GET**, **TCP**, or **Command**
 
 - **HTTP GET**: Enter a **Path** and **Port**, such as `/healthz` and `8080`. Responses from 200 to 399 pass.
 - **TCP**: Enter a **Port**. The check passes if it can connect.
-- **Command**: Enter the **Commands** to run inside the container. An exit code of 0 passes.
+- **Command**: Enter the **Command** to run inside the container. An exit code of 0 passes.
 
-**Every (s)** sets how often the check runs. **Failures** sets how many consecutive failures count as a failed check. If the service declares ports, the form shows buttons such as **HTTP, port 8080**. Select one to fill in the path `/` and that port. You can save only a port the container declares.
+**Every (s)** sets how often the check runs. **Failures** sets how many consecutive failures count as a failed check. If the check is off and the service has a port, the drawer offers a shortcut such as **HTTP on 8080** to fill in `/` and that port. If the container declares ports, use one of them.
 
 ![Health checks in service settings, with HTTP GET selected for the traffic check, the path set to /healthz, and separate restart and startup checks](../images/shots/service-health.avif)
 
-After making changes, select **Review changes** at the bottom of the page and apply them. Scheduled jobs and jobs that run once (Jobs) have no health checks.
+Select **Add to changes** in the drawer, then select **Review changes** at the bottom of the page and apply them. Scheduled jobs and jobs that run once (Jobs) have no health checks.
 
 <Callout type="warn">
 A failed restart check restarts the container. If the app takes a long time to start, configure a startup check first or increase the restart check's failure threshold. Otherwise, the cluster may keep restarting the container before the app finishes starting.
@@ -99,7 +99,7 @@ A failed restart check restarts the container. If the app takes a long time to s
 
 ## Startup command
 
-Zeabur OSS doesn't have a startup command field. To change the command a container runs at startup, open the service's **Settings**, switch from **Set up** to **YAML** at the top, and select **Edit**. Change the container's `command` (which replaces the image's `ENTRYPOINT`) and `args` (which replaces `CMD`), then review and apply:
+Zeabur OSS doesn't have a startup command field. To change the command a container runs at startup, open the service's **Settings**, select **Open YAML** on the **YAML** row under **How it runs**, and select **Edit**. Change the container's `command` (which replaces the image's `ENTRYPOINT`) and `args` (which replaces `CMD`), then review and apply:
 
 ```yaml
 containers:
@@ -111,14 +111,14 @@ containers:
 
 ## Security
 
-Open the service's **Settings** → **Security** and choose the settings for what containers can do:
+In the service's **Settings**, find **Permissions at run time** under **How it runs** and choose what containers can do.
 
 - **Strict**: Runs as a non-root user with no privilege escalation. Images that run as root, such as `nginx:latest`, won't start. Use a version that doesn't need root, such as `nginxinc/nginx-unprivileged`. Images built with Railpack run as user 1000 and can use Strict. In a Dockerfile, specify a non-root user with a numeric ID, such as `USER 1000`.
 - **Compatible**: Allows containers to run as root, but they still can't access the host or escalate privileges.
 
 ![Security in service settings, listing Strict and Compatible, each with what it allows and a button to use it](../images/shots/service-security.avif)
 
-**Use Strict** or **Use Compatible** opens the review screen directly. Review and apply the change to replace the replicas. When you create a service from an image, Zeabur OSS selects an option based on the image's configured user: Strict for a numeric non-root user, or Compatible otherwise.
+After you choose a profile, select **Review changes** at the bottom of the page and apply the change to replace the replicas. When you create a service from an image, Zeabur OSS selects an option based on the image's configured user: Strict for a numeric non-root user, or Compatible otherwise.
 
 Projects warn at the Pod Security `restricted` level. A project without the label `pod-security.kubernetes.io/warn` shows a suggestion on its page; an administrator applies it, or runs `kubectl label namespace <project> pod-security.kubernetes.io/warn=restricted`. When a service doesn't meet it, for example because it runs as root or adds a capability, the review screen shows the Kubernetes warning, which names the settings. Strict doesn't change settings such as `runAsUser: 0` or host access; use YAML to change them. If an administrator sets the project's security level (Pod Security) to `restricted`, only Strict services can start. See [Adjust the Pod Security level](./projects.mdx#change-the-pod-security-level).
 
@@ -156,7 +156,7 @@ kubectl -n demo label deployment/web zeabur.com/group=
 
 ## Verify the result
 
-- **Compute** and **Health checks** show the current values.
+- **Replicas and resources** and **Health checks** show the current values.
 - **Overview** shows whether replicas are ready.
 - **Usage** charts reserved and maximum resources alongside actual usage.
 

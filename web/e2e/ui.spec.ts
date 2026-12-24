@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, openReplicas, test } from "./fixtures.ts"
+import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -368,7 +368,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await logsPod(page).click()
   await page.getByRole("button", { name: new RegExp(`^${pod}`) }).click()
   await expect(logsPod(page)).toHaveAccessibleName(`Replica ${pod}`)
-  const follow = page.getByRole("button", { name: "Follow" })
+  const follow = page.getByRole("button", { name: "Live updates" })
   await follow.click()
   await expect(follow).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("log", { name: "Log lines" })).toContainText(logLine, {
@@ -376,8 +376,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   })
 
   // The terminal opens in the dock under the page; Logs stays.
-  const logs = page.getByRole("tabpanel", { name: "Logs" })
-  await logs.getByRole("button", { name: "Terminal", exact: true }).click()
+  await openTerminalFromLogs(page)
   await expect(page.getByRole("region", { name: "Terminal" })).toBeVisible()
   await expect(page).toHaveURL(tabUrl("logs"))
   await expect(tabs.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
@@ -385,7 +384,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await tabs.getByRole("tab", { name: "Settings" }).click()
   await expect(page).toHaveURL(tabUrl("settings"))
   const settings = page.getByRole("tabpanel", { name: "Settings" })
-  await settings.getByRole("group", { name: "Views" }).getByRole("button", { name: "YAML" }).click()
+  await settings.getByRole("button", { name: "Open YAML" }).click()
   await expect(page).toHaveURL(modeUrl("settings", "yaml"))
   await expect(page.getByRole("figure", { name: `YAML of ${healthy}` })).toBeVisible()
   await page.goBack()
@@ -428,11 +427,11 @@ test("a Secret's values appear only when revealed; they and the log filter stay 
 }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=logs`)
   const column = page.getByRole("navigation", { name: "Project sections" })
-  await page.getByRole("textbox", { name: "Filter lines" }).fill("zeabur-e2e-nothing-matches")
+  await page.getByRole("searchbox", { name: "Search logs" }).fill("zeabur-e2e-nothing-matches")
   await column.getByRole("link", { name: new RegExp(`^${failing}\\b`) }).click()
   await expect(page).toHaveURL(new RegExp(`/services/Deployment/${failing}\\?`))
   await expect(page).toHaveURL(tabUrl("logs"))
-  await expect(page.getByRole("textbox", { name: "Filter lines" })).toHaveValue("")
+  await expect(page.getByRole("searchbox", { name: "Search logs" })).toHaveValue("")
 
   await page.goto(`${project}/services/Deployment/${healthy}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
@@ -669,18 +668,21 @@ const paste = (page: Page, text: string) =>
 test("variables are edited, added by pasting lines, and saved as one plan", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await panel.getByRole("button", { name: "Edit", exact: true }).click()
+  await panel.getByRole("button", { name: "Edit NOTE" }).click()
   await panel.getByRole("textbox", { name: "Value of NOTE" }).fill("second")
-  await panel.getByRole("button", { name: "Add a variable" }).click()
-  const names = panel.getByRole("textbox", { name: "Name", exact: true })
-  await names.last().focus()
+  await panel.getByRole("button", { name: "Add variable" }).click()
+  const name = panel.getByRole("textbox", { name: "Name", exact: true })
+  await name.focus()
   await paste(page, 'E2E_ADDED=added-1\nexport E2E_QUOTED="two words"\n# a comment\n\nbad name=1')
-  await expect(panel.getByRole("textbox", { name: "Value of E2E_QUOTED" })).toHaveValue("two words")
+  await expect(panel.getByRole("listitem").filter({ hasText: "E2E_QUOTED" })).toContainText(
+    "two words",
+  )
   await expect(panel).toContainText("Use letters, digits")
-  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled()
-  await names.last().fill("E2E_FIXED")
+  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeDisabled()
+  await panel.getByRole("button", { name: "Edit bad name" }).click()
+  await name.fill("E2E_FIXED")
   await expect(page.getByText("4 changes pending")).toBeVisible()
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await review(page)
   await confirmPlan(
     page,
     `Save changes to ${editor}`,
@@ -695,11 +697,10 @@ test("variables are removed with an undo and rewritten as .env, in one plan", as
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
   await expect(panel).toContainText("E2E_FIXED", { timeout: 15_000 })
-  await panel.getByRole("button", { name: "Edit", exact: true }).click()
   await panel.getByRole("button", { name: "Remove E2E_ADDED" }).click()
   await panel.getByRole("button", { name: "Remove E2E_FIXED" }).click()
   await panel.getByRole("button", { name: "Undo" }).last().click()
-  await expect(page.getByText("1 change pending")).toBeVisible()
+  await expect(page.getByText("Remove E2E_ADDED", { exact: true })).toBeVisible()
   await panel.getByText(".env", { exact: true }).click()
   const text = panel.getByRole("textbox", { name: "Variables as .env" })
   await expect(text).not.toHaveValue(/E2E_ADDED/)
@@ -707,7 +708,7 @@ test("variables are removed with an undo and rewritten as .env, in one plan", as
     `${await text.inputValue()}\n# from a file\nexport E2E_DOTENV='a # b'\nE2E_MULTI="one\\ntwo"\n`,
   )
   await expect(page.getByText("3 changes pending")).toBeVisible()
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await review(page)
   await confirmPlan(
     page,
     `Save changes to ${editor}`,
@@ -721,7 +722,7 @@ test("variables are removed with an undo and rewritten as .env, in one plan", as
 test("leaving with unsaved variables asks first", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await panel.getByRole("button", { name: "Edit", exact: true }).click()
+  await panel.getByRole("button", { name: "Edit NOTE" }).click()
   await panel.getByRole("textbox", { name: "Value of NOTE" }).fill("unsaved")
   await page
     .getByRole("navigation", { name: "Project sections" })
@@ -739,8 +740,8 @@ test("a variable moved to a new Secret keeps its place in env and is edited in t
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
   await expect(panel).toContainText("E2E_DOTENV", { timeout: 15_000 })
-  await panel.getByRole("button", { name: "Edit", exact: true }).click()
-  await panel.getByRole("button", { name: "Move E2E_DOTENV to a secret" }).click()
+  await panel.getByRole("button", { name: "Actions for E2E_DOTENV" }).click()
+  await page.getByRole("menuitem", { name: "Move to a secret" }).click()
   const move = page.getByRole("dialog", { name: "Move E2E_DOTENV to a secret" })
   await move.getByRole("combobox", { name: "Secret" }).click()
   await page.getByRole("option", { name: "New secret" }).click()
@@ -748,23 +749,22 @@ test("a variable moved to a new Secret keeps its place in env and is edited in t
     `${editor}-env`,
   )
   await move.getByRole("button", { name: "Move", exact: true }).click()
-  await expect(panel.getByText(`E2E_DOTENV in secret ${editor}-env`)).toBeVisible()
+  await expect(panel.getByText(`secret ${editor}-env`)).toBeVisible()
   await panel.getByText(".env", { exact: true }).click()
   await expect(panel.getByRole("textbox", { name: "Variables as .env" })).not.toHaveValue(
     /E2E_DOTENV/,
   )
   await panel.getByText("List", { exact: true }).click()
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await review(page)
   await confirmPlan(page, `Save changes to ${editor}`, /^Apply/, `${editor}-env`)
-  await expect(panel.locator("#vars-secrets")).toContainText("E2E_DOTENV", { timeout: 15_000 })
+  const group = panel.locator(`#vars-secret-${editor}-env`)
+  await expect(group).toContainText("E2E_DOTENV", { timeout: 15_000 })
   await expect(panel).not.toContainText("a # b")
 
-  await panel.getByRole("button", { name: "Edit", exact: true }).click()
-  await expect(panel.getByRole("textbox", { name: "Value of E2E_DOTENV" })).toHaveCount(0)
-  await expect(
-    panel.getByRole("button", { name: "Move E2E_DOTENV back to the service" }),
-  ).toBeDisabled()
-  await panel.getByRole("button", { name: "Edit in the secret" }).click()
+  await group.getByRole("button", { name: "Actions for E2E_DOTENV" }).click()
+  await expect(page.getByRole("menuitem", { name: "Move back to the service" })).toBeDisabled()
+  await page.keyboard.press("Escape")
+  await group.getByRole("button", { name: "Edit E2E_DOTENV" }).click()
   const sheet = page.getByRole("dialog").filter({ hasText: `${editor}-env` })
   await expect(sheet.getByRole("textbox", { name: "E2E_DOTENV", exact: true })).toBeVisible()
 })
@@ -772,7 +772,7 @@ test("a variable moved to a new Secret keeps its place in env and is edited in t
 test("a Secret's key editor hides each value until its eye is pressed", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await panel.getByRole("button", { name: `greeting in secret ${secret}` }).click()
+  await panel.getByRole("button", { name: `Edit secret ${secret}` }).click()
   const sheet = page.getByRole("dialog").filter({ hasText: secret })
   const value = sheet.getByRole("textbox", { name: "greeting", exact: true })
   await expect(value).toHaveValue("")
@@ -790,7 +790,7 @@ test("a Secret's key editor hides each value until its eye is pressed", async ({
 test("a ConfigMap value is edited where it lives, its key highlighted", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await panel.getByRole("button", { name: "mode in config file editor-config" }).click()
+  await panel.getByRole("button", { name: "Edit MODE" }).click()
   const sheet = page.getByRole("dialog").filter({ hasText: "editor-config" })
   await expect(sheet.locator("li[data-highlight]")).toContainText("mode")
   await sheet.getByRole("textbox", { name: "mode", exact: true }).fill("green")
@@ -824,11 +824,10 @@ test("a change made meanwhile is planned again in the review, and saved from the
 }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await panel.getByRole("button", { name: "Edit", exact: true }).click()
-  await panel.getByRole("button", { name: "Add a variable" }).click()
-  await panel.getByRole("textbox", { name: "Name", exact: true }).last().fill("E2E_REVIEWED")
+  await panel.getByRole("button", { name: "Add variable" }).click()
+  await panel.getByRole("textbox", { name: "Name", exact: true }).fill("E2E_REVIEWED")
   await panel.getByRole("textbox", { name: "Value of E2E_REVIEWED" }).fill("reviewed-1")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await review(page)
   const dialog = page.getByRole("dialog", { name: `Save changes to ${editor}` })
   await expect(dialog).toContainText("Add E2E_REVIEWED")
   await applyNow(page, {
@@ -846,10 +845,12 @@ test("a change made meanwhile is planned again in the review, and saved from the
   await expect(panel).toContainText("E2E_REVIEWED", { timeout: 15_000 })
 })
 
-test("scaling goes through a plan from Compute, and is undone from its toast", async ({ page }) => {
+test("scaling goes through a plan from Settings, and is undone from its toast", async ({
+  page,
+}) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#compute`)
-  const panel = page.getByRole("region", { name: "Compute" })
-  const replicas = panel.getByRole("textbox", { name: /^Replicas/ })
+  const panel = page.getByRole("region", { name: "Replicas and resources" })
+  const replicas = panel.getByRole("textbox", { name: "Replicas" })
   const before = await editorReplicas(page)
   if (before === undefined) throw new Error(`${editor} reports no replicas`)
   const more = before + 1
@@ -869,11 +870,13 @@ test("scaling goes through a plan from Compute, and is undone from its toast", a
 
 test("a readiness probe is set through a plan", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#health-checks`)
-  const form = page.getByRole("form", { name: "Traffic check" })
-  // The Select's list is portalled to the page's root, outside the form.
+  await page.getByRole("button", { name: "Edit Traffic check" }).click()
+  const form = page.getByRole("dialog", { name: "Traffic check" })
+  // The Select's list is portalled to the page's root, outside the drawer.
   await form.getByRole("combobox", { name: "Check" }).click()
   await page.getByRole("option", { name: "Command" }).click()
   await form.getByRole("textbox", { name: "Command" }).fill("true")
+  await form.getByRole("button", { name: "Add to changes" }).click()
   await review(page)
   await confirmPlan(
     page,
@@ -883,34 +886,35 @@ test("a readiness probe is set through a plan", async ({ page }) => {
   )
 })
 
-test("volumes are added, changed and removed in one list under Storage", async ({ page }) => {
+test("volumes are added, changed and removed from their rows in Settings", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#storage`)
   const part = page.locator("#storage")
-  await expect(part).toContainText(`${editor} has no volume`)
-  await part.getByRole("button", { name: "Add a volume" }).click()
-  const list = part.getByRole("group", { name: "Volumes" })
-  await list.getByRole("textbox", { name: "Mount path of the new volume" }).fill("/e2e-data")
-  await list.getByRole("button", { name: "Add a volume" }).click()
-  await list
-    .getByRole("textbox", { name: "Mount path of the new volume" })
-    .last()
-    .fill("/e2e-cache")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(part).toContainText("No volumes")
+  for (const path of ["/e2e-data", "/e2e-cache"]) {
+    await part.getByRole("button", { name: "Add a volume" }).click()
+    const drawer = page.getByRole("dialog", { name: "Add a volume" })
+    await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
+    await drawer.getByRole("button", { name: "Add to changes" }).click()
+    await expect(drawer).toBeHidden()
+  }
+  await review(page)
   await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", `${editor} gets a new`)
-  await expect(list.getByText("/e2e-cache")).toBeVisible({ timeout: 15_000 })
+  await expect(part.getByText("/e2e-cache")).toBeVisible({ timeout: 15_000 })
 
-  await part.getByRole("button", { name: "Edit", exact: true }).click()
   // k3d's local-path class cannot grow a claim, so the kept volume turns read-only instead.
-  await list.getByRole("switch", { name: "/e2e-data read-only" }).click()
-  await list.getByRole("button", { name: "Remove /e2e-cache" }).click()
-  await expect(list).toContainText("Removed")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await part.getByRole("button", { name: "Edit /e2e-data" }).click()
+  const data = page.getByRole("dialog")
+  await data.getByRole("switch", { name: "Read-only" }).click()
+  await data.getByRole("button", { name: "Add to changes" }).click()
+  await part.getByRole("button", { name: "Edit /e2e-cache" }).click()
+  const cache = page.getByRole("dialog")
+  await cache.getByRole("button", { name: "Unmount volume" }).click()
+  await expect(part).toContainText("Unmounts when applied")
+  await review(page)
   await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", "stops mounting /e2e-cache")
-  await expect(list.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
-  await expect(list.getByText("/e2e-data")).toBeVisible()
-  await expect(list.getByRole("listitem").filter({ hasText: "/e2e-data" })).toContainText(
-    "Read-only",
-  )
+  await expect(part.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
+  await expect(part.getByText("/e2e-data")).toBeVisible()
+  await expect(part).toContainText("Read-only")
 })
 
 test("Deployments lists the releases and rolls back to one through a plan", async ({ page }) => {
@@ -1034,10 +1038,7 @@ test("a service without a shell opens a debug terminal through a plan", async ({
   await page.goto(
     `/projects/${encodeURIComponent(noShellNamespace)}/services/Deployment/${noShellName}?tab=logs`,
   )
-  await page
-    .getByRole("tabpanel", { name: "Logs" })
-    .getByRole("button", { name: "Terminal", exact: true })
-    .click()
+  await openTerminalFromLogs(page)
   const dock = page.getByRole("region", { name: "Terminal" })
   await expect(dock.getByRole("group", { name: "This container has no shell" })).toBeVisible({
     timeout: 20_000,

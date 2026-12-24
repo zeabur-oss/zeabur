@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 import type { Schemas } from "@/api/client"
 import type { PlanAsk } from "@/components/plan/planner"
-import { useT, type Translate } from "@/i18n"
-import { draftable, dropChanges, editCount, mergeChanges, partOf, partOrder } from "@/model/draft"
+import { useT } from "@/i18n"
+import { draftable, dropChanges, editCount, mergeChanges, partOf } from "@/model/draft"
 import type { DraftPart } from "@/routes/search"
 
 /** Which staged changes a form's edits stand in for: these ops, of this workload (and probe). */
@@ -21,8 +21,8 @@ export interface Held {
   part?: DraftPart
   /** Why they cannot be saved yet. */
   blocked?: string
-  /** An editor is open, so the bar shows even with nothing changed yet. */
-  editing?: boolean
+  /** Each edit in a few words, for the bar: `Version 1.4.2 → 1.5.0`. */
+  said?: string[]
   /** Sentences for the plan that the changes cannot say themselves. */
   notes?: string[]
 }
@@ -39,6 +39,9 @@ export interface Draft {
   changes: Schemas.Change[]
   count: number
   parts: DraftPart[]
+  /** The edits in words, and the parts whose edits have none. */
+  said: string[]
+  unsaid: DraftPart[]
   /** Changes when the draft is applied or discarded, so forms start again from the cluster. */
   generation: number
   /** Whether the ask waited in the draft; otherwise the caller plans it at once. */
@@ -47,8 +50,6 @@ export interface Draft {
   unstage: (changes: Schemas.Change[]) => void
   discard: () => void
   applied: () => void
-  /** Whether an editor is open. */
-  editing: boolean
   /** Why the held edits cannot be saved yet, the first form's reason. */
   blocked?: string
   /** The held edits' sentences for the plan. */
@@ -92,18 +93,20 @@ export function useDraftState(): Draft {
     setGeneration((g) => g + 1)
   }
   const all = withHeld()
-  const parts = [
+  const partsIn = (forms: Held[]) => [
     ...new Set(
       [
         ...kept.map(partOf),
-        ...held.flatMap((h) => h.changes.map((c) => h.part ?? partOf(c))),
+        ...forms.flatMap((h) => h.changes.map((c) => h.part ?? partOf(c))),
       ].filter((p): p is DraftPart => p !== undefined),
     ),
   ]
   return {
     changes,
     count: editCount(all),
-    parts,
+    parts: partsIn(held),
+    said: held.flatMap((h) => h.said ?? []),
+    unsaid: partsIn(held.filter((h) => !h.said)),
     generation,
     stage: (ask) => {
       if (!draftable(ask.changes)) return false
@@ -113,7 +116,6 @@ export function useDraftState(): Draft {
     unstage: (dropped) => setChanges((staged) => dropChanges(staged, dropped)),
     discard: reset,
     applied: reset,
-    editing: held.some((h) => h.editing),
     blocked: held.find((h) => h.blocked)?.blocked,
     notes: held.flatMap((h) => h.notes ?? []),
     hold,
@@ -140,10 +142,3 @@ export function ReviewWord() {
   const t = useT()
   return useDraft() ? t("draft.add") : t("edit.review")
 }
-
-/** The parts the draft changes, in the order of the tabs. */
-export const describeDraft = (t: Translate, draft: Pick<Draft, "parts">) =>
-  t(
-    "common.list",
-    partOrder.filter((p) => draft.parts.includes(p)).map((p) => t(`part.${p}`)),
-  )

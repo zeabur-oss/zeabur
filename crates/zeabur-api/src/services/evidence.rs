@@ -183,8 +183,8 @@ fn problems(out: &mut Doc, service: &Service) {
         out.line(format!("  - cause: {}", sentence(&d.cause)));
         out.line(format!("  - why: {}", sentence(&d.why)));
         out.line(format!("  - fix: {}", sentence(&d.fix)));
-        if let Some(incident) = &d.incident {
-            out.line(format!("  - part of incident `{incident}`"));
+        if let Some(problem) = &d.caused_by {
+            out.line(format!("  - caused by `{problem}`"));
         }
         for e in &d.evidence {
             out.line(format!("  - evidence: {}", evidence_line(e)));

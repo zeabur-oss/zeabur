@@ -1,5 +1,5 @@
 // What the three catalogues' hand-written problem sentences share: the parameters' type and the
-// helpers that read them. Diagnoses, gaps, traces and incidents are in src/i18n/server.
+// helpers that read them. Diagnoses, gaps and traces are in src/i18n/server.
 
 /** A server sentence's parameters, by name. */
 export type P = Record<string, string>

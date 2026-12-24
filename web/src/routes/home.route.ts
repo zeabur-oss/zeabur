@@ -1,7 +1,7 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
 import {
   capabilitiesQuery,
-  clusterIncidentsQuery,
+  clusterProblemsQuery,
   clusterQuery,
   nodesQuery,
   projectsQuery,
@@ -21,7 +21,7 @@ export const route = createRoute({
   path: "/",
   // The page opens with the projects; the rest starts at once and fills its own place.
   loader: () => {
-    start(queryClient.query(clusterIncidentsQuery))
+    start(queryClient.query(clusterProblemsQuery))
     start(queryClient.query(clusterQuery))
     start(queryClient.query(nodesQuery))
     start(queryClient.query(upgradesQuery))

@@ -22,28 +22,7 @@ test("a restarted replica leads to the logs from before the restart", async ({ p
   const crashing = (await openReplicas(page)).getByRole("listitem").first()
   await crashing.getByRole("link", { name: "Logs from before the restart" }).click()
   await expect(page).toHaveURL(/tab=logs.*previous=true/)
-  await expect(page.getByRole("button", { name: "Previous" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  )
-})
-
-test("the logs from before a restart lead back to the current run, not to the history", async ({
-  page,
-}) => {
-  const history = page.getByRole("button", { name: "History" })
-  const previous = page.getByRole("button", { name: "Previous" })
-  await page.goto(`${worker}?tab=logs`)
-  await history.click()
-  await expect(previous).toBeHidden()
-  const crashing = (await openReplicas(page)).getByRole("listitem").first()
-  await crashing.getByRole("link", { name: "Logs from before the restart" }).click()
-  await previous.click()
-  await expect(previous).toHaveAttribute("aria-pressed", "false")
-  await expect(history).toHaveAttribute("aria-pressed", "false")
-  await previous.click()
-  await history.click()
-  await expect(history).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByRole("combobox", { name: "Run" })).toHaveText("Before the last restart")
 })
 
 test("one replica can be restarted from its menu, after a review", async ({ page }) => {

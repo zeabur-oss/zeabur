@@ -650,8 +650,8 @@ pub const BUILD_FAILED: &str = "BuildFailed";
 /// folder to be uploaded has not failed.
 ///
 /// Before the first image the service is building, or has failed with [`BUILD_FAILED`], and its
-/// diagnoses go, as the build causes them. After it, a failed build fails an otherwise well service
-/// with [`BUILD_FAILED`] too.
+/// diagnoses go, as the build causes them. After it, a failed build is told of an otherwise well
+/// service with [`BUILD_FAILED`] too: a warning while the earlier image still serves.
 pub fn built_image<'a>(
     service: &mut zeabur_model::Service,
     builds: &'a [ZeaburBuilderBuild],
@@ -682,20 +682,22 @@ pub fn built_image<'a>(
                 .iter()
                 .any(|c| c.type_ == "Ready" && c.status == "False")
                 || build.problem.as_ref().is_some_and(|p| p.lasting)));
-    let build_failed = |word| zeabur_model::ServiceStatus {
-        health: Health::Fail,
+    let build_failed = |health, word| zeabur_model::ServiceStatus {
+        health,
         word,
         reason: Some(BUILD_FAILED.to_owned()),
         cause: Some(zeabur_model::PodCause::BuildFailed),
     };
     if build.latest_image.is_some() {
         if failed && service.status.health != Health::Fail {
-            service.status = build_failed(zeabur_model::StatusWord::RolloutStuck);
+            let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
+            let health = if serving { Health::Warn } else { Health::Fail };
+            service.status = build_failed(health, zeabur_model::StatusWord::RolloutStuck);
         }
         return failed.then_some(build);
     }
     service.status = if failed {
-        build_failed(zeabur_model::StatusWord::Failed)
+        build_failed(Health::Fail, zeabur_model::StatusWord::Failed)
     } else if build.awaiting_upload && !running {
         zeabur_model::ServiceStatus {
             health: Health::Idle,

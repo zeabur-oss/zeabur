@@ -18,7 +18,8 @@ import { isStatus, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
-import { describeDraft, DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
+import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
+import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
@@ -59,6 +60,7 @@ import {
 } from "@/model/service"
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
+  podSearch,
   previousSearch,
   serviceTabs,
   type DraftPart,
@@ -195,18 +197,16 @@ function ServiceView({
     })
   const setPod = (pod?: string) =>
     void navigate({
-      search: (previous) => ({ ...previous, pod: pod || undefined }),
+      search: podSearch(pod),
       replace: true,
     })
-  const setPrevious = (previous: boolean) =>
+  const setPrevious = (previous?: boolean) =>
     void navigate({ search: previousSearch(previous), replace: true })
   const unreadable = data.errors
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
   const draft = useDraftState()
-  const pending = usePresence<HTMLDivElement>(
-    draft.count > 0 || draft.editing || draft.blocked !== undefined,
-  )
+  const pending = usePresence<HTMLDivElement>(draft.count > 0 || draft.blocked !== undefined)
   const reviewer = usePlanner(project, draft.applied, true)
   const unsaved = draft.count > 0
   // Tabs change only the search; leaving the service is what loses the edits.
@@ -345,6 +345,7 @@ function ServiceView({
         unreadable={unreadable}
         mode={mode}
         onMode={setMode}
+        onDelete={planDeletion}
       />
     ),
   }
@@ -408,6 +409,8 @@ function ServiceView({
       >
         {pending.mounted ? (
           <PendingChanges
+            project={project}
+            service={service}
             draft={draft}
             presence={pending.props}
             onReview={() =>
@@ -506,42 +509,55 @@ function ServiceActions({
   )
 }
 
+/** `value`, or while `current` is false what it was when that was last true. */
+function useLast<T extends Record<string, unknown>>(value: T, current: boolean): T {
+  const [last, setLast] = useState(value)
+  if (current && Object.keys(value).some((key) => value[key] !== last[key])) setLast(value)
+  return last
+}
+
+function DraftDetail({ detail, effect }: { detail?: string; effect?: string }) {
+  return (
+    <>
+      {detail}
+      {effect ? <span className="block whitespace-normal">{effect}</span> : null}
+    </>
+  )
+}
+
 function PendingChanges({
+  project,
+  service,
   draft,
   presence,
   onReview,
 }: {
+  project: string
+  service: Service
   draft: Draft
   presence: ReturnType<typeof usePresence<HTMLDivElement>>["props"]
   onReview: () => void
 }) {
   const t = useT()
-  const detail = describeDraft(t, draft)
+  const { label, detail } = describeDraft(t, draft, service)
+  const effect = useDraftEffect(project, service, draft)
   // While it fades out after Discard or Apply, it keeps saying what it held.
-  const editing = draft.editing
-  const [shown, setShown] = useState({ count: draft.count, detail, editing })
-  if (
-    (draft.count > 0 || editing || draft.blocked !== undefined) &&
-    (draft.count !== shown.count || detail !== shown.detail || editing !== shown.editing)
-  )
-    setShown({ count: draft.count, detail, editing })
+  const shown = useLast({ label, detail, effect }, draft.count > 0 || draft.blocked !== undefined)
   // The wrapper sticks in the bar's place, so it can fade the bar in and out.
   return (
     <div {...presence} className="sticky bottom-3 z-10 mt-6 overlay-motion">
       <DraftBar
-        label={shown.editing && shown.count === 0 ? t("draft.none") : t("draft.count", shown.count)}
-        detail={shown.count > 0 ? shown.detail : undefined}
+        label={shown.label}
+        detail={<DraftDetail detail={shown.detail} effect={shown.effect} />}
         blocked={draft.blocked}
         actions={
           <>
             <Button variant="ghost" size="sm" onClick={draft.discard}>
-              {shown.editing && shown.count === 0 ? t("edit.cancel") : t("draft.discard")}
+              {t("draft.discard")}
             </Button>
-            {shown.count === 0 ? null : (
-              <Button size="sm" onClick={onReview} disabled={draft.blocked !== undefined}>
-                {shown.editing ? t("draft.save") : t("draft.review")}
-              </Button>
-            )}
+            <Button size="sm" onClick={onReview} disabled={draft.blocked !== undefined}>
+              {t("draft.review")}
+            </Button>
           </>
         }
       />
