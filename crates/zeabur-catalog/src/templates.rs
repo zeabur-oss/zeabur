@@ -20,11 +20,17 @@ use zeabur_catalog_format::input::{
 use zeabur_catalog_format::template;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::documentation as documentation_of;
+use zeabur_model::adapters::operators::{Engine, database_engine};
 use zeabur_model::kernel::dns::is_dns_label;
 
 use crate::api::Snapshot;
 use crate::measured::{self, IdleUse};
+
+mod shown;
+
+pub use shown::{SignIn, main_workload, sign_in};
 
 /// The input that holds the domain a template routes. A deploy gives it as `domain`.
 pub const DOMAIN_INPUT: &str = "domain";
@@ -75,6 +81,9 @@ pub struct Template {
     pub requires: Vec<Reference>,
     /// Its services, with what each one requests.
     pub services: Vec<TemplateService>,
+    /// The workload that takes the name a person gives an install ([`main_workload`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main: Option<WorkloadRef>,
     /// What a person gives or Zeabur generates at apply, without the domain and the
     /// `ClusterIssuer` ([`Template::needs_domain`], [`Template::needs_cluster_issuer`]).
     pub inputs: Vec<TemplateInput>,
@@ -105,6 +114,9 @@ pub struct Template {
 pub struct TemplateService {
     /// The name of its workload or database object.
     pub name: String,
+    /// What it stores data with, when it is a database or object storage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Engine>,
     /// The sum of its containers' requests, by resource (`cpu`, `memory`), as Kubernetes
     /// quantities.
     #[serde(default)]
@@ -822,6 +834,7 @@ fn read(
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Template {
         id: id.to_owned(),
+        main: main_workload(&manifest_objects, id),
         name: file.metadata.name,
         version: file.metadata.version.clone(),
         revision: revision.to_owned(),
@@ -847,6 +860,7 @@ fn read(
         services: services
             .into_iter()
             .map(|s| TemplateService {
+                engine: engine(&manifest_objects, &s.name),
                 name: s.name,
                 requests: BTreeMap::from([
                     ("cpu".to_owned(), s.resources.requests.cpu),
@@ -956,6 +970,26 @@ fn secret_volume(path: &str) -> Option<&str> {
     let (list, index) = volume.rsplit_once('/')?;
     (list.ends_with("/volumes") && !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit()))
         .then_some(volume)
+}
+
+/// The engine of the database object `name` of `objects`; `None` for a workload.
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
+fn engine(objects: &[Value], name: &str) -> Option<Engine> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Head {
+        api_version: String,
+        kind: String,
+        metadata: ObjectMeta,
+    }
+    objects
+        .iter()
+        .filter_map(|o| Head::deserialize(o).ok())
+        .filter(|o| o.metadata.name.as_deref() == Some(name))
+        .find_map(|o| database_engine(o.api_version.split_once('/')?.0, &o.kind))
 }
 
 /// The first documentation URL among `objects`.

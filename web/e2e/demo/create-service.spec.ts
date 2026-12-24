@@ -26,11 +26,16 @@ test("each way to deploy is found by its word, and the sidebar row is current", 
     ["mongo", /^MongoDB/],
     ["redis", /^Dragonfly Redis/],
     ["s3", /^Object storage/],
-    ["miniflux", /^Miniflux/],
-    ["template", /^Miniflux/],
   ] as const) {
     await search(page).fill(word)
     await expect(page.getByRole("button", { name }).first()).toBeVisible()
+  }
+  for (const word of ["miniflux", "template"]) {
+    await search(page).fill(word)
+    await expect(page.getByRole("main").getByRole("link", { name: /^Miniflux/ })).toHaveAttribute(
+      "href",
+      "/projects/shop/create/template/miniflux",
+    )
   }
   await search(page).fill("no such thing")
   await expect(page.getByRole("status").filter({ hasText: "Nothing matches" })).toBeVisible()

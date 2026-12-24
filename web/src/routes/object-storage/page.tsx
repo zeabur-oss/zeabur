@@ -28,15 +28,8 @@ import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedKinds, Unusable } from "@/components/refused"
 import { StatusPill } from "@/components/status"
-import {
-  CardRow,
-  CardRows,
-  Mono,
-  RevealRow,
-  Section,
-  useReveal,
-  Warnings,
-} from "@/components/store-detail"
+import { Mono, useReveal } from "@/components/reveal"
+import { CardRow, CardRows, RevealRow, Section, Warnings } from "@/components/store-detail"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { useQuantityFormat } from "@/lib/quantity"
