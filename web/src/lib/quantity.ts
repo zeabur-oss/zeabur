@@ -51,7 +51,16 @@ export function useQuantityFormat() {
     cpuRequest: (millicores: number) => t("usage.cores", fine.format(millicores / 1000)),
     memoryParts,
     memory: (bytes: number) => memoryParts(bytes).join(" "),
+    /** Two amounts to compare, with the unit once when both have it: `9.7`, `17.5 GiB`. */
+    memoryPair: (part: number, whole: number): [string, string] => {
+      const [amount, unit] = memoryParts(part)
+      const [all, of] = memoryParts(whole)
+      return [unit === of ? amount : `${amount} ${unit}`, `${all} ${of}`]
+    },
     percent: (ratio: number) => percent.format(ratio),
+    /** A share that is more than nothing is never `0%`. */
+    share: (ratio: number) =>
+      ratio > 0 && ratio < 0.005 ? `<${percent.format(0.01)}` : percent.format(ratio),
     /** An amount written as Kubernetes does ("100m", "5Gi"), in plain units; other text stays. */
     amount: (raw: string | null | undefined, dimension: Dimension) =>
       raw == null ? "" : plainAmount(t, raw, dimension, locale),
