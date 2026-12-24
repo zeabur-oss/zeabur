@@ -26,7 +26,6 @@ import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
-import { loadedValue } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import {
   compareProjects,
@@ -34,9 +33,9 @@ import {
   otherNamespaces,
   projectTitle,
   readable,
-  servicesIn,
 } from "@/model/project"
-import { healthRank, type Health } from "@/model/service"
+import { failedReads, homeRows, homeState, uncheckedNotes } from "@/model/home"
+import type { HomeFacts, HomeRow } from "@/model/home"
 import { ProjectCards, RECENT, useProjectsUsage } from "@/components/project-card"
 import { AttentionEntry, type ClusterItem } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
@@ -51,6 +50,8 @@ type ProjectItem = Schemas.ProjectSummary
 
 const PROBLEMS_SHOWN = 4
 
+const adoptedIn = (list: Schemas.ProjectList) => readable(list.items).filter((p) => p.adopted)
+
 /** The projects that changed last. */
 const recentOf = (projects: readonly ProjectItem[]) =>
   projects.toSorted((a, b) => compareProjects(a, b, "changed")).slice(0, RECENT)
@@ -61,38 +62,48 @@ const OFFERED = 5
 export function HomePage() {
   const t = useT()
   const reach = useReachability()
-  const projects = useQuery({ ...projectsQuery, refetchOnWindowFocus: "always" })
-  const nodes = useQuery(nodesQuery)
-  const items = readable(projects.data?.items ?? [])
-  const adopted = items.filter((p) => p.adopted)
-  const problems = useProblems()
-  const reading = useFirstRead(projects.isPending || problems.pending)
-  useEffect(() => {
-    if (projects.data)
-      rememberKnown({
-        projects: recentOf(readable(projects.data.items).filter((p) => p.adopted)),
-      })
-  }, [projects.data])
-  useEffect(() => {
-    if (nodes.data) rememberKnown({ servers: byRoom(nodes.data.items).slice(0, SERVERS_SHOWN) })
-  }, [nodes.data])
-  if (reach.down)
-    return (
-      <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
-        <PageHeader title={t("home.title")} />
-        <UnreachableBanner />
-        <LastKnown />
-      </PageColumn>
-    )
+  useRemembered()
   return (
     <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
+      {reach.down ? (
+        <>
+          <PageHeader title={t("home.title")} />
+          <UnreachableBanner />
+          <LastKnown />
+        </>
+      ) : (
+        <Answers />
+      )}
+    </PageColumn>
+  )
+}
+
+/** Keeps what the page shows while the cluster does not answer. */
+function useRemembered() {
+  const projects = useQuery(projectsQuery).data
+  const nodes = useQuery(nodesQuery).data
+  useEffect(() => {
+    if (projects) rememberKnown({ projects: recentOf(adoptedIn(projects)) })
+  }, [projects])
+  useEffect(() => {
+    if (nodes) rememberKnown({ servers: byRoom(nodes.items).slice(0, SERVERS_SHOWN) })
+  }, [nodes])
+}
+
+/** What is wrong, what changed, and whether there is room. */
+function Answers() {
+  const t = useT()
+  const projects = useQuery({ ...projectsQuery, refetchOnWindowFocus: "always" })
+  const adopted = projects.data ? adoptedIn(projects.data) : []
+  const problems = useProblems()
+  const reading = useFirstRead(projects.isPending || problems.pending)
+  return (
+    <>
       <PageHeader title={t("home.title")}>
-        <StateLine
-          adopted={adopted}
-          pending={reading}
-          failed={projects.isError}
-          problems={problems}
-        />
+        {/* The page says why the list could not be read. */}
+        {projects.isError ? null : (
+          <StateLine adopted={adopted} pending={reading} problems={problems} />
+        )}
       </PageHeader>
       {projects.isError ? (
         <ProjectsUnread error={projects.error} />
@@ -103,17 +114,22 @@ export function HomePage() {
           <ProblemsSection problems={problems} adopted={adopted} />
           {adopted.length === 0 ? (
             <>
-              <FirstProject items={projects.data.items} canCreate={projects.data.canCreate} />
-              <Offered items={items} />
+              <FirstProject list={projects.data} />
+              <Offered items={readable(projects.data.items)} />
             </>
           ) : (
             <RecentProjects projects={adopted} />
           )}
-          <HomeServers nodes={nodes.data?.items ?? []} />
+          <Servers />
         </>
       )}
-    </PageColumn>
+    </>
   )
+}
+
+function Servers() {
+  const nodes = useQuery(nodesQuery)
+  return <HomeServers nodes={nodes.data?.items ?? []} />
 }
 
 /** Whether the page still waits for its first complete read. The problems stand above the projects,
@@ -144,13 +160,7 @@ function RecentProjects({ projects }: { projects: ProjectItem[] }) {
 }
 
 /** No project yet: make one. */
-function FirstProject({
-  items,
-  canCreate,
-}: {
-  items: ProjectItem[]
-  canCreate: Schemas.AccessReview
-}) {
+function FirstProject({ list: { items, canCreate } }: { list: Schemas.ProjectList }) {
   const t = useT()
   const denied = canCreate.denied === true
   return (
@@ -214,70 +224,53 @@ function LastKnown() {
   )
 }
 
-/** A problem of the server's list, or a notice of the cluster. */
-type Row = { key: string; health: Health } & (
-  | { problem: Schemas.ListedProblem }
-  | { item: ClusterItem }
-)
-
-interface Problems {
+interface Problems extends HomeFacts {
   /** Still reading what the list is made of. */
   pending: boolean
-  /** What needs a person: what stops a service first, in the server's order, then the rest. */
-  list: Row[]
-  /** How many of them stop a service. */
-  stopping: number
-  /** Projects that could not be read, or not all of them: their problems are not listed. */
-  unchecked: number
-  /** Something could not be checked, apart from what the person may not read. */
-  partial: boolean
+  /** What needs a person, those that stop a service first. */
+  list: HomeRow<ClusterItem>[]
 }
 
 function useProblems(): Problems {
   const notices = useNotices()
-  const problems = useQuery(clusterProblemsQuery)
-  const found = problems.data?.items ?? []
+  const read = useServerProblems()
+  const { list, stopping } = homeRows(read.items, notices.items)
+  return {
+    pending: read.pending || notices.pending,
+    list,
+    stopping,
+    others: list.length - stopping,
+    unchecked: read.unchecked,
+    partial: read.partial || notices.partial,
+  }
+}
+
+/** The server's list, without the domains this browser reaches. */
+function useServerProblems() {
+  const { data, dataUpdatedAt, isPending, isError } = useQuery(clusterProblemsQuery)
+  const found = data?.items ?? []
   const verdict = useVerdicts(
     found.map((p) => p.diagnosis),
-    problems.dataUpdatedAt,
+    dataUpdatedAt,
   )
-  const listed = found
-    .filter((p) => verdict(p.diagnosis) === "problem")
-    .map((problem): Row => ({ key: problem.id, health: problem.diagnosis.severity, problem }))
-  const stopping = listed.filter((row) => row.health === "fail")
-  const others = [
-    ...listed.filter((row) => row.health !== "fail"),
-    ...notices.items.map((item): Row => ({ key: item.key, health: item.health, item })),
-  ].toSorted((a, b) => healthRank[a.health] - healthRank[b.health])
   return {
-    pending:
-      problems.isPending ||
-      notices.pending ||
-      found.some((p) => verdict(p.diagnosis) === "checking"),
-    list: [...stopping, ...others],
-    stopping: stopping.length,
-    unchecked: problems.data?.unchecked?.length ?? 0,
-    partial:
-      problems.isError ||
-      notices.partial ||
-      (problems.data?.errors.some((error) => error.code !== 403) ?? false),
+    items: found.filter((p) => verdict(p.diagnosis) === "problem"),
+    pending: isPending || found.some((p) => verdict(p.diagnosis) === "checking"),
+    unchecked: data?.unchecked?.length ?? 0,
+    partial: isError || failedReads(data?.errors),
   }
 }
 
 function StateLine({
   adopted,
   pending,
-  failed,
   problems,
 }: {
   adopted: ProjectItem[]
   pending: boolean
-  failed: boolean
   problems: Problems
 }) {
   const t = useT()
-  // The page says why the list could not be read.
-  if (failed) return null
   const { text, health } = homeState(t, adopted, problems)
   return (
     <section aria-label={t("home.status")}>
@@ -288,26 +281,6 @@ function StateLine({
       )}
     </section>
   )
-}
-
-function homeState(
-  t: ReturnType<typeof useT>,
-  adopted: ProjectItem[],
-  { list, stopping, unchecked, partial }: Problems,
-): { text: string; health: Health } {
-  if (list.length > 0)
-    return {
-      text: t("home.state.problems", stopping, list.length - stopping),
-      health: stopping > 0 ? "fail" : "warn",
-    }
-  if (unchecked > 0) return { text: t("home.state.unchecked", unchecked), health: "warn" }
-  if (partial) return { text: t("problems.unchecked"), health: "warn" }
-  if (adopted.length === 0) return { text: t("home.state.empty"), health: "idle" }
-  const services = adopted.flatMap(servicesIn)
-  const rolling = services.filter((service) => service.health === "progress").length
-  if (rolling > 0) return { text: t("home.state.rolling", rolling), health: "progress" }
-  const running = adopted.reduce((n, p) => n + (loadedValue(p.workloads)?.health.services ?? 0), 0)
-  return { text: t("home.state.fine", running, adopted.length), health: "ok" }
 }
 
 const titleOf = (projects: ProjectItem[], name: string) =>
@@ -343,15 +316,14 @@ function ProblemsSection({ problems, adopted }: { problems: Problems; adopted: P
 /** What Home could not check, so a quiet page is not read as a healthy one. */
 function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean }) {
   const t = useT()
-  // Without any problem, the line under the title says it.
-  const partial = problems.partial && (problems.list.length > 0 || problems.unchecked > 0)
-  if (problems.unchecked === 0 && !partial) return null
+  const { projects, partial } = uncheckedNotes(problems)
+  if (projects === 0 && !partial) return null
   return (
     <ul className={cn("flex flex-col gap-1 type-meta text-secondary", inset && "px-5 py-3")}>
-      {problems.unchecked > 0 ? (
+      {projects > 0 ? (
         <li className="flex items-center gap-2">
           <StatusDot health="idle" />
-          {t("home.unchecked", problems.unchecked)}
+          {t("home.unchecked", projects)}
           <Link to="/projects" className="text-foreground hover:underline">
             {t("shell.projects")}
           </Link>

@@ -42,6 +42,11 @@ test("Home reads the problems again when the person comes back to it, not on a t
     reads += 1
     await route.fulfill({ json: none })
   })
+  // Nothing else to act on either.
+  for (const path of ["cluster/backups", "members"])
+    await page.route(`**/api/v1/${path}`, (route) =>
+      route.fulfill({ status: 403, json: { title: "Forbidden", status: 403 } }),
+    )
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")

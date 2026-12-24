@@ -52,7 +52,7 @@ test("Home names the failing service across projects and lists the project", asy
   const nav = page.getByRole("navigation", { name: "Main" })
   await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page")
   const status = page.getByRole("region", { name: "Status" })
-  await expect(status).toContainText(/[1-9]\d* problems? needs? attention/)
+  await expect(status).toContainText(/[1-9]\d* problems? stops? /)
 
   const attention = page.getByRole("region", { name: "Needs attention" })
   // The list folds after its first problems.
@@ -69,7 +69,7 @@ test("Home names the failing service across projects and lists the project", asy
   )
   // Who fixes it is said only when it is not the reader.
   await expect(row).not.toContainText("cluster administrator")
-  const projects = page.getByRole("region", { name: "Projects", exact: true })
+  const projects = page.getByRole("region", { name: "Recent projects" })
   await expect(projects.getByRole("link").first()).toBeVisible()
   const problemsTop = present(await attention.boundingBox(), "Problems section").y
   const projectsTop = present(await projects.boundingBox(), "Projects section").y

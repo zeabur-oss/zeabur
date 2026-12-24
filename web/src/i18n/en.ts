@@ -5743,7 +5743,9 @@ export const en = {
     `Updated ${count}${unit === "minute" ? "m" : unit === "hour" ? "h" : "d"} ago`,
   "freshness.refresh": "Refresh",
   "home.state.fine": (services: number, projects: number) =>
-    `All ${services} services in ${plural(projects, "project", "projects")} are running.`,
+    services === 1
+      ? "Your service is running."
+      : `All ${services} services in ${plural(projects, "project", "projects")} are running.`,
   "home.state.problems": (stopping: number, others: number) => {
     const down = stopping === 1 ? "1 problem stops a service" : `${stopping} problems stop services`
     if (others === 0) return `${down}.`
