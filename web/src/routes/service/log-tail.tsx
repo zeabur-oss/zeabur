@@ -29,7 +29,12 @@ export function LogTail({ project, service }: { project: string; service: Servic
       title={t("overview.lastLines")}
       action={
         <Link
-          {...serviceLink(project, service, { tab: "logs", pod: run.pod, previous })}
+          {...serviceLink(project, service, {
+            tab: "logs",
+            pod: run.pod,
+            container: run.container,
+            previous,
+          })}
           className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
         >
           {t("overview.seeAll")}

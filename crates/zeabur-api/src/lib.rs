@@ -171,6 +171,7 @@ macro_rules! handlers {
             cluster::capabilities,
             cluster::capabilities_head,
             cluster::catalog::get,
+            cluster::component_health::list,
             cluster::components::plan,
             cluster::components::apply,
             cluster::backups::get,

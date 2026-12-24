@@ -203,6 +203,7 @@ function ServiceView({
         mode: undefined,
         pod: next === "logs" || next === "deployments" ? previous.pod : undefined,
         previous: undefined,
+        container: undefined,
       }),
       hash: "",
     })
@@ -306,6 +307,7 @@ function ServiceView({
         service={service}
         pod={search.pod}
         onPodChange={setPod}
+        container={search.container}
         previous={search.previous}
         onPreviousChange={setPrevious}
       />

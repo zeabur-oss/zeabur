@@ -6,11 +6,11 @@ metadata:
   labels:
     app.kubernetes.io/name: keda-operator
     
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator
   namespace: keda
@@ -23,11 +23,11 @@ metadata:
   labels:
     app.kubernetes.io/name: keda-metrics-server
     
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-metrics-server
   namespace: keda
@@ -40,11 +40,11 @@ metadata:
   labels:
     app.kubernetes.io/name: keda-webhook
     
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-webhook
   namespace: keda
@@ -56,11 +56,11 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator
 rules:
@@ -198,11 +198,11 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-minimal-cluster-role    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-minimal-cluster-role
 rules:
@@ -258,11 +258,11 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-external-metrics-reader    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-external-metrics-reader
 rules:
@@ -279,11 +279,11 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-webhook    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-webhook
 rules:
@@ -330,11 +330,11 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator
 roleRef:
@@ -353,11 +353,11 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-minimal    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-minimal
 roleRef:
@@ -376,11 +376,11 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-system-auth-delegator    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-system-auth-delegator
 roleRef:
@@ -399,11 +399,11 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-hpa-controller-external-metrics    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-hpa-controller-external-metrics
 roleRef:
@@ -421,11 +421,11 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-webhook    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-webhook
 roleRef:
@@ -444,11 +444,11 @@ kind: Role
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-certs    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-certs
   namespace: keda
@@ -488,11 +488,11 @@ kind: RoleBinding
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-certs    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-certs
   namespace: keda
@@ -513,11 +513,11 @@ kind: RoleBinding
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator-auth-reader    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-auth-reader
   namespace: kube-system
@@ -537,11 +537,11 @@ kind: Service
 metadata:
   labels:
     app.kubernetes.io/name: keda-operator    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator
   namespace: keda
@@ -561,11 +561,11 @@ metadata:
   labels:
     app.kubernetes.io/name: keda-operator-metrics-apiserver
     app: keda-operator-metrics-apiserver    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-operator-metrics-apiserver
   namespace: keda
@@ -591,11 +591,11 @@ kind: Service
 metadata:
   labels:
     app.kubernetes.io/name: keda-admission-webhooks    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-admission-webhooks
   namespace: keda
@@ -620,11 +620,11 @@ metadata:
     app: keda-operator
     name: keda-operator
     app.kubernetes.io/name: keda-operator    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
 spec:
   revisionHistoryLimit: 10
@@ -638,11 +638,11 @@ spec:
         app: keda-operator
         name: keda-operator
         app.kubernetes.io/name: keda-operator        
-        helm.sh/chart: keda-2.21.0
+        helm.sh/chart: keda-2.21.1
         app.kubernetes.io/component: operator
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: keda-operator
-        app.kubernetes.io/version: 2.21.0
+        app.kubernetes.io/version: 2.21.1
         app.kubernetes.io/instance: keda
     spec:
       enableServiceLinks: true
@@ -660,7 +660,7 @@ spec:
             readOnlyRootFilesystem: true
             seccompProfile:
               type: RuntimeDefault
-          image: "ghcr.io/kedacore/keda:2.21.0@sha256:81fe6547ce8d1cc29273f887b76507e9b853e5bc1f875ec23fe60061a38ed809"
+          image: "ghcr.io/kedacore/keda:2.21.2@sha256:23a924c8e5af169e337d6dd2615428b568e7512aeafb09cf292805ddd623a9f0"
           command:
           - "/keda"
           args:
@@ -781,11 +781,11 @@ metadata:
   labels:
     app: keda-operator-metrics-apiserver
     app.kubernetes.io/name: keda-operator-metrics-apiserver    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
 spec:
   revisionHistoryLimit: 10
@@ -798,11 +798,11 @@ spec:
       labels:
         app: keda-operator-metrics-apiserver
         app.kubernetes.io/name: keda-operator-metrics-apiserver        
-        helm.sh/chart: keda-2.21.0
+        helm.sh/chart: keda-2.21.1
         app.kubernetes.io/component: operator
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: keda-operator
-        app.kubernetes.io/version: 2.21.0
+        app.kubernetes.io/version: 2.21.1
         app.kubernetes.io/instance: keda
     spec:
       enableServiceLinks: true
@@ -820,7 +820,7 @@ spec:
             readOnlyRootFilesystem: true
             seccompProfile:
               type: RuntimeDefault
-          image: "ghcr.io/kedacore/keda-metrics-apiserver:2.21.0@sha256:255375037fe592732eeb554743aae360c2da88cf0b9b1258d0a987ef885f0881"
+          image: "ghcr.io/kedacore/keda-metrics-apiserver:2.21.2@sha256:312450410c89ef0e0aa0d3f93457f6ffa474d34931da2050d45e4ff63fe7c3ca"
           imagePullPolicy: Always
           livenessProbe:
             httpGet:
@@ -915,11 +915,11 @@ metadata:
     app: keda-admission-webhooks
     name: keda-admission-webhooks
     app.kubernetes.io/name: keda-admission-webhooks    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
 spec:
   revisionHistoryLimit: 10
@@ -933,11 +933,11 @@ spec:
         app: keda-admission-webhooks
         name: keda-admission-webhooks
         app.kubernetes.io/name: keda-admission-webhooks        
-        helm.sh/chart: keda-2.21.0
+        helm.sh/chart: keda-2.21.1
         app.kubernetes.io/component: operator
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: keda-operator
-        app.kubernetes.io/version: 2.21.0
+        app.kubernetes.io/version: 2.21.1
         app.kubernetes.io/instance: keda
     spec:
       enableServiceLinks: true
@@ -955,7 +955,7 @@ spec:
             readOnlyRootFilesystem: true
             seccompProfile:
               type: RuntimeDefault
-          image: "ghcr.io/kedacore/keda-admission-webhooks:2.21.0@sha256:e1969628cca6123e32eea13c47c75817091af2657fa68d9d0d58a8620d1b75b1"
+          image: "ghcr.io/kedacore/keda-admission-webhooks:2.21.2@sha256:6cdf87de6a64d0822bc575d6a630d77256ebc5ec64a8e4de3b3d021192ab8804"
           command:
           - /keda-admission-webhooks
           args:
@@ -1026,11 +1026,11 @@ kind: APIService
 metadata:
   labels:
     app.kubernetes.io/name: v1beta1.external.metrics.k8s.io    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: v1beta1.external.metrics.k8s.io
 spec:
@@ -1050,11 +1050,11 @@ kind: ValidatingWebhookConfiguration
 metadata:
   labels:
     app.kubernetes.io/name: keda-admission-webhooks    
-    helm.sh/chart: keda-2.21.0
+    helm.sh/chart: keda-2.21.1
     app.kubernetes.io/component: operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: keda-operator
-    app.kubernetes.io/version: 2.21.0
+    app.kubernetes.io/version: 2.21.1
     app.kubernetes.io/instance: keda
   name: keda-admission
 webhooks:

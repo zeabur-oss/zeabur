@@ -184,12 +184,13 @@ export interface PodFacts {
 /** The latest end of a container's earlier run: what the pod last restarted for. */
 export function lastStop(
   pod: Pod,
-): { code: number; reason?: string; finished?: string } | undefined {
+): { container: string; code: number; reason?: string; finished?: string } | undefined {
   const last = (pod.containerStatuses ?? [])
-    .flatMap((c) => (c.lastTermination ? [c.lastTermination] : []))
+    .flatMap((c) => (c.lastTermination ? [{ ...c.lastTermination, container: c.name }] : []))
     .toSorted((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0]
   return last
     ? {
+        container: last.container,
         code: last.exitCode,
         reason: last.reason ?? undefined,
         finished: last.finishedAt ?? undefined,

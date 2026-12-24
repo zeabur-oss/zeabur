@@ -6,10 +6,10 @@ metadata:
   name: seaweedfs-operator
   namespace: seaweedfs-operator
   labels:
-    helm.sh/chart: seaweedfs-operator-0.1.46
+    helm.sh/chart: seaweedfs-operator-0.2.2
     app.kubernetes.io/name: seaweedfs-operator
     app.kubernetes.io/instance: seaweedfs-operator
-    app.kubernetes.io/version: "1.0.43"
+    app.kubernetes.io/version: "1.0.49"
     app.kubernetes.io/managed-by: Helm
 automountServiceAccountToken: true
 
@@ -51,6 +51,12 @@ rules:
   - list
   - patch
   - watch
+- apiGroups:
+  - ""
+  resources:
+  - serviceaccounts
+  verbs:
+  - get
 - apiGroups:
   - apps
   resources:
@@ -387,10 +393,10 @@ metadata:
   name: seaweedfs-operator
   namespace: seaweedfs-operator
   labels:
-    helm.sh/chart: seaweedfs-operator-0.1.46
+    helm.sh/chart: seaweedfs-operator-0.2.2
     app.kubernetes.io/name: seaweedfs-operator
     app.kubernetes.io/instance: seaweedfs-operator
-    app.kubernetes.io/version: "1.0.43"
+    app.kubernetes.io/version: "1.0.49"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -422,7 +428,7 @@ spec:
             - ALL
           readOnlyRootFilesystem: true
           runAsNonRoot: true
-        image: "chrislusf/seaweedfs-operator:1.0.43@sha256:d17e9a623d9e19812e1533c9ab63bb1535bd21a50367c6e9e6830f14a52610d9"
+        image: "chrislusf/seaweedfs-operator:1.0.49@sha256:3c742062202000f5ef143c53964e58459749d6e5dc93fa5f9682f10b254d997b"
         imagePullPolicy: IfNotPresent
         command:
         - /manager
@@ -484,10 +490,10 @@ metadata:
   creationTimestamp: null
   name: seaweedfs-operator-mutating-webhook-configuration
   labels:
-    helm.sh/chart: seaweedfs-operator-0.1.46
+    helm.sh/chart: seaweedfs-operator-0.2.2
     app.kubernetes.io/name: seaweedfs-operator
     app.kubernetes.io/instance: seaweedfs-operator
-    app.kubernetes.io/version: "1.0.43"
+    app.kubernetes.io/version: "1.0.49"
     app.kubernetes.io/managed-by: Helm
   annotations:
     cert-manager.io/inject-ca-from: seaweedfs-operator/seaweedfs-operator-webhook-cert
@@ -501,6 +507,7 @@ webhooks:
   name: mseaweed.kb.io
   failurePolicy: Fail
   sideEffects: None
+  
   admissionReviewVersions:
   - v1
   rules:
@@ -522,10 +529,10 @@ metadata:
   creationTimestamp: null
   name: seaweedfs-operator-validating-webhook-configuration
   labels:
-    helm.sh/chart: seaweedfs-operator-0.1.46
+    helm.sh/chart: seaweedfs-operator-0.2.2
     app.kubernetes.io/name: seaweedfs-operator
     app.kubernetes.io/instance: seaweedfs-operator
-    app.kubernetes.io/version: "1.0.43"
+    app.kubernetes.io/version: "1.0.49"
     app.kubernetes.io/managed-by: Helm
   annotations:
     cert-manager.io/inject-ca-from: seaweedfs-operator/seaweedfs-operator-webhook-cert
@@ -539,6 +546,7 @@ webhooks:
   name: vseaweed.kb.io
   failurePolicy: Fail
   sideEffects: None
+  
   admissionReviewVersions:
   - v1
   rules:
@@ -551,6 +559,33 @@ webhooks:
     - UPDATE
     resources:
     - seaweeds
+# AdminScript workload identity: spec.image may only retag the referenced
+# cluster's image, and spec.serviceAccountName must name an annotated
+# ServiceAccount. The controller re-checks both every reconcile, so the chart
+# still constrains a script when webhooks are disabled; admission is what
+# rejects the write outright.
+- clientConfig:
+    service:
+      name: seaweedfs-operator-webhook
+      namespace: seaweedfs-operator
+      port: 443
+      path: /validate-seaweed-seaweedfs-com-v1-adminscript
+  name: vadminscript.kb.io
+  failurePolicy: Fail
+  sideEffects: None
+  
+  admissionReviewVersions:
+  - v1
+  rules:
+  - apiGroups:
+    - seaweed.seaweedfs.com
+    apiVersions:
+    - v1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - adminscripts
 
 ---
 # Source: seaweedfs-operator/templates/webhook/certificate.yaml
@@ -563,10 +598,10 @@ metadata:
   name: seaweedfs-operator-webhook-cert
   namespace: seaweedfs-operator
   labels:
-    helm.sh/chart: seaweedfs-operator-0.1.46
+    helm.sh/chart: seaweedfs-operator-0.2.2
     app.kubernetes.io/name: seaweedfs-operator
     app.kubernetes.io/instance: seaweedfs-operator
-    app.kubernetes.io/version: "1.0.43"
+    app.kubernetes.io/version: "1.0.49"
     app.kubernetes.io/managed-by: Helm
 spec:
   dnsNames:
@@ -588,10 +623,10 @@ metadata:
   name: seaweedfs-operator-webhook-selfsigned-issuer
   namespace: seaweedfs-operator
   labels:
-    helm.sh/chart: seaweedfs-operator-0.1.46
+    helm.sh/chart: seaweedfs-operator-0.2.2
     app.kubernetes.io/name: seaweedfs-operator
     app.kubernetes.io/instance: seaweedfs-operator
-    app.kubernetes.io/version: "1.0.43"
+    app.kubernetes.io/version: "1.0.49"
     app.kubernetes.io/managed-by: Helm
 spec:
   selfSigned: {}

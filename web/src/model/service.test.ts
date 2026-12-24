@@ -154,6 +154,7 @@ describe("a replica's last restart", () => {
       ],
     })
     expect(lastStop(replica)).toEqual({
+      container: "sidecar",
       code: 0,
       reason: "Completed",
       finished: "2026-11-29T09:00:00Z",
