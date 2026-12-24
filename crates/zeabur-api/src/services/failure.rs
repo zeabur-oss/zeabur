@@ -162,12 +162,17 @@ struct Since {
     first: bool,
 }
 
-/// Since when `pod` fails.
-fn failing_since(pod: &PodSummary, snapshot: &Snapshot, events: &[Event]) -> Option<Since> {
+/// Since when `pod` fails. A container that keeps restarting fails also while it is ready.
+fn failing_since(
+    pod: &PodSummary,
+    snapshot: &Snapshot,
+    events: &[Event],
+    now: Timestamp,
+) -> Option<Since> {
     let failing: Vec<_> = pod
         .container_statuses
         .iter()
-        .filter(|status| !status.ready)
+        .filter(|status| !status.ready || zeabur_graph::crash_looping(status, Some(now)))
         .collect();
     let stop = failing
         .iter()
@@ -495,9 +500,10 @@ pub(crate) async fn of_service(
     let configuration = last_writes(&read_by(service), &read.snapshot);
     let complete = errors.len() == refused && configuration.iter().all(Option::is_some);
     let pods = failing(service);
+    let now = Timestamp::now();
     let since = pods
         .iter()
-        .filter_map(|pod| failing_since(pod, &read.snapshot, &read.events))
+        .filter_map(|pod| failing_since(pod, &read.snapshot, &read.events, now))
         .min_by_key(|since| since.at);
     let (changes, just_before, rollback) = before(
         entries,
@@ -616,6 +622,33 @@ mod tests {
     #[test]
     fn a_write_after_the_failure_hides_the_ones_before_it() {
         assert_eq!(said(&[121], true, 0, true), JustBefore::Unclear);
+    }
+
+    #[test]
+    fn a_container_that_keeps_stopping_counts_also_while_it_is_ready() {
+        let pod = zeabur_graph::pod_summary(
+            "shop",
+            &serde_json::from_value(serde_json::json!({
+                "metadata": {"name": "web-1", "creationTimestamp": at(0)},
+                "status": {"containerStatuses": [{
+                    "name": "web", "image": "web", "imageID": "", "ready": true,
+                    "restartCount": 4,
+                    "state": {"running": {"startedAt": at(121)}},
+                    "lastState": {"terminated": {"exitCode": 1, "startedAt": at(119),
+                                                 "finishedAt": at(120)}}
+                }]}
+            }))
+            .unwrap(),
+            None,
+        );
+        let since = failing_since(&pod, &Snapshot::default(), &[], at(122));
+        assert_eq!(
+            since,
+            Some(Since {
+                at: at(120),
+                first: false
+            })
+        );
     }
 
     #[test]
