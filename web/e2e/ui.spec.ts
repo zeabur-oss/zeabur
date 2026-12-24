@@ -919,17 +919,18 @@ test("Deployments lists the releases and rolls back to one through a plan", asyn
     workload: { kind: "Deployment", name: editor },
   })
   const panel = page.getByRole("tabpanel", { name: "Deployments" })
-  const now = panel.getByRole("region", { name: "Now" })
-  const earlier = panel.getByRole("region", { name: "Earlier" })
+  const rows = panel.getByRole("region", { name: "Deployments" }).getByRole("listitem")
+  const earlier = rows.nth(1)
   // The Deployment controller writes the new ReplicaSet a moment after the apply.
   await expect(async () => {
     await page.reload()
-    await expect(earlier.getByRole("button", { name: "Roll back" }).first()).toBeVisible()
+    await expect(earlier.getByRole("button", { name: "Roll back to this version" })).toBeVisible()
   }).toPass({ timeout: 15_000 })
-  await expect(now).toContainText("Running")
-  await earlier.getByRole("button", { name: "Compare" }).first().click()
-  await expect(earlier.getByText(/^#\d+ → #\d+$/)).toBeVisible()
-  await earlier.getByRole("button", { name: "Roll back" }).first().click()
+  await expect(rows.first()).toContainText("Restarted")
+  await expect(rows.first()).toContainText("Running")
+  await earlier.getByRole("button", { name: "Compare" }).click()
+  await expect(earlier).toContainText("The settings are the same as in the running version.")
+  await earlier.getByRole("button", { name: "Roll back to this version" }).click()
   await confirmPlan(
     page,
     new RegExp(`^Roll back ${editor} to #\\d+$`),

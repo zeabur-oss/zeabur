@@ -2390,14 +2390,24 @@ export const en = {
   "yaml.notDeletable": "Kubernetes creates this kind itself; delete the object that owns it.",
   "title.rollback": (service: string, revision: number) => `Roll back ${service} to #${revision}`,
   "releases.none": "Each time the image or a setting changes, a new deployment shows up here.",
-  "deployments.now": "Now",
-  "deployments.earlier": "Earlier",
+  "deployments.title": "Deployments",
+  "deployments.unknown": "Change not recorded",
+  "deployments.unknownBody":
+    "The cluster no longer keeps the deployment before this one, so there is nothing to compare it with.",
+  "deployments.andMore": (n: number) => `and ${n} more`,
+  "deployments.firstUsed": "First used",
+  "deployments.setting": "Setting",
+  "deployments.this": "This version",
+  "deployments.running": "Running",
+  "deployments.notSet": "Not set",
+  "deployments.same": "The settings are the same as in the running version.",
+  "deployments.yaml": "View YAML diff",
+  "deployments.rollbackTo": "Roll back to this version",
+  "deployments.warnings": "Recent warnings",
+  "deployments.noWarnings": "No recent warnings.",
   "releases.noneTask": "Jobs and CronJobs keep no releases.",
   "releases.current": "Running",
   "releases.compare": "Compare",
-  "releases.rollback": "Roll back",
-  "releases.diff": (from: number, to: number) => `#${from} → #${to}`,
-  "releases.same": "The two templates are the same.",
   "form.compute": "Compute",
   "form.health": "Health checks",
   "form.jobs": "Jobs run once. Change their template in YAML.",
@@ -4580,7 +4590,6 @@ export const en = {
   "event.word.evicted": "Moved off its machine",
   "event.word.outOfMemory": "Out of memory",
   "changes.release": (revision: number) => `Release #${revision}`,
-  "changes.warnings": (n: number) => plural(n, "warning", "warnings"),
   "changes.others": (n: number) => plural(n, "other change", "other changes"),
   "changes.activity": "Recent activity",
   "changes.seeEvents": "See events",
@@ -5080,6 +5089,50 @@ export const en = {
   "trace.fixTitle": (address: string) => `Fix the way to ${address}`,
   "rollout.rollBack": (name: string) => `Roll back ${name}`,
   "rollout.rollBackButton": "Roll back",
+  "sentence.release.changed.first": () => "First deployment",
+  "sentence.release.changed.image": () => "Image updated",
+  "sentence.release.changed.variables": (p: P) =>
+    `${plural(Number(p.count), "variable", "variables")} changed`,
+  "sentence.release.changed.command": () => "Start command changed",
+  "sentence.release.changed.healthCheck": () => "Health check changed",
+  "sentence.release.changed.resources": () => "CPU or memory changed",
+  "sentence.release.changed.ports": () => "Ports changed",
+  "sentence.release.changed.storage": () => "Mounts changed",
+  "sentence.release.changed.containers": () => "Containers added or removed",
+  "sentence.release.changed.other": (p: P) =>
+    `${plural(Number(p.count), "setting", "settings")} changed`,
+  "sentence.release.changed.reloaded": () => "Restarted for a changed config file or secret",
+  "sentence.release.changed.restarted": () => "Restarted",
+  "sentence.release.setting.image": (p: P) => `Image${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variable": (p: P) =>
+    `Variable ${p.name}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variablesFrom": (p: P) =>
+    `Variables from config files and secrets${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.command": (p: P) =>
+    `Start command${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.args": (p: P) =>
+    `Start arguments${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.readiness": (p: P) =>
+    `Readiness check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.liveness": (p: P) =>
+    `Liveness check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.startup": (p: P) =>
+    `Startup check${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.cpuRequest": (p: P) =>
+    `CPU reserved${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.cpuLimit": (p: P) =>
+    `CPU maximum${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.memoryRequest": (p: P) =>
+    `Memory reserved${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.memoryLimit": (p: P) =>
+    `Memory maximum${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.ports": (p: P) => `Ports${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.mount": (p: P) =>
+    `Mount ${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.volume": (p: P) =>
+    `Volume ${p.name}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.container": (p: P) => `Container ${p.name}`,
+  "sentence.release.setting.field": (p: P) => `${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.timeline.release": (p: P) =>
     `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
   "sentence.timeline.write.zeabur": (p: P) => `Zeabur last changed ${p.fields || "it"}.`,

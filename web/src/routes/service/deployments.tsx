@@ -4,15 +4,14 @@ import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
-import { Ago, More } from "@/components/bits"
+import { Ago } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { RefusedSome, Unusable } from "@/components/refused"
-import { FoldedRows, Section } from "@/components/section"
-import { StatusDot, StatusPill } from "@/components/status"
-import { YamlDiff } from "@/components/yaml"
+import { Explain, FoldedRows, Section } from "@/components/section"
+import { StatusPill } from "@/components/status"
 import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
 import { mergeErrors } from "@/lib/status"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
@@ -26,7 +25,7 @@ import { SectionHeader } from "@zeabur-oss/design-system/components/section-head
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useSentence, useT } from "@/i18n"
-import { buildsOf, runsOf, type BuildRun } from "@/model/builds"
+import { buildsOf, runsOf, type BuildRun, type Built } from "@/model/builds"
 import {
   activityOf,
   isTrouble,
@@ -35,19 +34,15 @@ import {
   type TimelineEntry,
 } from "@/model/changes"
 import { historyOf, type BuildOf, type HistoryRow } from "@/model/deployments"
-import { activityTone, warningTone } from "@/model/severity"
+import { activityTone } from "@/model/severity"
 import { writerOf } from "@/routes/project/side"
 import type { ServicePlace } from "@/routes/search"
 import { phaseWord, RunMeta, RunRecord, RunRevision } from "@/routes/service/build-run"
+import { happeningKey, Row } from "@/routes/service/deployment-row"
+import { Warnings } from "@/routes/service/deployment-warnings"
+import { Comparison } from "@/routes/service/release-comparison"
 import { SourceSection, useServiceBuilds } from "@/routes/service/builds"
-import {
-  imageParts,
-  isTask,
-  statusOf,
-  type Event,
-  type Health,
-  type Service,
-} from "@/model/service"
+import { imageParts, isTask, type Event, type Health, type Service } from "@/model/service"
 
 type Release = Schemas.WorkloadRelease
 
@@ -83,45 +78,89 @@ export function DeploymentsTab({
     buildsOf(service, builds.data?.builds),
     runs,
   )
-  const row = (entry: HistoryRow) =>
-    entry.kind === "build" ? (
-      <BuildRow project={project} made={entry} newest={isNewest(runs, entry)} />
-    ) : (
-      <ReleaseItem
-        project={project}
-        entry={entry}
-        current={items.find((r) => r.current) ?? items[0]}
-        managed={service.provenance.tool}
-        onRollback={(release) =>
-          void planner.plan({
-            title: t("title.rollback", service.name, release.revision),
-            changes: [
-              {
-                op: "rollback",
-                workload: { kind: service.kind, name: service.name },
-                revision: release.revision,
-              },
-            ],
-          })
-        }
-      />
-    )
+  const current = items.find((r) => r.current) ?? items[0]
+  const rollBack = ({ revision }: Release) =>
+    void planner.plan({
+      title: t("title.rollback", service.name, revision),
+      changes: [{ op: "rollback", workload: { kind: service.kind, name: service.name }, revision }],
+    })
+  const rows = [...now, ...earlier]
+  const activity = activityOf(events, timeline.data?.items)
 
   return (
     <div className="flex flex-col gap-8">
-      <Section id="now" title={t("deployments.now")} action={views}>
-        {releases.isError ? (
-          <div className="px-5 py-4">
-            <Problem error={releases.error} />
-          </div>
-        ) : null}
-        {!releases.isError && !builds.incomplete && now.length === 0 ? (
-          <NothingYet kind={service.kind} />
-        ) : null}
-        <FoldedRows items={now} limit={SHOWN} keyOf={rowKey}>
-          {row}
+      <Sources
+        project={project}
+        service={service}
+        built={built}
+        runs={runs}
+        views={views}
+        onTab={onTab}
+      />
+      <Section
+        id="deployments"
+        title={t("deployments.title")}
+        description={timeline.data?.truncated ? t("timeline.truncated") : undefined}
+        action={built.length > 0 ? undefined : views}
+      >
+        <NoReleases
+          error={releases.error}
+          empty={!builds.incomplete && rows.length === 0}
+          kind={service.kind}
+        />
+        <FoldedRows items={rows} limit={SHOWN} keyOf={rowKey}>
+          {(entry) =>
+            entry.kind === "build" ? (
+              <BuildRow project={project} made={entry} newest={isNewest(runs, entry)} />
+            ) : (
+              <ReleaseItem
+                project={project}
+                entry={entry}
+                current={current}
+                managed={service.provenance.tool}
+                onRollback={rollBack}
+              />
+            )
+          }
         </FoldedRows>
       </Section>
+      <UnreadHistory
+        error={builds.error ?? timeline.error}
+        errors={mergeErrors(builds.errors, timeline.data?.errors ?? [])}
+      />
+      <Warnings
+        project={project}
+        service={service}
+        warnings={activity.filter(isTrouble)}
+        incomplete={timeline.isError}
+        onEvents={() => onTab("events")}
+      />
+      <OtherChanges changes={activity.filter((h) => !isTrouble(h))} />
+      {planner.dialog}
+    </div>
+  )
+}
+
+/** What the service is built from, over its deployments, with the switch to the events. */
+function Sources({
+  project,
+  service,
+  built,
+  runs,
+  views,
+  onTab,
+}: {
+  project: string
+  service: Service
+  built: readonly Built[]
+  runs: readonly BuildRun[]
+  views?: ReactNode
+  onTab: (place: ServicePlace) => void
+}) {
+  if (built.length === 0) return null
+  return (
+    <>
+      {views ? <div className="-mb-4 ml-auto">{views}</div> : null}
       {built.map((b) => (
         <SourceSection
           key={`${b.container}/${b.build.name}`}
@@ -133,20 +172,7 @@ export function DeploymentsTab({
           onTab={onTab}
         />
       ))}
-      <UnreadHistory
-        error={builds.error ?? timeline.error}
-        errors={mergeErrors(builds.errors, timeline.data?.errors ?? [])}
-      />
-      <Earlier rows={earlier} truncated={timeline.data?.truncated}>
-        {row}
-      </Earlier>
-      <Activity
-        activity={activityOf(events, timeline.data?.items)}
-        health={statusOf(service).health}
-        onEvents={() => onTab("events")}
-      />
-      {planner.dialog}
-    </div>
+    </>
   )
 }
 
@@ -160,37 +186,27 @@ function UnreadHistory({ error, errors }: { error: unknown; errors: Schemas.Stat
   )
 }
 
-function NothingYet({ kind }: { kind: Service["kind"] }) {
+function NoReleases({
+  error,
+  empty,
+  kind,
+}: {
+  error: unknown
+  empty: boolean
+  kind: Service["kind"]
+}) {
   const t = useT()
+  if (error)
+    return (
+      <div className="px-5 py-4">
+        <Problem error={error} />
+      </div>
+    )
+  if (!empty) return null
   return (
     <p className="px-5 py-4 type-body text-secondary">
       {t(isTask(kind) ? "releases.noneTask" : "releases.none")}
     </p>
-  )
-}
-
-function Earlier({
-  rows,
-  truncated,
-  children,
-}: {
-  rows: HistoryRow[]
-  /** The timeline does not reach back to all of them. */
-  truncated?: boolean
-  children: (row: HistoryRow) => ReactNode
-}) {
-  const t = useT()
-  if (rows.length === 0) return null
-  return (
-    <Section
-      id="earlier"
-      title={t("deployments.earlier")}
-      description={truncated ? t("timeline.truncated") : undefined}
-    >
-      <FoldedRows items={rows} limit={SHOWN} keyOf={rowKey}>
-        {children}
-      </FoldedRows>
-    </Section>
   )
 }
 
@@ -199,45 +215,6 @@ const rowKey = (entry: HistoryRow) =>
 
 const isNewest = (runs: readonly BuildRun[], { build, run }: BuildOf) =>
   runsOf(runs, build)[0]?.name === run.name
-
-function Row({
-  health,
-  title,
-  at,
-  meta,
-  actions,
-  children,
-}: {
-  health: Health
-  title: ReactNode
-  at?: string
-  meta?: ReactNode
-  actions?: ReactNode
-  children?: ReactNode
-}) {
-  return (
-    <div className="flex min-w-0 gap-3 px-5 py-3.5">
-      <span className="flex h-6 shrink-0 items-center">
-        <StatusDot health={health} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="flex min-w-0 flex-wrap items-center gap-2 type-body font-medium text-main">
-            {title}
-          </span>
-          {at ? (
-            <span className="type-meta text-tertiary">
-              <Ago iso={at} />
-            </span>
-          ) : null}
-          {actions ? <span className="ml-auto flex items-center gap-1">{actions}</span> : null}
-        </div>
-        {meta ? <span className="type-meta text-secondary empty:hidden">{meta}</span> : null}
-        {children}
-      </div>
-    </div>
-  )
-}
 
 /** A build that made no release: under way, failed, cancelled, or not deployed. */
 function BuildRow({ project, made, newest }: { project: string; made: BuildOf; newest: boolean }) {
@@ -277,22 +254,20 @@ function ReleaseItem({
   const t = useT()
   const [compared, setCompared] = useState(false)
   const { release, entry: said } = entry.row
-  const who = writerOf(t, said?.writer)
   return (
     <Row
       health={release.current ? podsHealth(release) : "idle"}
       title={<ReleaseTitle release={release} />}
       at={entry.at}
-      meta={[release.changeCause, who ? t("timeline.by", who) : undefined]
-        .filter(Boolean)
-        .join(t("common.sep"))}
+      before={release.earlierRevisions?.length ? t("deployments.firstUsed") : undefined}
+      meta={<ReleaseMeta release={release} writer={said?.writer} />}
       actions={
         release.current ? undefined : (
           <>
             <Button
               variant="ghost"
               size="xs"
-              aria-pressed={compared}
+              aria-expanded={compared}
               onClick={() => setCompared(!compared)}
             >
               {t("releases.compare")}
@@ -314,58 +289,48 @@ function ReleaseItem({
         </div>
       ))}
       {compared && current && current !== release ? (
-        <Comparison from={release} to={current} />
+        <Comparison release={release} current={current} />
       ) : null}
     </Row>
   )
 }
 
+/** Its number, and who changed it and why when the cluster says so. */
+function ReleaseMeta({ release, writer }: { release: Release; writer?: TimelineEntry["writer"] }) {
+  const t = useT()
+  const who = writerOf(t, writer)
+  return [
+    t("changes.release", release.revision),
+    release.changeCause,
+    who ? t("timeline.by", who) : undefined,
+  ]
+    .filter(Boolean)
+    .join(t("common.sep"))
+}
+
 const podsHealth = ({ pods }: Release): Health => (pods.ready === pods.total ? "ok" : "warn")
 
-/** What the cluster still holds about the service, newest first, as a count that opens. */
-function Activity({
-  activity,
-  health,
-  onEvents,
-}: {
-  activity: Happening[]
-  /** The service's health now, which says whether waiting for a node is past its allowance. */
-  health?: Health
-  onEvents: () => void
-}) {
+/** The writes of any tool to the service, newest first, as a count that opens. */
+function OtherChanges({ changes }: { changes: Happening[] }) {
   const t = useT()
-  if (activity.length === 0) return null
-  const troubles = activity.filter(isTrouble).length
-  const others = activity.length - troubles
+  if (changes.length === 0) return null
   return (
     <section aria-labelledby="activity-title" className="flex flex-col gap-4">
       <SectionHeader id="activity-title" title={t("changes.activity")} />
       <Collapsible>
         <CollapsibleTrigger variant="disclosure">
           <CaretRightIcon aria-hidden="true" />
-          {[
-            troubles > 0 ? t("changes.warnings", troubles) : undefined,
-            others > 0 ? t("changes.others", others) : undefined,
-          ]
-            .filter(Boolean)
-            .join(t("common.sep"))}
+          {t("changes.others", changes.length)}
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <div className="flex flex-col gap-2 pt-3">
+          <div className="pt-3">
             <Timeline aria-labelledby="activity-title">
-              {activity.map((happening) => (
-                <HappeningItem
-                  key={happeningKey(happening)}
-                  happening={happening}
-                  health={health}
-                />
-              ))}
+              {changes.map((change) =>
+                change.kind === "timeline" ? (
+                  <ActivityItem key={happeningKey(change)} entry={change.entry} />
+                ) : null,
+              )}
             </Timeline>
-            {troubles > 0 ? (
-              <span>
-                <More onClick={onEvents}>{t("changes.seeEvents")}</More>
-              </span>
-            ) : null}
           </div>
         </CollapsibleContent>
       </Collapsible>
@@ -373,88 +338,40 @@ function Activity({
   )
 }
 
-const happeningKey = (happening: Happening) =>
-  happening.kind === "warning"
-    ? `warning/${happening.event.id}`
-    : `${happening.entry.kind}/${happening.at}/${happening.entry.message.key}`
-
-function HappeningItem({ happening, health }: { happening: Happening; health?: Health }) {
-  const time = happening.at ? <Ago iso={happening.at} /> : undefined
-  return happening.kind === "warning" ? (
-    <WarningItem event={happening.event} health={health} time={time} />
-  ) : (
-    <ActivityItem entry={happening.entry} health={health} time={time} />
-  )
-}
-
-function WarningItem({ event, health, time }: { event: Event; health?: Health; time: ReactNode }) {
-  return (
-    <TimelineItem
-      tone={warningTone(event.warning, health)}
-      time={time}
-      title={
-        <span translate="no">
-          {event.reason}
-          {event.count > 1 ? (
-            <span className="ml-1.5 font-normal text-tertiary">×{event.count}</span>
-          ) : null}
-        </span>
-      }
-    >
-      <span className="line-clamp-2" lang="en">
-        {event.note}
-      </span>
-    </TimelineItem>
-  )
-}
-
-function ActivityItem({
-  entry,
-  health,
-  time,
-}: {
-  entry: TimelineEntry
-  health?: Health
-  time: ReactNode
-}) {
+function ActivityItem({ entry }: { entry: TimelineEntry }) {
   const t = useT()
   const write = useSentence()
   const who = writerOf(t, entry.writer)
-  const params = entry.message.params ?? {}
   return (
     <TimelineItem
-      tone={activityTone(entry, health)}
-      time={time}
-      title={
-        <span>
-          {write(entry.message)}
-          {entry.count && entry.count > 1 && params.count === undefined ? (
-            <span className="ml-1.5 font-normal text-tertiary">×{entry.count}</span>
-          ) : null}
-        </span>
-      }
-      meta={
-        who
-          ? t("timeline.by", who)
-          : params.replica
-            ? `${t("events.forPod")} ${params.replica}`
-            : undefined
-      }
-    >
-      {entry.kind === "warning" && params.note ? (
-        <p className="type-meta break-words text-muted-foreground" translate="no">
-          {params.note}
-        </p>
-      ) : undefined}
-    </TimelineItem>
+      tone={activityTone(entry)}
+      time={<Ago iso={entry.at} />}
+      title={write(entry.message)}
+      meta={who ? t("timeline.by", who) : undefined}
+    />
   )
 }
 
+/** The changes a title names before it counts the rest. */
+const NAMED = 2
+
 function ReleaseTitle({ release }: { release: Release }) {
   const t = useT()
+  const write = useSentence()
+  const changed = release.changed ?? []
+  const more = changed.length - NAMED
   return (
     <>
-      {t("changes.release", release.revision)}
+      {changed.length > 0 ? (
+        <span>
+          {[
+            ...changed.slice(0, NAMED).map(write),
+            ...(more > 0 ? [t("deployments.andMore", more)] : []),
+          ].join(t("common.sep"))}
+        </span>
+      ) : (
+        <Explain means={t("deployments.unknownBody")}>{t("deployments.unknown")}</Explain>
+      )}
       {release.current ? <Badge variant="ok">{t("releases.current")}</Badge> : null}
       {release.pods.total > 0 ? (
         <StatusPill health={podsHealth(release)} size="sm">
@@ -472,9 +389,14 @@ function Images({ release }: { release: Release }) {
         const { repository, tag, digest } = imageParts(image)
         const version = tag ? `:${tag}` : digest ? `@${digest.slice(0, 12)}` : ""
         return (
-          <span key={image} title={image} className="truncate font-mono text-xs" translate="no">
+          <span
+            key={image}
+            title={image}
+            className="truncate font-mono text-xs text-tertiary"
+            translate="no"
+          >
             {repository}
-            {version ? <span className="rounded bg-muted px-1">{version}</span> : null}
+            {version}
           </span>
         )
       })}
@@ -488,7 +410,7 @@ function RollbackButton({ managed, onClick }: { managed?: string | null; onClick
   const button = (
     <Button variant="outline" size="xs" disabled={!!managed} onClick={onClick}>
       <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-      {t("releases.rollback")}
+      {t("deployments.rollbackTo")}
     </Button>
   )
   return managed ? (
@@ -497,23 +419,5 @@ function RollbackButton({ managed, onClick }: { managed?: string | null; onClick
     </Tooltip>
   ) : (
     <GateTip gate={gate}>{button}</GateTip>
-  )
-}
-
-function Comparison({ from, to }: { from: Release; to: Release }) {
-  const t = useT()
-  const before = from.templateYaml
-  const after = to.templateYaml
-  return (
-    <div className="mt-2 flex flex-col gap-1.5">
-      <span className="type-meta font-medium text-secondary">
-        {t("releases.diff", from.revision, to.revision)}
-      </span>
-      {before === after ? (
-        <p className="text-sm text-muted-foreground">{t("releases.same")}</p>
-      ) : (
-        <YamlDiff before={before} after={after} />
-      )}
-    </div>
   )
 }
