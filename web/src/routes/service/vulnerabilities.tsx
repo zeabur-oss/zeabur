@@ -15,13 +15,14 @@ import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
 type Found = Schemas.ServiceVulnerabilities
 
-/** Nothing until the first scan of the service's images has finished. */
+/** Nothing until a report of the service's images is there. */
 export function VulnerabilityFact({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const { data } = useQuery(serviceVulnerabilitiesQuery(project, service.kind, service.name))
-  if (!data?.scannedAt) return null
+  if (!data) return null
   const clean = data.vulnerabilities.length + data.secrets.length + data.errors.length === 0
+  if (clean && !data.scannedAt) return null
   return (
     <Fact
       label={t("vuln.row")}
@@ -69,9 +70,11 @@ function VulnerabilityDrawer({
       closeLabel={t("common.close")}
     >
       <div className="flex flex-col gap-6">
-        <p className="type-meta text-secondary">
-          {t("vuln.scanned")} <Ago iso={scannedAt} />
-        </p>
+        {scannedAt ? (
+          <p className="type-meta text-secondary">
+            {t("vuln.scanned")} <Ago iso={scannedAt} />
+          </p>
+        ) : null}
         {errors.map((error) => (
           <Problem key={error.message} error={error} />
         ))}

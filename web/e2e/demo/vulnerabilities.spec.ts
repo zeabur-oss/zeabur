@@ -34,3 +34,17 @@ test("a scanned image without findings says so, and one never scanned says nothi
   await expect(page.getByRole("main")).toContainText("Image")
   await expect(page.getByText("Vulnerabilities", { exact: true })).toHaveCount(0)
 })
+
+test("a secret shows while the report of vulnerabilities is missing", async ({ page }) => {
+  await page.route("**/services/*/web/vulnerabilities", async (route) => {
+    const answer = await (await route.fetch()).json()
+    delete answer.scannedAt
+    await route.fulfill({ json: { ...answer, vulnerabilities: [] } })
+  })
+  await page.goto("/projects/shop/services/Deployment/web")
+  const row = page.getByRole("main").locator("div:has(> dt)", { hasText: "Vulnerabilities" })
+  await row.getByRole("button", { name: "View" }).click()
+  const drawer = page.getByRole("dialog", { name: "Known vulnerabilities in web" })
+  await expect(drawer).toContainText("/app/.env")
+  await expect(drawer).not.toContainText("Last scan")
+})
