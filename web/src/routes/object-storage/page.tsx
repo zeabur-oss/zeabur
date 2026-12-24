@@ -50,7 +50,7 @@ import {
 } from "@/model/object-storage"
 import type { Event } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
-import { BucketFilesTab, type BucketAt } from "@/routes/object-storage/files"
+import { BucketFilesTab } from "@/routes/object-storage/files"
 import { ObjectStorageSettings, storeRenaming } from "@/routes/object-storage/settings"
 import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
 import {
@@ -141,7 +141,8 @@ function Body({
   const t = useT()
   const search = route.useSearch()
   const navigate = route.useNavigate()
-  const openFiles = (at: BucketAt) => void navigate({ search: { tab: "files", ...at }, hash: "" })
+  const openFiles = (bucket: string, prefix?: string) =>
+    void navigate({ search: { tab: "files", bucket, prefix }, hash: "" })
   const page = useStorePage(project, search.tab, objectStorageTabs)
   const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
   const kind = useStoreKind(`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`, store)
@@ -171,7 +172,7 @@ function Body({
             store={store}
             events={events}
             onEvents={() => setTab("events")}
-            onFiles={(bucket) => openFiles({ bucket })}
+            onFiles={openFiles}
           />
         )),
         entry("files", () => (
@@ -180,7 +181,6 @@ function Body({
             store={store}
             bucket={search.bucket}
             prefix={search.prefix}
-            file={search.file}
             onOpen={openFiles}
             onOverview={() => setTab("overview")}
           />

@@ -5392,6 +5392,10 @@ export const en = {
     `Changed after ${pod} started. Restart the service to use the new value.`,
   // ia:end
   // files:start
+  "files.moveRunning": (what: string, folder: string) => `Moving ${what} to ${folder}…`,
+  "files.copyRunning": (what: string, folder: string) => `Copying ${what} to ${folder}…`,
+  "files.moveDone": (what: string, folder: string) => `Moved ${what} to ${folder}`,
+  "files.copyDone": (what: string, folder: string) => `Copied ${what} to ${folder}`,
   "files.places": "Places",
   "files.folders": "Folders",
   "files.list": "Files",
@@ -5458,10 +5462,6 @@ export const en = {
   "files.refresh": "Refresh",
   "files.refreshed": "File list updated",
   "files.copied": (n: number) => (n === 1 ? "1 item copied" : `${n} items copied`),
-  "files.moveRunning": (what: string, folder: string) => `Moving ${what} to ${folder}…`,
-  "files.copyRunning": (what: string, folder: string) => `Copying ${what} to ${folder}…`,
-  "files.moveDone": (what: string, folder: string) => `Moved ${what} to ${folder}`,
-  "files.copyDone": (what: string, folder: string) => `Copied ${what} to ${folder}`,
   "files.renameRunning": (name: string) => `Renaming ${name}…`,
   "files.renamed": (name: string) => `Renamed to ${name}`,
   "files.making": "Creating…",
@@ -5516,7 +5516,41 @@ export const en = {
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
-  "bucketFiles.buckets": "Buckets",
+  "bucketFiles.bucket": "Bucket",
+  "bucketFiles.counting": "Counting the files in it",
+  "bucketFiles.deleteFolder": (name: string, n: number, size: string) =>
+    n === 1
+      ? `${name} and the 1 file in it (${size}) are deleted.`
+      : `${name} and the ${n.toLocaleString("en")} files in it (${size}) are deleted.`,
+  "bucketFiles.deleteFolderMore": (name: string, n: number) =>
+    `${name} and the more than ${n.toLocaleString("en")} files in it are deleted.`,
+  "bucketFiles.emptyBucket": "This bucket has no files. Upload some or make a folder.",
+  "bucketFiles.key": "Key",
+  "bucketFiles.mayReplace":
+    "The list does not show every file in this folder. An upload replaces a file here with the same name.",
+  "bucketFiles.more": "Show more",
+  "bucketFiles.prefix": "Prefix",
+  "bucketFiles.renameCopies": "The object is copied to its new name, then the old one is deleted.",
+  "bucketFiles.binary": "Not a text file. Download it instead.",
+  "bucketFiles.create": "Create",
+  "bucketFiles.deleteConfirm": (name: string) => `Delete ${name}`,
+  "bucketFiles.deleteFile": (name: string, size: string) =>
+    size ? `${name} (${size}) is deleted.` : `${name} is deleted.`,
+  "bucketFiles.empty": "Empty folder.",
+  "bucketFiles.folderName": "Folder name",
+  "bucketFiles.in": "In",
+  "bucketFiles.location": "Location",
+  "bucketFiles.preview": "Preview",
+  "bucketFiles.renameTitle": (name: string) => `Rename ${name}`,
+  "bucketFiles.replaceWarning": (n: number) =>
+    n === 1
+      ? "A file with this name is already there; it is replaced."
+      : `${n} files with these names are already there; they are replaced.`,
+  "bucketFiles.replaces": "Replaces",
+  "bucketFiles.tooLarge": (size: string) => `${size} is too large to preview. Download it instead.`,
+  "bucketFiles.up": "Up one folder",
+  "bucketFiles.upload": "Upload",
+  "bucketFiles.uploadTitle": (n: number) => (n === 1 ? "Upload 1 file" : `Upload ${n} files`),
   "files.stoppedContainer": (c: string) => `Container ${c} is not running`,
   "files.replica": "Replica",
   "files.container": "Container",

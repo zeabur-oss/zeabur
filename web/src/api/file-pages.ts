@@ -38,7 +38,7 @@ export interface FileBody {
   tooLarge: boolean
 }
 
-export interface FolderCount {
+interface FolderCount {
   files: number
   bytes: number
   /** There are more than `files`. */
@@ -76,7 +76,7 @@ export const bodyOptions = (key: Key, read: (signal: AbortSignal) => Promise<Fil
     staleTime: 0,
   })
 
-export const countOptions = (key: Key, read: (signal: AbortSignal) => Promise<FolderCount>) =>
+const countOptions = (key: Key, read: (signal: AbortSignal) => Promise<FolderCount>) =>
   queryOptions({
     queryKey: [...key, "count"],
     queryFn: ({ signal }) => read(signal),
