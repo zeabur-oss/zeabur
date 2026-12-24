@@ -64,6 +64,8 @@ interface LogsProps {
   source: LogSource
   pod?: string
   onPodChange: (pod: string) => void
+  /** The container asked for; the pod's first when absent. */
+  container?: string
   /** Whether the run before the last restart was asked for; absent when neither run was. */
   previous?: boolean
   onPreviousChange: (previous?: boolean) => void
@@ -85,9 +87,9 @@ export function LogsTab(props: LogsProps) {
   return <PodLogs {...props} shown={pod} />
 }
 
-function useContainer(source: LogSource, pod: Pod) {
+function useContainer(source: LogSource, pod: Pod, asked?: string) {
   const containers = pod.containers.length > 0 ? pod.containers : source.containers
-  const [picked, setContainer] = useState<string>()
+  const [picked = asked, setContainer] = useState<string>()
   const container = picked && containers.includes(picked) ? picked : containers[0]
   return { containers, container, setContainer }
 }
@@ -98,11 +100,11 @@ function PodLogs({
   pod: asked,
   shown: pod,
   onPodChange,
+  container: named,
   previous,
   onPreviousChange,
 }: LogsProps & { shown: Pod }) {
-  const t = useT()
-  const { containers, container, setContainer } = useContainer(source, pod)
+  const { containers, container, setContainer } = useContainer(source, pod, named)
   const [run, setRun] = useRun(pod, container, previous, onPreviousChange)
   const [follow, setFollow] = useState(false)
   const [filter, setFilter] = useState("")
@@ -117,16 +119,7 @@ function PodLogs({
         <Whose source={source} pod={pod} run={run} onPodChange={onPodChange} />
         <ContainerPicker names={containers} chosen={container} onChange={setContainer} />
         <RunPicker run={run} stored={!!source.history} onChange={setRun} />
-        <Input
-          type="search"
-          size="sm"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          aria-label={t("logs.filter")}
-          placeholder={t("logs.filter")}
-          title={t("logs.filterHint")}
-          className="min-w-40 flex-1"
-        />
+        <LogFilter value={filter} onChange={setFilter} />
         {run === "current" ? <FollowToggle on={follow} onChange={setFollow} /> : null}
         <LogOptionsMenu
           timestamps={timestamps}
@@ -150,6 +143,22 @@ function PodLogs({
         look={{ filter, level, onLevel: setLevel, wrap, timestamps, linesRef }}
       />
     </div>
+  )
+}
+
+function LogFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const t = useT()
+  return (
+    <Input
+      type="search"
+      size="sm"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      aria-label={t("logs.filter")}
+      placeholder={t("logs.filter")}
+      title={t("logs.filterHint")}
+      className="min-w-40 flex-1"
+    />
   )
 }
 

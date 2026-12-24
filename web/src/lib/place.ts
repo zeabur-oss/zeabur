@@ -70,13 +70,18 @@ export function usePlace(): Place {
 export function serviceLink(
   project: string,
   service: { kind: string; name: string },
-  { tab, pod, previous }: { tab?: ServicePlace; pod?: string; previous?: true } = {},
+  {
+    tab,
+    pod,
+    previous,
+    container,
+  }: { tab?: ServicePlace; pod?: string; previous?: true; container?: string } = {},
 ) {
   const place = servicePlace(tab)
   return {
     to: "/projects/$project/services/$kind/$name" as const,
     params: { project, kind: service.kind, name: service.name },
-    search: { tab: place.tab, mode: place.mode, pod, previous },
+    search: { tab: place.tab, mode: place.mode, pod, previous, container },
     hash: place.hash,
   }
 }

@@ -92,6 +92,8 @@ interface ServiceSearch {
   /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
    * absent. */
   previous?: boolean
+  /** Whose logs; the pod's first container when absent. */
+  container?: string
   /** `1h` when absent. */
   range?: Range
   /** Per replica when absent. */
@@ -104,14 +106,16 @@ export const serviceSearch = z.pipe(
     mode: choice(modes),
     pod: text,
     previous: flag,
+    container: text,
     range: choice(ranges),
     split: choice(splits),
   }),
-  z.transform(({ tab, mode, pod, previous, range, split }): ServiceSearch => ({
+  z.transform(({ tab, mode, pod, previous, container, range, split }): ServiceSearch => ({
     tab: tab === "overview" ? undefined : tab,
     mode: mode && tab === serviceModes[mode] ? mode : undefined,
     pod,
     previous: tab === "logs" ? previous : undefined,
+    container: tab === "logs" ? container : undefined,
     range,
     split,
   })),
@@ -263,6 +267,7 @@ export const podSearch =
     ...search,
     pod: pod || undefined,
     previous: undefined,
+    container: undefined,
   })
 
 export const previousSearch =
