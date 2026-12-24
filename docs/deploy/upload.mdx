@@ -3,7 +3,7 @@ title: Upload a folder and deploy a service
 description: Send a local folder or .zip file to Zeabur Builder to build. Create a service and upload new versions from the web or with zeaburctl.
 ---
 
-In a project, choose **Add** → **Upload a folder**, drag a folder into the dashed box, enter a service name and port, then select **Review changes**. Once you apply the changes, the folder uploads immediately. The first build starts when the upload finishes.
+In a project, choose **Create service** → **Upload a folder**, drag a folder into the dashed box, enter a service name and port, then select **Review changes**. Once you apply the changes, the folder uploads immediately. The first build starts when the upload finishes.
 
 You don't need a Git repository. The browser packages the folder and sends it directly to the cluster's registry. Zeabur OSS doesn't store the folder or put it in a config file, secret, or volume.
 
@@ -20,7 +20,7 @@ You don't need a Git repository. The browser packages the folder and sends it di
 
 ### Choose a folder
 
-Open **Add** → **Upload a folder**, then drag a folder into the dashed box or click **Choose folder**. If you already have a `.zip` file, drag it in or click **Choose .zip file**. A `.zip` downloaded from GitHub often has an extra enclosing folder. Zeabur OSS removes it automatically.
+Open **Create service** → **Upload a folder**, then drag a folder into the dashed box or click **Choose folder**. If you already have a `.zip` file, drag it in or click **Choose .zip file**. A `.zip` downloaded from GitHub often has an extra enclosing folder. Zeabur OSS removes it automatically.
 
 When packaging the folder:
 

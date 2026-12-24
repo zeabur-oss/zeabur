@@ -3,12 +3,12 @@ title: Create, back up, and restore databases
 description: Create any of the five supported databases, connect it to a service, and back it up, restore it, or export a dump.
 ---
 
-Choose a database engine from the project's **Add** menu, set the version and storage, then select **Review changes**. Once the database is ready, use **Connect to a service** to add connection variables. To keep data you can restore, go to **Backups** and set up an S3 destination.
+Choose a database engine from the project's **Create service** page, set the version and storage, then select **Review changes**. Once the database is ready, use **Connect to a service** to add connection variables. To keep data you can restore, go to **Backups** and set up an S3 destination.
 
 ## Before you begin
 
 - You have a project and permission to create databases and the required secrets. To connect a service, you also need permission to modify that service.
-- An administrator has installed the operator for the engine you choose. If it's missing, the **Add** menu says under the engine which operator to install first, and clicking it opens its install dialog in **Cluster** → **Components**. See [View and install cluster components](../cluster/components.mdx).
+- An administrator has installed the operator for the engine you choose. If it's missing, the **Create service** page says under the engine which operator it needs, and clicking it opens its install dialog in **Cluster** → **Components**. See [View and install cluster components](../cluster/components.mdx).
 - The cluster has an available storage class and enough space. When you create multiple replicas, the capacity and resources in the form apply to each replica.
 - To set up backups, have an S3-compatible endpoint reachable from the cluster, an existing bucket, and access keys, or a [shared S3 destination](../cluster/s3-destinations.mdx) you can read. PostgreSQL backups also require the Barman Cloud plugin.
 
@@ -35,7 +35,7 @@ Zeabur OSS also shows MongoDB databases that MongoDB Controllers for Kubernetes 
 
 ### Fill in the database settings
 
-In the project, select **Add** → the engine you need, or select **New database**.
+In the project, select **Create service** → the engine you need.
 
 Enter a **Name**, then choose the **Version**, **Replicas**, **Storage per replica**, and storage class. CPU and memory come from the defaults of the engine's Zeabur Catalog template; the form shows what each replica reserves, and you change them in **Settings** after it is created. Names can contain up to 30 characters, must use lowercase letters, numbers, and hyphens, and must start with a letter.
 

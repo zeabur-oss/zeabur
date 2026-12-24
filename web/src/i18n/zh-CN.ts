@@ -586,6 +586,7 @@ export const zhCN: Messages = {
   "project.noRoleBody": "管理员可以在“成员”页面为你分配此项目的角色。",
   "project.sections": "项目页面",
   "project.entry.overview": "概览",
+  "project.entry.create": "创建服务",
   "project.services": "服务",
   "project.events": "事件",
   "project.noServices": "还没有服务",
@@ -2839,10 +2840,16 @@ export const zhCN: Messages = {
   "notify.thing.job": "测试用 Job",
   "notify.thing.rules": "Zeabur 的告警规则",
 
-  "add.button": "新建",
-  "add.inProject": (project) => `在 ${project} 新建`,
+  // 创建服务
+  "createService.search": "搜索应用，或粘贴 Git 地址、镜像名称",
+  "createService.code": "部署你的代码",
+  "createService.apps": "现成的应用",
+  "createService.nothing": (query) =>
+    `找不到“${query}”。想运行 Docker 镜像，可以粘贴名称和版本，例如 acme/web:1.4。`,
+  "createService.yaml": "从 YAML 创建",
+  "createService.yamlHint": "粘贴 Kubernetes YAML，创建任何对象。",
+  "createService.yamlOpen": "打开编辑器",
   "add.image": "Docker 镜像",
-  "add.database": "数据库",
   "add.advanced": "高级",
   "add.yaml": "从 YAML 创建…",
   "add.imageTitle": "部署镜像",
@@ -2925,13 +2932,8 @@ export const zhCN: Messages = {
   "add.compose": "Docker Compose",
   "add.template": "应用模板",
   "add.templateGuide": "使用说明",
-  "add.templatesTitle": "应用模板",
-  "add.templatesBody": (project) =>
-    `可以直接部署到 ${project} 的应用。创建前会先让你确认要新建的对象。`,
-  "add.templateFilter": "筛选模板",
-  "add.templateNoMatch": (query) => `没有符合“${query}”的模板。`,
   "add.templateNeeds": (cpu, memory) => `需要 ${cpu} CPU、${memory} 内存`,
-  "add.installFirst": (names) => `需要先安装 ${names}`,
+  "add.installFirst": (names) => `需要 ${names}，目前还没安装`,
   "add.deployServices": "将部署的服务",
   "add.templateDefault": "使用模板默认值",
   "add.configureService": (name) => `设置 ${name}`,
@@ -2973,7 +2975,6 @@ export const zhCN: Messages = {
   "add.templateDeployed": "已部署在这个项目",
   "add.templateUpgradeBody":
     "Zeabur 会用这些值部署模板的最新版本。和模板不同的字段会保留当前的值，除非你在下一步选择模板的值。",
-  "add.templateBack": "所有模板",
   "add.templateMissingBody": (many) =>
     `此应用需要${many ? "这些组件" : "此组件"}才能运行。请先安装到集群，再回来部署。`,
   "add.templateUnknown": (names) =>

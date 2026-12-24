@@ -307,7 +307,9 @@ test("the services list filters, sorts, and leads from a pod to its logs", async
 
 test("the replica list on the service page opens a pod's YAML with Delete", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${healthy}`)
-  await page.getByRole("link", { name: `YAML of ${pod}` }).click()
+  const replicas = await openReplicas(page)
+  await replicas.getByRole("button", { name: `More for ${pod}` }).click()
+  await page.getByRole("menuitem", { name: "View YAML" }).click()
   await expect(page).toHaveURL(new RegExp(`object=core%2Fv1%2Fpods%2F${pod}`))
   const sheet = page.getByRole("dialog")
   await sheet.getByRole("button", { name: "YAML" }).click()
@@ -1229,7 +1231,7 @@ test("a Deployment and a Service are created from templates and drawn on the map
 }) => {
   await page.goto(`${project}/objects`)
   await page.getByRole("link", { name: "Create", exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`${project}/create$`))
+  await expect(page).toHaveURL(new RegExp(`${project}/create/yaml$`))
   await expect(page.locator(".cm-content")).toContainText("kind: Deployment")
   await page.getByRole("button", { name: "Insert example" }).click()
   await page.getByRole("menuitem", { name: "Service", exact: true }).click()
@@ -1242,7 +1244,7 @@ test("a Deployment and a Service are created from templates and drawn on the map
 })
 
 test("a create the cluster refuses points at its document and line", async ({ page }) => {
-  await page.goto(`${project}/create`)
+  await page.goto(`${project}/create/yaml`)
   const editor = page.locator(".cm-content")
   await expect(editor).toContainText("kind: Deployment")
   await editor.click()
