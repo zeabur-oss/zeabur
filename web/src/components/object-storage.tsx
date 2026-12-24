@@ -12,7 +12,7 @@ import { useTyped } from "@/lib/typed"
 import { useGate } from "@/components/gate"
 import { OpenButton } from "@/components/store-detail"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { usePlanStep } from "@/components/plan/planner"
+import { useCreateStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
@@ -136,7 +136,7 @@ export function NewObjectStorageDrawer({
   const [form, set] = useTyped(newObjectStorage(useQuery(templatesQuery).data?.items))
   const [bucket, setBucket] = useState("uploads")
   const [tried, setTried] = useState(false)
-  const step = usePlanStep(project, onClose)
+  const step = useCreateStep(project, onClose, objectStorageLink(project, form))
   const storage = useStorage(project)
   const buckets = bucket ? [bucket] : []
   const full = { ...form, storage: form.storage.trim(), buckets }

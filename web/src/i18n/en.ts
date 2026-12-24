@@ -651,6 +651,7 @@ export const en = {
   "project.noRoleBody": "An admin can give you a role in it on the Members page.",
   "project.sections": "Project sections",
   "project.entry.overview": "Overview",
+  "project.entry.create": "Create service",
   "project.services": "Services",
   "project.events": "Events",
   "project.noServices": "No services yet",
@@ -3123,10 +3124,16 @@ export const en = {
   "notify.thing.rules": "Zeabur's alert rules",
 
   // Databases
-  "add.button": "New",
-  "add.inProject": (project: string) => `New in ${project}`,
+  // Create service
+  "createService.search": "Search apps, or paste a Git URL or image",
+  "createService.code": "Deploy your code",
+  "createService.apps": "Ready-made apps",
+  "createService.nothing": (query: string) =>
+    `Nothing matches “${query}”. To run a Docker image, paste its name with a tag, like acme/web:1.4.`,
+  "createService.yaml": "Create from YAML",
+  "createService.yamlHint": "Paste Kubernetes YAML to create any object.",
+  "createService.yamlOpen": "Open editor",
   "add.image": "Docker image",
-  "add.database": "Database",
   "add.advanced": "Advanced",
   "add.yaml": "From YAML…",
   "add.imageTitle": "Deploy an image",
@@ -3202,7 +3209,7 @@ export const en = {
   "add.group.data": "Databases and storage",
   "add.group.dataHint":
     "Passwords are generated for you, and the connection details can go straight into a service's variables.",
-  "add.card.image": "Run a container image from any registry.",
+  "add.card.image": "Run an image from any registry.",
   "add.card.compose": "Turn a Compose file into services.",
   "add.card.template": "Start from a ready-made app.",
   "add.card.postgresql": "Relational database",
@@ -3217,13 +3224,8 @@ export const en = {
   "add.compose": "Docker Compose",
   "add.template": "App template",
   "add.templateGuide": "Setup guide",
-  "add.templatesTitle": "App templates",
-  "add.templatesBody": (project: string) =>
-    `Apps ready to deploy in ${project}. You review the objects before anything is created.`,
-  "add.templateFilter": "Filter templates",
-  "add.templateNoMatch": (query: string) => `No template matches “${query}”.`,
   "add.templateNeeds": (cpu: string, memory: string) => `Needs ${cpu} and ${memory} of memory`,
-  "add.installFirst": (names: string) => `Install ${names} first`,
+  "add.installFirst": (names: string) => `Needs ${names}, which isn't installed yet`,
   "add.deployServices": "Services to deploy",
   "add.templateDefault": "Template defaults",
   "add.configureService": (name: string) => `Configure ${name}`,
@@ -3271,7 +3273,6 @@ export const en = {
   "add.templateDeployed": "Deployed in this project",
   "add.templateUpgradeBody":
     "Zeabur deploys the template's latest version with these values. A field that differs from the template keeps its current value unless you choose the template's in the next step.",
-  "add.templateBack": "All templates",
   "add.templateMissingBody": (many: boolean) =>
     `This app won't run without ${many ? "them" : "it"}. Install ${many ? "them" : "it"} on the cluster, then come back to deploy.`,
   "add.templateUnknown": (names: string) =>

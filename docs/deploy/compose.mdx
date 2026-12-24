@@ -3,7 +3,7 @@ title: Import Docker Compose services
 description: Read Compose and environment variable files, review conversion differences, and create services in a project.
 ---
 
-In a project, select **Add** → **Docker Compose**, paste `compose.yaml`, and click **Read file**. Review each service, database replacement, and public domain, then **Review changes** and apply them. After import, you can edit each service separately. Zeabur OSS doesn't store or continuously sync the original Compose file.
+In a project, select **Create service** → **Docker Compose**, paste `compose.yaml`, and click **Read file**. Review each service, database replacement, and public domain, then **Review changes** and apply them. After import, you can edit each service separately. Zeabur OSS doesn't store or continuously sync the original Compose file.
 
 ## Before you start
 
@@ -23,7 +23,7 @@ Importing doesn't move data from the Docker host. Choosing an operator-managed d
 
 ### Provide Compose and variable files
 
-Open **Add** → **Docker Compose**. Paste YAML into **Compose file**, or click **Upload file** to select a file, then click **Read file**.
+Open **Create service** → **Docker Compose**. Paste YAML into **Compose file**, or click **Upload file** to select a file, then click **Read file**.
 
 If the file uses interpolation such as `${NAME}` without a corresponding value, the interface asks for the `.env` contents. Each file referenced by `env_file` also gets its own input field. Paste or upload those files, then click **Read file** again.
 
