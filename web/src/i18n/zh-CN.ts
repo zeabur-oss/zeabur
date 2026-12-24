@@ -29,6 +29,9 @@ const verbZhCN: Record<string, string> = {
   delete: "删除",
 }
 
+/** A number of servers, as it is said before 台. */
+const serverCount = (n: number) => (n === 2 ? "两" : `${n} `)
+
 export const zhCN: Messages = {
   ...serverZhCn,
   "shell.skip": "跳到主要内容",
@@ -1214,20 +1217,17 @@ export const zhCN: Messages = {
   "net.anyHost": "任何域名",
   "net.defaultBackend": "默认后端",
 
-  "storage.title": "卷",
+  "storage.title": "磁盘",
   "volume.fullestOf": (used, n) => `${used}，${n} 个副本中最满的`,
   "volume.full": (grows: boolean) =>
     grows
-      ? "用满后应用写入会失败。请腾出空间，或设置更大的容量后应用。"
-      : "用满后应用写入会失败。此卷的存储类无法扩容，只能腾出空间。",
-  "volume.state.not-installed": "集群没有指标存储服务，所以无法显示卷用量。",
-  "volume.state.refused": "你没有读取指标存储服务的权限，所以无法显示卷用量。",
-  "volume.state.failed": "指标存储服务没有响应，所以无法显示卷用量。",
-  "volume.state.not-collected": "指标存储服务没有此服务的卷的 kubelet 指标，所以无法显示用量。",
-  "storage.about":
-    "写入卷的文件，在副本重启或迁移到其他节点后仍会保留。容器里其他位置的文件，重启后就会丢失。",
-  "storage.emptyJob": "要为 Job 添加卷，请编辑 Job 的 YAML。",
-  "storage.bound": "就绪",
+      ? "用满后应用将无法写入文件，请腾出空间或扩容。"
+      : "用满后应用将无法写入文件。这个磁盘无法扩容，请腾出空间。",
+  "volume.state.not-installed": "集群没有指标存储服务，所以无法显示磁盘用量。",
+  "volume.state.refused": "你没有读取指标存储服务的权限，所以无法显示磁盘用量。",
+  "volume.state.failed": "指标存储服务没有响应，所以无法显示磁盘用量。",
+  "volume.state.not-collected": "指标存储服务没有此服务的磁盘的 kubelet 指标，所以无法显示用量。",
+  "storage.emptyJob": "要为 Job 添加磁盘，请编辑它的 YAML",
   "storage.pending": "等待存储",
   "storage.lost": "存储丢失",
   "storage.mountPath": "挂载路径",
@@ -1238,17 +1238,14 @@ export const zhCN: Messages = {
   "storage.otherMounts": "其他挂载",
   "common.edit": "编辑",
   "storage.readOnly": "只读",
-  "storage.delete": (path) => `删除卷 ${path}`,
-  "storage.deleteSaid": (service, path, claim) =>
-    `${service} 不再挂载 ${path}，卷（${claim}）和其中的数据会一起删除。`,
   "storage.writable": "可读写",
-  "storage.blocked": (n: number) => `修正 ${n} 个卷后才能保存。`,
+  "storage.blocked": (n: number) => `修正 ${n} 个磁盘后才能保存。`,
   "storage.problem.badPath": "输入绝对路径，例如 /data。",
   "storage.problem.pathTaken": "另一个挂载已使用此路径。",
   "storage.problem.badSize": "输入大小，例如 1 GiB。",
   "storage.problem.shrinks": "只能扩容，不能缩小。",
   "storage.problem.badName": "只能用小写字母、数字和 -。",
-  "storage.problem.nameTaken": "另一个新卷已使用此名称。",
+  "storage.problem.nameTaken": "另一个新磁盘已使用此名称。",
   "storage.problem.badClaimName": "只能用小写字母、数字、- 和 .，最多 253 个字符。",
   "storage.class": "存储类",
   "storage.kind.local": "本地磁盘",
@@ -1256,8 +1253,8 @@ export const zhCN: Messages = {
   "storage.kind.other": (provisioner: string) => `${provisioner} 提供的磁盘`,
   "storage.option": (kind: string, name: string, isDefault: boolean) =>
     `${kind}（${name}${isDefault ? "，默认" : ""}）`,
-  "storage.about.local": "最快，但固定在一个节点上：使用这种磁盘的副本只能在该节点运行。",
-  "storage.about.replicated": "数据复制到多个节点，副本换节点时会跟着移动。",
+  "storage.about.local": "最快，但固定在一台服务器上：使用这种磁盘的副本只能在该服务器运行。",
+  "storage.about.replicated": "数据复制到多台服务器，副本换服务器时会跟着移动。",
   "storage.about.other": "行为由存储类的驱动决定。",
   "storage.container": "挂载到容器",
   "storage.grows": "之后可以扩容，不能缩小。",
@@ -1266,23 +1263,88 @@ export const zhCN: Messages = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} 会自行将数据复制到其他副本，所以适合使用本地磁盘。`,
   "storage.choosing": "选择存储类",
-  "storage.onDefault": "新卷会放在集群的默认存储类上。",
-  "storage.on.node": (node: string) => `固定在节点 ${node}`,
-  "storage.on.pinned": "只能在部分节点使用",
-  "storage.on.firstUse": "固定在第一个副本运行的节点",
-  "storage.on.moves": "可在节点间移动",
-  "storage.canGrow": "可以扩容",
-  "storage.cannotGrow": "不能扩容",
-  "storage.copies": (ready: number, wanted: number) =>
-    ready >= wanted ? `数据存 ${wanted} 份` : `${wanted} 份数据中 ${ready} 份可用`,
+  "storage.onDefault": "新磁盘会放在集群的默认存储类上。",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
-      ? `${name} 不能扩容卷。需要更多空间时，先在可扩容的存储类上新建一个卷，把数据复制过去，再删除此卷。`
-      : `${name} 不能扩容卷，此集群也没有可扩容的存储类。需要更多空间时，请集群管理员添加一个，例如 Longhorn。`,
-  "storage.reclaim.Delete": "删除后数据不保留",
-  "storage.reclaim.Retain": "删除后数据仍保留",
+      ? `${name} 不能扩容磁盘。需要更多空间时，先在可扩容的存储类上新建一个磁盘，把数据复制过去，再删除此磁盘。`
+      : `${name} 不能扩容磁盘，此集群也没有可扩容的存储类。需要更多空间时，请集群管理员添加一个，例如 Longhorn。`,
+  "common.view": "查看",
+  "disk.title": "磁盘",
+  "disk.more": "其他磁盘",
+  "disk.moreHint": "一个服务可以使用多个磁盘",
+  "disk.add": "添加磁盘",
+  "disk.size": "容量",
+  "disk.sizeHint": "只能扩容，不能缩小",
+  "disk.newSizeHint": (grows) =>
+    grows === undefined
+      ? "之后能否扩容由集群决定"
+      : grows
+        ? "之后可以扩容，不能缩小"
+        : "之后无法更改，请直接输入需要的容量",
+  "disk.pathHint": "应用存放文件的文件夹，写在这里的文件才会保留",
+  "disk.moveHint": (downtime) =>
+    downtime === undefined
+      ? "应用存放文件的文件夹"
+      : downtime
+        ? "应用存放文件的文件夹，更改时服务会短暂中断"
+        : "应用存放文件的文件夹，更改时会逐一更换副本",
+  "disk.about": (parts) => parts.join("，"),
+  "disk.changed": (changes) => `已修改${changes}`,
+  "disk.volumeName": "YAML 里的名称",
+  "disk.volumeNameHint": "服务的配置用这个名称指向磁盘",
+  "disk.fixed": (elsewhere) =>
+    elsewhere
+      ? "这个磁盘无法扩容。需要更多空间时，请添加可以扩容的磁盘，把文件复制过去，再删除这个磁盘。"
+      : "这个集群的磁盘都无法扩容。需要更多空间时，请让集群管理员添加可以扩容的存储。",
+  "disk.room.shared": (server) => `没有上限，和${server ? ` ${server} ` : "服务器"}共用空间`,
+  "disk.room.used": (used, whole) => `已使用 ${used}，共 ${whole}`,
+  "disk.room.full": (whole) => `${whole} 已用完`,
+  "disk.room.unknown": "容量未知",
+  "disk.serverUse": (server, used, whole) =>
+    `${server ? `${server} ` : "服务器"}已使用 ${used}，共 ${whole}`,
+  "disk.serverFull": (server, share) =>
+    `${server ? `${server} ` : "服务器"}的磁盘已使用 ${share}，用完后应用将无法写入文件。`,
+  "disk.place.copiesOn": (servers) => `${servers} 各存一份`,
+  "disk.place.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台服务器各存一份`,
+  "disk.place.servers": (servers, n) =>
+    n === 1 ? `只在 ${servers}` : `每个副本的数据在各自的服务器（${servers}）`,
+  "disk.place.oneServer": "只在一台服务器",
+  "disk.place.firstUse": "存放在第一个副本启动的服务器",
+  "disk.place.anywhere": "不固定在某一台服务器",
+  "disk.place.degraded": (ready, wanted) => `${wanted} 份数据中只有 ${ready} 份可用`,
+  "disk.survives": "一台服务器故障时，数据仍可使用",
+  "disk.fails": (server) => `${server ? `${server} ` : "那台服务器"}故障时，数据也无法使用`,
+  "disk.fact.room": "空间",
+  "disk.fact.usedBy": "用于",
+  "disk.fact.place": "存放位置",
+  "disk.fact.replicas": "副本",
+  "disk.eachReplica": (n, measured) => `${n} 个副本各有一个${measured ? "，上面是用量最高的" : ""}`,
+  "disk.usedBy": (service, path) => `${service} 的 ${path}`,
+  "disk.latestBackup": (at) => `最近的备份在${latinStart(at)}${at}`,
+  "disk.option.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台服务器各存一份`,
+  "disk.option.copiesHint": (grows) => `一台故障时仍可使用${grows ? "，之后可以扩容" : ""}`,
+  "disk.option.one": "只存在一台服务器",
+  "disk.option.oneHint": "读写较快，但服务器故障时无法使用",
+  "disk.option.other": (by) => `由 ${by} 提供`,
+  "disk.option.otherHint": "数据的保存方式由这个存储服务决定",
+  "disk.new.happens": "添加时会发生的事",
+  "disk.new.interrupts": (service) => `${service} 会短暂中断`,
+  "disk.new.rolls": (service) => `${service} 会逐一更换副本`,
+  "disk.new.empty": (path) => `新磁盘是空的，${path ? `${path} ` : "这个路径"}原有的文件不会搬过去`,
+  "disk.new.shared": "容量没有单独的上限，和服务器上的其他数据共用空间",
+  "disk.new.sameServer": (n) => `${n} 个副本共用这个磁盘，因此都要在同一台服务器上运行`,
+  "disk.delete": "删除磁盘",
+  "disk.delete.hint": "磁盘和里面的文件会一起删除",
+  "disk.delete.title": (disk) => `删除 ${disk}`,
+  "disk.delete.unused": (service, path) => `${service} 会读不到 ${path} 里的文件。`,
+  "disk.delete.restorable": (at) => `最近的备份在${latinStart(at)}${at}，之后可以从备份还原文件。`,
+  "disk.delete.noBackup": "这个磁盘没有备份。",
+  "disk.delete.backupUnknown": "无法得知这个磁盘有没有备份。",
+  "disk.delete.understood": (disk, kept) =>
+    kept ? `我了解服务会读不到 ${disk} 里的文件` : `我了解 ${disk} 里的文件会删除`,
+  "disk.delete.backUpFirst": "先备份",
   "storage.dataAfterDelete": (kept) =>
-    kept ? "删除卷后，数据仍会保留。" : "删除卷时，数据也会删除。",
+    kept ? "删除磁盘后，数据仍会保留。" : "删除磁盘时，数据也会删除。",
 
   "palette.title": "命令面板",
   "palette.search": "跳转到项目、服务、副本或域名",
@@ -1607,7 +1669,7 @@ export const zhCN: Messages = {
     `此容器最多运行 ${most} 分钟，最后一个终端关闭 ${after} 分钟后就会删除。`,
   "confirm.toolsReused": "你的 kubectl 终端已在运行，会直接再次打开。",
   "confirm.labelVolume": (claim) =>
-    `给 ${claim} 加上标签和注解，之后只按此卷自己的定时备份，不会重启任何服务。`,
+    `给 ${claim} 加上标签和注解，之后只按此磁盘自己的定时备份，不会重启任何服务。`,
   "confirm.details": "把名称、描述和图标保存到 Namespace 上。",
   "confirm.warnRestricted": "之后检查变更时，会列出没有达到“严格”安全标准的服务。服务照常运行。",
   "confirm.buildLimits": "把构建内存和 CPU 保存到 Namespace 上。之后开始的构建会应用。",
@@ -1900,16 +1962,16 @@ export const zhCN: Messages = {
   "plan.outcome.up.count": (n) => `${n} 个不中断`,
   "plan.effect.recreate": "先停止所有副本，再启动新的",
   "plan.effect.onDelete": "旧副本删除后才更新",
-  "plan.effect.dataStays": "数据保留在卷上",
-  "plan.cost.dataStaysOne": (name, paths) => `${name} 在 ${paths} 的数据会保留在卷上。`,
+  "plan.effect.dataStays": "数据保留在磁盘上",
+  "plan.cost.dataStaysOne": (name, paths) => `${name} 在 ${paths} 的数据会保留在磁盘上。`,
   "plan.cost.dataStays": (n) =>
-    n === 1 ? "卷上的数据会保留。" : `有卷的 ${n} 个服务，数据都会保留。`,
+    n === 1 ? "磁盘上的数据会保留。" : `有磁盘的 ${n} 个服务，数据都会保留。`,
   "plan.cost.undo": "应用后，可在通知中点击“撤销”调回原来的副本数。",
   "risk.interrupts": (names) => `${names} 替换副本时可能短暂中断。`,
   "risk.scaleToZero": (names) => `${names} 会停止，在再次调高副本数之前不会提供服务。`,
   "risk.deletesKeys": "删除的值无法在此处恢复。",
   "risk.rollback": "目标版本之后对镜像、变量、资源等设置的更改都会撤销。",
-  "risk.storage": "卷无法缩小，添加或移动挂载点会替换副本。",
+  "risk.storage": "磁盘扩容后无法缩小，更改挂载路径会替换副本。",
   "risk.removesDomain": "移除域名后，访问该域名的请求不会再进入此项目。",
   "risk.opensPort": "互联网上任何人都能连接到此端口，Zeabur 不会要求密码。",
   "risk.deletes": "删除后无法撤销。",
@@ -1947,11 +2009,11 @@ export const zhCN: Messages = {
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 读取配置文件或机密变量：回滚不会改动这些内容。`,
   "warn.storageClassUnknown": (claim: string) =>
-    `无法读取卷（${claim}）的 StorageClass：能否扩容由集群决定。`,
+    `无法读取磁盘（${claim}）的 StorageClass：能否扩容由集群决定。`,
   "warn.readWriteOnceShared": (workload: string) =>
-    `${workload} 有多个副本，但 ReadWriteOnce 卷只能挂在一个节点上，其他节点上的副本会无法启动。`,
+    `${workload} 有多个副本，但这个磁盘只能在一台服务器上使用，其他服务器上的副本会无法启动。`,
   "warn.readWriteOncePodShared": (workload: string) =>
-    `${workload} 有多个副本，但 ReadWriteOncePod 卷一次只能给一个副本使用，其他副本会无法启动。`,
+    `${workload} 有多个副本，但这个磁盘（ReadWriteOncePod）一次只能给一个副本使用，其他副本会无法启动。`,
   "warn.deletesDependents": (owner: string, names: string) =>
     `也会删除 ${owner} 拥有的对象：${names}。`,
   "warn.deletesOwned": (owner: string, names: string) =>
@@ -1968,16 +2030,15 @@ export const zhCN: Messages = {
   "warn.madeUnlisted":
     "你没有权限列出 Zeabur 为此数据库创建的所有对象，部分对象可能留下。请集群管理员删除剩下的对象。",
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 会启动新的副本替代 ${pod}。`,
-  "warn.claimDataDeleted": (claim: string, volume: string) =>
-    `集群会删除卷（${claim}）的数据：PersistentVolume ${volume} 的回收策略是 Delete。`,
+  "warn.claimDataDeleted": (claim: string, _volume: string) => `磁盘 ${claim} 里的文件会一起删除。`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
-    `卷（${claim}）的数据会留在 PersistentVolume ${volume}（回收策略 Retain），管理员移除之前都会保留。`,
+    `磁盘 ${claim} 里的文件不会删除，会以 ${volume} 留在集群中，直到管理员移除。`,
   "warn.claimDataUnlessRetained": (claim: string) =>
-    `卷（${claim}）的数据会一起删除；集群设置为保留时，管理员还能恢复。`,
+    `磁盘 ${claim} 里的文件会一起删除。如果集群设置为保留，管理员还能恢复文件。`,
   "warn.stillUsed": (name: string, names: string) =>
     `${names} 仍在读取 ${name}：删除后，新的副本无法启动。`,
   "warn.claimStillMounted": (name: string, names: string) =>
-    `${names} 仍挂载卷（${name}）：没有副本使用之后，Kubernetes 才会移除。`,
+    `${names} 仍挂载磁盘（${name}）：没有副本使用之后，Kubernetes 才会移除。`,
   "warn.ingressOpened": (names: string) => `不再隔离：${names} 会接受任何来源的流量。`,
   "warn.egressOpened": (names: string) => `不再限制：${names} 可以把流量发送到任何地方。`,
   "warn.connectionsOpened": (pairs: string) => `恢复允许：${pairs}。`,
@@ -2052,18 +2113,18 @@ export const zhCN: Messages = {
   "confirm.rollback": (revision) =>
     `修订版本 ${revision} 之后对镜像、变量、资源等设置的更改都会撤销。`,
   "confirm.notRolledBack": "回滚不会改动配置文件和机密变量的内容。",
-  "confirm.noShrink": "卷扩容后就无法缩小。",
-  "confirm.addVolume": (size, service) => `${service} 会新增一个 ${size} 的卷。`,
+  "confirm.noShrink": "磁盘扩容后就无法缩小。",
+  "confirm.addVolume": (size, service) => `${service} 会新增一个 ${size} 的磁盘。`,
   "confirm.addVolumeIn": (size, service, container) =>
-    `${service} 会新增一个 ${size} 的卷，挂载到容器 ${container}。`,
+    `${service} 会新增一个 ${size} 的磁盘，挂载到容器 ${container}。`,
   "confirm.moveMount": (service, from, to) => `把 ${service} 的挂载从 ${from} 移到 ${to}。`,
   "confirm.readOnly": (path, service) => `把 ${service} 的 ${path} 设为只读。`,
   "confirm.writable": (path, service) => `把 ${service} 的 ${path} 设为可写。`,
   "confirm.mount": (service) => `修改 ${service} 的挂载。`,
   "confirm.removeVolume": (service, path) =>
-    `${service} 不再挂载 ${path}。卷和其中的数据会保留。要释放空间，请到“对象”删除对应的磁盘。`,
+    `${service} 不再挂载 ${path}。磁盘和其中的数据会保留。要释放空间，请到“对象”删除对应的磁盘。`,
   "confirm.swapClaim": (service, from, to) =>
-    `${service} 会先停止，再改为挂载卷 ${to}（替换 ${from}）并重启，期间会短暂无法使用。`,
+    `${service} 会先停止，再改为挂载磁盘 ${to}（替换 ${from}）并重启，期间会短暂无法使用。`,
   "confirm.probeSet.readiness": (service, check, period) =>
     `${check}成功之前，${service} 的副本不会收到流量（每 ${period} 秒检查一次）。`,
   "confirm.probeSet.liveness": (service, check, period, failures) =>
@@ -2166,13 +2227,13 @@ export const zhCN: Messages = {
   "action.removeDomain": "移除域名",
   "action.rollback": (revision) => `回滚到修订版本 ${revision}`,
   "action.grow": (size) => `扩容到 ${size}`,
-  "action.addVolume": "添加卷",
+  "action.addVolume": "添加磁盘",
   "action.saveMount": "保存挂载",
   "action.removeVariable": "移除变量",
-  "action.removeVolume": "移除卷",
-  "action.swapClaim": "改挂卷",
-  "action.deleteVolume": "删除卷",
-  "action.saveVolumes": "保存卷",
+  "action.removeVolume": "移除磁盘",
+  "action.swapClaim": "改挂磁盘",
+  "action.deleteVolume": "删除磁盘",
+  "action.saveVolumes": "保存磁盘",
   "action.saveHealthChecks": "保存健康检查",
   "action.scale": (replicas) => `调整为 ${replicas} 个副本`,
   "action.scaleMany": (n) => `调整 ${n} 个服务`,
@@ -2308,17 +2369,13 @@ export const zhCN: Messages = {
   "form.probePreset": (port: string) => `HTTP，端口 ${port}`,
   "form.requestAboveLimit": "保留量不能高于上限。",
   "form.computeBlocked": "修正计算资源后才能保存。",
-  "form.size": "大小",
-  "form.sizeHint": "只能扩容，不能缩小。",
   "form.readOnly": "只读",
-  "form.addVolume": "添加卷",
-  "form.volumeName": "名称",
-  "form.statefulVolumes": "StatefulSet 的卷在创建时就固定了。",
+  "form.statefulVolumes": "StatefulSet 的磁盘在创建时就固定了，无法添加或移除",
   "form.advanced": "高级",
   "form.claimName": "磁盘名称",
   "form.claimNameHint": "会创建新的磁盘，名称不能与已有的重复。",
   "form.accessMode": "访问模式",
-  "form.accessModeHint": "多节点模式需要存储支持。",
+  "form.accessModeHint": "多台服务器共用的模式需要存储支持。",
   "ops.managedEdit": (tool: string) => `由 ${tool} 管理，需要在 ${tool} 的来源修改`,
 
   // 编辑
@@ -2555,7 +2612,7 @@ export const zhCN: Messages = {
   "backups.settings.object": "定时任务",
   "backups.settings.provider": "备份工具",
   "backups.settings.keys": "存储密钥",
-  "backups.volume.inProject": "备份项目时，也会一并备份此卷。",
+  "backups.volume.inProject": "备份项目时，也会一并备份此磁盘。",
   "backups.paused": "已暂停",
   "backups.succeeded": "成功",
   "backups.partiallyFailed": "部分失败",
@@ -2564,9 +2621,9 @@ export const zhCN: Messages = {
   "backups.unknown": "未知",
   "backups.veleroVolumesNeedSnapshots": "卷数据需配合快照",
   "backups.scheduledOf": (scheduled, total) => `${scheduled}/${total} 有定时备份`,
-  "backups.volume.set": "备份此卷",
+  "backups.volume.set": "备份此磁盘",
   "backups.volume.body":
-    "会定时将此卷的文件复制到 S3 兼容存储。密钥和仓库密码保存在此项目的机密变量中，移除 Zeabur 后备份也会照常运行。",
+    "会定时将此磁盘的文件复制到 S3 兼容存储。密钥和仓库密码保存在此项目的机密变量中，移除 Zeabur 后备份也会照常运行。",
   "backups.volume.folderHint": (folder) => `留空时使用 ${folder}。`,
   "backups.volume.keepLast": "保留最新几份",
   "backups.volume.keepDaily": "每日备份保留天数",
@@ -2574,7 +2631,7 @@ export const zhCN: Messages = {
   "backups.volume.problem.keep": "请填整数：1 到 365 天、最新最多 100 份、最多 520 周。",
   "backups.volume.password": (secret) =>
     `Zeabur 会生成仓库密码，保存在机密变量 ${secret}。没有此密码就无法读取备份，请另外保存一份。`,
-  "backups.volume.root": "此服务以 root 运行，备份也以 root 运行，所以能读取卷中的每个文件。",
+  "backups.volume.root": "此服务以 root 运行，备份也以 root 运行，所以能读取磁盘中的每个文件。",
   "backups.volume.user": (user: number) =>
     `备份和服务一样以用户 ${user} 运行，符合“严格”安全级别。`,
   "backups.volume.imageUser":
@@ -2586,8 +2643,8 @@ export const zhCN: Messages = {
   "backups.volume.planStop": (claim) => `停止备份 ${claim}`,
   "backups.volume.stopSaid": (claim, secret) =>
     `不再备份 ${claim}。已完成的备份会留在存储桶中，机密变量 ${secret} 也会保留还原所需的密码。`,
-  "backups.volume.long": "此卷的名称超过 63 个字符，无法备份。",
-  "backups.volume.notInstalled": "此集群还不能备份卷，可请管理员安装需要的组件。",
+  "backups.volume.long": "此磁盘的名称超过 63 个字符，无法备份。",
+  "backups.volume.notInstalled": "此集群还不能备份磁盘，可请管理员安装需要的组件。",
   "backups.volume.openK8up": "打开组件",
   "backups.volume.planNow": (claim) => `立即备份 ${claim}`,
   "backups.volume.keeps": (list) => `保留${latinStart(list)}${list}`,
@@ -2603,13 +2660,13 @@ export const zhCN: Messages = {
   "volumeRestore.check": "还原失败时也可能显示完成，使用前先确认文件",
   "volumeRestore.swapTitle": (service, into) => `把 ${service} 改挂到 ${into}`,
   "volumeRestore.swapDowntime": (service) => `${service} 会先停止再启动，期间短暂无法使用。`,
-  "volumeRestore.keep": (claim) => `原来的卷 ${claim} 会继续保留，不需要时请删除。`,
+  "volumeRestore.keep": (claim) => `原来的磁盘 ${claim} 会继续保留，不需要时请删除。`,
   "volumeRestore.startTitle": (service) => `启动 ${service}`,
   "volumeRestore.inPlaceTitle": (claim) => `把 ${claim} 还原到原处`,
-  "volumeRestore.newTitle": (claim) => `从 ${claim} 的备份点创建新卷`,
+  "volumeRestore.newTitle": (claim) => `从 ${claim} 的备份点创建新磁盘`,
   "volumeRestore.asUser": "还原与备份以同一个用户身份运行。",
   "volumeRestore.warnRepo": "能还原的人，也能读取此项目备份仓库中的所有备份。",
-  "volumeRestore.name": "新卷名称",
+  "volumeRestore.name": "新磁盘名称",
   "volumeRestore.sameAs": (size, storageClass) =>
     `大小和存储类与原来相同：${size}、${storageClass}。`,
   "volumeRestore.badName": "只能用小写字母、数字和连字符，并且不能和原来的名称相同。",
@@ -3958,12 +4015,12 @@ export const zhCN: Messages = {
   "gate.action.changeConfig": "变更配置文件",
   "gate.action.changeDomains": "变更域名",
   "gate.action.createServices": "添加 Kubernetes Service",
-  "gate.action.changeStorage": "变更卷",
+  "gate.action.changeStorage": "变更磁盘",
   "gate.action.changeDatabases": "变更数据库",
   "gate.action.changeObjectStorage": "变更对象存储",
   "gate.action.backUpDatabases": "备份数据库",
-  "gate.action.backUpVolumes": "备份卷",
-  "gate.action.restoreVolumes": "还原卷",
+  "gate.action.backUpVolumes": "备份磁盘",
+  "gate.action.restoreVolumes": "还原磁盘",
   "gate.action.openTerminal": "打开终端",
   "gate.action.portForward": "转发端口",
   "gate.action.changeNetworkPolicies": "变更 NetworkPolicy",
@@ -4367,7 +4424,7 @@ export const zhCN: Messages = {
   "settings.group.source": "来源与版本",
   "settings.group.compute": "副本与资源",
   "settings.group.resources": "资源",
-  "settings.group.storage": "卷与定时任务",
+  "settings.group.storage": "磁盘与定时任务",
   "settings.group.run": "运行方式",
   "settings.group.name": "名称",
   "settings.group.nameAndDelete": "名称与删除",
@@ -4403,15 +4460,12 @@ export const zhCN: Messages = {
   "form.probeAsks": (how, port) => `端口 ${port} 的 ${how}`,
   "form.probeNow": (check, every, failures) =>
     `${check}，每 ${every} 秒检查一次，连续 ${failures} 次失败才算未通过`,
-  "storage.none": "没有挂载卷，重启后文件会丢失",
-  "storage.said.added": (path) => `添加卷 ${path}`,
-  "storage.said.removed": (path) => `卸载卷 ${path}`,
-  "storage.said.changed": (path, changes) => `卷 ${path}：${changes}`,
-  "storage.dropNew": "不添加",
-  "storage.unmounts": "应用后卸载，数据会保留",
-  "storage.unmount": "卸载卷",
-  "storage.unmountHint": "服务无法再读取这些文件，卷和数据仍保留在项目中",
-  "storage.editTitle": (path) => `编辑卷 ${path}`,
+  "storage.none": "没有磁盘，重启后文件会丢失",
+  "storage.said.removed": (path) => `卸载磁盘 ${path}`,
+  "storage.said.changed": (path, changes) => `磁盘 ${path}：${changes}`,
+  "storage.unmounts": "应用后卸载，文件会保留",
+  "storage.unmount": "卸载磁盘",
+  "storage.unmountHint": "服务会读不到这些文件，磁盘和文件仍保留在项目中",
   "buildSource.fromSource": "改用源代码构建",
   "stopBuilding.hint": "服务会继续使用当前的镜像",
   "stopBuilding.stop": "停止构建",
@@ -4981,11 +5035,11 @@ export const zhCN: Messages = {
   "preview.interrupts": "可能短暂中断。",
   "preview.dataLoss": "会丢失的数据",
   "preview.loss.claimDeleted": (claim, paths) =>
-    `会删除卷 ${claim}${paths ? `，以及 ${paths} 里的数据` : ""}。`,
+    `会删除磁盘 ${claim}${paths ? `，以及 ${paths} 里的数据` : ""}。`,
   "preview.loss.emptyDir": (name, volume, paths) =>
     `${name} 把 ${paths || volume} 放在临时空间，替换副本时会清空。`,
   "preview.loss.statefulSet": (name, claim) =>
-    `${name} 会一并删除从 ${claim} 创建的卷和里面的数据。`,
+    `${name} 会一并删除从 ${claim} 创建的磁盘和里面的数据。`,
   "preview.removals": "会移除的设置",
   "preview.removal": (path, name) => `会从 ${name} 移除 ${path}，当前是`,
   "preview.leftOut": "（你编辑时没有保留）",

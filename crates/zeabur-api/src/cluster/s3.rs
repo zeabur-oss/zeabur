@@ -266,6 +266,7 @@ pub(crate) struct Signed {
     method: rusty_s3::Method,
     url: url::Url,
     headers: Vec<(String, String)>,
+    first_byte: Duration,
 }
 
 impl Signed {
@@ -280,7 +281,14 @@ impl Signed {
             method: A::METHOD,
             url: action.sign(SIGNED_FOR),
             headers,
+            first_byte: FIRST_BYTE,
         }
+    }
+
+    /// Lets the gateway take up to `wait` to start answering, instead of [`FIRST_BYTE`].
+    pub(crate) const fn wait(mut self, wait: Duration) -> Self {
+        self.first_byte = wait;
+        self
     }
 
     /// Adds the header `name` outside the signature.
@@ -315,7 +323,7 @@ impl Gateway {
         let answer = tokio::select! {
             answer = self.client.request(request) => answer
                 .map_err(|e| Failed::Unreached(describe(&e)))?,
-            why = late(sent) => return Err(Failed::Unreached(why.to_owned())),
+            why = late(sent, signed.first_byte) => return Err(Failed::Unreached(why.to_owned())),
         };
         let (parts, body) = answer.into_parts();
         let answer = Answer::new(body);
@@ -418,9 +426,9 @@ impl std::fmt::Display for Said {
 }
 
 /// Ends when the gateway stops taking the body that `sent` follows for [`QUIET`], or does not
-/// answer within [`FIRST_BYTE`] of its last byte, and says which. The gateway answers an upload
+/// answer within `first_byte` of its last byte, and says which. The gateway answers an upload
 /// only after its last byte.
-async fn late(mut sent: tokio::sync::watch::Receiver<bool>) -> &'static str {
+async fn late(mut sent: tokio::sync::watch::Receiver<bool>, first_byte: Duration) -> &'static str {
     while !*sent.borrow_and_update() {
         match tokio::time::timeout(QUIET, sent.changed()).await {
             Err(_quiet) => return "the gateway stopped taking the request's bytes",
@@ -428,7 +436,7 @@ async fn late(mut sent: tokio::sync::watch::Receiver<bool>) -> &'static str {
             Ok(Ok(())) => {}
         }
     }
-    tokio::time::sleep(FIRST_BYTE).await;
+    tokio::time::sleep(first_byte).await;
     "the gateway did not answer in time"
 }
 
@@ -592,7 +600,7 @@ mod tests {
     async fn a_body_the_gateway_stops_taking_is_late() {
         let (mut body, sent) = Sending::new(vec![Bytes::from(vec![7_u8; 2 * FRAME])]);
         let start = tokio::time::Instant::now();
-        let waiting = tokio::spawn(late(sent));
+        let waiting = tokio::spawn(late(sent, FIRST_BYTE));
         tokio::time::sleep(QUIET / 2).await;
         let _first = body.frame().await;
         assert_eq!(
@@ -603,7 +611,10 @@ mod tests {
 
         let (_empty, sent) = Sending::new(Vec::new());
         let start = tokio::time::Instant::now();
-        assert_eq!(late(sent).await, "the gateway did not answer in time");
+        assert_eq!(
+            late(sent, FIRST_BYTE).await,
+            "the gateway did not answer in time"
+        );
         assert_eq!(start.elapsed(), FIRST_BYTE);
     }
 
