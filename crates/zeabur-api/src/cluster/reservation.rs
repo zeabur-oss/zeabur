@@ -42,8 +42,8 @@ use zeabur_plan::Write;
 use zeabur_plan::edit::guarded_edit;
 use zeabur_plan::json::read_at;
 use zeabur_plan::reservation::{
-    adjusted, admitted, database_stops, own_taint, reserving, same_mark, taint_node, with_taint,
-    with_tolerations,
+    adjusted, admitted, database_stops, keeps_running_pods, own_taint, reserving, same_mark,
+    taint_node, with_taint, with_tolerations,
 };
 
 use super::WIDE_LIMIT;
@@ -710,21 +710,21 @@ async fn edit(cluster: &dyn Cluster, edits: Vec<Edit>) -> Result<Vec<Edited>, Ap
 }
 
 /// Whether the service stops for a short time when a new template replaces its pods. `None` when
-/// the template replaces none now: a `CronJob`, or a workload whose pods change only once someone
-/// deletes them.
+/// it does not replace them all: a `CronJob`, or a workload that [`keeps_running_pods`].
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 fn stops_when_replaced(kind: &str, object: &Value) -> Result<Option<bool>, ApiError> {
+    if keeps_running_pods(object) {
+        return Ok(None);
+    }
     let Some(kind) = WorkloadKind::parse(kind) else {
         return Ok(database_stops(object));
     };
-    let (strategy, stops) = strategy(kind, object)?;
+    let (_, stops) = strategy(kind, object)?;
     let runs: Option<i32> = read_at(object, "/spec/replicas")?;
-    let replaces = !matches!(kind, WorkloadKind::Job | WorkloadKind::CronJob)
-        && strategy.as_deref() != Some("OnDelete")
-        && runs != Some(0);
+    let replaces = !matches!(kind, WorkloadKind::Job | WorkloadKind::CronJob) && runs != Some(0);
     Ok(replaces.then_some(stops))
 }
 

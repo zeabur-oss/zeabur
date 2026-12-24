@@ -188,6 +188,32 @@ fn set(object: &mut Value, pointer: &str, value: Value) {
     }
 }
 
+/// Whether some or all running pods of `object` stay when its pod template changes: it is paused,
+/// or its update strategy leaves pods for a person to replace. The fields are those of the built-in
+/// workloads and of the database operators.
+#[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+pub fn keeps_running_pods(object: &Value) -> bool {
+    let is_set = |at: &str| object.pointer(at) == Some(&Value::Bool(true));
+    let is_one_of = |at: &str, values: &[&str]| {
+        let text = object.pointer(at).and_then(Value::as_str);
+        text.is_some_and(|text| values.contains(&text))
+    };
+    let partition = object.pointer("/spec/updateStrategy/rollingUpdate/partition");
+    is_set("/spec/paused")
+        || is_set("/spec/suspend")
+        || is_set("/spec/unmanaged")
+        || is_one_of("/spec/updateStrategy/type", &["OnDelete", "Never"])
+        || is_one_of("/spec/updateStrategy", &["OnDelete"])
+        || is_one_of("/spec/statefulSetUpdateStrategy", &["OnDelete"])
+        || is_one_of("/spec/primaryUpdateStrategy", &["supervised"])
+        || partition.and_then(Value::as_i64).unwrap_or_default() > 0
+}
+
 /// Whether a database stops for a short time when its operator replaces its pods in place: it does
 /// with one replica. `None` when it runs no pod.
 #[must_use]
@@ -346,6 +372,31 @@ mod tests {
         assert!(!admitted(std::slice::from_ref(&one), &[own.clone(), gpu]));
         assert!(!admitted(&[one, Vec::new()], std::slice::from_ref(&own)));
         assert!(!admitted(&[], &[own]), "a kind without the field is not");
+    }
+
+    #[test]
+    fn a_paused_workload_and_one_updated_by_hand_keep_their_pods() {
+        for (spec, keeps) in [
+            (json!({"replicas": 1}), false),
+            (json!({"paused": true}), true),
+            (json!({"paused": false}), false),
+            (json!({"suspend": true}), true),
+            (json!({"updateStrategy": {"type": "OnDelete"}}), true),
+            (json!({"updateStrategy": {"type": "RollingUpdate"}}), false),
+            (
+                json!({"updateStrategy": {"rollingUpdate": {"partition": 1}}}),
+                true,
+            ),
+            (
+                json!({"updateStrategy": {"rollingUpdate": {"partition": 0}}}),
+                false,
+            ),
+            (json!({"updateStrategy": "OnDelete"}), true),
+            (json!({"updateStrategy": "SmartUpdate"}), false),
+            (json!({"primaryUpdateStrategy": "supervised"}), true),
+        ] {
+            assert_eq!(keeps_running_pods(&json!({"spec": spec})), keeps, "{spec}");
+        }
     }
 
     #[test]
