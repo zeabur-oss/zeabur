@@ -1056,7 +1056,7 @@ test("a service without a shell opens a debug terminal through a plan", async ({
 test("Networking shows the short address and the full one", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=networking`)
   const panel = page.getByRole("tabpanel", { name: "Networking" })
-  const network = panel.getByRole("region", { name: "Addresses", exact: true })
+  const network = panel.getByRole("region", { name: "Private addresses", exact: true })
   await expect(network.getByText(`${healthy}:80`, { exact: true })).toBeVisible()
   await expect(network).toContainText(`${healthy}.${namespace}.svc.cluster.local:80`)
 })
@@ -1068,22 +1068,23 @@ test("a domain waiting in the draft shows in the list, in the review, and goes w
   await page.goto(`${project}/services/Deployment/${healthy}?tab=networking`)
   const domains = page
     .getByRole("tabpanel", { name: "Networking" })
-    .getByRole("region", { name: "Public domains" })
-  await expect(domains).toContainText(`${healthy} has no public domain yet`)
+    .getByRole("region", { name: "Domains" })
+  await expect(domains).toContainText("No domain.")
   await domains.getByRole("button", { name: "Add domain" }).click()
-  await domains.getByRole("textbox", { name: "Domain" }).fill(host)
-  await domains.getByRole("button", { name: "Add to changes" }).click()
+  const adding = page.getByRole("dialog", { name: "Add domain" })
+  await adding.getByRole("textbox", { name: "Domain" }).fill(host)
+  await adding.getByRole("button", { name: "Add to changes" }).click()
   await expect(page.getByText("1 change pending")).toBeVisible()
-  const added = domains.getByRole("row").filter({ hasText: host })
+  const added = domains.getByRole("listitem").filter({ hasText: host })
   await expect(added).toContainText("New")
-  await expect(domains).not.toContainText("has no public domain yet")
+  await expect(domains).not.toContainText("No domain.")
   await review(page)
   const dialog = page.getByRole("dialog", { name: `Save changes to ${healthy}` })
   await expect(dialog).toContainText(host, { timeout: 15_000 })
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await expect(dialog).toHaveCount(0)
   await added.getByRole("button", { name: "Undo" }).click()
-  await expect(domains).toContainText(`${healthy} has no public domain yet`)
+  await expect(domains).toContainText("No domain.")
   await expect(page.getByText("1 change pending")).toHaveCount(0)
 })
 
@@ -1091,15 +1092,16 @@ test("a port opened on another external port lists its Service with the load bal
   page,
 }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=networking`)
-  const services = page
-    .getByRole("tabpanel", { name: "Networking" })
-    .getByRole("region", { name: "Addresses", exact: true })
-  await services.getByRole("button", { name: "Open a port" }).click()
+  const panel = page.getByRole("tabpanel", { name: "Networking" })
+  await panel.getByRole("button", { name: "Open a port" }).click()
   await page.getByRole("textbox", { name: "External port" }).fill("18045")
   await page.getByRole("button", { name: "Review changes", exact: true }).click()
   await confirmPlan(page, /^Open port \d+ of /, "Open port", "external port 18045")
-  const card = services.getByRole("listitem").filter({ hasText: `${healthy}-public-` })
-  await expect(card).toContainText("LoadBalancer", { timeout: 15_000 })
+  const card = panel
+    .getByRole("region", { name: "Open to the internet" })
+    .getByRole("listitem")
+    .filter({ hasText: `${healthy}-public-` })
+  await expect(card).toContainText("Load balancer", { timeout: 15_000 })
   await expect(card).toContainText(/Opens \S+ to the internet/)
   // Without a load balancer controller, the port waits for an address.
   await expect(card).toContainText(/:18045|Port 18045 waits/)
@@ -1116,7 +1118,6 @@ test("Networking shows who may reach a service, and a ready-made policy isolates
   await page.goto(`${project}/services/Deployment/${editor}?tab=networking`)
   const panel = page.getByRole("tabpanel", { name: "Networking" })
   await expect(panel.getByRole("heading", { name: /^Connection rules/ })).toBeVisible()
-  await expect(panel).toContainText("network plugin (CNI)")
   await panel.getByRole("button", { name: "Add rule" }).click()
   await page.getByRole("menuitem", { name: "Isolate this service" }).click()
   await confirmPlan(
@@ -1129,6 +1130,7 @@ test("Networking shows who may reach a service, and a ready-made policy isolates
     timeout: 15_000,
   })
   await expect(panel).toContainText("Blocked")
+  await expect(panel).toContainText("network plugin (CNI)")
 })
 
 test("a ready-made policy is undone from its toast, and deleted from Objects once its name is typed", async ({

@@ -1,37 +1,26 @@
 import { lazy, Suspense, useState, type ReactNode } from "react"
-import GlobeIcon from "~icons/ph/globe"
-import PlusIcon from "~icons/ph/plus"
+import CaretRightIcon from "~icons/ph/caret-right"
+import WarningIcon from "~icons/ph/warning"
 import XIcon from "~icons/ph/x"
 
 import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
-import { GateTip, useGate } from "@/components/gate"
+import { GateTip, useGate, type Gate } from "@/components/gate"
 import type { usePlanner } from "@/components/plan/planner"
-import type { Gate } from "@/components/gate"
 import { useT } from "@/i18n"
-import {
-  addressRows,
-  outside,
-  typeLabel,
-  type AddressKind,
-  type AddressRow as Row,
-} from "@/model/port-addresses"
+import { addressRows, isOutside, outside, type AddressRow } from "@/model/port-addresses"
 import { isOpened } from "@/model/public-ports"
 import type { Endpoint, OpenedPort, Service } from "@/model/service"
+import { Group, GroupAction, GroupRow } from "@/routes/service/group"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 
 const OpenPort = lazy(() => import("@/routes/service/open-port"))
 
 type Port = Schemas.Port
 type Close = (opens: OpenedPort) => void
-type T = ReturnType<typeof useT>
 
-const kindLabel = (t: T, kind: AddressKind): string => t(`addr.${kind}`)
-
-/** The Kubernetes Services of a service, each port with the addresses its Service type gives.
- * The Services the internet can reach come first. */
+/** The addresses other services use, and the ports open to the internet. */
 export function ServiceAddresses({
   project,
   service,
@@ -50,7 +39,9 @@ export function ServiceAddresses({
   const t = useT()
   const gate = useGate(project, "changeDomains")
   const [opening, setOpening] = useState(false)
-  const opened = endpoints.filter(isOpened)
+  // A Service that only opens a port of another one adds no private address of its own.
+  const inside = endpoints.filter((e) => !e.opens)
+  const open = endpoints.filter(outside)
   const openable = endpoints.filter((e) => !outside(e) && e.clusterIP !== "None")
   const workload = { kind: service.kind, name: service.name }
   const managed = !!service.provenance.tool
@@ -61,57 +52,76 @@ export function ServiceAddresses({
       changes: [{ op: "publicPort", workload, service: from, port, remove: true }],
     })
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-labelledby="net-services">
-      <SectionHeader
-        id="net-services"
-        title={t("addr.title")}
-        description={t("addr.about")}
-        action={
-          <GateTip gate={gate}>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={openable.length === 0 || managed}
-              onClick={() => setOpening(true)}
-            >
-              <PlusIcon aria-hidden="true" data-icon="inline-start" />
-              {t("ports.open")}
-            </Button>
-          </GateTip>
-        }
-      />
-      {refused}
-      {endpoints.length === 0 ? (
-        empty
-      ) : (
-        <ul className="flex flex-col divide-y divide-v2-border overflow-hidden rounded-xl border border-v2-border bg-card">
-          {[...endpoints.filter(outside), ...endpoints.filter((e) => !outside(e))].map((e) => (
-            <ServiceCard
-              key={e.name}
-              endpoint={e}
-              database={!!service.dataStore}
-              onClose={managed ? undefined : close}
-              gate={gate}
-            />
-          ))}
-        </ul>
-      )}
+    <>
+      <div className="flex min-w-0 flex-col gap-3">
+        {refused}
+        {endpoints.length === 0 && empty === null ? null : (
+          <Group
+            id="net-services"
+            title={t("addr.title")}
+            action={
+              <GateTip gate={gate}>
+                <GroupAction
+                  disabled={openable.length === 0 || managed}
+                  onClick={() => setOpening(true)}
+                >
+                  {t("ports.open")}
+                  <CaretRightIcon aria-hidden="true" className="size-3.5" />
+                </GroupAction>
+              </GateTip>
+            }
+          >
+            {endpoints.length === 0 ? (
+              empty
+            ) : (
+              <ul className="divide-y divide-main">
+                {inside.flatMap((e) =>
+                  e.ports.map((p) => (
+                    <PortRows
+                      key={`${e.name}/${p.port}/${p.protocol}`}
+                      endpoint={e}
+                      port={p}
+                      outside={false}
+                    />
+                  )),
+                )}
+              </ul>
+            )}
+          </Group>
+        )}
+      </div>
+      {open.length > 0 ? (
+        <Group id="net-open" title={t("addr.openTitle")}>
+          <ul className="divide-y divide-main">
+            {open.map((e) => (
+              <OpenService
+                key={e.name}
+                endpoint={e}
+                database={!!service.dataStore}
+                onClose={managed ? undefined : close}
+                gate={gate}
+              />
+            ))}
+          </ul>
+        </Group>
+      ) : null}
       {opening ? (
         <Suspense fallback={null}>
           <OpenPort
             project={project}
             service={service}
             endpoints={openable}
-            open={opened}
+            open={endpoints.filter(isOpened)}
             onClose={() => setOpening(false)}
           />
         </Suspense>
       ) : null}
-    </section>
+    </>
   )
 }
 
-function ServiceCard({
+/** A Service people outside the cluster can connect to, with the addresses that lead to it. */
+function OpenService({
   endpoint: e,
   database,
   onClose,
@@ -123,34 +133,34 @@ function ServiceCard({
   gate: Gate
 }) {
   const t = useT()
-  const reachable = outside(e)
-  const opens = e.opens
   return (
-    <li className="flex min-w-0 flex-col gap-2 px-4 py-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="truncate font-mono text-sm font-medium" translate="no">
-          {e.name}
-        </span>
-        <Badge variant="outline">{typeLabel(e)}</Badge>
-        {reachable ? (
-          <Badge variant={database ? "fail" : "warn"}>
-            <GlobeIcon aria-hidden="true" data-icon="inline-start" />
-            {database ? t("ports.databaseOpen") : t("addr.internet")}
-          </Badge>
-        ) : null}
-        {opens ? (
-          <span className="type-meta text-muted-foreground" translate="no">
-            {t("addr.opens", `${opens.service}:${opens.port}`)}
+    <li className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 items-center gap-3 px-4 pt-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="truncate text-sm font-medium text-main" translate="no">
+            {e.name}
           </span>
-        ) : null}
-        <span className="flex-1" />
-        {opens && onClose ? <CloseButton endpoint={e} onClose={onClose} gate={gate} /> : null}
+          {database ? (
+            <Badge variant="fail">
+              <WarningIcon aria-hidden="true" data-icon="inline-start" />
+              {t("ports.databaseOpen")}
+            </Badge>
+          ) : null}
+          {e.opens ? (
+            <span className="type-body text-secondary" translate="no">
+              {t("addr.opens", `${e.opens.service}:${e.opens.port}`)}
+            </span>
+          ) : null}
+        </div>
+        {e.opens && onClose ? <CloseButton endpoint={e} onClose={onClose} gate={gate} /> : null}
       </div>
-      {e.ports.map((p) => (
-        <PortAddresses key={`${p.port}/${p.protocol}`} endpoint={e} port={p} />
-      ))}
+      <ul>
+        {e.ports.map((p) => (
+          <PortRows key={`${p.port}/${p.protocol}`} endpoint={e} port={p} outside />
+        ))}
+      </ul>
       {e.ports.some((p) => p.nodePort) ? (
-        <p className="type-meta text-muted-foreground">{t("addr.nodeHint")}</p>
+        <p className="px-4 pb-3 text-xs text-secondary">{t("addr.nodeHint")}</p>
       ) : null}
     </li>
   )
@@ -183,44 +193,43 @@ function CloseButton({
   )
 }
 
-function PortAddresses({ endpoint: e, port: p }: { endpoint: Endpoint; port: Port }) {
-  const forwards = p.targetPort && p.targetPort !== String(p.port) ? ` → ${p.targetPort}` : ""
-  return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/40 px-3 py-2">
-      <span className="type-meta font-mono text-muted-foreground" translate="no">
-        {`${p.port}/${p.protocol}${forwards}`}
-      </span>
-      <dl className="flex min-w-0 flex-col gap-1">
-        {addressRows(e, p).map((row) => (
-          <AddressRow key={row.kind} row={row} />
-        ))}
-      </dl>
-    </div>
-  )
+/** The addresses of one port, a row each: the ones inside the cluster, or the ones outside. */
+function PortRows({
+  endpoint: e,
+  port: p,
+  outside: wanted,
+}: {
+  endpoint: Endpoint
+  port: Port
+  outside: boolean
+}) {
+  // The address already ends in the port, so only another protocol than TCP is worth a word.
+  const protocol = /^(UDP|SCTP)$/.test(p.protocol) ? p.protocol : undefined
+  return addressRows(e, p)
+    .filter((row) => isOutside(row.kind) === wanted)
+    .map((row) => <AddressLines key={row.kind} row={row} protocol={protocol} />)
 }
 
-/** One kind of address of a port, or what stands in while it has none. */
-function AddressRow({ row }: { row: Row }) {
+/** One kind of address of a port with who can use it, or what stands in while it has none. */
+function AddressLines({ row, protocol }: { row: AddressRow; protocol?: string }) {
   const t = useT()
-  return (
-    <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-      <dt className="w-36 shrink-0 type-meta text-muted-foreground">{kindLabel(t, row.kind)}</dt>
-      <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        {row.pending ? (
-          <span className="type-meta text-muted-foreground">
-            {t(row.pending.message, row.pending.port)}
-          </span>
-        ) : (
-          row.addresses.map((a) => (
-            <span key={a} className="flex min-w-0 items-center gap-1">
-              <code className="truncate font-mono text-sm" translate="no" title={a}>
-                {a}
-              </code>
-              <CopyButton value={a} />
-            </span>
-          ))
-        )}
-      </dd>
-    </div>
+  const who = (
+    <>
+      {t(`addr.${row.kind}`)}
+      {protocol ? <span className="ml-3 text-tertiary">{protocol}</span> : null}
+    </>
   )
+  if (row.pending)
+    return (
+      <li>
+        <GroupRow title={t(row.pending.message, row.pending.port)} sub={who} />
+      </li>
+    )
+  return row.addresses.map((address) => (
+    <li key={address}>
+      <GroupRow mono title={address} sub={who}>
+        <CopyButton value={address} of={address} />
+      </GroupRow>
+    </li>
+  ))
 }

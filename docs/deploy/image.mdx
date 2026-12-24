@@ -76,7 +76,7 @@ In the service's **Overview**, check that the replica is ready, then check **Log
 
 ![Example overview for talker with one ready replica and a reachable private address](../images/shots/service-connectivity.avif)
 
-If the service has a public domain, open its address from **Networking** and check that the app responds. For a private service, connect from another service in the cluster using the address under **Private network**.
+If the service has a public domain, open its address from **Networking** and check that the app responds. For a private service, connect from another service in the cluster using the address under **Private addresses**.
 
 When inspecting objects with kubectl, all objects Zeabur OSS creates have the label `app.kubernetes.io/name: <service-name>`:
 

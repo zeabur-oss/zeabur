@@ -54,7 +54,7 @@ export interface Overview {
 }
 
 /** Whether the first hop that fails on the way to `route` is the replicas' readiness. */
-const stopsAtReady = (route: Route) =>
+export const stopsAtReady = (route: Pick<Route, "status" | "hops">) =>
   route.status === "failed" && route.hops.find((h) => h.status === "failed")?.step === "ready"
 
 /** No ready replica answers nothing, whatever a check from outside says. */
