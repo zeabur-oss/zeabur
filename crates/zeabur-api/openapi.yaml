@@ -13294,6 +13294,18 @@ components:
           description: |-
             What is mounted is one file, not a folder: a ConfigMap's key mounted with `subPath`, say.
             The container says so; `false` while its files are not reached (`reader`).
+        items:
+          type:
+          - object
+          - "null"
+          description: |-
+            The key of `object` each file of the volume is made of, by the file's path in the volume.
+            Absent when every key is a file under its own name. A file that is not listed is made of
+            something else.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
         kind:
           $ref: "#/components/schemas/FileMountKind"
           description: What it is.

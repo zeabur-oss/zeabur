@@ -53,11 +53,18 @@ export function FileView(props: ViewProps) {
   )
 }
 
-/** The text being typed; nothing while the file is only shown. */
-function useTyped(original: string | undefined) {
-  const [text, setText] = useState<string>()
-  const changed = text !== undefined && text !== toLineFeeds(original ?? "")
-  return { text, setText, changed }
+/** The text being typed, and the file's text when the editor opened; nothing while the file is only
+ * shown. */
+function useTyped() {
+  const [typed, setTyped] = useState<{ original: string; text: string }>()
+  return {
+    original: typed?.original,
+    text: typed?.text,
+    changed: typed !== undefined && typed.text !== toLineFeeds(typed.original),
+    open: (original: string) => setTyped({ original, text: toLineFeeds(original) }),
+    type: (text: string) => setTyped((was) => (was ? { ...was, text } : was)),
+    close: () => setTyped(undefined),
+  }
 }
 
 /** The card both kinds of file share: the path, the actions, and the text or its editor. */
@@ -84,7 +91,7 @@ function Shown({
   children: ReactNode
 }) {
   const t = useT()
-  const { text, setText, changed } = typed
+  const { text, changed } = typed
   const leaving = useBlocker({
     shouldBlockFn: () => changed,
     enableBeforeUnload: () => changed,
@@ -101,12 +108,7 @@ function Shown({
             </>
           ) : (
             <>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={save.busy}
-                onClick={() => setText(undefined)}
-              >
+              <Button variant="ghost" size="sm" disabled={save.busy} onClick={typed.close}>
                 {t("plan.cancel")}
               </Button>
               <Button size="sm" disabled={!changed || save.busy} onClick={() => save.run(text)}>
@@ -127,7 +129,7 @@ function Shown({
               aria-label={t("files.contents", nameOf(path))}
               value={text}
               disabled={save.busy}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => typed.type(event.target.value)}
             />
           </div>
         )}
@@ -207,8 +209,8 @@ function PlainFile({ place, files, path, whose, mount, onOpen }: ViewProps & { m
   const t = useT()
   const preview = useQuery(previewQuery(place, path))
   const original = preview.data?.text ?? undefined
-  const typed = useTyped(original)
-  const save = useSaveFile(place, path, original ?? "", () => typed.setText(undefined))
+  const typed = useTyped()
+  const save = useSaveFile(place, path, typed.original ?? "", typed.close)
   const why = useGateReason()(useHereGate("openTerminal"))
   // A link may lead to a file of another mount.
   const holder = preview.data ? mountOf(files.mounts, preview.data.path) : mount
@@ -224,7 +226,7 @@ function PlainFile({ place, files, path, whose, mount, onOpen }: ViewProps & { m
       problem={<SaveFailed problem={save.problem} />}
       actions={
         <>
-          <EditFile text={edit} why={why} onText={typed.setText} />
+          <EditFile text={edit} why={why} onOpen={typed.open} />
           {preview.isError ? null : <Download place={place} path={path} />}
         </>
       }
@@ -241,17 +243,15 @@ function PlainFile({ place, files, path, whose, mount, onOpen }: ViewProps & { m
 function EditFile({
   text,
   why,
-  onText,
+  onOpen,
 }: {
   text?: string
   why?: string
-  onText: (text: string) => void
+  onOpen: (text: string) => void
 }) {
   const t = useT()
   if (text === undefined) return null
-  return (
-    <WriteButton why={why} label={t("files.editFile")} onClick={() => onText(toLineFeeds(text))} />
-  )
+  return <WriteButton why={why} label={t("files.editFile")} onClick={() => onOpen(text)} />
 }
 
 function NoText({ data }: { data?: Schemas.FilePreview }) {
@@ -310,6 +310,9 @@ function useWhyNot(project: string, source: Source, managed?: string) {
   return managed ? t("ops.managedEdit", managed) : reason
 }
 
+const valueAt = (values: Record<string, string>, key: string | undefined) =>
+  Object.entries(values).find(([name]) => name === key)?.[1]
+
 /** A file made of a ConfigMap's or Secret's key: saving is a reviewed change of the object. */
 function KeyFile({
   place,
@@ -326,12 +329,14 @@ function KeyFile({
   const [visible, setVisible] = useState(!secret)
   const data = useDataObject(place.project, source.kind, source.name, { enabled: visible })
   const key = keyOf(mount, path)
-  const original = new Map(Object.entries(data.values)).get(key)
+  const original = valueAt(data.values, key)
   const unreadable = visible && !data.pending && original === undefined
-  const typed = useTyped(original)
-  const { plan, dialog } = usePlanner(place.project, () => typed.setText(undefined), true)
+  const typed = useTyped()
+  const { plan, dialog } = usePlanner(place.project, typed.close, true)
   const why = useWhyNot(place.project, source, data.managed)
-  const save = (text: string) =>
+  const save = (text: string) => {
+    if (key === undefined) return
+    const value = withLineEndsOf(typed.original ?? "", text)
     void plan({
       title: t("title.data", kindName(t, source.kind), source.name),
       changes: [
@@ -339,10 +344,11 @@ function KeyFile({
           op: "data",
           kind: source.kind,
           name: source.name,
-          changes: [{ key, op: "set", value: withLineEndsOf(original ?? "", text) }],
+          changes: [{ key, op: "set", value }],
         },
       ],
     })
+  }
   return (
     <Shown
       files={files}
@@ -355,7 +361,7 @@ function KeyFile({
       actions={
         <>
           {secret ? <Reveal visible={visible} onVisible={setVisible} /> : null}
-          <EditFile text={original} why={why} onText={typed.setText} />
+          <EditFile text={original} why={why} onOpen={typed.open} />
           {unreadable ? (
             <Button variant="outline" size="sm" onClick={() => onEdit(source)}>
               {t("files.edit", source.name)}

@@ -54,6 +54,34 @@ test("a file is edited where it is shown, and typed text is not lost by leaving"
   await expect(panel(page).getByText(text)).toBeVisible()
 })
 
+test("saving does not replace a file that someone else changed, however often it is tried", async ({
+  page,
+}) => {
+  const address = `${web}?tab=files&path=/app&file=server.js`
+  const edit = async (tab: Page, text: string) => {
+    await tab.goto(address)
+    await panel(tab).getByRole("button", { name: "Edit file" }).click()
+    await panel(tab).getByRole("textbox").fill(text)
+  }
+  const save = (tab: Page) => panel(tab).getByRole("button", { name: "Save", exact: true })
+  await edit(page, `mine(${Date.now()})`)
+  const other = await page.context().newPage()
+  const theirs = `theirs(${Date.now()})`
+  await edit(other, theirs)
+  await save(other).click()
+  await expect(panel(other).getByText(theirs)).toBeVisible()
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const read = page.waitForResponse((answer) => answer.url().includes("/preview"))
+    await save(page).click()
+    await read
+    await expect(panel(page).getByRole("alert")).toContainText("The file changed")
+    await expect(save(page)).toBeEnabled()
+  }
+  await panel(page).getByRole("button", { name: "Cancel" }).click()
+  await expect(panel(page).getByText(theirs)).toBeVisible()
+})
+
 test("a config file's file is saved as a reviewed change of the config file", async ({ page }) => {
   await page.goto(`${web}?tab=files&path=/app/config&file=app.yaml`)
   await panel(page).getByRole("button", { name: "Edit file" }).click()

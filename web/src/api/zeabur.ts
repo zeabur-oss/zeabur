@@ -8171,6 +8171,14 @@ export const FileLost = {
 } as const
 
 /**
+ * The key of `object` each file of the volume is made of, by the file's path in the volume.
+ * Absent when every key is a file under its own name. A file that is not listed is made of
+ * something else.
+ * @nullable
+ */
+export type FileMountItems = { [key: string]: string } | null
+
+/**
  * What a mount is.
  */
 export type FileMountKind = (typeof FileMountKind)[keyof typeof FileMountKind]
@@ -8193,6 +8201,13 @@ export type FileMount = {
    * The container says so; `false` while its files are not reached (`reader`).
    */
   file: boolean
+  /**
+   * The key of `object` each file of the volume is made of, by the file's path in the volume.
+   * Absent when every key is a file under its own name. A file that is not listed is made of
+   * something else.
+   * @nullable
+   */
+  items?: FileMountItems
   /** What it is. */
   kind: FileMountKind
   lost?: FileLost | null

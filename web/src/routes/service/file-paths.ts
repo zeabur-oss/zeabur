@@ -62,9 +62,12 @@ export function sourceOf(mount: Mount | undefined): Source | undefined {
   return undefined
 }
 
-/** The key a file of a ConfigMap's or Secret's mount is made of, unless the mount renames it. */
-export const keyOf = (mount: Mount, path: string) =>
-  mount.path === path && mount.subPath ? mount.subPath : path.slice(mount.path.length + 1)
+/** The key of the ConfigMap or Secret behind `mount` that a file is made of, when known. */
+export function keyOf(mount: Mount, path: string): string | undefined {
+  const inMount = path.slice(mount.path.length + 1)
+  const inVolume = [mount.subPath, inMount].filter(Boolean).join("/")
+  return mount.items ? new Map(Object.entries(mount.items)).get(inVolume) : inVolume
+}
 
 /** A text area ends every line with `\n`; a file written with `\r\n` keeps its own ends. */
 export const toLineFeeds = (text: string) => text.replaceAll("\r\n", "\n")

@@ -22,7 +22,9 @@
 //!
 //! The limits are [`MAX_ENTRIES`], [`MAX_TRANSFER`] and [`MAX_PREVIEW`].
 
-use k8s_openapi::api::core::v1::{Pod, Volume};
+use std::collections::BTreeMap;
+
+use k8s_openapi::api::core::v1::{KeyToPath, Pod, Volume};
 use serde::Serialize;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
@@ -90,6 +92,11 @@ pub struct FileMount {
     /// or Secret's key, or a folder of a claim. Absent when the whole volume is mounted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub_path: Option<String>,
+    /// The key of `object` each file of the volume is made of, by the file's path in the volume.
+    /// Absent when every key is a file under its own name. A file that is not listed is made of
+    /// something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<BTreeMap<String, String>>,
     /// What is mounted is one file, not a folder: a ConfigMap's key mounted with `subPath`, say.
     /// The container says so; `false` while its files are not reached (`reader`).
     pub file: bool,
@@ -280,6 +287,36 @@ fn classify(volume: Option<&Volume>) -> (FileMountKind, Option<String>, bool) {
     }
 }
 
+/// The key of the volume's ConfigMap or Secret each file is made of, by path; `None` when every key
+/// is a file under its own name.
+fn items_of(volume: Option<&Volume>) -> Option<BTreeMap<String, String>> {
+    let by_path = |items: &Vec<KeyToPath>| {
+        items
+            .iter()
+            .map(|item| (item.path.clone(), item.key.clone()))
+            .collect()
+    };
+    let volume = volume?;
+    if let Some(secret) = &volume.secret {
+        return secret.items.as_ref().map(by_path);
+    }
+    if let Some(config) = &volume.config_map {
+        return config.items.as_ref().map(by_path);
+    }
+    let sources = volume.projected.as_ref()?.sources.as_deref()?;
+    let (_, object, _) = classify(Some(volume));
+    let items = sources.iter().find_map(|source| {
+        let secret = source.secret.as_ref().map(|s| (&s.name, &s.items));
+        let config = source.config_map.as_ref().map(|c| (&c.name, &c.items));
+        let (_, items) = secret
+            .or(config)
+            .filter(|(name, _)| Some(*name) == object.as_ref())?;
+        items.as_ref().map(by_path)
+    });
+    // A file of several sources may be made of any of them, so only the listed ones are known.
+    items.or_else(|| (sources.len() > 1).then(BTreeMap::new))
+}
+
 /// The mounts of `container` in `pod`, by path, then the image at `/`.
 #[must_use]
 pub fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
@@ -307,6 +344,7 @@ pub fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
                 object,
                 read_only: read_only || m.read_only == Some(true),
                 sub_path: m.sub_path.clone().or_else(|| m.sub_path_expr.clone()),
+                items: items_of(volume),
                 file: false,
                 lost: (kind == FileMountKind::EmptyDir).then_some(FileLost::Replaced),
             })
@@ -324,6 +362,7 @@ pub fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
             .and_then(|s| s.read_only_root_filesystem)
             == Some(true),
         sub_path: None,
+        items: None,
         file: false,
         lost: Some(FileLost::Restart),
     });
@@ -652,6 +691,8 @@ pub const LIMITS: FileLimits = FileLimits {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use serde_json::json;
 
     use super::{FileMountKind, FilePath, Pod, is_kernel, is_secret, mounts_of};
@@ -684,6 +725,41 @@ mod tests {
 
     fn path(p: &str) -> FilePath {
         FilePath::parse(p).unwrap()
+    }
+
+    #[test]
+    fn a_renamed_key_is_found_by_the_path_of_its_file() {
+        let pod: Pod = serde_json::from_value(json!({
+            "spec": {
+                "containers": [{"name": "web", "volumeMounts": [
+                    {"name": "all", "mountPath": "/all"},
+                    {"name": "picked", "mountPath": "/picked"},
+                    {"name": "mixed", "mountPath": "/mixed"}
+                ]}],
+                "volumes": [
+                    {"name": "all", "configMap": {"name": "web-config"}},
+                    {"name": "picked", "configMap": {"name": "web-config", "items": [
+                        {"key": "actual", "path": "config.yaml"}
+                    ]}},
+                    {"name": "mixed", "projected": {"sources": [
+                        {"configMap": {"name": "web-config"}},
+                        {"configMap": {"name": "shared-config"}}
+                    ]}}
+                ]
+            }
+        }))
+        .unwrap();
+        let mounts = mounts_of(&pod, "web");
+        let items = |p: &str| mounts.iter().find(|m| m.path == p).unwrap().items.clone();
+        assert_eq!(items("/all"), None);
+        assert_eq!(
+            items("/picked"),
+            Some(BTreeMap::from([(
+                "config.yaml".to_owned(),
+                "actual".to_owned()
+            )]))
+        );
+        assert_eq!(items("/mixed"), Some(BTreeMap::new()));
     }
 
     #[test]

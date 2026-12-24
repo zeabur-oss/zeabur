@@ -56,6 +56,9 @@ test("a file of a ConfigMap is one of its keys", () => {
   expect(sourceOf(folder)).toEqual({ kind: "ConfigMap", name: "web-files" })
   expect(keyOf(folder, "/app/config/app.yaml")).toBe("app.yaml")
   expect(keyOf(single, "/app/flags.json")).toBe("flags")
+  const renamed = { ...folder, items: { "app.yaml": "actual" } }
+  expect(keyOf(renamed, "/app/config/app.yaml")).toBe("actual")
+  expect(keyOf(renamed, "/app/config/actual")).toBeUndefined()
   expect(sourceOf(mount("/run/token", { kind: "secret" }))).toBeUndefined()
 })
 
