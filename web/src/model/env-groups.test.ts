@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import type { EnvRow, KeyRef } from "@/model/env-edit"
-import { groupVariables } from "@/model/env-groups"
+import { filterGroup, groupVariables } from "@/model/env-groups"
 import type { Service } from "@/model/service"
 
 const token: KeyRef = { kind: "Secret", name: "web-env", key: "TOKEN" }
@@ -69,4 +69,28 @@ test("variables are grouped by the object they are read from, config files first
 test("a row moved to a secret stays with the service's variables until it is saved", () => {
   const moved = row("PORT", { from: token, moved: true })
   expect(groupVariables({ containers: [] }, [moved]).own).toEqual([moved])
+})
+
+test("a filter leaves the object variables whose name, value or object it matches", () => {
+  const rows = [row("TOKEN", { from: token, was: { name: "TOKEN", value: "", from: token } })]
+  const { objects } = groupVariables({ containers }, rows)
+  const left = (needle: string, openId?: string) =>
+    objects.flatMap((group) => {
+      const { items, imports } = filterGroup(group, {
+        matches: (...words) => words.some((word) => word?.toLowerCase().includes(needle)),
+        keysOf: () => [{ name: "LOG_LEVEL", value: "debug" }],
+        valueOf: ({ key }) => (key === "password" ? "hunter2" : undefined),
+        openId,
+      })
+      return [
+        ...items.map((item) => ("env" in item ? item.env.name : item.name)),
+        ...imports.map(({ imported }) => imported.source.name),
+      ]
+    })
+  expect(left("token")).toEqual(["TOKEN"])
+  expect(left("hunter")).toEqual(["DB_PASSWORD"])
+  expect(left("debug")).toEqual(["shared"])
+  expect(left("web-env")).toEqual(["TOKEN"])
+  expect(left("nothing")).toEqual([])
+  expect(left("nothing", "TOKEN")).toEqual(["TOKEN"])
 })

@@ -69,3 +69,34 @@ export function groupVariables(
     system: given.filter(({ env }) => !objectOf(env.source)),
   }
 }
+
+/** What the filter leaves of an object's variables. The object's name matches all of them, and the
+ * open editor stays. */
+export function filterGroup(
+  { kind, name, rows, given, imports }: ObjectGroup,
+  {
+    matches,
+    keysOf,
+    valueOf,
+    openId,
+  }: {
+    matches: (...words: (string | null | undefined)[]) => boolean
+    /** Undefined while the object's keys are not read. */
+    keysOf: (imported: Schemas.ImportedEnv) => { name: string; value?: string }[] | undefined
+    valueOf: (ref: KeyRef) => string | undefined
+    openId?: string
+  },
+) {
+  const read = (key?: string | null) => (key ? valueOf({ kind, name, key }) : undefined)
+  return {
+    items: [
+      ...rows.filter((row) => row.id === openId || matches(row.name, row.value, name)),
+      ...given.filter(({ env }) => matches(env.name, name, read(env.source.key))),
+    ],
+    imports: imports.filter(
+      ({ imported }) =>
+        matches(imported.prefix, name) ||
+        keysOf(imported)?.some((entry) => matches(entry.name, entry.value)),
+    ),
+  }
+}

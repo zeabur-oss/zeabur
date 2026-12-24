@@ -10,7 +10,7 @@ import type { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import type { EnvRow } from "@/model/env-edit"
-import type { ObjectGroup } from "@/model/env-groups"
+import { filterGroup, type ObjectGroup } from "@/model/env-groups"
 import { importedKeys, overriddenBy, type ImportedKey } from "@/model/imported-keys"
 import { useVariables } from "@/routes/service/variable-context"
 import { GivenRow, Line, Name, Value, VariableRow } from "@/routes/service/variable-row"
@@ -99,6 +99,19 @@ export function OwnGroup({ rows }: { rows: EnvRow[] }) {
   )
 }
 
+/** The variables an import gives; undefined while its keys are not read. */
+function useImportedKeys() {
+  const { configMaps, secrets } = useVariables()
+  return (imported: Schemas.ImportedEnv) => {
+    const { kind, name = "" } = imported.source
+    return importedKeys(
+      imported,
+      kind === "ConfigMap" ? configMaps.get(name ?? "") : undefined,
+      kind === "Secret" ? secrets.states[name ?? ""]?.values : undefined,
+    )
+  }
+}
+
 /** The variables read from one ConfigMap or Secret. */
 export function ObjectFrame({
   group,
@@ -108,8 +121,15 @@ export function ObjectFrame({
   planner: ReturnType<typeof usePlanner>
 }) {
   const t = useT()
-  const { secrets, readSecrets, openObject } = useVariables()
-  const { kind, name, rows, given, imports } = group
+  const { editor, secrets, readSecrets, openObject, matches, valueOf } = useVariables()
+  const { kind, name } = group
+  const { items, imports } = filterGroup(group, {
+    matches,
+    keysOf: useImportedKeys(),
+    valueOf,
+    openId: editor.openId,
+  })
+  if (items.length + imports.length === 0) return null
   const secret = kind === "Secret"
   const edit = t(secret ? "vars.editSecret" : "vars.editConfig")
   return (
@@ -145,8 +165,8 @@ export function ObjectFrame({
         </span>
       }
     >
-      {rows.length + given.length > 0 ? (
-        <ByContainer items={[...rows, ...given]}>
+      {items.length > 0 ? (
+        <ByContainer items={items}>
           {(item) =>
             "env" in item ? (
               <GivenRow key={`${item.container}/${item.env.name}`} {...item} />
@@ -223,19 +243,15 @@ function StopMenu({
 /** Why a variable an import gives is not used, when another source sets that name. */
 function useUnused(container: string, imported: Schemas.ImportedEnv) {
   const t = useT()
-  const { service, configMaps, secrets } = useVariables()
+  const { service } = useVariables()
+  const keysOf = useImportedKeys()
   const own = service.containers.find((c) => c.name === container)
   const all = own?.importedEnv ?? []
   const names = new Set((own?.env ?? []).map((env) => env.name))
-  const imports = all.map((other) => {
-    const name = other.source.name ?? ""
-    const keys = importedKeys(
-      other,
-      other.source.kind === "ConfigMap" ? configMaps.get(name) : undefined,
-      other.source.kind === "Secret" ? secrets.states[name]?.values : undefined,
-    )
-    return { source: sourceWords(t, other.source, true), names: keys?.map((k) => k.name) }
-  })
+  const imports = all.map((other) => ({
+    source: sourceWords(t, other.source, true),
+    names: keysOf(other)?.map((k) => k.name),
+  }))
   return (variable: string) => {
     const by = overriddenBy(variable, all.indexOf(imported), names, imports)
     if (!by) return undefined
@@ -252,14 +268,9 @@ function ImportedRows({
   imported: Schemas.ImportedEnv
 }) {
   const t = useT()
-  const { configMaps, secrets, matches } = useVariables()
+  const { matches } = useVariables()
   const unused = useUnused(container, imported)
-  const { kind, name = "" } = imported.source
-  const keys = importedKeys(
-    imported,
-    kind === "ConfigMap" ? configMaps.get(name ?? "") : undefined,
-    kind === "Secret" ? secrets.states[name ?? ""]?.values : undefined,
-  )
+  const keys = useImportedKeys()(imported)
   const pending = imported.pendingRestart ? <PendingMark pending={imported.pendingRestart} /> : null
   if (!keys)
     return (
@@ -270,7 +281,7 @@ function ImportedRows({
       />
     )
   return keys
-    .filter((entry) => matches(entry.name, entry.value, name))
+    .filter((entry) => matches(entry.name, entry.value, imported.prefix, imported.source.name))
     .map((entry) => (
       <ImportedRow key={entry.key} entry={entry} unused={unused(entry.name)} pending={pending} />
     ))
@@ -310,10 +321,12 @@ function ImportedRow({
 /** The variables Kubernetes fills in for each replica. */
 export function SystemGroup({ items }: { items: { container: string; env: Schemas.EnvVar }[] }) {
   const t = useT()
-  if (items.length === 0) return null
+  const { matches } = useVariables()
+  const shown = items.filter(({ env }) => matches(env.name))
+  if (shown.length === 0) return null
   return (
     <Group id="vars-system" title={t("vars.fromCluster")}>
-      <ByContainer items={items}>
+      <ByContainer items={shown}>
         {(item) => <GivenRow key={`${item.container}/${item.env.name}`} {...item} />}
       </ByContainer>
     </Group>
