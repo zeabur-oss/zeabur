@@ -36,14 +36,20 @@ export function PartNav<Part extends string>({
   )
 }
 
-/** One part of a Settings page: the anchor its link scrolls to, also when the page opens on it. */
-export function Part({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+/** Scrolls to the element when the URL names it. It can mount after its data or code loads, later
+ * than the page's own effects run. */
+export function useAnchor<E extends HTMLElement>(id: string) {
   const hash = useLocation({ select: (l) => l.hash })
-  const ref = useRef<HTMLElement>(null)
-  // The parts mount after their data loads, later than the page's own effect runs.
+  const ref = useRef<E>(null)
   useEffect(() => {
     if (hash === id) ref.current?.scrollIntoView({ block: "start" })
   }, [hash, id])
+  return ref
+}
+
+/** One part of a Settings page: the anchor its link scrolls to, also when the page opens on it. */
+export function Part({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  const ref = useAnchor<HTMLElement>(id)
   return (
     <section ref={ref} id={id} aria-label={label} className="scroll-mt-6">
       {children}

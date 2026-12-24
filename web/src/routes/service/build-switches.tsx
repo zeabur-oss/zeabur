@@ -1,175 +1,119 @@
 // What happens after a push or an upload: whether a new build goes live, and whether the agent plans
-// again. Each switch plans at once.
+// again.
 import { useQuery } from "@tanstack/react-query"
-import type { ReactNode } from "react"
 
 import { capabilitiesQuery } from "@/api/queries"
-import { GateTip, useHereGate } from "@/components/gate"
-import { InstallAlert } from "@/components/install-alert"
-import { usePlanner } from "@/components/plan/planner"
-import { Sheet } from "@/components/section"
+import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
+import { ReadOnlySettings, SettingSwitch } from "@/components/setting-rows"
+import { KeelRow } from "@/routes/service/keel-row"
 import { useT } from "@/i18n"
 import { foreignPolicy, newBuildsUpdate, takesNewBuilds, type Build } from "@/model/builds"
 import { missingKeel } from "@/model/git-service"
 import { isTask, type Service } from "@/model/service"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Switch } from "@zeabur-oss/design-system/components/switch"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
-type Plan = ReturnType<typeof usePlanner>["plan"]
-
-export function BuildSwitches({
-  project,
-  service,
-  build,
-  keelWebhook,
-}: {
-  project: string
-  service: Service
+interface Props {
   build: Build
-  keelWebhook: string
-}) {
-  const planner = usePlanner(project, undefined, true)
-  const automatic = !isTask(service.kind)
-  const agent = build.builder === "agent"
-  if (!automatic && !agent) return null
-  return (
-    <Sheet>
-      {automatic ? (
-        <AutoUpdate
-          service={service}
-          build={build}
-          keelWebhook={keelWebhook}
-          managed={service.provenance.tool ?? undefined}
-          plan={planner.plan}
-        />
-      ) : null}
-      {agent ? <FreshPlan build={build} plan={planner.plan} /> : null}
-      {planner.dialog}
-    </Sheet>
-  )
+  /** The Build's name, when the service has several. */
+  name?: string
 }
 
-function Row({
-  id,
-  label,
-  hint,
-  control,
-}: {
-  id: string
-  label: string
-  hint: string
-  control: ReactNode
+export function BuildSwitches({
+  service,
+  keelWebhook,
+  managed,
+  ...props
+}: Props & {
+  service: Service
+  keelWebhook: string
+  /** Whether the workload cannot be changed here. */
+  managed: boolean
 }) {
   return (
-    <div className="flex items-start gap-3 px-5 py-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h3 id={id} className="text-sm font-medium">
-          {label}
-        </h3>
-        <p className="text-sm text-secondary">{hint}</p>
-      </div>
-      {control}
-    </div>
+    <>
+      {isTask(service.kind) ? null : (
+        // It writes the workload; the plan's switch writes the Build, which is an object of its own.
+        <ReadOnlySettings value={managed}>
+          <AutoUpdate service={service} keelWebhook={keelWebhook} {...props} />
+        </ReadOnlySettings>
+      )}
+      {props.build.builder === "agent" ? <FreshPlan service={service} {...props} /> : null}
+    </>
   )
 }
 
 function AutoUpdate({
   service,
   build,
+  name,
   keelWebhook,
-  managed,
-  plan,
-}: {
-  service: Service
-  build: Build
-  keelWebhook: string
-  managed?: string
-  plan: Plan
-}) {
+}: Props & { service: Service; keelWebhook: string }) {
   const t = useT()
-  const toggleGate = useHereGate("changeServices")
   const capabilities = useQuery({ ...capabilitiesQuery, retry: false })
   const missing = missingKeel(capabilities.data?.items)
-  const on = takesNewBuilds(service)
+  const now = takesNewBuilds(service)
+  const { before, value: on, set } = useEdit(now)
   const policy = foreignPolicy(service)
-  const toggle = (enabled: boolean) =>
-    plan({
-      title: t(enabled ? "title.autoUpdateOn" : "title.autoUpdateOff", service.name),
-      changes: [
-        {
-          op: "autoUpdate",
-          workload: { kind: service.kind, name: service.name },
-          update: newBuildsUpdate(build, enabled, keelWebhook),
+  const workload = { kind: service.kind, name: service.name }
+  useHold(
+    `new-builds:${build.name}`,
+    on === before
+      ? undefined
+      : {
+          changes: [
+            { op: "autoUpdate", workload, update: newBuildsUpdate(build, on, keelWebhook) },
+          ],
+          part: "build",
+          said: [t(on ? "draft.turnOn" : "draft.turnOff", t("builds.autoUpdate"))],
+          scope: { ops: ["autoUpdate"], workload },
         },
-      ],
-    })
-  const control = (
-    <Switch
-      checked={on}
-      disabled={!!managed || (!!missing && !on)}
-      onCheckedChange={toggle}
-      aria-labelledby={`auto-update-${build.name}`}
-    />
   )
   return (
-    <div>
-      <Row
-        id={`auto-update-${build.name}`}
-        label={t("builds.autoUpdate")}
-        hint={policy ? t("builds.autoUpdatePolicy", policy) : t("builds.autoUpdateHint")}
-        control={
-          managed ? (
-            <Tooltip content={t("builds.managedDeploy", managed)}>
-              <span>{control}</span>
-            </Tooltip>
-          ) : (
-            <GateTip gate={toggleGate}>{control}</GateTip>
-          )
-        }
-      />
+    <>
+      {missing && !now ? null : (
+        <SettingSwitch
+          label={t("builds.autoUpdate")}
+          container={name}
+          hint={policy ? t("builds.autoUpdatePolicy", policy) : t("builds.autoUpdateHint")}
+          checked={on}
+          onChange={set}
+        />
+      )}
       {missing ? (
-        <div className="px-5 pb-4">
-          {missing.install ? (
-            <InstallAlert
-              variant="info"
-              text={t("builds.keelMissing")}
-              components={[missing.install]}
-            />
-          ) : (
-            <Alert variant="info">
-              <AlertDescription>{t("builds.keelUnavailable")}</AlertDescription>
-            </Alert>
-          )}
-        </div>
+        <KeelRow
+          label={t(now ? "imageUpdates.keelLabel" : "builds.autoUpdate")}
+          container={name}
+          missing={t("builds.keelMissing")}
+          unavailable={t("builds.keelUnavailable")}
+          install={missing.install}
+        />
       ) : null}
-    </div>
+    </>
   )
 }
 
 /** The switch that makes every build plan again. */
-function FreshPlan({ build, plan }: { build: Build; plan: Plan }) {
+function FreshPlan({ service, build, name }: Props & { service: Service }) {
   const t = useT()
-  const gate = useHereGate("build")
-  const toggle = (fresh: boolean) =>
-    plan({
-      title: t(fresh ? "title.freshPlanOn" : "title.freshPlanOff", build.name),
-      changes: [{ op: "buildOptions", build: build.name, freshPlan: fresh }],
-    })
+  const { before, value: fresh, set } = useEdit(!!build.freshPlan)
+  useHold(
+    `fresh-plan:${build.name}`,
+    fresh === before
+      ? undefined
+      : {
+          changes: [{ op: "buildOptions", build: build.name, freshPlan: fresh }],
+          part: "build",
+          said: [t(fresh ? "draft.turnOn" : "draft.turnOff", t("builds.agent.fresh"))],
+          scope: { ops: ["buildOptions"], workload: { kind: service.kind, name: service.name } },
+        },
+  )
   return (
-    <Row
-      id={`fresh-${build.name}`}
+    <SettingSwitch
       label={t("builds.agent.fresh")}
+      container={name}
       hint={t("builds.agent.freshHint")}
-      control={
-        <GateTip gate={gate}>
-          <Switch
-            checked={!!build.freshPlan}
-            onCheckedChange={toggle}
-            aria-labelledby={`fresh-${build.name}`}
-          />
-        </GateTip>
-      }
+      checked={fresh}
+      onChange={set}
     />
   )
 }

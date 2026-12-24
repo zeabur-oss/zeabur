@@ -1,16 +1,16 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
-import PlusIcon from "~icons/ph/plus"
 
 import { projectQuery } from "@/api/queries"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { FormField, TrimmedInput } from "@/components/form-field"
-import { GateNote, GateTip, useGate } from "@/components/gate"
 import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
+import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { describeCron } from "@/lib/cron"
 import { serviceLink } from "@/lib/place"
@@ -18,10 +18,8 @@ import { fits } from "@/model/rules"
 import type { Service } from "@/model/service"
 import { ContainerField } from "@/routes/service/container-field"
 import { TaskWhen, zoned } from "@/routes/service/task-runs"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
+import { CardRow } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 type Concurrency = Schemas.TaskConcurrency
@@ -32,54 +30,40 @@ const KEPT = rules["Change.scheduleTask.keepSucceeded"]
 const keepable = (value: string) => /^\d+$/.test(value) && Number(value) <= KEPT.maximum
 
 /** The tasks made from a service, and the way to add one. */
-export function TasksSection({ project, service }: { project: string; service: Service }) {
+export function TaskRows({ project, service }: { project: string; service: Service }) {
   const t = useT()
-  const gate = useGate(project, "changeServices")
   const [adding, setAdding] = useState(false)
   const tasks = (useQuery(projectQuery(project)).data?.services ?? []).filter(
     (s) => s.kind === "CronJob" && s.schedule?.taskOf === service.name,
   )
   return (
-    <section aria-labelledby="tasks-title" className="flex flex-col gap-3">
-      <SectionHeader id="tasks-title" title={t("part.tasks")} description={t("tasks.hint")} />
-      <GateNote gate={gate} />
-      <Card variant="list">
-        {tasks.map((task) => (
-          <CardRow
-            key={task.name}
-            label={
-              <Link
-                {...serviceLink(project, task)}
-                className="type-mono outline-none hover:underline focus-visible:underline"
-                translate="no"
-              >
-                {task.name}
-              </Link>
-            }
-            description={task.schedule ? <TaskWhen schedule={task.schedule} /> : undefined}
-          />
-        ))}
+    <>
+      <SettingRow
+        label={t("part.tasks")}
+        hint={tasks.length === 0 ? t("tasks.noneHint") : t("tasks.hint")}
+        value={tasks.length === 0 ? t("tasks.none") : undefined}
+      >
+        <SettingButton onClick={() => setAdding(true)}>{t("tasks.add")}</SettingButton>
+      </SettingRow>
+      {tasks.map((task) => (
         <CardRow
-          label={tasks.length === 0 ? t("tasks.none") : t("tasks.another")}
-          description={tasks.length === 0 ? t("tasks.noneHint") : undefined}
-        >
-          <GateTip gate={gate}>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!gate.open}
-              onClick={() => setAdding(true)}
+          key={task.name}
+          label={
+            <Link
+              {...serviceLink(project, task)}
+              className="type-mono outline-none hover:underline focus-visible:underline"
+              translate="no"
             >
-              <PlusIcon aria-hidden="true" />
-              {t("tasks.add")}
-            </Button>
-          </GateTip>
-        </CardRow>
-      </Card>
+              {task.name}
+            </Link>
+          }
+          description={task.schedule ? <TaskWhen schedule={task.schedule} /> : undefined}
+        />
+      ))}
       {adding ? (
         <ScheduleTaskDrawer project={project} service={service} onClose={() => setAdding(false)} />
       ) : null}
-    </section>
+    </>
   )
 }
 
@@ -212,24 +196,10 @@ function ScheduleTaskDrawer({
   )
 }
 
-/** A CronJob's schedule and how it runs; edits wait in the draft. */
-export function ScheduleSection({ project, service }: { project: string; service: Service }) {
-  const t = useT()
-  const gate = useGate(project, "changeServices")
+/** A CronJob's schedule and how it runs. */
+export function ScheduleRow({ service }: { service: Service }) {
   const current = service.schedule
-  if (!current) return null
-  const disabled = !!service.provenance.tool || !gate.open
-  return (
-    <section aria-labelledby="schedule-title" className="flex flex-col gap-3">
-      <SectionHeader
-        id="schedule-title"
-        title={t("part.schedule")}
-        description={t("tasks.settingsHint")}
-      />
-      {service.provenance.tool ? null : <GateNote gate={gate} />}
-      <ScheduleForm cronJob={service.name} current={current} disabled={disabled} />
-    </section>
-  )
+  return current ? <ScheduleSetting cronJob={service.name} current={current} /> : null
 }
 
 interface ScheduleValues {
@@ -250,13 +220,13 @@ const valuesOf = (current: Schemas.TaskSchedule): ScheduleValues => ({
   keepFailed: String(current.keepFailed),
 })
 
-/** The fields that differ from the CronJob, as one edit; `undefined` when none do. */
+/** The fields the person changed, as one edit; `undefined` when none are. */
 function scheduleEdit(
   cronJob: string,
-  current: Schemas.TaskSchedule,
+  before: ScheduleValues,
   values: ScheduleValues,
+  shell: boolean,
 ): Extract<Schemas.Change, { op: "editTask" }> | undefined {
-  const before = valuesOf(current)
   const trimmed = (key: keyof ScheduleValues) => values[key].trim()
   const changed = (key: keyof ScheduleValues) => trimmed(key) !== before[key]
   const edit = {
@@ -264,7 +234,7 @@ function scheduleEdit(
     cronJob,
     ...(changed("schedule") ? { schedule: trimmed("schedule") } : {}),
     ...(changed("zone") ? { timeZone: trimmed("zone") } : {}),
-    ...(current.command != null && changed("command") ? { command: trimmed("command") } : {}),
+    ...(shell && changed("command") ? { command: trimmed("command") } : {}),
     ...(changed("concurrency") ? { concurrency: values.concurrency } : {}),
     ...(changed("keepSucceeded") ? { keepSucceeded: Number(values.keepSucceeded) } : {}),
     ...(changed("keepFailed") ? { keepFailed: Number(values.keepFailed) } : {}),
@@ -272,70 +242,121 @@ function scheduleEdit(
   return Object.keys(edit).length > 2 ? edit : undefined
 }
 
-function ScheduleForm({
-  cronJob,
-  current,
-  disabled,
-}: {
-  cronJob: string
-  current: Schemas.TaskSchedule
-  disabled: boolean
-}) {
+function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schemas.TaskSchedule }) {
   const t = useT()
-  const [values, setValues] = useState(() => valuesOf(current))
-  const set = (key: keyof ScheduleValues) => (value: string) =>
-    setValues((v) => ({ ...v, [key]: value }))
+  const readOnly = useReadOnly()
+  const { before, value: values, set: setValues } = useEdit(valuesOf(current))
+  const [open, setOpen] = useState(false)
   const shell = current.command != null
-  const problems = {
-    ...taskProblems(t, { ...values, name: "task", command: shell ? values.command : "-" }),
-    name: undefined,
-  }
-  const edit = disabled ? undefined : scheduleEdit(cronJob, current, values)
+  const edit = readOnly ? undefined : scheduleEdit(cronJob, before, values, shell)
   useHold(
     "schedule",
     edit
       ? {
           changes: [edit],
-          blocked: Object.values(problems).some(Boolean) ? t("tasks.scheduleBlocked") : undefined,
+          said: [
+            t(
+              "draft.fromTo",
+              t("part.schedule"),
+              scheduleWords(t, before),
+              scheduleWords(t, values),
+            ),
+          ],
           scope: { ops: ["editTask"], workload: { kind: "CronJob", name: cronJob } },
         }
       : undefined,
   )
-  const shown = (message?: string) => (message ? [message] : [])
-  const words = describeCron(t, zoned(values.schedule.trim(), values.zone.trim()))
+  const problemsOf = (typed: ScheduleValues) => ({
+    ...taskProblems(t, {
+      ...typed,
+      name: "task",
+      command: shell ? typed.command : "-",
+    }),
+    name: undefined,
+  })
   return (
-    <form
-      aria-label={t("part.schedule")}
-      className="flex flex-col gap-4 rounded-xl border border-v2-border bg-card p-5"
-      onSubmit={(event) => event.preventDefault()}
+    <SettingRow
+      label={t("part.schedule")}
+      hint={
+        <>
+          {scheduleWords(t, values)}
+          {values.command ? (
+            <span className="block type-mono wrap-anywhere" translate="no">
+              {values.command}
+            </span>
+          ) : null}
+        </>
+      }
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <FormField
-          label={t("tasks.schedule")}
-          hint={words ?? t("tasks.scheduleHint")}
-          errors={shown(problems.schedule)}
+      <SettingButton
+        label={`${t("common.edit")} ${t("part.schedule")}`}
+        onClick={() => setOpen(true)}
+      >
+        {t("common.edit")}
+      </SettingButton>
+      {open ? (
+        <SettingDrawer
+          title={t("part.schedule")}
+          description={t("tasks.settingsHint")}
+          initial={values}
+          invalid={(typed) => Object.values(problemsOf(typed)).some(Boolean)}
+          onSave={setValues}
+          onClose={() => setOpen(false)}
         >
-          <Input
-            size="sm"
-            mono
-            value={values.schedule}
-            disabled={disabled}
-            autoComplete="off"
-            onChange={(event) => set("schedule")(event.target.value)}
-          />
-        </FormField>
-        <FormField label={t("tasks.zone")} hint={t("tasks.zoneHint")}>
-          <Input
-            size="sm"
-            mono
-            value={values.zone}
-            disabled={disabled}
-            placeholder="Etc/UTC"
-            autoComplete="off"
-            onChange={(event) => set("zone")(event.target.value)}
-          />
-        </FormField>
-      </div>
+          {(typed, set) => (
+            <ScheduleFields values={typed} shell={shell} problems={problemsOf(typed)} set={set} />
+          )}
+        </SettingDrawer>
+      ) : null}
+    </SettingRow>
+  )
+}
+
+const scheduleWords = (t: Translate, { schedule, zone }: ScheduleValues) =>
+  describeCron(t, zoned(schedule.trim(), zone.trim())) ?? [schedule, zone].filter(Boolean).join(" ")
+
+function ScheduleFields({
+  values,
+  shell,
+  problems,
+  set,
+}: {
+  values: ScheduleValues
+  /** Whether the task runs a command of its own, which can be changed. */
+  shell: boolean
+  problems: { schedule?: string; command?: string; keepSucceeded?: string; keepFailed?: string }
+  set: (patch: Partial<ScheduleValues>) => void
+}) {
+  const t = useT()
+  const shown = (message?: string) => (message ? [message] : [])
+  return (
+    <>
+      <FormField
+        label={t("tasks.schedule")}
+        hint={
+          describeCron(t, zoned(values.schedule.trim(), values.zone.trim())) ??
+          t("tasks.scheduleHint")
+        }
+        errors={shown(problems.schedule)}
+      >
+        <Input
+          size="sm"
+          mono
+          value={values.schedule}
+          autoComplete="off"
+          onChange={(event) => set({ schedule: event.target.value })}
+        />
+      </FormField>
+      <FormField label={t("tasks.zone")} hint={t("tasks.zoneHint")}>
+        <Input
+          size="sm"
+          mono
+          value={values.zone}
+          placeholder="Etc/UTC"
+          autoComplete="off"
+          onChange={(event) => set({ zone: event.target.value })}
+        />
+      </FormField>
       {shell ? (
         <FormField
           label={t("tasks.command")}
@@ -346,21 +367,17 @@ function ScheduleForm({
             size="sm"
             mono
             value={values.command}
-            disabled={disabled}
             autoComplete="off"
-            onChange={(event) => set("command")(event.target.value)}
+            onChange={(event) => set({ command: event.target.value })}
           />
         </FormField>
       ) : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <RunFields
-          values={values}
-          problems={problems}
-          disabled={disabled}
-          onChange={(key, value) => set(key)(value)}
-        />
-      </div>
-    </form>
+      <RunFields
+        values={values}
+        problems={problems}
+        onChange={(key, value) => set({ [key]: value })}
+      />
+    </>
   )
 }
 
@@ -368,12 +385,10 @@ function ScheduleForm({
 function RunFields({
   values,
   problems,
-  disabled,
   onChange,
 }: {
   values: Pick<ScheduleValues, "concurrency" | "keepSucceeded" | "keepFailed">
   problems: { keepSucceeded?: string; keepFailed?: string }
-  disabled?: boolean
   onChange: (key: "concurrency" | "keepSucceeded" | "keepFailed", value: string) => void
 }) {
   const t = useT()
@@ -384,7 +399,6 @@ function RunFields({
         size="sm"
         inputMode="numeric"
         value={values[key]}
-        disabled={disabled}
         onValue={(value) => onChange(key, value)}
       />
     </FormField>
@@ -395,7 +409,6 @@ function RunFields({
         <Select
           size="sm"
           value={values.concurrency}
-          disabled={disabled}
           onValueChange={(value) => onChange("concurrency", value)}
           items={(["forbid", "allow", "replace"] as const).map((value) => ({
             value,

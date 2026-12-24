@@ -76,8 +76,8 @@ const choice = <const T extends readonly string[]>(values: T) =>
 const flag = z.catch(
   z.optional(
     z.pipe(
-      z.union([z.boolean(), z.literal("true")]),
-      z.transform((value) => (value === false ? undefined : true)),
+      z.union([z.boolean(), z.literal(["true", "false"])]),
+      z.transform((value) => value === true || value === "true"),
     ),
   ),
   undefined,
@@ -89,8 +89,9 @@ interface ServiceSearch {
   /** The tab's own view when absent. */
   mode?: ServiceMode
   pod?: string
-  /** Logs of the run before the pod's last restart. */
-  previous?: true
+  /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
+   * absent. */
+  previous?: boolean
   /** `1h` when absent. */
   range?: Range
   /** Per replica when absent. */
@@ -127,15 +128,16 @@ interface StoreSearch<Tab> {
   /** Settings' YAML view; only with Settings. */
   mode?: "yaml"
   pod?: string
-  /** Logs of the run before the pod's last restart. */
-  previous?: true
+  /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
+   * absent. */
+  previous?: boolean
 }
 
 const storeFields = <Tab extends string>(
   tab: Tab | undefined,
   mode: "yaml" | undefined,
   pod: string | undefined,
-  previous: true | undefined,
+  previous: boolean | undefined,
 ): StoreSearch<Tab> => ({
   tab: tab === "overview" ? undefined : tab,
   mode: tab === "settings" ? mode : undefined,
@@ -260,8 +262,12 @@ export const modeSearch =
 
 export const podSearch =
   (pod?: string) =>
-  <S extends { pod?: string }>(previous: S) => ({ ...previous, pod: pod || undefined })
+  <S extends { pod?: string }>(search: S) => ({
+    ...search,
+    pod: pod || undefined,
+    previous: undefined,
+  })
 
 export const previousSearch =
-  (on: boolean) =>
-  <S extends object>(search: S) => ({ ...search, previous: on ? (true as const) : undefined })
+  (on?: boolean) =>
+  <S extends object>(search: S) => ({ ...search, previous: on })
