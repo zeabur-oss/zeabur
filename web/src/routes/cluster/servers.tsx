@@ -18,6 +18,7 @@ import { diskShare, memoryUsed } from "@/model/node-health"
 import { Forbidden, NotListed } from "@/routes/cluster/forbidden"
 import { ApiServerRow } from "@/routes/cluster/health"
 import { Section } from "@/routes/cluster/section"
+import { AddServer } from "@/routes/cluster/server-add"
 import { ServerCards, ServerList } from "@/routes/cluster/server-card"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
@@ -39,7 +40,14 @@ export function ServersSection() {
       id="cluster-nodes"
       title={t("cluster.nodes")}
       count={several && <Together data={several} />}
-      action={several && <ViewSwitch />}
+      action={
+        nodes.data && (
+          <div className="flex items-center gap-2">
+            {several ? <ViewSwitch /> : null}
+            <AddServer nodes={nodes.data.items} />
+          </div>
+        )
+      }
     >
       {nodes.isPending ? (
         <LoadingRows label={t("common.loading")} rows={2} />
