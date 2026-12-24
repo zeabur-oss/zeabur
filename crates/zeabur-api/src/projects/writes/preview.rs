@@ -58,17 +58,18 @@ use zeabur_kube::k8s_openapi::api::apps::v1::{
     DaemonSetUpdateStrategy, DeploymentStrategy, StatefulSetPersistentVolumeClaimRetentionPolicy,
     StatefulSetUpdateStrategy,
 };
-use zeabur_kube::k8s_openapi::api::core::v1::{Container, PersistentVolumeClaim, Volume};
+use zeabur_kube::k8s_openapi::api::core::v1::{Container, PersistentVolumeClaim, Service, Volume};
 use zeabur_kube::k8s_openapi::api::networking::v1::IngressRule;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use zeabur_kube::{Cluster, DynamicObject, NamespaceObjects};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, NamespaceObjects};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::databases::{DatabaseProvider, Engine, Objects};
 use zeabur_plan::json::{ReadError, list_at, read_at};
 use zeabur_plan::{Change, ObjectName, Plan, PlanRequest, PlannedObject, Warning, Write};
 
 use crate::error::ApiError;
+use crate::projects::network_policy::selects;
 
 /// What happens to a workload's pods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -290,19 +291,22 @@ fn strategy(kind: WorkloadKind, object: &Value) -> Result<(Option<String>, bool)
     })
 }
 
-/// Whether a container with a port has no readiness probe: Kubernetes counts it as ready as soon as
-/// it starts, sends it requests and stops an old pod.
+/// Whether a Service sends requests to a container without a readiness probe: Kubernetes counts it
+/// as ready as soon as it starts, sends it requests and stops an old pod. A container need not
+/// declare the port it listens on, so its ports say nothing.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn takes_requests_unready(object: &Value) -> Result<bool, ReadError> {
+fn takes_requests_unready(object: &Value, services: Option<&[Service]>) -> Result<bool, ReadError> {
+    let labels = read_at(object, "/spec/template/metadata/labels")?.unwrap_or_default();
+    let selector =
+        |s: &Service| selects(s.spec.as_ref().and_then(|s| s.selector.as_ref()), &labels);
     Ok(
-        list_at::<Container>(object, "/spec/template/spec/containers")?
-            .iter()
-            .any(|c| {
-                c.ports.as_ref().is_some_and(|p| !p.is_empty()) && c.readiness_probe.is_none()
-            }),
+        services.is_none_or(|services| services.iter().any(selector))
+            && list_at::<Container>(object, "/spec/template/spec/containers")?
+                .iter()
+                .any(|c| c.readiness_probe.is_none()),
     )
 }
 
@@ -316,12 +320,12 @@ fn template_fields(object: &PlannedObject) -> Vec<String> {
         .collect()
 }
 
-/// The rollouts of `plan`.
+/// The rollouts of `plan` in a namespace with `services`; `None` when they were not read.
 #[expect(
     clippy::disallowed_methods,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn rollouts(plan: &Plan) -> Result<Vec<Rollout>, ReadError> {
+fn rollouts(plan: &Plan, services: Option<&[Service]>) -> Result<Vec<Rollout>, ReadError> {
     let mut out: BTreeMap<WorkloadRef, Rollout> = BTreeMap::new();
     for object in &plan.objects {
         let Some(workload) = workload_of(object) else {
@@ -353,7 +357,8 @@ fn rollouts(plan: &Plan) -> Result<Vec<Rollout>, ReadError> {
                     rollout.actions.push(RolloutAction::Roll);
                     let replaces =
                         kind.as_deref() != Some("OnDelete") && rollout.replicas != Some(0);
-                    rollout.downtime = downtime || (replaces && takes_requests_unready(after)?);
+                    rollout.downtime =
+                        downtime || (replaces && takes_requests_unready(after, services)?);
                     rollout.fields = template_fields(object);
                     rollout.strategy = kind;
                 }
@@ -586,6 +591,7 @@ pub(crate) fn preview(
     plan: &Plan,
     request: &PlanRequest,
     serving: &BTreeSet<String>,
+    services: Option<&[Service]>,
 ) -> Result<Preview, ApiError> {
     let unreadable = |error: ReadError| {
         ApiError::from(Problem::new(
@@ -593,7 +599,7 @@ pub(crate) fn preview(
             format!("The plan has a field that cannot be previewed: {error}"),
         ))
     };
-    let rollouts = rollouts(plan).map_err(unreadable)?;
+    let rollouts = rollouts(plan, services).map_err(unreadable)?;
     let (databases, deleted_databases) = databases(plan).map_err(|error| {
         ApiError::from(Problem::new(
             Kind::Invalid,
@@ -610,7 +616,8 @@ pub(crate) fn preview(
     })
 }
 
-/// Reads the routes the namespace serves now, when `plan` creates one, and previews it.
+/// Previews `plan` with the routes the namespace serves now, read when it creates one, and the
+/// Services that send its pods requests, read when it changes a pod template.
 pub(crate) async fn read(
     cluster: &dyn Cluster,
     project: &str,
@@ -629,7 +636,18 @@ pub(crate) async fn read(
     } else {
         BTreeSet::new()
     };
-    preview(plan, request, &serving)
+    let rolls = plan.objects.iter().any(|o| {
+        workload_of(o).is_some()
+            && o.changes
+                .iter()
+                .any(|c| c.path.starts_with("spec.template"))
+    });
+    let services = if rolls {
+        cluster.list::<Service>(Some(project)).await.ok()
+    } else {
+        None
+    };
+    preview(plan, request, &serving, services.as_deref())
 }
 
 #[cfg(test)]
@@ -793,16 +811,23 @@ mod tests {
         assert!(!strategy(WorkloadKind::DaemonSet, &daemon_set(1)).unwrap().1);
     }
 
-    /// The one Deployment rolled from an old template to `container`.
-    fn rolled(replicas: i32, strategy: &Value, container: &Value) -> Rollout {
+    /// The one Deployment rolled from an old template to `container`, in a namespace with a Service
+    /// for `app`.
+    fn rolled(app: &str, replicas: i32, strategy: &Value, container: &Value) -> Rollout {
         let body = |container: &Value| {
             json!({"spec": {"replicas": replicas, "strategy": strategy,
-                "template": {"spec": {"containers": [container]}}}})
+                "template": {"metadata": {"labels": {"app": app}},
+                    "spec": {"containers": [container]}}}})
         };
         let mut web = object("apps/v1", "Deployment", "web", create());
         web.before = Some(body(&json!({"name": "app", "image": "app:1"})));
         web.after = Some(body(container));
-        rollouts(&plan_of(vec![web])).unwrap().remove(0)
+        let service = serde_json::from_value(json!({"metadata": {"name": "web"},
+            "spec": {"selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": 8080}]}}))
+        .unwrap();
+        rollouts(&plan_of(vec![web]), Some(&[service]))
+            .unwrap()
+            .remove(0)
     }
 
     /// As far as Kubernetes knows, a pod without a readiness probe is ready when it starts.
@@ -810,16 +835,16 @@ mod tests {
     fn a_roll_interrupts_a_service_that_has_no_readiness_probe() {
         let rolling = json!({"type": "RollingUpdate",
             "rollingUpdate": {"maxSurge": "25%", "maxUnavailable": "25%"}});
-        let unchecked = json!({"name": "app", "ports": [{"containerPort": 8080}]});
+        let unchecked = json!({"name": "app"});
         let mut checked = unchecked.clone();
         checked["readinessProbe"] = json!({"tcpSocket": {"port": 8080}});
         for replicas in [1, 2] {
-            assert!(rolled(replicas, &rolling, &unchecked).downtime);
-            assert!(!rolled(replicas, &rolling, &checked).downtime);
+            assert!(rolled("web", replicas, &rolling, &unchecked).downtime);
+            assert!(!rolled("web", replicas, &rolling, &checked).downtime);
         }
-        assert!(!rolled(1, &rolling, &json!({"name": "worker"})).downtime);
-        assert!(!rolled(0, &rolling, &unchecked).downtime);
-        assert!(rolled(2, &json!({"type": "Recreate"}), &checked).downtime);
+        assert!(!rolled("worker", 1, &rolling, &unchecked).downtime);
+        assert!(!rolled("web", 0, &rolling, &unchecked).downtime);
+        assert!(rolled("web", 2, &json!({"type": "Recreate"}), &checked).downtime);
     }
 
     #[test]

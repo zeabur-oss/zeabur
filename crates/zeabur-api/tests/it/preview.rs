@@ -187,6 +187,33 @@ mod tests {
         assert_eq!(preview["removals"], json!([]));
     }
 
+    /// The container declares no port, so the Service alone says that it gets requests. When
+    /// Services cannot be read, the preview says that the service may be interrupted.
+    #[tokio::test]
+    async fn a_roll_interrupts_a_service_that_gets_requests_without_a_readiness_probe() {
+        let serving = cluster("0");
+        serving.update(|s| {
+            let service = serde_json::from_value(json!({
+                "metadata": {"name": "web", "namespace": "shop"},
+                "spec": {"selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": 8080}]}
+            }));
+            s.objects.get_mut("shop").unwrap().services = vec![service.unwrap()];
+        });
+        let refused = cluster("0");
+        refused.update(|s| {
+            s.forbidden_in_namespaces.insert("services".to_owned());
+        });
+        for cluster in [serving, refused] {
+            let preview = preview(
+                &cluster,
+                json!([{"op": "env", "workload": workload(),
+                    "changes": [{"op": "set", "name": "MODE", "value": "maintenance"}]}]),
+            )
+            .await;
+            assert_eq!(preview["rollouts"][0]["downtime"], true, "{preview}");
+        }
+    }
+
     #[tokio::test]
     async fn a_field_left_out_of_an_edit_is_listed_as_removed() {
         let yaml = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: shop}\nspec:\n  replicas: 1\n  strategy: {type: Recreate}\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers:\n      - name: app\n        image: example/app:1\n        resources: {requests: {cpu: 200m, memory: 128Mi}}\n        volumeMounts: [{name: cache, mountPath: /cache}]\n      volumes: [{name: cache, emptyDir: {}}]\n";

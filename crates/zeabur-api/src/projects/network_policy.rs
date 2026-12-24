@@ -78,7 +78,10 @@ pub(crate) fn services(snapshot: &Snapshot) -> Vec<Workload> {
 
 /// A Service with a selector sends traffic to the pods that carry every label of it; one without
 /// a selector selects none.
-fn selects(selector: Option<&BTreeMap<String, String>>, labels: &BTreeMap<String, String>) -> bool {
+pub(crate) fn selects(
+    selector: Option<&BTreeMap<String, String>>,
+    labels: &BTreeMap<String, String>,
+) -> bool {
     selector.is_some_and(|s| !s.is_empty() && s.iter().all(|(k, v)| labels.get(k) == Some(v)))
 }
 

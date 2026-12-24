@@ -1045,9 +1045,9 @@ mod tests {
     /// A plan is the server's dry run of each write, so it shows what kube-apiserver stores,
     /// defaults included. A ConfigMap key edit plans the data the apply stores. A YAML edit that
     /// adds a port without a protocol plans `TCP` [k8s-port], and its preview reads the rolling
-    /// update the server fills in [k8s-strategy]: one replica with a readiness probe rolls
-    /// with a surge, so with no downtime. A label that someone else changes between plan and apply
-    /// refuses the edit, although the Deployment's generation stays the same.
+    /// update the server fills in [k8s-strategy]: one replica rolls with a surge, so with no
+    /// downtime. A label that someone else changes between plan and apply refuses the edit,
+    /// although the Deployment's generation stays the same.
     ///
     /// [k8s-port]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#ports
     /// [k8s-strategy]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment
@@ -1095,8 +1095,6 @@ mod tests {
         edited["metadata"]["labels"]["tier"] = json!("middle");
         edited["spec"]["template"]["spec"]["containers"][0]["ports"] =
             json!([{"containerPort": 8080}]);
-        edited["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] =
-            json!({"exec": {"command": ["true"]}});
         let edit = json!([{"op": "edit", "name": "web", "yaml": edited.to_string(),
             "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]);
         let plan_uri = format!("/api/v1/projects/{ns}/plan");
