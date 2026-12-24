@@ -231,6 +231,11 @@ export function podsAtEnd(series: Series[]): number {
   return 0
 }
 
+/** What the pods could use together at the sample `at`, else at the latest, each up to `limit`. */
+export const limitAt = (series: Series[], limit: number, at?: number): number =>
+  (at === undefined ? undefined : limitOver(series, limit)[at]) ??
+  limit * Math.max(podsAtEnd(series), 1)
+
 /** What the pods that had a value at each time could use together, each up to `limit`. */
 export const limitOver = (series: Series[], limit: number): (number | null)[] =>
   (series[0]?.values ?? []).map((_, i) => {

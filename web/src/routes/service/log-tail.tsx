@@ -1,5 +1,5 @@
 // The last lines a failing service wrote: where most causes are said in its own words.
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import CaretRightIcon from "~icons/ph/caret-right"
 
@@ -51,14 +51,17 @@ function Lines({
 }) {
   const t = useT()
   const { locale, timeZone } = useI18n()
-  const logs = useQuery(
-    logsQuery(project, run.pod, {
-      container: run.container,
-      tailLines: LINES,
-      previous: run.previous,
-      timestamps: true,
-    }),
-  )
+  const query = logsQuery(project, run.pod, {
+    container: run.container,
+    tailLines: LINES,
+    previous: run.previous,
+    timestamps: true,
+  })
+  const logs = useQuery({
+    ...query,
+    queryKey: [...query.queryKey, run.stop],
+    placeholderData: keepPreviousData,
+  })
   if (logs.isPending)
     return (
       <div className="px-4 py-3">

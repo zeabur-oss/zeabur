@@ -130,10 +130,11 @@ export function sinceOf(service: {
 }
 
 /** The run of a failing service to read the last lines of: a replica the cause names first, and
- * the run before the restart when its container has not started again. */
+ * the run before the restart when its container has not started again. `stop` changes when it
+ * stops again. */
 export function failedRunOf(
   service: Pick<Service, "pods" | "status" | "diagnoses">,
-): { pod: string; container: string; previous: boolean } | undefined {
+): { pod: string; container: string; previous: boolean; stop: string } | undefined {
   if (service.status.health !== "fail") return undefined
   const named = new Set((service.diagnoses ?? []).flatMap((d) => d.pods))
   const blamed = new Set((service.diagnoses ?? []).map((d) => d.container))
@@ -156,6 +157,7 @@ export function failedRunOf(
         pod: pod.name,
         container: container.name,
         previous: Boolean(container.waiting && container.lastTermination),
+        stop: `${container.restarts} ${container.terminated?.finishedAt ?? ""}`,
       }
   }
   return undefined
