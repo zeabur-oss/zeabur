@@ -117,6 +117,28 @@ function nameProblem(row: VolumeRow, shared: boolean): VolumeProblem | undefined
     : undefined
 }
 
+/** The change of where a volume is mounted, or how. */
+function mountEdits(
+  row: VolumeRow,
+  was: NonNullable<VolumeRow["was"]>,
+  workload: Schemas.WorkloadRef,
+): Change[] {
+  const mountPath = row.mountPath.trim()
+  const moved = mountPath !== was.mountPath
+  const switched = row.readOnly !== was.readOnly
+  if (!moved && !switched) return []
+  return [
+    {
+      op: "editMount",
+      workload,
+      container: row.container,
+      mountPath: was.mountPath,
+      newMountPath: moved ? mountPath : undefined,
+      readOnly: switched ? row.readOnly : undefined,
+    },
+  ]
+}
+
 /** Removals first, so an added or moved volume may take a freed path; then mounts, sizes and
  * new volumes. `grown` names the claims a new size is for, when each replica has its own. */
 export function changesOf(
@@ -139,19 +161,12 @@ export function changesOf(
         mountPath: was.mountPath,
       })
     else if (state === "changed" && was) {
-      const mountPath = row.mountPath.trim()
-      if (mountPath !== was.mountPath || row.readOnly !== was.readOnly)
-        mounts.push({
-          op: "editMount",
-          workload,
-          container: row.container,
-          mountPath: was.mountPath,
-          newMountPath: mountPath === was.mountPath ? undefined : mountPath,
-          readOnly: row.readOnly === was.readOnly ? undefined : row.readOnly,
-        })
+      mounts.push(...mountEdits(row, was, workload))
       const size = row.size.trim()
       if (size !== was.size)
-        for (const claim of grown(was.claim, size)) sizes.push({ op: "expandVolume", claim, size })
+        sizes.push(
+          ...grown(was.claim, size).map((claim) => ({ op: "expandVolume" as const, claim, size })),
+        )
     } else if (state === "added" && !blank(row))
       adds.push({
         op: "addVolume",

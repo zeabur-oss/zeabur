@@ -20,11 +20,6 @@ export function classNamed(
   return listItems(storage?.classes)?.find((c) => c.name === name)
 }
 
-export const claimStorage = (
-  storage: ProjectStorage | undefined,
-  claim: string,
-): ClaimStorage | undefined => listItems(storage?.claims)?.find((c) => c.claim === claim)
-
 /** The usable copies of a Longhorn volume and the copies it asks for; `undefined` when the claim
  * is not on Longhorn, Longhorn may not be read, or it does not know. */
 export function copiesOf(

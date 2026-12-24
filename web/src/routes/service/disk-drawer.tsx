@@ -30,7 +30,7 @@ export interface Shown {
 }
 
 /** Its claim, or for several replicas the name their claims start with. */
-export const diskName = ({ disk, row }: Pick<Shown, "disk" | "row">) =>
+const diskName = ({ disk, row }: Pick<Shown, "disk" | "row">) =>
   disk.claims.length === 1 ? (disk.claims[0] ?? "") : (row.was?.claim ?? "").replace(/-0$/, "")
 
 export function DiskView({ onClose, ...shown }: Shown & { onClose: () => void }) {

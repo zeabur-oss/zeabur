@@ -39,40 +39,42 @@ export const missingCopies = (t: Translate, place: DiskPlace): string | undefine
     ? t("disk.place.degraded", place.ready, place.wanted)
     : undefined
 
+interface Room {
+  room: string
+  health: Health
+  detail?: string
+  note?: string
+}
+
 /** How much room a disk has, in one sentence, and how that stands. */
 export function useRoom() {
   const t = useT()
   const { memory, amount, percent } = useQuantityFormat()
-  return (disk: Disk): { room: string; health: Health; detail?: string; note?: string } => {
-    const { fill } = disk
-    const health = fill?.health ?? "idle"
-    const near = health === "warn" || health === "fail"
-    if (disk.unlimited) {
-      const server = onlyServer(disk.place)
-      return {
-        room: t("disk.room.shared", server),
-        health,
-        detail:
-          fill && t("disk.serverUse", server, memory(fill.takenBytes), memory(fill.capacityBytes)),
-        note: near && fill ? t("disk.serverFull", server, percent(fill.share)) : undefined,
-      }
-    }
-    const note = near ? t("volume.full", disk.storageClass?.allowExpansion !== false) : undefined
-    if (!fill)
-      return {
-        room: disk.size ? amount(disk.size, "bytes") : t("disk.room.unknown"),
-        health,
-      }
+  const shared = ({ fill, place }: Disk, health: Health): Room => {
+    const server = onlyServer(place)
+    const room = t("disk.room.shared", server)
+    if (!fill) return { room, health }
     return {
-      room:
-        fill.takenBytes >= fill.capacityBytes
-          ? t("disk.room.full", memory(fill.capacityBytes))
-          : t("disk.room.used", memory(fill.takenBytes), memory(fill.capacityBytes)),
+      room,
       health,
-      note,
+      detail: t("disk.serverUse", server, memory(fill.takenBytes), memory(fill.capacityBytes)),
+      note: runsOut(health) ? t("disk.serverFull", server, percent(fill.share)) : undefined,
     }
   }
+  const own = ({ fill, size, storageClass }: Disk, health: Health): Room => {
+    if (!fill) return { room: size ? amount(size, "bytes") : t("disk.room.unknown"), health }
+    const whole = memory(fill.capacityBytes)
+    const full = fill.takenBytes >= fill.capacityBytes
+    return {
+      room: full ? t("disk.room.full", whole) : t("disk.room.used", memory(fill.takenBytes), whole),
+      health,
+      note: runsOut(health) ? t("volume.full", storageClass?.allowExpansion !== false) : undefined,
+    }
+  }
+  return (disk: Disk): Room => (disk.unlimited ? shared : own)(disk, disk.fill?.health ?? "idle")
 }
+
+const runsOut = (health: Health) => health === "warn" || health === "fail"
 
 /** A place a new disk can go, as a choice. */
 export function optionWords(t: Translate, { kind, storageClass }: PlaceOption) {

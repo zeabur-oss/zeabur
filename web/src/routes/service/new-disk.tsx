@@ -44,14 +44,7 @@ const blankDisk = (storage: ProjectStorage | undefined, container?: string): Vol
     : placeOptions(storage)[0]?.storageClass.name,
 })
 
-export function NewDiskDrawer({
-  project,
-  service,
-  storage,
-  containers,
-  problemOf,
-  onClose,
-}: {
+interface NewDiskProps {
   project: string
   service: Service
   storage: ProjectStorage | undefined
@@ -59,26 +52,40 @@ export function NewDiskDrawer({
   containers?: readonly { name: string }[]
   problemOf: (row: VolumeRow) => VolumeProblem | undefined
   onClose: () => void
-}) {
+}
+
+/** The disk as typed, what is wrong with it, and its deploy. */
+function useNewDisk({ project, service, storage, containers, problemOf, onClose }: NewDiskProps) {
   const t = useT()
   const [typed, setTyped] = useState(() => blankDisk(storage, containers?.[0]?.name))
   const [size, setSize] = useState<string>()
   const [tried, setTried] = useState(false)
-  const { deploy, deploying, refusal, dialog } = useDeploy(project, onClose)
+  const { deploy, ...deployment } = useDeploy(project, onClose)
   const set: SetRow = (patch) => setTyped((v) => ({ ...v, ...patch }))
   const storageClass = classNamed(storage, typed.storageClass)
   const unlimited = storageClass?.ignoresSize ?? false
   // Asked only where it is a limit; the claim needs one all the same.
   const asked = unlimited ? undefined : size
   const row = { ...typed, size: asked ?? newDiskSize(storage) }
-  const problem = tried || row.mountPath.trim() !== "" ? problemOf(row) : undefined
-  const errors = useProblems(problem)
-  const workload = { kind: service.kind, name: service.name }
+  const blank = row.mountPath.trim() === ""
+  const wrong = blank ? "badPath" : problemOf(row)
+  const problem = blank && !tried ? undefined : wrong
   const add = () => {
     setTried(true)
-    if (deploying || row.mountPath.trim() === "" || problemOf(row)) return
+    if (deployment.deploying || wrong) return
+    const workload = { kind: service.kind, name: service.name }
     void deploy({ title: t("disk.add"), changes: changesOf([row], workload) })
   }
+  const errors = useProblems(problem)
+  const grows = storageClass?.allowExpansion
+  return { row, problem, errors, unlimited, grows, set, setSize, add, ...deployment }
+}
+
+export function NewDiskDrawer(props: NewDiskProps) {
+  const t = useT()
+  const { project, service, storage, containers, onClose } = props
+  const disk = useNewDisk(props)
+  const { row, problem, unlimited, set, setSize, add, deploying, refusal, dialog } = disk
   return (
     <FormDrawer
       title={t("disk.add")}
@@ -93,12 +100,7 @@ export function NewDiskDrawer({
       }
     >
       <ReviewForm onReview={add}>
-        <DiskPathField
-          row={row}
-          hint={t("disk.pathHint")}
-          problem={tried && row.mountPath.trim() === "" ? "badPath" : problem}
-          set={set}
-        />
+        <DiskPathField row={row} hint={t("disk.pathHint")} problem={problem} set={set} />
         <ContainerField
           containers={containers ?? []}
           value={row.container ?? ""}
@@ -109,8 +111,8 @@ export function NewDiskDrawer({
         {unlimited ? null : (
           <FormField
             label={t("disk.size")}
-            hint={t("disk.newSizeHint", storageClass?.allowExpansion)}
-            errors={errors("badSize")}
+            hint={t("disk.newSizeHint", disk.grows)}
+            errors={disk.errors("badSize")}
           >
             <AmountInput dimension="bytes" value={row.size} onChange={setSize} />
           </FormField>
@@ -166,6 +168,12 @@ function PlaceField({
   )
 }
 
+const desired = (service: Service) => service.replicas?.desired ?? 0
+
+/** Whether replicas have to be on one server to use the same disk. */
+const sharedByReplicas = (service: Service, { accessMode }: VolumeRow) =>
+  service.kind === "Deployment" && desired(service) > 1 && accessMode === "ReadWriteOnce"
+
 function WhatHappens({
   project,
   service,
@@ -179,7 +187,6 @@ function WhatHappens({
 }) {
   const t = useT()
   const downtime = useReplaceDowntime(project, { kind: service.kind, name: service.name })
-  const replicas = service.replicas?.desired ?? 0
   const path = row.mountPath.trim()
   const lines = [
     service.kind === "CronJob" ? t("draft.nextRun") : undefined,
@@ -188,9 +195,7 @@ function WhatHappens({
       : t(downtime ? "disk.new.interrupts" : "disk.new.rolls", service.name),
     t("disk.new.empty", path.startsWith("/") ? path : undefined),
     unlimited ? t("disk.new.shared") : undefined,
-    service.kind === "Deployment" && replicas > 1 && row.accessMode === "ReadWriteOnce"
-      ? t("disk.new.sameServer", replicas)
-      : undefined,
+    sharedByReplicas(service, row) ? t("disk.new.sameServer", desired(service)) : undefined,
   ].filter((line) => line !== undefined)
   return (
     <section aria-label={t("disk.new.happens")} className="flex flex-col gap-2">

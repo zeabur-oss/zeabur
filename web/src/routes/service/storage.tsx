@@ -396,27 +396,37 @@ const stateWord = {
   removed: "text-fail-strong",
 } as const
 
+/** What the draft does to a disk. */
+function DraftLine({ row }: { row: VolumeRow }) {
+  const t = useT()
+  const state = rowState(row)
+  if (state !== "changed" && state !== "removed") return null
+  return (
+    <span className={stateWord[state]}>
+      {state === "removed" ? t("storage.unmounts") : t("disk.changed", changedParts(t, row))}
+    </span>
+  )
+}
+
+/** Where a disk's data is and its missing copies. An unlimited disk already names the server
+ * whose room it shares. */
+function placeLines(t: Translate, { place, unlimited }: Disk) {
+  if (!place) return {}
+  const named = unlimited && onlyServer(place) !== undefined
+  return { where: named ? undefined : placeWords(t, place), missing: missingCopies(t, place) }
+}
+
 /** Under a disk's path: what the draft does to it, its room, where its data is, and what is wrong. */
 function DiskLines({ row, mount, disk }: { row: VolumeRow; mount: Mount; disk: Disk }) {
   const t = useT()
   const { room, health, note } = useRoom()(disk)
-  const state = rowState(row)
-  const place = disk.place
-  // An unlimited disk already names the server whose room it shares.
-  const named = disk.unlimited && onlyServer(place) !== undefined
-  const about = [
-    room,
-    place && !named ? placeWords(t, place) : undefined,
-    row.readOnly ? t("storage.readOnly") : undefined,
-  ].filter((part) => part !== undefined)
-  const missing = place && missingCopies(t, place)
+  const { where, missing } = placeLines(t, disk)
+  const about = [room, where, row.readOnly ? t("storage.readOnly") : undefined].filter(
+    (part) => part !== undefined,
+  )
   return (
     <span className="flex min-w-0 flex-col gap-1">
-      {state === "changed" || state === "removed" ? (
-        <span className={stateWord[state]}>
-          {state === "removed" ? t("storage.unmounts") : t("disk.changed", changedParts(t, row))}
-        </span>
-      ) : null}
+      <DraftLine row={row} />
       <span>{t("disk.about", about)}</span>
       {mount.status && mount.status !== "Bound" ? (
         <StatusPill health="warn" size="sm">
