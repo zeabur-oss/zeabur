@@ -137,6 +137,7 @@ function usePlan(
       onApplied,
       hooks,
     })
+    hooks?.onConfirmed?.()
     ;(onConfirmed ?? onClose)()
   }
   const cancel = () => {

@@ -20,7 +20,7 @@ zeabur-catalog-engine.workspace = true
 # `kube::core`, the types of the engine's cluster calls.
 kube.workspace = true
 zeabur-kube.workspace = true
-zeabur-model.workspace = true
+zeabur-model = { workspace = true, features = ["openapi"] }
 # A template's revision, Zeabur Catalog's `sourceDigest` (`templates::source_digest`).
 base64.workspace = true
 hex.workspace = true

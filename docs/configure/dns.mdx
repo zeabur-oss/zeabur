@@ -117,7 +117,7 @@ Some panels require the full name, while others append the domain automatically.
 
 ## Custom domains
 
-Add a separate A or AAAA record for each custom domain, pointing to the server's IP address. You can also add a CNAME pointing to a name under the application domain, such as `web-shop.apps.example.com`. The service's **Networking** tab lists the records to add for the domain. For the steps to add a domain, see [Add a public domain and HTTPS](./domains.mdx).
+Add a separate A or AAAA record for each custom domain, pointing to the server's IP address. You can also add a CNAME pointing to a name under the application domain, such as `web-shop.apps.example.com`. **Set up DNS** on the service's **Networking** tab shows the record to add for the domain. For the steps to add a domain, see [Add a public domain and HTTPS](./domains.mdx).
 
 The domain itself (such as `example.com`) can only use A or AAAA records at most DNS providers, which don't allow a CNAME there. Cloudflare is an exception: it flattens a CNAME at the domain itself into A records (CNAME flattening). When adding a record for the domain itself in Route 53, leave **Record name** empty rather than entering `@`.
 
