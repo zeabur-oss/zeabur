@@ -5,7 +5,7 @@
 //! This does not, so it costs a fraction of that read.
 //!
 //! A person who may not list `pods.metrics.k8s.io` in all namespaces gets the projects they may
-//! read, one small LIST for each and at most [`CONCURRENCY`] at a time.
+//! read, one small LIST for each and a few at a time.
 
 use std::collections::BTreeMap;
 
