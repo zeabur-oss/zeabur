@@ -1226,9 +1226,14 @@ export const en = {
   "dock.resize": "Terminal height",
   "dock.close": (name: string) => `Close ${name}`,
   "dock.count": (count: number) => (count === 1 ? "1 terminal" : `${count} terminals`),
-  "dock.emptyTitle": "No terminal open",
+  "dock.emptyTitle": "No project is open",
   "dock.emptyBody":
-    "The replica count at the top of a service's page lists its replicas, each with a Terminal button. You can also open one from search.",
+    "Open a project to choose a service and a replica. You can also open a terminal from search.",
+  "dock.new": "New terminal",
+  "dock.closeNew": "Close new terminal",
+  "dock.connect": "Connect",
+  "dock.inProject": (project: string) => `Project ${project}`,
+  "dock.notRunning": "Not running",
   "dock.gone": "This service is no longer in the project.",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
@@ -2435,6 +2440,7 @@ export const en = {
   "deployments.setting": "Setting",
   "deployments.this": "This version",
   "deployments.running": "Running",
+  "deployments.inYaml": "The values are in the YAML",
   "deployments.notSet": "Not set",
   "deployments.same": "The settings are the same as in the running version.",
   "deployments.yaml": "View YAML diff",
@@ -5164,6 +5170,7 @@ export const en = {
   "sentence.release.changed.ports": () => "Ports changed",
   "sentence.release.changed.storage": () => "Mounts changed",
   "sentence.release.changed.containers": () => "Containers added or removed",
+  "sentence.release.changed.order": () => "Order changed",
   "sentence.release.changed.other": (p: P) =>
     `${plural(Number(p.count), "setting", "settings")} changed`,
   "sentence.release.changed.reloaded": () => "Restarted for a changed config file or secret",
@@ -5197,7 +5204,12 @@ export const en = {
   "sentence.release.setting.volume": (p: P) =>
     `Volume ${p.name}${p.container ? ` (${p.container})` : ""}`,
   "sentence.release.setting.container": (p: P) => `Container ${p.name}`,
-  "sentence.release.setting.field": (p: P) => `${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.variableOrder": (p: P) =>
+    `Order of variables${p.container ? ` (${p.container})` : ""}`,
+  "sentence.release.setting.initContainerOrder": () => "Order of init containers",
+  "sentence.release.setting.containerOrder": () => "Order of containers",
+  "sentence.release.setting.field": (p: P) =>
+    `Other setting ${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.timeline.release": (p: P) =>
     `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
   "sentence.timeline.write.zeabur": (p: P) => `Zeabur last changed ${p.fields || "it"}.`,

@@ -34,8 +34,16 @@ export function Comparison({ release, current }: { release: Release; current: Re
                 <th scope="row" className="py-2 pr-4 font-normal break-words text-main">
                   {write(d.setting)}
                 </th>
-                <Value>{d.this}</Value>
-                <Value>{d.current}</Value>
+                {d.this == null && d.current == null ? (
+                  <td colSpan={2} className="py-2 text-tertiary">
+                    {t("deployments.inYaml")}
+                  </td>
+                ) : (
+                  <>
+                    <Value>{d.this}</Value>
+                    <Value>{d.current}</Value>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>

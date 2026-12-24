@@ -6,6 +6,7 @@ import * as zeabur from "@/api/zeabur"
 import { clusterToolsQuery, deleteClusterTools } from "@/api/cluster-tools"
 import { databasesQuery, debugQuery, projectQuery, refresh, toolsQuery } from "@/api/queries"
 import { ClusterToolsDialog } from "@/components/cluster-tools"
+import { ConnectRow, RowText } from "@/components/dock/row"
 import { Session } from "@/components/dock/session"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
@@ -17,7 +18,7 @@ import { serverContainer, shellCommand, shellPod } from "@/model/databases"
 import { shortPodName, type Pod } from "@/model/service"
 import { terminalUrl, toolsTerminalUrl } from "@/model/terminal"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
+import { SectionLabel } from "@zeabur-oss/design-system/components/card"
 import {
   Empty,
   EmptyDescription,
@@ -402,49 +403,39 @@ export function ToolsPods({
   })
   return (
     <section className="flex flex-col gap-2">
-      <SectionLabel>{t("tools.yours")}</SectionLabel>
-      <Card>
-        {pods.map((pod) => {
-          const stopping = stop.isPending && stop.variables === pod.name
-          return (
-            <CardRow
-              key={pod.name}
-              label={
-                stopping ? t("tools.stopping") : pod.ready ? t("tools.ready") : t("tools.starting")
-              }
-              description={
-                pod.stopsAt ? t("tools.stopsAt", formatAgo(pod.stopsAt, locale)) : undefined
-              }
+      <div className="px-2.5 pt-1.5">
+        <SectionLabel>{t("tools.yours")}</SectionLabel>
+      </div>
+      {pods.map((pod) => {
+        const stopping = stop.isPending && stop.variables === pod.name
+        const connect = () => {
+          if (onOpen) onOpen(pod.name)
+          else if (project === undefined) openClusterKubectl({ pod: pod.name })
+          else openKubectl(project, { pod: pod.name })
+        }
+        return (
+          <ConnectRow
+            key={pod.name}
+            onConnect={pod.ready ? connect : undefined}
+            action={
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={stopping}
+                onClick={() => stop.mutate(pod.name)}
+              >
+                {t("tools.stop")}
+              </Button>
+            }
+          >
+            <RowText
+              name={t(stopping ? "tools.stopping" : pod.ready ? "tools.ready" : "tools.starting")}
             >
-              <div className="flex items-center gap-2">
-                {pod.ready ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      onOpen
-                        ? onOpen(pod.name)
-                        : project === undefined
-                          ? openClusterKubectl({ pod: pod.name })
-                          : openKubectl(project, { pod: pod.name })
-                    }
-                  >
-                    {t("tools.open")}
-                  </Button>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={stopping}
-                  onClick={() => stop.mutate(pod.name)}
-                >
-                  {t("tools.stop")}
-                </Button>
-              </div>
-            </CardRow>
-          )
-        })}
-      </Card>
+              {pod.stopsAt ? t("tools.stopsAt", formatAgo(pod.stopsAt, locale)) : null}
+            </RowText>
+          </ConnectRow>
+        )
+      })}
       {stop.isError ? <Problem error={stop.error} /> : null}
     </section>
   )

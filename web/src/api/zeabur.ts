@@ -12397,7 +12397,8 @@ export type ReleaseDifference = {
   current?: string | null
   /**
    * The setting: `release.setting.<image|variable|…>`, with the `container` when the template
-   * has several. `release.setting.field` names the `path` of a field without a name here.
+   * has several. `release.setting.field` names the `path` of a field without a name here; when
+   * it has no value on either side, the templates show the difference.
    */
   setting: Message
   /**
