@@ -3,8 +3,8 @@ import { rules } from "@/api/rules"
 import { kubeAmount } from "@/lib/amount"
 import { textProblem } from "@/model/rules"
 import { parseQuantity } from "@/lib/amount"
-import { isRefused, loadedValue, unreadError } from "@/lib/status"
-import { healthRank, type Health } from "@/model/service"
+import { isRefused, listItems, loadedValue, unreadError } from "@/lib/status"
+import { healthRank, serviceTitle, type Health } from "@/model/service"
 
 export type ProjectIconName = Schemas.ProjectIcon
 
@@ -52,6 +52,10 @@ export const readable = (items: readonly Schemas.ProjectSummary[]) =>
 /** Its services; empty when they were not read, which `standing` says. */
 export const servicesIn = (project: ProjectSummary): Schemas.ServiceSummary[] =>
   loadedValue(project.workloads)?.services ?? []
+
+/** Its public addresses, the main one first; empty when they were not read. */
+export const domainsIn = (project: ProjectSummary): Schemas.ProjectDomain[] =>
+  listItems(loadedValue(project.workloads)?.domains) ?? []
 
 /** How the project is: its worst health, `unread` when nothing in it was read this time, or
  * `partial` when what was read is fine but the rest is not known. */
@@ -181,14 +185,10 @@ export function projectNameFrom(title: string, taken: readonly string[]): string
 
 type ProjectSummary = Schemas.ProjectSummary
 
-/** Restarts summed over its services; absent when its workloads were not read. */
-export const restartsIn = (project: ProjectSummary) =>
-  loadedValue(project.workloads)?.services.reduce((sum, service) => sum + service.restarts, 0)
-
-/** Whether its name, display name, namespace or one of `hosts` holds `needle` (lower case). */
-export function matchesProject(project: ProjectSummary, hosts: string[], needle: string): boolean {
+/** Whether its name, display name or one of its domains holds `needle` (lower case). */
+export function matchesProject(project: ProjectSummary, needle: string): boolean {
   if (!needle) return true
-  return [project.name, project.displayName ?? "", ...hosts]
+  return [project.name, project.displayName ?? "", ...domainsIn(project).map((d) => d.host)]
     .join(" ")
     .toLowerCase()
     .includes(needle)
@@ -200,20 +200,67 @@ export function projectRank(project: ProjectSummary) {
   const state = standing(project) ?? "ok"
   return healthRank[state === "unread" || state === "partial" ? "warn" : state]
 }
-const named = (p: ProjectSummary) => p.displayName ?? p.name
 
-/** Failing first, or by name; `descending` turns the order around, ties stay by name. */
+/** What the pods of each project use now, by namespace. */
+export type UseByProject = ReadonlyMap<string, Schemas.Resources>
+
+export type ProjectOrder = "attention" | "changed" | "memory" | "cpu" | "name"
+
+/** Those that need a look first, the newest change, the most used, or by name. A project whose
+ * value is not known comes last, and ties go by name. */
 export function compareProjects(
   a: ProjectSummary,
   b: ProjectSummary,
-  sort: "health" | "name",
-  descending: boolean,
+  order: ProjectOrder,
+  use?: UseByProject,
 ): number {
-  const sign = descending ? -1 : 1
-  if (sort === "health") {
-    return sign * (projectRank(a) - projectRank(b)) || named(a).localeCompare(named(b))
+  const most = (of: (project: ProjectSummary) => number | undefined) =>
+    (of(b) ?? -1) - (of(a) ?? -1)
+  const by = {
+    attention: () => projectRank(a) - projectRank(b),
+    changed: () =>
+      most((p) => {
+        const at = loadedValue(p.workloads)?.changedAt
+        return at ? Date.parse(at) : undefined
+      }),
+    memory: () => most((p) => use?.get(p.name)?.memoryBytes),
+    cpu: () => most((p) => use?.get(p.name)?.cpuMillicores),
+    name: () => 0,
   }
-  return sign * named(a).localeCompare(named(b))
+  return by[order]() || projectTitle(a, a.name).localeCompare(projectTitle(b, b.name))
+}
+
+/** A project's state in a few words: the worst thing in it, how many services have it, and the
+ * service's name when it is one. */
+export type ProjectState =
+  | { word: "deleting" | "unread" | "partial" | "empty" | "running" | "paused"; health: Health }
+  | { word: "failing" | "notReady" | "rolling"; health: Health; count: number; service?: string }
+
+export function projectState(project: ProjectSummary): ProjectState | undefined {
+  if (project.deleting) return { word: "deleting", health: "progress" }
+  const state = standing(project)
+  if (state === "unread" || state === "partial") return { word: state, health: "idle" }
+  const workloads = loadedValue(project.workloads)
+  if (!workloads || !state) return undefined
+  const { health, services } = workloads
+  if (health.services === 0) return { word: "empty", health: "idle" }
+  for (const [word, worst, count] of [
+    ["failing", "fail", health.failing],
+    ["notReady", "warn", health.warning],
+    ["rolling", "progress", health.progressing],
+  ] as const) {
+    if (count === 0) continue
+    const service = services.find((s) => s.health === worst)
+    return {
+      word,
+      health: worst,
+      count,
+      service: count === 1 && service ? serviceTitle(service) : undefined,
+    }
+  }
+  return services.length > 0 && services.every((service) => service.desired === 0)
+    ? { word: "paused", health: "idle" }
+    : { word: "running", health: "ok" }
 }
 
 /** The parts of a project's Settings, each named by what it is for. */

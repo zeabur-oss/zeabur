@@ -52,10 +52,6 @@ export const reviewOnce = { retry: false, staleTime: Infinity, gcTime: 0 } as co
 export const refresh = (query: { queryKey: QueryKey }, exact = false) =>
   queryClient.invalidateQueries({ queryKey: query.queryKey, exact })
 
-/** What a query holds now, without asking the server. */
-export const cached = <T>(query: { queryKey: DataTag<QueryKey, T, Error> }) =>
-  queryClient.getQueryData<T>(query.queryKey)
-
 /** Puts the server's answer to a write in place of what the query holds. */
 export const setQueryData = <T>(query: { queryKey: DataTag<QueryKey, T, Error> }, data: T) =>
   queryClient.setQueryData(query.queryKey, data)
@@ -110,6 +106,13 @@ export const sessionQuery = queryOptions({
 export const projectsQuery = queryOptions({
   queryKey: ["projects"],
   queryFn: async ({ signal }) => await zeabur.listProjects({ signal }),
+})
+
+/** What every project uses now, for the projects page: one read, when the page opens. */
+export const projectsUsageQuery = queryOptions({
+  queryKey: ["cluster", "project-usage"],
+  queryFn: async ({ signal }) => await zeabur.getProjectsUsage({ signal }),
+  retryOnMount: false,
 })
 
 /** A Job another object controls (a CronJob's run, a build) belongs to that object, not the list of services. The cached document keeps it, so its service page still opens. */

@@ -1,27 +1,33 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import CaretDownIcon from "~icons/ph/caret-down"
-import CaretUpDownIcon from "~icons/ph/caret-up-down"
-import CaretUpIcon from "~icons/ph/caret-up"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import SquaresFourIcon from "~icons/ph/squares-four"
 
 import type { Schemas } from "@/api/client"
-import { cached, projectQuery } from "@/api/queries"
+import { projectsUsageQuery } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
 import { ColumnNames, Sheet } from "@/components/section"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
-import { StatusDot, StatusPill } from "@/components/status"
-import { useT } from "@/i18n"
-import { useSeen } from "@/lib/in-view"
-import type { ProjectSortKey, ProjectsSearch } from "@/routes/search"
-import { loadedValue } from "@/lib/status"
+import { StatusDot } from "@/components/status"
+import { useI18n, useT, type Translate } from "@/i18n"
+import { formatAgo } from "@/lib/format"
+import { useQuantityFormat } from "@/lib/quantity"
+import { listItems, loadedValue, providerState, unreadError } from "@/lib/status"
 import { projectsAsList } from "@/lib/stores"
 import { cn } from "@/lib/utils"
-import { compareProjects, matchesProject, restartsIn, servicesIn, standing } from "@/model/project"
-import { domainsOf, hostUrl, type Domain, type Project } from "@/model/service"
+import {
+  compareProjects,
+  domainsIn,
+  matchesProject,
+  projectState,
+  projectTitle,
+  type ProjectOrder,
+  type ProjectState,
+  type UseByProject,
+} from "@/model/project"
+import type { ProjectsSearch } from "@/routes/search"
 import {
   Empty,
   EmptyDescription,
@@ -29,217 +35,364 @@ import {
   EmptyMedia,
 } from "@zeabur-oss/design-system/components/empty"
 import { Illustration } from "@zeabur-oss/design-system/components/illustration"
+import {
+  SegmentedBar,
+  USAGE_COLOR_NORMAL,
+} from "@zeabur-oss/design-system/components/segmented-bar"
+import { Select } from "@zeabur-oss/design-system/components/select"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type ProjectItem = Schemas.ProjectSummary
+type Resource = "cpu" | "memory"
 
-/** Fewest labels (`shop.example.com` before `api.shop.example.com`), then shortest, then by name. */
-function primaryDomain(document: Project): Domain | undefined {
-  const labels = (host: string) => host.split(".").length
-  return document.services
-    .flatMap((service) => domainsOf(document, service))
-    .toSorted(
-      (a, b) =>
-        labels(a.host) - labels(b.host) ||
-        a.host.length - b.host.length ||
-        a.host.localeCompare(b.host),
-    )[0]
+/** What projects use now. Without `use` it is still being read. */
+interface Usage {
+  use?: UseByProject
+  /** What the cluster has. */
+  total?: Schemas.Resources | null
 }
 
-interface RowProps {
-  project: ProjectItem
-  document?: Project
-  documentPending?: boolean
-}
+const amountOf = (resources: Schemas.Resources, resource: Resource) =>
+  resource === "cpu" ? resources.cpuMillicores : resources.memoryBytes
 
-/** The project's name; its link covers the whole row or cell. */
-function ProjectName({ project }: { project: ProjectItem }) {
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-2.5">
-      <ProjectGlyph icon={project.icon} />
-      <Link
-        to="/projects/$project"
-        params={{ project: project.name }}
-        className="min-w-0 truncate text-sm font-medium text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
-        translate="no"
-      >
-        {project.displayName ?? project.name}
-      </Link>
-    </span>
-  )
-}
-
-const quiet = "type-meta text-secondary"
-
-/** How many of the project's services are fine, or why that is not known. */
-function ProjectHealth({ project }: { project: ProjectItem }) {
+function useAmounts() {
   const t = useT()
-  const state = standing(project)
-  const h = loadedValue(project.workloads)?.health
-  if (project.deleting)
-    return (
-      <span className={cn("flex items-center gap-2", quiet)}>
-        <StatusDot health="progress" />
-        {t("project.deleting")}
-      </span>
-    )
-  if (state === "unread") return <span className={quiet}>{t("projects.notRead")}</span>
-  if (state === "partial") return <span className={quiet}>{t("projects.partlyRead")}</span>
-  if (!h || !state) return <span className={quiet}>—</span>
-  if (h.services === 0) return <span className={quiet}>{t("home.noServices")}</span>
-  return (
-    <span
-      className={cn(
-        "flex items-center gap-2 type-meta whitespace-nowrap tabular-nums",
-        state === "ok" ? "text-secondary" : "text-main",
-      )}
-    >
-      <StatusDot health={state} />
-      {t("project.healthyOf", h.healthy, h.services)}
-    </span>
-  )
-}
-
-const troubles = [
-  ["fail", "projects.failing"],
-  ["warn", "projects.notReady"],
-  ["progress", "projects.rolling"],
-] as const
-
-/** The services in the worst state: the first by name, and how many there are. */
-function ProjectTrouble({ project }: { project: ProjectItem }) {
-  const t = useT()
-  if (project.deleting) return null
-  const services = servicesIn(project)
-  for (const [health, words] of troubles) {
-    const names = services.filter((s) => s.health === health).map((s) => s.name)
-    const [first] = names
-    if (first)
-      return (
-        <StatusPill health={health} size="sm" dot={false} className="max-w-full min-w-0">
-          <span className="min-w-0 truncate" title={t("common.list", names)}>
-            {t(words, first, names.length)}
-          </span>
-        </StatusPill>
-      )
+  const { cpu, cores, memory, percent } = useQuantityFormat()
+  return {
+    used: (resource: Resource, value: number) => (resource === "cpu" ? cpu(value) : memory(value)),
+    whole: (resource: Resource, value: number) =>
+      resource === "cpu" ? t("usage.cores", cores(value)) : memory(value),
+    share: (ratio: number) => (ratio > 0 && ratio < 0.01 ? `<${percent(0.01)}` : percent(ratio)),
   }
-  return null
 }
 
-const inTrouble = (project: ProjectItem) =>
-  !project.deleting && servicesIn(project).some((s) => troubles.some(([h]) => h === s.health))
+const plainStates = {
+  deleting: "project.deleting",
+  unread: "projects.notRead",
+  partial: "projects.partlyRead",
+  empty: "home.noServices",
+  running: "projects.running",
+  paused: "status.paused",
+} as const
 
-function ProjectDescription({ project }: { project: ProjectItem }) {
-  if (!project.description) return null
+const stateWords = (t: Translate, state: ProjectState): string =>
+  "count" in state
+    ? t(`projects.${state.word}`, state.count, state.service)
+    : t(plainStates[state.word])
+
+function State({ project }: { project: ProjectItem }) {
+  const t = useT()
+  const state = projectState(project)
+  if (!state) return "—"
+  const words = stateWords(t, state)
   return (
-    <span className={cn("block truncate pl-6.5", quiet)} title={project.description}>
-      {project.description}
+    <span className="flex min-w-0 items-center gap-2">
+      <StatusDot health={state.health} />
+      <span className="min-w-0 truncate" title={words}>
+        {words}
+      </span>
     </span>
+  )
+}
+
+function LastChange({ project }: { project: ProjectItem }) {
+  const { locale } = useI18n()
+  const at = loadedValue(project.workloads)?.changedAt
+  if (!at) return "—"
+  return (
+    <time dateTime={at} className="whitespace-nowrap">
+      {formatAgo(at, locale)}
+    </time>
   )
 }
 
 /** The project's main address, which opens the site rather than the project. */
-function ProjectAddress({ document, documentPending }: Omit<RowProps, "project">) {
+function Address({ domain }: { domain: Schemas.ProjectDomain }) {
   const t = useT()
-  const domain = document ? primaryDomain(document) : undefined
-  if (domain)
-    return (
-      <a
-        href={hostUrl(domain)}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="relative z-1 inline-flex max-w-full items-center gap-1 rounded type-meta text-secondary hover:text-main hover:underline"
-        title={domain.host}
-      >
-        <span className="min-w-0 truncate" translate="no">
-          {domain.host}
-        </span>
-        <ArrowSquareOutIcon className="size-3 shrink-0" aria-hidden="true" />
-        <span className="sr-only">{t("common.newTab")}</span>
-      </a>
-    )
-  if (documentPending) return <Skeleton className="h-4 w-28" />
-  return <span className={quiet}>—</span>
+  return (
+    <a
+      href={domain.url}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="relative z-1 inline-flex max-w-full items-center gap-1 self-start rounded hover:text-main hover:underline"
+      title={domain.host}
+    >
+      <span className="min-w-0 truncate" translate="no">
+        {domain.host}
+      </span>
+      <ArrowSquareOutIcon className="size-3 shrink-0" aria-hidden="true" />
+      <span className="sr-only">{t("common.newTab")}</span>
+    </a>
+  )
 }
 
-function ProjectCell({ project, document, documentPending, brief }: RowProps & { brief: boolean }) {
+/** The project's icon, or the first letter of its name when it has none. */
+function Tile({ project }: { project: ProjectItem }) {
+  const [first = ""] = projectTitle(project, project.name)
   return (
-    <div className="relative flex h-full min-w-0 flex-col gap-2 border-r border-b border-v2-border px-5 py-4 hover:bg-v2-surface-hover">
-      <span className="flex min-w-0 items-center gap-3">
-        <ProjectName project={project} />
-        <ProjectHealth project={project} />
-      </span>
-      <ProjectDescription project={project} />
-      <span className="flex min-w-0 pl-6.5">
-        <ProjectAddress document={document} documentPending={documentPending} />
-      </span>
-      {brief || !inTrouble(project) ? null : (
-        <span className="flex min-w-0 pl-6.5">
-          <ProjectTrouble project={project} />
-        </span>
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-v2-border bg-v2-surface-hover text-sm font-medium text-main">
+      {project.icon ? (
+        <ProjectGlyph icon={project.icon} className="text-main" />
+      ) : (
+        <span aria-hidden="true">{first.toLocaleUpperCase()}</span>
       )}
-    </div>
+    </span>
   )
 }
 
-function ProjectRow({ project, document, documentPending }: RowProps) {
+/** What the project is. The link on its name covers the whole card or row. */
+function Identity({ project }: { project: ProjectItem }) {
   const t = useT()
-  const restarts = restartsIn(project)
+  const [domain] = domainsIn(project)
+  const services = loadedValue(project.workloads)?.health.services
   return (
-    <div className="relative grid min-h-13 grid-cols-project-phone items-center gap-x-6 gap-y-1 px-5 py-2.5 hover:bg-v2-surface-hover @2xl:grid-cols-project">
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <ProjectName project={project} />
-        <ProjectDescription project={project} />
-      </span>
-      <span className="flex min-w-0 @max-2xl:col-span-2 @max-2xl:row-start-2 @max-2xl:pl-6.5">
-        <ProjectAddress document={document} documentPending={documentPending} />
-      </span>
-      <span className="@max-2xl:col-start-2 @max-2xl:row-start-1">
-        <ProjectHealth project={project} />
-      </span>
-      {inTrouble(project) ? (
-        <span className="flex min-w-0 @max-2xl:col-span-2 @max-2xl:pl-6.5">
-          <ProjectTrouble project={project} />
-        </span>
-      ) : restarts ? (
-        <span className={cn("truncate @max-2xl:hidden", quiet)}>{t("pod.restarts", restarts)}</span>
-      ) : null}
+    <div className="flex min-w-0 items-center gap-3">
+      <Tile project={project} />
+      <div className="flex min-w-0 flex-1 flex-col type-meta text-secondary">
+        <Link
+          to="/projects/$project"
+          params={{ project: project.name }}
+          className="truncate text-sm font-medium text-main outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+          translate="no"
+        >
+          {projectTitle(project, project.name)}
+        </Link>
+        {domain ? <Address domain={domain} /> : null}
+        {project.description ? (
+          <span className="truncate" title={project.description}>
+            {project.description}
+          </span>
+        ) : domain || !services ? null : (
+          <span>{t("problems.services", services)}</span>
+        )}
+      </div>
     </div>
   )
 }
 
-function ListHeader({
-  sort,
-  descending,
-  onSort,
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-4">
+      <dt className="shrink-0 text-secondary">{label}</dt>
+      <dd className="min-w-0 text-main">{children}</dd>
+    </div>
+  )
+}
+
+function Amount({
+  project,
+  resource,
+  usage,
 }: {
-  sort: ProjectSortKey
-  descending: boolean
-  onSort: (key: ProjectSortKey) => void
+  project: ProjectItem
+  resource: Resource
+  usage: Usage
+}) {
+  const amounts = useAmounts()
+  if (!usage.use) return <Skeleton className="ml-auto h-4 w-14" />
+  const used = usage.use.get(project.name)
+  return used ? amounts.used(resource, amountOf(used, resource)) : "—"
+}
+
+const ShareBar = ({ share = 0 }: { share?: number }) => (
+  <SegmentedBar value={share} parts={[{ value: share, color: USAGE_COLOR_NORMAL }]} segments={24} />
+)
+
+/** How much of the cluster the project uses. The bar opens the project, as the card around it
+ * does, so the share is there for a keyboard and a screen reader too. */
+function UseBar({
+  project,
+  resource,
+  value,
+  whole,
+}: {
+  project: ProjectItem
+  resource: Resource
+  value: number
+  whole: number
 }) {
   const t = useT()
-  const sortable = (key: ProjectSortKey, label: string) => {
-    const active = sort === key
-    const SortIcon = active ? (descending ? CaretUpIcon : CaretDownIcon) : CaretUpDownIcon
-    return (
-      <button
-        type="button"
-        onClick={() => onSort(key)}
-        aria-pressed={active}
-        className="inline-flex items-center gap-1 rounded hover:text-foreground"
-      >
-        {label}
-        <SortIcon className={cn("size-3", !active && "opacity-40")} aria-hidden="true" />
-      </button>
-    )
-  }
+  const amounts = useAmounts()
+  const used = amounts.used(resource, value)
+  const all = amounts.whole(resource, whole)
+  const share = amounts.share(value / whole)
   return (
-    <ColumnNames className="hidden @2xl:grid @2xl:grid-cols-project">
-      <span className="flex">{sortable("name", t("projects.columnName"))}</span>
-      <span>{t("table.domain")}</span>
-      <span className="flex">{sortable("health", t("metric.services"))}</span>
-    </ColumnNames>
+    <Tooltip
+      content={
+        <span className="flex flex-col tabular-nums">
+          <span>
+            {used} / {all}
+          </span>
+          <span>{t("clusterUsage.ofCluster", share)}</span>
+        </span>
+      }
+    >
+      <Link
+        to="/projects/$project"
+        params={{ project: project.name }}
+        aria-label={t("projects.useOf", t(`cluster.${resource}`), used, all, share)}
+        className="relative z-1 flex h-5 min-w-0 flex-1 items-center rounded"
+      >
+        <ShareBar share={value / whole} />
+      </Link>
+    </Tooltip>
+  )
+}
+
+/** One resource's bar and amount. A project without a sample has no amount, not zero; without
+ * the cluster's total there is no bar. */
+function UseFact({
+  project,
+  resource,
+  usage,
+}: {
+  project: ProjectItem
+  resource: Resource
+  usage: Usage
+}) {
+  const t = useT()
+  const used = usage.use?.get(project.name)
+  const whole = usage.total ? amountOf(usage.total, resource) : 0
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <dt className="w-14 shrink-0 text-secondary">{t(`cluster.${resource}`)}</dt>
+      <dd className="flex min-w-0 flex-1 items-center justify-end gap-3">
+        {whole === 0 ? null : used ? (
+          <UseBar
+            project={project}
+            resource={resource}
+            value={amountOf(used, resource)}
+            whole={whole}
+          />
+        ) : (
+          <ShareBar />
+        )}
+        <span className="min-w-18 shrink-0 text-right whitespace-nowrap text-main tabular-nums">
+          <Amount project={project} resource={resource} usage={usage} />
+        </span>
+      </dd>
+    </div>
+  )
+}
+
+function ProjectCard({ project, usage }: { project: ProjectItem; usage?: Usage }) {
+  const t = useT()
+  return (
+    <div className="relative flex h-full min-w-0 flex-col justify-between gap-5 rounded-xl border border-v2-border bg-card p-4 transition-colors hover:border-foreground/25">
+      <Identity project={project} />
+      <dl className="flex flex-col gap-2.5 type-body">
+        <Fact label={t("projects.state")}>
+          <State project={project} />
+        </Fact>
+        <Fact label={t("projects.lastChange")}>
+          <LastChange project={project} />
+        </Fact>
+        {usage ? (
+          <>
+            <UseFact project={project} resource="cpu" usage={usage} />
+            <UseFact project={project} resource="memory" usage={usage} />
+          </>
+        ) : null}
+      </dl>
+    </div>
+  )
+}
+
+/** One card for each project, in the order given. */
+export function ProjectCards({
+  projects,
+  label,
+  usage,
+}: {
+  projects: readonly ProjectItem[]
+  label: string
+  /** Absent: the cards leave out CPU and memory. */
+  usage?: Usage
+}) {
+  return (
+    <div className="@container">
+      <ul aria-label={label} className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
+        {projects.map((project) => (
+          <li key={project.name} className="min-w-0">
+            <ProjectCard project={project} usage={usage} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function ProjectRow({ project, usage }: { project: ProjectItem; usage?: Usage }) {
+  const t = useT()
+  return (
+    <li
+      className={cn(
+        "relative grid grid-cols-project-phone items-center gap-x-2 gap-y-2 px-4 py-3 type-body hover:bg-v2-surface-hover @2xl:gap-x-6",
+        usage ? "@2xl:grid-cols-project" : "@2xl:grid-cols-project-plain",
+      )}
+    >
+      <div className="col-span-3 min-w-0 @2xl:col-span-1">
+        <Identity project={project} />
+      </div>
+      <State project={project} />
+      {usage ? (
+        <>
+          {(["cpu", "memory"] as const).map((resource) => (
+            <span key={resource} className="text-right whitespace-nowrap tabular-nums">
+              <span className="sr-only">{t(`cluster.${resource}`)} </span>
+              <Amount project={project} resource={resource} usage={usage} />
+            </span>
+          ))}
+        </>
+      ) : null}
+      <span
+        className={cn(
+          "text-right text-secondary",
+          usage ? "@max-2xl:hidden" : "@max-2xl:col-span-2",
+        )}
+      >
+        <LastChange project={project} />
+      </span>
+    </li>
+  )
+}
+
+function ProjectRows({
+  projects,
+  label,
+  usage,
+}: {
+  projects: readonly ProjectItem[]
+  label: string
+  usage?: Usage
+}) {
+  const t = useT()
+  return (
+    <Sheet>
+      <ColumnNames
+        className={cn(
+          "hidden px-4 @2xl:grid",
+          usage ? "@2xl:grid-cols-project" : "@2xl:grid-cols-project-plain",
+        )}
+      >
+        <span>{t("projects.columnName")}</span>
+        <span>{t("projects.state")}</span>
+        {usage ? (
+          <>
+            <span className="text-right">{t("cluster.cpu")}</span>
+            <span className="text-right">{t("cluster.memory")}</span>
+          </>
+        ) : null}
+        <span className="text-right">{t("projects.lastChange")}</span>
+      </ColumnNames>
+      <ul aria-label={label} className="divide-y divide-v2-border">
+        {projects.map((project) => (
+          <ProjectRow key={project.name} project={project} usage={usage} />
+        ))}
+      </ul>
+    </Sheet>
   )
 }
 
@@ -260,81 +413,65 @@ function ProjectViewSwitch() {
   )
 }
 
-/** A project's document, read once its row comes near the viewport: a page of many projects
- * reads only the ones a person can see. */
-function SeenProject({
-  project,
-  list,
-  offline,
-  brief = false,
-}: {
-  project: ProjectItem
-  list: boolean
-  offline?: boolean
-  brief?: boolean
-}) {
-  const [ref, seen] = useSeen<HTMLLIElement>()
-  const document = useQuery({
-    ...projectQuery(project.name, { poll: false }),
-    enabled: seen && !offline,
-  })
-  const props = {
-    project,
-    document: document.data,
-    documentPending: seen && !offline && document.isPending,
-  }
-  return list ? (
-    <li ref={ref}>
-      <ProjectRow {...props} />
-    </li>
-  ) : (
-    <li ref={ref} className="min-w-0">
-      <ProjectCell {...props} brief={brief} />
-    </li>
-  )
-}
-
-/** Projects as cells of one sheet, in the order given. */
-export function ProjectCells({
-  projects,
-  label,
-  offline,
-  brief,
-}: {
-  projects: readonly ProjectItem[]
-  label: string
-  offline?: boolean
-  /** The page lists the problems itself, so a cell does not name the services in trouble. */
-  brief?: boolean
-}) {
+/** Why the projects show no CPU and memory, unless the person may not read them. */
+function UsageNote({ error }: { error: Schemas.Status }) {
+  const t = useT()
+  const state = providerState(error)
+  if (state === "refused") return null
   return (
-    <div className="@container">
-      <Sheet>
-        <ul
-          aria-label={label}
-          className={cn(
-            "-mr-px -mb-px grid grid-cols-1",
-            projects.length > 1 && "@2xl:grid-cols-2",
-            projects.length > 2 && "@5xl:grid-cols-3",
-          )}
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 type-body text-secondary">
+      {state === "not-installed" ? t("cluster.noMetrics") : t("cluster.metricsUnavailable")}
+      {state === "not-installed" ? (
+        <Link
+          to="/cluster/components"
+          search={{ component: "metrics-server" }}
+          className="text-main hover:underline"
         >
-          {projects.map((project) => (
-            <SeenProject
-              key={project.name}
-              project={project}
-              list={false}
-              offline={offline}
-              brief={brief}
-            />
-          ))}
-        </ul>
-      </Sheet>
-    </div>
+          {t("backups.seeComponents")}
+        </Link>
+      ) : null}
+    </p>
   )
 }
 
-/** Every project with a filter and a choice of view; `/` focuses the filter. The filter and the
- * order are the page's search (`?q`, `?sort`, `?desc`). */
+/** The use to show, absent when it could not be read, with why. */
+function useProjectsUsage(): { usage?: Usage; error?: Schemas.Status } {
+  const { data, isPending } = useQuery(projectsUsageQuery)
+  const items = listItems(data?.namespaces)
+  if (!items && !isPending) return { error: unreadError(data?.namespaces) }
+  const use = items && new Map(items.map((item) => [item.namespace, item]))
+  return { usage: { use, total: data?.total } }
+}
+
+function OrderChoice({
+  order,
+  measured,
+  onChange,
+}: {
+  order: ProjectOrder
+  measured: boolean
+  onChange: (order: ProjectOrder) => void
+}) {
+  const t = useT()
+  const orders: ProjectOrder[] = [
+    "attention",
+    "changed",
+    ...(measured ? (["memory", "cpu"] as const) : []),
+    "name",
+  ]
+  return (
+    <Select
+      value={order}
+      onValueChange={onChange}
+      aria-label={t("clusterUsage.sort")}
+      className="max-sm:flex-1"
+      items={orders.map((value) => ({ value, label: t(`projects.order.${value}`) }))}
+    />
+  )
+}
+
+/** Every project with a search, an order and a choice of view; `/` focuses the search. The search
+ * and the order are the page's (`?q`, `?sort`). */
 export function ProjectCollection({
   projects,
   label,
@@ -349,35 +486,33 @@ export function ProjectCollection({
   const t = useT()
   const list = projectsAsList.useValue()
   const [query, setQuery] = useState(search.q ?? "")
-  const sort = search.sort ?? "health"
-  const descending = search.desc === true
+  const { usage, error } = useProjectsUsage()
+  const asked = search.sort ?? "attention"
+  const order = !usage && (asked === "cpu" || asked === "memory") ? "attention" : asked
   const needle = query.trim().toLowerCase()
-  // Domains match once a row's document has been read; names and descriptions always do.
-  const hosts = (name: string) => {
-    const document = cached(projectQuery(name))
-    return document
-      ? document.services.flatMap((s) => domainsOf(document, s).map((d) => d.host))
-      : []
-  }
   const shown = projects
-    .filter((project) => matchesProject(project, needle ? hosts(project.name) : [], needle))
-    .toSorted((a, b) => (list ? compareProjects(a, b, sort, descending) : 0))
+    .filter((project) => matchesProject(project, needle))
+    .toSorted((a, b) => compareProjects(a, b, order, usage?.use))
   const onFilter = (text: string) => {
     setQuery(text)
     onSearch({ q: text || undefined })
   }
-  const onSort = (key: ProjectSortKey) =>
-    onSearch(
-      key === sort
-        ? { desc: descending ? undefined : true }
-        : { sort: key === "health" ? undefined : key, desc: undefined },
-    )
   return (
-    <div className="@container flex w-full flex-col gap-3">
-      <div className="flex items-center justify-between gap-3">
-        <FilterField value={query} onChange={onFilter} label={t("projects.filter")} slash />
-        <ProjectViewSwitch />
+    <div className="@container flex w-full flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="w-full sm:w-72">
+          <FilterField value={query} onChange={onFilter} label={t("projects.filter")} slash wide />
+        </div>
+        <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
+          <OrderChoice
+            order={order}
+            measured={usage !== undefined}
+            onChange={(next) => onSearch({ sort: next === "attention" ? undefined : next })}
+          />
+          <ProjectViewSwitch />
+        </div>
       </div>
+      {error ? <UsageNote error={error} /> : null}
       {shown.length === 0 ? (
         <Empty size="sm">
           <EmptyHeader>
@@ -388,16 +523,9 @@ export function ProjectCollection({
           </EmptyHeader>
         </Empty>
       ) : list ? (
-        <Sheet>
-          <ListHeader sort={sort} descending={descending} onSort={onSort} />
-          <ul aria-label={label} className="divide-y divide-v2-border">
-            {shown.map((project) => (
-              <SeenProject key={project.name} project={project} list />
-            ))}
-          </ul>
-        </Sheet>
+        <ProjectRows projects={shown} label={label} usage={usage} />
       ) : (
-        <ProjectCells projects={shown} label={label} />
+        <ProjectCards projects={shown} label={label} usage={usage} />
       )}
     </div>
   )

@@ -23,8 +23,9 @@
   --grid-template-columns-node: minmax(0, 1.75fr) repeat(3, minmax(0, 1fr)) 4rem;
   --grid-template-columns-node-disk: minmax(0, 1.75fr) repeat(4, minmax(0, 1fr)) 4rem;
   --grid-template-columns-component: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr) 5rem 7.5rem;
-  --grid-template-columns-project: minmax(0, 5fr) minmax(0, 4fr) 7rem minmax(0, 3fr);
-  --grid-template-columns-project-phone: minmax(0, 1fr) auto;
+  --grid-template-columns-project: minmax(0, 5fr) minmax(0, 4fr) 6rem 6rem 7rem;
+  --grid-template-columns-project-plain: minmax(0, 5fr) minmax(0, 4fr) 7rem;
+  --grid-template-columns-project-phone: minmax(0, 1fr) 4.75rem 3.75rem;
   --grid-template-columns-usage: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem;
   --grid-template-columns-usage-phone: minmax(0, 1fr) minmax(0, 1fr);
   --grid-template-columns-member: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 2fr) 8rem 4.5rem;

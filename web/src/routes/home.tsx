@@ -37,7 +37,7 @@ import {
   servicesIn,
 } from "@/model/project"
 import { healthRank, type Health } from "@/model/service"
-import { ProjectCells } from "@/components/project-card"
+import { ProjectCards } from "@/components/project-card"
 import { AttentionEntry, useAttention, type ClusterItem } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
@@ -145,7 +145,7 @@ function Body({ items, adopted, problems }: BodyProps) {
       ) : (
         <section aria-labelledby="home-projects" className="flex flex-col gap-3">
           <ProjectsHeader total={adopted.length} />
-          <ProjectCells projects={shown} label={t("shell.projects")} brief />
+          <ProjectCards projects={shown} label={t("shell.projects")} />
         </section>
       )}
       <ClusterSection notices={problems.notices} />
@@ -205,7 +205,7 @@ function LastKnown() {
         </span>
       </div>
       <div className="opacity-60 grayscale">
-        <ProjectCells projects={projects} label={t("shell.projects")} offline />
+        <ProjectCards projects={projects} label={t("shell.projects")} />
       </div>
     </section>
   )
