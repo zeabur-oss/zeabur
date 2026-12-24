@@ -15,8 +15,8 @@ import { useI18n, useT } from "@/i18n"
 import { openDatabaseShell, openKubectl, openShell } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { usePlace } from "@/lib/place"
-import { shortPodName, type Pod } from "@/model/service"
-import { firstPlace, podRuns, terminalPlaces, type TerminalPlace } from "@/model/terminal-places"
+import { podRuns, shortPodName, type Pod } from "@/model/service"
+import { firstPlace, terminalPlaces, type TerminalPlace } from "@/model/terminal-places"
 import {
   Empty,
   EmptyDescription,

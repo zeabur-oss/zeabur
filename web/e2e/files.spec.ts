@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import type { Page } from "@playwright/test"
 
 import type { ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, test } from "./fixtures.ts"
+import { expect, openReplicas, test } from "./fixtures.ts"
 
 // A replica's files against e2e/manifests/files.yaml, which scripts/e2e-ui.sh applies.
 const namespace = `${process.env.ZEABUR_E2E_NAMESPACE ?? "zeabur-e2e"}-files`
@@ -14,8 +14,8 @@ const folder = (page: Page, path: string) => panel(page).getByRole("table", { na
 
 async function openFiles(page: Page, service: string) {
   await page.goto(`${project}/services/Deployment/${service}`)
-  await page
-    .getByRole("region", { name: "Replicas" })
+  const replicas = await openReplicas(page)
+  await replicas
     .getByRole("button", { name: /^Files of / })
     .first()
     .click()

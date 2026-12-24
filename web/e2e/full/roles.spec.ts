@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { LogHistory, ProjectNamespace, ServiceMetrics } from "../../src/api/zeabur.ts"
-import { expect, test } from "../fixtures.ts"
+import { expect, openReplicas, test } from "../fixtures.ts"
 import { invite, member, planAndApply, signInAdmin } from "./members.ts"
 
 // Roles per project: an admin invites a Developer of one project and a Viewer of another, and
@@ -176,15 +176,22 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
 
     // Closed rather than missing, each naming the missing action and whom to ask.
     const header = viewer.locator("main header").first()
-    const replicas = viewer.getByRole("region", { name: "Replicas" })
     for (const { place, name, action } of [
-      { place: header, name: "Restart", action: "change services" },
-      { place: replicas, name: /^Terminal of /, action: "open a terminal" },
+      { place: () => header, name: "Restart", action: "change services" },
+      {
+        place: () => openReplicas(viewer),
+        name: /^Terminal of /,
+        action: "open a terminal",
+      },
     ]) {
       const reason = `You don't have permission to ${action} here. Ask a project admin.`
       // Base UI's tooltip popup carries no tooltip role; it opens outside the app's root.
-      const tip = viewer.locator("body > :not(#root)").getByText(reason, { exact: true })
-      const button = place.getByRole("button", { name, exact: true }).first()
+      // The replicas open there too, with the reason beside the button for a screen reader.
+      const tip = viewer
+        .locator("body > :not(#root)")
+        .getByText(reason, { exact: true })
+        .and(viewer.locator(":not(.sr-only)"))
+      const button = (await place()).getByRole("button", { name, exact: true }).first()
       await expect(button).toBeDisabled({ timeout: 30_000 })
       const closed = button.locator("xpath=ancestor::span[@tabindex='0'][1]")
       await expect(closed).toContainText(reason)
@@ -193,6 +200,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       await viewer.mouse.move(0, 0)
       await expect(tip).toBeHidden()
     }
+    await viewer.keyboard.press("Escape")
     await expect(viewer.getByRole("region", { name: "Terminal" })).toHaveCount(0)
 
     await header.getByRole("button", { name: "More" }).click()
@@ -202,7 +210,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     await viewer.keyboard.press("Escape")
 
     await viewer.goto(`/projects/${encodeURIComponent(second)}`)
-    const add = viewer.getByRole("main").getByRole("button", { name: "New", exact: true })
+    const add = viewer.getByRole("main").getByRole("button", { name: "Create service" })
     await expect(add).toBeDisabled({ timeout: 30_000 })
 
     // Zeabur Proxy reads log history as the person; a Viewer may read it in no project.

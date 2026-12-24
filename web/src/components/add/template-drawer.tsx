@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { Children, useId, useState, type ReactNode } from "react"
-import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
@@ -27,9 +26,8 @@ import { InputField, InputRow, type InputProblem } from "@/components/input-fiel
 import { InstallAlert } from "@/components/install-alert"
 import { Sheet } from "@/components/section"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
-import { usePlanStep, type PlanStepState } from "@/components/plan/planner"
+import { useCreateStep, usePlanStep, type PlanStepState } from "@/components/plan/planner"
 import { useI18n, useT, type Translate } from "@/i18n"
-import { useQuantityFormat } from "@/lib/quantity"
 import {
   deployProblems,
   deployedValues,
@@ -39,8 +37,6 @@ import {
   suggestedSecretName,
   type NewSecrets,
   type ProjectSecret,
-  filterTemplates,
-  listed,
   missing,
   groupWords,
   inputBlocks,
@@ -63,14 +59,12 @@ import type { DeployedTemplate, TemplateReadme } from "@/api/zeabur"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { Card } from "@zeabur-oss/design-system/components/card"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { Input } from "@zeabur-oss/design-system/components/input"
-import { memoryOf, millicoresOf } from "@/lib/amount"
 
 /** Keep the upgrade form mounted while its Secrets are reviewed and created separately. */
 function useSecretStep(project: string, planner: PlanStepState, footer: ReactNode) {
@@ -103,46 +97,50 @@ function useSecretStep(project: string, planner: PlanStepState, footer: ReactNod
   }
 }
 
-export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
+export function TemplateDrawer({
+  project,
+  template: id,
+  onClose,
+}: {
+  project: string
+  template: string
+  onClose: () => void
+}) {
   const t = useT()
   const { locale } = useI18n()
-  const { list, picked, installed, existing, copies, deployed, pick, setCreating, setInstance } =
-    useTemplateSelection(project)
+  const template = useQuery(templatesQuery).data?.items.find((item) => item.id === id)
+  const [instance, setInstance] = useState<string>()
+  const [creating, setCreating] = useState(false)
+  const { deployed, copies, installed, existing } = useInstalls(project, id, instance, creating)
   const formId = useId()
   const page = useSettingsPage()
-  const planner = usePlanStep(project, onClose)
+  const planner = useCreateStep(project, onClose, {
+    to: "/projects/$project",
+    params: { project },
+  })
   const footer = (
     <DrawerFooter
       page={page}
-      blocked={installed?.releaseUnreadable ?? false}
-      formId={picked ? formId : undefined}
-      onBack={() => pick(undefined)}
+      blocked={!deployed || (installed?.releaseUnreadable ?? false)}
+      formId={formId}
       onClose={onClose}
     />
   )
-  const catalog =
-    !picked && list ? (
-      <TemplateList
-        items={listed(list.items)}
-        deployed={new Set(deployed?.map((d) => d.template))}
-        onPick={pick}
-      />
-    ) : null
-  const showForm = picked && deployed
   const creation = useSecretStep(project, planner, footer)
+  if (!template) return null
   return (
     <PlanDrawer
       step={creation.step}
       onClose={onClose}
-      {...heading(t, locale, project, page, picked, installed)}
+      {...heading(t, locale, page, template, installed)}
       footer={creation.footer}
     >
       <div inert={creation.busy} className="contents">
-        {showForm ? (
+        {deployed ? (
           <>
             <div hidden={!!page.target}>
               <CopyPicker
-                canAdd={picked.inputs.some(isCopyName)}
+                canAdd={template.inputs.some(isCopyName)}
                 copies={copies}
                 value={installed}
                 onCreate={setCreating}
@@ -150,10 +148,10 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
               />
             </div>
             <DeployForm
-              key={formKey(picked, installed)}
+              key={formKey(template, installed)}
               id={formId}
               project={project}
-              template={picked}
+              template={template}
               installed={installed}
               existing={existing}
               planner={planner}
@@ -162,61 +160,32 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
             />
           </>
         ) : null}
-        {catalog}
       </div>
     </PlanDrawer>
   )
 }
 
-function useTemplateSelection(project: string) {
-  const list = useQuery(templatesQuery).data
-  const [pickedId, setPickedId] = useState<string>()
-  const [instance, setInstance] = useState<string>()
-  const [creating, setCreating] = useState(false)
-  const picked = list?.items.find((item) => item.id === pickedId)
-  const { deployed, copies, installed, existing } = useInstalls(
-    project,
-    pickedId,
-    instance,
-    creating,
-  )
-  const pick = (id?: string) => {
-    setPickedId(id)
-    setInstance(undefined)
-    setCreating(false)
-  }
-  return { list, picked, installed, existing, copies, deployed, pick, setCreating, setInstance }
-}
-
-/** The drawer's title and description: the list's, or the picked template's. */
+/** The drawer's title and description. */
 const heading = (
   t: Translate,
   locale: string,
-  project: string,
   page: SettingsPage,
-  picked?: AppTemplate,
+  template: AppTemplate,
   installed?: DeployedTemplate,
 ) =>
   page.target
     ? {
         title: page.target.label ?? page.target.title,
-        description: page.target.yaml ? page.target.title : picked?.name,
+        description: page.target.yaml ? page.target.title : template.name,
       }
-    : picked
-      ? { title: formTitle(t, picked, installed), description: taglineWords(picked, locale) }
-      : { title: t("add.templatesTitle"), description: t("add.templatesBody", project) }
+    : { title: formTitle(t, template, installed), description: taglineWords(template, locale) }
 
 /**
  * The installs of the template `id` in `project`, and the one the form upgrades: `instance`, or
  * the first. The form starts from the install's values, so it waits for the list of installs;
  * when the list fails to load, it deploys.
  */
-function useInstalls(
-  project: string,
-  id: string | undefined,
-  instance: string | undefined,
-  creating: boolean,
-) {
+function useInstalls(project: string, id: string, instance: string | undefined, creating: boolean) {
   const installs = useQuery(deployedTemplatesQuery(project))
   const deployed = installs.isError ? [] : installs.data?.items
   const copies = deployed?.filter((d) => d.template === id) ?? []
@@ -279,138 +248,29 @@ function CopyPicker({
   )
 }
 
-/** Cancel, and Back and Review when the form `formId` is open. */
+/** Cancel and Review for the form `formId`. */
 function DrawerFooter({
   blocked,
   page,
   formId,
-  onBack,
   onClose,
 }: {
   page: SettingsPage
   blocked: boolean
-  formId?: string
-  onBack: () => void
+  formId: string
   onClose: () => void
 }) {
   const t = useT()
-  if (page.target && formId) return <SettingsFooter id={formId} page={page} />
+  if (page.target) return <SettingsFooter id={formId} page={page} />
   return (
-    <div className="flex w-full flex-wrap items-center gap-2">
-      {formId ? (
-        <Button variant="ghost" size="sm" className="-ml-3" onClick={onBack}>
-          <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
-          {t("add.templateBack")}
-        </Button>
-      ) : null}
-      <div className="ml-auto flex gap-2">
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          {t("edit.cancel")}
-        </Button>
-        {formId ? (
-          <Button size="sm" type="submit" form={formId} disabled={page.waiting || blocked}>
-            {t("edit.review")}
-          </Button>
-        ) : null}
-      </div>
+    <div className="flex justify-end gap-2">
+      <Button variant="ghost" size="sm" onClick={onClose}>
+        {t("edit.cancel")}
+      </Button>
+      <Button size="sm" type="submit" form={formId} disabled={page.waiting || blocked}>
+        {t("edit.review")}
+      </Button>
     </div>
-  )
-}
-
-function TemplateList({
-  items,
-  deployed,
-  onPick,
-}: {
-  items: AppTemplate[]
-  deployed: Set<string>
-  onPick: (id: string) => void
-}) {
-  const t = useT()
-  const { locale } = useI18n()
-  const [query, setQuery] = useState("")
-  const shown = filterTemplates(items, query, locale)
-  return (
-    <div className="flex flex-col gap-3">
-      <Input
-        size="sm"
-        type="search"
-        value={query}
-        placeholder={t("add.templateFilter")}
-        aria-label={t("add.templateFilter")}
-        autoComplete="off"
-        autoFocus
-        onChange={(event) => setQuery(event.target.value)}
-      />
-      {shown.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("add.templateNoMatch", query.trim())}</p>
-      ) : (
-        <Card variant="list">
-          {shown.map((template) => (
-            <TemplateRow
-              key={template.id}
-              template={template}
-              deployed={deployed.has(template.id)}
-              onPick={onPick}
-            />
-          ))}
-        </Card>
-      )}
-    </div>
-  )
-}
-
-function TemplateRow({
-  template,
-  deployed,
-  onPick,
-}: {
-  template: AppTemplate
-  deployed: boolean
-  onPick: (id: string) => void
-}) {
-  const t = useT()
-  const { locale } = useI18n()
-  const q = useQuantityFormat()
-  const absent = missing(template)
-  const needs = t(
-    "add.templateNeeds",
-    q.cpu(millicoresOf(template.requests) ?? 0),
-    q.memory(memoryOf(template.requests) ?? 0),
-  )
-  return (
-    <button
-      type="button"
-      data-testid={`template-${template.id}`}
-      className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-v2-surface-hover focus-visible:bg-v2-surface-hover"
-      onClick={() => onPick(template.id)}
-    >
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <span className="text-sm font-medium text-main" translate="no">
-            {template.name}
-          </span>
-          <span className="type-meta text-muted-foreground max-sm:hidden">{needs}</span>
-        </span>
-        <span className="type-body text-secondary">{taglineWords(template, locale)}</span>
-        {deployed ? (
-          <span className="type-meta text-muted-foreground">{t("add.templateDeployed")}</span>
-        ) : null}
-        <span className="type-meta text-muted-foreground sm:hidden">{needs}</span>
-        {absent.length > 0 ? (
-          <span className="type-meta text-warn-strong">
-            {t(
-              "add.installFirst",
-              t(
-                "common.list",
-                absent.map((r) => r.name),
-              ),
-            )}
-          </span>
-        ) : null}
-      </span>
-      <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    </button>
   )
 }
 

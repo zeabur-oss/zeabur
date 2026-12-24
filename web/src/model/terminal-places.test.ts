@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { firstPlace, podRuns, terminalPlaces } from "@/model/terminal-places"
+import { firstPlace, terminalPlaces } from "@/model/terminal-places"
 import { database, pod, project, service } from "@/test/fixtures"
 
 const crashing = pod({ name: "down", ready: false, health: "fail" })
@@ -35,14 +35,4 @@ describe("the place chosen first", () => {
   test("is one with a running replica when none is on screen", () => {
     expect(firstPlace(places, {})?.title).toBe("web")
   })
-})
-
-test("a terminal can open once a container runs, ready or not", () => {
-  const container = { name: "app", image: "app", init: false, ready: false, restarts: 0 }
-  const unready = pod({ ready: false, containerStatuses: [container] })
-  expect(podRuns(unready)).toBe(true)
-  expect(
-    podRuns({ ...unready, containerStatuses: [{ ...container, waiting: { reason: "Crash" } }] }),
-  ).toBe(false)
-  expect(podRuns(pod({ ready: false, phase: "Succeeded" }))).toBe(false)
 })

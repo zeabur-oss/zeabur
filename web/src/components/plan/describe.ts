@@ -64,6 +64,7 @@ const consequences: Record<Reason, ((t: Translate, ask: Asked) => string | undef
       ask.changes.some((c) => c.op === "egressLimit")
         ? undefined
         : t("confirm.isolates", ask.service?.name),
+    isolatesProject: (t) => t("confirm.isolatesProject"),
     opensPort: (t) => t("risk.opensPort"),
     deletes: undefined,
   }
@@ -292,6 +293,7 @@ const risks: Record<
   yamlEdit: (t) => t("confirm.yamlAsIs"),
   removesDomain: (t) => t("risk.removesDomain"),
   isolates: (t, ask) => t("confirm.isolates", isolated(ask)),
+  isolatesProject: (t) => t("confirm.isolatesProject"),
   opensPort: (t) => t("risk.opensPort"),
   deletes: (t) => t("risk.deletes"),
 }

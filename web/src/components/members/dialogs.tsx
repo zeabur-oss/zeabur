@@ -3,6 +3,7 @@ import { useId, useState } from "react"
 import { toast } from "sonner"
 
 import { createSetupLink, refreshMembers, type MemberChange, type SetupLink } from "@/api/members"
+import { CopyField } from "@/components/copy-field"
 import { AccessFields, useRoleLine, type Chosen } from "@/components/members/access"
 import { Consequence, Frame } from "@/components/members/frame"
 import { MemberPlan } from "@/components/members/member-plan"
@@ -21,7 +22,6 @@ import {
 } from "@/model/members"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
-import { CopyInput } from "@zeabur-oss/design-system/components/copy-input"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 
@@ -91,7 +91,7 @@ function LinkShown({ link, lead, onCopy }: { link: SetupLink; lead: string; onCo
   return (
     <>
       <p>{lead}</p>
-      <CopyInput value={link.url} copyLabel={t("link.copy")} onCopy={onCopy} />
+      <CopyField value={link.url} label={t("link.copy")} onCopy={onCopy} />
       <p className="text-muted-foreground">
         {t("common.sentences", [
           t("link.expires", formatTime(link.expiresAt, locale)),

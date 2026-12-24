@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { lazy, Suspense, useState } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
@@ -10,8 +9,6 @@ import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/ap
 import { AlertList, RecentNote } from "@/components/alerts"
 import { CopyButton, More } from "@/components/bits"
 import { useBrowserChecks } from "@/components/browser-check"
-import { LoadingRows } from "@/components/page"
-import { Replicas } from "@/components/replicas"
 import { Fact, Facts, Section, Sheet } from "@/components/section"
 import { ServiceIcon } from "@/components/service-icon"
 import { useT } from "@/i18n"
@@ -37,12 +34,7 @@ import { Attention, Underway } from "@/routes/service/attention"
 import { Front, PrivateAddresses } from "@/routes/service/front"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { UsageGlance } from "@/routes/service/usage"
-import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-
-const ReplicaFiles = lazy(() =>
-  import("@/routes/service/files").then((m) => ({ default: m.ReplicaFiles })),
-)
 
 type OnTab = (place: ServicePlace) => void
 
@@ -154,66 +146,8 @@ export function OverviewTab({
         </div>
       </Sheet>
       {service.kind === "CronJob" ? <TaskRuns project={project} service={service} /> : null}
-      <ReplicasAndFiles project={project} service={service} onTab={onTab} />
       <Alerts project={project} service={service} />
       <Related project={project} service={service} services={services} edges={edges} />
-    </div>
-  )
-}
-
-/** The replicas, and the files of the one whose Files is pressed. */
-function ReplicasAndFiles({
-  project,
-  service,
-  onTab,
-}: {
-  project: string
-  service: Service
-  onTab: OnTab
-}) {
-  const t = useT()
-  const [files, setFiles] = useState<string>()
-  const status = statusOf(service)
-  if (status.desired === undefined && service.pods.length === 0) return null
-  return (
-    <>
-      <Replicas
-        project={project}
-        service={service}
-        onFiles={setFiles}
-        action={
-          service.kind === "Deployment" || service.kind === "StatefulSet" ? (
-            <More onClick={() => onTab("compute")}>{t("overview.replicaSettings")}</More>
-          ) : undefined
-        }
-      >
-        {status.unchecked ? <Unchecked onTab={onTab} /> : null}
-      </Replicas>
-      <Drawer
-        open={files !== undefined}
-        onOpenChange={(next) => {
-          if (!next) setFiles(undefined)
-        }}
-        title={t("tab.files")}
-        closeLabel={t("common.close")}
-        size="xl"
-      >
-        {files ? (
-          <Suspense fallback={<LoadingRows label={t("files.loading")} />}>
-            <ReplicaFiles project={project} service={service} first={files} />
-          </Suspense>
-        ) : null}
-      </Drawer>
-    </>
-  )
-}
-
-function Unchecked({ onTab }: { onTab: OnTab }) {
-  const t = useT()
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 type-body text-secondary">
-      <p className="min-w-0 flex-1 basis-60">{t("status.uncheckedWhy")}</p>
-      <More onClick={() => onTab("health-checks")}>{t("status.addTrafficCheck")}</More>
     </div>
   )
 }

@@ -16,11 +16,13 @@ import { Freshness } from "@/components/freshness"
 import { useI18n, useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { formatDate } from "@/lib/format"
+import { copyText } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 import type { Gate } from "@/components/gate"
 import {
   modeSearch,
   podSearch,
+  previousSearch,
   tabSearch,
   type DatabaseTab,
   type ObjectStorageTab,
@@ -148,6 +150,8 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   return {
     setTab: (next: Tab) => void go({ to: ".", search: tabSearch(next), hash: "" }),
     setPod: (pod?: string) => void go({ to: ".", search: podSearch(pod), replace: true }),
+    setPrevious: (previous: boolean) =>
+      void go({ to: ".", search: previousSearch(previous), replace: true }),
     logsOf: (pod: string) => void go({ to: ".", search: { tab: "logs", pod }, hash: "" }),
     setMode: (mode?: ServiceMode) => void go({ to: ".", search: modeSearch(mode), hash: "" }),
     tab: asked !== undefined && shown.includes(asked) ? asked : ("overview" as Tab),
@@ -181,11 +185,7 @@ export function StoreMenu({
   children?: ReactNode
 }) {
   const t = useT()
-  const copyName = () =>
-    navigator.clipboard.writeText(copy).then(
-      () => toast.success(t("common.copied")),
-      () => undefined,
-    )
+  const copyName = () => copyText(copy, () => toast.success(t("common.copied")))
   return (
     <Menu>
       <MenuTrigger

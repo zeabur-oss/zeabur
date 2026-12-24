@@ -3,7 +3,7 @@ title: View logs, events, and usage, and open a terminal
 description: View service logs and Kubernetes events, check CPU and memory usage, and open a terminal or browse files in a replica.
 ---
 
-When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, click **Terminal** on the replica in **Overview**. To view or edit files in a volume, click **Files** there.
+When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, open the list of replicas at the top of the service's page and click **Terminal** on the replica. To view or edit files in a volume, click **Files** there.
 
 ## Before you begin
 
@@ -56,7 +56,7 @@ If usage consistently exceeds reserved resources or a replica runs out of memory
 
 ### Open the terminal
 
-Open the service's **Overview** and click **Terminal** on a replica. The terminal opens at the bottom of the page and connects to that replica. You can also open it from **Logs** or search.
+Click the replica count at the top of the service's page, then click **Terminal** on a replica. The terminal opens at the bottom of the page and connects to that replica. You can also open it from **Logs** or search.
 
 To open a terminal in another service without leaving the page, click **Terminal** at the bottom of the sidebar. Choose the service or database, then click **Connect** on a replica. Click `+` beside the open terminals to add another one.
 
@@ -97,7 +97,7 @@ If you don't have `pods/exec` permission, the terminal shows a Role and RoleBind
 
 ## Browse files
 
-In the service's **Overview**, click **Files** on a replica to browse its files. If the replica has several containers, select a **Container**. You can use **Upload**, **Download**, **New folder**, **Rename**, or **Delete**. Each location is labeled with its type:
+Click the replica count at the top of the service's page, then click **Files** on a replica to browse its files. If the replica has several containers, select a **Container**. You can use **Upload**, **Download**, **New folder**, **Rename**, or **Delete**. Each location is labeled with its type:
 
 | Type | After the replica is replaced |
 | --- | --- |

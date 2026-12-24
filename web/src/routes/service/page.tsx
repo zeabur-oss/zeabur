@@ -14,10 +14,10 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import CopyIcon from "~icons/ph/copy"
 import TrashIcon from "~icons/ph/trash"
 
-import type { Schemas } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
-import { Column, LoadingRows } from "@/components/page"
+import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -43,6 +43,7 @@ import {
 } from "@zeabur-oss/design-system/components/menu"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT, writeSentence } from "@/i18n"
+import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
@@ -58,6 +59,7 @@ import {
 } from "@/model/service"
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
+  previousSearch,
   serviceTabs,
   type DraftPart,
   type ServiceMode,
@@ -69,6 +71,7 @@ import { DeploymentsTab } from "@/routes/service/deployments"
 import { NetworkingTab } from "@/routes/service/networking"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
+import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { VariablesTab } from "@/routes/service/variables"
 import { Events, Logs, ModeSwitch } from "@/routes/service/views"
@@ -128,13 +131,17 @@ export function ServicePage() {
   if (view.isError)
     return (
       <Column>
-        <Problem error={view.error} />
+        {isStatus(view.error, 404) ? (
+          <MissingProject project={project} />
+        ) : (
+          <Problem error={view.error} />
+        )}
       </Column>
     )
   if (!service)
     return (
       <Column>
-        <p className="text-sm text-muted-foreground">{t("service.notFound")}</p>
+        <MissingIn project={project} title={t("service.notFound")} />
       </Column>
     )
   return <ServiceView project={project} service={service} data={view.data} />
@@ -177,6 +184,7 @@ function ServiceView({
         tab: next === "overview" ? undefined : next,
         mode: undefined,
         pod: next === "logs" || next === "deployments" ? previous.pod : undefined,
+        previous: undefined,
       }),
       hash: "",
     })
@@ -190,6 +198,8 @@ function ServiceView({
       search: (previous) => ({ ...previous, pod: pod || undefined }),
       replace: true,
     })
+  const setPrevious = (previous: boolean) =>
+    void navigate({ search: previousSearch(previous), replace: true })
   const unreadable = data.errors
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
@@ -248,18 +258,15 @@ function ServiceView({
   const shown = serviceTabs.filter((value) => value !== "logs" || logs)
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
-  const copyName = () =>
-    navigator.clipboard.writeText(id.toLowerCase()).then(
-      () => toast.success(t("common.copied")),
-      () => undefined,
-    )
+  const say = () => toast.success(t("common.copied"))
+  const copyName = () => copyText(id.toLowerCase(), say)
   const copyDiagnosis = async () => {
     try {
       const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
-      await navigator.clipboard.writeText(
+      await copyText(
         writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence)),
+        say,
       )
-      toast.success(t("common.copied"))
     } catch {
       toast.error(t("diagnosis.copyFailed"))
     }
@@ -277,7 +284,16 @@ function ServiceView({
         onTab={go}
       />
     ),
-    logs: () => <Logs project={project} service={service} pod={search.pod} onPodChange={setPod} />,
+    logs: () => (
+      <Logs
+        project={project}
+        service={service}
+        pod={search.pod}
+        onPodChange={setPod}
+        previous={search.previous}
+        onPreviousChange={setPrevious}
+      />
+    ),
     deployments: () => {
       const views = <ModeSwitch tab="deployments" mode={mode} onMode={setMode} />
       return mode === "events" ? (
@@ -350,7 +366,7 @@ function ServiceView({
         {...serviceHeading(service)}
         state={
           <>
-            <ServiceStatus status={statusOf(service)} counts swap />
+            <ServiceStatus status={statusOf(service)} swap />
             {statusOf(service).unchecked ? (
               <Tooltip content={t("status.uncheckedHint")}>
                 <Button variant="muted" size="icon-xs" aria-label={t("status.uncheckedHint")}>
@@ -364,14 +380,17 @@ function ServiceView({
         updatedAt={fresh.dataUpdatedAt}
         failed={fresh.isRefetchError}
         actions={
-          <ServiceActions
-            project={project}
-            service={service}
-            onRestart={restart}
-            onDelete={planDeletion}
-            onCopyDiagnosis={() => void copyDiagnosis()}
-            onCopyName={() => void copyName()}
-          />
+          <>
+            <ReplicasMenu project={project} service={service} onTab={go} />
+            <ServiceActions
+              project={project}
+              service={service}
+              onRestart={restart}
+              onDelete={planDeletion}
+              onCopyDiagnosis={() => void copyDiagnosis()}
+              onCopyName={() => void copyName()}
+            />
+          </>
         }
         banner={
           <>

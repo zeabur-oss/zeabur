@@ -1,5 +1,5 @@
 import type { Health, Pod, Project } from "@/model/service"
-import { isTask, serviceId, serviceTitle, type Service } from "@/model/service"
+import { isTask, podRuns, serviceId, serviceTitle, type Service } from "@/model/service"
 import { withoutDatabases } from "@/model/database-parts"
 import type { Database } from "@/model/databases"
 import { databaseKind } from "@/lib/place"
@@ -50,9 +50,3 @@ export const firstPlace = (
   places.find((place) => place.id === here.service || place.id === `database:${here.database}`) ??
   places.find((place) => place.pods.some(podRuns)) ??
   places[0]
-
-/** Whether a container of the pod runs now, so a terminal can open in it. */
-export const podRuns = (pod: Pod): boolean =>
-  pod.ready ||
-  (pod.phase === "Running" &&
-    (pod.containerStatuses ?? []).some((c) => !c.init && !c.waiting && !c.terminated))

@@ -1,7 +1,7 @@
 // One object store the SeaweedFS Operator runs, with a service's tabs: how it is, where to
 // connect and its buckets, its pods' logs, events, and the operator's object as YAML.
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link } from "@tanstack/react-router"
+import { getRouteApi } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import FolderIcon from "~icons/ph/folder"
 import FolderOpenIcon from "~icons/ph/folder-open"
@@ -24,7 +24,7 @@ import { GateTip, useGate } from "@/components/gate"
 import { ObjectStorageState } from "@/components/object-storage"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { useDraftPlanner, usePlanner, usePlanStep } from "@/components/plan/planner"
-import { Column } from "@/components/page"
+import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedKinds, Unusable } from "@/components/refused"
 import { StatusPill } from "@/components/status"
@@ -40,7 +40,6 @@ import {
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { useQuantityFormat } from "@/lib/quantity"
-import { dbWord } from "@/model/databases"
 import {
   bucketProblem,
   connectable,
@@ -73,8 +72,6 @@ import {
   SummaryCardFact,
   SummaryCardFacts,
   SummaryCardMain,
-  SummaryCardStatus,
-  SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { isRefused } from "@/lib/status"
@@ -117,11 +114,8 @@ export function ObjectStoragePage() {
         {isRefused(query.data.error) ? (
           <RefusedKinds errors={query.data.errors} />
         ) : (
-          <p className="text-sm text-muted-foreground">{t("s3.notFound")}</p>
+          <MissingIn project={project} title={t("s3.notFound")} />
         )}
-        <Link to="/projects/$project" params={{ project }} className="text-sm hover:underline">
-          {t("projectSettings.back")}
-        </Link>
       </Column>
     )
   return (
@@ -151,7 +145,7 @@ function Body({
   const openFiles = (bucket: string, prefix?: string) =>
     void navigate({ search: { tab: "files", bucket, prefix }, hash: "" })
   const page = useStorePage(project, search.tab, objectStorageTabs)
-  const { tab, shown, gates, unreadable, deleter, setTab, setPod } = page
+  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
   const events = storeEvents(useProjectEvents(project), store)
   const entry = (id: ObjectStorageTab, render: () => ReactNode): ShellTab<ObjectStorageTab> => ({
     id,
@@ -197,6 +191,8 @@ function Body({
             source={{ name: store.name, pods: store.pods, containers: [] }}
             pod={search.pod}
             onPodChange={setPod}
+            previous={search.previous}
+            onPreviousChange={setPrevious}
           />
         )),
         entry("events", () => (
@@ -251,10 +247,7 @@ function Overview({
     <div className="flex flex-col gap-7">
       <SummaryCard>
         <SummaryCardMain>
-          <SummaryCardStatus tone={store.status.health}>
-            <SummaryCardWord>{t(dbWord(store.status))}</SummaryCardWord>
-          </SummaryCardStatus>
-          <SummaryCardFacts>
+          <SummaryCardFacts className="mt-0">
             <SummaryCardFact label={t("s3.fact.parts")}>
               {t("db.membersReady", store.ready, store.members)}
             </SummaryCardFact>

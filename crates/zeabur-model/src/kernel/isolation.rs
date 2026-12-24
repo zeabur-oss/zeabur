@@ -98,15 +98,15 @@ pub const METRICS_STORE: StoreFence = StoreFence {
     peers: &["vmagent", "vmalert"],
 };
 
-/// The log store of Zeabur Catalog's VictoriaLogs: the collector writes to it and vmagent scrapes
-/// it.
+/// The log store of Zeabur Catalog's VictoriaLogs: the collector writes to it, vmagent scrapes it,
+/// and the vmalert of Zeabur Catalog's request metrics counts requests from it.
 pub const LOG_STORE: StoreFence = StoreFence {
     policy: "zeabur-log-store",
     namespace: "observability",
     service: "vlsingle-victoria-logs",
     pods: ("vlsingle", "victoria-logs"),
     port: 9428,
-    peers: &["vlagent", "vmagent"],
+    peers: &["vlagent", "vmagent", "vmalert"],
 };
 
 /// The fences a cluster suggestion offers.
@@ -216,6 +216,20 @@ mod tests {
             policy["spec"]["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"]
                 [NAMESPACE_NAME_LABEL],
             "blog"
+        );
+    }
+
+    #[test]
+    fn the_log_store_policy_admits_the_vmalert_that_counts_requests() {
+        let policy = serde_json::to_value(store_policy(&LOG_STORE, "zeabur")).unwrap();
+        let rule = &policy["spec"]["ingress"][0];
+        assert_eq!(rule["ports"][0]["port"], 9428);
+        let vmalert = serde_json::json!({
+            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "vmalert"}}
+        });
+        assert!(
+            rule["from"].as_array().unwrap().contains(&vmalert),
+            "{rule}"
         );
     }
 
