@@ -38,6 +38,14 @@ pub(crate) fn remedy(kind: DiagnosisKind, cause: &Message, fix: &Message) -> Rem
             Remedy::SetNetworking
         }
         DiagnosisKind::BuildFailed => Remedy::ReadBuild,
+        DiagnosisKind::ComponentDown => Remedy::SeeComponents,
+        DiagnosisKind::NodeNotReady
+        | DiagnosisKind::NodeMemoryPressure
+        | DiagnosisKind::NodeDiskPressure
+        | DiagnosisKind::NodeNetworkUnavailable
+        | DiagnosisKind::NodeMemoryFull
+        | DiagnosisKind::NodeDiskFull
+        | DiagnosisKind::NodePidPressure => Remedy::SeeNodes,
         DiagnosisKind::QuotaBlocked => Remedy::SetReplicas,
         DiagnosisKind::Unschedulable => match variant(cause) {
             "cpu" | "memory" => Remedy::SetRequests,
@@ -102,7 +110,15 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
             "certificateNotReady" => Fault::new(FaultLayer::Component, You).of("cert-manager"),
             _ => Fault::new(Configuration, You),
         },
-        DiagnosisKind::QuotaBlocked => Fault::new(Cluster, ClusterAdmin),
+        DiagnosisKind::ComponentDown => Fault::new(FaultLayer::Component, Fixer::ComponentOwner),
+        DiagnosisKind::QuotaBlocked
+        | DiagnosisKind::NodeNotReady
+        | DiagnosisKind::NodeMemoryPressure
+        | DiagnosisKind::NodeDiskPressure
+        | DiagnosisKind::NodeNetworkUnavailable
+        | DiagnosisKind::NodeMemoryFull
+        | DiagnosisKind::NodeDiskFull
+        | DiagnosisKind::NodePidPressure => Fault::new(Cluster, ClusterAdmin),
         DiagnosisKind::PodSecurity => match cause.params.get("level").map(String::as_str) {
             Some("baseline" | "privileged") => Fault::new(Configuration, ClusterAdmin),
             _ => Fault::new(Configuration, You),

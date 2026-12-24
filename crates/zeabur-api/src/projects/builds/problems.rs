@@ -2,8 +2,8 @@
 
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_model::{
-    Diagnosis, DiagnosisGroup, DiagnosisKind, DiagnosisSeverity, Fault, FaultLayer, Fixer, Message,
-    PortFix, Remedy, Service,
+    Diagnosis, DiagnosisKind, DiagnosisSeverity, Fault, FaultLayer, Fixer, Message, PortFix,
+    Remedy, Service,
 };
 use zeabur_modules::zeabur_builder::{self, ZeaburBuilderBuild, ZeaburBuilderRun};
 
@@ -57,6 +57,11 @@ pub(super) fn build_failed(
         }
     };
     let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
+    let severity = if serving {
+        DiagnosisSeverity::Warn
+    } else {
+        DiagnosisSeverity::Fail
+    };
     let cause = Message::new("diagnosis.buildFailed.cause")
         .with("service", &service.workload.name)
         .with("serving", serving.to_string());
@@ -65,10 +70,9 @@ pub(super) fn build_failed(
     });
     Diagnosis {
         kind: DiagnosisKind::BuildFailed,
-        severity: DiagnosisSeverity::Fail,
+        severity,
         container: String::new(),
         pods: Vec::new(),
-        group: DiagnosisGroup::of(DiagnosisKind::BuildFailed, &cause),
         cause,
         why,
         fix,
@@ -76,7 +80,7 @@ pub(super) fn build_failed(
         last_seen_at: newest.and_then(|run| run.finished_at),
         fault: Fault::new(layer, Fixer::You),
         remedy: Remedy::ReadBuild,
-        incident: None,
+        caused_by: None,
         port_fix: None,
     }
 }
@@ -121,7 +125,6 @@ pub(super) fn wrong_port(service: &mut Service, builds: &[ZeaburBuilderBuild], n
         diagnosis.fix = fix;
         diagnosis.kind = DiagnosisKind::WrongPort;
         diagnosis.remedy = Remedy::ReadLogs;
-        diagnosis.group = DiagnosisGroup::of(DiagnosisKind::WrongPort, &diagnosis.cause);
         diagnosis.port_fix = to.map(|to| PortFix {
             container: diagnosis.container.clone(),
             from: port,
