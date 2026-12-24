@@ -100,6 +100,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_project_opened_with_its_problems_and_activity_is_read_once() {
+        let recorded = zeabur_kube::recording::Recording::new(cluster());
+        let app = app(&recorded);
+        let (project, problems, timeline) = tokio::join!(
+            send(&app, "GET", "/api/v1/projects/shop", None),
+            send(&app, "GET", "/api/v1/projects/shop/problems", None),
+            send(&app, "GET", "/api/v1/projects/shop/timeline", None),
+        );
+        for (status, body) in [project, problems, timeline] {
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+        assert_eq!(recorded.tally()["namespace_objects shop"], 1);
+    }
+
+    #[tokio::test]
     async fn a_timeline_lists_releases_writes_warnings_and_kills_newest_first() {
         let app = app(&cluster());
         let (status, body) = send(
