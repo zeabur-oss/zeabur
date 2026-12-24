@@ -3,10 +3,11 @@ import { describe, test, expect } from "bun:test"
 import type { Schemas } from "@/api/client"
 import { actionOf, describe as describePlan, failureOf } from "@/components/plan/describe"
 import { projectGlyphs } from "@/components/project-icon"
+import * as fx from "@/test/fixtures"
 import type { Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import {
-  projectPartsOf,
+  pausingOf,
   buildCeiling,
   buildLimitProblem,
   buildLimitsChange,
@@ -26,7 +27,7 @@ import {
   restartsIn,
   standing,
 } from "@/model/project"
-import type { Health } from "@/model/service"
+import type { Health, Service } from "@/model/service"
 import { destinationOf } from "@/model/destination"
 
 const english: Translate = (key, ...args) => {
@@ -293,26 +294,31 @@ describe("the order of projects", () => {
   })
 })
 
-describe("A project's Settings parts", () => {
-  const adopted = { adopted: true, system: false, deleting: null }
-  test("group by object, with the danger zone last", () => {
-    expect(projectPartsOf(adopted, { network: true, backups: true })).toStrictEqual([
-      "project",
-      "builds",
-      "connections",
-      "backups",
-      "notifications",
-      "services",
-      "danger",
+describe("Pausing a project", () => {
+  const service = (kind: Service["kind"], name: string, rest: Partial<Service> = {}) =>
+    fx.service({ kind, name, replicas: { ready: 1, desired: 1 }, ...rest })
+  test("stops what can be scaled, and names what still runs and why", () => {
+    const argo = { provenance: { tool: "Argo CD" as const } }
+    const schedule = {
+      cron: "@daily",
+      suspended: true,
+      concurrency: "allow" as const,
+      keepFailed: 1,
+      keepSucceeded: 3,
+    }
+    const { pausable, scheduled, managed, others } = pausingOf([
+      service("Deployment", "web"),
+      service("StatefulSet", "queue"),
+      service("Deployment", "stopped", { replicas: { ready: 0, desired: 0 } }),
+      service("Deployment", "api", argo),
+      service("Deployment", "admin", argo),
+      service("CronJob", "report", { replicas: null }),
+      service("CronJob", "off", { replicas: null, schedule }),
+      service("DaemonSet", "agent"),
     ])
-  })
-
-  test("leave out what the cluster can't show and what can't be removed", () => {
-    expect(
-      projectPartsOf({ ...adopted, system: true }, { network: false, backups: false }),
-    ).toStrictEqual(["project", "builds", "notifications", "services"])
-    expect(
-      projectPartsOf({ ...adopted, adopted: false }, { network: true, backups: true }),
-    ).toStrictEqual(["project"])
+    expect(pausable.map((s) => s.name)).toEqual(["web", "queue"])
+    expect(scheduled).toEqual(["report"])
+    expect(managed).toEqual([{ tool: "Argo CD", names: ["api", "admin"] }])
+    expect(others).toEqual(["agent"])
   })
 })

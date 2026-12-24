@@ -8,6 +8,7 @@ import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useDraft } from "@/components/plan/draft"
 import { fallback, next, type Open } from "@/components/plan/fallback"
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
+import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
 import { useI18n, useT } from "@/i18n"
 import type { Skipped } from "@/model/managed"
@@ -30,7 +31,7 @@ export interface PlanAsk {
   /** Sentences the changes cannot say themselves. */
   notes?: string[]
   /** A form's own words when its changes are only the means (`Asked.summary`). */
-  summary?: { lines: string[]; action: string }
+  summary?: Summary
   /** No toast once applied: what follows (a terminal opening) shows it. */
   quiet?: boolean
   /** Where the toast's View goes, when the changes do not say. */

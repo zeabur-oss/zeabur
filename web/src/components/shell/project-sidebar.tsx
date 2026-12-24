@@ -37,7 +37,6 @@ import {
   type ProjectEntry,
 } from "@/lib/place"
 import { useProjectSummary } from "@/lib/project-name"
-import { settingsNav } from "@/components/shell/project-settings-nav"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
 import { dbWord, type Database } from "@/model/databases"
@@ -91,52 +90,6 @@ const advancedSection = remembered("zeabur.column.advanced", false)
 const OPEN_ALL = 12
 
 export function ProjectSidebar({ project }: { project: string }) {
-  const place = usePlace()
-  if (place.entry === "settings") return <SettingsSidebar project={project} />
-  return <ProjectNav project={project} />
-}
-
-function SettingsSidebar({ project }: { project: string }) {
-  const t = useT()
-  const { parts, current } = settingsNav.useValue()
-  return (
-    <Sidebar aria-label={t("projectSettings.title")}>
-      <SidebarItem
-        render={
-          <Link
-            to="/projects/$project"
-            params={{ project }}
-            activeOptions={{ exact: true, includeSearch: false }}
-          />
-        }
-        icon={<ArrowLeftIcon aria-hidden="true" />}
-      >
-        {t("projectSettings.back")}
-      </SidebarItem>
-      <h2 className="shrink-0 truncate px-2 type-name">{t("projectSettings.title")}</h2>
-      <SidebarContent>
-        <SidebarGroup>
-          {parts.map((id) => (
-            <SidebarItem
-              key={id}
-              render={<a href={`#${id}`} />}
-              current={current === id}
-              aria-current={current === id ? "location" : undefined}
-            >
-              {t(`projectPart.${id}`)}
-            </SidebarItem>
-          ))}
-        </SidebarGroup>
-      </SidebarContent>
-      <SidebarFooter>
-        <DockToggle />
-        <ContextMenu />
-      </SidebarFooter>
-    </Sidebar>
-  )
-}
-
-function ProjectNav({ project }: { project: string }) {
   const t = useT()
   const place = usePlace()
   // Owned Jobs included: the sidebar folds them under their owners.

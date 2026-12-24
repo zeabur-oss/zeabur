@@ -47,19 +47,9 @@ export function useAnchor<E extends HTMLElement>(id: string) {
   return ref
 }
 
-/** One part of a Settings page: the anchor its link scrolls to, also when the page opens on it. */
-export function Part({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  const ref = useAnchor<HTMLElement>(id)
-  return (
-    <section ref={ref} id={id} aria-label={label} className="scroll-mt-6">
-      {children}
-    </section>
-  )
-}
-
 /** Follows which part of a page is at the top of the scroll area, and which parts are there: some
  * arrive after the initial load, or never. */
-export function watchParts<Part extends string>(
+function watchParts<Part extends string>(
   container: HTMLElement,
   parts: readonly Part[],
   onChange: (present: Part[], current: Part | undefined) => void,

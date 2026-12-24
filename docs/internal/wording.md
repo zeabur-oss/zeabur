@@ -139,7 +139,6 @@ why. Add a row before introducing a new concept.
 | Settings | 設定 | 设置 | |
 | General (settings section) | 一般設定 | 通用设置 | |
 | Description | 描述 | 描述 | |
-| Danger zone | 危險區域 | 危险区域 | |
 | secret (a Secret) | 機密變數 | 机密变量 | 密钥 is a key. The S3 "secret access key" keeps its name |
 | config file (a ConfigMap) | 設定檔 | 配置文件 | |
 | disk (a PersistentVolumeClaim) | 磁碟 | 磁盘 | The claim a volume is made from. What a service mounts is a volume (磁碟區／卷). The PersistentVolume behind it is named as one |
