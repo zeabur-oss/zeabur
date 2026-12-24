@@ -11475,6 +11475,7 @@ export type Service = WorkloadSummary & {
   /** Its resource name, `projects/<project>/services/<kind>/<name>`; see [`crate::id`]. */
   id: string
   imageUpdates?: ImageUpdates | null
+  podSecurity?: PodSecurityLevel | null
   /** Its pods, sorted by name. */
   pods: PodSummary[]
   /** What it does for the project; see [`Service::role_now`]. */

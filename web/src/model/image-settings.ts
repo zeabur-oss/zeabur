@@ -41,6 +41,19 @@ export function tagStart(image: string): number {
   return at < 0 ? image.length : at
 }
 
+/** A reference in two parts: the image, and its tag with or without a digest, or its digest alone. */
+export function splitImage(image: string): { name: string; version: string } {
+  const start = tagStart(image)
+  const version = image.slice(start).replace(/^@/, "")
+  return { name: image.slice(0, start).replace(/:$/, ""), version }
+}
+
+/** The reference of an image and a version. An image typed with its own tag keeps that one. */
+export function joinImage(name: string, version: string): string {
+  if (version === "" || tagStart(name) < name.length) return name
+  return `${name}${/^[a-z0-9]+:[0-9a-f]{32,}$/i.test(version) ? "@" : ":"}${version}`
+}
+
 /** The registry's host as a login names it. */
 export const registryOf = (image: string) => repositoryOf(image).split("/")[0] ?? ""
 

@@ -23044,6 +23044,13 @@ components:
                 Whether Keel moves it to new images, and which policies its images allow; absent for a
                 Job or CronJob. Whether Keel runs is the cluster's.
             - type: "null"
+          podSecurity:
+            oneOf:
+            - $ref: "#/components/schemas/PodSecurityLevel"
+              description: |-
+                The security profile its template has the settings of, `restricted` or `baseline`; absent
+                when it has a mix of the two.
+            - type: "null"
           pods:
             type: array
             items:

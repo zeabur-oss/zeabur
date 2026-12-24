@@ -1,0 +1,525 @@
+import { useQuery } from "@tanstack/react-query"
+import { useState, type ReactNode } from "react"
+
+import type { Schemas } from "@/api/client"
+import { nodesQuery, recommendationsQuery, usageQuery } from "@/api/queries"
+import { rules } from "@/api/rules"
+import { AmountInput } from "@/components/amount-input"
+import { FormField } from "@/components/form-field"
+import { GateTip, useGate } from "@/components/gate"
+import { useHold } from "@/components/plan/draft"
+import { usePlanner } from "@/components/plan/planner"
+import { useI18n, useT, type Translate } from "@/i18n"
+import { memoryOf, millicoresOf, type Dimension } from "@/lib/amount"
+import { formatAgo } from "@/lib/format"
+import { useQuantityFormat } from "@/lib/quantity"
+import {
+  amountKeys,
+  amountProblem,
+  computeChanges,
+  computeOf,
+  computeValid,
+  dimensionOf,
+  replicasProblem,
+  type AmountKey,
+  type Compute as ComputeValues,
+  type ComputeProblem,
+} from "@/model/compute-edit"
+import { suggestionFor } from "@/model/recommendation"
+import type { Service } from "@/model/service"
+import { busiest, outOfMemory, rowWarnings, type TypedAmounts } from "@/model/usage-warning"
+import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
+import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
+import { Button } from "@zeabur-oss/design-system/components/button"
+import { Input } from "@zeabur-oss/design-system/components/input"
+
+type Container = ComputeValues["containers"][number]
+
+const problemWord = {
+  replicas: "form.badReplicas",
+  quantity: "form.badQuantity",
+  aboveLimit: "form.requestAboveLimit",
+} as const
+
+function useProblemWord() {
+  const t = useT()
+  return (problem: ComputeProblem | undefined) => problem && t(problemWord[problem])
+}
+
+/** Replicas, and each container's maximums and reserved amounts. */
+export function ComputeRows({ project, service }: { project: string; service: Service }) {
+  const t = useT()
+  const readOnly = useReadOnly()
+  const workload = { kind: service.kind, name: service.name }
+  // Follows the cluster until the first edit, which is then against what the person saw.
+  const [edit, setEdit] = useState<{ before: ComputeValues; values: ComputeValues }>()
+  const { amount } = useQuantityFormat()
+  const now = computeOf(service)
+  const { before, values } = edit ?? { before: now, values: now }
+  const change = (next: ComputeValues) => setEdit({ before, values: next })
+  const changes = readOnly ? [] : computeChanges(workload, before, values)
+  useHold(
+    "compute",
+    changes.length > 0
+      ? {
+          changes,
+          said: computeSaid(t, amount, before, values),
+          blocked: computeValid(values) ? undefined : t("form.computeBlocked"),
+          scope: { ops: ["scale", "resources"], workload },
+        }
+      : undefined,
+  )
+  const word = useProblemWord()
+  if (service.kind === "Job") return <SettingRow label={t("form.compute")} hint={t("form.jobs")} />
+  const several = values.containers.length > 1
+  const { replicas } = values
+  return (
+    <>
+      {replicas === undefined ? null : (
+        <SettingRow
+          label={t("form.replicas")}
+          error={word(replicasProblem(replicas))}
+          value={replicas}
+        >
+          <Input
+            size="sm"
+            mono
+            inputMode="numeric"
+            aria-label={t("form.replicas")}
+            aria-invalid={replicasProblem(replicas) !== undefined}
+            className="w-full sm:w-28"
+            value={replicas}
+            onChange={(event) => change({ ...values, replicas: event.target.value })}
+          />
+        </SettingRow>
+      )}
+      {values.containers.map((container, index) => (
+        <ContainerRows
+          key={container.name}
+          project={project}
+          service={service}
+          container={container}
+          name={several ? container.name : undefined}
+          onChange={(patch) =>
+            change({
+              ...values,
+              containers: values.containers.map((c, i) => (i === index ? { ...c, ...patch } : c)),
+            })
+          }
+        />
+      ))}
+    </>
+  )
+}
+
+/** Each changed amount as `Maximum memory 256 MiB → 512 MiB`. */
+function computeSaid(
+  t: Translate,
+  amount: (raw: string, dimension: Dimension) => string,
+  before: ComputeValues,
+  after: ComputeValues,
+): string[] {
+  const several = after.containers.length > 1
+  const amounts = after.containers.flatMap((c, i) =>
+    amountKeys.flatMap((key) => {
+      const was = before.containers[i]?.[key] ?? ""
+      const now = c[key].trim()
+      if (was === now) return []
+      const none = t(key.endsWith("Limit") ? "form.unlimited" : "form.notSet")
+      const word = (value: string) => (value ? amount(value, dimensionOf(key)) : none)
+      const label = t(`form.${key}`)
+      return [t("draft.fromTo", several ? `${c.name} ${label}` : label, word(was), word(now))]
+    }),
+  )
+  return after.replicas === undefined || after.replicas === before.replicas
+    ? amounts
+    : [t("draft.fromTo", t("form.replicas"), before.replicas ?? "", after.replicas), ...amounts]
+}
+
+function ContainerRows({
+  project,
+  service,
+  container,
+  name,
+  onChange,
+}: {
+  project: string
+  service: Service
+  container: Container
+  name?: string
+  onChange: (patch: Partial<TypedAmounts>) => void
+}) {
+  const t = useT()
+  const { locale } = useI18n()
+  const task = service.kind === "CronJob"
+  const stopped = outOfMemory(service).get(container.name)
+  return (
+    <>
+      <LimitRow
+        amounts={container}
+        limit="memoryLimit"
+        name={name}
+        hint={
+          stopped ? (
+            <span className="text-warn-strong">
+              {stopped.at
+                ? t("form.outOfMemoryAt", formatAgo(stopped.at, locale))
+                : t("form.outOfMemory")}
+            </span>
+          ) : (
+            t(task ? "form.memoryLimitTask" : "form.memoryLimitHint")
+          )
+        }
+        onChange={onChange}
+      />
+      <LimitRow
+        amounts={container}
+        limit="cpuLimit"
+        name={name}
+        hint={t("form.cpuLimitHint")}
+        onChange={onChange}
+      />
+      <ReservedRow
+        project={project}
+        service={service}
+        container={container}
+        name={name}
+        onChange={onChange}
+      />
+    </>
+  )
+}
+
+function LimitRow({
+  amounts,
+  limit,
+  name,
+  hint,
+  onChange,
+}: {
+  amounts: TypedAmounts
+  limit: "cpuLimit" | "memoryLimit"
+  name?: string
+  hint: ReactNode
+  onChange: (patch: Partial<TypedAmounts>) => void
+}) {
+  const t = useT()
+  const word = useProblemWord()
+  const { amount } = useQuantityFormat()
+  const problem = amountProblem(amounts, limit)
+  const label = t(`form.${limit}`)
+  return (
+    <SettingRow
+      label={label}
+      container={name}
+      hint={hint}
+      error={word(problem)}
+      value={amounts[limit] ? amount(amounts[limit], dimensionOf(limit)) : t("form.unlimited")}
+    >
+      <AmountInput
+        dimension={dimensionOf(limit)}
+        aria-label={name ? `${label} ${name}` : label}
+        aria-invalid={problem !== undefined}
+        className="w-full sm:w-28"
+        value={amounts[limit]}
+        placeholder={t("form.unlimited")}
+        onChange={(value) => onChange({ [limit]: value })}
+      />
+    </SettingRow>
+  )
+}
+
+/** What the busiest replica uses above its reserved amounts, a sentence for each. */
+function useAboveRequest(project: string, service: Service, amounts: Container) {
+  const t = useT()
+  const { millicores, memory } = useQuantityFormat()
+  const sample = busiest(service, useQuery(usageQuery(project)).data).get(amounts.name)
+  const cpu = rowWarnings("cpu", amounts, sample, undefined)?.aboveRequest
+  const bytes = rowWarnings("bytes", amounts, sample, undefined)?.aboveRequest
+  return [
+    cpu && t("form.aboveRequestCpu", millicores(cpu.used * 1000), millicores(cpu.request * 1000)),
+    bytes && t("form.aboveRequestMemory", memory(bytes.used), memory(bytes.request)),
+  ].filter((line) => line !== undefined)
+}
+
+function ReservedRow({
+  project,
+  service,
+  container,
+  name,
+  onChange,
+}: {
+  project: string
+  service: Service
+  container: Container
+  name?: string
+  onChange: (patch: Partial<TypedAmounts>) => void
+}) {
+  const t = useT()
+  const word = useProblemWord()
+  const { amount } = useQuantityFormat()
+  const [open, setOpen] = useState(false)
+  const { cpuRequest, memoryRequest } = container
+  const parts = [
+    cpuRequest && t("form.reservedCpu", amount(cpuRequest, "cpu")),
+    memoryRequest && t("form.reservedMemory", amount(memoryRequest, "bytes")),
+  ].filter(Boolean)
+  const above = useAboveRequest(project, service, container)
+  const problem =
+    amountProblem(container, "cpuRequest") ?? amountProblem(container, "memoryRequest")
+  const label = t("form.reserved")
+  return (
+    <SettingRow
+      label={label}
+      container={name}
+      error={word(problem)}
+      hint={
+        <>
+          {parts.length > 0
+            ? t("form.reservedEach", t("common.list", parts as string[]))
+            : t("form.reservedNone")}
+          {above.map((line) => (
+            <span key={line} className="block text-warn-strong">
+              {line}
+            </span>
+          ))}
+        </>
+      }
+    >
+      <SettingButton
+        label={[t("common.edit"), label, name].filter(Boolean).join(" ")}
+        onClick={() => setOpen(true)}
+      >
+        {t("common.edit")}
+      </SettingButton>
+      {open ? (
+        <ReservedDrawer
+          project={project}
+          service={service}
+          container={container}
+          onSave={onChange}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </SettingRow>
+  )
+}
+
+const unset = { cpuRequest: "form.cpuUnset", memoryRequest: "form.memoryUnset" } as const
+
+function ReservedDrawer({
+  project,
+  service,
+  container,
+  onSave,
+  onClose,
+}: {
+  project: string
+  service: Service
+  container: Container
+  onSave: (patch: Partial<TypedAmounts>) => void
+  onClose: () => void
+}) {
+  const t = useT()
+  const word = useProblemWord()
+  return (
+    <SettingDrawer
+      title={t("form.reserved")}
+      description={t("form.reservedHint")}
+      initial={container}
+      invalid={(value) => amountKeys.some((key: AmountKey) => amountProblem(value, key))}
+      onSave={({ cpuRequest, memoryRequest }) => onSave({ cpuRequest, memoryRequest })}
+      onClose={onClose}
+    >
+      {(value, set) => (
+        <>
+          {(["cpuRequest", "memoryRequest"] as const).map((key) => (
+            <FormField
+              key={key}
+              label={t(`form.${key}`)}
+              hint={value[key].trim() === "" ? t(unset[key]) : undefined}
+              errors={[word(amountProblem(value, key))]}
+            >
+              <AmountInput
+                dimension={dimensionOf(key)}
+                value={value[key]}
+                placeholder={t("form.notSet")}
+                onChange={(next) => set({ [key]: next })}
+              />
+            </FormField>
+          ))}
+          <UsageAdvice project={project} service={service} amounts={value} onUse={set} />
+          <LargestNode />
+        </>
+      )}
+    </SettingDrawer>
+  )
+}
+
+/** What measured use says about the amounts typed: that a replica uses more, what to reserve, or
+ * that nothing measures it yet. */
+function UsageAdvice({
+  project,
+  service,
+  amounts,
+  onUse,
+}: {
+  project: string
+  service: Service
+  amounts: Container
+  onUse: (next: Partial<TypedAmounts>) => void
+}) {
+  const t = useT()
+  const { amount } = useQuantityFormat()
+  const above = useAboveRequest(project, service, amounts)
+  const answer = useQuery(recommendationsQuery(project)).data
+  const same = (w: Schemas.WorkloadRef) => w.kind === service.kind && w.name === service.name
+  const known = answer && !answer.error ? answer : undefined
+  const measured = known?.measured.find((m) => same(m.workload))
+  const unmeasured = known?.unmeasured.find((u) => same(u.workload))
+  const suggested = suggestionFor(
+    measured?.containers.find((c) => c.container === amounts.name),
+    amounts,
+  )
+  return (
+    <>
+      {above.map((line) => (
+        <Alert key={line} variant="warn" role="note">
+          <AlertDescription>{line}</AlertDescription>
+        </Alert>
+      ))}
+      {suggested ? (
+        <Advice
+          text={t(
+            "form.suggestion",
+            suggested.cpu && amount(suggested.cpu, "cpu"),
+            suggested.memory && amount(suggested.memory, "bytes"),
+          )}
+        >
+          <Button type="button" size="sm" variant="outline" onClick={() => onUse(suggested.next)}>
+            {t("form.useSuggestion")}
+          </Button>
+        </Advice>
+      ) : null}
+      {measured?.containers.length === 0 ? (
+        <p className="type-meta text-muted-foreground">{t("form.measuring")}</p>
+      ) : null}
+      {unmeasured ? (
+        <Advice text={t("form.notMeasured")}>
+          <StartMeasuring
+            project={project}
+            workload={unmeasured.workload}
+            autoscaler={unmeasured.autoscaler}
+          />
+        </Advice>
+      ) : null}
+    </>
+  )
+}
+
+function Advice({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-lg bg-muted p-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="type-meta text-muted-foreground">{text}</p>
+      {children}
+    </div>
+  )
+}
+
+/** Creates the autoscaler that a service made before the component has none of. */
+function StartMeasuring({
+  project,
+  workload,
+  autoscaler,
+}: {
+  project: string
+  workload: Schemas.WorkloadRef
+  autoscaler: Schemas.UnmeasuredWorkload["autoscaler"]
+}) {
+  const t = useT()
+  const planner = usePlanner(project)
+  const gate = useGate(project, "changeServices")
+  return (
+    <>
+      <GateTip gate={gate}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            planner.plan({
+              title: t("title.measure", workload.name),
+              changes: [{ op: "create", object: autoscaler }],
+              service: workload,
+            })
+          }
+        >
+          {t("form.startMeasuring")}
+        </Button>
+      </GateTip>
+      {planner.dialog}
+    </>
+  )
+}
+
+function LargestNode() {
+  const t = useT()
+  const { cores, memory } = useQuantityFormat()
+  const nodes = useQuery(nodesQuery)
+  const largest = nodes.data?.items.reduce<Schemas.ResourceList | undefined>(
+    (best, node) =>
+      !best || (memoryOf(node.allocatable) ?? 0) > (memoryOf(best) ?? 0) ? node.allocatable : best,
+    undefined,
+  )
+  if (!largest) return null
+  return (
+    <p className="type-meta text-muted-foreground">
+      {t("form.largestNode", cores(millicoresOf(largest) ?? 0), memory(memoryOf(largest) ?? 0))}
+    </p>
+  )
+}
+
+/** The name Zeabur shows for the service. */
+export function DisplayNameRow({ service }: { service: Service }) {
+  const t = useT()
+  const readOnly = useReadOnly()
+  const [value, setValue] = useState(service.displayName ?? "")
+  const fallback = service.appName ?? service.name
+  const workload = { kind: service.kind, name: service.name }
+  useHold(
+    "display-name",
+    !readOnly && value.trim() !== (service.displayName ?? "")
+      ? {
+          changes: [
+            { op: "setServiceDisplayName", workload, displayName: value.trim() || undefined },
+          ],
+          said: [
+            t(
+              "draft.fromTo",
+              t("part.display-name"),
+              service.displayName ?? fallback,
+              value.trim() || fallback,
+            ),
+          ],
+          scope: { ops: ["setServiceDisplayName"], workload },
+        }
+      : undefined,
+  )
+  return (
+    <SettingRow
+      label={t("part.display-name")}
+      hint={t("form.serviceNameHint", service.name)}
+      value={service.displayName ?? fallback}
+    >
+      <Input
+        size="sm"
+        aria-label={t("part.display-name")}
+        className="w-full sm:w-56"
+        value={value}
+        placeholder={fallback}
+        maxLength={rules["Change.setServiceDisplayName.displayName"].maxLength}
+        onChange={(event) => setValue(event.target.value)}
+      />
+    </SettingRow>
+  )
+}
