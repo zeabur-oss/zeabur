@@ -858,6 +858,16 @@ fn scenes() -> Vec<String> {
         .collect()
 }
 
+/// A Deployment of a component, with its one replica ready.
+fn component_workload(namespace: &str, name: &str, labels: &Value) -> DynamicObject {
+    from(json!({
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": name, "namespace": namespace, "labels": labels},
+        "spec": {"replicas": 1},
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+    }))
+}
+
 fn demo_components() -> Vec<DynamicObject> {
     let mut components: Vec<DynamicObject> = vec![
         from(
@@ -872,12 +882,28 @@ fn demo_components() -> Vec<DynamicObject> {
         from(
             json!({"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"certificates.cert-manager.io"}}),
         ),
-        from(
-            json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"cert-manager","namespace":"cert-manager","labels":{"app.kubernetes.io/name":"cert-manager","helm.sh/chart":"cert-manager-v1.19.1"}}}),
+        component_workload(
+            "kube-system",
+            "traefik",
+            &json!({"app.kubernetes.io/name": "traefik", "helm.sh/chart": "traefik-41.6.101_up41.6.1"}),
+        ),
+        component_workload(
+            "kube-system",
+            "metrics-server",
+            &json!({"k8s-app": "metrics-server"}),
+        ),
+        component_workload(
+            "cert-manager",
+            "cert-manager",
+            &json!({"app.kubernetes.io/name": "cert-manager", "helm.sh/chart": "cert-manager-v1.19.1"}),
         ),
     ];
     if std::env::var_os("ZEABUR_DEMO_KEEL").is_some() {
-        components.push(from(json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"keel","namespace":"keel","labels":{"app":"keel","helm.sh/chart":"keel-1.0.5"}}})));
+        components.push(component_workload(
+            "keel",
+            "keel",
+            &json!({"app": "keel", "helm.sh/chart": "keel-1.0.5"}),
+        ));
     }
     components
 }

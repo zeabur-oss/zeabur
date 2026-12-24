@@ -14,9 +14,9 @@ metadata:
   name: psmdb-operator
   labels:
     app.kubernetes.io/name: psmdb-operator
-    helm.sh/chart: psmdb-operator-1.23.2
+    helm.sh/chart: psmdb-operator-1.24.0
     app.kubernetes.io/instance: psmdb-operator
-    app.kubernetes.io/version: "1.23.1"
+    app.kubernetes.io/version: "1.24.0"
     app.kubernetes.io/managed-by: Helm
 rules:
   - apiGroups:
@@ -79,6 +79,12 @@ rules:
     - update
     - patch
     - delete
+  - apiGroups:
+    - ""
+    resources:
+    - serviceaccounts/token
+    verbs:
+    - create
   - apiGroups:
     - apps
     resources:
@@ -188,6 +194,28 @@ rules:
     - watch
     - create
     - delete
+  - apiGroups:
+    - autoscaling.k8s.io
+    resources:
+    - verticalpodautoscalers
+    verbs:
+    - get
+    - list
+    - watch
+  - apiGroups:
+    - ""
+    resources:
+    - pods/resize
+    verbs:
+    - patch
+  - apiGroups:
+    - apps
+    resources:
+    - controllerrevisions
+    verbs:
+    - get
+    - list
+    - watch
 
 ---
 # Source: psmdb-operator/templates/role-binding.yaml
@@ -197,9 +225,9 @@ metadata:
   name: service-account-psmdb-operator
   labels:
     app.kubernetes.io/name: psmdb-operator
-    helm.sh/chart: psmdb-operator-1.23.2
+    helm.sh/chart: psmdb-operator-1.24.0
     app.kubernetes.io/instance: psmdb-operator
-    app.kubernetes.io/version: "1.23.1"
+    app.kubernetes.io/version: "1.24.0"
     app.kubernetes.io/managed-by: Helm
 subjects:
 - kind: ServiceAccount
@@ -219,9 +247,9 @@ metadata:
   namespace: psmdb-operator
   labels:
     app.kubernetes.io/name: psmdb-operator
-    helm.sh/chart: psmdb-operator-1.23.2
+    helm.sh/chart: psmdb-operator-1.24.0
     app.kubernetes.io/instance: psmdb-operator
-    app.kubernetes.io/version: "1.23.1"
+    app.kubernetes.io/version: "1.24.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -247,7 +275,7 @@ spec:
             capabilities:
               drop:
               - ALL
-          image: "percona/percona-server-mongodb-operator:1.23.1@sha256:78c87b933e184b9af36dbb0078751862c75934c1521c33d3be4d0a38aa58dd0a"
+          image: "percona/percona-server-mongodb-operator:1.24.0@sha256:3175d33bdf68922a694947cf200180fe99b329361255a7553c78ede9c9654af3"
           imagePullPolicy: IfNotPresent
           ports:
           - containerPort: 8080
@@ -274,6 +302,10 @@ spec:
             - name: RESYNC_PERIOD
               value: "5s"
             - name: RECONCILE_INTERVAL
+              value: "5s"
+            - name: BACKUP_RECONCILE_INTERVAL
+              value: "5s"
+            - name: RESTORE_RECONCILE_INTERVAL
               value: "5s"
             - name: DISABLE_TELEMETRY
               value: "true"

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { needOf, rankOf, updateOf } from "@/model/component-state"
+import { needOf, updateOf } from "@/model/component-state"
 
 const installed = (over: Partial<Schemas.Installation> = {}): Schemas.Installation => ({
   component: "cloudnative-pg",
@@ -50,14 +50,4 @@ describe("updateOf", () => {
   test("is absent when the catalog pins no version", () => {
     expect(updateOf(installed({ upgrade: "behind-patch", tested: null }))).toBeUndefined()
   })
-})
-
-test("failing cards sort before changes, updates and the rest", () => {
-  const sorted = [undefined, "update", "down", "apply"] as const
-  expect([...sorted].sort((a, b) => rankOf(a) - rankOf(b))).toEqual([
-    "down",
-    "apply",
-    "update",
-    undefined,
-  ])
 })

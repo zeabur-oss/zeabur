@@ -192,6 +192,9 @@ export const objectsSearch = z.object({
   empty: flag,
 })
 
+/** `service` is `Kind/name` of the one whose changes are listed. */
+export const changesSearch = z.object({ service: text })
+
 /** Cluster → GitHub: what GitHub sends back at the end of its manifest flow, and the project
  * whose Git form led here. */
 export const gitHubAppSearch = z.object({
@@ -212,6 +215,10 @@ export const clusterEventsSearch = z.object({
   q: text,
 })
 export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
+
+/** Cluster → Components: the search, and the component whose details are open. */
+export const componentsSearch = z.object({ q: text, component: text })
+export type ComponentsSearch = z.output<typeof componentsSearch>
 
 const projectSortKeys = ["health", "name"] as const
 export type ProjectSortKey = (typeof projectSortKeys)[number]
