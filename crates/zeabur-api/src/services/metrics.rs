@@ -329,7 +329,7 @@ pub(crate) async fn get(
         items: Vec::new(),
         restarts: None,
         message: None,
-        errors: store.errors.clone().into_iter().collect(),
+        errors: store.stored.errors.clone().into_iter().collect(),
     };
     let direct = Source::Store(store.read(cluster.as_ref(), state.store_http.as_ref()));
     let through_proxy = match (&state.zeabur_proxy, &handoff, store.source) {

@@ -12,6 +12,7 @@ import { domainsQuery, publicAddressesQuery, refresh, setQueryData } from "@/api
 import { CopyButton } from "@/components/bits"
 import { GateTip, gateOf } from "@/components/gate"
 import { Problem } from "@/components/problem"
+import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
 import { RemoveRowButton, Section } from "@/routes/cluster/section"
@@ -56,6 +57,7 @@ export function PublicAddressesSection() {
         )
       }
     >
+      <UnreadKinds errors={data.errors} />
       {editing ? (
         <Editor
           setting={data}

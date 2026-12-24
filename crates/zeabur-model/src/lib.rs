@@ -71,7 +71,7 @@ pub use project::{
 pub use provenance::{Provenance, Tool};
 pub use reload::ConfigReload;
 pub use source::{Evidence, ObjectRef, ObjectReference, Source, SourceKind};
-pub use status::{AccessReview, Listed, Status, StatusCause, StatusDetails};
+pub use status::{AccessReview, Listed, Loaded, Status, StatusCause, StatusDetails};
 pub use trace::{
     AddressKind, CertificateCheck, DnsRecord, DnsState, DomainCheck, DomainSetup, Hop, HopStatus,
     HopStep, RouteTrace, is_sslip, reads_as_address,

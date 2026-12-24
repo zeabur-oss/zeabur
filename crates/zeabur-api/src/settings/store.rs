@@ -49,10 +49,8 @@ pub enum StoreState {
 pub(crate) struct Store {
     pub(crate) service: ServicePort,
     pub(crate) source: SettingSource,
-    /// The settings ConfigMap, when it could not be read.
-    pub(crate) errors: Option<Status>,
-    /// The settings ConfigMap's `resourceVersion` and data, when it exists.
-    pub(crate) stored: Option<ConfigMap>,
+    /// The settings ConfigMap it was read from.
+    pub(crate) stored: Stored,
 }
 
 fn config_map(namespace: &str, name: &str) -> ObjectTarget {
@@ -70,7 +68,7 @@ fn config_map(namespace: &str, name: &str) -> ObjectTarget {
 pub(crate) struct Stored {
     /// The ConfigMap, when it exists and could be read.
     pub(crate) object: Option<ConfigMap>,
-    /// The refusal, when it could not be read.
+    /// Why it could not be read.
     pub(crate) errors: Option<Status>,
 }
 
@@ -86,8 +84,7 @@ impl Stored {
     }
 }
 
-/// The settings ConfigMap, read as the person; nothing where Zeabur keeps no settings. A
-/// refusal is kept to say so; another failure reads as no ConfigMap.
+/// The settings ConfigMap, read as the person; nothing where Zeabur keeps no settings.
 pub(crate) async fn read_stored(cluster: &dyn Cluster, settings: &Settings) -> Stored {
     let Some(namespace) = &settings.namespace else {
         return Stored::default();
@@ -95,8 +92,7 @@ pub(crate) async fn read_stored(cluster: &dyn Cluster, settings: &Settings) -> S
     read_config_map(cluster, namespace, CONFIG_MAP).await
 }
 
-/// The ConfigMap `name` in `namespace`, read as the person. A refusal is kept to say so;
-/// another failure reads as no ConfigMap.
+/// The ConfigMap `name` in `namespace`, read as the person.
 pub(crate) async fn read_config_map(cluster: &dyn Cluster, namespace: &str, name: &str) -> Stored {
     match cluster.find::<ConfigMap>(Some(namespace), name).await {
         Ok(object) => Stored {
@@ -105,17 +101,17 @@ pub(crate) async fn read_config_map(cluster: &dyn Cluster, namespace: &str, name
         },
         Err(error) => Stored {
             object: None,
-            errors: error
-                .into_unreadable(get_read("", "configmaps", Some(namespace), name))
-                .ok()
-                .map(Into::into),
+            errors: Some(crate::views::unread(
+                get_read("", "configmaps", Some(namespace), name),
+                error,
+            )),
         },
     }
 }
 
 /// The metrics store for this person: the setting when the ConfigMap holds a valid one, else
 /// the default. A refused or failed read of the ConfigMap falls back to the default too, and
-/// a refusal is kept to say so.
+/// is kept to say so.
 pub(crate) async fn metrics_store(cluster: &dyn Cluster, settings: &Settings) -> Store {
     let stored = read_stored(cluster, settings).await;
     let chosen = stored
@@ -128,8 +124,7 @@ pub(crate) async fn metrics_store(cluster: &dyn Cluster, settings: &Settings) ->
             SettingSource::Default
         },
         service: chosen.unwrap_or_else(|| settings.metrics_store.clone()),
-        errors: stored.errors,
-        stored: stored.object,
+        stored,
     }
 }
 
@@ -167,11 +162,12 @@ pub(crate) async fn can_change_config_map(
 }
 
 /// Keeps `value` under `key` in the settings ConfigMap of `namespace` (removes the key for
-/// `None`), as the person, from the ConfigMap as `stored` read it.
+/// `None`), as the person, from the ConfigMap as `stored` read it; refused when it could not be
+/// read, since what it holds is not known.
 pub(crate) async fn write_key(
     cluster: &dyn Cluster,
     namespace: &str,
-    stored: Option<&ConfigMap>,
+    stored: &Stored,
     key: &str,
     value: Option<&str>,
 ) -> Result<(), ApiError> {
@@ -183,11 +179,16 @@ pub(crate) async fn write_config_map_key(
     cluster: &dyn Cluster,
     namespace: &str,
     name: &str,
-    stored: Option<&ConfigMap>,
+    stored: &Stored,
     key: &str,
     value: Option<&str>,
 ) -> Result<(), ApiError> {
-    let Some(body) = write_body(name, stored, key, value) else {
+    if let Some(status) = &stored.errors {
+        let get = Denied::new("get", "", "configmaps", Some(namespace), Some(name));
+        let error = ClusterError::Status(status.clone());
+        return Err(read_problem(error, "the settings ConfigMap", get));
+    }
+    let Some(body) = write_body(name, stored.object.as_ref(), key, value) else {
         return Ok(());
     };
     let verb = match &body {
@@ -493,7 +494,7 @@ pub struct MetricsStoreChange {
 async fn view(cluster: &dyn Cluster, app: &AppState, store: Store) -> MetricsStoreSetting {
     let settings = app.settings.as_ref();
     let (state, refused, message) = probe(store.read(cluster, app.store_http.as_ref())).await;
-    let can_change = can_change(cluster, settings, store.stored.is_some()).await;
+    let can_change = can_change(cluster, settings, store.stored.object.is_some()).await;
     MetricsStoreSetting {
         id: "settings/metrics-store".to_owned(),
         service: store.service.to_string(),
@@ -505,7 +506,7 @@ async fn view(cluster: &dyn Cluster, app: &AppState, store: Store) -> MetricsSto
         can_change,
         state,
         message,
-        errors: store.errors.into_iter().chain(refused).collect(),
+        errors: store.stored.errors.into_iter().chain(refused).collect(),
     }
 }
 
@@ -558,7 +559,7 @@ pub(crate) async fn set(
     write_key(
         cluster.as_ref(),
         &namespace,
-        store.stored.as_ref(),
+        &store.stored,
         METRICS_STORE_KEY,
         wanted.as_deref(),
     )

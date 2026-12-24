@@ -9262,6 +9262,108 @@ export type ListedStorageClassView =
     }
 
 /**
+ * How many of a project's services are in each state, for lists that show a project's health
+ * without its whole document.
+ */
+export type ProjectHealth = {
+  /**
+   * Services failing ([`Health::Fail`]).
+   * @minimum 0
+   */
+  failing: number
+  /**
+   * Services that are fine: [`Health::Ok`] or [`Health::Idle`].
+   * @minimum 0
+   */
+  healthy: number
+  /**
+   * Services rolling out ([`Health::Progress`]).
+   * @minimum 0
+   */
+  progressing: number
+  /**
+   * Services (workloads, without the Jobs another object controls); the projects list counts
+   * databases as services too.
+   * @minimum 0
+   */
+  services: number
+  /**
+   * Services with too few ready replicas ([`Health::Warn`]).
+   * @minimum 0
+   */
+  warning: number
+  /** The worst health of any service; [`Health::Ok`] when every one is fine or there are none. */
+  worst: Health
+}
+
+/**
+ * One service of a project in the list: which it is, how healthy and why, without its
+ * containers, variables or configuration (those are in the project document).
+ */
+export type ServiceSummary = {
+  /**
+   * The workload's `app.kubernetes.io/name` label, the default title before its resource name.
+   * @nullable
+   */
+  appName?: string | null
+  /**
+   * Desired replicas (completions for a Job); absent for a CronJob.
+   * @nullable
+   */
+  desired?: number | null
+  /**
+   * The service's explicit display name, from the workload's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
+  /** Its health, by the rule the project counts use. */
+  health: Health
+  /** `projects/<project>/services/<kind>/<name>`. */
+  id: string
+  /** The workload's kind. */
+  kind: WorkloadKind
+  /** The workload's name. */
+  name: string
+  /**
+   * Ready replicas (succeeded pods for a Job); absent for a CronJob.
+   * @nullable
+   */
+  ready?: number | null
+  /**
+   * Why its first failing pod fails, as `kubectl get pods` shows it (`CrashLoopBackOff`);
+   * absent when no pod fails or the kubelet gives no reason.
+   * @nullable
+   */
+  reason?: string | null
+  /** Restarts, summed over its pods. */
+  restarts: number
+}
+
+/**
+ * What a project in the list holds.
+ */
+export type ProjectWorkloads = {
+  /**
+   * What `health` does not count, because it could not be read: a kind of workload, the
+   * pods, the builds or the databases.
+   */
+  errors: Status[]
+  /** How many of its services and databases are healthy, rolling out, warning or failing. */
+  health: ProjectHealth
+  /** Its services with their health: sorted by kind, then name, as in the project document. */
+  services: ServiceSummary[]
+}
+
+/**
+ * An object that comes from one read: its fields, or why it was not read.
+ */
+export type LoadedProjectWorkloads =
+  | ProjectWorkloads
+  | {
+      error: Status
+    }
+
+/**
  * An object of the namespace by API group, kind and name, as Kubernetes'
  * `TypedLocalObjectReference` names one.
  */
@@ -11770,95 +11872,6 @@ export type ProjectGitHubApp = {
 }
 
 /**
- * How many of a project's services are in each state, for lists that show a project's health
- * without its whole document.
- */
-export type ProjectHealth = {
-  /**
-   * Services failing ([`Health::Fail`]).
-   * @minimum 0
-   */
-  failing: number
-  /**
-   * Services that are fine: [`Health::Ok`] or [`Health::Idle`].
-   * @minimum 0
-   */
-  healthy: number
-  /**
-   * Services rolling out ([`Health::Progress`]).
-   * @minimum 0
-   */
-  progressing: number
-  /**
-   * Services (workloads, without the Jobs another object controls); the projects list counts
-   * databases as services too.
-   * @minimum 0
-   */
-  services: number
-  /**
-   * Services with too few ready replicas ([`Health::Warn`]).
-   * @minimum 0
-   */
-  warning: number
-  /** The worst health of any service; [`Health::Ok`] when every one is fine or there are none. */
-  worst: Health
-}
-
-/**
- * How reading an adopted project's workloads for the list went.
- */
-export type WorkloadsRead = (typeof WorkloadsRead)[keyof typeof WorkloadsRead]
-
-export const WorkloadsRead = {
-  read: "read",
-  refused: "refused",
-  failed: "failed",
-} as const
-
-/**
- * One service of a project in the list: which it is, how healthy and why, without its
- * containers, variables or configuration (those are in the project document).
- */
-export type ServiceSummary = {
-  /**
-   * The workload's `app.kubernetes.io/name` label, the default title before its resource name.
-   * @nullable
-   */
-  appName?: string | null
-  /**
-   * Desired replicas (completions for a Job); absent for a CronJob.
-   * @nullable
-   */
-  desired?: number | null
-  /**
-   * The service's explicit display name, from the workload's display-name annotation.
-   * @nullable
-   */
-  displayName?: string | null
-  /** Its health, by the rule the project counts use. */
-  health: Health
-  /** `projects/<project>/services/<kind>/<name>`. */
-  id: string
-  /** The workload's kind. */
-  kind: WorkloadKind
-  /** The workload's name. */
-  name: string
-  /**
-   * Ready replicas (succeeded pods for a Job); absent for a CronJob.
-   * @nullable
-   */
-  ready?: number | null
-  /**
-   * Why its first failing pod fails, as `kubectl get pods` shows it (`CrashLoopBackOff`);
-   * absent when no pod fails or the kubelet gives no reason.
-   * @nullable
-   */
-  reason?: string | null
-  /** Restarts, summed over its pods. */
-  restarts: number
-}
-
-/**
  * A project in the list.
  */
 export type ProjectSummary = ProjectDetails & {
@@ -11870,26 +11883,18 @@ export type ProjectSummary = ProjectDetails & {
   canAdopt?: AccessReview | null
   /** Its namespace is being deleted (`Terminating`). */
   deleting?: boolean
-  health?: ProjectHealth | null
   /** `projects/<name>`. */
   id: string
   /** The project's name: its namespace's name. */
   name: string
   /** The namespace. */
   origin: ObjectReference
-  read?: WorkloadsRead | null
-  /**
-   * Its services with their health, from the same read as `health`: sorted by kind, then
-   * name, as in the project document. Only for adopted projects, and absent when their
-   * workloads cannot be read.
-   * @nullable
-   */
-  services?: ServiceSummary[] | null
   /**
    * The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
    * adopted.
    */
   system: boolean
+  workloads?: LoadedProjectWorkloads | null
 }
 
 /**

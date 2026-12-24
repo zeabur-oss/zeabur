@@ -14,6 +14,7 @@ import { FoldedRows, Section } from "@/components/section"
 import { StatusDot, StatusPill } from "@/components/status"
 import { YamlDiff } from "@/components/yaml"
 import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
+import { mergeErrors } from "@/lib/status"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -132,7 +133,10 @@ export function DeploymentsTab({
           onTab={onTab}
         />
       ))}
-      <UnreadBuilds error={builds.error} errors={builds.errors} />
+      <UnreadHistory
+        error={builds.error ?? timeline.error}
+        errors={mergeErrors(builds.errors, timeline.data?.errors ?? [])}
+      />
       <Earlier rows={earlier} truncated={timeline.data?.truncated}>
         {row}
       </Earlier>
@@ -146,7 +150,7 @@ export function DeploymentsTab({
   )
 }
 
-function UnreadBuilds({ error, errors }: { error: unknown; errors: Schemas.Status[] }) {
+function UnreadHistory({ error, errors }: { error: unknown; errors: Schemas.Status[] }) {
   if (error) return <Problem error={error} />
   return (
     <>

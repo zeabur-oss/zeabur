@@ -602,6 +602,7 @@ export const en = {
   "projects.hidden": (n: number) =>
     `You do not have permission to view ${plural(n, "more project", "more projects")}.`,
   "projects.notRead": "Could not read",
+  "projects.partlyRead": "Could not read all",
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",

@@ -365,7 +365,7 @@ pub(crate) async fn set(
     write_key(
         cluster.as_ref(),
         &namespace,
-        stored.object.as_ref(),
+        &stored,
         DOMAIN_SUFFIXES_KEY,
         text.as_deref(),
     )

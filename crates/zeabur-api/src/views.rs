@@ -29,8 +29,8 @@ use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{
-    AccessReview, Health, ObjectReference, Project, ProjectDetails, ProjectHealth, ResourceList,
-    WorkloadKind,
+    AccessReview, Health, Loaded, ObjectReference, Project, ProjectDetails, ProjectHealth,
+    ResourceList, WorkloadKind,
 };
 
 /// kube-apiserver's answer to `request`, which failed, naming the resource in `details` as
@@ -242,17 +242,17 @@ pub struct LeaderLease {
     pub current: bool,
 }
 
-/// How reading an adopted project's workloads for the list went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// What a project in the list holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub enum WorkloadsRead {
-    /// Read: `health` and `services` say what is in it.
-    Read,
-    /// kube-apiserver refused it (`403`): the person may see the project's name but not what is
-    /// in it.
-    Refused,
-    /// Any other error, such as a timeout or a `5xx`: not read this time.
-    Failed,
+pub struct ProjectWorkloads {
+    /// How many of its services and databases are healthy, rolling out, warning or failing.
+    pub health: ProjectHealth,
+    /// Its services with their health: sorted by kind, then name, as in the project document.
+    pub services: Vec<ServiceSummary>,
+    /// What `health` does not count, because it could not be read: a kind of workload, the
+    /// pods, the builds or the databases.
+    pub errors: Vec<Status>,
 }
 
 /// A project in the list.
@@ -274,18 +274,10 @@ pub struct ProjectSummary {
     /// The name, description and icon given to it (its namespace's annotations).
     #[serde(flatten)]
     pub details: ProjectDetails,
-    /// How many of its services are healthy, rolling out, warning or failing. Only for adopted
-    /// projects, and absent when their workloads cannot be read.
+    /// Its services and their health, or why its workloads were not read. Only for adopted
+    /// projects.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub health: Option<ProjectHealth>,
-    /// Its services with their health, from the same read as `health`: sorted by kind, then
-    /// name, as in the project document. Only for adopted projects, and absent when their
-    /// workloads cannot be read.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub services: Option<Vec<ServiceSummary>>,
-    /// How reading its workloads for `health` went. Only for adopted projects.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub read: Option<WorkloadsRead>,
+    pub workloads: Option<Loaded<ProjectWorkloads>>,
     /// Its namespace is being deleted (`Terminating`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleting: bool,

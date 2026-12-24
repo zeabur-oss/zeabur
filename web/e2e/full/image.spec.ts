@@ -89,11 +89,14 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
           .poll(
             async () => {
               const list = (await (await developer.request.get("/api/v1/projects")).json()) as {
-                items: { name: string; services?: { name: string; ready?: number }[] }[]
+                items: {
+                  name: string
+                  workloads?: { services?: { name: string; ready?: number }[] }
+                }[]
               }
               return list.items
                 .find((p) => p.name === baselineProject)
-                ?.services?.find((s) => s.name === service)?.ready
+                ?.workloads?.services?.find((s) => s.name === service)?.ready
             },
             { timeout: 180_000 },
           )

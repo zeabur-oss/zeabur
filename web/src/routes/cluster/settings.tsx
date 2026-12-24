@@ -22,7 +22,7 @@ import { usePages } from "@/components/gate"
 import { Notifications } from "@/components/notifications"
 import { Contents } from "@/components/part-nav"
 import { Problem } from "@/components/problem"
-import { RefusedKinds } from "@/components/refused"
+import { UnreadKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -152,30 +152,33 @@ function NameForm({ setting, cluster }: { setting: NameSetting; cluster: Schemas
     </>
   )
   return (
-    <Rows>
-      <Row label={label}>
-        <StoredValue
-          inputId={inputId}
-          editable={editable}
-          draft={draft}
-          setDraft={setDraft}
-          save={save}
-          canSave={changed}
-          reset={setting.name ? t("settings.clusterNameReset") : undefined}
-          what={t("settings.clusterName")}
-          mark={source}
-          who={who}
-          input={{
-            maxLength: rules["ClusterNameChange.name"].maxLength,
-            translate: "no",
-          }}
-        >
-          <span className="break-all" translate="no">
-            {cluster.name}
-          </span>
-        </StoredValue>
-      </Row>
-    </Rows>
+    <div className="flex flex-col gap-4">
+      <UnreadKinds errors={setting.errors} />
+      <Rows>
+        <Row label={label}>
+          <StoredValue
+            inputId={inputId}
+            editable={editable}
+            draft={draft}
+            setDraft={setDraft}
+            save={save}
+            canSave={changed}
+            reset={setting.name ? t("settings.clusterNameReset") : undefined}
+            what={t("settings.clusterName")}
+            mark={source}
+            who={who}
+            input={{
+              maxLength: rules["ClusterNameChange.name"].maxLength,
+              translate: "no",
+            }}
+          >
+            <span className="break-all" translate="no">
+              {cluster.name}
+            </span>
+          </StoredValue>
+        </Row>
+      </Rows>
+    </div>
   )
 }
 
@@ -238,39 +241,42 @@ function StoreForm({ setting }: { setting: StoreSetting }) {
     />
   )
   return (
-    <Rows>
-      <Row
-        label={
-          <>
-            {editable ? (
-              <label htmlFor={inputId}>{t("settings.store")}</label>
-            ) : (
-              t("settings.store")
-            )}
-            <Hint label={t("settings.store")}>{t("settings.storeHint")}</Hint>
-          </>
-        }
-      >
-        <StoredValue
-          inputId={inputId}
-          editable={editable}
-          draft={draft}
-          setDraft={setDraft}
-          save={save}
-          canSave={changed}
-          reset={setting.source === "setting" ? t("settings.storeReset") : undefined}
-          what={t("settings.metricsStore")}
-          mark={defaultMark}
-          who={who}
-          input={{ mono: true }}
+    <div className="flex flex-col gap-4">
+      <UnreadKinds errors={setting.errors} />
+      <Rows>
+        <Row
+          label={
+            <>
+              {editable ? (
+                <label htmlFor={inputId}>{t("settings.store")}</label>
+              ) : (
+                t("settings.store")
+              )}
+              <Hint label={t("settings.store")}>{t("settings.storeHint")}</Hint>
+            </>
+          }
         >
-          <span className="type-mono break-all" translate="no">
-            {setting.service}
-          </span>
-        </StoredValue>
-      </Row>
-      <StoreState setting={setting} />
-    </Rows>
+          <StoredValue
+            inputId={inputId}
+            editable={editable}
+            draft={draft}
+            setDraft={setDraft}
+            save={save}
+            canSave={changed}
+            reset={setting.source === "setting" ? t("settings.storeReset") : undefined}
+            what={t("settings.metricsStore")}
+            mark={defaultMark}
+            who={who}
+            input={{ mono: true }}
+          >
+            <span className="type-mono break-all" translate="no">
+              {setting.service}
+            </span>
+          </StoredValue>
+        </Row>
+        <StoreState setting={setting} />
+      </Rows>
+    </div>
   )
 }
 
@@ -425,7 +431,7 @@ function SignInForm({ setting }: { setting: SignInSetting }) {
   const editable = !setting.canChange.denied && setting.errors.length === 0
   return (
     <div className="flex flex-col gap-4">
-      <RefusedKinds errors={setting.errors} line />
+      <UnreadKinds errors={setting.errors} />
       <Rows>
         <TeamsRow setting={setting} editable={editable} save={save} />
         <AdminAal3Row setting={setting} editable={editable} save={save} />

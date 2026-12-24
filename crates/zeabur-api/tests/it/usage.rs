@@ -800,6 +800,27 @@ mod tests {
         }
     }
 
+    /// The default is in use while the ConfigMap cannot be read, and the answer says why. What it
+    /// holds is not known then, so no change is made.
+    #[tokio::test]
+    async fn settings_that_do_not_read_say_so_and_are_not_changed() {
+        const SETTING: &str = "/api/v1/settings/metrics-store";
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.failing_namespaces.insert("zeabur".to_owned());
+        });
+        let (status, setting) = call(&cluster, kept(), "GET", SETTING, None).await;
+        assert_eq!(status, StatusCode::OK, "{setting}");
+        assert_eq!(setting["source"], "default");
+        assert_eq!(setting["errors"][0]["code"], 500);
+        assert_eq!(setting["errors"][0]["details"]["kind"], "configmaps");
+
+        let reset = json!({"service": null});
+        let (status, problem) = call(&cluster, kept(), "PUT", SETTING, Some(&reset)).await;
+        assert!(status.is_server_error(), "{problem}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
     #[tokio::test]
     async fn in_the_cluster_the_default_store_is_read_at_its_address_after_an_access_review() {
         const VOLUMES: &str = "/api/v1/projects/shop/volumes";

@@ -157,14 +157,14 @@ pub(crate) fn from_stored(text: Option<&str>) -> PublicAddresses {
         .unwrap_or_default()
 }
 
-/// The addresses for this person; empty where Zeabur keeps no settings or the ConfigMap cannot
-/// be read.
-pub(crate) async fn read(cluster: &dyn Cluster, settings: &Settings) -> PublicAddresses {
-    from_stored(
-        read_stored(cluster, settings)
-            .await
-            .get(PUBLIC_ADDRESSES_KEY),
-    )
+/// The addresses for this person, empty where Zeabur keeps no settings, and why the ConfigMap
+/// could not be read.
+pub(crate) async fn read(
+    cluster: &dyn Cluster,
+    settings: &Settings,
+) -> (PublicAddresses, Option<Status>) {
+    let stored = read_stored(cluster, settings).await;
+    (from_stored(stored.get(PUBLIC_ADDRESSES_KEY)), stored.errors)
 }
 
 /// The addresses people reach the cluster on.
@@ -248,7 +248,7 @@ pub(crate) async fn set(
     write_key(
         cluster.as_ref(),
         &namespace,
-        stored.object.as_ref(),
+        &stored,
         PUBLIC_ADDRESSES_KEY,
         text.as_deref(),
     )

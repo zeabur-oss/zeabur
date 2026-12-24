@@ -96,7 +96,7 @@ mod tests {
         let (_, projects) = send(&app, "GET", "/api/v1/projects", None).await;
         for view in [
             &document["services"][0],
-            &projects["items"][0]["services"][0],
+            &projects["items"][0]["workloads"]["services"][0],
         ] {
             assert_eq!(view["id"], initial["id"]);
             assert_eq!(view["name"], "service-123");

@@ -292,11 +292,11 @@ mod tests {
         );
         // The one service has a crash-looping pod.
         assert_eq!(
-            items[0]["health"],
+            items[0]["workloads"]["health"],
             json!({"services": 1, "healthy": 0, "progressing": 0, "warning": 0, "failing": 1, "worst": "fail"})
         );
         assert_eq!(items[1]["name"], "default");
-        assert!(items[1].get("health").is_none(), "not adopted: no counts");
+        assert!(items[1].get("workloads").is_none(), "not adopted: not read");
         assert_eq!(names(&list), ["shop", "default"]);
         assert!(list.get("totalSize").is_none() && list.get("nextPageToken").is_none());
     }
@@ -304,21 +304,13 @@ mod tests {
     #[tokio::test]
     async fn projects_list_marks_a_refused_project_unreadable_and_a_failed_one_unread() {
         let cluster = cluster();
-        let list = get(&cluster, "/api/v1/projects").await;
-        assert_eq!(list["items"][0]["read"], "read");
-        assert!(
-            list["items"][1].get("read").is_none(),
-            "not adopted: not read"
-        );
-
         cluster.update(|s| {
             s.forbidden_namespaces.insert("shop".to_owned());
         });
         let list = get(&cluster, "/api/v1/projects").await;
         let shop = &list["items"][0];
         assert_eq!(shop["name"], "shop");
-        assert_eq!(shop["read"], "refused");
-        assert!(shop.get("health").is_none() && shop.get("services").is_none());
+        assert_eq!(shop["workloads"]["error"]["code"], 403);
 
         cluster.update(|s| {
             s.forbidden_namespaces.clear();
@@ -326,8 +318,24 @@ mod tests {
         });
         let list = get(&cluster, "/api/v1/projects").await;
         let shop = &list["items"][0];
-        assert_eq!(shop["read"], "failed");
-        assert!(shop.get("health").is_none());
+        assert_eq!(shop["workloads"]["error"]["code"], 500);
+    }
+
+    /// Pods, builds and databases all count for a project's health, so a list of them that was
+    /// not read is said.
+    #[tokio::test]
+    async fn projects_list_says_which_part_of_the_health_was_not_read() {
+        let cluster = cluster();
+        let whole = get(&cluster, "/api/v1/projects").await;
+        assert_eq!(whole["items"][0]["workloads"]["errors"], json!([]));
+        cluster.update(|s| {
+            s.forbidden_in_namespaces = ["pods".to_owned()].into();
+        });
+        let list = get(&cluster, "/api/v1/projects").await;
+        assert_eq!(
+            list["items"][0]["workloads"]["errors"][0]["denied"],
+            json!({"verb": "list", "group": "", "resource": "pods", "namespace": "shop"})
+        );
     }
 
     #[tokio::test]
@@ -336,7 +344,7 @@ mod tests {
         let items = &list["items"];
         // Exactly these fields: no containers, variables, Secrets or configuration.
         assert_eq!(
-            items[0]["services"],
+            items[0]["workloads"]["services"],
             json!([{
                 "id": "projects/shop/services/deployment/web",
                 "kind": "Deployment",
@@ -348,18 +356,14 @@ mod tests {
                 "reason": "CrashLoopBackOff"
             }])
         );
-        assert!(
-            items[1].get("services").is_none(),
-            "not adopted: no services"
-        );
         // The counts and the list come from the same read and agree.
-        let failing = items[0]["services"]
+        let failing = items[0]["workloads"]["services"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|s| s["health"] == "fail")
             .count();
-        assert_eq!(items[0]["health"]["failing"], failing);
+        assert_eq!(items[0]["workloads"]["health"]["failing"], failing);
     }
 
     #[tokio::test]

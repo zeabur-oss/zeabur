@@ -18,6 +18,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
+    use zeabur_model::Loaded;
     use zeabur_telemetry::Feature;
 
     use crate::common::{app, send};
@@ -291,8 +292,22 @@ mod tests {
         let (status, list) = send(&app, "GET", "/api/v1/projects", None).await;
         assert_eq!(status, StatusCode::OK, "{list}");
         assert_eq!(
-            list["items"][0]["health"],
+            list["items"][0]["workloads"]["health"],
             json!({"services": 1, "healthy": 1, "progressing": 0, "warning": 0, "failing": 0, "worst": "ok"})
+        );
+    }
+
+    #[tokio::test]
+    async fn the_projects_list_says_databases_it_could_not_read() {
+        let cluster = database_only();
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("dragonflies.dragonflydb.io".to_owned());
+        });
+        let (_, list) = send(&app(&cluster), "GET", "/api/v1/projects", None).await;
+        assert_eq!(
+            list["items"][0]["workloads"]["errors"][0]["denied"]["resource"], "dragonflies",
+            "{list}"
         );
     }
 
@@ -304,9 +319,11 @@ mod tests {
         let list: ProjectList = serde_json::from_value(list).unwrap();
         let shop = list.items.iter().find(|item| item.name == "shop").unwrap();
         let restarts: i32 = shop
-            .services
+            .workloads
             .as_ref()
+            .and_then(Loaded::value)
             .unwrap()
+            .services
             .iter()
             .map(|s| s.restarts)
             .sum();

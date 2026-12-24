@@ -45,6 +45,39 @@ pub enum Listed<T> {
     Error(Status),
 }
 
+/// An object that comes from one read: its fields, or `error`, why it was not read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Loaded<T> {
+    /// Why it was not read.
+    Error {
+        /// kube-apiserver's answer.
+        error: Status,
+    },
+    /// What the read gave.
+    Value(T),
+}
+
+impl<T> Loaded<T> {
+    /// What the read gave; `None` when it was not read.
+    #[must_use]
+    pub const fn value(&self) -> Option<&T> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Error { .. } => None,
+        }
+    }
+}
+
+impl<T> From<Result<T, Status>> for Loaded<T> {
+    fn from(read: Result<T, Status>) -> Self {
+        match read {
+            Ok(value) => Self::Value(value),
+            Err(error) => Self::Error { error },
+        }
+    }
+}
+
 // By hand: the derived schema copies the item's schema in instead of naming it, and the web then
 // has no type for one item.
 #[cfg(feature = "openapi")]
@@ -55,7 +88,7 @@ mod schema {
     use utoipa::openapi::{ArrayBuilder, ObjectBuilder, OneOfBuilder, Ref, RefOr, Schema};
     use utoipa::{PartialSchema, ToSchema};
 
-    use super::{Listed, Status};
+    use super::{Listed, Loaded, Status};
 
     impl<T: ToSchema> ComposeSchema for Listed<T> {
         fn compose(_: Vec<RefOr<Schema>>) -> RefOr<Schema> {
@@ -69,11 +102,7 @@ mod schema {
                         .property("items", items)
                         .required("items"),
                 )
-                .item(
-                    ObjectBuilder::new()
-                        .property("error", Ref::from_schema_name(Status::name()))
-                        .required("error"),
-                )
+                .item(error())
                 .into()
         }
     }
@@ -84,11 +113,45 @@ mod schema {
         }
 
         fn schemas(schemas: &mut Vec<(String, RefOr<Schema>)>) {
-            schemas.push((T::name().into_owned(), T::schema()));
-            T::schemas(schemas);
-            schemas.push((Status::name().into_owned(), Status::schema()));
-            Status::schemas(schemas);
+            either::<T>(schemas);
         }
+    }
+
+    impl<T: ToSchema> ComposeSchema for Loaded<T> {
+        fn compose(_: Vec<RefOr<Schema>>) -> RefOr<Schema> {
+            OneOfBuilder::new()
+                .description(Some(
+                    "An object that comes from one read: its fields, or why it was not read.",
+                ))
+                .item(Ref::from_schema_name(T::name()))
+                .item(error())
+                .into()
+        }
+    }
+
+    impl<T: ToSchema> ToSchema for Loaded<T> {
+        fn name() -> Cow<'static, str> {
+            Cow::Borrowed("Loaded")
+        }
+
+        fn schemas(schemas: &mut Vec<(String, RefOr<Schema>)>) {
+            either::<T>(schemas);
+        }
+    }
+
+    /// `{ "error": Status }`.
+    fn error() -> ObjectBuilder {
+        ObjectBuilder::new()
+            .property("error", Ref::from_schema_name(Status::name()))
+            .required("error")
+    }
+
+    /// The schemas of `T` and [`Status`], which the composed one names.
+    fn either<T: ToSchema>(schemas: &mut Vec<(String, RefOr<Schema>)>) {
+        schemas.push((T::name().into_owned(), T::schema()));
+        T::schemas(schemas);
+        schemas.push((Status::name().into_owned(), Status::schema()));
+        Status::schemas(schemas);
     }
 }
 

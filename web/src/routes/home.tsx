@@ -25,9 +25,18 @@ import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
 import { serviceLink } from "@/lib/place"
+import { loadedValue } from "@/lib/status"
 import { openedProjects } from "@/lib/stores"
 import { cn } from "@/lib/utils"
-import { mayAdoptNone, otherNamespaces, projectRank, projectTitle, readable } from "@/model/project"
+import {
+  mayAdoptNone,
+  otherNamespaces,
+  projectRank,
+  projectTitle,
+  readable,
+  servicesIn,
+  standing,
+} from "@/model/project"
 import {
   byHealth,
   healthRank,
@@ -233,7 +242,7 @@ interface Problems {
   /** Every problem once, worst first; a cause in the cluster leads the services it reaches. */
   list: ListedProblem[]
   rolling: Found[]
-  /** Projects in trouble whose document could not be read: their problems are not listed. */
+  /** Projects that could not be read, or not all of them: their problems are not listed. */
   unchecked: number
   /** The cluster-wide causes could not all be read. */
   incidentsUnchecked: boolean
@@ -276,8 +285,9 @@ function useProblems(adopted: ProjectItem[]): Problems {
 
 function useTroubledServices(adopted: ProjectItem[]) {
   const troubled = adopted.filter((p) =>
-    (p.services ?? []).some((s) => s.health !== "ok" && s.health !== "idle"),
+    servicesIn(p).some((s) => s.health !== "ok" && s.health !== "idle"),
   )
+  const unread = adopted.filter((p) => ["unread", "partial"].includes(standing(p) ?? "ok"))
   const documents = useQueries({
     queries: troubled.map((p) => projectQuery(p.name)),
   })
@@ -286,7 +296,7 @@ function useTroubledServices(adopted: ProjectItem[]) {
       (d.data?.services ?? []).map((service) => ({ project: troubled[i]?.name ?? "", service })),
     ),
     pending: documents.some((d) => d.isPending),
-    unchecked: documents.filter((d) => d.isError).length,
+    unchecked: unread.length + documents.filter((d) => d.isError).length,
   }
 }
 
@@ -366,7 +376,7 @@ function homeState(
   if (unchecked > 0) return { text: t("home.state.unchecked", unchecked), health: "warn" }
   if (adopted.length === 0) return { text: t("home.state.empty"), health: "idle" }
   if (rolling.length > 0) return { health: "progress" }
-  const services = adopted.reduce((n, p) => n + (p.health?.services ?? 0), 0)
+  const services = adopted.reduce((n, p) => n + (loadedValue(p.workloads)?.health.services ?? 0), 0)
   return { text: t("home.state.fine", services, adopted.length), health: "ok" }
 }
 

@@ -1059,6 +1059,11 @@ impl Cluster for MemoryCluster {
                 cron_jobs: all.cron_jobs,
                 pods: all.pods,
                 replica_sets: all.replica_sets,
+                unreadable: all
+                    .unreadable
+                    .into_iter()
+                    .filter(|u| WORKLOADS.contains(&u.request.resource.as_str()))
+                    .collect(),
                 ..NamespaceObjects::default()
             })
         })
@@ -2043,6 +2048,16 @@ impl Cluster for MemoryCluster {
 
 /// The kinds kube-apiserver keeps a `metadata.generation` for, of those Zeabur writes: the
 /// workloads and Ingresses, not ConfigMaps, Services or PersistentVolumeClaims.
+const WORKLOADS: [&str; 7] = [
+    "deployments",
+    "statefulsets",
+    "daemonsets",
+    "jobs",
+    "cronjobs",
+    "pods",
+    "replicasets",
+];
+
 const GENERATION_KINDS: [&str; 6] = [
     "Deployment",
     "StatefulSet",

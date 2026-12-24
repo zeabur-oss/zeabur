@@ -5,6 +5,7 @@ import CaretUpDownIcon from "~icons/ph/caret-up-down"
 import CheckIcon from "~icons/ph/check"
 import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 
+import type { Schemas } from "@/api/client"
 import { projectsQuery } from "@/api/queries"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
 import { StatusDot } from "@/components/status"
@@ -14,13 +15,22 @@ import {
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
 import { useT } from "@/i18n"
+import { loadedValue } from "@/lib/status"
 import { cn } from "@/lib/utils"
-import { projectTitle, readable } from "@/model/project"
+import { projectTitle, readable, standing } from "@/model/project"
 
 const triggerClass = "inline-flex shrink-0 items-center justify-center"
 
 const optionClass =
   "flex w-full items-center gap-2 rounded-lg px-2 text-left outline-none hover:bg-muted focus-visible:bg-muted"
+
+/** A project's worst health; none while it has no services or not all of it was read. */
+function ProjectDot({ project }: { project: Schemas.ProjectSummary }) {
+  const state = standing(project)
+  if (!state || state === "unread" || state === "partial") return null
+  if (loadedValue(project.workloads)?.health.services === 0) return null
+  return <StatusDot health={state} className="shrink-0" />
+}
 
 export function ProjectSwitcher({ current }: { current: string }) {
   const t = useT()
@@ -64,9 +74,7 @@ export function ProjectSwitcher({ current }: { current: string }) {
                   {projectTitle(p, p.name)}
                 </span>
                 {p.adopted ? (
-                  p.health && p.health.services > 0 ? (
-                    <StatusDot health={p.health.worst} className="shrink-0" />
-                  ) : null
+                  <ProjectDot project={p} />
                 ) : (
                   <span className="type-meta text-muted-foreground">
                     {t("projects.namespaceOnly")}

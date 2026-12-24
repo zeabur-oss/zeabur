@@ -209,6 +209,16 @@ export function UnreadList({ error }: { error: Schemas.Status }) {
   return isRefused(error) ? <RefusedKinds errors={[error]} line /> : <Unusable errors={[error]} />
 }
 
+/** What could not be read, whatever the reason. */
+export function UnreadKinds({ errors }: { errors: readonly Schemas.Status[] }) {
+  return (
+    <>
+      <RefusedKinds errors={errors} line />
+      <Unusable errors={errors} />
+    </>
+  )
+}
+
 export function RefusedSome({ errors }: { errors: readonly Schemas.Status[] }) {
   const t = useT()
   const refused = refusals(errors)

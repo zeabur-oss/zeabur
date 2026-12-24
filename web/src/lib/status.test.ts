@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { providerState } from "@/lib/status"
+import { mergeErrors, providerState } from "@/lib/status"
 
 const status = (code: number, reason: string): Schemas.Status => ({ code, reason, message: "" })
 
@@ -16,4 +16,15 @@ describe("an optional API's read", () => {
     expect(providerState(status(404, "NotFound"))).toBe("not-installed")
     expect(providerState(status(500, "InternalError"))).toBe("failed")
   })
+})
+
+test("the errors of two reads are all kept, once for each resource", () => {
+  const refusal = (kind: string, group: string): Schemas.Status => ({
+    ...status(403, "Forbidden"),
+    details: { kind, group },
+  })
+  const builds = refusal("builds", "zeabur.com")
+  const replicaSets = refusal("replicasets", "apps")
+  expect(mergeErrors([], [replicaSets])).toStrictEqual([replicaSets])
+  expect(mergeErrors([builds], [builds, replicaSets])).toStrictEqual([builds, replicaSets])
 })

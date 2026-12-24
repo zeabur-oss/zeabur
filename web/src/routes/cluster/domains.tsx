@@ -13,6 +13,7 @@ import { CheckAgain, Records } from "@/components/domain-setup"
 import { GateTip, gateOf } from "@/components/gate"
 import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
+import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
 import { recordsFor } from "@/model/domains"
@@ -86,6 +87,7 @@ export function DomainsSection() {
         )
       }
     >
+      <UnreadKinds errors={data.errors} />
       {editing ? (
         <Editor
           setting={data}

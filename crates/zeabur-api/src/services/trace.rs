@@ -168,9 +168,9 @@ pub(crate) async fn of_service(
             .iter()
             .any(|u| u.resource() == resource)
     };
-    let public = crate::settings::public_addresses::read(cluster, &state.settings)
-        .await
-        .records;
+    let (public, unread) = crate::settings::public_addresses::read(cluster, &state.settings).await;
+    unreadable.extend(unread);
+    let public = public.records;
     let mut input = TraceInput {
         snapshot: &read.snapshot,
         http_routes: &read.http_routes,
