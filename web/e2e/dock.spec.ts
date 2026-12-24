@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { ServerFrame, ToolsStatus } from "../src/api/zeabur.ts"
-import { expect, openReplicas, test } from "./fixtures.ts"
+import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // The terminal dock under every page. Runs where ui.spec.ts runs, with its variables. The kubectl
@@ -26,10 +26,7 @@ const inTerminal = (page: Page) => page.evaluate(() => !!document.activeElement?
 
 async function openShell(page: Page, service = healthy) {
   await page.goto(`${project}/services/Deployment/${service}?tab=logs`)
-  await page
-    .getByRole("tabpanel", { name: "Logs" })
-    .getByRole("button", { name: "Terminal", exact: true })
-    .click()
+  await openTerminalFromLogs(page)
   await expect(dock(page).getByRole("tab", { name: service })).toHaveAttribute(
     "aria-selected",
     "true",

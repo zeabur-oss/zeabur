@@ -1,4 +1,4 @@
-import { expect, openReplicas, test } from "../fixtures"
+import { expect, openReplicas, openTerminalFromLogs, test } from "../fixtures"
 import type { Page } from "@playwright/test"
 
 const logs = (service: string) => `/projects/shop/services/Deployment/${service}?tab=logs`
@@ -68,7 +68,13 @@ test("the search and the level leave their lines, and the menu holds the rest", 
   const download = page.waitForEvent("download")
   await page.getByRole("menuitem", { name: "Download logs" }).click()
   expect((await download).suggestedFilename()).toMatch(/^web-.*\.log$/)
-  await options.click()
-  await page.getByRole("menuitem", { name: "Open terminal" }).click()
+  await page.routeWebSocket(/\/exec/, (socket) => {
+    socket.send(JSON.stringify({ type: "ready", container: "web" }))
+  })
+  await openTerminalFromLogs(page)
   await expect(page.getByRole("region", { name: "Terminal" })).toBeVisible()
+  // The keyboard is in the terminal, not back on the menu's button.
+  await expect
+    .poll(() => page.evaluate(() => !!document.activeElement?.closest(".xterm")))
+    .toBe(true)
 })

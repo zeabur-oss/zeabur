@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, openReplicas, test } from "./fixtures.ts"
+import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -376,9 +376,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   })
 
   // The terminal opens in the dock under the page; Logs stays.
-  const logs = page.getByRole("tabpanel", { name: "Logs" })
-  await logs.getByRole("button", { name: "Log options" }).click()
-  await page.getByRole("menuitem", { name: "Open terminal" }).click()
+  await openTerminalFromLogs(page)
   await expect(page.getByRole("region", { name: "Terminal" })).toBeVisible()
   await expect(page).toHaveURL(tabUrl("logs"))
   await expect(tabs.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
@@ -1035,10 +1033,7 @@ test("a service without a shell opens a debug terminal through a plan", async ({
   await page.goto(
     `/projects/${encodeURIComponent(noShellNamespace)}/services/Deployment/${noShellName}?tab=logs`,
   )
-  await page
-    .getByRole("tabpanel", { name: "Logs" })
-    .getByRole("button", { name: "Terminal", exact: true })
-    .click()
+  await openTerminalFromLogs(page)
   const dock = page.getByRole("region", { name: "Terminal" })
   await expect(dock.getByRole("group", { name: "This container has no shell" })).toBeVisible({
     timeout: 20_000,
