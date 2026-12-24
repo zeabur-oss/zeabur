@@ -1802,6 +1802,7 @@ export const zhTW: Messages = {
   "plan.fact.changed": (n) => `變更 ${n} 項`,
   "plan.fact.added": (n) => `新增 ${n} 項`,
   "plan.fact.replicas": (from, to) => `${from} → ${to} 個副本`,
+  "plan.fact.rolls": "逐一替換副本",
   "plan.fact.staysUp": "服務不中斷",
   "plan.fact.downBriefly": "會短暫中斷",
   "plan.fact.stops": "停止服務",
@@ -1809,10 +1810,8 @@ export const zhTW: Messages = {
   "plan.outcome.stops.count": (n) => `${n} 個停止服務`,
   "plan.outcome.down.label": "重新啟動時中斷",
   "plan.outcome.down.count": (n) => `${n} 個短暫中斷`,
-  "plan.outcome.notReady.label": "目前未就緒",
-  "plan.outcome.notReady.count": (n) => `${n} 個目前未就緒`,
-  "plan.outcome.single.label": "只有一個副本，可能中斷幾秒",
-  "plan.outcome.single.count": (n) => `${n} 個只有一個副本`,
+  "plan.outcome.rolls.label": "逐一替換副本",
+  "plan.outcome.rolls.count": (n) => `${n} 個逐一替換副本`,
   "plan.outcome.starts.label": "啟動",
   "plan.outcome.starts.count": (n) => `${n} 個啟動`,
   "plan.outcome.up.label": "不中斷",
@@ -1824,7 +1823,7 @@ export const zhTW: Messages = {
   "plan.cost.dataStays": (n) =>
     n === 1 ? "磁碟區上的資料會保留。" : `有磁碟區的 ${n} 個服務，資料都會保留。`,
   "plan.cost.undo": "套用後，可在通知中按「復原」調回原本的副本數。",
-  "risk.fewPods": (names) => `${names} 的就緒副本少於兩個，重新啟動時可能中斷幾秒。`,
+  "risk.interrupts": (names) => `${names} 替換副本時可能短暫中斷。`,
   "risk.scaleToZero": (names) => `${names} 會停止，再次調高副本數之前都不會提供服務。`,
   "risk.deletesKeys": "刪除的值無法在此處復原。",
   "risk.rollback": "目標版本之後對映像檔、變數、資源等設定的變更都會撤銷。",
@@ -1838,8 +1837,7 @@ export const zhTW: Messages = {
     before
       ? `${names} 在變更前就沒有達到「${level}」的安全標準。`
       : `${names} 沒有達到「${level}」的安全標準。`,
-  "warn.podSecurityAllowed": (before) =>
-    `此專案不要求這項標準${before ? "，所以不影響這次變更" : ""}。要達到標準，可以到服務的「設定」調整安全性。`,
+  "warn.podSecurityAllowed": "此專案不要求這項標準。要達到標準，可以到服務的「設定」調整安全性。",
   "warn.podSecurityRefused": (level) =>
     `此專案要求達到「${level}」，所以新的副本會無法啟動。請先到服務的「設定」調整安全性。`,
   "warn.recreated": (names: string, tool: string) =>
@@ -1902,15 +1900,10 @@ export const zhTW: Messages = {
   "warn.egressOpened": (names: string) => `不再限制：${names} 可以把流量送到任何地方。`,
   "warn.connectionsOpened": (pairs: string) => `恢復允許：${pairs}。`,
   // 確認
-  "confirm.restartSingle": (name, onlyOneReady) =>
-    `${name} ${onlyOneReady ? "目前只有一個副本就緒" : "只有一個副本"}，重新啟動時可能中斷幾秒。`,
-  "confirm.restartNone": (name) => `${name} 目前沒有就緒的副本，重新啟動會替換全部副本。`,
   "confirm.restartRoot": (name) =>
     `${name} 的副本會逐一重新啟動，主要副本最後。只有一個副本的資料庫在重新啟動時會暫停服務。`,
-  "confirm.rolling": (name, pods) => `${name} 的 ${pods} 個副本會逐一替換，服務不會中斷。`,
-  "confirm.rollingSingle": (name, onlyOneReady) =>
-    `${name} ${onlyOneReady ? "目前只有一個副本就緒" : "只有一個副本"}，替換時可能中斷幾秒。`,
-  "confirm.rollingNone": (name) => `${name} 的副本會全部替換。`,
+  "confirm.rolling": (name) => `${name} 的副本會逐一替換。`,
+  "confirm.interrupted": (name) => `${name} 替換副本時可能短暫中斷。`,
   "confirm.env": (removed, added, changed, service) =>
     `在 ${service} ${[
       removed && `移除 ${removed}`,
@@ -4693,6 +4686,7 @@ export const zhTW: Messages = {
   "preview.domain": (host) => `網域 ${host} 會開始對外提供服務。`,
   "preview.pendingRestart": (name) => `${name} 重新啟動前會繼續使用舊的值。`,
   "preview.downtime": "會有短暫的時間沒有副本提供服務。",
+  "preview.interrupts": "可能短暫中斷。",
   "preview.dataLoss": "會遺失的資料",
   "preview.loss.claimDeleted": (claim, paths) =>
     `會刪除磁碟區 ${claim}${paths ? `，以及 ${paths} 裡的資料` : ""}。`,

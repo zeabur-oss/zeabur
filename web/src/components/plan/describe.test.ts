@@ -66,30 +66,26 @@ const configMapEdit = (translate: Translate) =>
   )
 
 group("describe", () => {
-  test("a restart with three ready pods stays up", () => {
-    const d = describe(
-      t,
-      { changes: [{ op: "restart", workload: api }] },
-      plan({ objects: [templated("api")], impact: [api] }),
-      pods({ api: { desired: 3, ready: 3 } }),
-    )
-    // Said once: the restart's own sentence, not again as a replaced template.
-    expect(d.lines).toStrictEqual(["confirm.rolling(api, 3)"])
-    expect(d.action).toBe("action.restart")
-  })
-
-  test("a restart of a single pod says it may be down", () => {
+  test.each([
+    { downtime: false, line: "confirm.rolling(api)" },
+    { downtime: true, line: "confirm.interrupted(api)" },
+  ])("a restart says what the server answers: downtime $downtime", ({ downtime, line }) => {
+    const rollout: Schemas.Rollout = { actions: ["roll"], downtime, workload: api }
     const d = describe(
       t,
       { changes: [{ op: "restart", workload: api }] },
       plan({
         objects: [templated("api")],
-        risk: { level: "high", reasons: [{ reason: "fewPods", workloads: [api] }] },
+        impact: [api],
+        risk: { level: "high", reasons: [{ reason: "interrupts", workloads: [api] }] },
+        preview: { rollouts: [rollout] } as Schemas.Preview,
       }),
       pods({ api: { desired: 1, ready: 1 } }),
     )
-    expect(d.lines).toStrictEqual(["confirm.restartSingle(api, false)"])
+    // Said once: the restart's own sentence, not again as a replaced template.
+    expect(d.lines).toStrictEqual([line])
     expect(d.consequence).toBe(undefined)
+    expect(d.action).toBe("action.restart")
   })
 
   test("a ConfigMap change names the readers that keep the old value and the others it affects", () => {
@@ -170,29 +166,9 @@ group("describe", () => {
     )
     expect(d.lines).toStrictEqual([
       "confirm.env(common.list([B]), , common.list([A]), api)",
-      "confirm.rolling(api, 2)",
+      "confirm.rolling(api)",
     ])
     expect(d.action).toBe("action.saveVariables")
-  })
-
-  test("a review that scales up does not warn of the one replica it replaces", () => {
-    const d = describe(
-      t,
-      { changes: [{ op: "scale", workload: api, replicas: 3 }] },
-      plan({ objects: [templated("api")] }),
-      pods({ api: { desired: 1, ready: 1 } }),
-    )
-    expect(d.lines).toStrictEqual(["confirm.scale(api, 1, 3)", "confirm.rolling(api, 3)"])
-  })
-
-  test("a scale-up of a service with no ready replica promises no replica that serves", () => {
-    const d = describe(
-      t,
-      { changes: [{ op: "scale", workload: api, replicas: 3 }] },
-      plan({ objects: [templated("api")] }),
-      pods({ api: { desired: 2, ready: 0 } }),
-    )
-    expect(d.lines).toStrictEqual(["confirm.scale(api, 2, 3)", "confirm.rollingNone(api)"])
   })
 
   test("replicas that all stop first are not said to be replaced one at a time", () => {
@@ -233,7 +209,7 @@ group("describe", () => {
     expect(d.lines).toStrictEqual([
       "confirm.rollback(5)",
       "confirm.notRolledBack",
-      "confirm.rollingSingle(api, false)",
+      "confirm.rolling(api)",
     ])
     expect(d.consequence).toBe(undefined)
     expect(d.action).toBe("action.rollback(5)")
@@ -529,16 +505,6 @@ group("an image change", () => {
 
 group("what a review leaves out or puts in plain words", () => {
   const zh = translator(zhTW)
-
-  test("one ready replica of two is not called the only one", () => {
-    const d = describe(
-      zh,
-      { changes: [{ op: "restart", workload: worker }] },
-      plan({ objects: [templated("worker")] }),
-      pods({ worker: { desired: 2, ready: 1 } }),
-    )
-    expect(d.lines).toStrictEqual(["worker 目前只有一個副本就緒，重新啟動時可能中斷幾秒。"])
-  })
 
   test("a workload the change names is not said to be affected too", () => {
     const d = describe(

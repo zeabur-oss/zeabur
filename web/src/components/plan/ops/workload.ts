@@ -5,38 +5,26 @@ import { fieldsOf } from "@/components/plan/ops/objects"
 import { plainAmount } from "@/lib/quantity"
 import { windowText } from "@/model/image-updates"
 import { imageDifference } from "@/model/service"
-import type { PodsOf } from "@/model/undo"
 
 type WorkloadRef = Schemas.WorkloadRef
 
-/** How a workload's replicas are replaced. The plan's rollout tells a strategy that does not go one
- * replica at a time. */
+/** How a workload's replicas are replaced, and whether that interrupts it, as the server says. */
 export function rolling(
   t: Translate,
   workload: WorkloadRef,
-  podsOf: PodsOf,
-  restart: boolean,
   plan?: { preview?: Schemas.Preview },
 ): string {
+  const { name } = workload
   const rollout = plan?.preview?.rollouts.find(
-    (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
+    (r) => r.workload.kind === workload.kind && r.workload.name === name,
   )
-  if (rollout?.strategy === "OnDelete") return t("preview.roll.onDelete", workload.name)
+  if (rollout?.strategy === "OnDelete") return t("preview.roll.onDelete", name)
   if (rollout?.strategy === "Recreate")
     return t("common.sentences", [
-      t("preview.roll.recreate", workload.name),
+      t("preview.roll.recreate", name),
       rollout.downtime ? t("preview.downtime") : undefined,
     ])
-  const pods = podsOf(workload)
-  const ready = pods?.ready ?? 0
-  if (ready >= 2) return t("confirm.rolling", workload.name, ready)
-  if (ready === 1 || pods?.desired === 1) {
-    const onlyOneReady = (pods?.desired ?? 1) > 1
-    return restart
-      ? t("confirm.restartSingle", workload.name, onlyOneReady)
-      : t("confirm.rollingSingle", workload.name, onlyOneReady)
-  }
-  return restart ? t("confirm.restartNone", workload.name) : t("confirm.rollingNone", workload.name)
+  return rollout?.downtime ? t("confirm.interrupted", name) : t("confirm.rolling", name)
 }
 
 /** Unset timings are Kubernetes' defaults
@@ -165,7 +153,7 @@ export const workloadOps: OpsOf<
   | "clusterTools"
 > = {
   restart: {
-    sentence: (t, c, podsOf, plan) => rolling(t, c.workload, podsOf, true, plan),
+    sentence: (t, c, _, plan) => rolling(t, c.workload, plan),
     action: (t, _, changes) =>
       changes.length > 1 ? t("action.restartMany", changes.length) : t("action.restart"),
   },

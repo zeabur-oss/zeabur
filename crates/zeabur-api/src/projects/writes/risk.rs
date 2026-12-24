@@ -7,19 +7,17 @@
 //! [nng-confirmation].
 //!
 //! Rules, per change (a plan of several changes takes the highest; no change is normal):
-//! - low: restarting a workload with at least two ready pods (Kubernetes replaces them one by one
-//!   and the rest keep serving); scaling to one pod or more; adopting a namespace, creating a
-//!   project, its details and build limits, a rebuild and an upload token.
-//! - high, with the reason the confirmation states: a restart with fewer than two ready pods;
-//!   scaling to zero; removing a ConfigMap or Secret key; a rollback; any storage change (a claim
-//!   cannot shrink, a new or moved mount replaces the pods); a YAML edit, written as typed (a
-//!   form's spec-only edit is not); removing a domain; a NetworkPolicy that isolates its pods or an
-//!   egress limit; opening a port to the internet; deleting an object or a project.
+//! - low: restarting a workload that keeps serving meanwhile, as the preview says; scaling to one
+//!   pod or more; adopting a namespace, creating a project, its details and build limits, a rebuild
+//!   and an upload token.
+//! - high, with the reason the confirmation states: a restart that interrupts the service; scaling
+//!   to zero; removing a ConfigMap or Secret key; a rollback; any storage change (a claim cannot
+//!   shrink, a new or moved mount replaces the pods); a YAML edit, written as typed (a form's
+//!   spec-only edit is not); removing a domain; a NetworkPolicy that isolates its pods or an egress
+//!   limit; opening a port to the internet; deleting an object or a project.
 //! - normal: everything else.
 //!
 //! [nng-confirmation]: https://www.nngroup.com/articles/confirmation-dialog/
-
-use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -46,8 +44,8 @@ pub enum RiskLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RiskReason {
-    /// A restart of a workload with fewer than two ready pods: it stops serving for a moment.
-    FewPods,
+    /// A restart that interrupts the service, as its rollout's `downtime` says.
+    Interrupts,
     /// Scaling to zero stops the workload.
     ScaleToZero,
     /// It removes ConfigMap or Secret keys.
@@ -74,8 +72,8 @@ pub enum RiskReason {
 pub struct RiskCause {
     /// The reason.
     pub reason: RiskReason,
-    /// For `fewPods`, the restarted workloads with fewer than two ready pods; for
-    /// `scaleToZero`, the stopped workloads; empty otherwise.
+    /// For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+    /// stopped workloads; empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workloads: Vec<WorkloadRef>,
 }
@@ -89,9 +87,6 @@ pub struct Risk {
     /// The reasons of the high-risk changes, each once, in the order of the changes.
     pub reasons: Vec<RiskCause>,
 }
-
-/// The ready pods of the workloads a plan restarts, as the plan read them.
-pub(crate) type ReadyPods = BTreeMap<WorkloadRef, i32>;
 
 /// The risk of one change.
 struct Weight {
@@ -123,9 +118,10 @@ fn high_for(reason: RiskReason, workload: &WorkloadRef) -> Weight {
     }
 }
 
-/// The risk of `changes`; see the module documentation.
-pub(crate) fn weigh(changes: &[Change], ready: &ReadyPods) -> Risk {
-    let weights: Vec<Weight> = changes.iter().map(|c| weigh_one(c, ready)).collect();
+/// The risk of `changes`, which interrupt the workloads `interrupted`; see the module
+/// documentation.
+pub(crate) fn weigh(changes: &[Change], interrupted: &[&WorkloadRef]) -> Risk {
+    let weights: Vec<Weight> = changes.iter().map(|c| weigh_one(c, interrupted)).collect();
     let level = weights
         .iter()
         .map(|w| w.level)
@@ -149,13 +145,13 @@ pub(crate) fn weigh(changes: &[Change], ready: &ReadyPods) -> Risk {
     Risk { level, reasons }
 }
 
-fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
+fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
     match change {
         Change::Restart { workload } => {
-            if ready.get(workload).copied().unwrap_or(0) >= 2 {
-                weight(RiskLevel::Low)
+            if interrupted.contains(&workload) {
+                high_for(RiskReason::Interrupts, workload)
             } else {
-                high_for(RiskReason::FewPods, workload)
+                weight(RiskLevel::Low)
             }
         }
         Change::Scale {
@@ -292,21 +288,18 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_is_low_with_two_ready_pods_and_high_with_fewer() {
+    fn a_restart_is_high_only_when_it_interrupts_the_service() {
         let restart = [change(json!({"op": "restart", "workload": workload()}))];
-        let two = ReadyPods::from([(api(), 2)]);
-        assert_eq!(weigh(&restart, &two).level, RiskLevel::Low);
-        let one = weigh(&restart, &ReadyPods::from([(api(), 1)]));
-        assert_eq!(one.level, RiskLevel::High);
+        assert_eq!(weigh(&restart, &[]).level, RiskLevel::Low);
+        let interrupts = weigh(&restart, &[&api()]);
+        assert_eq!(interrupts.level, RiskLevel::High);
         assert_eq!(
-            one.reasons,
+            interrupts.reasons,
             [RiskCause {
-                reason: RiskReason::FewPods,
+                reason: RiskReason::Interrupts,
                 workloads: vec![api()],
             }]
         );
-        // Pods the plan did not read count as none.
-        assert_eq!(weigh(&restart, &ReadyPods::new()).level, RiskLevel::High);
     }
 
     #[test]
@@ -315,7 +308,7 @@ mod tests {
             &[change(
                 json!({"op": "scale", "workload": workload(), "replicas": 0}),
             )],
-            &ReadyPods::new(),
+            &[],
         );
         assert_eq!(stop.level, RiskLevel::High);
         assert_eq!(stop.reasons[0].workloads, [api()]);
@@ -323,7 +316,7 @@ mod tests {
             &[change(
                 json!({"op": "scale", "workload": workload(), "replicas": 3}),
             )],
-            &ReadyPods::new(),
+            &[],
         );
         assert_eq!(up.level, RiskLevel::Low);
     }
@@ -337,17 +330,14 @@ mod tests {
                 "route": {"kind": "Ingress", "name": "web"}, "hostname": "a.test"})),
             change(json!({"op": "rollback", "workload": workload(), "revision": 2})),
         ];
-        let risk = weigh(&changes, &ReadyPods::new());
+        let risk = weigh(&changes, &[]);
         assert_eq!(risk.level, RiskLevel::High);
         assert_eq!(
             reasons(&risk),
             [RiskReason::Rollback, RiskReason::RemovesDomain]
         );
-        assert_eq!(weigh(&[], &ReadyPods::new()).level, RiskLevel::Normal);
-        assert_eq!(
-            weigh(&changes[..1], &ReadyPods::new()).level,
-            RiskLevel::Normal
-        );
+        assert_eq!(weigh(&[], &[]).level, RiskLevel::Normal);
+        assert_eq!(weigh(&changes[..1], &[]).level, RiskLevel::Normal);
     }
 
     #[test]
@@ -357,13 +347,10 @@ mod tests {
                 "changes": [{"op": op, "key": "A", "value": "1"}]}))
         };
         assert_eq!(
-            reasons(&weigh(&[data("remove")], &ReadyPods::new())),
+            reasons(&weigh(&[data("remove")], &[])),
             [RiskReason::DeletesKeys]
         );
-        assert_eq!(
-            weigh(&[data("set")], &ReadyPods::new()).level,
-            RiskLevel::Normal
-        );
+        assert_eq!(weigh(&[data("set")], &[]).level, RiskLevel::Normal);
     }
 
     #[test]
@@ -373,14 +360,8 @@ mod tests {
                 "resource": {"group": "apps", "version": "v1", "resource": "deployments"},
                 "name": "api", "yaml": "{}", "specOnly": spec_only}))
         };
-        assert_eq!(
-            reasons(&weigh(&[edit(false)], &ReadyPods::new())),
-            [RiskReason::YamlEdit]
-        );
-        assert_eq!(
-            weigh(&[edit(true)], &ReadyPods::new()).level,
-            RiskLevel::Normal
-        );
+        assert_eq!(reasons(&weigh(&[edit(false)], &[])), [RiskReason::YamlEdit]);
+        assert_eq!(weigh(&[edit(true)], &[]).level, RiskLevel::Normal);
     }
 
     #[test]
@@ -404,10 +385,7 @@ mod tests {
         ));
         let create =
             change(json!({"op": "create", "object": policy(json!({"podSelector": selector}))}));
-        assert_eq!(
-            reasons(&weigh(&[create], &ReadyPods::new())),
-            [RiskReason::Isolates]
-        );
+        assert_eq!(reasons(&weigh(&[create], &[])), [RiskReason::Isolates]);
     }
 
     #[test]
@@ -429,13 +407,10 @@ mod tests {
             )
         };
         assert_eq!(
-            reasons(&weigh(&[port(false)], &ReadyPods::new())),
+            reasons(&weigh(&[port(false)], &[])),
             [RiskReason::OpensPort]
         );
-        assert_eq!(
-            weigh(&[port(true)], &ReadyPods::new()).level,
-            RiskLevel::Normal
-        );
+        assert_eq!(weigh(&[port(true)], &[]).level, RiskLevel::Normal);
         let egress = |enabled: bool| {
             change(
                 json!({"op": "egressLimit", "workload": workload(), "enabled": enabled,
@@ -443,41 +418,29 @@ mod tests {
             )
         };
         assert_eq!(
-            reasons(&weigh(&[egress(true)], &ReadyPods::new())),
+            reasons(&weigh(&[egress(true)], &[])),
             [RiskReason::Isolates]
         );
-        assert_eq!(
-            weigh(&[egress(false)], &ReadyPods::new()).level,
-            RiskLevel::Normal
-        );
+        assert_eq!(weigh(&[egress(false)], &[]).level, RiskLevel::Normal);
     }
 
     #[test]
     fn deletions_storage_and_project_changes_weigh_as_the_rules_say() {
         let delete = change(json!({"op": "delete",
             "resource": {"group": "", "version": "v1", "resource": "configmaps"}, "name": "a"}));
-        assert_eq!(
-            reasons(&weigh(&[delete], &ReadyPods::new())),
-            [RiskReason::Deletes]
-        );
+        assert_eq!(reasons(&weigh(&[delete], &[])), [RiskReason::Deletes]);
         let expand = change(json!({"op": "expandVolume", "claim": "data", "size": "2Gi"}));
+        assert_eq!(reasons(&weigh(&[expand], &[])), [RiskReason::Storage]);
         assert_eq!(
-            reasons(&weigh(&[expand], &ReadyPods::new())),
-            [RiskReason::Storage]
-        );
-        assert_eq!(
-            weigh(&[change(json!({"op": "adopt"}))], &ReadyPods::new()).level,
+            weigh(&[change(json!({"op": "adopt"}))], &[]).level,
             RiskLevel::Low
         );
         assert_eq!(
-            weigh(&[change(json!({"op": "unadopt"}))], &ReadyPods::new()).level,
+            weigh(&[change(json!({"op": "unadopt"}))], &[]).level,
             RiskLevel::Normal
         );
         assert_eq!(
-            reasons(&weigh(
-                &[change(json!({"op": "deleteProject"}))],
-                &ReadyPods::new()
-            )),
+            reasons(&weigh(&[change(json!({"op": "deleteProject"}))], &[])),
             [RiskReason::Deletes]
         );
     }

@@ -174,7 +174,7 @@ group("editGroups", () => {
 
 const names = Array.from({ length: 45 }, (_, i) => `svc-${String(i).padStart(2, "0")}`)
 const workload = (name: string) => ({ kind: "Deployment" as const, name })
-/** 3 single-replica StatefulSets with downtime, 24 single replicas, 18 with three. */
+/** The first 3 are interrupted; 27 have one replica, 18 have three. */
 const known = Object.fromEntries(
   names.map((name, i) => [name, i < 27 ? { desired: 1, ready: 1 } : { desired: 3, ready: 3 }]),
 )
@@ -198,7 +198,11 @@ group("outcomeGroups", () => {
       pods({ api: { desired: 3, ready: 3 } }),
     )
     expect(groups).toStrictEqual([
-      { outcome: "up", open: true, rows: [{ workload: api, replicas: "3/3", effect: undefined }] },
+      {
+        outcome: "rolls",
+        open: true,
+        rows: [{ workload: api, replicas: "3/3", effect: undefined }],
+      },
     ])
   })
 
@@ -212,11 +216,10 @@ group("outcomeGroups", () => {
     )
     expect(groups.map((g) => [g.outcome, g.rows.length, g.open])).toStrictEqual([
       ["down", 3, true],
-      ["single", 24, false],
-      ["up", 18, false],
+      ["rolls", 42, false],
     ])
     expect(groups[0]?.rows[0]?.effect).toBe("plan.effect.dataStays")
-    expect(groups[2]?.rows[0]?.effect).toBe(undefined)
+    expect(groups[1]?.rows[0]?.effect).toBe(undefined)
   })
 
   test("pausing every service stops them all", () => {
@@ -296,7 +299,7 @@ group("describe at 1, 5 and 45 changes", () => {
       "plan.fact.changed(1)",
       "plan.fact.added(45)",
       "plan.fact.replicas(3, 5)",
-      "plan.fact.staysUp",
+      "plan.fact.rolls",
     ])
     expect(d.edits?.map((g) => [g.part, g.rows.length])).toStrictEqual([
       ["variables", 45],
@@ -314,7 +317,7 @@ group("describe at 1, 5 and 45 changes", () => {
         preview: preview({ rollouts }),
         risk: {
           level: "high",
-          reasons: [{ reason: "fewPods", workloads: names.slice(0, 27).map(workload) }],
+          reasons: [{ reason: "interrupts", workloads: names.slice(0, 3).map(workload) }],
         },
       }),
       pods(known),
@@ -322,12 +325,10 @@ group("describe at 1, 5 and 45 changes", () => {
     expect(d.lines).toStrictEqual([])
     expect(d.facts?.map((f) => f.text)).toStrictEqual([
       "plan.outcome.down.count(3)",
-      "plan.outcome.single.count(24)",
-      "plan.outcome.up.count(18)",
+      "plan.outcome.rolls.count(42)",
     ])
-    const risk = "risk.fewPods(common.list([svc-00, svc-01, svc-02, common.more(24)]), 27)"
+    const risk = "risk.interrupts(common.list([svc-00, svc-01, svc-02]), 3)"
     expect(d.risk).toBe(`common.sentences([${risk}])`)
-    expect(d.more[risk]).toHaveLength(27)
     expect(d.action).toBe("action.restartMany(45)")
   })
 

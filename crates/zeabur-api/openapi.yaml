@@ -21828,8 +21828,8 @@ components:
           items:
             $ref: "#/components/schemas/WorkloadRef"
           description: |-
-            For `fewPods`, the restarted workloads with fewer than two ready pods; for
-            `scaleToZero`, the stopped workloads; empty otherwise.
+            For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+            stopped workloads; empty otherwise.
     RiskLevel:
       type: string
       description: How much a change can hurt.
@@ -21854,7 +21854,7 @@ components:
       type: string
       description: Why a change is high risk.
       enum:
-      - fewPods
+      - interrupts
       - scaleToZero
       - deletesKeys
       - rollback
@@ -21900,7 +21900,7 @@ components:
           description: What happens to its pods.
         downtime:
           type: boolean
-          description: There is a moment with no pod serving (on a node, for a DaemonSet).
+          description: Its strategy allows a moment with no pod serving (on a node, for a DaemonSet).
         fields:
           type: array
           items:

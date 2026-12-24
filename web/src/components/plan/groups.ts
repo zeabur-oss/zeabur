@@ -324,10 +324,10 @@ export const countRows = (groups: readonly EditGroup[]) => {
 // ── Many services ─────────────────────────────────────────────────────────────────────────
 
 /** What a restart or scale does to one service, exceptions first. */
-type Outcome = "stops" | "down" | "notReady" | "single" | "starts" | "up"
+type Outcome = "stops" | "down" | "rolls" | "starts" | "up"
 
-const outcomeOrder: Outcome[] = ["stops", "down", "notReady", "single", "starts", "up"]
-const exceptions = new Set<Outcome>(["stops", "down", "notReady"])
+const outcomeOrder: Outcome[] = ["stops", "down", "rolls", "starts", "up"]
+const exceptions = new Set<Outcome>(["stops", "down"])
 
 interface OutcomeRow {
   workload: WorkloadRef
@@ -381,16 +381,8 @@ export function outcomeGroups(
       add(outcome, { workload, replicas, effect })
       continue
     }
-    const ready = pods?.ready ?? 0
     const replicas = pods ? `${pods.ready}/${pods.desired}` : "—"
-    const outcome: Outcome = rollout?.downtime
-      ? "down"
-      : pods && ready === 0
-        ? "notReady"
-        : ready === 1 || pods?.desired === 1
-          ? "single"
-          : "up"
-    add(outcome, { workload, replicas, effect })
+    add(rollout?.downtime ? "down" : "rolls", { workload, replicas, effect })
   }
   const present = outcomeOrder.filter((o) => rows.has(o))
   return present.map((outcome) => ({

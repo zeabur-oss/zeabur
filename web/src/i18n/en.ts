@@ -1974,6 +1974,7 @@ export const en = {
   "plan.fact.added": (n: number) => `${n} added`,
   "plan.fact.replicas": (from: number, to: number) =>
     `${from} → ${plural(to, "replica", "replicas")}`,
+  "plan.fact.rolls": "replaced one at a time",
   "plan.fact.staysUp": "stays up",
   "plan.fact.downBriefly": "down briefly",
   "plan.fact.stops": "stops serving",
@@ -1981,10 +1982,8 @@ export const en = {
   "plan.outcome.stops.count": (n: number) => `${n} stop serving`,
   "plan.outcome.down.label": "Down while restarting",
   "plan.outcome.down.count": (n: number) => `${n} down briefly`,
-  "plan.outcome.notReady.label": "Not ready now",
-  "plan.outcome.notReady.count": (n: number) => `${n} not ready now`,
-  "plan.outcome.single.label": "One replica, may be down a few seconds",
-  "plan.outcome.single.count": (n: number) => `${n} on one replica`,
+  "plan.outcome.rolls.label": "Replaced one at a time",
+  "plan.outcome.rolls.count": (n: number) => `${n} replaced one at a time`,
   "plan.outcome.starts.label": "Start",
   "plan.outcome.starts.count": (n: number) => `${n} start`,
   "plan.outcome.up.label": "Stay up",
@@ -1999,8 +1998,8 @@ export const en = {
       ? "Data on the volume stays."
       : `Data stays on the volumes of the ${n} services that have one.`,
   "plan.cost.undo": "Once applied, Undo in the notification scales back.",
-  "risk.fewPods": (names: string, n: number) =>
-    `${names} ${n === 1 ? "has" : "have"} fewer than two ready replicas, so ${n === 1 ? "it" : "each"} may be down for a few seconds.`,
+  "risk.interrupts": (names: string, n: number) =>
+    `${names} may be down briefly while ${n === 1 ? "its" : "their"} replicas are replaced.`,
   "risk.scaleToZero": (names: string, n: number) =>
     `${names} ${n === 1 ? "stops" : "stop"}: nothing serves ${n === 1 ? "it" : "them"} until scaled up again.`,
   "risk.deletesKeys": "A deleted value can't be restored here.",
@@ -2016,8 +2015,8 @@ export const en = {
     before
       ? `${names} already fell short of the ${level} security standard before this change.`
       : `${names} ${count === 1 ? "falls" : "fall"} short of the ${level} security standard.`,
-  "warn.podSecurityAllowed": (before: boolean) =>
-    `This project doesn't require it${before ? ", so this change isn't affected" : ""}. To meet the standard, change Security in the service's Settings.`,
+  "warn.podSecurityAllowed":
+    "This project doesn't require it. To meet the standard, change Security in the service's Settings.",
   "warn.podSecurityRefused": (level: string) =>
     `This project requires ${level}, so new replicas won't start. Change Security in the service's Settings first.`,
   "warn.recreated": (names: string, tool: string) =>
@@ -2087,17 +2086,11 @@ export const en = {
   "warn.egressOpened": (names: string) => `No longer limited: ${names} can send traffic anywhere.`,
   "warn.connectionsOpened": (pairs: string) => `Allowed again: ${pairs}.`,
   // Confirmations
-  "confirm.restartSingle": (name: string, onlyOneReady: boolean) =>
-    `${onlyOneReady ? `Only one replica of ${name} is ready` : `${name} has one replica`}, so it may be down for a few seconds while it restarts.`,
-  "confirm.restartNone": (name: string) =>
-    `No replica of ${name} is ready now; restarting replaces them all.`,
   "confirm.restartRoot": (name: string) =>
     `The replicas of ${name} restart one at a time, the primary last. A database with one replica is down while it restarts.`,
-  "confirm.rolling": (name: string, pods: number) =>
-    `The ${pods} replicas of ${name} are replaced one at a time, so the service stays up.`,
-  "confirm.rollingSingle": (name: string, onlyOneReady: boolean) =>
-    `${onlyOneReady ? `Only one replica of ${name} is ready` : `${name} has one replica`}, so it may be down for a few seconds while it is replaced.`,
-  "confirm.rollingNone": (name: string) => `${name}'s replicas are replaced.`,
+  "confirm.rolling": (name: string) => `The replicas of ${name} are replaced one at a time.`,
+  "confirm.interrupted": (name: string) =>
+    `${name} may be down briefly while its replicas are replaced.`,
   "confirm.env": (removed: string, added: string, changed: string, service: string) =>
     `${sentenceCase(
       new Intl.ListFormat("en").format(
@@ -5183,6 +5176,7 @@ export const en = {
   "preview.domain": (host: string) => `The domain ${host} starts serving.`,
   "preview.pendingRestart": (name: string) => `${name} keeps the old value until it restarts.`,
   "preview.downtime": "Nothing serves for a moment.",
+  "preview.interrupts": "It may be down briefly.",
   "preview.dataLoss": "Data this loses",
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
     `Deletes the volume ${claim}${paths ? ` and what is in ${paths}` : ""}.`,

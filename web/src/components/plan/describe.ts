@@ -50,22 +50,10 @@ function stopsFirst(plan: Plan, workload: WorkloadRef): boolean {
   return strategy === "Recreate" || strategy === "OnDelete"
 }
 
-/** The pods as they are once the review's own scaling is done: it sets how many replicas run.
- * A workload with no ready replica keeps the pods as they are: the new count promises no replica
- * that serves. */
-const afterScaling =
-  (podsOf: PodsOf, changes: readonly Change[]): PodsOf =>
-  (workload) => {
-    const pods = podsOf(workload)
-    const scale = changes.find((c) => c.op === "scale" && same(c.workload, workload))
-    if (scale?.op !== "scale" || !pods || pods.ready < 1) return pods
-    return { desired: scale.replicas, ready: Math.max(pods.ready, scale.replicas) }
-  }
-
 /** `undefined` where the sentence of what happens already says it. */
 const consequences: Record<Reason, ((t: Translate, ask: Asked) => string | undefined) | undefined> =
   {
-    fewPods: undefined,
+    interrupts: undefined,
     scaleToZero: undefined,
     deletesKeys: undefined,
     rollback: undefined,
@@ -154,7 +142,7 @@ export function describe(
   // Where all replicas stop first, the preview says so, highlighted.
   for (const workload of replaced(plan))
     if (!said.some((w) => same(w, workload)) && !stopsFirst(plan, workload)) {
-      lines.push(rolling(t, workload, afterScaling(podsOf, ask.changes), false))
+      lines.push(rolling(t, workload, plan))
       said.push(workload)
     }
   said.push(...scaled(ask, plan))
@@ -295,7 +283,7 @@ const isolated = (ask: Asked) =>
 type Named = (names: string[], sentence: (list: string) => string) => string
 
 const risks: Record<
-  Exclude<Reason, "fewPods" | "scaleToZero">,
+  Exclude<Reason, "interrupts" | "scaleToZero">,
   (t: Translate, ask: Asked) => string
 > = {
   deletesKeys: (t) => t("risk.deletesKeys"),
@@ -319,8 +307,8 @@ function riskOf(
   const sentences = (risk?.reasons ?? []).map(({ reason, workloads = [] }) => {
     const names = workloads.map((w) => w.name)
     switch (reason) {
-      case "fewPods":
-        return named(names, (list) => t("risk.fewPods", list, names.length))
+      case "interrupts":
+        return named(names, (list) => t("risk.interrupts", list, names.length))
       case "scaleToZero":
         return named(names, (list) => t("risk.scaleToZero", list, names.length))
       default:
@@ -357,8 +345,14 @@ function costOf(
 function outcomeFacts(t: Translate, groups: readonly OutcomeGroup[]): Fact[] {
   return groups.map((g): Fact => ({
     text: t(`plan.outcome.${g.outcome}.count`, g.rows.length),
-    tone: g.outcome === "up" || g.outcome === "starts" ? undefined : "warn",
+    tone: g.outcome === "stops" || g.outcome === "down" ? "warn" : undefined,
   }))
+}
+
+function rolloutFact(t: Translate, rollout: Schemas.Rollout): Fact {
+  if (rollout.downtime) return { text: t("plan.fact.downBriefly"), tone: "warn" }
+  if (rollout.replicas === 0) return { text: t("plan.fact.stops"), tone: "warn" }
+  return { text: t(rollout.actions.includes("roll") ? "plan.fact.rolls" : "plan.fact.staysUp") }
 }
 
 function editFacts(
@@ -379,18 +373,9 @@ function editFacts(
     if (from !== undefined && from !== scale.replicas)
       facts.push({ text: t("plan.fact.replicas", from, scale.replicas) })
   }
-  const service = ask.service
-  const rollout = service
-    ? plan.preview?.rollouts.find((r) => same(r.workload, service))
-    : undefined
-  if (rollout && rollout.actions.some((a) => a === "roll" || a === "scale"))
-    facts.push(
-      rollout.downtime
-        ? { text: t("plan.fact.downBriefly"), tone: "warn" }
-        : rollout.replicas === 0
-          ? { text: t("plan.fact.stops"), tone: "warn" }
-          : { text: t("plan.fact.staysUp") },
-    )
+  const rollout = plan.preview?.rollouts.find((r) => ask.service && same(r.workload, ask.service))
+  if (rollout?.actions.some((a) => a === "roll" || a === "scale"))
+    facts.push(rolloutFact(t, rollout))
   return facts
 }
 

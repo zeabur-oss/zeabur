@@ -144,6 +144,9 @@ spec:
           readinessProbe:
             tcpSocket:
               port: 8080
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
