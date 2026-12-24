@@ -2738,6 +2738,61 @@ export type BackupKeys =
     }
 
 /**
+ * A volume or a database, and how its backups stand.
+ */
+export type ProjectData = {
+  /** A finished backup of it exists, by any tool. */
+  backedUp: boolean
+  /** How its backups stand. */
+  state: BackupState
+  /** What it is. */
+  target: BackupTarget
+}
+
+/**
+ * A time a project can be restored to.
+ */
+export type ProjectRestorePoint = {
+  /** When it ended, else when it started. */
+  at: string
+  /** The backup. */
+  backup: string
+  /** It copied the files on every volume. */
+  fsBackup: boolean
+  /** Some items failed, so it may not bring everything back. */
+  partial: boolean
+}
+
+/**
+ * One project, as the cluster's backups hold it.
+ */
+export type BackupProject = {
+  /**
+   * When it was created. An older backup may hold another project of the same name.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** Its volumes and databases, with how the backups of each stand. */
+  data: ProjectData[]
+  /** What could not be read of the project's backups. */
+  errors: Status[]
+  /** The backups it can be restored from, newest first, partly failed ones too. */
+  points: ProjectRestorePoint[]
+  /** The project's namespace. */
+  project: string
+  /**
+   * When the newest succeeded Velero backup that holds it ended. Absent without one, and when
+   * `errors` say why it is not known.
+   * @nullable
+   */
+  restorableTo?: string | null
+  /** An active Velero schedule covers it. */
+  scheduled: boolean
+  /** What fails or cannot be read, failing ones first. */
+  targets: BackupCoverage[]
+}
+
+/**
  * A catalogue component, as an install link names it.
  */
 export type ComponentRef = {
@@ -2881,6 +2936,12 @@ export type BackupVerdict = {
   error?: Status | null
   /** How it shows. */
   health: Health
+  /**
+   * For `failed` and `locationUnavailable`: when the first backup of the current run of
+   * failures started. Absent when none has failed yet.
+   * @nullable
+   */
+  since?: string | null
   /** The state. */
   state: VerdictState
 }
@@ -4009,31 +4070,11 @@ export type Cluster = {
 }
 
 /**
- * One project's failing and unreadable targets.
+ * Every project, as the cluster's backups hold it.
  */
-export type ProjectBackupTargets = {
-  /** What could not be read of the project's backups. */
-  errors: Status[]
-  /** The project's namespace. */
-  project: string
-  /** Its targets that fail or cannot be read, failing ones first. */
-  targets: BackupCoverage[]
-}
-
-/**
- * The projects whose backups need a look.
- */
-export type ClusterBackupTargets = {
-  /**
-   * Projects with a failing or unknown target, or whose backups could not be read in full, the
-   * most failing first.
-   */
-  projects: ProjectBackupTargets[]
-  /**
-   * How many projects were read.
-   * @minimum 0
-   */
-  read: number
+export type ClusterBackupProjects = {
+  /** The projects, by name. */
+  items: BackupProject[]
 }
 
 /**
@@ -4069,6 +4110,8 @@ export type VeleroBackup = {
    * @minimum 0
    */
   errors: number
+  /** The namespaces it leaves out. */
+  excluded: string[]
   /**
    * When Velero deletes it.
    * @nullable
@@ -4080,6 +4123,8 @@ export type VeleroBackup = {
    * @nullable
    */
   finishedAt?: string | null
+  /** It copied the files on every volume (file-system backup). */
+  fsBackup: boolean
   /**
    * Objects copied.
    * @minimum 0
@@ -4223,6 +4268,27 @@ export type ListedVeleroLocation =
   | {
       error: Status
     }
+
+/**
+ * Whether an alert reaches anyone.
+ */
+export type NoticeState = (typeof NoticeState)[keyof typeof NoticeState]
+
+export const NoticeState = {
+  told: "told",
+  nobody: "nobody",
+  unknown: "unknown",
+} as const
+
+/**
+ * Whether an alert reaches anyone, and through which channels.
+ */
+export type NoticeReach = {
+  /** The active channels that receive it. */
+  channels: string[]
+  /** Whether it reaches anyone. */
+  state: NoticeState
+}
 
 /**
  * One restore.
@@ -4388,6 +4454,14 @@ export type ClusterBackups = {
   locations: ListedVeleroLocation
   /** The namespace Velero's server works in; Velero's default when no server was found. */
   namespace: string
+  /**
+   * When the next backup runs; absent when no schedule is active, or when one runs at times
+   * Zeabur does not work out.
+   * @nullable
+   */
+  nextRun?: string | null
+  /** Whether a channel of the cluster hears of a backup that failed. */
+  notice: NoticeReach
   /** The backup tools of the cluster: K8up for volumes and Velero for whole projects. */
   providers: BackupProvider[]
   /** The newest restores, newest first, a hundred at most. */
@@ -7461,11 +7535,33 @@ export type DebugStatus = {
 }
 
 /**
- * The projects a backup holds that no longer exist.
+ * A project that no longer exists. It comes back under its own name.
+ */
+export type DeletedProject = {
+  /** The times it can be restored to, newest first. */
+  points: ProjectRestorePoint[]
+  /** Its name. */
+  project: string
+}
+
+/**
+ * The projects only the backups still hold.
  */
 export type DeletedProjects = {
-  /** Their names, sorted. */
-  items: string[]
+  /** Why some of them could not be searched. */
+  errors: Status[]
+  /** The projects, by name. */
+  items: DeletedProject[]
+  /**
+   * How many backups were searched.
+   * @minimum 0
+   */
+  searched: number
+  /**
+   * How many backups can be restored; older ones than those searched may hold more projects.
+   * @minimum 0
+   */
+  total: number
 }
 
 /**
@@ -14336,6 +14432,24 @@ export const applyClusterBackups = async (
   })
 }
 
+export const getListDeletedBackupProjectsUrl = () => {
+  return `/api/v1/cluster/backups/deleted-projects`
+}
+
+/**
+ * @summary The projects that no longer exist and that a backup can still bring back, read as the person,
+who must be able to create a `DownloadRequest` in Velero's namespace. Searches the ten newest
+backups that finished.
+ */
+export const listDeletedBackupProjects = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DeletedProjects> => {
+  return zeaburFetch<DeletedProjects>(getListDeletedBackupProjectsUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getPlanClusterBackupsUrl = () => {
   return `/api/v1/cluster/backups/plan`
 }
@@ -14355,36 +14469,18 @@ export const planClusterBackups = async (
   })
 }
 
-export const getGetClusterBackupTargetsUrl = () => {
-  return `/api/v1/cluster/backups/targets`
+export const getListClusterBackupProjectsUrl = () => {
+  return `/api/v1/cluster/backups/projects`
 }
 
 /**
- * @summary Every adopted project's failing and unreadable backup targets, read as the person.
+ * @summary Every adopted project with how far back it can be restored and how the backups of its data
+stand, read as the person. What could not be read of one is in its `errors`.
  */
-export const getClusterBackupTargets = async (
+export const listClusterBackupProjects = async (
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ClusterBackupTargets> => {
-  return zeaburFetch<ClusterBackupTargets>(getGetClusterBackupTargetsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getListDeletedBackupProjectsUrl = (backup: string) => {
-  return `/api/v1/cluster/backups/${encodeURIComponent(String(backup))}/deleted-projects`
-}
-
-/**
- * @summary The projects in `backup` that no longer exist in the cluster: each comes back under its own
-name. Read as the person, who must be able to create a `DownloadRequest` in Velero's
-namespace.
- */
-export const listDeletedBackupProjects = async (
-  backup: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<DeletedProjects> => {
-  return zeaburFetch<DeletedProjects>(getListDeletedBackupProjectsUrl(backup), {
+): Promise<ClusterBackupProjects> => {
+  return zeaburFetch<ClusterBackupProjects>(getListClusterBackupProjectsUrl(), {
     ...options,
     method: "GET",
   })

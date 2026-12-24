@@ -20,7 +20,7 @@ use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_modules::backups::{Coverage, CoverageState, Target, TargetKind};
+use zeabur_modules::backups::{Coverage, CoverageState, Outcome, Target, TargetKind};
 use zeabur_modules::velero;
 use zeabur_modules::velero::cluster::BackupView;
 
@@ -35,6 +35,8 @@ use crate::projects::backups::ProjectBackups;
 const CONCURRENCY: usize = 8;
 /// How many backups of the whole cluster are searched for deleted projects, newest first.
 const SEARCHED: usize = 10;
+/// How many times to restore to a project lists, newest first.
+const POINTS: usize = 30;
 /// How many of them are downloaded at the same time.
 const DOWNLOADS: usize = 3;
 
@@ -52,8 +54,10 @@ pub struct ClusterBackupProjects {
 pub struct RestorePoint {
     /// The backup.
     pub backup: String,
-    /// When it started: the data is from then.
+    /// When it ended, else when it started.
     pub at: Timestamp,
+    /// Some items failed, so it may not bring everything back.
+    pub partial: bool,
     /// It copied the files on every volume.
     pub fs_backup: bool,
 }
@@ -67,10 +71,12 @@ pub struct BackupProject {
     /// When it was created. An older backup may hold another project of the same name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<Timestamp>,
-    /// The newest time Velero can restore the whole project to; absent when there is none, or
-    /// when `errors` say why it is not known.
+    /// When the newest succeeded Velero backup that holds it ended. Absent without one, and when
+    /// `errors` say why it is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub restorable: Option<RestorePoint>,
+    pub restorable_to: Option<Timestamp>,
+    /// The backups it can be restored from, newest first, partly failed ones too.
+    pub points: Vec<RestorePoint>,
     /// An active Velero schedule covers it.
     pub scheduled: bool,
     /// Its volumes and databases, with how the backups of each stand.
@@ -83,11 +89,14 @@ pub struct BackupProject {
 
 /// A volume or a database, and how its backups stand.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectData {
     /// What it is.
     pub target: Target,
     /// How its backups stand.
     pub state: CoverageState,
+    /// A finished backup of it exists, by any tool.
+    pub backed_up: bool,
 }
 
 /// The targets that fail or cannot be read, failing ones first.
@@ -104,23 +113,36 @@ fn needing_a_look(coverage: Vec<Coverage>) -> Vec<Coverage> {
 fn point(backup: &BackupView) -> Option<RestorePoint> {
     Some(RestorePoint {
         backup: backup.name.clone(),
-        at: backup.time().filter(|_| backup.stored())?,
+        at: backup
+            .finished_at
+            .or_else(|| backup.time())
+            .filter(|_| backup.stored())?,
+        partial: backup.outcome == Outcome::PartiallyFailed,
         fs_backup: backup.fs_backup,
     })
 }
 
-/// The newest of `backups` that holds `project`. One from before `created` may hold another
+/// The newest of `backups` that hold `project`. One from before `created` may hold another
 /// project of its name.
-fn newest_point(
+fn points_of(
     project: &str,
     created: Option<Timestamp>,
     backups: &[BackupView],
-) -> Option<RestorePoint> {
+) -> Vec<RestorePoint> {
     backups
         .iter()
         .filter(|b| b.covers(project))
         .filter_map(point)
-        .find(|p| created.is_none_or(|created| p.at >= created))
+        .filter(|p| created.is_none_or(|created| p.at >= created))
+        .take(POINTS)
+        .collect()
+}
+
+/// A finished backup of the target exists. An unreadable run is none.
+fn backed_up(coverage: &Coverage) -> bool {
+    coverage.points.iter().any(|run| {
+        run.error.is_none() && matches!(run.outcome, Outcome::Succeeded | Outcome::PartiallyFailed)
+    })
 }
 
 fn row(
@@ -129,7 +151,8 @@ fn row(
     read: Result<ProjectBackups, ApiError>,
     velero: &VeleroBackups,
 ) -> BackupProject {
-    let restorable = newest_point(&project, created_at, &velero.backups);
+    let points = points_of(&project, created_at, &velero.backups);
+    let restorable_to = points.iter().find(|p| !p.partial).map(|p| p.at);
     let mut errors: Vec<Status> = velero.error.iter().cloned().collect();
     let (coverage, scheduled) = match read {
         Ok(read) => {
@@ -149,7 +172,8 @@ fn row(
     BackupProject {
         project,
         created_at,
-        restorable,
+        restorable_to,
+        points,
         scheduled,
         data: coverage
             .iter()
@@ -157,6 +181,7 @@ fn row(
             .map(|c| ProjectData {
                 target: c.target.clone(),
                 state: c.state,
+                backed_up: backed_up(c),
             })
             .collect(),
         targets: needing_a_look(coverage),
@@ -191,20 +216,23 @@ pub(crate) async fn get(
         .collect();
     projects.sort();
     let velero = velero_backups(cluster.as_ref()).await?;
-    let items = futures_util::stream::iter(projects)
+    let read: Vec<_> = futures_util::stream::iter(projects)
         .map(|(name, created)| {
             let cluster = Arc::clone(&cluster);
             let components = Arc::clone(&components);
-            let velero = &velero;
             async move {
                 let read =
                     crate::projects::backups::read(cluster.as_ref(), &components, &name).await;
-                row(name, created, read, velero)
+                (name, created, read)
             }
         })
         .buffered(CONCURRENCY)
         .collect()
         .await;
+    let items = read
+        .into_iter()
+        .map(|(name, created, read)| row(name, created, read, &velero))
+        .collect();
     Ok(Json(ClusterBackupProjects { items }))
 }
 
@@ -233,14 +261,14 @@ pub struct DeletedProject {
 /// The namespaces `backup` holds: those it names, or, when it covers every namespace, those in
 /// Velero's list of its objects.
 async fn held(
-    state: &AppState,
-    cluster: &dyn zeabur_kube::Cluster,
-    backup: &BackupView,
+    state: AppState,
+    cluster: Arc<dyn zeabur_kube::Cluster>,
+    backup: BackupView,
 ) -> Result<Vec<String>, ApiError> {
     if !backup.namespaces.is_empty() {
-        return Ok(backup.namespaces.clone());
+        return Ok(backup.namespaces);
     }
-    let mut list = backup_download::resource_list(state, cluster, &backup.name).await?;
+    let mut list = backup_download::resource_list(&state, cluster.as_ref(), &backup.name).await?;
     Ok(list.remove("v1/Namespace").unwrap_or_default())
 }
 
@@ -252,9 +280,9 @@ async fn held(
     responses((status = 200, body = DeletedProjects), Problems<401>, Problems<403>))]
 pub(crate) async fn deleted(
     State(state): State<AppState>,
-    Person(cluster): Person,
+    Person(person): Person,
 ) -> Result<Json<DeletedProjects>, ApiError> {
-    let cluster = cluster.as_ref();
+    let cluster = person.as_ref();
     let velero = velero_backups(cluster).await?;
     let live: BTreeSet<String> = cluster
         .namespaces()
@@ -269,15 +297,17 @@ pub(crate) async fn deleted(
         .into_iter()
         .filter_map(|n| n.metadata.name)
         .collect();
-    let finished: Vec<(&BackupView, RestorePoint)> = velero
+    let finished: Vec<(BackupView, RestorePoint)> = velero
         .backups
-        .iter()
-        .filter_map(|b| Some((b, point(b)?)))
+        .into_iter()
+        .filter_map(|b| point(&b).map(|p| (b, p)))
         .collect();
     let total = finished.len();
-    let state = &state;
     let read: Vec<_> = futures_util::stream::iter(finished.into_iter().take(SEARCHED))
-        .map(|(backup, point)| async move { (point, held(state, cluster, backup).await) })
+        .map(|(backup, point)| {
+            let held = held(state.clone(), Arc::clone(&person), backup);
+            async move { (point, held.await) }
+        })
         .buffered(DOWNLOADS)
         .collect()
         .await;
@@ -307,7 +337,7 @@ pub(crate) async fn deleted(
     }
     let mut projects = BTreeSet::new();
     for (backup, names) in newest {
-        match backup_download::namespaces(state, cluster, &backup, names).await {
+        match backup_download::namespaces(&state, cluster, &backup, names).await {
             Ok(found) => projects.extend(
                 found
                     .into_iter()
