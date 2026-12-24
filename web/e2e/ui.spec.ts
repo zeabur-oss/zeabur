@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, test } from "./fixtures.ts"
+import { expect, openReplicas, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -307,7 +307,9 @@ test("the services list filters, sorts, and leads from a pod to its logs", async
 
 test("the replica list on the service page opens a pod's YAML with Delete", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${healthy}`)
-  await page.getByRole("link", { name: `YAML of ${pod}` }).click()
+  const replicas = await openReplicas(page)
+  await replicas.getByRole("button", { name: `More for ${pod}` }).click()
+  await page.getByRole("menuitem", { name: "View YAML" }).click()
   await expect(page).toHaveURL(new RegExp(`object=core%2Fv1%2Fpods%2F${pod}`))
   const sheet = page.getByRole("dialog")
   await sheet.getByRole("button", { name: "YAML" }).click()
@@ -343,16 +345,16 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
   await expect(overview.getByRole("term").filter({ hasText: "Image" })).toBeVisible()
-  await expect(
-    overview.getByRole("region", { name: "Replicas" }).getByTitle(pod, { exact: true }),
-  ).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
-  // A terminal and files belong to one replica, so they are on its row.
+  // A terminal and files belong to one replica, so they are in the header's list of replicas.
   await expect(header.getByRole("button", { name: "Terminal", exact: true })).toHaveCount(0)
-  await expect(overview.getByRole("button", { name: `Terminal of ${pod}` })).toBeEnabled()
-  await expect(overview.getByRole("button", { name: `Files of ${pod}` })).toBeEnabled()
+  const replicas = await openReplicas(page)
+  await expect(replicas.getByTitle(pod, { exact: true })).toBeVisible()
+  await expect(replicas.getByRole("button", { name: `Terminal of ${pod}` })).toBeEnabled()
+  await expect(replicas.getByRole("button", { name: `Files of ${pod}` })).toBeEnabled()
+  await page.keyboard.press("Escape")
   const sections = page.getByRole("navigation", { name: "Project sections" })
   await expect(sections.getByRole("link", { name: "Projects" })).toHaveAttribute(
     "href",

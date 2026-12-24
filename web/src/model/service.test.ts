@@ -9,6 +9,8 @@ import {
   envSecretsOf,
   imageParts,
   imageTag,
+  lastStop,
+  podRuns,
   serviceOfPod,
   type Network,
   type Service,
@@ -130,6 +132,42 @@ describe("the service of a pod", () => {
     expect(serviceOfPod(services, "migrate-x7k2p")).toBe(undefined)
     expect(serviceOfPod(services, "nightly-29012-abcde")).toBe(undefined)
     expect(serviceOfPod(services, "agent-q8w9e")?.name).toBe("agent")
+  })
+})
+
+describe("a replica's last restart", () => {
+  const stopped = (name: string, exitCode: number, finishedAt: string, reason = "Error") => ({
+    name,
+    ready: true,
+    restarts: 1,
+    lastTermination: { exitCode, reason, finishedAt },
+  })
+
+  test("is the latest stop of its containers, a clean one too", () => {
+    const replica = pod({
+      name: "web-0",
+      containerStatuses: [
+        stopped("app", 137, "2026-11-29T08:00:00Z", "OOMKilled"),
+        stopped("sidecar", 0, "2026-11-29T09:00:00Z", "Completed"),
+      ],
+    })
+    expect(lastStop(replica)).toEqual({
+      code: 0,
+      reason: "Completed",
+      finished: "2026-11-29T09:00:00Z",
+    })
+    expect(lastStop(pod({ name: "web-1" }))).toBeUndefined()
+  })
+})
+
+describe("whether a terminal can open in a replica", () => {
+  const status = { name: "app", ready: false, restarts: 3 }
+  test("follows its containers, not the pod's phase", () => {
+    const crashing = { name: "w", ready: false, phase: "Running" }
+    const waiting = { ...status, waiting: { reason: "CrashLoopBackOff" } }
+    expect(podRuns(pod({ ...crashing, containerStatuses: [waiting] }))).toBe(false)
+    expect(podRuns(pod({ ...crashing, containerStatuses: [status] }))).toBe(true)
+    expect(podRuns(pod({ ...crashing, phase: "Pending", containerStatuses: [status] }))).toBe(false)
   })
 })
 

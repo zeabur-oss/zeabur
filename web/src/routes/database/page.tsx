@@ -199,11 +199,8 @@ function Body({
 }) {
   const t = useT()
   const search = route.useSearch()
-  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setMode, logsOf } = useStorePage(
-    project,
-    search.tab,
-    tabsOf(database),
-  )
+  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious, setMode, logsOf } =
+    useStorePage(project, search.tab, tabsOf(database))
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
   const terminalGate = gates("openTerminal")
@@ -260,6 +257,8 @@ function Body({
             }}
             pod={search.pod}
             onPodChange={setPod}
+            previous={search.previous}
+            onPreviousChange={setPrevious}
           />
         )),
         entry("backups", () => (
