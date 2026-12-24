@@ -105,7 +105,7 @@ crd_names() {
   seaweedfs-operator) echo "buckets.seaweed.seaweedfs.com s3credentials.seaweed.seaweedfs.com s3identities.seaweed.seaweedfs.com s3policies.seaweed.seaweedfs.com s3policybindings.seaweed.seaweedfs.com seaweeds.seaweed.seaweedfs.com" ;;
   system-upgrade-controller) echo "plans.upgrade.cattle.io" ;;
   falco) echo "policyreports.wgpolicyk8s.io clusterpolicyreports.wgpolicyk8s.io" ;;
-  victoria-metrics-operator) echo "vmalertmanagerconfigs.operator.victoriametrics.com" ;;
+  victoria-metrics-operator) echo "vmalertmanagerconfigs.operator.victoriametrics.com vmprobes.operator.victoriametrics.com" ;;
   zeabur-builder) echo "builds.builder.zeabur.com buildruns.builder.zeabur.com clusterbuilders.builder.zeabur.com" ;;
   velero) echo "backups.velero.io backupstoragelocations.velero.io downloadrequests.velero.io podvolumebackups.velero.io restores.velero.io schedules.velero.io" ;;
   percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbrestores.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
