@@ -80,10 +80,10 @@ Project developers can change these three. Only administrators can change the na
 
 If a build fails because it ran out of memory, its failure message links to this section.
 
-1. Under **Advanced** in the project's **Settings**, click **Edit** in the **Build resources** row. Enter the most memory and CPU one build of this project may use, for example `2Gi` and `2`. Leave a field empty to use Zeabur Builder's default. The values can't exceed what the largest node in the cluster can give. A node is one machine in the cluster.
-2. Click **Save build limits**, review the change, and apply it. Builds that start afterwards use the new values.
+1. Under **Advanced** in the project's **Settings**, click **Edit** in the **Build resources** row. Choose **Set a limit**, then enter the memory in GiB and the CPU in cores that one build of this project may use, for example `2` and `1.5`. A field you leave empty uses Zeabur Builder's default. The drawer shows the most you can enter, which is what the largest server in the cluster has.
+2. Click **Save changes**. Builds that start afterwards use the new values.
 
-Changing the build limits needs `patch` and `zeabur-manage` permission on the namespace. Developers see the two fields but can't save them.
+Changing the build limits needs `patch` and `zeabur-manage` permission on the namespace. Developers can open the drawer but can't save it.
 
 ## Isolate the project from other projects
 
@@ -95,13 +95,13 @@ After isolation, services in other projects can't connect to this project's serv
 
    ![The Advanced section of project settings, where the first row says which projects can connect](../images/shots/project-network.avif)
 
-2. If it isn't isolated, click **Edit**, then **Isolate**. Review the change and apply it.
+2. If it isn't isolated, click **Edit**, choose **Only allowed projects**, and tick the projects that may connect. With nothing ticked, no other project can connect. Click **Save changes**, review the change, and apply it.
 
 After isolation, services within the project can still reach each other. Zeabur OSS components such as Traefik and database operators can reach them too, because their namespaces are labeled `zeabur.com/platform: "true"`. The same goes for `kube-system`.
 
-To let another project in, open the same drawer, click **Let a project in**, select the project, click **Allow**, review the change, and apply it. All services in that project can then reach all services in this one. To revoke access, click **Remove** in that row.
+All services in a ticked project can reach all services in this one. To change who may connect, tick or untick projects in the same drawer. To end the isolation, choose **All projects**.
 
-There's no button to turn off isolation. Use kubectl, as shown in [Isolate the project and allow other projects](#isolate-the-project-and-allow-other-projects) at the end of this page. Whether isolation takes effect depends on whether the cluster's network plugin (CNI) supports NetworkPolicy.
+Network rules for single services, and rules you wrote with kubectl, stay as they are. Whether isolation takes effect depends on whether the cluster's network plugin (CNI) supports NetworkPolicy.
 
 ## Verify the result
 

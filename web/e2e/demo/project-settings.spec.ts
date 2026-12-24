@@ -43,3 +43,45 @@ test("Settings keeps the project's menu and gives the Namespace to copy", async 
   )
   await expect(page.getByRole("button", { name: "Copy Namespace" })).toBeVisible()
 })
+
+test("only ticked projects can connect, until all can again", async ({ page }) => {
+  await page.goto("/projects/lab/settings")
+  const main = page.getByRole("main")
+  const drawer = page.getByRole("dialog", { name: "Connections from other projects" })
+  const save = async (choose: () => Promise<void>) => {
+    await page.getByRole("button", { name: "Edit: Connections from other projects" }).click()
+    await choose()
+    await drawer.getByRole("button", { name: "Save changes" }).click()
+    // Who can connect changes, so the review asks first.
+    const review = page.getByRole("dialog", { name: "Connections to lab from other projects" })
+    await review.getByRole("button", { name: "Save changes" }).click()
+    await expect(drawer).toBeHidden()
+  }
+  await save(async () => {
+    await drawer.getByRole("radio", { name: /^Only allowed projects/ }).click()
+    await expect(drawer).toContainText("no other project can connect")
+    await drawer.getByRole("checkbox", { name: "blog" }).click()
+  })
+  await expect(main).toContainText("Only blog can connect to the services here")
+  await save(() => drawer.getByRole("radio", { name: /^All projects/ }).click())
+  await expect(main).toContainText("Every project can connect to the services here")
+})
+
+test("a build limit is a number of GiB and cores", async ({ page }) => {
+  await page.goto("/projects/lab/settings")
+  const main = page.getByRole("main")
+  const drawer = page.getByRole("dialog", { name: "Build resources" })
+  const edit = () => page.getByRole("button", { name: "Edit: Build resources" }).click()
+  await edit()
+  await drawer.getByRole("radio", { name: /^Set a limit/ }).click()
+  await drawer.getByRole("textbox", { name: "Memory" }).fill("64")
+  await expect(drawer).toContainText("The largest server only has")
+  await expect(drawer.getByRole("button", { name: "Save changes" })).toBeDisabled()
+  await drawer.getByRole("textbox", { name: "Memory" }).fill("1.5")
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(main).toContainText("Each build uses at most 1.5 GiB of memory")
+  await edit()
+  await drawer.getByRole("radio", { name: /^Use the default limit/ }).click()
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(main).toContainText("Uses the default limit")
+})
