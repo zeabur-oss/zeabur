@@ -325,6 +325,7 @@ macro_rules! handlers {
             projects::usage::get,
             projects::usage::volumes,
             projects::recommendations::get,
+            projects::uptime::get,
             projects::storage::get,
             services::metrics::get,
             services::requests::get,

@@ -389,6 +389,7 @@ export const AlertmanagerEvent = {
   "backup-failed": "backup-failed",
   "volume-almost-full": "volume-almost-full",
   certificate: "certificate",
+  "domain-down": "domain-down",
   "node-not-ready": "node-not-ready",
   "runtime-security": "runtime-security",
 } as const
@@ -7869,6 +7870,72 @@ export type DomainCheck = {
 }
 
 /**
+ * The object that checks a URL.
+ */
+export type UptimeCheck = {
+  /** The `VMProbe`. */
+  object: ObjectReference
+  /** The other URLs it checks; deleting it stops their checks too. */
+  others: string[]
+  /**
+   * Why the operator did not take it.
+   * @nullable
+   */
+  refused?: string | null
+}
+
+/**
+ * One step of a check's history.
+ */
+export type UptimeStep = {
+  /** The end of the step. */
+  timestamp: string
+  /** Whether every check in it got a 2xx. */
+  up: boolean
+}
+
+/**
+ * What the checks of a URL measured.
+ */
+export type UptimeMeasured = {
+  /**
+   * The share of the last 7 days' checks that got a 2xx, from 0 to 1.
+   * @nullable
+   */
+  answered?: number | null
+  /**
+   * The seconds the last check took.
+   * @nullable
+   */
+  duration?: number | null
+  /** The steps of the last 24 hours in which a check ran, oldest first. */
+  history: UptimeStep[]
+  /**
+   * When a check last did not get a 2xx, in the last 7 days.
+   * @nullable
+   */
+  lastFailure?: string | null
+  /** Seconds between two steps of `history`. */
+  step: number
+  /**
+   * Whether the last check got a 2xx; absent when none ran in the last 5 minutes.
+   * @nullable
+   */
+  up?: boolean | null
+}
+
+/**
+ * The check of one URL.
+ */
+export type DomainUptime = {
+  check?: UptimeCheck | null
+  create?: KubeObject | null
+  measured?: UptimeMeasured | null
+  /** The URL. */
+  url: string
+}
+
+/**
  * A change of the suffixes.
  */
 export type DomainsChange = {
@@ -12656,6 +12723,24 @@ export type ProjectStorage = {
 }
 
 /**
+ * The checks of a project's domains.
+ */
+export type ProjectUptime = {
+  /** Whether the person may turn a check on. */
+  canChange: AccessReview
+  component?: ComponentRef | null
+  /** One for each `url` asked for, in that order. */
+  domains: DomainUptime[]
+  error?: Status | null
+  /** What else could not be read. */
+  errors: Status[]
+  health?: Health | null
+  /** `projects/{project}/uptime`. */
+  id: string
+  metricsError?: Status | null
+}
+
+/**
  * What a project's pods use now.
  */
 export type ProjectUsage = {
@@ -14443,6 +14528,14 @@ export type GetProjectTimelineParams = {
   changes?: boolean
   /** Only the entries of this workload, as `Deployment/web`. */
   workload?: string
+}
+
+export type GetProjectUptimeParams = {
+  /**
+   * The address of a domain to report on, such as `https://shop.example.com`, without a path;
+   * repeat it for more, up to 64.
+   */
+  url: string[]
 }
 
 const getHeaders = (
@@ -18176,6 +18269,44 @@ export const openToolsTerminal = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
   return zeaburFetch<unknown>(getOpenToolsTerminalUrl(project, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectUptimeUrl = (project: ProjectName, params: GetProjectUptimeParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["url"]
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v))
+      })
+      return
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/uptime?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/uptime`
+}
+
+/**
+ * @summary Whether each URL answers, as Prometheus Blackbox Exporter sees it from inside the cluster: the
+`VMProbe` that checks it, or the one to create, the last check, the last 24 hours, and the
+share that answered over 7 days. Always `200` once the parameters are valid. Who may read the
+measurements: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+ */
+export const getProjectUptime = async (
+  project: ProjectName,
+  params: GetProjectUptimeParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectUptime> => {
+  return zeaburFetch<ProjectUptime>(getGetProjectUptimeUrl(project, params), {
     ...options,
     method: "GET",
   })

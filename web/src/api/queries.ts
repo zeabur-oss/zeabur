@@ -775,6 +775,16 @@ export const usageQuery = (project: string) =>
   })
 
 /** What the Vertical Pod Autoscaler's recommender suggests for the project's services. */
+export const uptimeQuery = (project: string, url: string[]) =>
+  queryOptions({
+    queryKey: ["project", project, "uptime", url],
+    queryFn: async ({ signal }) => await zeabur.getProjectUptime(project, { url }, { signal }),
+    // One check a minute.
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+  })
+
 export const recommendationsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "recommendations"],

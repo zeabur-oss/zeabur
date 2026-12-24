@@ -124,7 +124,7 @@ spec:
 
 以下几处需要按示例填写：
 
-- 第一个 matcher 列出要接收的事件，最后要加上 `test`，才能收到**发送测试**发出的告警。项目可用的事件有 `build-failed`、`build-succeeded`、`crash-loop`、`out-of-memory`、`database-unhealthy`、`backup-failed`、`volume-almost-full`、`certificate`。集群的渠道可用 `node-not-ready`、`runtime-security`、`crash-loop`、`volume-almost-full`、`certificate`、`backup-failed`。
+- 第一个 matcher 列出要接收的事件，最后要加上 `test`，才能收到**发送测试**发出的告警。项目可用的事件有 `build-failed`、`build-succeeded`、`crash-loop`、`out-of-memory`、`database-unhealthy`、`backup-failed`、`volume-almost-full`、`certificate`、`domain-down`。集群的渠道可用 `node-not-ready`、`runtime-security`、`crash-loop`、`volume-almost-full`、`certificate`、`backup-failed`。
 - 第二个 matcher 中的 `|ops` 让该渠道既接收常规告警，也接收指定发送给 `ops` 的测试告警。
 - `events` 和 `states` 的接收配置相同，只有 `send_resolved` 不同。状态类告警恢复时会再次发送通知。
 
