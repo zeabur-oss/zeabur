@@ -269,17 +269,17 @@ function Suggestions({ project, data }: { project: string; data: Project }) {
 
 function useProblems(project: string) {
   const { data, error } = useQuery(projectProblemsQuery(project))
+  // With the databases' own workloads, which the server's list names too.
+  const services = useQuery(projectQuery(project)).data?.services ?? []
   // While an earlier answer shows, the page's banner says that the cluster does not answer.
   const failed = error !== null && !(data && isUnreachable(error))
-  return { problems: data?.items ?? [], unchecked: failed || !!data?.errors.length }
+  return { problems: data?.items ?? [], services, unchecked: failed || !!data?.errors.length }
 }
 
 /** Needs attention: the server's list of what is wrong, then failing backups. `className` puts it
  * in a page column of its own, above the map. */
 function Problems({ project, className }: { project: string; className?: string }) {
-  const { problems, unchecked } = useProblems(project)
-  // With the databases' own workloads, which the server's list names too.
-  const services = useQuery(projectQuery(project)).data?.services ?? []
+  const { problems, services, unchecked } = useProblems(project)
   const backups = failingCoverage(useBackups(project).data?.coverage ?? [])
   const none = problems.length === 0 && backups.length === 0
   if (none && !unchecked) return null
