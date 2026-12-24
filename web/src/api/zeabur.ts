@@ -12742,6 +12742,106 @@ export type ProjectRecommendations = {
 }
 
 /**
+ * Whether KEDA scales a workload by its rule now.
+ */
+export type ScalingState = (typeof ScalingState)[keyof typeof ScalingState]
+
+export const ScalingState = {
+  pending: "pending",
+  active: "active",
+  idle: "idle",
+  paused: "paused",
+  failed: "failed",
+} as const
+
+/**
+ * The `TriggerAuthentication` or `ClusterTriggerAuthentication` of a trigger.
+ */
+export type TriggerAuthenticationRef = {
+  /**
+   * Its kind; `TriggerAuthentication` when left out.
+   * @nullable
+   */
+  kind?: string | null
+  /** Its name. */
+  name: string
+}
+
+/**
+ * The scaler's settings.
+ */
+export type ScaleTriggerMetadata = { [key: string]: string }
+
+/**
+ * One trigger, whole, so that writing it back loses nothing.
+ */
+export type ScaleTrigger = {
+  authenticationRef?: TriggerAuthenticationRef | null
+  /** The scaler's settings. */
+  metadata: ScaleTriggerMetadata
+  /**
+   * `Utilization`, `AverageValue` or `Value`.
+   * @nullable
+   */
+  metricType?: string | null
+  /**
+   * Its name.
+   * @nullable
+   */
+  name?: string | null
+  /** The scaler: `cron`, `cpu`, `rabbitmq`, …. */
+  type: string
+  /**
+   * Whether the metric is read once for each polling interval.
+   * @nullable
+   */
+  useCachedMetrics?: boolean | null
+}
+
+/**
+ * How KEDA scales one workload.
+ */
+export type ScalingRule = {
+  /**
+   * The replicas while no trigger is active, when they are not `minimum`.
+   * @nullable
+   */
+  idle?: number | null
+  /** The most replicas. */
+  maximum: number
+  /**
+   * Why it does not, in KEDA's words.
+   * @nullable
+   */
+  message?: string | null
+  /** The fewest replicas while a trigger is active. */
+  minimum: number
+  /** The `ScaledObject`'s name. */
+  name: string
+  /** Whether it works. */
+  state: ScalingState
+  /** What asks for replicas, as the object has them. */
+  triggers: ScaleTrigger[]
+  /** The workload. */
+  workload: WorkloadRef
+}
+
+/**
+ * How KEDA scales a project's services.
+ */
+export type ProjectScaling = {
+  /** Whether the person may create a `ScaledObject` in the project. */
+  canCreate: AccessReview
+  error?: Status | null
+  /** The objects that do not read, so their rules are not known. */
+  errors: Status[]
+  /** `projects/{project}/scaling`. */
+  id: string
+  /** The rules, by workload. */
+  items: ScalingRule[]
+}
+
+/**
  * A project's storage.
  */
 export type ProjectStorage = {
@@ -17829,6 +17929,25 @@ export const getProjectRecommendations = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectRecommendations> => {
   return zeaburFetch<ProjectRecommendations>(getGetProjectRecommendationsUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectScalingUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/scaling`
+}
+
+/**
+ * @summary How KEDA scales the services of a project: the range of replicas, the triggers and whether the
+rule works. Always `200`: `error` says when the cluster does not serve `ScaledObject` or the
+person may not read it.
+ */
+export const getProjectScaling = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectScaling> => {
+  return zeaburFetch<ProjectScaling>(getGetProjectScalingUrl(project), {
     ...options,
     method: "GET",
   })

@@ -5463,6 +5463,33 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/scaling":
+    get:
+      tags:
+      - projects
+      summary: |-
+        How KEDA scales the services of a project: the range of replicas, the triggers and whether the
+        rule works. Always `200`: `error` says when the cluster does not serve `ScaledObject` or the
+        person may not read it.
+      operationId: getProjectScaling
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectScaling"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/secrets":
     get:
       tags:
@@ -21978,6 +22005,38 @@ components:
       enum:
       - developer
       - viewer
+    ProjectScaling:
+      type: object
+      description: How KEDA scales a project's services.
+      required:
+      - id
+      - canCreate
+      - items
+      - errors
+      properties:
+        canCreate:
+          $ref: "#/components/schemas/AccessReview"
+          description: Whether the person may create a `ScaledObject` in the project.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the `ScaledObject`s could not be read: `404 NotFound` when the cluster does not serve
+              them, the refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The objects that do not read, so their rules are not known.
+        id:
+          type: string
+          description: "`projects/{project}/scaling`."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScalingRule"
+          description: The rules, by workload.
     ProjectStorage:
       type: object
       description: A project's storage.
@@ -23813,6 +23872,96 @@ components:
         name:
           type: string
           description: The pod's name.
+    ScaleTrigger:
+      type: object
+      description: One trigger, whole, so that writing it back loses nothing.
+      required:
+      - type
+      - metadata
+      properties:
+        authenticationRef:
+          oneOf:
+          - $ref: "#/components/schemas/TriggerAuthenticationRef"
+            description: Where its credentials are.
+          - type: "null"
+        metadata:
+          type: object
+          description: The scaler's settings.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        metricType:
+          type:
+          - string
+          - "null"
+          description: "`Utilization`, `AverageValue` or `Value`."
+        name:
+          type:
+          - string
+          - "null"
+          description: Its name.
+        type:
+          type: string
+          description: "The scaler: `cron`, `cpu`, `rabbitmq`, …."
+        useCachedMetrics:
+          type:
+          - boolean
+          - "null"
+          description: Whether the metric is read once for each polling interval.
+    ScalingRule:
+      type: object
+      description: How KEDA scales one workload.
+      required:
+      - workload
+      - name
+      - minimum
+      - maximum
+      - triggers
+      - state
+      properties:
+        idle:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The replicas while no trigger is active, when they are not `minimum`.
+        maximum:
+          type: integer
+          format: int32
+          description: The most replicas.
+        message:
+          type:
+          - string
+          - "null"
+          description: Why it does not, in KEDA's words.
+        minimum:
+          type: integer
+          format: int32
+          description: The fewest replicas while a trigger is active.
+        name:
+          type: string
+          description: The `ScaledObject`'s name.
+        state:
+          $ref: "#/components/schemas/ScalingState"
+          description: Whether it works.
+        triggers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScaleTrigger"
+          description: What asks for replicas, as the object has them.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: The workload.
+    ScalingState:
+      type: string
+      description: Whether KEDA scales a workload by its rule now.
+      enum:
+      - pending
+      - active
+      - idle
+      - paused
+      - failed
     SeaweedAccessKey:
       type: object
       description: An access key of the store, from an `S3Credentials`.
@@ -25840,6 +25989,20 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
+    TriggerAuthenticationRef:
+      type: object
+      description: The `TriggerAuthentication` or `ClusterTriggerAuthentication` of a trigger.
+      required:
+      - name
+      properties:
+        kind:
+          type:
+          - string
+          - "null"
+          description: Its kind; `TriggerAuthentication` when left out.
+        name:
+          type: string
+          description: Its name.
     TrustedHostKey:
       type: object
       description: A host key a deploy key's Secret trusts.
