@@ -3,7 +3,7 @@ import { getRouteApi, Link, Navigate } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { backupsQuery, namespaceQuery, projectQuery } from "@/api/queries"
+import { namespaceQuery, projectQuery } from "@/api/queries"
 import { membersQuery } from "@/api/members"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
 import { CopyButton } from "@/components/bits"
@@ -15,8 +15,7 @@ import { FormDrawer } from "@/components/plan/plan-drawer"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { SettingsGroup } from "@/components/setting-rows"
-import { useI18n, useT, type Translate } from "@/i18n"
-import { formatAgo } from "@/lib/format"
+import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"
 import { memberName, projectPeople } from "@/model/members"
 import { mayChange } from "@/model/project"
@@ -75,7 +74,6 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
       <SettingsGroup title={t("projectSettings.advanced")}>
         <ConnectionsRow project={project} />
         <BuildRow namespace={namespace} />
-        <ClusterBackupsRow project={project} />
         <RestartRow project={project} />
         <NamespaceRow name={project} />
         {namespace.system ? <ShownRow namespace={namespace} /> : null}
@@ -227,29 +225,6 @@ function EditRow({
       ) : null}
     </GroupRow>
   )
-}
-
-/** Whether the cluster's Velero backups cover the project. */
-function ClusterBackupsRow({ project }: { project: string }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const coverage = useQuery(backupsQuery(project)).data?.cluster
-  if (!coverage) return null
-  return (
-    <GroupRow title={t("clusterBackups.project.label")} sub={coverageText(t, locale, coverage)}>
-      <Link to="/cluster/backups" className={buttonVariants({ variant: "outline", size: "sm" })}>
-        {t("clusterBackups.project.open")}
-      </Link>
-    </GroupRow>
-  )
-}
-
-function coverageText(t: Translate, locale: string, coverage: Schemas.ClusterCoverage): string {
-  if (coverage.type !== "last") return t(`clusterBackups.project.${coverage.type}`)
-  const ago = coverage.at ? formatAgo(coverage.at, locale) : "—"
-  return coverage.outcome === "failed"
-    ? t("clusterBackups.project.lastFailed", ago)
-    : t("clusterBackups.project.last", ago)
 }
 
 const restartable = (s: Service) =>

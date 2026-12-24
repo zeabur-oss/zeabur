@@ -1,0 +1,339 @@
+// One list of what a project keeps: a table, and on a narrow screen rows with the same actions.
+import { Link } from "@tanstack/react-router"
+import DatabaseIcon from "~icons/ph/database"
+import HardDriveIcon from "~icons/ph/hard-drive"
+
+import * as zeabur from "@/api/zeabur"
+import { GateTip, useGate } from "@/components/gate"
+import { GroupRow } from "@/components/group"
+import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
+import { Problem } from "@/components/problem"
+import { Schedule } from "@/components/schedule"
+import { ServiceIcon } from "@/components/service-icon"
+import { StatusDot } from "@/components/status"
+import { useI18n, useT } from "@/i18n"
+import { formatDayTime } from "@/lib/format"
+import { databaseLink, serviceLink } from "@/lib/place"
+import { engineName, ownBackups } from "@/model/databases"
+import type { BackupRow, DatabaseRow, DiskRow } from "@/model/project-backups"
+import type { Health } from "@/model/service"
+import { useFirstTarget, useStartBackups } from "@/routes/database/backup-settings"
+import { BackUpNow } from "@/routes/database/backups"
+import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@zeabur-oss/design-system/components/table"
+import { useState } from "react"
+
+type Row = DatabaseRow | DiskRow
+
+interface ListProps {
+  project: string
+  rows: Row[]
+  /** The rows whose failure the page already said once. */
+  said: Set<string>
+  onOpen: (row: Row, drawer: "restore" | "settings") => void
+}
+
+type OneProps = Omit<ListProps, "rows"> & { row: Row }
+
+export function BackupList({ rows, ...props }: ListProps) {
+  const t = useT()
+  return (
+    <>
+      <TableContainer className="max-lg:hidden">
+        <Table variant="ruled">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("data.name")}</TableHead>
+              <TableHead>{t("dataBackups.restorableTo")}</TableHead>
+              <TableHead>{t("db.backup.schedule")}</TableHead>
+              <TableHead>
+                <span className="sr-only">{t("data.actions")}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={row.key}>
+                <TableCell>
+                  <span className="flex items-center gap-3">
+                    <Icon row={row} />
+                    <span className="flex min-w-0 flex-col">
+                      <Name {...props} row={row} />
+                      <Kind row={row} />
+                    </span>
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="flex items-center gap-2 text-main">
+                    <StatusDot health={healthOf(row)} className="shrink-0" />
+                    <span className="flex flex-col">
+                      <At row={row} />
+                      <Note {...props} row={row} />
+                    </span>
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <Schedules row={row} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Action {...props} row={row} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <Card variant="list" className="lg:hidden">
+        {rows.map((row) => (
+          <Item key={row.key} {...props} row={row} />
+        ))}
+      </Card>
+    </>
+  )
+}
+
+function Item(props: OneProps) {
+  const t = useT()
+  const { row } = props
+  return (
+    <GroupRow
+      lead={<StatusDot health={healthOf(row)} className="shrink-0" />}
+      title={<Name {...props} />}
+      sub={
+        <span className="flex flex-col">
+          <Kind row={row} />
+          <span>
+            {row.restorableTo ? `${t("dataBackups.restorableTo")}${t("common.sep")}` : null}
+            <At row={row} />
+          </span>
+          <Note {...props} />
+        </span>
+      }
+    >
+      <Action {...props} />
+    </GroupRow>
+  )
+}
+
+function healthOf({ standing, failing }: BackupRow): Health {
+  if (standing === "restorable") return failing ? "warn" : "ok"
+  if (standing === "waiting") return failing ? "warn" : "progress"
+  return standing === "none" ? "warn" : "idle"
+}
+
+function Icon({ row }: { row: Row }) {
+  if (row.kind === "disk" && row.disk.kind === "service" && row.disk.users[0])
+    return <ServiceIcon service={row.disk.users[0]} size="sm" />
+  const Glyph =
+    row.kind === "database" || row.disk.kind === "database" ? DatabaseIcon : HardDriveIcon
+  return <Glyph aria-hidden="true" className="size-4 shrink-0 text-secondary" />
+}
+
+/** The name, which opens what keeps the data. */
+function Name({ project, row }: OneProps) {
+  const link =
+    row.kind === "database"
+      ? databaseLink(project, row.database, "backups")
+      : row.disk.kind === "service" && row.disk.users[0]
+        ? serviceLink(project, row.disk.users[0], { tab: "storage" })
+        : undefined
+  return link ? (
+    <Link {...link} className="font-medium wrap-anywhere hover:underline" translate="no">
+      {row.name}
+    </Link>
+  ) : (
+    <span className="font-medium wrap-anywhere" translate="no">
+      {row.name}
+    </span>
+  )
+}
+
+/** Under the name: the engine, or which disk of the service it is. */
+function Kind({ row }: { row: Row }) {
+  const t = useT()
+  let text: string
+  if (row.kind === "database") text = engineName(row.database.engine)
+  else if (row.disk.kind === "service")
+    text =
+      row.disk.disk.claims.length > 1
+        ? [row.disk.mount.mountPath, row.claim].join(t("common.sep"))
+        : row.disk.mount.mountPath
+  else if (row.disk.kind === "unused") text = t("dataBackups.unused")
+  else text = t("dataBackups.disk")
+  return <span className="type-meta wrap-anywhere text-secondary">{text}</span>
+}
+
+function At({ row }: { row: Row }) {
+  const { t, locale } = useI18n()
+  if (row.restorableTo) return <span>{formatDayTime(row.restorableTo, locale)}</span>
+  return <span>{t(`dataBackups.${row.standing === "restorable" ? "unknown" : row.standing}`)}</span>
+}
+
+function Note({ row, said }: OneProps) {
+  const t = useT()
+  const notes = [
+    row.failing && !said.has(row.key) ? t("dataBackups.failing") : undefined,
+    row.kind === "disk" && row.standing === "none" && row.inProject
+      ? t("dataBackups.inProject")
+      : undefined,
+  ].filter((note) => note !== undefined)
+  return notes.map((note) => (
+    <span key={note} className="type-meta text-secondary">
+      {note}
+    </span>
+  ))
+}
+
+function Schedules({ row }: { row: Row }) {
+  const t = useT()
+  if (row.schedules.length === 0) return <span className="text-secondary">—</span>
+  return row.schedules.map(({ cron, paused }) => (
+    <span key={cron} className="block text-secondary">
+      <Schedule cron={cron} />
+      {paused ? `${t("common.sep")}${t("backups.paused")}` : null}
+    </span>
+  ))
+}
+
+function Action(props: OneProps) {
+  const { row } = props
+  return row.kind === "database" ? (
+    <DatabaseAction {...props} row={row} />
+  ) : (
+    <DiskAction {...props} row={row} />
+  )
+}
+
+function DatabaseAction(props: OneProps & { row: DatabaseRow }) {
+  const { row, project, onOpen } = props
+  if (row.offer === "restore")
+    return <Restore project={project} row={row} onOpen={onOpen} action="changeDatabases" />
+  if (row.offer === "setUp") return <StartDatabase {...props} />
+  return row.offer === "now" ? (
+    <BackUpNow project={project} database={row.database} size="sm" name={row.name} />
+  ) : null
+}
+
+function DiskAction({ row, project, onOpen }: OneProps & { row: DiskRow }) {
+  if (row.offer === "restore")
+    return <Restore project={project} row={row} onOpen={onOpen} action="restoreVolumes" />
+  if (row.offer === "setUp") return <SetUpDisk project={project} row={row} onOpen={onOpen} />
+  return row.offer === "now" ? <DiskNow project={project} row={row} /> : null
+}
+
+function Restore({
+  project,
+  row,
+  onOpen,
+  action,
+}: Pick<OneProps, "project" | "row" | "onOpen"> & {
+  action: "changeDatabases" | "restoreVolumes"
+}) {
+  const t = useT()
+  const gate = useGate(project, action)
+  return (
+    <GateTip gate={gate}>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={`${t("restore.action")} ${row.name}`}
+        onClick={() => onOpen(row, "restore")}
+      >
+        {t("restore.action")}
+      </Button>
+    </GateTip>
+  )
+}
+
+/** With an S3 destination to start with, the plan at once; else the form that asks where. */
+function StartDatabase({ project, row, onOpen }: OneProps & { row: DatabaseRow }) {
+  const t = useT()
+  const { database } = row
+  const gate = useGate(project, "changeDatabases")
+  const planner = useDraftPlanner(project)
+  const { target, known } = useFirstTarget(database)
+  const start = useStartBackups(project, database, target)
+  const press = () => {
+    if (target.destination === undefined || ownBackups(database)) return onOpen(row, "settings")
+    const { request, plan } = start()
+    planner.ask(request, plan)
+  }
+  return (
+    <>
+      <GateTip gate={gate}>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!known}
+          aria-label={`${t("dbBackups.start")} ${row.name}`}
+          onClick={press}
+        >
+          {t("dbBackups.start")}
+        </Button>
+      </GateTip>
+      {planner.dialog}
+    </>
+  )
+}
+
+function SetUpDisk({
+  project,
+  row,
+  onOpen,
+}: Pick<OneProps, "project" | "onOpen"> & { row: DiskRow }) {
+  const t = useT()
+  const gate = useGate(project, "backUpVolumes")
+  return (
+    <GateTip gate={gate}>
+      <Button
+        variant="secondary"
+        size="sm"
+        aria-label={`${t("dbBackups.start")} ${row.name}`}
+        onClick={() => onOpen(row, "settings")}
+      >
+        {t("dbBackups.start")}
+      </Button>
+    </GateTip>
+  )
+}
+
+function DiskNow({ project, row }: { project: string; row: DiskRow }) {
+  const t = useT()
+  const gate = useGate(project, "backUpVolumes")
+  const planner = usePlanner(project)
+  const [failure, setFailure] = useState<unknown>(undefined)
+  const press = () => {
+    setFailure(undefined)
+    void zeabur
+      .planVolumeBackupNow(project, row.claim)
+      .then(({ changes }) =>
+        planner.plan({ title: t("backups.volume.planNow", row.claim), changes }),
+      )
+      .catch(setFailure)
+  }
+  return (
+    <>
+      <GateTip gate={gate}>
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`${t("db.backup.now")} ${row.name}`}
+          onClick={press}
+        >
+          {t("db.backup.now")}
+        </Button>
+      </GateTip>
+      {failure ? <Problem error={failure} /> : null}
+      {planner.dialog}
+    </>
+  )
+}
