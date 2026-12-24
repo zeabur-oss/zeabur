@@ -14,6 +14,9 @@ const imageTakeEn: Record<ImagePolicyKey, string> = {
   major: "every new version",
   sameTag: "each new image pushed under its tag",
 }
+/** `kindName`'s word within a sentence ("in config file web"); a Kubernetes kind keeps its case. */
+const kindInSentence = (kind: string) =>
+  /^(Replica|Disk|Secret|Config file)$/.test(kind) ? kind.toLowerCase() : kind
 const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** What a refused verb does, in a phrase: `patch` changes, `create` adds. */
@@ -1643,7 +1646,7 @@ export const en = {
   "title.pauseAll": (ns: string) => `Pause every service in ${ns}`,
   "title.restartAll": (ns: string) => `Restart every service in ${ns}`,
   "confirm.createProject":
-    "Creates the namespace with the project label; services in it may run as root but can't reach the host (Pod Security baseline). Nothing else changes.",
+    "Creates the project's namespace. Services in it may run as root but can't reach the host.",
   "confirm.adopt": "Adds the project label to the namespace. Nothing in it changes.",
   "confirm.unadopt": "The namespace stops showing as a project. Nothing in it is deleted.",
   "confirm.deleteProject":
@@ -1669,7 +1672,7 @@ export const en = {
     `Adds a label and an annotation to ${claim} so that only its own schedule backs it up. Nothing restarts.`,
   "confirm.details": "Saves the name, description, and icon on the namespace.",
   "confirm.warnRestricted":
-    "Adds the label pod-security.kubernetes.io/warn: restricted to the namespace. Services keep running. Reviews of later changes list what falls short of Strict.",
+    "When you review a later change, Zeabur says if its service falls short of the Strict security standard. Services keep running.",
   "confirm.buildLimits":
     "Saves the build memory and CPU on the namespace. Builds that start after this use them.",
   "access.title": (ns: string) => `You can't change ${ns}`,
@@ -1911,9 +1914,9 @@ export const en = {
   "plan.expiresIn": (time: string) => `Expires in ${time}`,
   "plan.expired": "Expired",
   "plan.warnings": "Before you apply",
-  "plan.kubeWarnings": "Warnings from Kubernetes",
-  "plan.kubeWarning": (object: string, warning: string) =>
-    `Kubernetes warns about ${object}: ${warning}`,
+  "plan.kubeWarnings": "What Kubernetes said",
+  "plan.kubeWarning": (objects: string) =>
+    `Kubernetes has a warning about ${objects}. It doesn't block this change.`,
   "plan.owners": "Fields owned by",
   "plan.when": (tool: string) =>
     tool === "Helm"
@@ -2006,84 +2009,93 @@ export const en = {
   "risk.removesDomain": "Requests to a removed domain no longer reach this project.",
   "risk.opensPort": "Anyone on the internet can connect to it, without a password from Zeabur.",
   "risk.deletes": "Deleting can't be undone.",
-  "warn.rightsMissing": (rights: string) => `The cluster may refuse this: you lack ${rights}.`,
+  "warn.rightsMissing": (rights: string) =>
+    `You don't have the rights this change needs (${rights}), so the cluster may refuse it. Ask a cluster administrator for these rights.`,
+  "warn.podSecurity": (names: string, count: number, level: string, before: boolean) =>
+    before
+      ? `${names} already fell short of the ${level} security standard before this change.`
+      : `${names} ${count === 1 ? "falls" : "fall"} short of the ${level} security standard.`,
+  "warn.podSecurityAllowed": (before: boolean) =>
+    `This project doesn't require it${before ? ", so this change isn't affected" : ""}. To meet the standard, change Security in the service's Settings.`,
+  "warn.podSecurityRefused": (level: string) =>
+    `This project requires ${level}, so new replicas won't start. Change Security in the service's Settings first.`,
   "warn.recreated": (names: string, tool: string) =>
-    `${tool} manages ${names}: it may create them again after the deletion`,
-  "warn.removesFinalizers": (names: string) => `Removes the finalizers from ${names}`,
+    `${tool} manages ${names}: it may create them again after the deletion.`,
+  "warn.removesFinalizers": (names: string) => `Removes the finalizers from ${names}.`,
   "warn.cleanupSkipped":
-    "These objects' controllers can't clean up what they made outside the cluster, such as a backup in object storage or a cloud disk",
+    "These objects' controllers can't clean up what they made outside the cluster, such as a backup in object storage or a cloud disk.",
   "warn.kubernetesFinalizers":
-    "Some of these finalizers are Kubernetes' own, and their controller is still running. They usually stay because a replica still uses the disk or a node is down, so deal with that replica or node first. Removing them can leave a volume or disk behind",
-  "warn.restartNeeded": (names: string) => `Takes effect after a restart: ${names}`,
-  "warn.reloaderRestarts": (names: string) => `Reloader restarts ${names}`,
+    "Some of these finalizers are Kubernetes' own, and their controller is still running. They usually stay because a replica still uses the disk or a node is down, so deal with that replica or node first. Removing them can leave a volume or disk behind.",
+  "warn.restartNeeded": (names: string) => `Takes effect after a restart: ${names}.`,
+  "warn.reloaderRestarts": (names: string) => `Reloader restarts ${names}.`,
   "warn.reloaderMayRestart": (names: string) =>
-    `Reloader restarts ${names}, if it runs in this cluster`,
+    `Reloader restarts ${names}, if it runs in this cluster.`,
   "warn.someNodes": (name: string, others: string, selected: boolean) =>
     selected
-      ? `${name} doesn't run on this cluster's ${others} nodes; its replicas run on the other nodes only`
-      : `${name} doesn't run on this cluster's ${others} nodes, and some of its replicas don't pick nodes by architecture; they can land on those nodes and fail to start`,
+      ? `${name} doesn't run on this cluster's ${others} nodes; its replicas run on the other nodes only.`
+      : `${name} doesn't run on this cluster's ${others} nodes, and some of its replicas don't pick nodes by architecture; they can land on those nodes and fail to start.`,
   "warn.tlsHostChanged": (host: string, route: string) =>
-    `${route} lists the old host for HTTPS; ${host} needs a new certificate`,
+    `${route} lists the old host for HTTPS; ${host} needs a new certificate.`,
   "warn.httpsCertificate": (host: string, issuer: string) =>
-    `${host} uses HTTPS: cert-manager (${issuer}) issues its certificate after you apply`,
+    `${host} uses HTTPS: cert-manager (${issuer}) issues its certificate after you apply.`,
   "warn.httpOnlyNoIssuer": (host: string) =>
-    `${host} is HTTP only. An administrator can name a cert-manager issuer to make new domains HTTPS`,
+    `${host} is HTTP only. An administrator can name a cert-manager issuer to make new domains HTTPS.`,
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
-    `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made`,
+    `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
-    "Unable to read the nodes: the build limits were not checked against the largest node",
+    "Unable to read the nodes: the build limits were not checked against the largest node.",
   "warn.configNotRolledBack": (workload: string) =>
-    `${workload} reads config files or secrets: a rollback leaves their contents as they are`,
+    `${workload} reads config files or secrets: a rollback leaves their contents as they are.`,
   "warn.storageClassUnknown": (claim: string) =>
-    `Unable to read the volume's StorageClass (${claim}): the cluster decides whether it can grow`,
+    `Unable to read the volume's StorageClass (${claim}): the cluster decides whether it can grow.`,
   "warn.readWriteOnceShared": (workload: string) =>
-    `${workload} runs several replicas: a ReadWriteOnce volume mounts on one node only`,
+    `${workload} runs several replicas, but a ReadWriteOnce volume mounts on one node only. Replicas on other nodes won't start.`,
   "warn.readWriteOncePodShared": (workload: string) =>
-    `${workload} runs several replicas: a ReadWriteOncePod volume serves one replica at a time`,
+    `${workload} runs several replicas, but a ReadWriteOncePod volume serves one replica at a time. The others won't start.`,
   "warn.deletesDependents": (owner: string, names: string) =>
-    `Also deletes what ${owner} owns: ${names}`,
+    `Also deletes what ${owner} owns: ${names}.`,
   "warn.deletesOwned": (owner: string, names: string) =>
-    `Also deletes what ${owner} made and nothing else uses: ${names}`,
+    `Also deletes what ${owner} made and nothing else uses: ${names}.`,
   "warn.staysShared": (object: string, names: string) =>
-    `${object} stays: it is also used by ${names}`,
-  "warn.staysRoute": (object: string) => `${object} stays: it also leads to a Service that stays`,
+    `${object} stays: it is also used by ${names}.`,
+  "warn.staysRoute": (object: string) => `${object} stays: it also leads to a Service that stays.`,
   "warn.staysControlled": (object: string, owner: string) =>
-    `${object} stays: it belongs to ${owner}`,
-  "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it`,
+    `${object} stays: it belongs to ${owner}.`,
+  "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it.`,
   "warn.staysRouteUses": (object: string, route: string) =>
-    `${object} stays: ${route} stays and uses it`,
-  "warn.staysNotSelected": (object: string) => `${object} stays: not selected`,
+    `${object} stays: ${route} stays and uses it.`,
+  "warn.staysNotSelected": (object: string) => `${object} stays: not selected.`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `${object} stays: database ${database} uses it`,
+    `${object} stays: database ${database} uses it.`,
   "warn.madeUnlisted":
     "You can't list everything Zeabur made for this database, so some objects may stay. Ask a cluster administrator to delete what is left.",
   "warn.podReplaced": (pod: string, owner: string) =>
-    `${owner} starts a new replica in place of ${pod}`,
+    `${owner} starts a new replica in place of ${pod}.`,
   "warn.claimDataDeleted": (claim: string, volume: string) =>
-    `The volume's data is deleted (${claim}): its PersistentVolume ${volume} has reclaim policy Delete`,
+    `The volume's data is deleted (${claim}): its PersistentVolume ${volume} has reclaim policy Delete.`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
-    `The volume's data stays (${claim}): PersistentVolume ${volume} keeps it (reclaim policy Retain) until an admin removes it`,
+    `The volume's data stays (${claim}): PersistentVolume ${volume} keeps it (reclaim policy Retain) until an admin removes it.`,
   "warn.claimDataUnlessRetained": (claim: string) =>
-    `The volume's data is deleted with it (${claim}); if the cluster is set to keep it, an admin can still recover it`,
-  "warn.stillUsed": (name: string, names: string) =>
-    `${names} still read ${name}: their new replicas will not start without it`,
-  "warn.claimStillMounted": (name: string, names: string) =>
-    `${names} still mount the volume (${name}): Kubernetes removes it once no replica uses it`,
-  "warn.ingressOpened": (names: string) =>
-    `No longer isolated: ${names} accept traffic from anywhere`,
-  "warn.egressOpened": (names: string) => `No longer limited: ${names} can send traffic anywhere`,
-  "warn.connectionsOpened": (pairs: string) => `Allowed again: ${pairs}`,
+    `The volume's data is deleted with it (${claim}); if the cluster is set to keep it, an admin can still recover it.`,
+  "warn.stillUsed": (name: string, names: string, count: number) =>
+    `${names} still ${count === 1 ? "reads" : "read"} ${name}: new replicas will not start without it.`,
+  "warn.claimStillMounted": (name: string, names: string, count: number) =>
+    `${names} still ${count === 1 ? "mounts" : "mount"} the volume (${name}): Kubernetes removes it once no replica uses it.`,
+  "warn.ingressOpened": (names: string, count: number) =>
+    `No longer isolated: ${names} ${count === 1 ? "accepts" : "accept"} traffic from anywhere.`,
+  "warn.egressOpened": (names: string) => `No longer limited: ${names} can send traffic anywhere.`,
+  "warn.connectionsOpened": (pairs: string) => `Allowed again: ${pairs}.`,
   // Confirmations
-  "confirm.restartSingle": (name: string) =>
-    `${name} has one replica, so it may be down for a few seconds while it restarts.`,
+  "confirm.restartSingle": (name: string, onlyOneReady: boolean) =>
+    `${onlyOneReady ? `Only one replica of ${name} is ready` : `${name} has one replica`}, so it may be down for a few seconds while it restarts.`,
   "confirm.restartNone": (name: string) =>
     `No replica of ${name} is ready now; restarting replaces them all.`,
   "confirm.restartRoot": (name: string) =>
     `The replicas of ${name} restart one at a time, the primary last. A database with one replica is down while it restarts.`,
   "confirm.rolling": (name: string, pods: number) =>
     `The ${pods} replicas of ${name} are replaced one at a time, so the service stays up.`,
-  "confirm.rollingSingle": (name: string) =>
-    `${name} has one replica, so it may be down for a few seconds while it is replaced.`,
+  "confirm.rollingSingle": (name: string, onlyOneReady: boolean) =>
+    `${onlyOneReady ? `Only one replica of ${name} is ready` : `${name} has one replica`}, so it may be down for a few seconds while it is replaced.`,
   "confirm.rollingNone": (name: string) => `${name}'s replicas are replaced.`,
   "confirm.env": (removed: string, added: string, changed: string, service: string) =>
     `${sentenceCase(
@@ -2104,7 +2116,7 @@ export const en = {
           added && `add ${added}`,
         ].filter(Boolean),
       ),
-    )} in ${kind} ${name}.${removed ? " A deleted value can't be restored here." : ""}`,
+    )} in ${kindInSentence(kind)} ${name}.${removed ? " A deleted value can't be restored here." : ""}`,
   "confirm.keepsOld": (names: string, count: number) =>
     `${names} ${count === 1 ? "keeps" : "keep"} the old value until restarted.`,
   "confirm.readersKeepOld": (names: string, object: string, count: number) =>
@@ -2144,7 +2156,9 @@ export const en = {
   "confirm.addDomain": (host: string, service: string) => `Serve ${service} at ${host}.`,
   "confirm.port": (service: string, from: number, to: number) =>
     `${service} moves from port ${from} to ${to}: its container port, health checks and PORT change, and its private addresses send traffic to ${to}.`,
-  "confirm.image": (service: string, tag: string) => `${service} will run ${tag}.`,
+  "confirm.image": (service: string, from: string, to: string) =>
+    `The image of ${service} changes from ${from} to ${to}.`,
+  "confirm.imageTo": (service: string, to: string) => `The image of ${service} changes to ${to}.`,
   "confirm.setBuild": (service: string) =>
     `Zeabur Builder builds ${service} from your repository, and each new build goes live.`,
   "confirm.setBuildUpload": (service: string) =>
@@ -2186,17 +2200,23 @@ export const en = {
     `${service} stops mounting ${path}. The volume and the data on it stay; to free the space, delete its disk under Objects.`,
   "confirm.swapClaim": (service: string, from: string, to: string) =>
     `${service} stops, then starts again with volume ${to} in place of ${from}. It is down for a short time.`,
-  "confirm.probeSet.readiness": (check: string, period: number, _failures: number) =>
-    `A replica gets no traffic until ${check} succeeds (checked every ${period} s).`,
-  "confirm.probeSet.liveness": (check: string, period: number, failures: number) =>
-    `If ${check} fails ${failures} times in a row, the cluster restarts the container (checked every ${period} s).`,
-  "confirm.probeSet.startup": (check: string, period: number, failures: number) =>
-    `Other checks wait until ${check} succeeds; after ${failures} failures the cluster restarts the container (checked every ${period} s).`,
-  "confirm.probeRemoved.readiness": "Without it, a replica gets traffic as soon as it starts.",
-  "confirm.probeRemoved.liveness":
-    "Without it, the cluster doesn't restart a container that hangs.",
-  "confirm.probeRemoved.startup":
-    "Without it, the other checks start as soon as the container does.",
+  "confirm.probeSet.readiness": (
+    service: string,
+    check: string,
+    period: number,
+    _failures: number,
+  ) =>
+    `A replica of ${service} gets no traffic until ${check} succeeds (checked every ${period} s).`,
+  "confirm.probeSet.liveness": (service: string, check: string, period: number, failures: number) =>
+    `If ${check} fails ${failures} times in a row, the cluster restarts the container of ${service} (checked every ${period} s).`,
+  "confirm.probeSet.startup": (service: string, check: string, period: number, failures: number) =>
+    `The other checks of ${service} wait until ${check} succeeds; after ${failures} failures the cluster restarts the container (checked every ${period} s).`,
+  "confirm.probeRemoved.readiness": (service: string) =>
+    `Without its traffic check, a replica of ${service} gets traffic as soon as it starts.`,
+  "confirm.probeRemoved.liveness": (service: string) =>
+    `Without its restart check, a container of ${service} that hangs isn't restarted.`,
+  "confirm.probeRemoved.startup": (service: string) =>
+    `Without its startup check, the other checks of ${service} start as soon as the container does.`,
   "confirm.check.http": (port: string, path: string) => `GET ${path} on port ${port}`,
   "confirm.check.tcp": (port: string) => `connecting to port ${port}`,
   "confirm.check.grpc": (port: string) => `the gRPC health check on port ${port}`,
@@ -2207,18 +2227,17 @@ export const en = {
     `Scale ${name} to ${to} ${to === 1 ? "replica" : "replicas"}.`,
   "confirm.scaleZero": (name: string) =>
     `${name} stops: no replicas run until you scale it up again.`,
-  "confirm.resources": (pairs: [string, string][]) =>
-    `${pairs.map(([label, value]) => `${label} ${value}`).join(", ")}.`,
+  "confirm.resources": (service: string, pairs: [string, string][]) =>
+    `Resources of ${service}: ${pairs.map(([label, value]) => `${label} ${value}`).join(", ")}.`,
   "confirm.pullSecrets": (name: string, logins: string) =>
     `${name} pulls its images with ${logins}.`,
   "confirm.noPullSecrets": (name: string) => `${name} pulls its images without a registry login.`,
   "confirm.yamlAsIs":
     "Zeabur writes the YAML as it is: every field you changed takes effect at once.",
-  "confirm.create": (kind: string, name: string) => `Create ${kind} ${name}.`,
+  "confirm.create": (kind: string, name: string) => `Create ${kindInSentence(kind)} ${name}.`,
   "confirm.scheduleTask": (name: string, service: string) =>
-    `Add CronJob ${name}: it runs the command in a new container copied from ${service}. ${service} doesn't restart.`,
-  "confirm.runTask": (name: string) =>
-    `Start one run of ${name} now, as a new Job. Its schedule doesn't change.`,
+    `Add scheduled task ${name}. It runs the command in a new container copied from ${service}. ${service} doesn't restart.`,
+  "confirm.runTask": (name: string) => `Run ${name} once now. Its schedule doesn't change.`,
   "confirm.editTask": (name: string) =>
     `Change when and how ${name} runs, from its next run. A run already going keeps going.`,
   "confirm.pauseTask": (name: string) =>
@@ -2227,7 +2246,7 @@ export const en = {
   "confirm.redirect": (host: string, to: string) => `Send visitors of ${host} to ${to}.`,
   "confirm.redirectOff": (host: string) => `Stop redirecting ${host}.`,
   "confirm.envImport": (kind: string, name: string, service: string) =>
-    `${service} reads every key of ${kind} ${name} as variables. Its replicas restart.`,
+    `${service} reads every key of ${kindInSentence(kind)} ${name} as variables. Its replicas restart.`,
   "confirm.publicPort": (port: number, name: string) =>
     `Open port ${port} of ${name} to the internet.`,
   "confirm.publicPortExternal": (port: number, name: string, external: number) =>
@@ -2235,9 +2254,9 @@ export const en = {
   "confirm.publicPortOff": (port: number, name: string) =>
     `Close port ${port} of ${name}. Clients outside the cluster can no longer connect to it.`,
   "confirm.envImportOff": (kind: string, name: string, service: string) =>
-    `${service} stops reading the keys of ${kind} ${name}. Its replicas restart.`,
+    `${service} stops reading the keys of ${kindInSentence(kind)} ${name}. Its replicas restart.`,
   "confirm.basicAuth": (route: string) =>
-    `Ask for a password on every domain of Ingress ${route}. The cluster keeps only a bcrypt hash of it.`,
+    `Ask for a password on every domain of Ingress ${route}. The cluster never stores the password itself, only a hash of it.`,
   "confirm.basicAuthOff": (route: string) => `Stop asking for a password on Ingress ${route}.`,
   "confirm.errorPageHtml": "Write the project's error pages to the page server's config file.",
   "confirm.pageServer": "Deploy the Error pages template as the page server, with these pages.",
@@ -2271,8 +2290,10 @@ export const en = {
     `Create service ${name} from its image, open to anyone on the internet at ${host}.`,
   "confirm.createImageServiceInside": (name: string) =>
     `Create service ${name} from its image, reachable only from inside the cluster.`,
-  "confirm.isolates": (name: string) =>
-    `${name} then accepts and sends only what this and other policies allow; the cluster blocks the rest.`,
+  "confirm.isolates": (name?: string) =>
+    name
+      ? `${name} then accepts and sends only what this and other policies allow; the cluster blocks the rest.`
+      : "The cluster then blocks all traffic that no connection rule allows.",
   "confirm.delete": (name: string) => `Delete ${name}. This can't be undone.`,
   "confirm.deleteDatabase": (name: string) =>
     `Delete ${name} and its data for good. Backups in object storage are kept.`,
@@ -2537,8 +2558,6 @@ export const en = {
     "Changing this service's variables, image or resources redeploys it right away. A change to a config file or secret it uses only takes effect after a restart; turn this on to restart automatically.",
   "reload.on":
     "On: a change to a config file or secret it uses restarts it, whoever makes the change.",
-  "restart.rule":
-    "Changes to variables, the image or resources redeploy right away. A change to a config file or secret takes effect when the service restarts, unless it restarts on such changes automatically.",
   "reload.notInstalled":
     "Reloader isn't installed in this cluster, so nothing restarts yet. Ask a cluster administrator to install Stakater Reloader.",
   "reload.stopped":
@@ -4708,11 +4727,11 @@ export const en = {
   "confirm.certificateOwn": (host: string) => `Use your own certificate for ${host}.`,
   "action.useCertificate": "Use certificate",
   "warn.httpOnlyWildcard": (host: string) =>
-    `${host} is HTTP only: a wildcard certificate needs an issuer with DNS-01. Ask a cluster administrator to add one, then choose it`,
+    `${host} is HTTP only: a wildcard certificate needs an issuer with DNS-01. Ask a cluster administrator to add one, then choose it.`,
   "warn.ownCertificate": (host: string, date: string) =>
-    `${host} uses your certificate. It expires on ${date}; replace it before then`,
+    `${host} uses your certificate. It expires on ${date}; replace it before then.`,
   "warn.issuerShared": (route: string, issuer: string, hosts: string) =>
-    `${issuer} also signs the certificates of ${hosts}: Ingress ${route} names one issuer for all its domains`,
+    `${issuer} also signs the certificates of ${hosts}: Ingress ${route} names one issuer for all its domains.`,
   "domainCert.open": (host: string) => `Certificate of ${host}`,
   "domainCert.gateway":
     "This domain's certificate comes from the cluster's Gateway. An administrator changes it there",
@@ -4963,21 +4982,21 @@ export const en = {
     `${source} stays, with all its keys; only this variable goes.`,
   "useShared.stop": (name: string) => `Stop reading ${name}`,
   "warn.taskImageCopied": (service: string, image: string) =>
-    `The task runs ${image}, ${service}'s image now; a later image change to ${service} doesn't reach it`,
+    `The task runs ${image}, ${service}'s image now; a later image change to ${service} doesn't reach it.`,
   "warn.domainMoved": (host: string, from: string, to: string) =>
-    `${host} moves from ${from} to a route of its own, ${to}`,
+    `${host} moves from ${from} to a route of its own, ${to}.`,
   "warn.routeDeleted": (route: string, host: string) =>
-    `${route} routes only ${host}, so it is deleted with it`,
+    `${route} routes only ${host}, so it is deleted with it.`,
   "warn.permanentRedirect": (host: string) =>
-    `Browsers remember a permanent redirect: if you remove it later, earlier visitors of ${host} still go to the old target until they clear their cache`,
+    `Browsers remember a permanent redirect: if you remove it later, earlier visitors of ${host} still go to the old target until they clear their cache.`,
   "warn.publicDatabase": (name: string) =>
-    `${name} is a database: its own password is all that protects its data from the internet`,
+    `${name} is a database: its own password is all that protects its data from the internet.`,
   "warn.publicPortBlocked": (port: number, policies: string) =>
-    `Port ${port} will not answer: connection rule ${policies} lets nothing from the internet in. Add an ingress rule with ipBlock 0.0.0.0/0 on port ${port} to it`,
+    `Port ${port} will not answer: connection rule ${policies} lets nothing from the internet in. Add an ingress rule with ipBlock 0.0.0.0/0 on port ${port} to it.`,
   "warn.publicPort": (port: number) =>
-    `Port ${port} opens on the nodes' addresses. If another program on a node already uses it, the port stays closed`,
+    `Port ${port} opens on the nodes' addresses. If another program on a node already uses it, the port stays closed.`,
   "warn.passwordOverHttp": (hosts: string) =>
-    `${hosts} has no HTTPS, so the password crosses the network in plain text`,
+    `${hosts} has no HTTPS, so the password crosses the network in plain text.`,
   "form.healthHint":
     "Checks the cluster runs on each replica: whether it takes traffic, whether to restart it, and when it has started.",
   "draft.add": "Add to changes",

@@ -378,7 +378,7 @@ group("describe at 1, 5 and 45 changes", () => {
       pods({}),
     )
     expect(d.lines[0]).toBe(
-      "Reserved CPU 0.1 cores → 0.25 cores, Reserved memory 128 MiB → Not set, Maximum memory 256 MiB → 512 MiB.",
+      "Resources of api: Reserved CPU 0.1 cores → 0.25 cores, Reserved memory 128 MiB → Not set, Maximum memory 256 MiB → 512 MiB.",
     )
   })
 })

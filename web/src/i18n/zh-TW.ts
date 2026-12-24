@@ -1501,8 +1501,7 @@ export const zhTW: Messages = {
   "title.buildLimits": (ns) => `${ns} 的建置上限`,
   "title.pauseAll": (ns) => `暫停 ${ns} 的所有服務`,
   "title.restartAll": (ns) => `重新啟動 ${ns} 的所有服務`,
-  "confirm.createProject":
-    "建立帶有專案標籤的 Namespace。其中的服務可以用 root 身分執行，但無法存取主機（Pod Security baseline）。除此之外不會有任何變更。",
+  "confirm.createProject": "建立專案的 Namespace。其中的服務可以用 root 身分執行，但無法存取主機。",
   "confirm.adopt": "為此 Namespace 加上專案標籤，其中的物件都不會改變。",
   "confirm.unadopt": "此 Namespace 不再顯示為專案，其中的物件都不會刪除。",
   "confirm.deleteProject":
@@ -1526,8 +1525,7 @@ export const zhTW: Messages = {
   "confirm.labelVolume": (claim) =>
     `在 ${claim} 加上標籤和註解，之後只依此磁碟區自己的排程備份，不會重新啟動任何服務。`,
   "confirm.details": "把名稱、描述和圖示儲存到 Namespace 上。",
-  "confirm.warnRestricted":
-    "為此 Namespace 加上 pod-security.kubernetes.io/warn: restricted 標籤。服務照常運作，之後檢查變更時會列出達不到「嚴格」的地方。",
+  "confirm.warnRestricted": "之後檢查變更時，會列出沒有達到「嚴格」安全標準的服務。服務照常運作。",
   "confirm.buildLimits": "把建置記憶體和 CPU 儲存到 Namespace 上。之後開始的建置會套用。",
   "access.title": (ns) => `無法變更 ${ns}`,
   "access.you": "<你的使用者名稱>",
@@ -1748,9 +1746,9 @@ export const zhTW: Messages = {
   "plan.expiresIn": (time: string) => `${time} 後過期`,
   "plan.expired": "已過期",
   "plan.warnings": "套用前須知",
-  "plan.kubeWarnings": "Kubernetes 的警告",
-  "plan.kubeWarning": (object: string, warning: string) =>
-    `Kubernetes 對 ${object} 提出警告：${warning}`,
+  "plan.kubeWarnings": "Kubernetes 的原文",
+  "plan.kubeWarning": (objects) =>
+    `Kubernetes 對${latinStart(objects)}${objects} 提出警告，但不會阻擋這次變更。`,
   "plan.owners": "欄位擁有者",
   "plan.when": (tool) =>
     tool === "Helm"
@@ -1833,73 +1831,84 @@ export const zhTW: Messages = {
   "risk.removesDomain": "移除網域後，傳送到該網域的請求不會再進入此專案。",
   "risk.opensPort": "網際網路上任何人都能連線到此連接埠，Zeabur 不會要求密碼。",
   "risk.deletes": "刪除後無法復原。",
-  "warn.rightsMissing": (rights: string) => `叢集可能會拒絕：你缺少 ${rights} 的權限。`,
+  "warn.rightsMissing": (rights: string) =>
+    `你缺少這次變更需要的權限（${rights}），叢集可能會拒絕這次變更。請向叢集管理員申請權限。`,
+  "warn.podSecurity": (names, _count, level, before) =>
+    before
+      ? `${names} 在變更前就沒有達到「${level}」的安全標準。`
+      : `${names} 沒有達到「${level}」的安全標準。`,
+  "warn.podSecurityAllowed": (before) =>
+    `此專案不要求這項標準${before ? "，所以不影響這次變更" : ""}。要達到標準，可以到服務的「設定」調整安全性。`,
+  "warn.podSecurityRefused": (level) =>
+    `此專案要求達到「${level}」，所以新的副本會無法啟動。請先到服務的「設定」調整安全性。`,
   "warn.recreated": (names: string, tool: string) =>
-    `${names} 由 ${tool} 管理，刪除後 ${tool} 可能會重建`,
-  "warn.removesFinalizers": (names: string) => `移除 ${names} 的 finalizer`,
-  "warn.cleanupSkipped": "這些物件在叢集外建立的東西不會被清掉，例如物件儲存裡的備份或雲端磁碟",
+    `${names} 由 ${tool} 管理，刪除後 ${tool} 可能會重建。`,
+  "warn.removesFinalizers": (names: string) => `移除 ${names} 的 finalizer。`,
+  "warn.cleanupSkipped": "這些物件在叢集外建立的東西不會被清掉，例如物件儲存裡的備份或雲端磁碟。",
   "warn.kubernetesFinalizers":
-    "其中有 Kubernetes 自身的 finalizer，負責處理的控制器仍在運作。這通常是因為仍有副本在使用磁碟，或節點已停止運作，請先處理該副本或節點。直接移除可能會留下 PersistentVolume 或磁碟",
-  "warn.restartNeeded": (names: string) => `重新啟動後才會生效：${names}`,
-  "warn.reloaderRestarts": (names: string) => `Reloader 會重新啟動 ${names}`,
-  "warn.reloaderMayRestart": (names: string) => `若此叢集有執行 Reloader，會重新啟動 ${names}`,
+    "其中有 Kubernetes 自身的 finalizer，負責處理的控制器仍在運作。這通常是因為仍有副本在使用磁碟，或節點已停止運作，請先處理該副本或節點。直接移除可能會留下 PersistentVolume 或磁碟。",
+  "warn.restartNeeded": (names: string) => `重新啟動後才會生效：${names}。`,
+  "warn.reloaderRestarts": (names: string) => `Reloader 會重新啟動 ${names}。`,
+  "warn.reloaderMayRestart": (names: string) => `若此叢集有執行 Reloader，會重新啟動 ${names}。`,
   "warn.someNodes": (name: string, others: string, selected: boolean) =>
     selected
-      ? `${name} 無法在此叢集的 ${others} 節點上執行，副本只會排程到其他節點`
-      : `${name} 無法在此叢集的 ${others} 節點上執行，而且有些副本沒有依架構挑選節點，可能排程到這些節點而無法啟動`,
+      ? `${name} 無法在此叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
+      : `${name} 無法在此叢集的 ${others} 節點上執行，而且有些副本沒有依架構挑選節點，可能排程到這些節點而無法啟動。`,
   "warn.tlsHostChanged": (host: string, route: string) =>
-    `${route} 的 HTTPS 設定仍是舊網域，${host} 需要新的憑證`,
+    `${route} 的 HTTPS 設定仍是舊網域，${host} 需要新的憑證。`,
   "warn.httpsCertificate": (host: string, issuer: string) =>
-    `${host} 會使用 HTTPS：套用後由 cert-manager（${issuer}）簽發憑證`,
+    `${host} 會使用 HTTPS：套用後由 cert-manager（${issuer}）簽發憑證。`,
   "warn.httpOnlyNoIssuer": (host: string) =>
-    `${host} 只有 HTTP。管理員指定 cert-manager 的簽發者後，新網域會使用 HTTPS`,
+    `${host} 只有 HTTP。管理員指定 cert-manager 的簽發者後，新網域會使用 HTTPS。`,
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
-    `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}`,
-  "warn.nodeCapacityUnknown": "無法讀取節點：建置上限沒有和最大的節點比對",
+    `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
+  "warn.nodeCapacityUnknown": "無法讀取節點：建置上限沒有和最大的節點比對。",
   "warn.configNotRolledBack": (workload: string) =>
-    `${workload} 讀取設定檔或機密變數：回滾不會改動這些內容`,
+    `${workload} 讀取設定檔或機密變數：回滾不會改動這些內容。`,
   "warn.storageClassUnknown": (claim: string) =>
-    `無法讀取磁碟區（${claim}）的 StorageClass：能否擴充由叢集決定`,
+    `無法讀取磁碟區（${claim}）的 StorageClass：能否擴充由叢集決定。`,
   "warn.readWriteOnceShared": (workload: string) =>
-    `${workload} 有多個副本：ReadWriteOnce 磁碟區只能掛在一個節點上`,
+    `${workload} 有多個副本，但 ReadWriteOnce 磁碟區只能掛在一個節點上，其他節點上的副本會無法啟動。`,
   "warn.readWriteOncePodShared": (workload: string) =>
-    `${workload} 有多個副本：ReadWriteOncePod 磁碟區一次只能給一個副本使用`,
+    `${workload} 有多個副本，但 ReadWriteOncePod 磁碟區一次只能給一個副本使用，其他副本會無法啟動。`,
   "warn.deletesDependents": (owner: string, names: string) =>
-    `也會刪除 ${owner} 擁有的物件：${names}`,
+    `也會刪除 ${owner} 擁有的物件：${names}。`,
   "warn.deletesOwned": (owner: string, names: string) =>
-    `也會刪除 ${owner} 建立、且沒有其他服務使用的物件：${names}`,
-  "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用`,
-  "warn.staysRoute": (object: string) => `保留 ${object}：也導向一個會保留的 Service`,
-  "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}`,
-  "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理`,
+    `也會刪除 ${owner} 建立、且沒有其他服務使用的物件：${names}。`,
+  "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
+  "warn.staysRoute": (object: string) => `保留 ${object}：也導向一個會保留的 Service。`,
+  "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}。`,
+  "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理。`,
   "warn.staysRouteUses": (object: string, route: string) =>
-    `保留 ${object}：${route} 會保留，且仍在使用此物件`,
-  "warn.staysNotSelected": (object: string) => `保留 ${object}：沒有勾選`,
+    `保留 ${object}：${route} 會保留，且仍在使用此物件。`,
+  "warn.staysNotSelected": (object: string) => `保留 ${object}：沒有勾選。`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `保留 ${object}：資料庫 ${database} 仍在使用`,
+    `保留 ${object}：資料庫 ${database} 仍在使用。`,
   "warn.madeUnlisted":
     "你沒有權限列出 Zeabur 為此資料庫建立的所有物件，部分物件可能留下。請叢集管理員刪除剩下的物件。",
-  "warn.podReplaced": (pod: string, owner: string) => `${owner} 會啟動新的副本取代 ${pod}`,
+  "warn.podReplaced": (pod: string, owner: string) => `${owner} 會啟動新的副本取代 ${pod}。`,
   "warn.claimDataDeleted": (claim: string, volume: string) =>
-    `叢集會刪除磁碟區（${claim}）的資料：PersistentVolume ${volume} 的回收政策是 Delete`,
+    `叢集會刪除磁碟區（${claim}）的資料：PersistentVolume ${volume} 的回收政策是 Delete。`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
-    `磁碟區（${claim}）的資料會留在 PersistentVolume ${volume}（回收政策 Retain），管理員移除之前都會保留`,
+    `磁碟區（${claim}）的資料會留在 PersistentVolume ${volume}（回收政策 Retain），管理員移除之前都會保留。`,
   "warn.claimDataUnlessRetained": (claim: string) =>
-    `磁碟區（${claim}）的資料會一起刪除；叢集設定成保留時，管理員還能救回`,
+    `磁碟區（${claim}）的資料會一起刪除；叢集設定成保留時，管理員還能救回。`,
   "warn.stillUsed": (name: string, names: string) =>
-    `${names} 仍在讀取 ${name}：刪除後，新的副本無法啟動`,
+    `${names} 仍在讀取 ${name}：刪除後，新的副本無法啟動。`,
   "warn.claimStillMounted": (name: string, names: string) =>
-    `${names} 仍掛載磁碟區（${name}）：沒有副本使用之後，Kubernetes 才會移除`,
-  "warn.ingressOpened": (names: string) => `不再隔離：${names} 會接受任何來源的流量`,
-  "warn.egressOpened": (names: string) => `不再限制：${names} 可以把流量送到任何地方`,
-  "warn.connectionsOpened": (pairs: string) => `恢復允許：${pairs}`,
+    `${names} 仍掛載磁碟區（${name}）：沒有副本使用之後，Kubernetes 才會移除。`,
+  "warn.ingressOpened": (names: string) => `不再隔離：${names} 會接受任何來源的流量。`,
+  "warn.egressOpened": (names: string) => `不再限制：${names} 可以把流量送到任何地方。`,
+  "warn.connectionsOpened": (pairs: string) => `恢復允許：${pairs}。`,
   // 確認
-  "confirm.restartSingle": (name) => `${name} 只有一個副本，重新啟動時可能中斷幾秒。`,
+  "confirm.restartSingle": (name, onlyOneReady) =>
+    `${name} ${onlyOneReady ? "目前只有一個副本就緒" : "只有一個副本"}，重新啟動時可能中斷幾秒。`,
   "confirm.restartNone": (name) => `${name} 目前沒有就緒的副本，重新啟動會替換全部副本。`,
   "confirm.restartRoot": (name) =>
     `${name} 的副本會逐一重新啟動，主要副本最後。只有一個副本的資料庫在重新啟動時會暫停服務。`,
   "confirm.rolling": (name, pods) => `${name} 的 ${pods} 個副本會逐一替換，服務不會中斷。`,
-  "confirm.rollingSingle": (name) => `${name} 只有一個副本，替換時可能中斷幾秒。`,
+  "confirm.rollingSingle": (name, onlyOneReady) =>
+    `${name} ${onlyOneReady ? "目前只有一個副本就緒" : "只有一個副本"}，替換時可能中斷幾秒。`,
   "confirm.rollingNone": (name) => `${name} 的副本會全部替換。`,
   "confirm.env": (removed, added, changed, service) =>
     `在 ${service} ${[
@@ -1910,7 +1919,7 @@ export const zhTW: Messages = {
       .filter(Boolean)
       .join("，")}。`,
   "confirm.data": (removed, added, changed, kind, name) =>
-    `在 ${kind} ${name} ${[
+    `在${latinStart(kind)}${kind} ${name} ${[
       removed && `刪除 ${removed}`,
       changed && `變更 ${changed}`,
       added && `新增 ${added}`,
@@ -1950,7 +1959,8 @@ export const zhTW: Messages = {
   "confirm.addDomain": (host, service) => `${host} 會指向 ${service}。`,
   "confirm.port": (service, from, to) =>
     `${service} 從連接埠 ${from} 改用 ${to}：容器連接埠、健康檢查和 PORT 都會跟著調整，私有位址也會把流量轉送到 ${to}。`,
-  "confirm.image": (service, tag) => `${service} 會改為執行 ${tag}。`,
+  "confirm.image": (service, from, to) => `${service} 的映像檔會從 ${from} 換成 ${to}。`,
+  "confirm.imageTo": (service, to) => `${service} 的映像檔會換成 ${to}。`,
   "confirm.setBuild": (service) =>
     `Zeabur Builder 會用你的儲存庫建置 ${service}，每次建置完成就會上線。`,
   "confirm.setBuildUpload": (service) =>
@@ -1984,15 +1994,18 @@ export const zhTW: Messages = {
     `${service} 不再掛載 ${path}。磁碟區和其中的資料會保留。要釋放空間，請到「物件」刪除對應的磁碟。`,
   "confirm.swapClaim": (service, from, to) =>
     `${service} 會先停止，再改為掛載磁碟區 ${to}（取代 ${from}）並重新啟動，期間會短暫無法使用。`,
-  "confirm.probeSet.readiness": (check, period) =>
-    `${check}成功之前，副本不會收到流量（每 ${period} 秒檢查一次）。`,
-  "confirm.probeSet.liveness": (check, period, failures) =>
-    `${check}連續失敗 ${failures} 次，叢集就會重新啟動容器（每 ${period} 秒檢查一次）。`,
-  "confirm.probeSet.startup": (check, period, failures) =>
-    `${check}成功之前，其他檢查先暫停；失敗 ${failures} 次後，叢集會重新啟動容器（每 ${period} 秒檢查一次）。`,
-  "confirm.probeRemoved.readiness": "移除後，副本一啟動就會收到流量。",
-  "confirm.probeRemoved.liveness": "移除後，叢集不會重新啟動卡住的容器。",
-  "confirm.probeRemoved.startup": "移除後，其他檢查會在容器一啟動就開始。",
+  "confirm.probeSet.readiness": (service, check, period) =>
+    `${check}成功之前，${service} 的副本不會收到流量（每 ${period} 秒檢查一次）。`,
+  "confirm.probeSet.liveness": (service, check, period, failures) =>
+    `${check}連續失敗 ${failures} 次，叢集就會重新啟動 ${service} 的容器（每 ${period} 秒檢查一次）。`,
+  "confirm.probeSet.startup": (service, check, period, failures) =>
+    `${check}成功之前，${service} 的其他檢查先暫停；失敗 ${failures} 次後，叢集會重新啟動容器（每 ${period} 秒檢查一次）。`,
+  "confirm.probeRemoved.readiness": (service) =>
+    `移除就緒檢查後，${service} 的副本一啟動就會收到流量。`,
+  "confirm.probeRemoved.liveness": (service) =>
+    `移除存活檢查後，${service} 的容器卡住時，叢集不會重新啟動。`,
+  "confirm.probeRemoved.startup": (service) =>
+    `移除啟動檢查後，${service} 的容器一啟動，其他檢查就會開始。`,
   "confirm.check.http": (port, path) => `對連接埠 ${port} 的 ${path} 發 GET 請求`,
   "confirm.check.tcp": (port) => `連線到連接埠 ${port} `,
   "confirm.check.grpc": (port) => `連接埠 ${port} 的 gRPC 健康檢查`,
@@ -2000,16 +2013,16 @@ export const zhTW: Messages = {
   "confirm.scale": (name, from, to) => `把 ${name} 從 ${from} 個副本調整為 ${to} 個。`,
   "confirm.scaleTo": (name, to) => `把 ${name} 調整為 ${to} 個副本。`,
   "confirm.scaleZero": (name) => `${name} 會停止，調高副本數之前不會有副本執行。`,
-  "confirm.resources": (pairs) =>
-    `${pairs.map(([label, value]) => `${label} ${value}`).join("，")}。`,
+  "confirm.resources": (service, pairs) =>
+    `${service} 的${pairs.map(([label, value]) => `${latinStart(label)}${label} ${value}`).join("，")}。`,
   "confirm.pullSecrets": (name: string, logins: string) =>
     `${name} 會用 ${logins} 登入 registry 來拉取映像檔。`,
   "confirm.noPullSecrets": (name: string) => `${name} 拉取映像檔時不再登入 registry。`,
   "confirm.yamlAsIs": "Zeabur 會原樣寫入 YAML，你改動的每個欄位都會立即生效。",
-  "confirm.create": (kind, name) => `建立 ${kind} ${name}。`,
+  "confirm.create": (kind, name) => `建立${latinStart(kind)}${kind} ${name}。`,
   "confirm.scheduleTask": (name, service) =>
-    `新增 CronJob ${name}：在從 ${service} 複製的新容器中執行指令。${service} 不會重新啟動。`,
-  "confirm.runTask": (name) => `立即以新的 Job 執行 ${name} 一次，排程不變。`,
+    `新增排程工作 ${name}，在從 ${service} 複製的新容器中執行指令。${service} 不會重新啟動。`,
+  "confirm.runTask": (name) => `立即執行一次 ${name}，排程不變。`,
   "confirm.editTask": (name) =>
     `從下一次執行起，變更 ${name} 的執行時間與方式。正在執行的那次會繼續。`,
   "confirm.pauseTask": (name) =>
@@ -2018,16 +2031,16 @@ export const zhTW: Messages = {
   "confirm.redirect": (host, to) => `把 ${host} 的訪客轉址到 ${to}。`,
   "confirm.redirectOff": (host) => `取消 ${host} 的轉址。`,
   "confirm.envImport": (kind, name, service) =>
-    `${service} 把 ${kind} ${name} 的每個鍵都當成變數讀取，副本會重新啟動。`,
+    `${service} 把${latinStart(kind)}${kind} ${name} 的每個鍵都當成變數讀取，副本會重新啟動。`,
   "confirm.publicPort": (port, name) => `把 ${name} 的連接埠 ${port} 開放到網際網路。`,
   "confirm.publicPortExternal": (port, name, external) =>
     `把 ${name} 的連接埠 ${port} 開放到網際網路，外部連接埠是 ${external}。`,
   "confirm.publicPortOff": (port, name) =>
     `關閉 ${name} 的連接埠 ${port}，叢集外的用戶端將無法再連線。`,
   "confirm.envImportOff": (kind, name, service) =>
-    `${service} 不再讀取 ${kind} ${name} 的鍵，副本會重新啟動。`,
+    `${service} 不再讀取${latinStart(kind)}${kind} ${name} 的鍵，副本會重新啟動。`,
   "confirm.basicAuth": (route) =>
-    `Ingress ${route} 的每個網域都要求輸入密碼。叢集只保存密碼的 bcrypt 雜湊值。`,
+    `Ingress ${route} 的每個網域都會要求輸入密碼。叢集只保存雜湊值，不會保存密碼本身。`,
   "confirm.basicAuthOff": (route) => `Ingress ${route} 不再要求輸入密碼。`,
   "confirm.errorPageHtml": "把專案錯誤頁面寫入頁面伺服器設定檔。",
   "confirm.pageServer": "部署 Error pages 範本當作頁面伺服器，並放入這些頁面。",
@@ -2055,7 +2068,9 @@ export const zhTW: Messages = {
   "confirm.createImageServiceInside": (name) =>
     `用映像檔建立服務 ${name}，只有叢集內的服務能連線。`,
   "confirm.isolates": (name) =>
-    `之後 ${name} 只收發此規則和其他連線規則允許的流量，叢集會擋下其餘流量。`,
+    name
+      ? `之後 ${name} 只收發此規則和其他連線規則允許的流量，叢集會擋下其餘流量。`
+      : "之後叢集會擋下連線規則沒有允許的流量。",
   "confirm.delete": (name: string) => `刪除 ${name}。刪除後無法復原。`,
   "confirm.deleteDatabase": (name: string) =>
     `刪除 ${name} 和其中的資料，無法復原。物件儲存中的備份會保留。`,
@@ -2312,8 +2327,6 @@ export const zhTW: Messages = {
   "reload.hint":
     "變更此服務的環境變數、映像檔或資源，會立即重新部署。服務使用的設定檔或機密變數變更後，要重新啟動才會生效；開啟此選項即可自動重新啟動。",
   "reload.on": "已開啟：服務使用的設定檔或機密變數變更時，無論由誰變更，服務都會重新啟動。",
-  "restart.rule":
-    "變數、映像檔或資源的變更會立即重新部署。設定檔或機密變數變更後，服務要重新啟動才會生效，但開啟自動重新啟動的服務會自動重新啟動。",
   "reload.notInstalled":
     "此叢集未安裝 Reloader，目前不會自動重新啟動。請叢集管理員安裝 Stakater Reloader。",
   "reload.stopped": "Reloader 已安裝但未執行，恢復執行前不會重新啟動。",
@@ -4161,7 +4174,7 @@ export const zhTW: Messages = {
   "form.serviceNameHint": (name) =>
     `留空時使用應用程式標籤或工作負載名稱。Kubernetes 資源名稱仍為 ${name}。`,
   "confirm.serviceName": (name, title) =>
-    `將 ${name} 顯示為 ${title}，Kubernetes 資源名稱維持不變。`,
+    `將 ${name} 顯示為${latinStart(title)}${title}，Kubernetes 資源名稱維持不變。`,
   "confirm.resetServiceName": (name) => `還原 ${name} 的預設顯示名稱。`,
   "part.compute": "運算資源",
   "buildSource.hint": "Zeabur Builder 可以用 Git 儲存庫或你電腦上的資料夾建置此服務。",
@@ -4273,10 +4286,10 @@ export const zhTW: Messages = {
   "confirm.certificateOwn": (host) => `${host} 改用你自己的憑證。`,
   "action.useCertificate": "使用憑證",
   "warn.httpOnlyWildcard": (host) =>
-    `${host} 只有 HTTP：要取得萬用字元網域的憑證，必須選用支援 DNS-01 的簽發者。請叢集管理員新增後，再回來選擇`,
-  "warn.ownCertificate": (host, date) => `${host} 使用你的憑證，${date} 到期，請在此之前更換`,
+    `${host} 只有 HTTP：要取得萬用字元網域的憑證，必須選用支援 DNS-01 的簽發者。請叢集管理員新增後，再回來選擇。`,
+  "warn.ownCertificate": (host, date) => `${host} 使用你的憑證，${date} 到期，請在此之前更換。`,
   "warn.issuerShared": (route, issuer, hosts) =>
-    `${issuer} 也會簽發 ${hosts} 的憑證：Ingress ${route} 的所有網域都用同一個簽發者`,
+    `${issuer} 也會簽發 ${hosts} 的憑證：Ingress ${route} 的所有網域都用同一個簽發者。`,
   "domainCert.open": (host) => `${host} 的憑證`,
   "domainCert.gateway": "此網域使用叢集 Gateway 上設定的憑證，請管理員到 Gateway 更改",
   "domainCert.title": (host) => `${host} 的憑證`,
@@ -4512,17 +4525,17 @@ export const zhTW: Messages = {
   "vars.referenceKept": (source) => `${source} 和其中所有的鍵都會保留，只移除此變數。`,
   "useShared.stop": (name) => `停止讀取 ${name}`,
   "warn.taskImageCopied": (service, image) =>
-    `排程工作使用 ${service} 目前的映像檔 ${image}。之後 ${service} 更換映像檔，排程工作不會跟著更換`,
-  "warn.domainMoved": (host, from, to) => `${host} 從 ${from} 移到自己的路由 ${to}`,
-  "warn.routeDeleted": (route, host) => `${route} 只用於 ${host}，所以會一起刪除`,
+    `排程工作使用 ${service} 目前的映像檔 ${image}。之後 ${service} 更換映像檔，排程工作不會跟著更換。`,
+  "warn.domainMoved": (host, from, to) => `${host} 從 ${from} 移到自己的路由 ${to}。`,
+  "warn.routeDeleted": (route, host) => `${route} 只用於 ${host}，所以會一起刪除。`,
   "warn.permanentRedirect": (host) =>
-    `瀏覽器會記住永久轉址：即使之後取消，曾造訪的訪客在清除快取前，開啟 ${host} 仍會轉到舊的網域`,
-  "warn.publicDatabase": (name) => `${name} 是資料庫：面對網際網路，只剩資料庫自己的密碼保護資料`,
+    `瀏覽器會記住永久轉址。即使之後取消，造訪過 ${host} 的訪客在清除快取前，仍會轉到原本設定的目的地。`,
+  "warn.publicDatabase": (name) => `${name} 是資料庫：面對網際網路，只剩資料庫自己的密碼保護資料。`,
   "warn.publicPortBlocked": (port, policies) =>
-    `連接埠 ${port} 不會有回應：連線規則 ${policies} 不允許來自網際網路的連線。請在此規則中加入一條 ingress 規則，允許連接埠 ${port} 的 ipBlock 0.0.0.0/0`,
+    `連接埠 ${port} 不會有回應：連線規則 ${policies} 不允許來自網際網路的連線。請在此規則中加入一條 ingress 規則，允許連接埠 ${port} 的 ipBlock 0.0.0.0/0。`,
   "warn.publicPort": (port) =>
-    `連接埠 ${port} 會開在節點的位址上。如果節點上已有其他程式占用此連接埠，連接埠會保持關閉`,
-  "warn.passwordOverHttp": (hosts) => `${hosts} 沒有 HTTPS，密碼會以明文在網路上傳送`,
+    `連接埠 ${port} 會開在節點的位址上。如果節點上已有其他程式占用此連接埠，連接埠會保持關閉。`,
+  "warn.passwordOverHttp": (hosts) => `${hosts} 沒有 HTTPS，密碼會以明文在網路上傳送。`,
   "form.healthHint": "叢集在每個副本上執行的檢查：是否接收流量、是否需要重新啟動，以及是否已啟動。",
   "draft.add": "加入變更",
   "draft.pendingHere": "有等待檢查的變更",

@@ -1,6 +1,7 @@
 import { pullSecretsOf } from "@/model/pull-secrets"
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
+import { kindName } from "@/i18n/kind-name"
 import { type OpsOf, type SentencePlan } from "@/components/plan/ops/op"
 
 /** The plan's field changes of one object. */
@@ -57,15 +58,22 @@ export const objectOps: OpsOf<
           isNew(fields, (path) => below(path, `data.${key}`) || below(path, `stringData.${key}`)),
       )
       const list = (items: string[]) => listOf(t, items)
-      return t("confirm.data", list(removed), list(added), list(changed), c.kind, c.name)
+      return t(
+        "confirm.data",
+        list(removed),
+        list(added),
+        list(changed),
+        kindName(t, c.kind),
+        c.name,
+      )
     },
     action: (t) => t("action.saveValues"),
   },
   envImport: {
     sentence: (t, c) =>
       c.remove
-        ? t("confirm.envImportOff", c.kind, c.name, c.workload.name)
-        : t("confirm.envImport", c.kind, c.name, c.workload.name),
+        ? t("confirm.envImportOff", kindName(t, c.kind), c.name, c.workload.name)
+        : t("confirm.envImport", kindName(t, c.kind), c.name, c.workload.name),
     action: (t) => t("action.saveVariables"),
   },
   edit: {
@@ -73,13 +81,14 @@ export const objectOps: OpsOf<
       const logins = c.specOnly ? pullSecretsOf(c.yaml) : undefined
       if (!logins) return t("confirm.yamlAsIs")
       return logins.length > 0
-        ? t("confirm.pullSecrets", c.name, logins.join(t("common.sep")))
+        ? t("confirm.pullSecrets", c.name, t("common.list", logins))
         : t("confirm.noPullSecrets", c.name)
     },
     action: (t) => t("action.saveYaml"),
   },
   create: {
-    sentence: (t, c) => t("confirm.create", c.object?.kind ?? "", c.object?.metadata.name ?? ""),
+    sentence: (t, c) =>
+      t("confirm.create", kindName(t, c.object?.kind ?? ""), c.object?.metadata.name ?? ""),
     action: (t, c, _, risk) => {
       if (c.object?.kind !== "NetworkPolicy" || !risk) return t("action.create")
       return risk.reasons.some((r) => r.reason === "isolates")

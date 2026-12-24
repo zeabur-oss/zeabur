@@ -654,7 +654,11 @@ function Step({
                   <Written write={write} removal={removing !== undefined} />
                 </span>
               )}
-              <KubeWarnings warnings={write.warnings} />
+              {write.warnings?.length ? (
+                <ul className="flex flex-col gap-1">
+                  <KubeWarnings objects={[write]} />
+                </ul>
+              ) : null}
               <Conflicts write={write} onTakeOver={onTakeOver} />
             </li>
           )
