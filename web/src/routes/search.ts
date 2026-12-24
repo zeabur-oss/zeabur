@@ -206,8 +206,8 @@ export const clusterEventsSearch = z.object({
   /** Absent: warnings only. */
   type: choice(["all"]),
   namespace: text,
-  kind: text,
-  reason: text,
+  /** The events of servers, in place of a project's. */
+  kind: choice(["Node"]),
   q: text,
 })
 export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>

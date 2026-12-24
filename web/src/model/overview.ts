@@ -114,27 +114,6 @@ function rolloutShown(rollout: Rollout | undefined, diagnoses: Diagnosis[]): Rol
   return { as: "line", label: lineLabel(rollout) }
 }
 
-/** Plain words for the event reasons people meet most; the reason itself stays beside them. */
-const eventWords = {
-  BackOff: "retrying",
-  Unhealthy: "checkFailed",
-  Killing: "stopping",
-  Failed: "failed",
-  FailedScheduling: "noRoom",
-  FailedMount: "mountFailed",
-  FailedCreate: "createFailed",
-  BackoffLimitExceeded: "gaveUp",
-  Evicted: "evicted",
-  OOMKilling: "outOfMemory",
-} as const
-
-export type EventWord = (typeof eventWords)[keyof typeof eventWords]
-
-export const eventWord = (reason: string | undefined): EventWord | undefined =>
-  reason && Object.hasOwn(eventWords, reason)
-    ? eventWords[reason as keyof typeof eventWords]
-    : undefined
-
 type Gap = Schemas.Gap
 
 /** A project's suggestions: each gap on its own, and one row for every service without a traffic check. */

@@ -336,6 +336,30 @@ pub struct BackupStatus {
     pub destination: Option<String>,
 }
 
+/// `PerconaServerMongoDBRestore`: a backup put into a cluster.
+#[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[kube(
+    group = "psmdb.percona.com",
+    version = "v1",
+    kind = "PerconaServerMongoDBRestore",
+    namespaced,
+    status = "RestoreStatus"
+)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreSpec {
+    /// The cluster it fills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster_name: Option<String>,
+}
+
+/// A restore's status.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct RestoreStatus {
+    /// Where the restore is, in the same words as a backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<BackupState>,
+}
+
 /// Where a backup is. The set may grow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

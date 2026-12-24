@@ -26,8 +26,14 @@ export interface Made {
   detail: string
 }
 
-/** What the deploy makes, and what it asks of the cluster. */
-export function WillBeCreated({ items, needs }: { items: readonly Made[]; needs?: string }) {
+/** What the deploy makes, and what to know about it. */
+export function WillBeCreated({
+  items,
+  notes = [],
+}: {
+  items: readonly Made[]
+  notes?: readonly string[]
+}) {
   const t = useT()
   return (
     <section
@@ -50,9 +56,22 @@ export function WillBeCreated({ items, needs }: { items: readonly Made[]; needs?
           </li>
         ))}
       </ul>
-      {needs ? (
-        <p className="border-t border-v2-border px-5 py-3 type-body text-secondary">{needs}</p>
-      ) : null}
+      {notes.map((note) => (
+        <p key={note} className="border-t border-v2-border px-5 py-3 type-body text-secondary">
+          {note}
+        </p>
+      ))}
     </section>
+  )
+}
+
+/** A link under the button of a form. */
+export const quietLink = "type-body text-secondary hover:text-main"
+
+export function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className={quietLink}>
+      {children}
+    </button>
   )
 }

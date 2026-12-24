@@ -16,6 +16,7 @@ import {
   splitDestination,
   type Database,
 } from "@/model/databases"
+import type { TimeRange } from "@/model/restore-form"
 
 type Change = Schemas.Change
 type EnvEdit = Schemas.EnvEdit
@@ -25,7 +26,7 @@ type Manifest = Record<string, unknown>
 export interface RestorePoint {
   /** The run's name. */
   backup: string
-  /** When the backup finished, if known. */
+  /** When the backup started, if known: writes after it may not be in it. */
   time?: string
   /** What the operator restores: CloudNativePG's backup ID, Percona's destination, a time. */
   from?: string
@@ -33,24 +34,26 @@ export interface RestorePoint {
   target?: string
 }
 
-/** The times a PostgreSQL database can be recovered to: from its oldest backup to its archive's
- * lag before `now`. None when the archive does not run or the window is empty. */
-export function recoveryRange(database: Database, now: Date): { from: Date; to: Date } | undefined {
-  const window = database.backups.recoveryWindow
-  if (database.engine !== "postgresql" || !window) return undefined
-  const from = new Date(window.earliestAt)
-  const to = new Date(now.getTime() - window.lagSeconds * 1000)
-  if (Number.isNaN(from.getTime()) || to <= from) return undefined
-  return { from, to }
+/** The times between which any one can be restored, for a database that archives its log. */
+export function recoveryRange(database: Database): TimeRange | undefined {
+  const { anyTimeFrom, restorableTo } = database.backups.standing
+  if (!anyTimeFrom || !restorableTo) return undefined
+  return { from: new Date(anyTimeFrom), to: new Date(restorableTo) }
 }
 
 /** A time as RFC 3339 in UTC, to the second. */
-export const utcInstant = (time: Date) => time.toISOString().replace(/\.\d{3}Z$/, "Z")
+const utcInstant = (time: Date) => time.toISOString().replace(/\.\d{3}Z$/, "Z")
 
-/** `time` in the viewer's zone as an `<input type="datetime-local">` value, to the second. */
-export function localInput(time: Date): string {
-  const two = (n: number) => String(n).padStart(2, "0")
-  return `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())}T${two(time.getHours())}:${two(time.getMinutes())}:${two(time.getSeconds())}`
+/** `time` as an `<input type="datetime-local">` value, to the second, in UTC or the viewer's zone. */
+export function inputTime(time: Date, utc: boolean): string {
+  const shown = utc ? time : new Date(time.getTime() - time.getTimezoneOffset() * 60_000)
+  return shown.toISOString().slice(0, 19)
+}
+
+/** The time an `inputTime` value says; none while it is not one. */
+export function timeOfInput(text: string, utc: boolean): Date | undefined {
+  const time = new Date(utc ? `${text}Z` : text)
+  return Number.isNaN(time.getTime()) ? undefined : time
 }
 
 /** A point in time as a restore point. */
@@ -61,11 +64,12 @@ export const pointInTime = (time: Date): RestorePoint => {
 
 /** The backups a database can be restored from, newest first. */
 export function restorePoints(database: Database): RestorePoint[] {
+  if (!database.backups.standing.restorableTo) return []
   return database.backups.runs
     .filter((r) => r.outcome === "succeeded" && r.restoreFrom)
     .map((r) => ({
       backup: r.name,
-      time: r.finishedAt ?? r.startedAt ?? undefined,
+      time: r.startedAt ?? undefined,
       from: r.restoreFrom ?? undefined,
     }))
 }

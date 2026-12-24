@@ -2152,25 +2152,22 @@ mod tests {
         assert!(body.contains("events.k8s.io"), "{body}");
     }
 
-    /// Three warnings and a normal event in two namespaces, about a node, a Deployment's pod, a
-    /// pod that is gone and a Deployment.
+    /// Three warnings and two normal events in two namespaces, about a node, a Deployment's pod, a
+    /// pod that is gone, a Deployment and its `ReplicaSet`.
     fn cluster_with_events() -> MemoryCluster {
         let cluster = cluster();
-        let event = |namespace: &str,
-                     r#type: &str,
-                     reason: &str,
-                     kind: &str,
-                     about: &str|
-         -> Event {
-            serde_json::from_value(json!({
-                "metadata": {"name": format!("{about}.{reason}"), "namespace": namespace},
-                "eventTime": Timestamp::now().to_string(),
-                "regarding": {"kind": kind, "name": about, "namespace": namespace, "apiVersion": "v1"},
-                "type": r#type, "reason": reason, "note": format!("Something about {reason}"),
-                "reportingController": "test", "reportingInstance": "test", "action": "x"
-            }))
-            .unwrap()
-        };
+        let event =
+            |namespace: &str, r#type: &str, reason: &str, kind: &str, about: &str| -> Event {
+                serde_json::from_value(json!({
+                    "metadata": {"name": format!("{about}.{reason}"), "namespace": namespace},
+                    "eventTime": Timestamp::now().to_string(),
+                    "regarding": {"kind": kind, "name": about, "apiVersion": "v1",
+                        "namespace": (kind != "Node").then_some(namespace)},
+                    "type": r#type, "reason": reason, "note": format!("Something about {reason}"),
+                    "reportingController": "test", "reportingInstance": "test", "action": "x"
+                }))
+                .unwrap()
+            };
         cluster.update(|s| {
             s.events.clear();
             s.events.insert(
@@ -2183,6 +2180,7 @@ mod tests {
                     event("shop", "Warning", "BackOff", "Pod", "web-5d4f-x"),
                     event("shop", "Warning", "Unhealthy", "Pod", "gone"),
                     event("shop", "Normal", "ScalingReplicaSet", "Deployment", "web"),
+                    event("shop", "Normal", "SuccessfulCreate", "ReplicaSet", "web-5d4f"),
                 ],
             );
             if let Some(shop) = s.objects.get_mut("shop") {
@@ -2208,11 +2206,12 @@ mod tests {
     async fn cluster_events_are_filtered_before_the_limit() {
         let cluster = cluster_with_events();
         for (query, expected) in [
-            ("namespace=default", vec!["vps-1.NodeNotReady"]),
+            ("namespace=default", vec![]),
             ("kind=node", vec!["vps-1.NodeNotReady"]),
+            ("text=node", vec!["vps-1.NodeNotReady"]),
             ("reason=backoff", vec!["web-5d4f-x.BackOff"]),
             ("text=ABOUT%20UNHEALTHY", vec!["gone.Unhealthy"]),
-            ("text=5d4f", vec!["web-5d4f-x.BackOff"]),
+            ("text=5d4f-x", vec!["web-5d4f-x.BackOff"]),
             ("type=warning&namespace=shop&text=scaling", vec![]),
         ] {
             let list = get(&cluster, &format!("/api/v1/cluster/events?{query}")).await;
@@ -2235,7 +2234,7 @@ mod tests {
             "/api/v1/cluster/events?type=warning&namespace=default",
         )
         .await;
-        assert_eq!(warnings["namespaces"], json!(["default", "shop"]));
+        assert_eq!(warnings["namespaces"], json!(["shop"]));
         assert_eq!(warnings["kinds"], json!(["Node", "Pod"]));
         assert_eq!(
             warnings["reasons"],
@@ -2260,6 +2259,7 @@ mod tests {
         let all = services(&get(&cluster, "/api/v1/cluster/events").await);
         assert_eq!(all["web-5d4f-x.BackOff"], "web");
         assert_eq!(all["web.ScalingReplicaSet"], "web");
+        assert_eq!(all["web-5d4f.SuccessfulCreate"], "web");
         assert_eq!(all["gone.Unhealthy"], Value::Null);
         assert_eq!(all["vps-1.NodeNotReady"], Value::Null);
 
@@ -2400,6 +2400,7 @@ mod tests {
         own::<RevealedSecret>(&mut expected);
         own::<zeabur_api::projects::usage::ProjectUsage>(&mut expected);
         own::<zeabur_api::services::metrics::ServiceMetrics>(&mut expected);
+        own::<zeabur_api::services::requests::ServiceRequests>(&mut expected);
         own::<zeabur_api::settings::MetricsStoreSetting>(&mut expected);
         own::<zeabur_api::settings::MetricsStoreChange>(&mut expected);
         own::<zeabur_core::problem::Problem>(&mut expected);
