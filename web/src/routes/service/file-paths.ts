@@ -29,6 +29,10 @@ export function mountOf(mounts: Mount[], path: string): Mount | undefined {
     .reduce<Mount | undefined>((a, m) => (!a || m.path.length > a.path.length ? m : a), undefined)
 }
 
+/** Whether a file of the mount can be saved in place. A save replaces the file, and a file that is
+ * itself a mount cannot be replaced. */
+export const savable = (mount: Mount | undefined) => mount?.readOnly === false && !mount.file
+
 /** `/` and each folder on the way to `path`. */
 export function foldersOf(path: string): { path: string; name: string }[] {
   let at = "/"

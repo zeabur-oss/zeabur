@@ -4,6 +4,7 @@ import {
   foldersOf,
   keyOf,
   outOfReach,
+  savable,
   sourceOf,
   startFolder,
   toLineFeeds,
@@ -78,4 +79,11 @@ test("an edited file keeps its line ends", () => {
   const typed = `${toLineFeeds(original)}c\n`
   expect(withLineEndsOf(original, typed)).toBe("a\r\nb\r\nc\r\n")
   expect(withLineEndsOf("a\n", "a\nb\n")).toBe("a\nb\n")
+})
+
+test("a file is saved in place, unless its mount is read-only or is the file itself", () => {
+  expect(savable(mount("/data"))).toBe(true)
+  expect(savable(mount("/data", { readOnly: true }))).toBe(false)
+  expect(savable(mount("/data/settings.ini", { kind: "claim", file: true }))).toBe(false)
+  expect(savable(undefined)).toBe(false)
 })

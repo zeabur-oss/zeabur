@@ -23,6 +23,7 @@ import {
   keyOf,
   mountOf,
   nameOf,
+  savable,
   sourceOf,
   toLineFeeds,
   withLineEndsOf,
@@ -214,7 +215,7 @@ function PlainFile({ place, files, path, whose, mount, onOpen }: ViewProps & { m
   const why = useGateReason()(useHereGate("openTerminal"))
   // A link may lead to a file of another mount.
   const holder = preview.data ? mountOf(files.mounts, preview.data.path) : mount
-  const edit = holder?.readOnly === false ? original : undefined
+  const edit = savable(holder) ? original : undefined
   return (
     <Shown
       files={files}
