@@ -60,21 +60,26 @@ test("a search finds a component by what it does, and its details open from the 
 
 type Plan = Schemas.ComponentPlan
 
-/** Search past logs, open to install. Every plan and apply of it answers as `changed` says; the
- * requests are kept. */
-async function openLogs(page: Page, changed: (plan: Plan, request: Request) => Plan = (p) => p) {
-  const applied: Request[] = []
-  let latest: Plan | undefined
-  await page.route("**/api/v1/cluster/components/victoria-logs/plan", async (route) => {
-    const response = await route.fetch()
-    const plan = (await response.json()) as Plan
-    latest = changed(plan, route.request())
-    await route.fulfill({ json: latest })
+/** The demo's plan to install `id`. A test answers from it, so no request is open when it ends. */
+async function installPlan(page: Page, id: string): Promise<Plan> {
+  const response = await page.request.post(`/api/v1/cluster/components/${id}/plan`, {
+    data: { action: "install" },
   })
-  await page.route("**/api/v1/cluster/components/victoria-logs/apply", async (route) => {
+  expect(response.ok()).toBe(true)
+  return (await response.json()) as Plan
+}
+
+/** Search past logs, open to install. Every plan and apply of it answers as `changed` says; the
+ * applies are kept. */
+async function openLogs(page: Page, changed: (plan: Plan, request: Request) => Plan = (p) => p) {
+  const plan = await installPlan(page, "victoria-logs")
+  const applied: Request[] = []
+  await page.route("**/api/v1/cluster/components/victoria-logs/plan", (route) =>
+    route.fulfill({ json: changed(plan, route.request()) }),
+  )
+  await page.route("**/api/v1/cluster/components/victoria-logs/apply", (route) => {
     applied.push(route.request())
-    if (latest)
-      await route.fulfill({ json: { plan: changed(latest, route.request()), writes: [] } })
+    return route.fulfill({ json: { plan: changed(plan, route.request()), writes: [] } })
   })
   await page.goto("/cluster/components")
   await page.getByRole("button", { name: "Search past logs" }).click()
@@ -169,12 +174,10 @@ test("a component that K3s installed says who updates it, without a button to ch
 })
 
 test("a removal says what stops and which databases use the component", async ({ page }) => {
-  await page.route("**/api/v1/cluster/capabilities", async (route) => {
-    const response = await route.fetch({
-      headers: { ...route.request().headers(), "if-none-match": "" },
-    })
-    const list = (await response.json()) as Schemas.CapabilityList
-    await route.fulfill({
+  const response = await page.request.get("/api/v1/cluster/capabilities")
+  const list = (await response.json()) as Schemas.CapabilityList
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({
       json: {
         ...list,
         items: list.items.map((capability) =>
@@ -194,14 +197,13 @@ test("a removal says what stops and which databases use the component", async ({
             : capability,
         ),
       },
-    })
-  })
-  await page.route("**/api/v1/cluster/components/cloudnative-pg/plan", async (route) => {
-    // The demo has no install to remove: its install plan stands in for the removal.
+    }),
+  )
+  // The demo has no install to remove: its install plan stands in for the removal.
+  const plan = await installPlan(page, "cloudnative-pg")
+  await page.route("**/api/v1/cluster/components/cloudnative-pg/plan", (route) => {
     const { action } = route.request().postDataJSON() as Schemas.ComponentRequest
-    const response = await route.fetch({ postData: { action: "install" } })
-    const plan = (await response.json()) as Plan
-    await route.fulfill({ json: { ...plan, action, done: action === "install" } })
+    return route.fulfill({ json: { ...plan, action, done: action === "install" } })
   })
   await page.goto("/cluster/components")
   await page.getByRole("button", { name: "PostgreSQL databases" }).click()

@@ -63,9 +63,21 @@ pub struct ComponentUser {
     pub name: String,
     /// Its kind (`Cluster`, `Deployment`).
     pub kind: String,
-    /// The engine, for a database.
+    /// What runs it, for a database.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub engine: Option<Engine>,
+    pub database: Option<UserDatabase>,
+}
+
+/// What runs a database, with the fields of `Database`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserDatabase {
+    /// Its engine.
+    pub engine: Engine,
+    /// The provider (module id).
+    pub provider: String,
+    /// Zeabur shows it and cannot create or change it.
+    pub unmanaged: bool,
 }
 
 /// What uses a component.
@@ -103,7 +115,12 @@ async fn users_of(
 ) -> Result<Option<Vec<ComponentUser>>, ClusterError> {
     let database = PROVIDERS.iter().find(|p| p.module.component == Some(id));
     if let Some(provider) = database {
-        return objects(cluster, &provider.clusters, Some(provider.engine))
+        let database = UserDatabase {
+            engine: provider.engine,
+            provider: provider.module.id.to_owned(),
+            unmanaged: provider.unmanaged,
+        };
+        return objects(cluster, &provider.clusters, Some(&database))
             .await
             .map(Some);
     }
@@ -139,25 +156,25 @@ async fn users_of(
     .map(Some)
 }
 
-fn user(kind: &str, meta: ObjectMeta, engine: Option<Engine>) -> Option<ComponentUser> {
+fn user(kind: &str, meta: ObjectMeta, database: Option<&UserDatabase>) -> Option<ComponentUser> {
     Some(ComponentUser {
         namespace: meta.namespace?,
         name: meta.name?,
         kind: kind.to_owned(),
-        engine,
+        database: database.cloned(),
     })
 }
 
 async fn objects(
     cluster: &dyn Cluster,
     read: &Read,
-    engine: Option<Engine>,
+    database: Option<&UserDatabase>,
 ) -> Result<Vec<ComponentUser>, ClusterError> {
     let found = cluster.list_objects(&read.resource(), None).await?;
     Ok(found
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|object| user(read.kind, object.metadata, engine))
+        .filter_map(|object| user(read.kind, object.metadata, database))
         .collect())
 }
 

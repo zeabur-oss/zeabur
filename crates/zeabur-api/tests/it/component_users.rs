@@ -50,7 +50,8 @@ mod tests {
         assert_eq!(
             answer,
             json!({"known": true, "items": [
-                {"namespace": "shop", "name": "db", "kind": "Cluster", "engine": "postgresql"}]})
+                {"namespace": "shop", "name": "db", "kind": "Cluster",
+                    "database": {"engine": "postgresql", "provider": "cloudnative-pg", "unmanaged": false}}]})
         );
     }
 
