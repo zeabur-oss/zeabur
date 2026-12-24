@@ -150,21 +150,74 @@ test("the drawer that connects a source stays open when the service gets its fir
   await expect(repository).toHaveValue("git@github.com:example/private.git")
 })
 
+/** Serves a project whose services the test changes, as another session would. */
+async function changing(
+  page: Page,
+  project: string,
+  change: (service: Schemas.Service) => Schemas.Service,
+) {
+  await page.route(`**/api/v1/projects/${project}`, async (route) => {
+    const response = await route.fetch()
+    const document = (await response.json()) as Schemas.ProjectDocument
+    await route.fulfill({
+      response,
+      json: { ...document, services: document.services.map(change) },
+    })
+  })
+}
+
 test("a switch nobody touched follows the cluster and stages nothing", async ({ page }) => {
   let auto = false
-  await page.route("**/api/v1/projects/shop", async (route) => {
-    const response = await route.fetch()
-    const project = (await response.json()) as Schemas.ProjectDocument
-    const services = project.services.map((s) =>
-      s.name === "web" ? { ...s, configReload: { ...s.configReload, auto } } : s,
-    )
-    await route.fulfill({ response, json: { ...project, services } })
-  })
+  await changing(page, "shop", (s) =>
+    s.name === "web" && s.configReload ? { ...s, configReload: { ...s.configReload, auto } } : s,
+  )
   const settings = await open(page)
   const reload = settings.getByRole("switch", { name: /^Restart when/ })
   await expect(reload).not.toBeChecked()
   auto = true
   await expect(reload).toBeChecked({ timeout: 15_000 })
+  await expect(review(page)).toBeHidden()
+})
+
+test("a security setting put back follows the cluster again", async ({ page }) => {
+  let podSecurity: Schemas.Service["podSecurity"] = "baseline"
+  await changing(page, "shop", (s) => (s.name === "web" ? { ...s, podSecurity } : s))
+  const settings = await open(page)
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  const choose = async (name: RegExp) => {
+    await security.click()
+    await page.getByRole("option", { name }).click()
+  }
+  await choose(/^Strict/)
+  await expect(review(page)).toBeVisible()
+  await choose(/^Compatible/)
+  await expect(review(page)).toBeHidden()
+  podSecurity = "restricted"
+  await expect(security).toHaveText(/Strict/, { timeout: 15_000 })
+  await expect(review(page)).toBeHidden()
+})
+
+test("the edit of a volume that is gone goes with it", async ({ page }) => {
+  let gone = false
+  await changing(page, "lab", (s) =>
+    s.name === "editor" && gone
+      ? { ...s, containers: s.containers.map((c) => ({ ...c, mounts: [] })) }
+      : s,
+  )
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings#storage")
+  const storage = page.locator("#storage")
+  await storage
+    .getByRole("button", { name: /^Edit \// })
+    .first()
+    .click()
+  const drawer = page.getByRole("dialog")
+  await drawer.getByRole("switch", { name: "Read-only" }).click()
+  await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(review(page)).toBeVisible()
+  gone = true
+  await expect(storage.getByRole("button", { name: /^Edit \// })).toHaveCount(0, {
+    timeout: 15_000,
+  })
   await expect(review(page)).toBeHidden()
 })
 

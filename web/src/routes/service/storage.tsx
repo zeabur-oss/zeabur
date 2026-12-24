@@ -91,7 +91,10 @@ function useVolumeEdits(service: Service, mounts: ReturnType<typeof claimMounts>
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   // Changed and added volumes only; the rest follow the cluster.
-  const [edits, setEdits] = useState<VolumeRow[]>([])
+  const [all, setEdits] = useState<VolumeRow[]>([])
+  // The edit of a volume that is gone goes with it.
+  const mounted = new Set(mounts.map(({ container, mount }) => rowId(container, mount.mountPath)))
+  const edits = all.filter((row) => !row.was || mounted.has(row.id))
   const save = (row: VolumeRow) =>
     setEdits((all) => [
       ...all.filter((r) => r.id !== row.id),
