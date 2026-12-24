@@ -230,9 +230,10 @@ pub fn releases(
     Ok(out)
 }
 
-/// The time from which `releases`, newest first, hold every release; `None` when no revision from
-/// the first to the newest is missing. A release used again keeps its first creation time, so it
-/// does not date the others.
+/// The time from which `releases`, newest first, hold every release.
+///
+/// `None` when no revision from the first to the newest is missing. A release used again keeps its
+/// first creation time, so it does not date the others.
 #[must_use]
 pub fn known_since(releases: &[Release]) -> Option<Timestamp> {
     let held: BTreeSet<i64> = releases
