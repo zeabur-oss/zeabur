@@ -2,18 +2,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
-import EyeIcon from "~icons/ph/eye"
-import EyeSlashIcon from "~icons/ph/eye-slash"
 import PlusIcon from "~icons/ph/plus"
 
-import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
-import * as zeabur from "@/api/zeabur"
 import { objectQuery, type ObjectAddress } from "@/api/queries"
-import { CopyText } from "@/components/copy-text"
 import { EventList } from "@/components/events"
-import { GateTip, useGate } from "@/components/gate"
+import { GateTip } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { RevealValue, type RevealProps } from "@/components/reveal"
 import { YamlView } from "@/components/yaml-view"
 import { useT } from "@/i18n"
 import type { Gate } from "@/components/gate"
@@ -89,68 +85,12 @@ export function CardRow({ label, children }: { label: string; children: ReactNod
   )
 }
 
-/** A Secret's values, read as the person only when they ask. */
-export function useReveal(project: string, name: string) {
-  const revealGate = useGate(project, "readSecrets")
-  const [secret, setSecret] = useState<{
-    pending?: boolean
-    values?: Schemas.RevealedSecret["values"]
-    problem?: ProblemBody
-  }>()
-  const reveal = async () => {
-    setSecret({ pending: true })
-    try {
-      const answer = await zeabur.revealSecret(project, name, { cache: "no-store" })
-      setSecret({ values: answer.values })
-    } catch (error) {
-      setSecret({ problem: toProblem(error) })
-    }
-  }
-  return { secret, reveal, hide: () => setSecret(undefined), revealGate }
-}
-
-export const Mono = ({ text }: { text: string }) => (
-  <span className="min-w-0 truncate type-mono" translate="no">
-    {text}
-  </span>
-)
-
 /** A Secret's value: hidden until the person reveals it. */
 export function RevealRow({ label, ...props }: { label: string } & RevealProps) {
   return (
     <CardRow label={label}>
       <RevealValue {...props} />
     </CardRow>
-  )
-}
-
-interface RevealProps {
-  value: string | undefined
-  reveal: ReturnType<typeof useReveal>
-}
-
-export function RevealValue({ value, reveal: { secret, reveal, hide, revealGate } }: RevealProps) {
-  const t = useT()
-  return (
-    <>
-      <Mono text={value ?? "••••••••"} />
-      {value !== undefined ? (
-        <>
-          <CopyText value={() => value} label={t("common.copy")} />
-          <Button variant="ghost" size="xs" onClick={hide}>
-            <EyeSlashIcon aria-hidden="true" data-icon="inline-start" />
-            {t("db.hide")}
-          </Button>
-        </>
-      ) : (
-        <GateTip gate={revealGate}>
-          <Button variant="ghost" size="xs" loading={secret?.pending} onClick={() => void reveal()}>
-            <EyeIcon aria-hidden="true" data-icon="inline-start" />
-            {t("db.reveal")}
-          </Button>
-        </GateTip>
-      )}
-    </>
   )
 }
 

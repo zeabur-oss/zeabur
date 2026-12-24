@@ -5,7 +5,7 @@ import { deployedTemplatesQuery } from "@/api/queries"
 import { CopyButton } from "@/components/bits"
 import { Problem } from "@/components/problem"
 import { Fact } from "@/components/section"
-import { Mono, RevealValue, useReveal } from "@/components/store-detail"
+import { Mono, RevealValue, useReveal } from "@/components/reveal"
 import { useT } from "@/i18n"
 
 /** The account a template's service was deployed with, and the password Zeabur made for it. */
