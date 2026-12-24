@@ -5719,6 +5719,20 @@ paths:
         required: true
         schema:
           $ref: "#/components/schemas/ProjectName"
+      - name: changes
+        in: query
+        description: |-
+          `true`: only what people and tools changed, without warnings, stops and the writes of the
+          cluster's controllers.
+        required: false
+        schema:
+          type: boolean
+      - name: workload
+        in: query
+        description: Only the entries of this workload, as `Deployment/web`.
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -14755,6 +14769,19 @@ components:
           items:
             $ref: "#/components/schemas/MeasuredPod"
           description: Each workload's pod.
+    ImageChange:
+      type: object
+      description: An image a release replaced.
+      required:
+      - before
+      - after
+      properties:
+        after:
+          type: string
+          description: The image of this release.
+        before:
+          type: string
+          description: The image of the release before.
     ImageInspection:
       type: object
       description: What the image's configuration says, or why it could not be read.
@@ -24827,6 +24854,15 @@ components:
           type: string
           format: date-time
           description: "When: the release's creation, the write, the last event, the termination."
+        changed:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+          description: |-
+            What a release or a write changed, one short sentence for each part, the most telling
+            first: those of the release, or
+            `timeline.changed.<created|replicas|deployed|settings>`. `managedFields` do not say which
+            field a write changed, so a write that is no release is `settings`.
         count:
           type:
           - integer
@@ -24843,6 +24879,11 @@ components:
           items:
             type: string
           description: The fields the manager owns, for a write.
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageChange"
+          description: The images a release replaced.
         kind:
           $ref: "#/components/schemas/EntryKind"
           description: What it records.
@@ -24870,7 +24911,7 @@ components:
         writer:
           oneOf:
           - $ref: "#/components/schemas/Writer"
-            description: Who wrote, for a write.
+            description: Who wrote, for a write, and for a release whose write is still known.
           - type: "null"
     Tool:
       type: string

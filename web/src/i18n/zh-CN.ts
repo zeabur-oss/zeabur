@@ -562,7 +562,17 @@ export const zhCN: Messages = {
   "project.noRoleBody": "管理员可以在“成员”页面为你分配此项目的角色。",
   "project.sections": "项目页面",
   "project.entry.overview": "概览",
+  "project.entry.changes": "变更记录",
   "project.entry.create": "创建服务",
+  "projectChanges.service": "服务",
+  "projectChanges.allServices": "所有服务",
+  "projectChanges.today": "今天",
+  "projectChanges.yesterday": "昨天",
+  "projectChanges.none": "目前没有变更记录",
+  "projectChanges.held": "只显示集群中仍保留的记录",
+  "projectChanges.newestOnly": "只显示最近的变更",
+  "projectChanges.view": "查看",
+  "projectChanges.viewOf": (name: string) => `查看 ${name} 的变更`,
   "project.services": "服务",
   "project.events": "事件",
   "project.noServices": "还没有服务",
@@ -4782,6 +4792,10 @@ export const zhCN: Messages = {
   "sentence.release.setting.containerOrder": () => "容器的顺序",
   "sentence.release.setting.field": (p) =>
     `其他设置 ${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.timeline.changed.created": () => "创建服务",
+  "sentence.timeline.changed.replicas": () => "调整副本数",
+  "sentence.timeline.changed.deployed": () => "部署新版本",
+  "sentence.timeline.changed.settings": () => "变更设置",
   "sentence.timeline.release": (p) =>
     `修订版本 #${p.revision}${p.images ? ` 使用 ${p.images}` : ""}${p.changeCause ? `（${p.changeCause}）` : ""}。`,
   "sentence.timeline.write.zeabur": (p) =>
