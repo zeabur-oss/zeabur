@@ -1162,12 +1162,14 @@ pub fn diagnoses(traces: &[RouteTrace], service: &Service) -> Vec<Diagnosis> {
 }
 
 /// Whether two diagnoses tell one problem: the same cause, whose values differ in nothing but the
-/// address it was found on.
+/// address it was found on. A domain's DNS is a problem of that domain alone.
 fn same_problem(a: &Diagnosis, b: &Diagnosis) -> bool {
+    let shared = a.kind != DiagnosisKind::Domain;
     a.kind == b.kind
         && a.cause.key == b.cause.key
         && a.cause.params.iter().all(|(name, value)| {
-            name == "address" || b.cause.params.get(name).is_none_or(|other| other == value)
+            (shared && name == "address")
+                || b.cause.params.get(name).is_none_or(|other| other == value)
         })
 }
 

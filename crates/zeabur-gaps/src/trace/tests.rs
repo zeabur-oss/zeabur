@@ -377,6 +377,33 @@ fn a_domain_without_a_record_fails_and_one_that_points_elsewhere_warns() {
 }
 
 #[test]
+fn each_domain_without_a_record_is_a_problem_of_its_own() {
+    let mut snapshot = ready(with_status(snapshot(), &json!({"ip": "203.0.113.10"})));
+    let rules = snapshot.ingresses[0]
+        .spec
+        .as_mut()
+        .and_then(|spec| spec.rules.as_mut())
+        .expect("rules");
+    let mut second = rules[0].clone();
+    second.host = Some("www.example.test".to_owned());
+    rules.push(second);
+
+    let project = zeabur_graph::project(&snapshot);
+    let missing = || Resolved::NotFound("no such host".to_owned());
+    let resolved = BTreeMap::from([
+        ("shop.example.test".to_owned(), missing()),
+        ("www.example.test".to_owned(), missing()),
+    ]);
+    let input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
+    let found = diagnoses(&trace(&input, &project.services[0]), &project.services[0]);
+    let addresses: Vec<&str> = found
+        .iter()
+        .map(|d| d.cause.params["address"].as_str())
+        .collect();
+    assert_eq!(addresses, ["shop.example.test", "www.example.test"]);
+}
+
+#[test]
 fn a_new_ingress_without_status_borrows_the_address_of_one_of_its_class() {
     let mut snapshot = snapshot();
     snapshot.ingresses.push(
