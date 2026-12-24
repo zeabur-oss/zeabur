@@ -2014,8 +2014,8 @@ export const en = {
     before
       ? `${names} already fell short of the ${level} security standard before this change.`
       : `${names} ${count === 1 ? "falls" : "fall"} short of the ${level} security standard.`,
-  "warn.podSecurityAllowed": (before: boolean) =>
-    `This project doesn't require it${before ? ", so this change isn't affected" : ""}. To meet the standard, change Security in the service's Settings.`,
+  "warn.podSecurityAllowed":
+    "This project doesn't require it. To meet the standard, change Security in the service's Settings.",
   "warn.podSecurityRefused": (level: string) =>
     `This project requires ${level}, so new replicas won't start. Change Security in the service's Settings first.`,
   "warn.recreated": (names: string, tool: string) =>

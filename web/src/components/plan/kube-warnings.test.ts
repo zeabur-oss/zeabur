@@ -36,14 +36,14 @@ describe("a Pod Security warning", () => {
     const nginx = [object("nginx", [restricted])]
     expect(kubeNotes(zh, nginx, "baseline")).toStrictEqual([
       {
-        text: "nginx 在變更前就沒有達到「嚴格」的安全標準。此專案不要求這項標準，所以不影響這次變更。要達到標準，可以到服務的「設定」調整安全性。",
+        text: "nginx 在變更前就沒有達到「嚴格」的安全標準。此專案不要求這項標準。要達到標準，可以到服務的「設定」調整安全性。",
         health: "idle",
         raw: [restricted],
         open: false,
       },
     ])
     expect(kubeNotes(english, nginx, "baseline")[0]?.text).toBe(
-      "nginx already fell short of the Strict security standard before this change. This project doesn't require it, so this change isn't affected. To meet the standard, change Security in the service's Settings.",
+      "nginx already fell short of the Strict security standard before this change. This project doesn't require it. To meet the standard, change Security in the service's Settings.",
     )
   })
 
@@ -74,7 +74,7 @@ describe("a Pod Security warning", () => {
   })
 
   // The volume may break the level the project does enforce, which the warning does not say.
-  test("does not promise that a change to what the standard reads is let through", () => {
+  test("does not say that the replicas will start, which the warning does not tell", () => {
     const volume = { path: "spec.template.spec.volumes[name=host].hostPath.path", after: "/" }
     const nginx = [object("nginx", [restricted], { changes: [volume] })]
     expect(kubeNotes(zh, nginx, "baseline")[0]?.text).toBe(

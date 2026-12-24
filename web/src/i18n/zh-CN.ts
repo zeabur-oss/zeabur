@@ -1830,8 +1830,7 @@ export const zhCN: Messages = {
     before
       ? `${names} 在变更前就没有达到“${level}”的安全标准。`
       : `${names} 没有达到“${level}”的安全标准。`,
-  "warn.podSecurityAllowed": (before) =>
-    `此项目不要求这项标准${before ? "，所以不影响这次变更" : ""}。要达到标准，可以到服务的“设置”中调整安全性。`,
+  "warn.podSecurityAllowed": "此项目不要求这项标准。要达到标准，可以到服务的“设置”中调整安全性。",
   "warn.podSecurityRefused": (level) =>
     `此项目要求达到“${level}”，所以新的副本会无法启动。请先到服务的“设置”中调整安全性。`,
   "warn.recreated": (names: string, tool: string) =>

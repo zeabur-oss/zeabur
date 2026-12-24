@@ -1836,8 +1836,7 @@ export const zhTW: Messages = {
     before
       ? `${names} 在變更前就沒有達到「${level}」的安全標準。`
       : `${names} 沒有達到「${level}」的安全標準。`,
-  "warn.podSecurityAllowed": (before) =>
-    `此專案不要求這項標準${before ? "，所以不影響這次變更" : ""}。要達到標準，可以到服務的「設定」調整安全性。`,
+  "warn.podSecurityAllowed": "此專案不要求這項標準。要達到標準，可以到服務的「設定」調整安全性。",
   "warn.podSecurityRefused": (level) =>
     `此專案要求達到「${level}」，所以新的副本會無法啟動。請先到服務的「設定」調整安全性。`,
   "warn.recreated": (names: string, tool: string) =>
