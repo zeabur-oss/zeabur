@@ -1,25 +1,28 @@
 import { lazy, Suspense, useId, useState, type ReactNode } from "react"
 import ArrowBendUpRightIcon from "~icons/ph/arrow-bend-up-right"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
-import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
+import ArrowUpRightIcon from "~icons/ph/arrow-up-right"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CertificateIcon from "~icons/ph/certificate"
+import CopyIcon from "~icons/ph/copy"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import GlobeIcon from "~icons/ph/globe"
 import HardHatIcon from "~icons/ph/hard-hat"
 import ListMagnifyingGlassIcon from "~icons/ph/list-magnifying-glass"
 import LockKeyIcon from "~icons/ph/lock-key"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
+import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
-import { CopyButton } from "@/components/bits"
 import { CertificateNote, DnsBlock, DomainTrouble } from "@/components/domain-setup"
 import { useGateReason, type Gate } from "@/components/gate"
 import { useDraft } from "@/components/plan/draft"
 import type { PlanAsk } from "@/components/plan/planner"
-import { AddressState } from "@/components/route-trace"
+import { useAddressState } from "@/components/route-trace"
+import { StatusDot } from "@/components/status"
 import { useSentence, useT, type Translate } from "@/i18n"
+import { copyText } from "@/lib/copy"
 import { createdKey, entrance } from "@/lib/created"
 import { cn } from "@/lib/utils"
 import { isGateway, needsDns, servedByTraefik, withAccess, type DomainEntry } from "@/model/domains"
@@ -30,11 +33,12 @@ import {
   hostUrl,
   routesOf,
   type Endpoint,
+  type Health,
   type Network,
   type PublicRoute,
   type Service,
 } from "@/model/service"
-import { HostForm } from "@/routes/service/domain-form"
+import { HostDialog } from "@/routes/service/domain-form"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,
@@ -67,7 +71,8 @@ interface RowProps {
   route?: Schemas.RouteTraceView
   waiting: ReturnType<Overview["waiting"]["get"]>
   loading: boolean
-  checkedAt: number
+  /** The person asked for a check, and it answered. */
+  checked: boolean
   checking: boolean
   onCheck: (host: string) => void
   dnsOpen: boolean
@@ -101,10 +106,22 @@ export function DomainRow(props: RowProps) {
     name: entry.ingress,
   }
   const workload = { kind: service.kind, name: service.name }
-  if (renaming && host)
-    return (
-      <li className="px-4 py-4">
-        <HostForm
+  return (
+    <>
+      <SettledRow
+        {...props}
+        owner={owner}
+        onRename={() => setRenaming(true)}
+        onRemove={(hostname) =>
+          plan({
+            title: t("title.removeDomain", hostname),
+            service: workload,
+            changes: [{ op: "removeDomain", route: ref, hostname }],
+          })
+        }
+      />
+      {renaming && host ? (
+        <HostDialog
           value={host}
           hint={hint}
           onCancel={() => setRenaming(false)}
@@ -117,21 +134,8 @@ export function DomainRow(props: RowProps) {
             setRenaming(false)
           }}
         />
-      </li>
-    )
-  return (
-    <SettledRow
-      {...props}
-      owner={owner}
-      onRename={() => setRenaming(true)}
-      onRemove={(hostname) =>
-        plan({
-          title: t("title.removeDomain", hostname),
-          service: workload,
-          changes: [{ op: "removeDomain", route: ref, hostname }],
-        })
-      }
-    />
+      ) : null}
+    </>
   )
 }
 
@@ -142,136 +146,136 @@ type SettledProps = RowProps & {
 }
 
 function SettledRow(props: SettledProps) {
-  const { entry, service, network, owner, suffixes, route } = props
-  const { checkedAt, checking, onCheck, dnsOpen } = props
+  const { host } = props.entry
+  const t = useT()
   const id = useId()
-  const { host } = entry
-  const check = route?.domain ?? undefined
+  const check = props.route?.domain ?? undefined
+  const waiting = waitingWords(t, props.waiting, props.service.name)
+  const { ref, said } = useAddressState(props.route, waiting)
   return (
     <li
-      className={cn(
-        "flex min-w-0 flex-col gap-3 px-4 py-3.5",
-        host && entrance(createdKey.domain(host)),
-      )}
+      ref={ref}
+      className={cn("min-w-0", host && entrance(createdKey.domain(host)))}
       data-host={host}
     >
-      <div className="flex min-w-0 items-center gap-x-3 gap-y-1 max-sm:flex-wrap max-sm:items-start">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <HostLink entry={entry} />
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
-            <State {...props} />
-            <Marks entry={entry} owner={owner} check={check} />
-            <Targets entry={entry} endpoints={endpointsOf(network, service)} />
-          </div>
-          <FailedHop route={props.waiting ? undefined : route} />
+      <div className="flex min-h-14 min-w-0 items-center gap-3 px-4 py-2.5">
+        <StatusDot health={said?.health ?? "idle"} />
+        <About {...props} words={said?.text} reachable={said?.health === "ok"} check={check} />
+        <div className="flex shrink-0 items-center gap-1">
+          <NextStep {...props} check={check} health={said?.health} controls={id} />
+          <RowMenu {...props} check={check} />
         </div>
-        {/* On a phone the step is under the text, at its left edge. */}
-        <div className="max-sm:order-last max-sm:-ml-3 max-sm:basis-full">
-          <NextStep {...props} check={check} controls={id} />
-        </div>
-        <RowMenu {...props} check={check} />
       </div>
-      {check ? <DomainTrouble check={check} /> : null}
-      {check && host && dnsOpen ? (
-        <DnsBlock
-          id={id}
-          host={host}
-          check={check}
-          suffixes={suffixes}
-          checkedAt={checkedAt}
-          checking={checking}
-          onCheck={() => onCheck(host)}
-        />
-      ) : null}
+      <UnderRow {...props} id={id} check={check} />
     </li>
   )
 }
 
-function State({ route, waiting, loading, service }: SettledProps) {
-  const t = useT()
-  if (route)
-    return <AddressState route={route} waiting={waitingWords(t, waiting, service.name)} bare />
-  return loading ? <span className="text-secondary">{t("domain.checking")}</span> : null
-}
-
-function HostLink({ entry }: { entry: DomainEntry }) {
-  const t = useT()
-  const { host, https } = entry
-  if (!host) return <span className="text-sm font-medium text-main">{t("net.anyHost")}</span>
-  return (
-    <span className="flex min-w-0 items-center gap-1">
-      {host.includes("*") ? (
-        <span className="min-w-0 text-sm font-medium wrap-anywhere text-main" translate="no">
-          {host}
-        </span>
-      ) : (
-        <a
-          href={hostUrl({ host, https })}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="min-w-0 text-sm font-medium wrap-anywhere text-main hover:underline"
-          translate="no"
-        >
-          {host}
-          <ArrowSquareOutIcon
-            className="ml-1 inline size-3 align-baseline text-tertiary max-sm:hidden"
-            aria-hidden="true"
-          />
-          <span className="sr-only"> {t("common.newTab")}</span>
-        </a>
-      )}
-      <CopyButton value={host} of={host} className="max-sm:hidden" />
-    </span>
-  )
-}
-
-/** What is set for the domain, beside its state. */
-function Marks({
-  entry: { host, https },
-  owner,
+/** Under a domain's line: what is wrong with it, and its DNS record while the block is open. */
+function UnderRow({
+  id,
+  entry: { host },
   check,
-}: {
-  entry: DomainEntry
-  owner?: Schemas.Route
-  check?: Check
-}) {
-  const t = useT()
+  suffixes,
+  checked,
+  checking,
+  onCheck,
+  dnsOpen,
+}: SettledProps & { id: string; check?: Check }) {
+  if (!check || !host) return null
   return (
     <>
-      {check?.setup === "valid" ? <CertificateNote certificate={check.certificate} /> : null}
-      {host && https === false ? (
-        <span className="text-warn-strong">{t("net.noHttps")}</span>
-      ) : https === undefined ? (
-        <span className="text-tertiary">{t("domains.gatewayHttps")}</span>
+      <DomainTrouble check={check} />
+      {dnsOpen ? (
+        <div className="px-4 pb-4 sm:pl-9">
+          <DnsBlock
+            id={id}
+            host={host}
+            check={check}
+            suffixes={suffixes}
+            checked={checked}
+            checking={checking}
+            onCheck={() => onCheck(host)}
+          />
+        </div>
       ) : null}
-      {owner ? <RouteMarks route={owner} host={host} /> : null}
     </>
   )
 }
 
-/** Maintenance first: the domain does not reach the service. */
-function RouteMarks({ route, host }: { route: Schemas.Route; host?: string }) {
+/** The address, its state, and what is set for it. */
+function About(props: SettledProps & { words?: string; reachable: boolean; check?: Check }) {
+  const { entry, owner, service, network, route, waiting, loading, words, reachable, check } = props
   const t = useT()
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <HostLink entry={entry} />
+      <p className="text-xs text-secondary">
+        <span role="status">{words ?? (loading ? t("domain.checking") : null)}</span>
+        {reachable ? <CertificateNote certificate={check?.certificate} /> : null}
+        <Marks entry={entry} owner={owner} endpoints={endpointsOf(network, service)} />
+      </p>
+      <FailedHop route={waiting ? undefined : route} />
+    </div>
+  )
+}
+
+function HostLink({ entry: { host, https } }: { entry: DomainEntry }) {
+  const t = useT()
+  const name = "min-w-0 text-sm font-medium wrap-anywhere text-main"
+  if (!host) return <span className={name}>{t("net.anyHost")}</span>
+  if (host.includes("*"))
+    return (
+      <span className={name} translate="no">
+        {host}
+      </span>
+    )
+  return (
+    <a
+      href={hostUrl({ host, https })}
+      target="_blank"
+      rel="noreferrer noopener"
+      className={cn(name, "w-fit hover:underline")}
+      translate="no"
+    >
+      {host}
+      <span className="sr-only"> {t("common.newTab")}</span>
+    </a>
+  )
+}
+
+/** What is set for the domain, after its state. */
+function Marks({
+  entry,
+  owner,
+  endpoints,
+}: {
+  entry: DomainEntry
+  owner?: Schemas.Route
+  endpoints: Endpoint[]
+}) {
+  const t = useT()
+  const { host, https } = entry
   const set = [
-    { on: route.redirects?.some((r) => r.host === host), word: t("domainAccess.redirects") },
-    { on: route.basicAuth, word: t("domainAccess.protected") },
-    { on: route.ipAllow, word: t("domainAccess.allowed") },
-    { on: route.errorPages, word: t("domainPages.withErrorPages") },
-  ]
+    { on: owner?.redirects?.some((r) => r.host === host), word: t("domainAccess.redirects") },
+    { on: owner?.errorPages, word: t("domainPages.withErrorPages") },
+    { on: owner?.basicAuth, word: t("domainAccess.protected") },
+    { on: owner?.ipAllow, word: t("domainAccess.allowed") },
+  ].flatMap(({ on, word }) => (on ? [word] : []))
   return (
     <>
-      {host && route.maintenance?.includes(host) ? (
-        <span className="text-warn-strong" data-testid="in-maintenance">
+      {host && owner?.maintenance?.includes(host) ? (
+        <span className="ml-3 text-warn-strong" data-testid="in-maintenance">
           {t("domainPages.inMaintenance")}
         </span>
       ) : null}
-      {set.map(({ on, word }) =>
-        on ? (
-          <span key={word} className="text-tertiary">
-            {word}
-          </span>
-        ) : null,
-      )}
+      {host && https === false ? (
+        <span className="ml-3 text-warn-strong">{t("net.noHttps")}</span>
+      ) : null}
+      {set.length > 0 ? (
+        <span className="ml-3 text-tertiary">{set.join(t("common.dot"))}</span>
+      ) : null}
+      <Targets entry={entry} endpoints={endpoints} />
     </>
   )
 }
@@ -280,24 +284,25 @@ function RouteMarks({ route, host }: { route: Schemas.Route; host?: string }) {
 function FailedHop({ route }: { route?: Schemas.RouteTraceView }) {
   const write = useSentence()
   const hop = route?.hops.find((h) => h.status === "failed" && h.step !== "certificate")
-  return hop ? <p className="type-body text-secondary">{write(hop.message)}</p> : null
+  return hop ? <p className="text-xs text-secondary">{write(hop.message)}</p> : null
 }
 
-/** Where the domain sends requests: the port alone, or each path with its port. */
+/** Where the domain sends requests, where it is not all to the service's only port. */
 function Targets({ entry, endpoints }: { entry: DomainEntry; endpoints: Endpoint[] }) {
   const t = useT()
   const [only, ...more] = entry.paths
   const whole = only && more.length === 0 && (only.path ?? "/") === "/" && isPrefix(only)
-  if (whole) return <span className="text-tertiary">{portWords(t, endpoints, only)}</span>
-  return (
-    <ul className="flex w-full flex-wrap gap-x-4 gap-y-0.5 type-body text-tertiary">
-      {entry.paths.map((route, i) => (
-        <li key={`${route.path ?? ""}/${route.backend}/${i}`}>
-          <PathName route={route} /> → {portWords(t, endpoints, route)}
-        </li>
-      ))}
-    </ul>
-  )
+  const ports = endpoints.reduce((sum, e) => sum + e.ports.length, 0)
+  if (whole && ports < 2) return null
+  if (whole) return <span className="ml-3 text-tertiary">{portWords(t, endpoints, only)}</span>
+  return entry.paths.map((route, i) => (
+    <span
+      key={`${route.path ?? ""}/${route.backend}/${i}`}
+      className="ml-3 inline-block text-tertiary"
+    >
+      <PathName route={route} /> → {portWords(t, endpoints, route)}
+    </span>
+  ))
 }
 
 const isPrefix = (route: PublicRoute) => (route.pathType ?? "Prefix") === "Prefix"
@@ -322,21 +327,43 @@ function portWords(t: Translate, endpoints: Endpoint[], route: PublicRoute): str
   return t("net.port", named ? String(named.port) : route.port)
 }
 
-/** One next step: the DNS record while the domain does not point here, else another check. */
-function NextStep(props: SettledProps & { check?: Check; controls: string }) {
-  const { check, route, checking, onCheck, dnsOpen } = props
-  const { host } = props.entry
-  const t = useT()
-  if (!host || !route) return null
+/** One next step: the DNS record while the domain does not point here, the site once it is
+ * reachable, else another check. */
+function NextStep(props: SettledProps & { check?: Check; health?: Health; controls: string }) {
+  const { entry, check, route, dnsOpen, health } = props
+  if (!entry.host || !route) return null
   if (check && (needsDns(check) || dnsOpen)) return <DnsToggle {...props} check={check} />
+  if (health === "progress") return null
+  if (health === "ok" && !entry.host.includes("*"))
+    return <OpenSite host={entry.host} https={entry.https} />
+  return <CheckConnection {...props} host={entry.host} />
+}
+
+function OpenSite({ host, https }: { host: string; https?: boolean }) {
+  const t = useT()
   return (
     <Button
       variant="ghost"
-      size="sm"
-      className="shrink-0"
-      disabled={checking}
-      onClick={() => onCheck(host)}
-    >
+      size="icon-sm"
+      aria-label={t("net.open", host)}
+      nativeButton={false}
+      render={
+        <a href={hostUrl({ host, https })} target="_blank" rel="noreferrer noopener">
+          <ArrowUpRightIcon aria-hidden="true" />
+        </a>
+      }
+    />
+  )
+}
+
+function CheckConnection({
+  host,
+  checking,
+  onCheck,
+}: Pick<RowProps, "checking" | "onCheck"> & { host: string }) {
+  const t = useT()
+  return (
+    <Button variant="ghost" size="sm" disabled={checking} onClick={() => onCheck(host)}>
       {checking ? t("domain.checking") : t("net.checkConnection")}
       <span className="sr-only"> {host}</span>
     </Button>
@@ -355,7 +382,6 @@ function DnsToggle({
     <Button
       variant="ghost"
       size="sm"
-      className="shrink-0"
       aria-expanded={dnsOpen}
       aria-controls={dnsOpen ? controls : undefined}
       onClick={() => onDns(!dnsOpen)}
@@ -365,7 +391,7 @@ function DnsToggle({
       <CaretDownIcon
         aria-hidden="true"
         data-icon="inline-end"
-        className={cn(dnsOpen && "rotate-180")}
+        className={cn("motion-safe:transition-transform max-sm:hidden", dnsOpen && "rotate-180")}
       />
     </Button>
   )
@@ -385,9 +411,8 @@ function RowMenu(props: SettledProps & { check?: Check }) {
         <MenuTrigger
           render={
             <Button
-              variant="muted"
+              variant="ghost"
               size="icon-sm"
-              className="shrink-0"
               aria-label={t("net.actionsFor", host ?? t("net.anyHost"))}
               data-testid="domain-menu"
             />
@@ -438,7 +463,7 @@ const onTraefik = (owner?: Schemas.Route) =>
 type ItemsProps = SettledProps & { check?: Check; onPanel: (panel: Panel) => void }
 
 function MenuItems(props: ItemsProps) {
-  const { entry, owner, service, gate, check, onDns, onPanel } = props
+  const { entry, owner, service, gate, onPanel } = props
   const t = useT()
   const tool = service.provenance.tool
   const closed = useGateReason()(gate)
@@ -446,6 +471,7 @@ function MenuItems(props: ItemsProps) {
   const disabled = reason !== undefined
   return (
     <>
+      {entry.host ? <AddressItems {...props} host={entry.host} /> : null}
       {reason ? <MenuLabel>{reason}</MenuLabel> : null}
       {entry.host ? <HostItems {...props} disabled={disabled} /> : null}
       {onTraefik(owner) ? (
@@ -458,13 +484,32 @@ function MenuItems(props: ItemsProps) {
           {t("ingressAccess.heading")}
         </MenuItem>
       ) : null}
+      {entry.host ? <RemoveItem {...props} host={entry.host} disabled={disabled} /> : null}
+    </>
+  )
+}
+
+/** What anyone can do with the address. */
+function AddressItems(props: ItemsProps & { host: string }) {
+  const { host, route, check, checking, onCheck, onDns } = props
+  const t = useT()
+  return (
+    <>
+      <MenuItem onClick={() => void copyText(host)}>
+        <CopyIcon aria-hidden="true" />
+        {t("net.menu.copy")}
+      </MenuItem>
+      <MenuItem disabled={checking || !route} onClick={() => onCheck(host)}>
+        <PlugsConnectedIcon aria-hidden="true" />
+        {t("net.checkConnection")}
+      </MenuItem>
       {check?.dns === "pointsHere" && !check.shared ? (
         <MenuItem onClick={() => onDns(true)}>
           <ListMagnifyingGlassIcon aria-hidden="true" />
           {t("domain.record")}
         </MenuItem>
       ) : null}
-      {entry.host ? <RemoveItem {...props} host={entry.host} disabled={disabled} /> : null}
+      <MenuSeparator />
     </>
   )
 }
@@ -570,7 +615,7 @@ function PendingRow({ changes, children }: { changes: Schemas.Change[]; children
   const t = useT()
   const draft = useDraft()
   return (
-    <li className="flex min-w-0 items-center justify-between gap-3 px-4 py-3.5">
+    <li className="flex min-w-0 min-h-14 items-center justify-between gap-3 px-4 py-2.5">
       {children}
       <Button variant="ghost" size="sm" onClick={() => draft?.unstage(changes)}>
         <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />

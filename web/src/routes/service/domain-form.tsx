@@ -12,6 +12,15 @@ import { listItems, unreadError } from "@/lib/status"
 import { canIssue } from "@/model/cluster-issuers"
 import { offered, parentOf } from "@/model/gateways"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@zeabur-oss/design-system/components/dialog"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -25,7 +34,8 @@ const isHost = (text: string) => {
 
 export type Choice = Pick<Schemas.AddDomainChange, "certificate" | "parent">
 
-export function HostForm({
+/** Asks for a domain: a new one with `choices`, or another name for the one in `value`. */
+export function HostDialog({
   value,
   hint,
   choices,
@@ -60,66 +70,85 @@ export function HostForm({
     },
   })
   return (
-    <form
-      className="flex flex-wrap items-center gap-2"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void form.handleSubmit()
-      }}
-    >
-      <form.Field name="host">
-        {(f) => (
-          <FormField label={t("net.domain")} hideLabel className="sm:w-72">
-            <Input
-              size="sm"
-              mono
-              placeholder="app.example.com"
-              value={f.state.value}
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- the field opens on request, to be typed in
-              autoFocus
-              onFocus={(event) => event.currentTarget.select()}
-              onChange={(event) => f.handleChange(event.target.value)}
-              onBlur={f.handleBlur}
-            />
-          </FormField>
-        )}
-      </form.Field>
-      <Button type="button" variant="ghost" size="xs" onClick={onCancel}>
-        {t("edit.cancel")}
-      </Button>
-      <form.Subscribe selector={(s) => isHost(s.values.host)}>
-        {(valid) => (
-          <Button type="submit" size="xs" disabled={!valid}>
-            <ReviewWord />
-          </Button>
-        )}
-      </form.Subscribe>
-      {hint ? (
-        <form.Subscribe selector={(s) => s.values.host.trim().toLowerCase()}>
-          {(host) =>
-            isHost(host) && !host.includes("*") ? <div className="w-full">{hint(host)}</div> : null
-          }
-        </form.Subscribe>
-      ) : null}
-      {choices ? (
-        <form.Subscribe selector={(s) => s.values.host.trim().toLowerCase()}>
-          {(host) => {
-            const listeners = offered(gateways, host)
-            const chosen = listeners.includes(gateway) ? gateway : ""
-            return (
-              <>
-                {unread ? <Unusable errors={[unread]} /> : null}
-                <GatewayChoice listeners={listeners} value={chosen} onChange={setGateway} />
-                {chosen ? null : <IssuerChoice host={host} value={issuer} onChange={setIssuer} />}
-              </>
-            )
+    <Dialog open onOpenChange={(open) => (open ? undefined : onCancel())}>
+      <DialogContent>
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit()
           }}
-        </form.Subscribe>
-      ) : null}
-      {choices && drafting ? (
-        <p className="w-full type-meta text-muted-foreground">{t("net.addDomainLater")}</p>
-      ) : null}
-    </form>
+        >
+          <DialogHeader closeLabel={t("common.close")}>
+            <DialogTitle>{choices ? t("net.addDomain") : t("net.menu.edit")}</DialogTitle>
+            {choices ? <DialogDescription>{t("net.addDomainBody")}</DialogDescription> : null}
+          </DialogHeader>
+          <DialogBody>
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
+                <form.Field name="host">
+                  {(f) => (
+                    <FormField label={t("net.domain")}>
+                      <Input
+                        mono
+                        placeholder="app.example.com"
+                        value={f.state.value}
+                        // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog opens to type a name
+                        autoFocus
+                        onFocus={(event) => event.currentTarget.select()}
+                        onChange={(event) => f.handleChange(event.target.value)}
+                        onBlur={f.handleBlur}
+                      />
+                    </FormField>
+                  )}
+                </form.Field>
+                <form.Subscribe selector={(s) => s.values.host.trim().toLowerCase()}>
+                  {(host) =>
+                    !isHost(host) ? (
+                      <p className="type-meta text-secondary">{t("net.wholeDomain")}</p>
+                    ) : hint && !host.includes("*") ? (
+                      hint(host)
+                    ) : null
+                  }
+                </form.Subscribe>
+              </div>
+              {choices ? (
+                <form.Subscribe selector={(s) => s.values.host.trim().toLowerCase()}>
+                  {(host) => {
+                    const listeners = offered(gateways, host)
+                    const chosen = listeners.includes(gateway) ? gateway : ""
+                    return (
+                      <>
+                        {unread ? <Unusable errors={[unread]} /> : null}
+                        <GatewayChoice listeners={listeners} value={chosen} onChange={setGateway} />
+                        {chosen ? null : (
+                          <IssuerChoice host={host} value={issuer} onChange={setIssuer} />
+                        )}
+                      </>
+                    )
+                  }}
+                </form.Subscribe>
+              ) : null}
+              {choices && drafting ? (
+                <p className="type-meta text-secondary">{t("net.addDomainLater")}</p>
+              ) : null}
+            </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+              {t("edit.cancel")}
+            </Button>
+            <form.Subscribe selector={(s) => isHost(s.values.host)}>
+              {(valid) => (
+                <Button type="submit" size="sm" disabled={!valid}>
+                  <ReviewWord />
+                </Button>
+              )}
+            </form.Subscribe>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -143,15 +172,14 @@ function GatewayChoice({
     return { value: l, label: t("net.viaGateway", `${namespace}/${name}`, listener ?? "") }
   })
   return (
-    <div className="flex w-full flex-wrap items-center gap-2">
-      <span className="type-meta w-12 shrink-0 text-muted-foreground">{t("net.routeKind")}</span>
-      <Select
-        size="sm"
-        className="sm:w-72"
-        value={value}
-        onValueChange={(next) => onChange(String(next))}
-        items={[{ value: "", label: t("net.viaIngress") }, ...items]}
-      />
+    <div className="flex flex-col gap-2">
+      <FormField label={t("net.routeKind")}>
+        <Select
+          value={value}
+          onValueChange={(next) => onChange(String(next))}
+          items={[{ value: "", label: t("net.viaIngress") }, ...items]}
+        />
+      </FormField>
       {value ? (
         <span className="type-meta text-muted-foreground">{t("net.gatewayHttps")}</span>
       ) : null}
@@ -177,20 +205,17 @@ function IssuerChoice({
   if (others.length === 0) return null
   const chosen = issuers.find((i) => i.name === (value || data?.default))
   return (
-    <div className="flex w-full flex-wrap items-center gap-2">
-      <span className="type-meta w-12 shrink-0 text-muted-foreground">
-        {t("domainCert.issuer")}
-      </span>
-      <Select
-        size="sm"
-        className="sm:w-72"
-        value={value}
-        onValueChange={(next) => onChange(String(next))}
-        items={[
-          { value: "", label: t("domainCert.defaultIssuer", data?.default ?? "—") },
-          ...others.map((i) => ({ value: i.name, label: i.name })),
-        ]}
-      />
+    <div className="flex flex-col gap-2">
+      <FormField label={t("domainCert.issuer")}>
+        <Select
+          value={value}
+          onValueChange={(next) => onChange(String(next))}
+          items={[
+            { value: "", label: t("domainCert.defaultIssuer", data?.default ?? "—") },
+            ...others.map((i) => ({ value: i.name, label: i.name })),
+          ]}
+        />
+      </FormField>
       {chosen && !canIssue(chosen, host) ? (
         <span className="type-meta text-warn-strong">{t("domainCert.needsDns", chosen.name)}</span>
       ) : null}

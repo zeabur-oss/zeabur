@@ -26,13 +26,13 @@ test("a domain without a record is finished from its block", async ({ page }) =>
   await expect(row).toContainText("No DNS record found")
   const block = page.getByRole("group", { name: `DNS record for ${host}` })
   await expect(block).toContainText("Add this record at your DNS provider")
-  await expect(block.getByRole("textbox")).toHaveCount(3)
-  await expect(block.getByRole("button", { name: "Copy value" })).toBeVisible()
+  for (const name of ["Copy name", "Copy value"])
+    await expect(block.getByRole("button", { name })).toBeVisible()
 
   dns = { dns: "elsewhere", setup: "elsewhere", resolved: ["198.51.100.7"] }
   await block.getByRole("button", { name: "Check again" }).click()
-  await expect(block).toContainText("points to 198.51.100.7 now")
-  await expect(block.getByRole("textbox").last()).toHaveValue("203.0.113.10")
+  await expect(block).toContainText("Now 198.51.100.7")
+  await expect(block).toContainText("203.0.113.10")
 
   dns = { dns: "unknown", setup: "unknown" }
   await block.getByRole("button", { name: "Check again" }).click()
@@ -42,6 +42,20 @@ test("a domain without a record is finished from its block", async ({ page }) =>
   dns = { dns: "pointsHere", setup: "valid", resolved: ["203.0.113.10"] }
   await block.getByRole("button", { name: "Check again" }).click()
   await expect(block).toContainText("Record found")
+})
+
+test("a domain is added in a dialog that says what it still needs", async ({ page }) => {
+  await page.goto(url)
+  const domains = page.getByRole("region", { name: "Domains" })
+  await domains.getByRole("button", { name: "Add domain" }).click()
+  const dialog = page.getByRole("dialog", { name: "Add domain" })
+  await dialog.getByRole("textbox", { name: "Domain" }).fill("new.example.org")
+  await expect(dialog).toContainText("add a record at your DNS provider")
+  await dialog.getByRole("button", { name: "Add to changes" }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(domains.getByRole("listitem").filter({ hasText: "new.example.org" })).toContainText(
+    "New",
+  )
 })
 
 test("every setting of a domain is in its menu, by keyboard on a phone", async ({ page }) => {

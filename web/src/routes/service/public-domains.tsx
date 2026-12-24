@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
-import GlobeIcon from "~icons/ph/globe"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
@@ -25,19 +24,11 @@ import type { stagedDomains } from "@/model/draft"
 import { isLongList } from "@/model/lists"
 import { overviewOf } from "@/model/overview"
 import { endpointsOf, publicRoutesOf, type Network, type Service } from "@/model/service"
-import { Group } from "@/routes/service/group"
-import { HostForm } from "@/routes/service/domain-form"
+import { Group, GroupAction, GroupRow } from "@/routes/service/group"
+import { HostDialog } from "@/routes/service/domain-form"
 import { AddedDomain, DomainRow } from "@/routes/service/domain-row"
 import { Managed } from "@/routes/service/managed"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
 
 type Route = Schemas.RouteTraceView
 
@@ -67,6 +58,7 @@ function openOf(chosen: string | undefined, entries: DomainEntry[], routes: Rout
 function useDomainStates(project: string, service: Service, entries: DomainEntry[], on: boolean) {
   const [chosen, setChosen] = useState<string>()
   const [checking, setChecking] = useState<string>()
+  const [checked, setChecked] = useState<string>()
   const trace = useQuery({ ...traceQuery(project, service.kind, service.name), enabled: on })
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
   const open = openOf(chosen, entries, routes)
@@ -78,6 +70,7 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
     setChecking(host)
     await trace.refetch()
     setChecking(undefined)
+    setChecked(host)
   }
   return {
     trace,
@@ -88,7 +81,7 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
         route,
         waiting: route && waitingOf(service, route),
         loading: trace.isPending,
-        checkedAt: trace.dataUpdatedAt,
+        checked: host !== undefined && checked === host,
         checking: host !== undefined && checking === host,
         onCheck: (name: string) => void check(name),
         dnsOpen: host !== undefined && open === host,
@@ -132,38 +125,35 @@ export function PublicDomains(props: Props) {
       <Group
         id="net-public"
         title={t("net.publicTitle")}
-        count={listed > 0 ? listed : undefined}
         action={listed > 0 ? <AddButton {...props} inHeader /> : undefined}
       >
-        {adding === undefined ? null : (
-          <div className="px-4 py-4">
-            <HostForm
-              value={adding}
-              hint={hint}
-              choices={project}
-              onCancel={onAdded}
-              onReview={(host, choice) => {
-                const workload = { kind: service.kind, name: service.name }
-                plan({
-                  title: t("title.addDomain", host),
-                  changes: [{ op: "addDomain", workload, hostname: host, ...choice }],
-                })
-                states.choose(host)
-                onAdded()
-              }}
-            />
-          </div>
-        )}
         {trace.isError ? (
-          <div className="px-4 py-4">
+          <div className="px-4 py-2.5">
             <Problem error={trace.error} />
           </div>
         ) : null}
-        {idle ? <NoDomain {...props} /> : null}
+        {listed === 0 ? <NoDomain {...props} /> : null}
         {listed > 0 ? (
           <DomainList {...props} entries={entries} hint={hint} stateOf={states.of} />
         ) : null}
       </Group>
+      {adding === undefined ? null : (
+        <HostDialog
+          value={adding}
+          hint={hint}
+          choices={project}
+          onCancel={onAdded}
+          onReview={(host, choice) => {
+            const workload = { kind: service.kind, name: service.name }
+            plan({
+              title: t("title.addDomain", host),
+              changes: [{ op: "addDomain", workload, hostname: host, ...choice }],
+            })
+            states.choose(host)
+            onAdded()
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -172,7 +162,6 @@ function AddButton({
   project,
   service,
   network,
-  adding,
   onAdd,
   inHeader = false,
 }: Props & { inHeader?: boolean }) {
@@ -180,18 +169,19 @@ function AddButton({
   const gate = useGate(project, "changeDomains")
   const managed = service.provenance.tool ?? undefined
   const reachable = endpointsOf(network, service).length > 0
+  const disabled = !reachable || managed !== undefined
   return (
     <Managed tool={managed} gate={gate}>
-      <Button
-        variant={inHeader ? "ghost" : "outline"}
-        size={inHeader ? "xs" : "sm"}
-        className={inHeader ? "-my-1" : undefined}
-        disabled={!reachable || managed !== undefined || adding !== undefined}
-        onClick={onAdd}
-      >
-        <PlusIcon aria-hidden="true" data-icon="inline-start" />
-        {t("net.addDomain")}
-      </Button>
+      {inHeader ? (
+        <GroupAction disabled={disabled} onClick={onAdd}>
+          <PlusIcon aria-hidden="true" className="size-3.5" />
+          {t("net.addDomain")}
+        </GroupAction>
+      ) : (
+        <Button variant="secondary" size="sm" disabled={disabled} onClick={onAdd}>
+          {t("net.addDomain")}
+        </Button>
+      )}
     </Managed>
   )
 }
@@ -240,25 +230,17 @@ function DomainList({
 }
 
 function NoDomain(props: Props) {
-  const { service, network } = props
   const t = useT()
-  const reachable = endpointsOf(network, service).length > 0
+  const reachable = endpointsOf(props.network, props.service).length > 0
   return (
-    <Empty size="inline">
-      <EmptyMedia variant="glyph">
-        <GlobeIcon aria-hidden="true" />
-      </EmptyMedia>
-      <EmptyHeader>
-        <EmptyTitle>{t("net.publicEmpty", service.name)}</EmptyTitle>
-        <EmptyDescription>
-          {reachable ? t("net.publicEmptyBody") : t("net.publicNeedsPrivate")}
-        </EmptyDescription>
-      </EmptyHeader>
-      {reachable ? (
-        <EmptyContent>
-          <AddButton {...props} />
-        </EmptyContent>
-      ) : null}
-    </Empty>
+    <GroupRow
+      title={
+        <span className="font-normal text-secondary">
+          {reachable ? t("net.publicEmpty") : t("net.publicNeedsPrivate")}
+        </span>
+      }
+    >
+      {reachable ? <AddButton {...props} /> : null}
+    </GroupRow>
   )
 }

@@ -1,15 +1,13 @@
 import { Link } from "@tanstack/react-router"
 import { lazy, Suspense, useState, type ReactNode } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CaretUpDownIcon from "~icons/ph/caret-up-down"
-import ShieldPlusIcon from "~icons/ph/shield-plus"
 
 import type { Schemas } from "@/api/client"
 import { networkPresetsQuery, queryClient } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
 import { StatusPill } from "@/components/status"
-import { Group } from "@/routes/service/group"
+import { Group, GroupAction, GroupRow } from "@/routes/service/group"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
@@ -159,22 +157,16 @@ export function Reachability({
         action={
           !gate.open ? (
             <GateTip gate={gate}>
-              <Button variant="ghost" size="xs" className="-my-1">
-                <ShieldPlusIcon aria-hidden="true" data-icon="inline-start" />
+              <GroupAction>
                 {t("reach.addPolicy")}
-                <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
-              </Button>
+                <CaretRightIcon aria-hidden="true" className="size-3.5" />
+              </GroupAction>
             </GateTip>
           ) : (
             <Menu>
-              <MenuTrigger
-                render={
-                  <Button variant="ghost" size="xs" className="-my-1" data-testid="reach-add" />
-                }
-              >
-                <ShieldPlusIcon aria-hidden="true" data-icon="inline-start" />
+              <MenuTrigger render={<GroupAction data-testid="reach-add" />}>
                 {t("reach.addPolicy")}
-                <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
+                <CaretRightIcon aria-hidden="true" className="size-3.5" />
               </MenuTrigger>
               <MenuContent className="w-72">
                 <MenuItem onClick={() => void choose("isolate")}>{t("reach.isolate")}</MenuItem>
@@ -192,8 +184,8 @@ export function Reachability({
       >
         {summary.open ? (
           <>
-            <AllowedAll title={t("reach.in")}>{t("reach.anyIn")}</AllowedAll>
-            <AllowedAll title={t("reach.out")}>{t("reach.anyOut")}</AllowedAll>
+            <GroupRow title={t("reach.in")} sub={t("reach.anyIn")} />
+            <GroupRow title={t("reach.out")} sub={t("reach.anyOut")} />
           </>
         ) : (
           <div className="px-4 py-1.5 text-sm">
@@ -277,7 +269,7 @@ export function Reachability({
           </div>
         )}
       </Group>
-      <p className="type-body text-secondary">{t("reach.cni")}</p>
+      {summary.open ? null : <p className="text-xs text-secondary">{t("reach.cni")}</p>}
       {egress.drawer}
       {problem ? <p className="type-meta text-fail">{problem}</p> : null}
       <ReachDrawer
@@ -290,16 +282,6 @@ export function Reachability({
         via={via}
         onAllow={allow}
       />
-    </div>
-  )
-}
-
-/** A direction no rule limits. */
-function AllowedAll({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5 px-4 py-3">
-      <p className="text-sm font-medium text-main">{title}</p>
-      <p className="type-body text-secondary">{children}</p>
     </div>
   )
 }

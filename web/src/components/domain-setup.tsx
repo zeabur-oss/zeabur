@@ -1,5 +1,7 @@
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import CaretRightIcon from "~icons/ph/caret-right"
+import CheckIcon from "~icons/ph/check"
+import CopyIcon from "~icons/ph/copy"
 
 import type { Schemas } from "@/api/client"
 import { CopyField } from "@/components/copy-field"
@@ -10,8 +12,8 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useI18n, useT, type Translate } from "@/i18n"
-import { formatAgo, formatDate } from "@/lib/format"
-import { cn } from "@/lib/utils"
+import { useCopied } from "@/lib/copy"
+import { formatDate } from "@/lib/format"
 import {
   dnsSetup,
   isSslip,
@@ -33,27 +35,25 @@ const configHealth = {
   unknown: "idle",
 } as const
 
-function stateWords(t: Translate, check: DomainCheck): string {
-  if (check.setup !== "invalid") return t(`domain.${check.setup}`)
-  return check.dns === "missing" ? t("domain.noRecord") : t("domain.cert.failed")
+/** Whether a domain is set up, as a dot and its words. */
+export function useDomainWords() {
+  const t = useT()
+  return ({ setup, dns }: DomainCheck) => {
+    if (setup === "invalid" && dns === "missing")
+      return { health: severity.dnsMissing, text: t("domain.noRecord") }
+    const text = setup === "invalid" ? t("domain.cert.failed") : t(`domain.${setup}`)
+    return { health: configHealth[setup], text }
+  }
 }
 
 /** One line beside a domain: whether it is set up, and its certificate. */
-export function DomainState({
-  check,
-  size = "type-meta",
-}: {
-  check: DomainCheck
-  size?: "type-meta" | "text-sm"
-}) {
-  const t = useT()
+export function DomainState({ check }: { check: DomainCheck }) {
+  const { health, text } = useDomainWords()(check)
   return (
-    <span className={cn("flex flex-wrap items-center gap-x-2 gap-y-0.5 text-secondary", size)}>
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-secondary">
       <span className="flex items-center gap-1.5" role="status">
-        <StatusDot health={configHealth[check.setup]} />
-        <span className={check.setup === "invalid" ? "text-fail-strong" : undefined}>
-          {stateWords(t, check)}
-        </span>
+        <StatusDot health={health} />
+        {text}
       </span>
       <CertificateNote certificate={check.certificate} />
     </span>
@@ -66,7 +66,7 @@ export function CertificateNote({ certificate }: { certificate: DomainCheck["cer
   const { locale } = useI18n()
   if (certificate?.health !== "ok") return null
   return (
-    <span className="text-tertiary">
+    <span className="ml-3 text-tertiary">
       {certificate.notAfter
         ? t("domain.cert.until", formatDate(certificate.notAfter, locale))
         : t("domain.cert.ready")}
@@ -79,11 +79,13 @@ export function CertificateNote({ certificate }: { certificate: DomainCheck["cer
 export function DomainTrouble({ check }: { check: DomainCheck }) {
   const t = useT()
   const certificate = check.certificate
-  const troubled = certificate?.health === "fail" || certificate?.health === "progress"
+  // Without a record there is nothing to issue for yet, and the record is what to fix.
+  const issuing = certificate?.health === "progress" && check.dns !== "missing"
+  const troubled = certificate?.health === "fail" || issuing
   const wrongName = check.readAsAddress && check.dns === "elsewhere"
   if (!wrongName && !troubled) return null
   return (
-    <div className="flex flex-col gap-3 text-sm">
+    <div className="flex flex-col gap-3 px-4 pb-4 text-xs sm:pl-9">
       {wrongName ? (
         <p className="text-secondary">
           {t("domain.sslipName", t("common.list", check.resolved ?? []))}
@@ -142,7 +144,7 @@ export function DnsBlock({
   host,
   check,
   suffixes,
-  checkedAt,
+  checked,
   checking,
   onCheck,
 }: {
@@ -150,51 +152,105 @@ export function DnsBlock({
   host: string
   check: DomainCheck
   suffixes?: readonly string[]
-  /** When the last answer came, in milliseconds. */
-  checkedAt: number
+  /** The person asked for a check, and it answered. */
+  checked: boolean
   checking: boolean
   onCheck: () => void
 }) {
   const t = useT()
-  const { locale } = useI18n()
   const dns = dnsSetup(host, check, suffixes)
   if (dns.as === "name") return null
-  const { title, hint } = dnsStep(t, dns, wildcardFor(host, suffixes))
+  const { title, hint } = dnsStep(t, dns, host, wildcardFor(host, suffixes))
   return (
     <div
       id={id}
       role="group"
       aria-label={t("domain.dnsOf", host)}
-      className="overflow-hidden rounded-lg border border-v2-border"
+      className="divide-y divide-main overflow-hidden rounded-lg border border-main"
     >
-      <div className="flex flex-col gap-4 p-4">
-        <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium text-main">{title}</p>
-          {hint ? <p className="type-body text-secondary">{hint}</p> : null}
-        </div>
-        {dns.records.length > 0 ? <Records records={dns.records} /> : null}
+      <div className="flex flex-col gap-1 px-4 py-3">
+        <p className="text-sm font-medium text-main">{title}</p>
+        {hint ? <p className="text-xs text-secondary">{hint}</p> : null}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-v2-border bg-muted/30 px-4 py-2.5">
+      {dns.records.map((record) => (
+        <RecordCells
+          key={`${record.type}/${record.value}`}
+          record={record}
+          was={dns.as === "elsewhere" ? dns.resolved : undefined}
+        />
+      ))}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-muted px-4 py-2.5">
         <p
           role="status"
-          className="flex min-w-0 flex-1 basis-60 items-start gap-2 type-body text-secondary"
+          className="flex min-w-0 flex-1 basis-48 items-center gap-2 text-xs text-secondary"
         >
-          <span className="flex h-5 shrink-0 items-center">
-            <StatusDot health={checking ? "idle" : foundHealth[dns.as]} />
-          </span>
-          {checking ? (
-            t("domain.checking")
-          ) : (
-            <span>
-              {dnsResult(t, dns)}{" "}
-              <span className="whitespace-nowrap text-tertiary">
-                {t("domain.checkedAgo", formatAgo(new Date(checkedAt).toISOString(), locale))}
-              </span>
-            </span>
-          )}
+          <StatusDot health={checking ? "idle" : foundHealth[dns.as]} />
+          {checking
+            ? t("domain.checking")
+            : checked && dns.as === "missing"
+              ? t("domain.result.stillMissing")
+              : dnsResult(t, dns)}
         </p>
-        <CheckAgain checking={checking} onCheck={onCheck} />
+        <Button size="sm" variant="secondary" disabled={checking} onClick={onCheck}>
+          {t("domain.checkAgain")}
+        </Button>
       </div>
+    </div>
+  )
+}
+
+/** One record, a cell for each value; the name and the value are copied by their whole cell. */
+function RecordCells({ record, was }: { record: DnsRecord; was?: string[] }) {
+  const t = useT()
+  return (
+    <dl className="grid divide-y divide-main sm:grid-cols-dns-record sm:divide-x sm:divide-y-0">
+      <div className="flex gap-3 px-4 py-3 sm:flex-col sm:gap-1">
+        <dt className={cellLabel}>{t("domain.record.type")}</dt>
+        <dd className="type-mono leading-5 text-main" translate="no">
+          {record.type}
+        </dd>
+      </div>
+      <CopyCell label={t("domain.record.name")} value={record.name} />
+      <CopyCell label={t("domain.record.value")} value={record.value} was={was} />
+    </dl>
+  )
+}
+
+const cellLabel = "w-10 shrink-0 text-xs leading-5 text-secondary sm:w-auto"
+
+function CopyCell({ label, value, was }: { label: string; value: string; was?: string[] }) {
+  const t = useT()
+  const { copied, copy } = useCopied()
+  return (
+    <div className="group relative flex min-w-0 items-start gap-3 px-4 py-3 transition-colors hover:bg-v2-surface-hover">
+      <div className="flex min-w-0 flex-1 gap-3 sm:flex-col sm:gap-1">
+        <dt className={cellLabel}>{label}</dt>
+        <dd className="min-w-0 leading-5 wrap-anywhere">
+          <span className="type-mono text-main" translate="no">
+            {value}
+          </span>
+          {was?.length ? (
+            <span className="block text-xs text-secondary">
+              {t("domain.record.now", t("common.list", was))}
+            </span>
+          ) : null}
+        </dd>
+      </div>
+      <button
+        type="button"
+        aria-label={t("domain.record.copy", label)}
+        className="flex shrink-0 items-center gap-1 self-center text-xs text-secondary group-hover:text-main after:absolute after:inset-0"
+        onClick={() => void copy(value)}
+      >
+        {copied ? (
+          <>
+            <CheckIcon aria-hidden="true" className="size-4 text-ok" />
+            <span role="status">{t("common.copied")}</span>
+          </>
+        ) : (
+          <CopyIcon aria-hidden="true" className="size-4" />
+        )}
+      </button>
     </div>
   )
 }
@@ -203,22 +259,38 @@ type DnsRecords = Exclude<DnsSetup, { as: "name" }>
 
 const foundHealth = {
   found: "ok",
-  missing: severity.unreachable,
+  missing: severity.dnsMissing,
   elsewhere: severity.dnsElsewhere,
   unknown: "idle",
 } as const
 
 function dnsStep(
   t: Translate,
-  { as, records }: DnsRecords,
+  dns: DnsRecords,
+  host: string,
   wildcard: string | undefined,
 ): { title: string; hint?: string } {
-  if (records.length === 0) return { title: t("domain.askAdmin") }
-  if (as === "found") return { title: t("domain.step.found", records.length) }
-  const hint = as === "elsewhere" ? t("domain.step.proxied") : undefined
-  if (wildcard) return { title: t("domain.step.wildcard", wildcard), hint }
-  if (as === "elsewhere") return { title: t("domain.step.change", records.length), hint }
-  return { title: t(as === "missing" ? "domain.step.add" : "domain.step.needs", records.length) }
+  if (dns.records.length === 0) return { title: t("domain.askAdmin") }
+  if (dns.as === "elsewhere")
+    return { title: stepTitle(t, dns, wildcard), hint: t("domain.step.proxied") }
+  // A provider that adds the domain itself wants only the part before it.
+  const below = dns.as === "missing" && !wildcard && host.split(".").length > 2
+  return {
+    title: stepTitle(t, dns, wildcard),
+    hint: below ? t("domain.step.name") : undefined,
+  }
+}
+
+const steps = {
+  found: "domain.step.found",
+  missing: "domain.step.add",
+  elsewhere: "domain.step.change",
+  unknown: "domain.step.needs",
+} as const
+
+function stepTitle(t: Translate, { as, records }: DnsRecords, wildcard: string | undefined) {
+  if (wildcard && as !== "found") return t("domain.step.wildcard", wildcard)
+  return t(steps[as], records.length)
 }
 
 function dnsResult(t: Translate, dns: DnsRecords): string {
@@ -228,7 +300,9 @@ function dnsResult(t: Translate, dns: DnsRecords): string {
     case "missing":
       return t("domain.result.missing")
     case "elsewhere":
-      return t("domain.result.elsewhere", t("common.list", dns.resolved))
+      return dns.records.length > 0
+        ? t("domain.result.notYet")
+        : t("domain.result.elsewhere", t("common.list", dns.resolved))
     case "unknown":
       return dns.resolved.length > 0
         ? t("domain.result.unclear", t("common.list", dns.resolved))
@@ -260,17 +334,14 @@ export function DnsHint({
   suffixes?: readonly string[]
 }) {
   const t = useT()
-  if (isSslip(host)) return null
+  if (isSslip(host)) return <p className="type-meta text-secondary">{t("domain.noDns")}</p>
   const wildcard = wildcardFor(host, suffixes)
   if (wildcard) return <p className="type-meta text-secondary">{t("domain.wildcard", wildcard)}</p>
-  const records = recordsFor(host, given)
-  if (records.length === 0)
-    return <p className="type-meta text-secondary">{t("domain.askAdmin")}</p>
+  const known = recordsFor(host, given).length > 0
   return (
-    <div className="flex flex-col gap-2">
-      <p className="type-meta text-secondary">{t("domain.afterAdding", host)}</p>
-      <Records records={records} />
-    </div>
+    <p className="type-meta text-secondary">
+      {known ? t("domain.afterAdding") : t("domain.askAdmin")}
+    </p>
   )
 }
 

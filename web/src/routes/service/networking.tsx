@@ -84,23 +84,25 @@ export function NetworkingTab({
   )
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       {noAddress ? (
         <NoAddress service={service}>{addressForm(true)}</NoAddress>
       ) : (
         <>
-          <PublicDomains
-            project={project}
-            service={service}
-            network={network}
-            staged={staged}
-            suffixes={suffixes}
-            refused={refusedRoutes}
-            adding={adding}
-            onAdd={add}
-            onAdded={() => setAdding(undefined)}
-            plan={planner.plan}
-          />
+          {service.dataStore && undecided ? null : (
+            <PublicDomains
+              project={project}
+              service={service}
+              network={network}
+              staged={staged}
+              suffixes={suffixes}
+              refused={refusedRoutes}
+              adding={adding}
+              onAdd={add}
+              onAdded={() => setAdding(undefined)}
+              plan={planner.plan}
+            />
+          )}
           <ServiceAddresses
             project={project}
             service={service}

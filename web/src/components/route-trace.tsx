@@ -5,8 +5,8 @@ import XCircleFillIcon from "~icons/ph/x-circle-fill"
 
 import type { Schemas } from "@/api/client"
 import { More } from "@/components/bits"
-import { BrowserCheckLine } from "@/components/browser-check"
-import { DomainState } from "@/components/domain-setup"
+import { BrowserCheckLine, useBrowserCheck } from "@/components/browser-check"
+import { DomainState, useDomainWords } from "@/components/domain-setup"
 import { StatusDot } from "@/components/status"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import {
@@ -125,23 +125,41 @@ export function RouteChecks({ route }: { route: Route }) {
   )
 }
 
+/** The state of an address for a row of its own: the dot and the words Overview gives it. `ref`
+ * goes on the row, whose domain the browser checks once it is on screen. */
+export function useAddressState(route: Route | undefined, waiting: string | undefined) {
+  const t = useT()
+  const words = useDomainWords()
+  const lead = route && conclusion(route, waiting)
+  const browser = useBrowserCheck(
+    route?.address ?? "",
+    lead?.kind === "browser" && lead.tls,
+    lead?.kind === "browser",
+  )
+  const said = () => {
+    if (!route || !lead) return undefined
+    if (lead.kind === "browser")
+      return { health: browser.health, text: t(`browserCheck.${browser.state}`) }
+    if (lead.kind === "setup") return words(lead.check)
+    if (waiting) return { health: "idle" as const, text: waiting }
+    return { health: verdict[route.status].health, text: t(verdict[route.status].key) }
+  }
+  return { ref: browser.ref, said: said() }
+}
+
 /** The state of an address in one line, the same on Overview and Networking. */
-export function AddressState({
+function AddressState({
   route,
   waiting,
-  bare,
   onSetup,
 }: {
   route: Route
   waiting?: string
-  /** Leaves out the button that checks again from the browser. */
-  bare?: boolean
   onSetup?: () => void
 }) {
   const t = useT()
   const lead = conclusion(route, waiting)
-  if (lead.kind === "browser")
-    return <BrowserCheckLine address={route.address} tls={lead.tls} bare={bare} />
+  if (lead.kind === "browser") return <BrowserCheckLine address={route.address} tls={lead.tls} />
   if (lead.kind === "verdict")
     return (
       <Verdict
@@ -154,7 +172,7 @@ export function AddressState({
     )
   return (
     <span className="flex flex-wrap items-center gap-x-2">
-      <DomainState check={lead.check} size="text-sm" />
+      <DomainState check={lead.check} />
       {onSetup ? (
         <More onClick={onSetup}>
           {t("verdict.reach.seeDetails")}

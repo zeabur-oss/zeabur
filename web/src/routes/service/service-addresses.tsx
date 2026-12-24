@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type ReactNode } from "react"
-import PlusIcon from "~icons/ph/plus"
+import CaretRightIcon from "~icons/ph/caret-right"
 import WarningIcon from "~icons/ph/warning"
 import XIcon from "~icons/ph/x"
 
@@ -11,7 +11,7 @@ import { useT } from "@/i18n"
 import { addressRows, isOutside, outside, type AddressRow } from "@/model/port-addresses"
 import { isOpened } from "@/model/public-ports"
 import type { Endpoint, OpenedPort, Service } from "@/model/service"
-import { Group } from "@/routes/service/group"
+import { Group, GroupAction, GroupRow } from "@/routes/service/group"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -61,16 +61,13 @@ export function ServiceAddresses({
             title={t("addr.title")}
             action={
               <GateTip gate={gate}>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="-my-1"
+                <GroupAction
                   disabled={openable.length === 0 || managed}
                   onClick={() => setOpening(true)}
                 >
-                  <PlusIcon aria-hidden="true" data-icon="inline-start" />
                   {t("ports.open")}
-                </Button>
+                  <CaretRightIcon aria-hidden="true" className="size-3.5" />
+                </GroupAction>
               </GateTip>
             }
           >
@@ -138,7 +135,7 @@ function OpenService({
   const t = useT()
   return (
     <li className="flex min-w-0 flex-col">
-      <div className="flex min-w-0 items-center gap-3 px-4 pt-3.5">
+      <div className="flex min-w-0 items-center gap-3 px-4 pt-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <span className="truncate text-sm font-medium text-main" translate="no">
             {e.name}
@@ -163,7 +160,7 @@ function OpenService({
         ))}
       </ul>
       {e.ports.some((p) => p.nodePort) ? (
-        <p className="px-4 pb-3.5 type-body text-secondary">{t("addr.nodeHint")}</p>
+        <p className="px-4 pb-3 text-xs text-secondary">{t("addr.nodeHint")}</p>
       ) : null}
     </li>
   )
@@ -206,37 +203,33 @@ function PortRows({
   port: Port
   outside: boolean
 }) {
-  const forwards = p.targetPort && p.targetPort !== String(p.port) ? ` → ${p.targetPort}` : ""
+  // The address already ends in the port, so only another protocol than TCP is worth a word.
+  const protocol = /^(UDP|SCTP)$/.test(p.protocol) ? p.protocol : undefined
   return addressRows(e, p)
     .filter((row) => isOutside(row.kind) === wanted)
-    .map((row) => (
-      <AddressLines key={row.kind} row={row} port={`${p.port}/${p.protocol}${forwards}`} />
-    ))
+    .map((row) => <AddressLines key={row.kind} row={row} protocol={protocol} />)
 }
 
 /** One kind of address of a port with who can use it, or what stands in while it has none. */
-function AddressLines({ row, port }: { row: AddressRow; port: string }) {
+function AddressLines({ row, protocol }: { row: AddressRow; protocol?: string }) {
   const t = useT()
-  return (
-    <li className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
-      {row.pending ? (
-        <span className="text-sm text-main">{t(row.pending.message, row.pending.port)}</span>
-      ) : (
-        row.addresses.map((address) => (
-          <span key={address} className="flex min-w-0 items-center justify-between gap-3">
-            <code className="min-w-0 font-mono text-sm wrap-anywhere text-main" translate="no">
-              {address}
-            </code>
-            <CopyButton value={address} of={address} />
-          </span>
-        ))
-      )}
-      <span className="flex flex-wrap gap-x-3 type-body text-secondary">
-        {t(`addr.${row.kind}`)}
-        <span className="text-tertiary" translate="no">
-          {port}
-        </span>
-      </span>
-    </li>
+  const who = (
+    <>
+      {t(`addr.${row.kind}`)}
+      {protocol ? <span className="ml-3 text-tertiary">{protocol}</span> : null}
+    </>
   )
+  if (row.pending)
+    return (
+      <li>
+        <GroupRow title={t(row.pending.message, row.pending.port)} sub={who} />
+      </li>
+    )
+  return row.addresses.map((address) => (
+    <li key={address}>
+      <GroupRow mono title={address} sub={who}>
+        <CopyButton value={address} of={address} />
+      </GroupRow>
+    </li>
+  ))
 }

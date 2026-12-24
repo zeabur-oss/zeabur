@@ -72,6 +72,7 @@ export const en = {
   "common.status": "Status",
   "common.sep": ", ",
   /** Between a sentence and what follows it, such as a link. */
+  "common.dot": ", ",
   "common.gap": " ",
   /** Whole sentences, one after another. */
   "common.sentences": (sentences: (string | undefined)[]) => sentences.filter(Boolean).join(" "),
@@ -1078,7 +1079,11 @@ export const en = {
     "Zeabur doesn't know the cluster's entry address. Ask your administrator which address to point it at.",
   "domain.wildcard": (wildcard: string) =>
     `${wildcard} already covers this name, so it needs no record of its own.`,
-  "domain.afterAdding": (host: string) => `After you add it, point ${host} here with this record:`,
+  "domain.afterAdding": "After you add it, add a record at your DNS provider too.",
+  "domain.noDns": "This domain needs no DNS setup.",
+  "domain.step.name":
+    "If the provider adds your main domain itself, enter only the part before it as the name.",
+  "domain.record.now": (list: string) => `Now ${list}`,
   "domain.record.type": "Type",
   "domain.record.name": "Name",
   "domain.record.value": "Value",
@@ -1111,12 +1116,14 @@ export const en = {
     n === 1 ? "This record points the domain here" : "These records point the domain here",
   "domain.step.found": (n: number): string =>
     n === 1 ? "This record points the domain here" : "These records point the domain here",
-  "domain.result.missing": "No record found yet. A new record can take a few minutes to appear.",
+  "domain.result.missing": "No record found yet.",
+  "domain.result.stillMissing":
+    "Checked just now, and there is still no record. A new record can take a few minutes to appear.",
+  "domain.result.notYet": "The record does not point to this server yet.",
   "domain.result.elsewhere": (list: string) => `The domain points to ${list} now.`,
   "domain.result.unclear": (list: string) =>
     `The domain points to ${list}. Zeabur OSS can't tell whether that is this cluster.`,
   "domain.result.found": "Record found. The domain points here.",
-  "domain.checkedAgo": (ago: string) => `Checked ${ago}`,
   "net.checkConnection": "Check connection",
   "net.actionsFor": (host: string) => `Actions for ${host}`,
   "net.menu.edit": "Edit domain",
@@ -1324,12 +1331,11 @@ export const en = {
   "vars.keys": (n: number) => plural(n, "key", "keys"),
 
   // Networking
-  "net.publicTitle": "Public domains",
+  "net.publicTitle": "Domains",
   "net.filter": "Filter domains",
   "net.noMatch": "No domain matches.",
   "net.noHttps": "No HTTPS",
-  "net.publicEmpty": (name: string) => `${name} has no public domain yet`,
-  "net.publicEmptyBody": "Add a domain to open this service from a browser.",
+  "net.publicEmpty": "No domain. Only services in the cluster can connect.",
   "net.publicNeedsPrivate":
     "A domain sends requests to the service's private address, so it needs one first.",
   "net.privateEmpty": (name: string) => `${name} has no private address`,
@@ -2602,6 +2608,10 @@ export const en = {
   "data.noChanges": "No changes.",
   "net.addDomain": "Add domain",
   "net.addDomainLater": "The domain takes effect after you click Review changes and apply them.",
+  "net.addDomainBody": "Use this domain, or replace it with your own.",
+  "net.wholeDomain": "Enter a full domain, such as app.example.com",
+  "net.open": (host: string) => `Open ${host}`,
+  "net.menu.copy": "Copy domain",
   "net.domain": "Domain",
   "net.routeKind": "Route",
   "net.viaIngress": "Ingress (default)",
@@ -4568,7 +4578,7 @@ export const en = {
   "trace.title": "Connection checks",
   "trace.reachable": "Reachable",
   "trace.unreachable": "Not reachable",
-  "trace.unverified": "Not verified from inside the cluster",
+  "trace.unverified": "Couldn't confirm that it can be reached",
   "browserCheck.checking": "Checking from your browser…",
   "browserCheck.reachable": "Reachable from your browser",
   "browserCheck.unreachable": "Not reachable from your browser",

@@ -3,7 +3,7 @@ title: Add public domains and HTTPS
 description: Connect a domain to a service, and configure HTTPS certificates, redirects, and visitor passwords.
 ---
 
-When you finish this page, visitors who open `https://app.example.com` see your service, with no certificate warning in the browser. The domain is listed under **Public domains** on the service's **Networking** tab, with its DNS and certificate status beside it.
+When you finish this page, visitors who open `https://app.example.com` see your service, with no certificate warning in the browser. The domain is listed under **Domains** on the service's **Networking** tab, with its DNS and certificate status beside it.
 
 <Figure label="A visitor's request goes from the browser through the domain and an HTTPS certificate to the service">
 <FigFlow>
@@ -33,9 +33,9 @@ When you finish this page, visitors who open `https://app.example.com` see your 
 
 ### Enter the hostname
 
-Open the service's **Networking** tab. Under **Public domains**, click **Add domain** and enter `app.example.com`. Enter only the hostname, without `https://`, a port, or a path.
+Open the service's **Networking** tab. Under **Domains**, click **Add domain** and enter `app.example.com`. Enter only the hostname, without `https://`, a port, or a path.
 
-![The Add domain field with app.example.com entered and a preview of the DNS records to add below it](../images/shots/domain-add.avif)
+![The Add domain dialog with app.example.com entered, saying that a DNS record is still needed](../images/shots/domain-add.avif)
 
 If the cluster has multiple issuers, the form shows an **Issuer** field. Keep the default or choose another issuer. If the domain can't get a certificate, the change review warns that it'll use HTTP only.
 
@@ -57,7 +57,7 @@ The form has no port field. Zeabur OSS reuses the service's existing route, If i
 
 ### Configure DNS
 
-In the domain's row, **Set up DNS** shows the record to add. It opens by itself while no record is found. Add the record at your DNS provider, using the copy button next to **Type**, **Name**, and **Value**:
+In the domain's row, **Set up DNS** shows the record to add. It opens by itself while no record is found. Add the record at your DNS provider, clicking **Name** and **Value** to copy them:
 
 - Use `A` when the destination is an IPv4 address.
 - Use `AAAA` when the destination is an IPv6 address.
@@ -206,7 +206,7 @@ For domain changes you haven't applied yet, click **Undo** in the row, or click 
 
 ## Verify the result
 
-In the service's **Networking** tab, under **Public domains**, each domain's row shows whether it's reachable, its certificate, and the port it sends requests to. It also shows **Redirects** when it has a redirect, **Password protected** when a password is set, and **Some IPs only** when an allow list is set. To test it again, click **Check connection**. The service's **Overview** tab shows the same status.
+In the service's **Networking** tab, under **Domains**, each domain's row shows whether it's reachable and, once it is, how long its certificate is valid. A service with more than one port also shows the port the domain uses. It also shows **Redirects** when it has a redirect, **Password protected** when a password is set, and **Some IPs only** when an allow list is set. To test it again, click **Check connection** in the row or in its **⋯** menu. The service's **Overview** tab shows the same status.
 
 ## Troubleshooting
 
