@@ -32,9 +32,11 @@
 //! and failing reason, read from its workloads, ReplicaSets and pods only (seven LISTs per
 //! project, at most eight projects at a time), so a navigation list or a home page can say which
 //! service fails in which project without fetching every project's document, environment variables
-//! included. Namespaces that are not adopted get neither: there may be hundreds. A project whose
-//! workloads kube-apiserver refuses (`403`) is marked `read: refused`, from the same read, so
-//! the interface can leave it out; any other failure is `read: failed`, without counts.
+//! included. Two more LISTs per project, its Ingresses and `HTTPRoute`s, give the domains, and the
+//! objects already read say when it last changed. Namespaces that are not adopted get neither:
+//! there may be hundreds. A project whose workloads kube-apiserver refuses (`403`) is marked `read:
+//! refused`, from the same read, so the interface can leave it out; any other failure is `read:
+//! failed`, without counts.
 //!
 //! [k8s-concepts]: https://kubernetes.io/docs/reference/using-api/api-concepts/
 
@@ -62,6 +64,7 @@ mod owners;
 pub mod placement;
 pub mod private_address;
 pub mod project_isolation;
+mod public_domains;
 pub mod recommendations;
 pub mod source_upload;
 pub mod storage;
@@ -71,6 +74,7 @@ pub mod volume_backups;
 pub mod volume_restores;
 pub mod writes;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -80,6 +84,7 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
 use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, id};
@@ -121,6 +126,15 @@ pub(crate) async fn list(
         }
         ApiError::from(problem)
     })?;
+    let mut created: BTreeMap<String, Timestamp> = namespaces
+        .iter()
+        .filter_map(|n| {
+            Some((
+                n.metadata.name.clone()?,
+                n.metadata.creation_timestamp.as_ref()?.0,
+            ))
+        })
+        .collect();
     let mut items: Vec<ProjectSummary> = namespaces
         .into_iter()
         .filter_map(|namespace| {
@@ -153,7 +167,8 @@ pub(crate) async fn list(
     let read: Vec<(usize, _)> = futures_util::stream::iter(adopted)
         .map(|(i, name)| {
             let cluster = Arc::clone(&cluster);
-            async move { (i, workloads_of(cluster, name, now).await) }
+            let created = created.remove(&name);
+            async move { (i, workloads_of(cluster, name, created, now).await) }
         })
         .buffered(HEALTH_CONCURRENCY)
         .collect()
@@ -204,8 +219,9 @@ async fn can_create(cluster: &dyn Cluster) -> zeabur_model::AccessReview {
     zeabur_model::AccessReview::from(cluster.review_access(&request).await)
 }
 
-/// The health counts of `project`'s services and databases, and each service's health, from
-/// its workloads, pods, builds and database objects.
+/// The health counts of `project`'s services and databases, each service's health, and when one
+/// last changed, from its workloads, pods, builds and database objects; and its domains. `created`
+/// is when the project was.
 ///
 /// # Errors
 ///
@@ -213,14 +229,24 @@ async fn can_create(cluster: &dyn Cluster) -> zeabur_model::AccessReview {
 async fn workloads_of(
     cluster: Arc<dyn Cluster>,
     project: String,
+    created: Option<Timestamp>,
     now: Timestamp,
 ) -> Result<ProjectWorkloads, Status> {
-    let (objects, databases) = futures_util::join!(
+    let (objects, databases, domains) = futures_util::join!(
         cluster.namespace_workloads(&project),
         databases::read_found(cluster.as_ref(), &[], &project, |_| true),
+        public_domains::read(cluster.as_ref(), &project),
     );
     let objects = objects.map_err(crate::views::status_of)?;
     let (snapshot, mut errors) = snapshot(objects, now);
+    // What a controller made changes with the object that controls it.
+    let changed = zeabur_graph::workloads(&snapshot)
+        .into_iter()
+        .map(zeabur_graph::Workload::meta)
+        .filter(|meta| !controlled(meta))
+        .filter_map(zeabur_timeline::last_change)
+        .chain(created)
+        .max();
     let mut projection = zeabur_graph::project(&snapshot);
     if !projection.services.is_empty() {
         errors.extend(
@@ -228,14 +254,14 @@ async fn workloads_of(
                 .await,
         );
     }
-    let databases = match databases {
+    let (databases, database_changed) = match databases {
         Ok(found) => {
             errors.extend(found.errors);
-            found.items
+            (found.items, found.changed_at)
         }
         Err(error) => {
             errors.push(crate::views::status_of(error));
-            Vec::new()
+            (Vec::new(), None)
         }
     };
     let services = projection
@@ -252,8 +278,17 @@ async fn workloads_of(
     Ok(ProjectWorkloads {
         health,
         services: services.map(service_summary).collect(),
+        domains: domains.map_err(crate::views::status_of).into(),
+        changed_at: changed.max(database_changed),
         errors,
     })
+}
+
+/// Whether another object controls it.
+fn controlled(meta: &ObjectMeta) -> bool {
+    zeabur_graph::OwnerGraph::references(meta)
+        .iter()
+        .any(|owner| owner.controller == Some(true))
 }
 
 /// Whether a database controls the service's workload.
@@ -293,7 +328,7 @@ fn service_summary(service: &zeabur_model::Service) -> ServiceSummary {
 /// Builds the projection's input from what the cluster returned, as of `now` (the server's
 /// clock). Secrets arrive without values; only their key counts travel on.
 pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Status>) {
-    let mut secret_key_counts = std::collections::BTreeMap::new();
+    let mut secret_key_counts = BTreeMap::new();
     let secrets = objects
         .secrets
         .into_iter()

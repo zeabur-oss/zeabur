@@ -302,6 +302,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn projects_list_names_the_main_domain_first_and_the_last_change() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.ingresses = serde_json::from_value(json!([
+                {"metadata": {"name": "api", "namespace": "shop"}, "spec": {
+                    "tls": [{"hosts": ["api.shop.example.com"]}],
+                    "rules": [{"host": "api.shop.example.com"}, {"host": "*.shop.example.com"}]}},
+                {"metadata": {"name": "web", "namespace": "shop"}, "spec": {
+                    "rules": [{"host": "shop.example.com"}]}},
+            ]))
+            .unwrap();
+            let web = &mut shop.deployments[0].metadata;
+            web.managed_fields = serde_json::from_value(json!([
+                {"manager": "zeabur", "operation": "Apply", "time": "2026-12-01T09:42:00Z"},
+                {"manager": "kube-controller-manager", "operation": "Update",
+                    "subresource": "status", "time": "2026-12-02T00:00:00Z"},
+            ]))
+            .unwrap();
+        });
+        let list = get(&cluster, "/api/v1/projects").await;
+        let shop = &list["items"][0]["workloads"];
+        assert_eq!(
+            shop["domains"]["items"],
+            json!([
+                {"host": "shop.example.com", "url": "http://shop.example.com"},
+                {"host": "api.shop.example.com", "url": "https://api.shop.example.com"},
+            ])
+        );
+        assert_eq!(shop["changedAt"], "2026-12-01T09:42:00Z");
+    }
+
+    #[tokio::test]
     async fn projects_list_marks_a_refused_project_unreadable_and_a_failed_one_unread() {
         let cluster = cluster();
         cluster.update(|s| {

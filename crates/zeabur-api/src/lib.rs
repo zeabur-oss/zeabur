@@ -219,6 +219,7 @@ macro_rules! handlers {
             cluster::nodes,
             cluster::nodes_head,
             cluster::usage::get,
+            cluster::project_usage::get,
             cluster::health,
             cluster::upgrades,
             cluster::events,
