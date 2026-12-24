@@ -1,4 +1,4 @@
-import { expect, test as base } from "@playwright/test"
+import { expect, test as base, type Page } from "@playwright/test"
 
 declare global {
   interface Window {
@@ -32,5 +32,15 @@ export const test = base.extend<{ cspViolations: string[] }>({
     { auto: true },
   ],
 })
+
+/** Opens the list of a service's replicas from its header. */
+export async function openReplicas(page: Page) {
+  await page
+    .locator("main header")
+    .first()
+    .getByRole("button", { name: /replicas? ready$/ })
+    .click()
+  return page.getByRole("dialog", { name: "Replicas" })
+}
 
 export { expect }

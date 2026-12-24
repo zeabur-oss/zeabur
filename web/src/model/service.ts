@@ -168,6 +168,28 @@ export interface PodFacts {
   lastExit?: { code: number; finished?: string }
 }
 
+/** The latest end of a container's earlier run: what the pod last restarted for. */
+export function lastStop(
+  pod: Pod,
+): { code: number; reason?: string; finished?: string } | undefined {
+  const last = (pod.containerStatuses ?? [])
+    .flatMap((c) => (c.lastTermination ? [c.lastTermination] : []))
+    .toSorted((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0]
+  return last
+    ? {
+        code: last.exitCode,
+        reason: last.reason ?? undefined,
+        finished: last.finishedAt ?? undefined,
+      }
+    : undefined
+}
+
+/** Whether a container of the pod runs now, so a terminal can open in it. */
+export const podRuns = (pod: Pod): boolean =>
+  pod.ready ||
+  (pod.phase === "Running" &&
+    (pod.containerStatuses ?? []).some((c) => !c.init && !c.waiting && !c.terminated))
+
 /** A replica's name without its service's: what differs between the rows of one service. */
 export function shortPodName(service: { kind: string }, pod: Pick<Pod, "name">): string {
   const generated = service.kind === "Deployment" || service.kind === "DaemonSet"
@@ -179,7 +201,7 @@ export type ReasonWord = Schemas.PodCause
 export const isTask = (kind: string) => kind === "Job" || kind === "CronJob"
 
 /** Whether a pod runs, how often it restarted and how its last failed run ended. */
-export function podFacts(pod: Pod): PodFacts {
+function podFacts(pod: Pod): PodFacts {
   const ended = (pod.containerStatuses ?? [])
     .map((c) => c.lastTermination)
     .filter((t): t is NonNullable<typeof t> => !!t && t.exitCode !== 0)

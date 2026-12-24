@@ -1143,6 +1143,21 @@ export const en = {
   "pod.logsOf": (pod: string) => `Logs of ${pod}`,
   "pod.terminalOf": (pod: string) => `Terminal of ${pod}`,
   "pod.filesOf": (pod: string) => `Files of ${pod}`,
+  "replicas.count": (n: number) => plural(n, "replica", "replicas"),
+  "replicas.ready": (ready: number, desired: number) =>
+    `${ready} of ${desired === 1 ? "1 replica" : `${desired} replicas`} ready`,
+  "replicas.oneServer": (server: string) => `All on ${server}`,
+  "replicas.servers": (n: number) => `On ${n} servers`,
+  "replicas.nearLimit": (memory: string) => `${memory}, near its limit`,
+  "replicas.lastExit": (n: number, code: number, ago?: string) =>
+    `Restarted ${plural(n, "time", "times")}, last${ago ? ` ${ago}` : ""} after exit code ${code}`,
+  "replicas.lastOutOfMemory": (n: number, _code: number, ago?: string) =>
+    `Restarted ${plural(n, "time", "times")}, last${ago ? ` ${ago}` : ""} because it went over its memory limit`,
+  "replicas.previousLogs": "Logs from before the restart",
+  "replicas.more": (pod: string) => `More for ${pod}`,
+  "replicas.restart": "Restart replica",
+  "replicas.copyName": "Copy full name",
+  "replicas.yaml": "View YAML",
   "resources.title": "Resources",
   "resources.hint":
     "Reserved amounts and maximums from the replica template. Usage needs metrics-server.",
@@ -1211,7 +1226,7 @@ export const en = {
   "dock.count": (count: number) => (count === 1 ? "1 terminal" : `${count} terminals`),
   "dock.emptyTitle": "No terminal open",
   "dock.emptyBody":
-    "Each replica on a service's Overview has a Terminal button. You can also open one from search.",
+    "The replica count at the top of a service's page lists its replicas, each with a Terminal button. You can also open one from search.",
   "dock.gone": "This service is no longer in the project.",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
@@ -2384,6 +2399,7 @@ export const en = {
   "toast.managedGit": (tool: string) => `Change it in the Git repository ${tool} syncs from.`,
   "title.env": (service: string) => `Variables for ${service}`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
+  "title.restartReplica": (replica: string) => `Restart replica ${replica}`,
   "title.restart": (service: string) => `Restart ${service}`,
   "title.measure": (service: string) => `Measure the use of ${service}`,
   "title.configReload": (service: string) => `Auto-restart ${service}`,
