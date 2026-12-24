@@ -3,9 +3,9 @@
 //!
 //! # Since when
 //!
-//! The kubelet keeps one termination for each container, and events last an hour unless they
-//! repeat, so the first failure can be older than what is still known. `since` is the earliest
-//! failure on record of the replicas that fail now.
+//! The kubelet keeps one termination for each container, so the first failure can be older than
+//! what is still known. `since` is the earliest failure on record of the replicas that fail now.
+//! Warning events are not read: one can be about an earlier problem that is over.
 //!
 //! # What changed before
 //!
@@ -17,7 +17,6 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
-use zeabur_gaps::Event;
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, Pod};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -158,17 +157,12 @@ fn stopped(status: &ContainerStatusSummary) -> Option<&ContainerTermination> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Since {
     at: Timestamp,
-    /// Nothing failed before it: an event says when it first happened, or it is the first stop.
+    /// Nothing failed before it: it is the first stop.
     first: bool,
 }
 
 /// Since when `pod` fails. A container that keeps restarting fails also while it is ready.
-fn failing_since(
-    pod: &PodSummary,
-    snapshot: &Snapshot,
-    events: &[Event],
-    now: Timestamp,
-) -> Option<Since> {
+fn failing_since(pod: &PodSummary, snapshot: &Snapshot, now: Timestamp) -> Option<Since> {
     let failing: Vec<_> = pod
         .container_statuses
         .iter()
@@ -192,29 +186,9 @@ fn failing_since(
             .or(pod.created_at)?;
         return Some(Since { at, first: true });
     };
-    let warned = events
-        .iter()
-        .filter(|event| event.kind == "Warning")
-        .filter(|event| {
-            event
-                .regarding
-                .as_ref()
-                .is_some_and(|r| r.kind == "Pod" && r.name == pod.name)
-        })
-        // The container ran, so a warning about the pod's start is over, and one about a container
-        // that works says nothing of this failure.
-        .filter(|event| {
-            event
-                .container()
-                .is_some_and(|name| failing.iter().any(|status| status.name == name))
-        })
-        .filter_map(|event| event.first_seen)
-        // An earlier Pod of a StatefulSet had the same name.
-        .filter(|seen| pod.created_at.is_none_or(|created| *seen >= created))
-        .min();
     Some(Since {
-        at: warned.map_or(at, |warned| warned.min(at)),
-        first: warned.is_some() || restarts <= 1,
+        at,
+        first: restarts <= 1,
     })
 }
 
@@ -506,7 +480,7 @@ pub(crate) async fn of_service(
     let now = Timestamp::now();
     let since = pods
         .iter()
-        .filter_map(|pod| failing_since(pod, &read.snapshot, &read.events, now))
+        .filter_map(|pod| failing_since(pod, &read.snapshot, now))
         .min_by_key(|since| since.at);
     let (changes, just_before, rollback) = before(
         entries,
@@ -644,7 +618,7 @@ mod tests {
             .unwrap(),
             None,
         );
-        let since = failing_since(&pod, &Snapshot::default(), &[], at(122));
+        let since = failing_since(&pod, &Snapshot::default(), at(122));
         assert_eq!(
             since,
             Some(Since {
