@@ -11,7 +11,7 @@ import { Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { isNotInstalled, isRefused, resourceOf } from "@/lib/status"
-import { failedBefore, worstPod, type Pod, type Service } from "@/model/service"
+import { failedBefore, logContainers, worstPod, type Pod, type Service } from "@/model/service"
 import { useLogStream } from "@/routes/service/log-stream"
 import {
   ContainerPicker,
@@ -88,7 +88,7 @@ export function LogsTab(props: LogsProps) {
 }
 
 function useContainer(source: LogSource, pod: Pod, asked?: string) {
-  const containers = pod.containers.length > 0 ? pod.containers : source.containers
+  const containers = logContainers(pod, source.containers)
   const [picked = asked, setContainer] = useState<string>()
   const container = picked && containers.includes(picked) ? picked : containers[0]
   return { containers, container, setContainer }
