@@ -38,10 +38,13 @@ use zeabur_kube::DynamicObject;
 
 use self::crd::{
     BackupSettings, BackupState, ClusterState, ConditionStatus, ConditionType,
-    PerconaServerMongoDB, PerconaServerMongoDBBackup, Storage, User,
+    PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, Storage, User,
 };
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
-use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
+use crate::database_standing::Standing;
+use crate::databases::{
+    self, AppUser, Backups, Connection, Database, Engine, RestoreStage, State, Store,
+};
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
@@ -49,7 +52,7 @@ pub static MODULE: Module = Module {
     id: "percona-server-mongodb",
     component: Some("percona-mongodb"),
     capability: "mongodb",
-    reads: &[CLUSTERS, BACKUPS],
+    reads: &[CLUSTERS, BACKUPS, RESTORES],
     http: &[],
 };
 
@@ -266,6 +269,7 @@ fn backups_of(
         runs,
         stored,
         ready,
+        standing: Standing::default(),
         recovery_window: None,
         archive_failure: None,
         errors: Vec::new(),
@@ -293,6 +297,42 @@ fn app_user(users: &[User], name: &str) -> Option<AppUser> {
     })
 }
 
+/// The backup `cluster` was made from. The operator makes the cluster empty and ready first, then
+/// its `PerconaServerMongoDBRestore` fills it, so the restore says how far it is. Once one
+/// succeeded the cluster is filled; until then the newest try counts.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
+fn restored(
+    cluster: &DynamicObject,
+    state: State,
+    restores: &[DynamicObject],
+) -> Option<databases::Restored> {
+    let mut found = databases::restored(&cluster.metadata, state)?;
+    let tries: Vec<_> = restores
+        .iter()
+        .filter_map(|r| try_parsed::<PerconaServerMongoDBRestore>(r).ok())
+        .filter(|r| r.spec.cluster_name == cluster.metadata.name)
+        .map(|r| {
+            let state = r.status.and_then(|s| s.state);
+            (r.metadata.creation_timestamp.map(|t| t.0), state)
+        })
+        .collect();
+    if tries
+        .iter()
+        .any(|(_, state)| matches!(state, Some(BackupState::Ready)))
+    {
+        return Some(found);
+    }
+    found.stage = match tries.iter().max_by_key(|(at, _)| *at) {
+        None => return Some(found),
+        Some((_, Some(BackupState::Error | BackupState::Rejected))) => RestoreStage::Failed,
+        Some(_) => RestoreStage::Restoring,
+    };
+    Some(found)
+}
+
 /// The users Secret of a cluster that does not set `spec.secrets.users`.
 const OPERATOR_USERS_SECRET: &str = "percona-server-mongodb-users";
 
@@ -315,6 +355,7 @@ pub fn database(
     namespace: &str,
     cluster: &DynamicObject,
     backups: &[DynamicObject],
+    restores: &[DynamicObject],
 ) -> Result<Database, NotReadable> {
     let parsed = try_parsed::<PerconaServerMongoDB>(cluster)?;
     let name = cluster.metadata.name.clone().unwrap_or_default();
@@ -390,10 +431,11 @@ pub fn database(
         },
         app: app_user(&spec.users, &name),
         backups,
+        backup_abilities: None,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(cluster),
         pods: Vec::new(),
-        restored: databases::restored(&cluster.metadata),
+        restored: restored(cluster, state(word, members, ready), restores),
         unmanaged: false,
         errors: Vec::new(),
         name,
@@ -411,7 +453,7 @@ mod tests {
     }
 
     fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObject]) -> Database {
-        super::database(namespace, cluster, backups).unwrap()
+        super::database(namespace, cluster, backups, &[]).unwrap()
     }
 
     fn cluster(spec: Value, status: Option<Value>) -> DynamicObject {
@@ -436,6 +478,57 @@ mod tests {
             backup["status"] = status;
         }
         object(backup)
+    }
+
+    #[test]
+    fn a_ready_copy_is_restored_once_its_restore_is_done() {
+        let mut copy = cluster(
+            json!({"replsets": [{"name": "rs0", "size": 1}]}),
+            Some(json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}})),
+        );
+        copy.metadata.annotations = Some(std::collections::BTreeMap::from([(
+            "zeabur.com/restored-from".to_owned(),
+            "shop".to_owned(),
+        )]));
+        let restore = |cluster: &str, state: &str| {
+            object(json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                "metadata": {"name": "r", "namespace": "shop"},
+                "spec": {"clusterName": cluster}, "status": {"state": state}
+            }))
+        };
+        let stage = |restores: &[DynamicObject]| {
+            super::database("shop", &copy, &[], restores)
+                .unwrap()
+                .restored
+                .unwrap()
+                .stage
+        };
+        assert_eq!(
+            stage(&[restore("mongo", "running")]),
+            RestoreStage::Restoring
+        );
+        assert_eq!(stage(&[restore("mongo", "error")]), RestoreStage::Failed);
+        assert_eq!(stage(&[restore("mongo", "ready")]), RestoreStage::Restored);
+        assert_eq!(
+            stage(&[restore("other", "running")]),
+            RestoreStage::Restored
+        );
+        let tried = |hour: u8, state: &str| {
+            let mut tried = restore("mongo", state);
+            tried.metadata.creation_timestamp = Some(
+                serde_json::from_value(json!(format!("2026-10-01T{hour:02}:00:00Z"))).unwrap(),
+            );
+            tried
+        };
+        assert_eq!(
+            stage(&[tried(1, "error"), tried(2, "running")]),
+            RestoreStage::Restoring
+        );
+        assert_eq!(
+            stage(&[tried(1, "error"), tried(2, "ready"), tried(3, "error")]),
+            RestoreStage::Restored
+        );
     }
 
     #[test]
@@ -577,7 +670,7 @@ mod tests {
             json!({"replsets": "rs0"}),
         ] {
             let odd = cluster(spec.clone(), Some(status));
-            let error = super::database("shop", &odd, &[]).unwrap_err();
+            let error = super::database("shop", &odd, &[], &[]).unwrap_err();
             assert_eq!(error.name, "mongo");
         }
     }
@@ -617,7 +710,7 @@ mod tests {
             Value::Null,
         ] {
             let odd = cluster(spec, Some(json!({"state": "ready"})));
-            let error = super::database("shop", &odd, &[]).unwrap_err();
+            let error = super::database("shop", &odd, &[], &[]).unwrap_err();
             assert_eq!(
                 (error.kind.as_str(), error.name.as_str()),
                 ("PerconaServerMongoDB", "mongo")
@@ -628,7 +721,7 @@ mod tests {
             "metadata": {"name": "mongo", "namespace": "shop"},
             "status": {"state": "ready"}
         }));
-        assert!(super::database("shop", &no_spec, &[]).is_err());
+        assert!(super::database("shop", &no_spec, &[], &[]).is_err());
     }
 
     #[test]

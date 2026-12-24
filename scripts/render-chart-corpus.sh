@@ -107,7 +107,7 @@ crd_names() {
   victoria-metrics-operator) echo "vmalertmanagerconfigs.operator.victoriametrics.com" ;;
   zeabur-builder) echo "builds.builder.zeabur.com buildruns.builder.zeabur.com clusterbuilders.builder.zeabur.com" ;;
   velero) echo "backups.velero.io backupstoragelocations.velero.io downloadrequests.velero.io podvolumebackups.velero.io restores.velero.io schedules.velero.io" ;;
-  percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
+  percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbrestores.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
   dragonfly-operator) echo "dragonflies.dragonflydb.io" ;;
   cloudnative-pg) echo "backups.postgresql.cnpg.io clusters.postgresql.cnpg.io clusterimagecatalogs.postgresql.cnpg.io scheduledbackups.postgresql.cnpg.io objectstores.barmancloud.cnpg.io" ;;
   mariadb-operator) echo "backups.k8s.mariadb.com mariadbs.k8s.mariadb.com restores.k8s.mariadb.com" ;;

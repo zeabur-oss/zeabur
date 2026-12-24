@@ -20,6 +20,7 @@ pub mod backups;
 pub mod cert_manager;
 pub mod cloudnative_pg;
 pub mod database_backups;
+pub mod database_standing;
 pub mod databases;
 pub mod dragonfly;
 pub mod falco;

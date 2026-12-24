@@ -670,7 +670,17 @@ export const serviceTimelineQuery = (project: string, kind: string, name: string
 export const projectTimelineQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "timeline"],
-    queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, { signal }),
+    queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, undefined, { signal }),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  })
+
+/** What people and tools changed in the project, or in one workload of it ("Deployment/web"). */
+export const projectChangesQuery = (project: string, workload?: string) =>
+  queryOptions({
+    queryKey: ["project", project, "timeline", "changes", workload],
+    queryFn: async ({ signal }) =>
+      await zeabur.getProjectTimeline(project, { changes: true, workload }, { signal }),
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
   })
@@ -822,6 +832,21 @@ export const historyQuery = (
     queryKey: ["project", project, "history", kind, name, range],
     queryFn: async ({ signal }) =>
       await zeabur.getServiceMetrics(project, kind.toLowerCase(), name, { range }, { signal }),
+    staleTime: range === "1h" ? 10_000 : 5 * 60_000,
+    refetchInterval: range === "1h" ? 30_000 : false,
+    refetchIntervalInBackground: false,
+  })
+
+export const requestsQuery = (
+  project: string,
+  kind: string,
+  name: string,
+  range: Schemas.PrometheusRange,
+) =>
+  queryOptions({
+    queryKey: ["project", project, "requests", kind, name, range],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceRequests(project, kind.toLowerCase(), name, { range }, { signal }),
     staleTime: range === "1h" ? 10_000 : 5 * 60_000,
     refetchInterval: range === "1h" ? 30_000 : false,
     refetchIntervalInBackground: false,

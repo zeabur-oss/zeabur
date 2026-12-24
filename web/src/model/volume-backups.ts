@@ -2,7 +2,7 @@
 // and back up now; this module reads schedules.
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
-import { DEFAULT_TIME } from "@/lib/backup-time"
+import { newTime } from "@/lib/backup-time"
 import { targetProblems, type BackupTarget, type TargetProblem } from "@/model/databases"
 import { providerState, type ProviderState } from "@/lib/status"
 
@@ -41,7 +41,7 @@ export const newVolumeTarget = (): VolumeTarget => ({
   region: "",
   accessKey: "",
   secretKey: "",
-  time: DEFAULT_TIME,
+  time: newTime(),
   keepDays: 7,
   keepLast: 3,
   keepWeekly: 4,

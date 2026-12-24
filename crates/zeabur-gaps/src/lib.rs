@@ -22,8 +22,8 @@ pub use diagnose::{
 pub use durability::EphemeralData;
 pub use event::Event;
 pub use problem::{
-    Component, ComponentKind, NodeState, Reach, components, node_problem, node_states, problems,
-    rank,
+    Component, ComponentKind, NodeState, Reach, components, has_problems, node_problem,
+    node_states, problems, rank,
 };
 pub use rules::{
     BUILTIN, ClusterTraits, DanglingRoute, HealthChecks, IngressClassFact, IngressToHttpRoute,
