@@ -237,4 +237,18 @@ describe("the run with the error", () => {
     const restarted = { ...crashing({ lastTermination: ended }), cause: undefined }
     expect(failedBefore(restarted, "worker")).toBe(false)
   })
+
+  test("is the current one for a healthy container beside the one that crashes", () => {
+    const at = (finishedAt: string) => ({ lastTermination: { ...ended, finishedAt } })
+    const both = pod({
+      name: "worker-1",
+      cause: "crashing",
+      containerStatuses: [
+        containerStatus({ name: "worker", ...at("2026-10-26T08:00:00Z") }),
+        containerStatus({ name: "proxy", ...at("2026-10-26T08:59:00Z") }),
+      ],
+    })
+    expect(failedBefore(both, "worker")).toBe(false)
+    expect(failedBefore(both, "proxy")).toBe(true)
+  })
 })
