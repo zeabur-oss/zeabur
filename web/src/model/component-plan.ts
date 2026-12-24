@@ -1,7 +1,7 @@
 // What a component's install plan asks of a person, and the one thing to do next with it.
 import type { Schemas } from "@/api/client"
 import type { ComponentEntry } from "@/model/component-list"
-import { entersList, settingFields } from "@/model/component-settings"
+import { entersList, settingInputs } from "@/model/component-settings"
 import { updateOf } from "@/model/component-state"
 
 type Plan = Schemas.ComponentPlan
@@ -11,19 +11,29 @@ export type Values = Schemas.ComponentRequestValues
 /** What a plan asks for. */
 export type Fields = Pick<Plan, "releases" | "secrets">
 
-/** The inputs few people change. The drawer keeps them with the other settings. */
+/** The inputs few people change. */
 const rare = new Set(["memoryLimit", "storageClass"])
-export const isRare = ({ input }: Schemas.ReleaseInput) => rare.has(input.name)
 
-/** The inputs that get a row; the YAML editor has a value inside a list. */
-export const rowsOf = (release: Schemas.ComponentRelease) =>
+/** The inputs a release asks everyone. The YAML editor has a value inside a list. */
+export const mainRows = (release: Schemas.ComponentRelease) =>
+  rowsOf(release).filter(({ input }) => !rare.has(input.name))
+
+/** The rare inputs, then the chart's own settings that no input sets. */
+export function otherRows(release: Schemas.ComponentRelease): Schemas.ReleaseInput[] {
+  const asked = new Set(release.inputs.flatMap(({ paths }) => paths.map((path) => path.join("."))))
+  // The schema of an inline release says its inputs again.
+  const settings = release.inline ? [] : settingInputs(release.schema)
+  return [
+    ...rowsOf(release).filter(({ input }) => rare.has(input.name)),
+    ...settings.filter(({ input }) => !asked.has(input.name)),
+  ]
+}
+
+const rowsOf = (release: Schemas.ComponentRelease) =>
   release.inputs.filter(({ paths }) => !paths.some((path) => entersList(release.catalog, path)))
 
 /** Whether the release has settings that people choose before they install it. */
-export const hasMainFields = (release: Schemas.ComponentRelease) => {
-  const rows = rowsOf(release)
-  return rows.length > 0 ? !rows.every(isRare) : settingFields(release.schema).length > 0
-}
+export const hasMainFields = (release: Schemas.ComponentRelease) => mainRows(release).length > 0
 
 export const isMissing = (fields: Fields) =>
   fields.secrets.some((s) => s.state === "missing") ||
