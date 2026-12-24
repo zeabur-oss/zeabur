@@ -33,6 +33,7 @@ mod evidence;
 mod exec;
 mod feature_used;
 mod files;
+mod git_inspect;
 mod github_app;
 mod head;
 mod images;

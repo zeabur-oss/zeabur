@@ -3597,6 +3597,45 @@ fn demo_repositories(installation: &str) -> Value {
     json!({"total_count": repositories.len(), "repositories": repositories})
 }
 
+/// The files of the demo's public repositories as GitHub's REST API lists them: `acme/web` has a
+/// `Dockerfile`, `acme/docs` has none, and any other repository is not found.
+fn repository_files() -> axum::Router {
+    use axum::extract::Path;
+    use axum::http::StatusCode;
+    use axum::routing::get;
+    use axum::{Json, Router};
+    use base64::Engine as _;
+
+    let content = base64::engine::general_purpose::STANDARD.encode("FROM nginx\nEXPOSE 3000\n");
+    Router::new()
+        .route(
+            "/repos/acme/{repository}/contents",
+            get(async |Path(repository): Path<String>| {
+                let file = match repository.as_str() {
+                    "web" => "Dockerfile",
+                    "docs" => "package.json",
+                    _ => return (StatusCode::NOT_FOUND, Json(json!({"message": "Not Found"}))),
+                };
+                (
+                    StatusCode::OK,
+                    Json(json!([{"name": file, "type": "file"}])),
+                )
+            }),
+        )
+        .route(
+            "/repos/acme/web/contents/Dockerfile",
+            get(async move || Json(json!({"content": content}))),
+        )
+}
+
+/// Serves `router` at the URL it answers with, on a port of its own.
+async fn served(router: axum::Router) -> std::io::Result<String> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    Ok(url)
+}
+
 /// GitHub's web pages and REST API as far as Zeabur uses them, at `http://127.0.0.1:<port>`.
 /// Nothing checks the App's JWT.
 async fn fake_github(installed: bool) -> std::io::Result<(String, Arc<FakeGitHub>)> {
@@ -3711,10 +3750,7 @@ async fn fake_github(installed: bool) -> std::io::Result<(String, Arc<FakeGitHub
             }),
         )
         .with_state(Arc::clone(&fake));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("http://{}", listener.local_addr()?);
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    Ok((url, fake))
+    Ok((served(router).await?, fake))
 }
 
 /// Zeabur Builder's namespace, empty for the manifest flow.
@@ -3879,9 +3915,15 @@ async fn main() -> std::io::Result<()> {
             } else {
                 cluster.update(builder_system);
             }
-            Some(url)
+            zeabur_api::settings::GitHubSettings {
+                web_url: url.clone(),
+                api_url: url,
+            }
         }
-        Err(_) => None,
+        Err(_) => zeabur_api::settings::GitHubSettings {
+            api_url: served(repository_files()).await?,
+            ..zeabur_api::settings::GitHubSettings::default()
+        },
     };
     kubelet(cluster.clone());
     upload_controller(cluster.clone(), fake_registry().await?);
@@ -3911,10 +3953,7 @@ async fn main() -> std::io::Result<()> {
         builds: zeabur_api::settings::BuildSettings {
             registry: Some("zot.zot.svc:5000".to_owned()),
         },
-        github: github.map_or_default(|url| zeabur_api::settings::GitHubSettings {
-            web_url: url.clone(),
-            api_url: url,
-        }),
+        github,
         ..zeabur_api::Settings::default()
     };
     let origin = settings.github.web_origin();
