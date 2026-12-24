@@ -478,9 +478,10 @@ spec:
               name: report
           restartPolicy: OnFailure
   schedule: 0 2 * * *
+  successfulJobsHistoryLimit: 14
 status:
-  lastScheduleTime: now-12d7h
-  lastSuccessfulTime: now-12d6h56m48s
+  lastScheduleTime: now-7h
+  lastSuccessfulTime: now-6h59m
 ---
 apiVersion: v1
 kind: Pod

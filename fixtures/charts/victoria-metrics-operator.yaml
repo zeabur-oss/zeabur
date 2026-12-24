@@ -9,8 +9,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 automountServiceAccountToken: true
 
 ---
@@ -23,8 +23,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 rules:
 - nonResourceURLs: 
   - /metrics
@@ -191,6 +191,9 @@ rules:
   - vmdistributed
   - vmdistributed/finalizers
   - vmdistributed/status
+  - vmestimators
+  - vmestimators/finalizers
+  - vmestimators/status
   - vmnodescrapes
   - vmnodescrapes/finalizers
   - vmnodescrapes/status
@@ -240,8 +243,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
     rbac.authorization.k8s.io/aggregate-to-admin: "true"
 rules: 
   - apiGroups:
@@ -289,6 +292,9 @@ rules:
     - vmdistributed
     - vmdistributed/finalizers
     - vmdistributed/status
+    - vmestimators
+    - vmestimators/finalizers
+    - vmestimators/status
     - vmnodescrapes
     - vmnodescrapes/finalizers
     - vmnodescrapes/status
@@ -338,8 +344,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
     rbac.authorization.k8s.io/aggregate-to-view: "true"
 rules: 
   - apiGroups:
@@ -387,6 +393,9 @@ rules:
     - vmdistributed
     - vmdistributed/finalizers
     - vmdistributed/status
+    - vmestimators
+    - vmestimators/finalizers
+    - vmestimators/status
     - vmnodescrapes
     - vmnodescrapes/finalizers
     - vmnodescrapes/status
@@ -438,8 +447,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 subjects:
 - kind: ServiceAccount
   name: victoria-metrics-operator
@@ -459,8 +468,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
   namespace: observability
 rules:
 - apiGroups:
@@ -483,8 +492,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 subjects:
 - kind: ServiceAccount
   name: victoria-metrics-operator
@@ -503,8 +512,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
   name: victoria-metrics-operator
 spec:
   type: ClusterIP
@@ -531,8 +540,8 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 spec:
   replicas: 1
   selector:
@@ -556,10 +565,12 @@ spec:
         fsGroup: 2000
         runAsNonRoot: true
         runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
       serviceAccountName: victoria-metrics-operator
       containers:
         - name: operator
-          image: victoriametrics/operator:v0.75.2@sha256:237fac68b608c7ed7bc4c47ad25ebcb1cbe973c9a789661d2b6cfaa83093f87a
+          image: victoriametrics/operator:v0.76.0@sha256:c0655485e33b4bcac00839f4842778fa807a9344d33729684a14f26e5a1e2755
           imagePullPolicy: IfNotPresent
           env:
             - name: VM_CONFIG_RELOADER_REQUEST_MEMORY
@@ -636,15 +647,15 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
   name:  victoria-metrics-operator-admission
-  annotations:
-    certmanager.k8s.io/inject-ca-from: "observability/victoria-metrics-operator-validation"
-    cert-manager.io/inject-ca-from: "observability/victoria-metrics-operator-validation"
+  annotations: 
+    cert-manager.io/inject-ca-from: observability/victoria-metrics-operator-validation
+    certmanager.k8s.io/inject-ca-from: observability/victoria-metrics-operator-validation
   labels: 
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 webhooks:
   - clientConfig:
       service:
@@ -1014,6 +1025,32 @@ webhooks:
       service:
         namespace: observability
         name: victoria-metrics-operator
+        path: /validate-operator-victoriametrics-com-v1-vmestimator
+        port: 9443
+    failurePolicy: Fail
+    name: 'vmestimators.operator.victoriametrics.com'
+    admissionReviewVersions:
+      - v1
+    sideEffects: None
+    objectSelector:
+      matchExpressions:
+        - key: app.kubernetes.io/name
+          operator: NotIn
+          values: [victoria-metrics-operator]
+    rules:
+      - apiGroups:
+          - operator.victoriametrics.com
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - vmestimators
+  - clientConfig:
+      service:
+        namespace: observability
+        name: victoria-metrics-operator
         path: /validate-operator-victoriametrics-com-v1beta1-vmnodescrape
         port: 9443
     failurePolicy: Fail
@@ -1330,6 +1367,12 @@ kind: Certificate
 metadata:
   name: victoria-metrics-operator-root-ca
   namespace: observability
+  labels: 
+    app.kubernetes.io/instance: victoria-metrics-operator
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: victoria-metrics-operator
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 spec:
   secretName: victoria-metrics-operator-root-ca
   duration: 63800h0m0s
@@ -1346,6 +1389,12 @@ kind: Certificate
 metadata:
   name: victoria-metrics-operator-validation
   namespace: observability
+  labels: 
+    app.kubernetes.io/instance: victoria-metrics-operator
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: victoria-metrics-operator
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 spec:
   secretName: victoria-metrics-operator-validation
   duration: 45800h0m0s
@@ -1364,6 +1413,12 @@ kind: Issuer
 metadata:
   name: victoria-metrics-operator-root
   namespace: observability
+  labels: 
+    app.kubernetes.io/instance: victoria-metrics-operator
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: victoria-metrics-operator
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 spec:
   selfSigned: {}
 
@@ -1374,6 +1429,12 @@ kind: Issuer
 metadata:
   name: victoria-metrics-operator-issuer
   namespace: observability
+  labels: 
+    app.kubernetes.io/instance: victoria-metrics-operator
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: victoria-metrics-operator
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
 spec:
   ca:
     secretName: victoria-metrics-operator-root-ca
@@ -1388,12 +1449,12 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
   annotations: 
-    "helm.sh/hook": pre-delete
-    "helm.sh/hook-weight": "-5"
-    "helm.sh/hook-delete-policy": before-hook-creation
+    helm.sh/hook: pre-delete
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-5"
 
 ---
 # Source: victoria-metrics-operator/templates/role.yaml
@@ -1406,12 +1467,12 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
   annotations: 
-    "helm.sh/hook": pre-delete
-    "helm.sh/hook-weight": "-5"
-    "helm.sh/hook-delete-policy": before-hook-creation
+    helm.sh/hook: pre-delete
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-5"
 rules: 
   - apiGroups:
     - operator.victoriametrics.com
@@ -1458,6 +1519,9 @@ rules:
     - vmdistributed
     - vmdistributed/finalizers
     - vmdistributed/status
+    - vmestimators
+    - vmestimators/finalizers
+    - vmestimators/status
     - vmnodescrapes
     - vmnodescrapes/finalizers
     - vmnodescrapes/status
@@ -1508,12 +1572,12 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
   annotations: 
-    "helm.sh/hook": pre-delete
-    "helm.sh/hook-weight": "-4"
-    "helm.sh/hook-delete-policy": before-hook-creation
+    helm.sh/hook: pre-delete
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-4"
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -1534,12 +1598,12 @@ metadata:
     app.kubernetes.io/instance: victoria-metrics-operator
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-operator
-    app.kubernetes.io/version: v0.75.2
-    helm.sh/chart: victoria-metrics-operator-0.68.1
+    app.kubernetes.io/version: v0.76.0
+    helm.sh/chart: victoria-metrics-operator-0.69.0
   annotations: 
-    "helm.sh/hook": pre-delete
-    "helm.sh/hook-weight": "-3"
-    "helm.sh/hook-delete-policy": before-hook-creation
+    helm.sh/hook: pre-delete
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-3"
 spec:
   template:
     metadata:
@@ -1548,13 +1612,13 @@ spec:
         app.kubernetes.io/instance: victoria-metrics-operator
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: victoria-metrics-operator
-        app.kubernetes.io/version: v0.75.2
-        helm.sh/chart: victoria-metrics-operator-0.68.1
+        app.kubernetes.io/version: v0.76.0
+        helm.sh/chart: victoria-metrics-operator-0.69.0
     spec:
       serviceAccountName: victoria-metrics-operator-cleanup-hook
       containers:
         - name: kubectl
-          image: registry.k8s.io/kubectl:v1.36.0@sha256:63e5e76b746bb8b891a94968d380736c035e768dab0d56ddad1f50c750a4be39
+          image: registry.k8s.io/kubectl:v1.38.0@sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5
           imagePullPolicy: IfNotPresent
           resources: 
             limits:
@@ -1577,7 +1641,7 @@ spec:
             - kubectl
           args:
             - delete
-            - vlagent,vlcluster,vldistributed,vlogs,vlsingle,vmagent,vmalert,vmalertmanager,vmalertmanagerconfig,vmanomaly,vmanomalyconfig,vmauth,vmcluster,vmdistributed,vmnodescrape,vmpodscrape,vmprobe,vmrule,vmscrapeconfig,vmservicescrape,vmsingle,vmstaticscrape,vmuser,vtagent,vtcluster,vtsingle
+            - vlagent,vlcluster,vldistributed,vlogs,vlsingle,vmagent,vmalert,vmalertmanager,vmalertmanagerconfig,vmanomaly,vmanomalyconfig,vmauth,vmcluster,vmdistributed,vmestimator,vmnodescrape,vmpodscrape,vmprobe,vmrule,vmscrapeconfig,vmservicescrape,vmsingle,vmstaticscrape,vmuser,vtagent,vtcluster,vtsingle
             - --all
             - --ignore-not-found=true
       restartPolicy: OnFailure

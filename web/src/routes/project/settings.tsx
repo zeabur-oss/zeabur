@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link, Navigate } from "@tanstack/react-router"
+import { getRouteApi, Link, Navigate, useLocation } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
@@ -172,7 +172,9 @@ function buildText(t: Translate, { buildMemory, buildCpu }: Schemas.ProjectNames
 
 function BuildRow({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  // A build that ran out of memory links to the limits themselves.
+  const asked = useLocation({ select: (l) => l.hash === "builds" })
+  const [open, setOpen] = useState(asked)
   return (
     <EditRow
       title={t("projectSettings.build")}

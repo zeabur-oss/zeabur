@@ -43,3 +43,11 @@ test("Settings keeps the project's menu and gives the Namespace to copy", async 
   )
   await expect(page.getByRole("button", { name: "Copy Namespace" })).toBeVisible()
 })
+
+test("the link of a build that ran out of memory opens the build's limits", async ({ page }) => {
+  await page.goto("/projects/lab/settings#builds")
+  const drawer = page.getByRole("dialog", { name: "Build resources" })
+  await expect(drawer.getByRole("textbox", { name: /memory/i })).toBeVisible()
+  await drawer.getByRole("button", { name: "Close" }).last().click()
+  await expect(drawer).toBeHidden()
+})

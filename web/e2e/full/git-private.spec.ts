@@ -122,11 +122,17 @@ test("a Developer deploys a private repository with a deploy key", async ({ page
     await test.step("before the key is on the repository, the service fails with GitHub's refusal", async () => {
       await developer.goto(servicePath)
       const main = developer.getByRole("main")
-      await expect(developer.locator("main header").first()).toContainText("Build failed", {
-        timeout: 180_000,
-      })
-      await expect(main).toContainText(/refused the (deploy )?key/, { timeout: 60_000 })
-      await main.getByRole("button", { name: "See the build" }).click()
+      await expect(developer.getByRole("region", { name: "Status" })).toContainText(
+        "Build failed",
+        {
+          timeout: 180_000,
+        },
+      )
+      await main.getByRole("button", { name: "Why and what to do" }).click()
+      const why = developer.getByRole("dialog")
+      await expect(why).toContainText(/refused the (deploy )?key/, { timeout: 60_000 })
+      await developer.keyboard.press("Escape")
+      await main.getByRole("link", { name: "See the build" }).click()
       await expect(main).toContainText("Can't get the source")
     })
 

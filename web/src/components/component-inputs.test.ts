@@ -13,7 +13,7 @@ const input = (
   schema: Schemas.InputSchema,
   required = false,
 ): Schemas.ReleaseInput => ({
-  path,
+  paths: [path],
   input: { name, label: `Label of ${name}`, description: `About ${name}.`, required, schema },
 })
 
@@ -132,6 +132,33 @@ describe("The form of a release with inputs", () => {
     const named = render(release({}), false, [{ ...token, label: "OAuth client secret" }])
     expect(named).toContain("OAuth client secret")
     expect(named).not.toContain(">token<")
+  })
+
+  test("shows a list as lines, from the first place that has a value, and names a bad line", () => {
+    const schema: Schemas.InputSchema = {
+      type: "array",
+      items: { type: "string", pattern: "^[0-9.]+$" },
+      default: [],
+    }
+    const proxies = {
+      ...input("proxies", [], schema),
+      paths: [
+        ["web", "proxies"],
+        ["websecure", "proxies"],
+      ],
+    }
+    const shown = (items: string[]) =>
+      render(
+        release({
+          catalog: { web: { proxies: [] }, websecure: { proxies: [] } },
+          layer: { websecure: { proxies: items } },
+          inputs: [proxies],
+        }),
+        true,
+      )
+    expect(shown(["10.0.0.1", "10.0.0.2"])).toContain("10.0.0.1\n10.0.0.2</textarea>")
+    expect(shown(["10.0.0.1"])).not.toContain("not in the right format")
+    expect(shown(["10.0.0.1", "abc"])).toContain("“abc” is not in the right format.")
   })
 
   test("gives the plan's own arrays, so a render of the same plan changes nothing", () => {
