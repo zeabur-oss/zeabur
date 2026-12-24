@@ -6071,6 +6071,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/session:
     get:
       tags:
@@ -11655,6 +11660,13 @@ components:
               The user a service connects as; absent when the database has none (a MongoDB without
               `spec.users`).
           - type: "null"
+        backupAbilities:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseBackupAbilities"
+            description: >-
+              What Zeabur can do with its backups; absent when it does not back the database
+              up.
+          - type: "null"
         backups:
           $ref: "#/components/schemas/DatabaseBackups"
           description: Its backups.
@@ -11853,6 +11865,98 @@ components:
           - "null"
           format: date-time
           description: When archiving began to fail.
+    DatabaseBackupAbilities:
+      type: object
+      description: What Zeabur can do with the backups of an engine.
+      required:
+      - onDemand
+      - anyTime
+      - keeps
+      - folder
+      properties:
+        anyTime:
+          type: boolean
+          description: The log is archived too, so a time between two backups can be restored.
+        folder:
+          type: boolean
+          description: The folder in the bucket can be chosen.
+        keeps:
+          $ref: "#/components/schemas/DatabaseBackupKeeps"
+          description: How old backups go.
+        onDemand:
+          type: boolean
+          description: A backup can start on request, not only on the schedule.
+    DatabaseBackupKeeps:
+      type: string
+      description: How many backups of a database are kept, as its operator counts them.
+      enum:
+      - days
+      - count
+      - everything
+    DatabaseBackupStanding:
+      type: object
+      description: How a database's backups stand.
+      required:
+      - state
+      properties:
+        anyTimeFrom:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            Any time from this one to `restorable_to` can be restored; absent when only the times of
+            backups can.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What did not read, while `state` is `unknown`.
+        failingSince:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Since when it is not backed up, while `state` is `failing`.
+        message:
+          type:
+          - string
+          - "null"
+          description: Why, in the provider's words.
+        nextAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When the next scheduled backup starts, for a schedule that runs daily or weekly.
+        restorableTo:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            The newest time its data can be restored to; absent when it cannot be restored, or that is
+            not known.
+        stalled:
+          type: array
+          items:
+            type: string
+          description: The names of its backups that have stalled.
+        state:
+          $ref: "#/components/schemas/DatabaseBackupState"
+          description: Whether it is still being backed up.
+    DatabaseBackupState:
+      type: string
+      description: Whether a database is still being backed up.
+      enum:
+      - ok
+      - failing
+      - stalled
+      - waiting
+      - unscheduled
+      - "off"
+      - notInstalled
+      - unknown
     DatabaseBackupStore:
       type: object
       description: "Where backups go: an S3-compatible bucket."
@@ -11898,6 +12002,7 @@ components:
       - schedules
       - runs
       - ready
+      - standing
       properties:
         archiveFailure:
           oneOf:
@@ -11918,13 +12023,6 @@ components:
           description: |-
             A backup can start now: the database runs with its store. False between setting up
             backups and the operator restarting the members with them.
-        recoveryWindow:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseRecoveryWindow"
-            description: |-
-              The times a new database can start from, for an engine that archives its write-ahead
-              log; absent when it does not, or archiving fails.
-          - type: "null"
         runs:
           type: array
           items:
@@ -11935,6 +12033,11 @@ components:
           items:
             $ref: "#/components/schemas/BackupSchedule"
           description: The schedules that back it up.
+        standing:
+          $ref: "#/components/schemas/DatabaseBackupStanding"
+          description: |-
+            How they stand, worked out by [`crate::database_standing::standing`] when the project's
+            databases are listed.
         store:
           oneOf:
           - $ref: "#/components/schemas/DatabaseBackupStore"
@@ -12090,24 +12193,13 @@ components:
           description: |-
             Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
             restore or export them.
-    DatabaseRecoveryWindow:
-      type: object
-      description: The times a new database can recover to.
-      required:
-      - earliestAt
-      - lagSeconds
-      properties:
-        earliestAt:
-          type: string
-          format: date-time
-          description: "The earliest time: when the oldest backup in the store finished."
-        lagSeconds:
-          type: integer
-          format: int64
-          description: |-
-            The newest time is this many seconds before now: the archive may not hold the most
-            recent writes yet.
-          minimum: 0
+    DatabaseRestoreStage:
+      type: string
+      description: How far a restore into a new database is.
+      enum:
+      - restoring
+      - restored
+      - failed
     DatabaseRestored:
       type: object
       description: |-
@@ -12115,6 +12207,7 @@ components:
         restore.
       required:
       - from
+      - stage
       properties:
         backup:
           type:
@@ -12124,6 +12217,9 @@ components:
         from:
           type: string
           description: The database the backup is of.
+        stage:
+          $ref: "#/components/schemas/DatabaseRestoreStage"
+          description: How far the restore is.
         takenAt:
           type:
           - string
@@ -25871,6 +25967,13 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: What could not be read. A K8up object that does not read leaves out only itself.
+        restoredFrom:
+          type:
+          - string
+          - "null"
+          description: |-
+            The claim this one was restored from, while that one is still there: a service that moved
+            to this claim can go back to it.
         restores:
           type: array
           items:
