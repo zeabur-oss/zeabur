@@ -85,3 +85,11 @@ test("a build limit is a number of GiB and cores", async ({ page }) => {
   await drawer.getByRole("button", { name: "Save changes" }).click()
   await expect(main).toContainText("Uses the default limit")
 })
+
+test("the link of a build that ran out of memory opens the build's limits", async ({ page }) => {
+  await page.goto("/projects/lab/settings#builds")
+  const drawer = page.getByRole("dialog", { name: "Build resources" })
+  await expect(drawer.getByRole("radio", { name: /^Set a limit/ })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(drawer).toBeHidden()
+})

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link, Navigate } from "@tanstack/react-router"
+import { getRouteApi, Link, Navigate, useLocation } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
@@ -59,6 +59,8 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
   const t = useT()
   const project = namespace.name
   const readOnly = !mayChange(namespace)
+  // A build that ran out of memory links to the limits themselves.
+  const buildsAsked = useLocation({ select: (l) => l.hash === "builds" })
   if (!namespace.adopted)
     return (
       <SettingsGroup title={t("projectSettings.advanced")}>
@@ -74,7 +76,11 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
       <Notifications project={project} title={t("projectSettings.notify")} />
       <SettingsGroup title={t("projectSettings.advanced")}>
         <ConnectionsRow project={project} />
-        <EditRow title={t("projectSettings.build")} sub={buildText(t, namespace)}>
+        <EditRow
+          title={t("projectSettings.build")}
+          sub={buildText(t, namespace)}
+          asked={buildsAsked}
+        >
           {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
         </EditRow>
         <ClusterBackupsRow project={project} />
@@ -172,14 +178,17 @@ function buildText(t: Translate, { buildMemory, buildCpu }: Schemas.ProjectNames
 function EditRow({
   title,
   sub,
+  asked = false,
   children,
 }: {
   title: string
   sub: string
+  /** Whether the address asks for this row's drawer. */
+  asked?: boolean
   children: (close: () => void) => ReactNode
 }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(asked)
   return (
     <GroupRow title={title} sub={sub}>
       <Button

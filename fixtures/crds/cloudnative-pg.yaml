@@ -4,7 +4,6 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.22.0
     helm.sh/resource-policy: keep
   name: backups.postgresql.cnpg.io
 spec:
@@ -415,6 +414,26 @@ spec:
                     - key
                     - name
                     type: object
+                  sseCustomerKey:
+                    description: |-
+                      Reference to the secret holding the key for Server-Side Encryption with
+                      Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+                      barman-cloud uses it to encrypt the objects it uploads and to read them
+                      back. Meant for S3-compatible providers that only support SSE-C
+                      (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+                      Works with any authentication method. Changing the key makes the
+                      existing objects unreadable: use a new `destinationPath` or `serverName`.
+                    properties:
+                      key:
+                        description: The key to select
+                        type: string
+                      name:
+                        description: Name of the referent.
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
                 type: object
               serverName:
                 description: |-
@@ -479,7 +498,228 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.22.0
+    helm.sh/resource-policy: keep
+  name: clusterimagecatalogs.postgresql.cnpg.io
+spec:
+  group: postgresql.cnpg.io
+  names:
+    kind: ClusterImageCatalog
+    listKind: ClusterImageCatalogList
+    plural: clusterimagecatalogs
+    singular: clusterimagecatalog
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1
+    schema:
+      openAPIV3Schema:
+        description: ClusterImageCatalog is the Schema for the clusterimagecatalogs
+          API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              Specification of the desired behavior of the ClusterImageCatalog.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+            properties:
+              componentImages:
+                description: |-
+                  ComponentImages is a list of named images for components other than PostgreSQL
+                  (e.g. pgbouncer). Keys must be unique within a catalog.
+                items:
+                  description: CatalogComponentImage is a named image entry for a
+                    non-PostgreSQL component.
+                  properties:
+                    image:
+                      description: Image is the container image reference.
+                      type: string
+                    key:
+                      description: Key is the unique identifier for this image within
+                        the catalog.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - image
+                  - key
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-map-keys:
+                - key
+                x-kubernetes-list-type: map
+                x-kubernetes-validations:
+                - message: Component image keys must be unique
+                  rule: self.all(e, self.filter(f, f.key==e.key).size() == 1)
+              images:
+                description: List of CatalogImages available in the catalog
+                items:
+                  description: CatalogImage defines the image and major version
+                  properties:
+                    extensions:
+                      description: The configuration of the extensions to be added
+                      items:
+                        description: |-
+                          ExtensionConfiguration is the configuration used to add
+                          PostgreSQL extensions to the Cluster.
+                        properties:
+                          bin_path:
+                            description: |-
+                              A list of directories within the image to be appended to the
+                              PostgreSQL process's `PATH` environment variable.
+                            items:
+                              type: string
+                            type: array
+                          dynamic_library_path:
+                            description: |-
+                              The list of directories inside the image which should be added to dynamic_library_path.
+                              If not defined, defaults to "/lib".
+                            items:
+                              type: string
+                            type: array
+                          env:
+                            description: |-
+                              Env is a list of custom environment variables to be set in the
+                              PostgreSQL process for this extension. It is the responsibility of the
+                              cluster administrator to ensure the variables are correct for the
+                              specific extension. Note that changes to these variables require
+                              a manual cluster restart to take effect.
+                            items:
+                              description: |-
+                                ExtensionEnvVar defines an environment variable for a specific extension
+                                image volume.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name of the environment variable to be injected into the
+                                    PostgreSQL process.
+                                  minLength: 1
+                                  pattern: ^[a-zA-Z_][a-zA-Z0-9_]*$
+                                  type: string
+                                value:
+                                  description: |-
+                                    Value of the environment variable. CloudNativePG performs a direct
+                                    replacement of this value, with support for placeholder expansion.
+                                    The ${`image_root`} placeholder resolves to the absolute mount path
+                                    of the extension's volume (e.g., `/extensions/my-extension`). This
+                                    is particularly useful for allowing applications or libraries to
+                                    locate specific directories within the mounted image.
+                                    Unrecognized placeholders are rejected. To include a literal ${...}
+                                    in the value, escape it as $${...}.
+                                  minLength: 1
+                                  type: string
+                              required:
+                              - name
+                              - value
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          extension_control_path:
+                            description: |-
+                              The list of directories inside the image which should be added to extension_control_path.
+                              If not defined, defaults to "/share".
+                            items:
+                              type: string
+                            type: array
+                          image:
+                            description: The image containing the extension.
+                            properties:
+                              pullPolicy:
+                                description: |-
+                                  Policy for pulling OCI objects. Possible values are:
+                                  Always: the kubelet always attempts to pull the reference. Container creation will fail If the pull fails.
+                                  Never: the kubelet never pulls the reference and only uses a local image or artifact. Container creation will fail if the reference isn't present.
+                                  IfNotPresent: the kubelet pulls if the reference isn't already present on disk. Container creation will fail if the reference isn't present and the pull fails.
+                                  Defaults to Always if :latest tag is specified, or IfNotPresent otherwise.
+                                type: string
+                              reference:
+                                description: |-
+                                  Required: Image or artifact reference to be used.
+                                  Behaves in the same way as pod.spec.containers[*].image.
+                                  Pull secrets will be assembled in the same way as for the container image by looking up node credentials, SA image pull secrets, and pod spec image pull secrets.
+                                  More info: https://kubernetes.io/docs/concepts/containers/images
+                                  This field is optional to allow higher level config management to default or override
+                                  container images in workload controllers like Deployments and StatefulSets.
+                                type: string
+                            type: object
+                          ld_library_path:
+                            description: The list of directories inside the image
+                              which should be added to ld_library_path.
+                            items:
+                              type: string
+                            type: array
+                          name:
+                            description: |-
+                              The name of the extension, required. The limit of 59 characters
+                              leaves room for the prefix the operator adds when deriving the
+                              extension's Kubernetes Volume name (capped at 63 characters).
+                            maxLength: 59
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9_]*[a-z0-9])?$
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
+                    image:
+                      description: The image reference
+                      type: string
+                    major:
+                      description: The PostgreSQL major version of the image. Must
+                        be unique within the catalog.
+                      minimum: 10
+                      type: integer
+                  required:
+                  - image
+                  - major
+                  type: object
+                maxItems: 8
+                minItems: 1
+                type: array
+                x-kubernetes-validations:
+                - message: Images must have unique major versions
+                  rule: self.all(e, self.filter(f, f.major==e.major).size() == 1)
+            required:
+            - images
+            type: object
+        required:
+        - metadata
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}
+
+---
+# Source: cloudnative-pg/templates/crds/crds.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
     helm.sh/resource-policy: keep
   name: clusters.postgresql.cnpg.io
 spec:
@@ -510,6 +750,11 @@ spec:
     - description: Primary pod
       jsonPath: .status.currentPrimary
       name: Primary
+      type: string
+    - description: Failure domain topology satisfaction status
+      jsonPath: .status.conditions[?(@.type=='SyncReplicationTopologySatisfied')].reason
+      name: SyncTopology
+      priority: 1
       type: string
     name: v1
     schema:
@@ -1629,12 +1874,13 @@ spec:
                             description: |-
                               Compress a backup file (a tar file per tablespace) while streaming it
                               to the object store. Available options are empty string (no
-                              compression, default), `gzip`, `bzip2`, `lz4`, and `snappy`.
+                              compression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.
                             enum:
                             - bzip2
                             - gzip
                             - lz4
                             - snappy
+                            - zstd
                             type: string
                           encryption:
                             description: |-
@@ -1740,6 +1986,16 @@ spec:
                           HistoryTags is a list of key value pairs that will be passed to the
                           Barman --history-tags option.
                         type: object
+                      s3AddressingStyle:
+                        description: |-
+                          How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),
+                          `path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).
+                          Requires s3Credentials and Barman 3.18 or later.
+                        enum:
+                        - auto
+                        - virtual
+                        - path
+                        type: string
                       s3Credentials:
                         description: The credentials to use to upload data to S3
                         properties:
@@ -1789,6 +2045,26 @@ spec:
                             type: object
                           sessionToken:
                             description: The references to the session key
+                            properties:
+                              key:
+                                description: The key to select
+                                type: string
+                              name:
+                                description: Name of the referent.
+                                type: string
+                            required:
+                            - key
+                            - name
+                            type: object
+                          sseCustomerKey:
+                            description: |-
+                              Reference to the secret holding the key for Server-Side Encryption with
+                              Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+                              barman-cloud uses it to encrypt the objects it uploads and to read them
+                              back. Meant for S3-compatible providers that only support SSE-C
+                              (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+                              Works with any authentication method. Changing the key makes the
+                              existing objects unreadable: use a new `destinationPath` or `serverName`.
                             properties:
                               key:
                                 description: The key to select
@@ -1892,6 +2168,11 @@ spec:
                     required:
                     - destinationPath
                     type: object
+                    x-kubernetes-validations:
+                    - fieldPath: .s3AddressingStyle
+                      message: s3AddressingStyle requires s3Credentials
+                      reason: FieldValueForbidden
+                      rule: '!has(self.s3AddressingStyle) || has(self.s3Credentials)'
                   retentionPolicy:
                     description: |-
                       RetentionPolicy is the retention policy to be used for backups
@@ -1996,6 +2277,14 @@ spec:
                   initdb:
                     description: Bootstrap the cluster via initdb
                     properties:
+                      allowPublicConnectToPostgres:
+                        description: |-
+                          Allows the `PUBLIC` pseudo-role to keep the `CONNECT` privilege on the
+                          `postgres` database, as PostgreSQL grants it by default. When `false`
+                          (the default), the operator revokes it when the cluster is bootstrapped.
+                          It only applies when the cluster is bootstrapped with `initdb`: the
+                          privileges of existing databases are never changed.
+                        type: boolean
                       builtinLocale:
                         description: |-
                           Specifies the locale name when the builtin provider is used.
@@ -2375,6 +2664,19 @@ spec:
                       Bootstrap the cluster taking a physical backup of another compatible
                       PostgreSQL instance
                     properties:
+                      additionalArgs:
+                        description: |-
+                          List of custom options to pass to the `pg_basebackup` command.
+
+                          IMPORTANT: Use with caution. The operator rejects the options it relies on,
+                          as listed in the bootstrap documentation, but it does not validate the
+                          others, and some of them may still interfere with its intended
+                          functionality or design.
+                          You are responsible for ensuring that the provided options are compatible
+                          with your environment and PostgreSQL version.
+                        items:
+                          type: string
+                        type: array
                       database:
                         description: 'Name of the database used by the application.
                           Default: `app`.'
@@ -2401,6 +2703,35 @@ spec:
                           a physical backup
                         minLength: 1
                         type: string
+                      tablespaceMapping:
+                        description: |-
+                          Maps each tablespace declared in `spec.tablespaces` to its location
+                          in the source instance.
+                        items:
+                          description: |-
+                            TablespaceMappingEntry maps a tablespace managed by CloudNativePG to the
+                            location of the same tablespace in the source instance of a `pg_basebackup`
+                            bootstrap.
+                          properties:
+                            name:
+                              description: Name of the tablespace, as declared in
+                                `spec.tablespaces`.
+                              minLength: 1
+                              type: string
+                            sourceLocation:
+                              description: |-
+                                Absolute path of the tablespace in the source instance. It must not
+                                contain the `=` or `\` characters and must be unique among the entries.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          - sourceLocation
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
                     required:
                     - source
                     type: object
@@ -3244,12 +3575,13 @@ spec:
                               description: |-
                                 Compress a backup file (a tar file per tablespace) while streaming it
                                 to the object store. Available options are empty string (no
-                                compression, default), `gzip`, `bzip2`, `lz4`, and `snappy`.
+                                compression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.
                               enum:
                               - bzip2
                               - gzip
                               - lz4
                               - snappy
+                              - zstd
                               type: string
                             encryption:
                               description: |-
@@ -3355,6 +3687,16 @@ spec:
                             HistoryTags is a list of key value pairs that will be passed to the
                             Barman --history-tags option.
                           type: object
+                        s3AddressingStyle:
+                          description: |-
+                            How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),
+                            `path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).
+                            Requires s3Credentials and Barman 3.18 or later.
+                          enum:
+                          - auto
+                          - virtual
+                          - path
+                          type: string
                         s3Credentials:
                           description: The credentials to use to upload data to S3
                           properties:
@@ -3404,6 +3746,26 @@ spec:
                               type: object
                             sessionToken:
                               description: The references to the session key
+                              properties:
+                                key:
+                                  description: The key to select
+                                  type: string
+                                name:
+                                  description: Name of the referent.
+                                  type: string
+                              required:
+                              - key
+                              - name
+                              type: object
+                            sseCustomerKey:
+                              description: |-
+                                Reference to the secret holding the key for Server-Side Encryption with
+                                Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+                                barman-cloud uses it to encrypt the objects it uploads and to read them
+                                back. Meant for S3-compatible providers that only support SSE-C
+                                (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+                                Works with any authentication method. Changing the key makes the
+                                existing objects unreadable: use a new `destinationPath` or `serverName`.
                               properties:
                                 key:
                                   description: The key to select
@@ -3507,6 +3869,11 @@ spec:
                       required:
                       - destinationPath
                       type: object
+                      x-kubernetes-validations:
+                      - fieldPath: .s3AddressingStyle
+                        message: s3AddressingStyle requires s3Credentials
+                        reason: FieldValueForbidden
+                        rule: '!has(self.s3AddressingStyle) || has(self.s3Credentials)'
                     connectionParameters:
                       additionalProperties:
                         type: string
@@ -3723,6 +4090,16 @@ spec:
                   - name
                   type: object
                 type: array
+              immediateShutdownTimeout:
+                default: 30
+                description: |-
+                  The time in seconds that is allowed for a PostgreSQL instance to stop
+                  after an immediate shutdown request (used, for example, when a primary
+                  must step down and cannot wait for a graceful shutdown). Once this time
+                  has passed with PostgreSQL still running, the instance is considered
+                  unresponsive. Default value is 30 seconds.
+                format: int32
+                type: integer
               inheritedMetadata:
                 description: Metadata that will be inherited by all objects related
                   to the Cluster
@@ -3873,6 +4250,10 @@ spec:
                           description: |-
                             Date and time after which the role's password is no longer valid.
                             When omitted, the password will never expire (default).
+                            On a `DatabaseRole` whose password the operator generates with a
+                            `password.duration`, this is controlled by the operator instead: the role
+                            is valid until the generated password expires, and setting `validUntil`
+                            explicitly is rejected.
                           format: date-time
                           type: string
                       required:
@@ -4312,6 +4693,9 @@ spec:
                   The target value for the synchronous replication quorum, that can be
                   decreased if the number of ready standbys is lower than this.
                   Undefined or 0 disable synchronous replication.
+
+                  Deprecated: this field will be removed in CloudNativePG 1.33.0.
+                  Use `.spec.postgresql.synchronous` instead.
                 minimum: 0
                 type: integer
               minSyncReplicas:
@@ -4320,6 +4704,9 @@ spec:
                   Minimum number of instances required in synchronous replication with the
                   primary. Undefined or 0 allow writes to complete when no standby is
                   available.
+
+                  Deprecated: this field will be removed in CloudNativePG 1.33.0.
+                  Use `.spec.postgresql.synchronous` instead.
                 minimum: 0
                 type: integer
               monitoring:
@@ -5180,6 +5567,12 @@ spec:
                     description: |-
                       Requirements to be met by sync replicas. This will affect how the "synchronous_standby_names" parameter will be
                       set up.
+
+                      This field only applies to the legacy synchronous replication method.
+
+                      Deprecated: this field will be removed in CloudNativePG 1.33.0, along
+                      with the method. Use the failure domain options of
+                      `.spec.postgresql.synchronous` instead.
                     properties:
                       enabled:
                         description: This flag enables the constraints for sync replicas
@@ -5232,6 +5625,25 @@ spec:
                         - any
                         - first
                         type: string
+                      nodeFailureDomainKeys:
+                        description: |-
+                          NodeFailureDomainKeys is a list of Node label keys used to define
+                          failure domains. The values are read exclusively from the labels of the
+                          Node hosting each instance Pod: when a Node cannot be found (for
+                          example, drained or deleted after the Pod was scheduled), the whole
+                          topology extraction fails and the constraint is not applied. When set,
+                          the operator selects synchronous replicas from instances running on
+                          nodes whose label values differ from the primary's node for all the
+                          specified keys, so that synchronous replication spans failure domains
+                          such as availability zones or regions.
+                          When the replicas in failure domains different from the primary's are
+                          not enough to satisfy the configured number of synchronous standbys,
+                          the constraint is not applied and synchronous replicas are selected as
+                          if this field were not set.
+                          Mutually exclusive with `podFailureDomainKeys`.
+                        items:
+                          type: string
+                        type: array
                       number:
                         description: |-
                           Specifies the number of synchronous standby servers that
@@ -5241,6 +5653,28 @@ spec:
                         - message: The number of synchronous replicas should be greater
                             than zero
                           rule: self > 0
+                      podFailureDomainKeys:
+                        description: |-
+                          PodFailureDomainKeys is a list of Pod label keys used to define failure
+                          domains. The values are read exclusively from the labels of each
+                          instance Pod: a listed label that is not present on the Pod makes the
+                          whole topology extraction fail, so that the constraint is not applied,
+                          and the Node hosting the Pod is never consulted. When
+                          set, the operator selects synchronous replicas from instances whose
+                          label values differ from the primary's for all the specified keys, so
+                          that synchronous replication spans failure domains such as availability
+                          zones or regions. Starting from Kubernetes 1.35, the
+                          `topology.kubernetes.io/zone` and `topology.kubernetes.io/region`
+                          labels are automatically copied from the Node onto each Pod at
+                          scheduling time.
+                          When the replicas in failure domains different from the primary's are
+                          not enough to satisfy the configured number of synchronous standbys,
+                          the constraint is not applied and synchronous replicas are selected as
+                          if this field were not set.
+                          Mutually exclusive with `nodeFailureDomainKeys`.
+                        items:
+                          type: string
+                        type: array
                       standbyNamesPost:
                         description: |-
                           A user-defined list of application names to be added to
@@ -5267,7 +5701,19 @@ spec:
                       rule: self.dataDurability!='preferred' || ((!has(self.standbyNamesPre)
                         || self.standbyNamesPre.size()==0) && (!has(self.standbyNamesPost)
                         || self.standbyNamesPost.size()==0))
+                    - message: podFailureDomainKeys and nodeFailureDomainKeys are
+                        mutually exclusive
+                      rule: '!(has(self.podFailureDomainKeys) && self.podFailureDomainKeys.size()
+                        > 0 && has(self.nodeFailureDomainKeys) && self.nodeFailureDomainKeys.size()
+                        > 0)'
                 type: object
+                x-kubernetes-validations:
+                - message: syncReplicaElectionConstraint and synchronous failure domain
+                    keys are mutually exclusive
+                  rule: '!(has(self.syncReplicaElectionConstraint) && self.syncReplicaElectionConstraint.enabled
+                    && has(self.synchronous) && ((has(self.synchronous.podFailureDomainKeys)
+                    && self.synchronous.podFailureDomainKeys.size() > 0) || (has(self.synchronous.nodeFailureDomainKeys)
+                    && self.synchronous.nodeFailureDomainKeys.size() > 0)))'
               primaryLease:
                 description: |-
                   Configuration of the Kubernetes `Lease` used to coordinate safe primary
@@ -5367,13 +5813,13 @@ spec:
                         type: integer
                       isolationCheck:
                         description: |-
-                          Configure the feature that extends the liveness probe for a primary
-                          instance. In addition to the basic checks, this reports whether the
-                          primary is isolated from the Kubernetes API server and from its
-                          replicas, so the kubelet restarts it through the normal
-                          container-termination path (a smart shutdown, bounded by
-                          `.spec.smartShutdownTimeout`) when a network partition or API
-                          unavailability is detected. Enabled by default.
+                          Configure the primary isolation check, which stops a primary whose
+                          primary lease has gone past its renew deadline without a successful
+                          renewal, when at least one other instance is unreachable or names a
+                          different target primary, so that it stops accepting writes it can no
+                          longer safely serve. Its reaction time is set by the `primaryLease`
+                          timings and by `requestTimeout`, not by the liveness probe settings this
+                          stanza lives under. Enabled by default.
                         properties:
                           connectionTimeout:
                             default: 1000
@@ -5382,8 +5828,10 @@ spec:
                             type: integer
                           enabled:
                             default: true
-                            description: Whether primary isolation checking is enabled
-                              for the liveness probe
+                            description: |-
+                              Whether primary isolation checking is enabled. When disabled, an
+                              isolated primary is not stopped, but a primary that reaches a peer
+                              reporting a different target primary still is.
                             type: boolean
                           requestTimeout:
                             default: 1000
@@ -6233,6 +6681,15 @@ spec:
                       More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                     type: object
                 type: object
+              resourcesUpdateStrategy:
+                description: |-
+                  How changes to `resources` reach running instances: `recreate`
+                  (default) rolls the Pods, `inPlace` resizes them when possible and
+                  rolls them otherwise. `inPlace` requires Kubernetes 1.33 or later.
+                enum:
+                - recreate
+                - inPlace
+                type: string
               schedulerName:
                 description: |-
                   If specified, the pod will be dispatched by specified Kubernetes
@@ -6505,11 +6962,12 @@ spec:
                 - metadata
                 type: object
               smartShutdownTimeout:
-                default: 180
                 description: |-
                   The time in seconds that controls the window of time reserved for the smart shutdown of Postgres to complete.
                   Make sure you reserve enough time for the operator to request a fast shutdown of Postgres
-                  (that is: `stopDelay` - `smartShutdownTimeout`). Default is 180 seconds.
+                  (that is: `stopDelay` - `smartShutdownTimeout`). The default is 0 seconds, which
+                  skips the smart shutdown and requests a fast shutdown right away.
+                  Before version 1.31, the default was 180 seconds.
                 format: int32
                 type: integer
               startDelay:
@@ -7594,6 +8052,68 @@ spec:
                   TimeLineID, Latest checkpoint's REDO location, Latest checkpoint's REDO
                   WAL file, and Time of latest checkpoint
                 type: string
+              divergedInstances:
+                additionalProperties:
+                  description: |-
+                    DivergedInstanceStatus describes a non-primary instance that replayed WAL
+                    past the point where the current primary's timeline forked away from its
+                    own. See ClusterStatus.DivergedInstances. The details are those of the
+                    first report and are not updated afterwards.
+                  properties:
+                    detectedAt:
+                      description: DetectedAt is when the divergence was first reported.
+                      type: string
+                    forkLSN:
+                      description: |-
+                        ForkLSN is where PrimaryTimeLineID forked away from TimeLineID. Empty
+                        when TimeLineID is not an ancestor of PrimaryTimeLineID at all.
+                      type: string
+                    parked:
+                      description: |-
+                        Parked is true once the operator has recorded the PGDATA PVC of the
+                        instance and keeps the instance fenced.
+                      type: boolean
+                    primaryTimeLineID:
+                      description: |-
+                        PrimaryTimeLineID is the newest timeline the instance had learned
+                        about from the primary, and could not switch to, when the divergence
+                        was first reported.
+                      minimum: 1
+                      type: integer
+                    pvcUID:
+                      description: |-
+                        PVCUID is the UID of the instance's PGDATA PersistentVolumeClaim when
+                        it was parked. A different UID means the data was rebuilt, for example
+                        by `kubectl cnpg destroy`. A Pod recreated over the same PVC stays
+                        contained.
+                      type: string
+                    replayLSN:
+                      description: |-
+                        ReplayLSN is how far the instance had replayed when the divergence
+                        was first reported. Together with ForkLSN it bounds the WAL
+                        (ForkLSN, ReplayLSN] the instance held that the primary did not.
+                      type: string
+                    timeLineID:
+                      description: |-
+                        TimeLineID is the timeline of the WAL the instance held when the
+                        divergence was first reported.
+                      minimum: 1
+                      type: integer
+                  required:
+                  - detectedAt
+                  - primaryTimeLineID
+                  - replayLSN
+                  - timeLineID
+                  type: object
+                description: |-
+                  DivergedInstances reports the non-primary instances that replayed WAL
+                  past the point where the current primary's timeline forked away from
+                  theirs, so they can never follow it again. Each instance detects this
+                  from its own pg_wal. The operator fences it and drops its replication
+                  slot on the primary. The entry is removed when the instance stops
+                  reporting a divergence or, once parked, when its PGDATA PVC is replaced
+                  or removed.
+                type: object
               firstRecoverabilityPoint:
                 description: |-
                   The first recoverability point, stored as a date in RFC3339 format.
@@ -8283,229 +8803,6 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.22.0
-    helm.sh/resource-policy: keep
-  name: clusterimagecatalogs.postgresql.cnpg.io
-spec:
-  group: postgresql.cnpg.io
-  names:
-    kind: ClusterImageCatalog
-    listKind: ClusterImageCatalogList
-    plural: clusterimagecatalogs
-    singular: clusterimagecatalog
-  scope: Cluster
-  versions:
-  - additionalPrinterColumns:
-    - jsonPath: .metadata.creationTimestamp
-      name: Age
-      type: date
-    name: v1
-    schema:
-      openAPIV3Schema:
-        description: ClusterImageCatalog is the Schema for the clusterimagecatalogs
-          API
-        properties:
-          apiVersion:
-            description: |-
-              APIVersion defines the versioned schema of this representation of an object.
-              Servers should convert recognized schemas to the latest internal value, and
-              may reject unrecognized values.
-              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-            type: string
-          kind:
-            description: |-
-              Kind is a string value representing the REST resource this object represents.
-              Servers may infer this from the endpoint the client submits requests to.
-              Cannot be updated.
-              In CamelCase.
-              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-            type: string
-          metadata:
-            type: object
-          spec:
-            description: |-
-              Specification of the desired behavior of the ClusterImageCatalog.
-              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
-            properties:
-              componentImages:
-                description: |-
-                  ComponentImages is a list of named images for components other than PostgreSQL
-                  (e.g. pgbouncer). Keys must be unique within a catalog.
-                items:
-                  description: CatalogComponentImage is a named image entry for a
-                    non-PostgreSQL component.
-                  properties:
-                    image:
-                      description: Image is the container image reference.
-                      type: string
-                    key:
-                      description: Key is the unique identifier for this image within
-                        the catalog.
-                      maxLength: 63
-                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-                      type: string
-                  required:
-                  - image
-                  - key
-                  type: object
-                maxItems: 32
-                type: array
-                x-kubernetes-list-map-keys:
-                - key
-                x-kubernetes-list-type: map
-                x-kubernetes-validations:
-                - message: Component image keys must be unique
-                  rule: self.all(e, self.filter(f, f.key==e.key).size() == 1)
-              images:
-                description: List of CatalogImages available in the catalog
-                items:
-                  description: CatalogImage defines the image and major version
-                  properties:
-                    extensions:
-                      description: The configuration of the extensions to be added
-                      items:
-                        description: |-
-                          ExtensionConfiguration is the configuration used to add
-                          PostgreSQL extensions to the Cluster.
-                        properties:
-                          bin_path:
-                            description: |-
-                              A list of directories within the image to be appended to the
-                              PostgreSQL process's `PATH` environment variable.
-                            items:
-                              type: string
-                            type: array
-                          dynamic_library_path:
-                            description: |-
-                              The list of directories inside the image which should be added to dynamic_library_path.
-                              If not defined, defaults to "/lib".
-                            items:
-                              type: string
-                            type: array
-                          env:
-                            description: |-
-                              Env is a list of custom environment variables to be set in the
-                              PostgreSQL process for this extension. It is the responsibility of the
-                              cluster administrator to ensure the variables are correct for the
-                              specific extension. Note that changes to these variables require
-                              a manual cluster restart to take effect.
-                            items:
-                              description: |-
-                                ExtensionEnvVar defines an environment variable for a specific extension
-                                image volume.
-                              properties:
-                                name:
-                                  description: |-
-                                    Name of the environment variable to be injected into the
-                                    PostgreSQL process.
-                                  minLength: 1
-                                  pattern: ^[a-zA-Z_][a-zA-Z0-9_]*$
-                                  type: string
-                                value:
-                                  description: |-
-                                    Value of the environment variable. CloudNativePG performs a direct
-                                    replacement of this value, with support for placeholder expansion.
-                                    The ${`image_root`} placeholder resolves to the absolute mount path
-                                    of the extension's volume (e.g., `/extensions/my-extension`). This
-                                    is particularly useful for allowing applications or libraries to
-                                    locate specific directories within the mounted image.
-                                    Unrecognized placeholders are rejected. To include a literal ${...}
-                                    in the value, escape it as $${...}.
-                                  minLength: 1
-                                  type: string
-                              required:
-                              - name
-                              - value
-                              type: object
-                            type: array
-                            x-kubernetes-list-map-keys:
-                            - name
-                            x-kubernetes-list-type: map
-                          extension_control_path:
-                            description: |-
-                              The list of directories inside the image which should be added to extension_control_path.
-                              If not defined, defaults to "/share".
-                            items:
-                              type: string
-                            type: array
-                          image:
-                            description: The image containing the extension.
-                            properties:
-                              pullPolicy:
-                                description: |-
-                                  Policy for pulling OCI objects. Possible values are:
-                                  Always: the kubelet always attempts to pull the reference. Container creation will fail If the pull fails.
-                                  Never: the kubelet never pulls the reference and only uses a local image or artifact. Container creation will fail if the reference isn't present.
-                                  IfNotPresent: the kubelet pulls if the reference isn't already present on disk. Container creation will fail if the reference isn't present and the pull fails.
-                                  Defaults to Always if :latest tag is specified, or IfNotPresent otherwise.
-                                type: string
-                              reference:
-                                description: |-
-                                  Required: Image or artifact reference to be used.
-                                  Behaves in the same way as pod.spec.containers[*].image.
-                                  Pull secrets will be assembled in the same way as for the container image by looking up node credentials, SA image pull secrets, and pod spec image pull secrets.
-                                  More info: https://kubernetes.io/docs/concepts/containers/images
-                                  This field is optional to allow higher level config management to default or override
-                                  container images in workload controllers like Deployments and StatefulSets.
-                                type: string
-                            type: object
-                          ld_library_path:
-                            description: The list of directories inside the image
-                              which should be added to ld_library_path.
-                            items:
-                              type: string
-                            type: array
-                          name:
-                            description: |-
-                              The name of the extension, required. The limit of 59 characters
-                              leaves room for the prefix the operator adds when deriving the
-                              extension's Kubernetes Volume name (capped at 63 characters).
-                            maxLength: 59
-                            minLength: 1
-                            pattern: ^[a-z0-9]([-a-z0-9_]*[a-z0-9])?$
-                            type: string
-                        required:
-                        - name
-                        type: object
-                      type: array
-                      x-kubernetes-list-map-keys:
-                      - name
-                      x-kubernetes-list-type: map
-                    image:
-                      description: The image reference
-                      type: string
-                    major:
-                      description: The PostgreSQL major version of the image. Must
-                        be unique within the catalog.
-                      minimum: 10
-                      type: integer
-                  required:
-                  - image
-                  - major
-                  type: object
-                maxItems: 8
-                minItems: 1
-                type: array
-                x-kubernetes-validations:
-                - message: Images must have unique major versions
-                  rule: self.all(e, self.filter(f, f.major==e.major).size() == 1)
-            required:
-            - images
-            type: object
-        required:
-        - metadata
-        - spec
-        type: object
-    served: true
-    storage: true
-    subresources: {}
----
-# Source: cloudnative-pg/templates/crds/crds.yaml
-apiVersion: apiextensions.k8s.io/v1
-kind: CustomResourceDefinition
-metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.22.0
     helm.sh/resource-policy: keep
   name: scheduledbackups.postgresql.cnpg.io
 spec:
