@@ -323,26 +323,36 @@ fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineE
         .collect()
 }
 
-/// What `release` changed when it was made. A release that was used again has the number of its
-/// last use but the time of its first, so what its last use changed does not belong there.
-fn changed_by(release: &Release) -> Vec<Message> {
-    release
-        .changed
-        .clone()
-        .filter(|changed| !changed.is_empty() && release.earlier_revisions.is_empty())
-        .unwrap_or_else(|| vec![Message::new("timeline.changed.deployed")])
-}
-
-/// The images `release` put in place of others in the release before it. Empty when a template
-/// does not read: the entry still says that something was deployed.
-fn images_replaced(releases: &[Release], release: &Release) -> Vec<ImageChange> {
-    if !release.earlier_revisions.is_empty() {
-        return Vec::new();
-    }
+/// The release that had the number before `release`, when the cluster still holds it.
+fn before<'a>(releases: &'a [Release], release: &Release) -> Option<&'a Release> {
     let number = release.revision - 1;
     releases
         .iter()
         .find(|r| r.revision == number || r.earlier_revisions.contains(&number))
+}
+
+/// Whether `release` was used again. It then has the number of its last use but the time of its
+/// first, so what its last use changed does not belong there. A `ControllerRevision` does not
+/// record its earlier numbers, so there the release before it being younger tells.
+fn used_again(releases: &[Release], release: &Release) -> bool {
+    !release.earlier_revisions.is_empty()
+        || before(releases, release).is_some_and(|b| b.created_at > release.created_at)
+}
+
+/// What `release` changed when it was made.
+fn changed_by(releases: &[Release], release: &Release) -> Vec<Message> {
+    release
+        .changed
+        .clone()
+        .filter(|changed| !changed.is_empty() && !used_again(releases, release))
+        .unwrap_or_else(|| vec![Message::new("timeline.changed.deployed")])
+}
+
+/// The images `release` put in place of others when it was made. Empty when a template does not
+/// read: the entry still says that something was deployed.
+fn images_replaced(releases: &[Release], release: &Release) -> Vec<ImageChange> {
+    before(releases, release)
+        .filter(|_| !used_again(releases, release))
         .and_then(|before| releases::images_replaced(before, release).ok())
         .unwrap_or_default()
         .into_iter()
@@ -398,7 +408,7 @@ fn releases(workload: &WorkloadRef, releases: &[Release]) -> Vec<TimelineEntry> 
                 kind: EntryKind::Release,
                 workload: workload.clone(),
                 message,
-                changed: changed_by(release),
+                changed: changed_by(releases, release),
                 images: images_replaced(releases, release),
                 writer: None,
                 fields: Vec::new(),
@@ -883,12 +893,22 @@ mod tests {
     fn a_release_used_again_does_not_say_its_last_change_at_its_first_time() {
         let mut again = with_containers(3, &[("app", "app:0")]);
         again.changed = Some(vec![Message::new("release.changed.image")]);
-        let held = [again.clone(), with_containers(2, &[("app", "app:1")])];
+        let mut held = [again.clone(), with_containers(2, &[("app", "app:1")])];
         assert_eq!(images_replaced(&held, &again).len(), 1);
-        assert_eq!(changed_by(&again)[0].key, "release.changed.image");
-        again.earlier_revisions = vec![1];
-        assert_eq!(images_replaced(&held, &again), []);
-        assert_eq!(changed_by(&again)[0].key, "timeline.changed.deployed");
+        assert_eq!(changed_by(&held, &again)[0].key, "release.changed.image");
+        let says_nothing = |held: &[Release], again: &Release| {
+            assert_eq!(images_replaced(held, again), []);
+            assert_eq!(changed_by(held, again)[0].key, "timeline.changed.deployed");
+        };
+        // A ReplicaSet says that it was used before; a ControllerRevision is older than the one
+        // before it.
+        let mut replica_set = again.clone();
+        replica_set.earlier_revisions = vec![1];
+        says_nothing(&held, &replica_set);
+        held[1].created_at = again
+            .created_at
+            .map(|at| at + SignedDuration::from_hours(24));
+        says_nothing(&held, &again);
     }
 
     /// A write whose fields do not read still shows, without fields, and its error is reported.
