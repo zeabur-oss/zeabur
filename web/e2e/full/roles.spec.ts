@@ -98,17 +98,11 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
   await test.step("the Developer names their project, but cannot change its labels", async () => {
     const name = `Shop ${Date.now()}`
     await developer.goto(`/projects/${encodeURIComponent(first)}/settings`)
-    await developer.getByRole("textbox", { name: "Project name" }).fill(name)
-    await developer.getByRole("button", { name: "Save details" }).click()
-    const dialog = developer.getByRole("dialog", { name: `${first} details` })
-    await dialog.getByRole("button", { name: "Save details", exact: true }).click()
-    await expect(
-      developer
-        .getByRole("region", { name: /^Notifications/ })
-        .getByRole("listitem")
-        .filter({ hasText: "Applied" })
-        .first(),
-    ).toBeVisible({ timeout: 30_000 })
+    await developer.getByRole("button", { name: "Edit", exact: true }).click()
+    const drawer = developer.getByRole("dialog", { name: "Name and description" })
+    await drawer.getByRole("textbox", { name: "Name", exact: true }).fill(name)
+    await drawer.getByRole("button", { name: "Save changes" }).click()
+    await expect(drawer).toHaveCount(0, { timeout: 30_000 })
     const namespace = (await (
       await developer.request.get(`/api/v1/projects/${encodeURIComponent(first)}/namespace`)
     ).json()) as ProjectNamespace
@@ -226,7 +220,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     expect(refusal(await logHistory(first))).toBe(403)
 
     await viewer.goto("/cluster")
-    const usage = viewer.getByRole("region", { name: "Resource usage" })
+    const usage = viewer.getByRole("region", { name: "Project usage" })
     await expect(usage.getByText("Seeing what each namespace uses needs more rights.")).toBeVisible(
       { timeout: 30_000 },
     )

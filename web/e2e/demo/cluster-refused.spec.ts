@@ -18,7 +18,7 @@ test("without the right to read the backups, the tab names it and the other tabs
   await refuse(page, "cluster/backups")
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Backups" }).click()
-  await page.getByRole("button", { name: "Details" }).click()
+  await page.getByRole("button", { name: "Details", exact: true }).click()
   await expect(page.getByRole("main")).toContainText("list deployments.apps")
   await expect(page.getByRole("button", { name: "Copy ClusterRole" })).toBeEnabled()
   await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible()
@@ -30,7 +30,7 @@ test("without the right to read the components, the tab names it and the other t
   await refuse(page, "cluster/capabilities")
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Components" }).click()
-  await page.getByRole("button", { name: "Details" }).click()
+  await page.getByRole("button", { name: "Details", exact: true }).click()
   await expect(page.getByRole("main")).toContainText(
     "get/list customresourcedefinitions.apiextensions.k8s.io",
   )
@@ -85,7 +85,7 @@ for (const { open, path = open.slice(1), group = "", lists } of [
       const section = page.getByRole("region", { name: region, exact: true })
       await expect(section).toContainText("needs more rights")
       await expect(section).not.toContainText(/\bno\b.*\byet\b/i)
-      await section.getByRole("button", { name: "Details" }).click()
+      await section.getByRole("button", { name: "Details", exact: true }).click()
       await expect(section).toContainText(`list ${resource}${group && `.${group}`}`)
     })
 

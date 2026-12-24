@@ -177,11 +177,12 @@ test("the cluster page shows the cluster itself, and its components on their own
   await expect(page.getByRole("heading", { level: 1, name: "Cluster" })).toBeVisible()
   await expect(page.getByText(/^v1\.\d+\.\d+/).first()).toBeVisible()
   await expect(page.getByRole("region", { name: "Projects" })).toHaveCount(0)
-  const nodes = page.getByRole("region", { name: "Nodes" })
-  await expect(
-    nodes.getByRole("list", { name: "Nodes" }).getByRole("listitem").first(),
-  ).toContainText(/Ready|Not ready|Cordoned|Out of|nearly full|over-reserved|No network|Unknown/)
-  await expect(nodes.getByRole("img", { name: /^CPU/ }).first()).toBeVisible()
+  const servers = page.getByRole("region", { name: "Servers" })
+  const server = servers.getByRole("list", { name: "Servers" }).getByRole("listitem").first()
+  await expect(server).toContainText(
+    /Running|Not ready|Cordoned|Out of|nearly full|Little room|No network|Unknown|maintenance|Moving/,
+  )
+  await expect(server.getByRole("term").filter({ hasText: "CPU" })).toBeVisible()
   // What is set once is in Settings.
   await expect(page.getByRole("region", { name: "Domains" })).toHaveCount(0)
 
@@ -1198,12 +1199,12 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   })
 
   await page.goto(`/projects/${other}/settings`)
-  await page.getByRole("textbox", { name: "Project name" }).fill("Adopted in a test")
-  await page.getByRole("button", { name: "Change icon" }).click()
-  await page.getByRole("button", { name: "Rocket" }).click()
-  await page.keyboard.press("Escape")
-  await page.getByRole("button", { name: "Save details" }).click()
-  await confirmPlan(page, `${other} details`, "Save details")
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  const drawer = page.getByRole("dialog", { name: "Name and description" })
+  await drawer.getByRole("textbox", { name: "Name", exact: true }).fill("Adopted in a test")
+  await drawer.getByRole("button", { name: "Rocket" }).click()
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(drawer).toHaveCount(0)
   await page.goto(`/projects/${other}`)
   await expect(page.getByRole("navigation", { name: "Project sections" })).toContainText(
     "Adopted in a test",
@@ -1212,12 +1213,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Remove", exact: true }).click()
-  await confirmPlan(
-    page,
-    `Stop showing ${other} as a project`,
-    "Stop showing as a project",
-    "Nothing in it is deleted.",
-  )
+  await confirmPlan(page, `Remove ${other} from Zeabur`, "Remove", "Services keep running")
   await page.goto("/projects")
   await openOthers(page)
   await expect(

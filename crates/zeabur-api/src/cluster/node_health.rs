@@ -5,10 +5,12 @@
 //! capacity and disk fill against the filesystem, when metrics exist; reservations (requests) only
 //! say whether new pods fit.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_model::readiness::Reason;
-use zeabur_model::{Health, ResourceList};
+use zeabur_model::{Health, Message, ResourceList};
 
 use crate::views::{DiskUsage, NodeView};
 
@@ -109,6 +111,24 @@ impl NodeIssueKind {
                 | Self::ReservedCpu
         )
     }
+
+    /// The end of its sentence's key: `nodeIssue.<name>`.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::NotReady => "notReady",
+            Self::MemoryPressure => "memoryPressure",
+            Self::DiskPressure => "diskPressure",
+            Self::NetworkUnavailable => "networkUnavailable",
+            Self::MemoryFull => "memoryFull",
+            Self::DiskFull => "diskFull",
+            Self::PidPressure => "pidPressure",
+            Self::Cordoned => "cordoned",
+            Self::Draining => "draining",
+            Self::Maintenance => "maintenance",
+            Self::ReservedMemory => "reservedMemory",
+            Self::ReservedCpu => "reservedCpu",
+        }
+    }
 }
 
 /// One thing wrong with a node.
@@ -124,32 +144,33 @@ pub struct NodeIssue {
     pub share: Option<f64>,
 }
 
-/// One issue on a node, in a group.
+/// A node in a group, with what is wrong with it.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct NodeIssueAt {
+pub struct NodeIssuesAt {
     /// The node.
     pub node: String,
-    /// How it shows there.
-    pub health: Health,
-    /// The share it is about there.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub share: Option<f64>,
+    /// Everything wrong with it, worst first.
+    pub issues: Vec<NodeIssue>,
 }
 
-/// One kind of issue over every node that has it, so twelve nodes over-reserved on memory read
-/// as one line.
+/// The nodes with the same things wrong, so one server reads as one line, and so do twelve that
+/// are over-reserved on memory.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeIssueGroup {
-    /// What.
+    /// The worst thing wrong with them.
     pub kind: NodeIssueKind,
-    /// The worst health of its nodes.
+    /// Its health on the worst node.
     pub health: Health,
     /// It takes services down, or is about to.
     pub problem: bool,
-    /// Each node with it, worst first.
-    pub issues: Vec<NodeIssueAt>,
+    /// One sentence for each thing wrong, `kind`'s first (`nodeIssue.*`). A share in one is the
+    /// highest of the nodes.
+    #[schema(value_type = Vec<Message>)]
+    pub says: Vec<Message>,
+    /// The nodes, worst first.
+    pub nodes: Vec<NodeIssuesAt>,
 }
 
 /// `part` of `whole`; unknown when either is.
@@ -238,7 +259,8 @@ pub fn issues(node: &NodeView) -> Vec<NodeIssue> {
             issue(NodeIssueKind::Cordoned, Health::Warn, None)
         });
     }
-    if let Some(requests) = &node.requests {
+    // A cordoned node takes no new pods, so whether they would fit does not matter.
+    if let Some(requests) = node.requests.as_ref().filter(|_| !node.cordoned) {
         let reserved = [
             (
                 NodeIssueKind::ReservedMemory,
@@ -289,30 +311,62 @@ pub(crate) fn judge(nodes: &mut [NodeView]) -> Judgement {
     }
 }
 
-/// One group per kind of issue over `nodes`, worst first. Each node's `issues` must be set.
+/// `share` in whole percent.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a share is between 0 and a little over 1"
+)]
+pub(crate) fn percent(share: f64) -> u32 {
+    (share * 100.0).round() as u32
+}
+
+/// The sentence that says `kind` of `nodes`.
+fn says(kind: NodeIssueKind, nodes: &[NodeIssuesAt]) -> Message {
+    let message =
+        Message::new(&format!("nodeIssue.{}", kind.name())).with("nodes", nodes.len().to_string());
+    let highest = nodes
+        .iter()
+        .flat_map(|n| &n.issues)
+        .filter(|i| i.kind == kind)
+        .filter_map(|i| i.share)
+        .max_by(f64::total_cmp);
+    match highest {
+        Some(share) => message.with("percent", percent(share).to_string()),
+        None => message,
+    }
+}
+
+/// The nodes with something wrong, those with the same things together, worst first. Each node's
+/// `issues` must be set.
 #[must_use]
 pub fn groups(nodes: &[NodeView]) -> Vec<NodeIssueGroup> {
-    let mut all: Vec<(&str, &NodeIssue)> = nodes
-        .iter()
-        .flat_map(|n| n.issues.iter().map(move |i| (n.name.as_str(), i)))
-        .collect();
-    all.sort_by(|a, b| a.1.kind.cmp(&b.1.kind).then_with(|| by_issue(a.1, b.1)));
-    let mut groups: Vec<NodeIssueGroup> = all
-        .chunk_by(|a, b| a.1.kind == b.1.kind)
-        .filter_map(|chunk| {
-            let (_, first) = chunk.first()?;
+    let mut same: BTreeMap<BTreeSet<NodeIssueKind>, Vec<NodeIssuesAt>> = BTreeMap::new();
+    for node in nodes.iter().filter(|n| !n.issues.is_empty()) {
+        same.entry(node.issues.iter().map(|i| i.kind).collect())
+            .or_default()
+            .push(NodeIssuesAt {
+                node: node.name.clone(),
+                issues: node.issues.clone(),
+            });
+    }
+    let mut groups: Vec<NodeIssueGroup> = same
+        .into_values()
+        .filter_map(|mut nodes| {
+            nodes.sort_by(|a, b| {
+                let worst = a.issues.iter().zip(&b.issues).map(|(a, b)| by_issue(a, b));
+                worst
+                    .fold(std::cmp::Ordering::Equal, std::cmp::Ordering::then)
+                    .then_with(|| a.node.cmp(&b.node))
+            });
+            let worst = nodes.first()?;
+            let first = *worst.issues.first()?;
             Some(NodeIssueGroup {
                 kind: first.kind,
                 health: first.health,
                 problem: first.kind.is_problem(),
-                issues: chunk
-                    .iter()
-                    .map(|(node, i)| NodeIssueAt {
-                        node: (*node).to_owned(),
-                        health: i.health,
-                        share: i.share,
-                    })
-                    .collect(),
+                says: worst.issues.iter().map(|i| says(i.kind, &nodes)).collect(),
+                nodes,
             })
         })
         .collect();
@@ -386,6 +440,8 @@ mod tests {
             conditions: Vec::new(),
             cordoned: false,
             taints: Vec::new(),
+            restricted: false,
+            internal_ip: None,
             kubelet_version: String::new(),
             os_image: String::new(),
             kernel_version: String::new(),
@@ -550,8 +606,51 @@ mod tests {
         assert!(found.iter().all(|i| !i.kind.is_problem()));
     }
 
+    /// Each group as its nodes, its health and what it says.
+    fn told(nodes: &[NodeView]) -> Vec<(Vec<String>, Health, Vec<String>)> {
+        groups(nodes)
+            .into_iter()
+            .map(|g| {
+                (
+                    g.nodes.into_iter().map(|n| n.node).collect(),
+                    g.health,
+                    g.says
+                        .into_iter()
+                        .map(|m| match m.params.get("percent") {
+                            Some(percent) => format!("{} {percent}", m.key),
+                            None => m.key,
+                        })
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    fn reserving(mut node: NodeView, cpu: u64, memory: u64) -> NodeView {
+        node.requests = Some(ResourceList::amounts(cpu, memory).with_pods(1));
+        node
+    }
+
     #[test]
-    fn the_same_issue_on_many_nodes_is_one_group_worst_first() {
+    fn everything_wrong_with_one_node_is_one_group_that_names_all_of_it() {
+        let node = judged(reserving(disk_free(node("a"), 100, 12), 4000, 16 * GIB));
+        assert_eq!(
+            told(std::slice::from_ref(&node)),
+            [(
+                vec!["a".to_owned()],
+                Health::Warn,
+                vec![
+                    "nodeIssue.diskFull 88".to_owned(),
+                    "nodeIssue.reservedMemory 200".to_owned(),
+                    "nodeIssue.reservedCpu 100".to_owned(),
+                ],
+            )]
+        );
+        assert!(groups(&[node]).iter().all(|g| g.problem));
+    }
+
+    #[test]
+    fn nodes_with_the_same_things_wrong_are_one_group_worst_first() {
         let nodes = [
             judged(disk_free(node("a"), 40, 5)),
             judged(disk_free(node("b"), 40, 3)),
@@ -560,22 +659,30 @@ mod tests {
                 n.cordoned = true;
                 n
             }),
+            judged(node("d")),
         ];
-        let found = groups(&nodes);
         assert_eq!(
-            found
-                .iter()
-                .map(|g| (g.kind, g.health, g.problem))
-                .collect::<Vec<_>>(),
+            told(&nodes),
             [
-                (NodeIssueKind::DiskFull, Health::Fail, true),
-                (NodeIssueKind::Cordoned, Health::Warn, false),
+                (
+                    vec!["b".to_owned(), "a".to_owned()],
+                    Health::Fail,
+                    vec!["nodeIssue.diskFull 93".to_owned()],
+                ),
+                (
+                    vec!["c".to_owned()],
+                    Health::Warn,
+                    vec!["nodeIssue.cordoned".to_owned()],
+                ),
             ]
         );
-        let disk: Vec<&str> = found.first().map_or_else(Vec::new, |g| {
-            g.issues.iter().map(|i| i.node.as_str()).collect()
-        });
-        assert_eq!(disk, ["b", "a"]);
+    }
+
+    #[test]
+    fn a_node_that_takes_no_new_pods_does_not_run_out_of_room_for_them() {
+        let mut full = reserving(node("a"), 4000, 8 * GIB);
+        full.cordoned = true;
+        assert_eq!(kinds(&full), [(NodeIssueKind::Cordoned, Health::Warn)]);
     }
 
     #[test]
