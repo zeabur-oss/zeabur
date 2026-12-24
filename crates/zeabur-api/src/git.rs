@@ -6,7 +6,7 @@
 //! `POST /projects/{p}/git/inspect` says whether a public repository on GitHub has a `Dockerfile`,
 //! so the form can choose how to build it. Only a person who may create Deployments in the project
 //! makes Zeabur ask, and Zeabur asks only the GitHub it is set up with
-//! ([`GitHubSettings`](crate::settings::GitHubSettings)), never the address the person typed. A
+//! ([`GitHubSettings`]), never the address the person typed. A
 //! repository Zeabur cannot look into is an answer, not an error: the person then chooses.
 
 use axum::extract::{RawQuery, State};
@@ -121,7 +121,7 @@ pub(crate) async fn repository(
 /// The part of a repository to look into.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct InspectSourceRequest {
-    /// The repository's address, as [`RepositoryQuery`] takes it.
+    /// The repository's address, `https://…`, `ssh://…` or `git@host:path`.
     pub url: String,
     /// The branch; the default one without it.
     #[serde(default)]

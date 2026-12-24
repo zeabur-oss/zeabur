@@ -14942,7 +14942,7 @@ components:
           description: The folder to build, from the repository's root.
         url:
           type: string
-          description: The repository's address, as [`RepositoryQuery`] takes it.
+          description: The repository's address, `https://…`, `ssh://…` or `git@host:path`.
     InstallMethod:
       type: string
       description: How Zeabur was installed, which says how to upgrade it.

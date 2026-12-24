@@ -8873,7 +8873,7 @@ export type InspectSourceRequest = {
    * @nullable
    */
   directory?: string | null
-  /** The repository's address, as [`RepositoryQuery`] takes it. */
+  /** The repository's address, `https://…`, `ssh://…` or `git@host:path`. */
   url: string
 }
 
