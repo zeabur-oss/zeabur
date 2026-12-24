@@ -1,6 +1,6 @@
 // The field of an input, shared by the forms of templates and components: a switch for a boolean,
 // a select for a value with choices, a picker of projects for a list of namespaces, a number
-// field for an integer, and a text field.
+// field for an integer, a text area for another list, and a text field.
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 
@@ -9,7 +9,15 @@ import { FormField, TrimmedInput } from "@/components/form-field"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { newSecretProblem } from "@/model/app-templates"
-import { inputWords, itemsOf, textOf, type TemplateInput } from "@/model/inputs"
+import {
+  badItem,
+  inputWords,
+  isLines,
+  itemsOf,
+  textOf,
+  textOfLines,
+  type TemplateInput,
+} from "@/model/inputs"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
@@ -22,6 +30,7 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
+import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
 export type InputProblem = ReturnType<typeof newSecretProblem>
 
@@ -63,6 +72,17 @@ export function InputField({
         names={itemsOf(value || fallback) ?? []}
         errors={errors}
         onChange={(names) => onChange(JSON.stringify(names))}
+      />
+    )
+  if (isLines(input.schema))
+    return (
+      <LinesField
+        label={words.label}
+        description={words.description}
+        value={value}
+        fallback={fallback}
+        errors={errors}
+        onChange={onChange}
       />
     )
   const choices = inputChoices(input, fallback, t)
@@ -131,6 +151,19 @@ export function InputRow({
           names={itemsOf(value || fallback) ?? []}
           errors={errors}
           onChange={(names) => onChange(JSON.stringify(names))}
+        />
+      </div>
+    )
+  if (isLines(input.schema))
+    return (
+      <div className="px-5 py-4">
+        <LinesField
+          label={words.label}
+          description={words.description}
+          value={value}
+          fallback={fallback}
+          errors={errors}
+          onChange={onChange}
         />
       </div>
     )
@@ -293,6 +326,48 @@ export function SwitchField({
   )
 }
 
+/** A list as a text area with one item per line. */
+function LinesField({
+  label,
+  description,
+  value,
+  fallback,
+  errors,
+  onChange,
+}: {
+  label: ReactNode
+  description: string
+  value: string
+  fallback: string
+  errors: string[]
+  onChange: (value: string) => void
+}) {
+  const t = useT()
+  // The lines while the field has the focus, so that an empty line stays.
+  const [typed, setTyped] = useState<string>()
+  const text = value || fallback
+  return (
+    <FormField
+      label={label}
+      hint={t("common.sentences", [description, t("components.onePerLine")])}
+      errors={errors}
+    >
+      <Textarea
+        mono
+        rows={3}
+        value={typed ?? itemsOf(text)?.join("\n") ?? text}
+        autoComplete="off"
+        onChange={(event) => {
+          setTyped(event.target.value)
+          const next = textOfLines(event.target.value)
+          onChange(next === (fallback || "[]") ? "" : next)
+        }}
+        onBlur={() => setTyped(undefined)}
+      />
+    </FormField>
+  )
+}
+
 /** A checkbox for each project, and for each chosen namespace that is none. */
 export function NamespacesField({
   label,
@@ -365,8 +440,10 @@ function expected({ schema }: TemplateInput, value: string, t: Translate) {
   switch (schema.type) {
     case "boolean":
       return t("add.templateInputBoolean")
-    case "array":
-      return t("add.templateInputList")
+    case "array": {
+      const bad = badItem(schema, value)
+      return bad === undefined ? t("add.templateInputList") : t("components.badItem", bad)
+    }
     case "integer":
       return t("add.templateInputNumber", schema.minimum ?? undefined, schema.maximum ?? undefined)
     case "string":

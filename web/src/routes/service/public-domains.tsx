@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import PlusIcon from "~icons/ph/plus"
 
@@ -21,7 +21,7 @@ import {
   type DomainEntry,
 } from "@/model/domains"
 import type { stagedDomains } from "@/model/draft"
-import { isLongList } from "@/model/lists"
+import { inParts, isLongList } from "@/model/lists"
 import { overviewOf } from "@/model/overview"
 import { uptimeState } from "@/model/uptime"
 import { endpointsOf, hostUrl, publicRoutesOf, type Network, type Service } from "@/model/service"
@@ -55,17 +55,33 @@ function openOf(chosen: string | undefined, entries: DomainEntry[], routes: Rout
   )?.host
 }
 
+/** The most URLs one request may ask about: `MAX_URLS` in `projects/uptime.rs`. */
+const URLS_PER_REQUEST = 64
+
 /** What each domain's uptime check says; nothing for a domain without one. */
 function useUptime(project: string, entries: DomainEntry[]) {
   const checked = entries.flatMap(({ host, https }) =>
     host && !host.includes("*") ? [{ host, url: hostUrl({ host, https }) }] : [],
   )
-  const urls = checked.map(({ url }) => url)
-  const { data } = useQuery({ ...uptimeQuery(project, urls), enabled: urls.length > 0 })
-  return (host: string) => {
-    const domain = data?.domains[checked.findIndex((entry) => entry.host === host)]
-    return data && domain?.check ? uptimeState(data, domain) : undefined
-  }
+  const parts = inParts(checked, URLS_PER_REQUEST)
+  const answers = useQueries({
+    queries: parts.map((part) =>
+      uptimeQuery(
+        project,
+        part.map(({ url }) => url),
+      ),
+    ),
+  })
+  const states = new Map(
+    parts.flatMap((part, i) =>
+      part.flatMap(({ host }, j) => {
+        const data = answers[i]?.data
+        const domain = data?.domains[j]
+        return data && domain?.check ? [[host, uptimeState(data, domain)] as const] : []
+      }),
+    ),
+  )
+  return (host: string) => states.get(host)
 }
 
 /** The domains' states, which one's DNS block is open, and checking one again. */
