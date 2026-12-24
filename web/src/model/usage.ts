@@ -9,7 +9,7 @@
 import type { Schemas } from "@/api/client"
 import type { Pod, Service } from "@/model/service"
 import { memoryOf, millicoresOf, parseQuantity } from "@/lib/amount"
-import { listItems } from "@/lib/status"
+import { listItems, providerState, unreadError, type ProviderState } from "@/lib/status"
 
 export type ProjectUsage = Schemas.ProjectUsage
 export type ServiceMetrics = Schemas.ServiceMetrics
@@ -80,7 +80,7 @@ export interface Measured {
   memory?: number
 }
 
-export function measured(service: Service, usage?: ProjectUsage): Measured[] {
+export function measured(service: Pick<Service, "pods">, usage?: ProjectUsage): Measured[] {
   const byName = new Map((listItems(usage?.pods) ?? []).map((p) => [p.pod, p]))
   return service.pods.map((pod) => {
     const sample = byName.get(pod.name)
@@ -222,9 +222,29 @@ export function podsAtEnd(series: Series[]): number {
   return 0
 }
 
+/** What the pods that had a value at each time could use together, each up to `limit`. */
+export const limitOver = (series: Series[], limit: number): (number | null)[] =>
+  (series[0]?.values ?? []).map((_, i) => {
+    const pods = series.filter((s) => s.values[i] !== null && s.values[i] !== undefined).length
+    return pods > 0 ? pods * limit : null
+  })
+
 /** Whether the store holds any value for these series. */
 export const hasValues = (series: Series[]) =>
   series.some((s) => s.values.some((v) => v !== null && v !== undefined))
+
+/** `empty`: the store answered and holds nothing for the service in the range. */
+export type HistoryState = ProviderState | "loading" | "empty"
+
+export function historyState(
+  history: ServiceMetrics | undefined,
+  requestFailed: boolean,
+): HistoryState {
+  if (!history) return requestFailed ? "failed" : "loading"
+  const state = providerState(unreadError(history.samples))
+  if (state !== "installed") return state
+  return listItems(history.samples)?.length ? "installed" : "empty"
+}
 
 /** The pods of a history that no longer exist (a rollout replaced them). */
 export const replaced = (memory: Series[], service: Service): Set<string> => {

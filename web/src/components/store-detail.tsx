@@ -1,6 +1,6 @@
 // Parts of the pages of what an operator runs: databases and object storage.
 import { useQuery } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { useState, type ComponentProps, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 import EyeIcon from "~icons/ph/eye"
 import EyeSlashIcon from "~icons/ph/eye-slash"
@@ -118,16 +118,25 @@ export const Mono = ({ text }: { text: string }) => (
 /** A Secret's value: hidden until the person reveals it. */
 export function RevealRow({
   label,
+  ...revealed
+}: { label: string } & ComponentProps<typeof Revealed>) {
+  return (
+    <CardRow label={label}>
+      <Revealed {...revealed} />
+    </CardRow>
+  )
+}
+
+export function Revealed({
   value,
   reveal: { secret, reveal, hide, revealGate },
 }: {
-  label: string
   value: string | undefined
   reveal: ReturnType<typeof useReveal>
 }) {
   const t = useT()
   return (
-    <CardRow label={label}>
+    <>
       <Mono text={value ?? "••••••••"} />
       {value !== undefined ? (
         <>
@@ -145,7 +154,7 @@ export function RevealRow({
           </Button>
         </GateTip>
       )}
-    </CardRow>
+    </>
   )
 }
 

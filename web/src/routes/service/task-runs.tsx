@@ -14,11 +14,13 @@ import type { Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { Section } from "@/components/section"
+import { Fact, Section } from "@/components/section"
 import { Schedule } from "@/components/schedule"
 import { StatusDot } from "@/components/status"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
+import { formatTime } from "@/lib/format"
 import { podLogsLink } from "@/lib/place"
+import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -40,7 +42,9 @@ export function TaskWhen({ schedule }: { schedule: Schemas.TaskSchedule }) {
   )
 }
 
-const RUNS_SHOWN = 10
+const RUNS_SHOWN = 5
+/** The runs drawn side by side. */
+const BARS = 14
 
 /** Pauses a CronJob's schedule, or runs it now. */
 export function TaskActions({ project, service }: { project: string; service: Service }) {
@@ -57,6 +61,104 @@ export function TaskActions({ project, service }: { project: string; service: Se
   )
 }
 
+const runHealth = (run: Run) => (run.status === "succeeded" ? "ok" : run.health)
+
+/** When a CronJob ran last and runs next. */
+export function TaskFacts({ project, service }: { project: string; service: Service }) {
+  const t = useT()
+  const { locale } = useI18n()
+  const took = useTook()
+  const runs = useQuery(taskRunsQuery(project, service.name))
+  if (!runs.data) return null
+  const { nextAt } = runs.data
+  const [last] = runs.data.runs
+  return (
+    <>
+      <Fact label={t("tasks.next")}>
+        {nextAt ? (
+          <>
+            {formatTime(nextAt, locale)}
+            <Ago iso={nextAt} className="text-secondary" />
+          </>
+        ) : (
+          <span className="text-secondary">
+            {t(service.schedule?.suspended ? "tasks.nextPaused" : "tasks.nextUnknown")}
+          </span>
+        )}
+      </Fact>
+      <Fact label={t("tasks.last")}>
+        {last ? (
+          <>
+            <StatusDot health={runHealth(last)} />
+            {[t(`tasks.run.${last.status}`), took(last)].filter(Boolean).join(t("common.sep"))}
+            <Ago iso={last.startedAt} className="text-secondary" />
+          </>
+        ) : (
+          <span className="text-secondary">{t("tasks.noneYet")}</span>
+        )}
+      </Fact>
+    </>
+  )
+}
+
+const secondsOf = (run: Run) =>
+  run.startedAt && run.finishedAt
+    ? Math.max(0, Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000))
+    : undefined
+
+/** How long a run took, once it ended. */
+function useTook() {
+  const t = useT()
+  return (run: Run): string | undefined => {
+    const seconds = secondsOf(run)
+    return seconds === undefined ? undefined : t("tasks.took", seconds)
+  }
+}
+
+/** The last runs side by side, oldest first, each as tall as it took long. */
+function RunBars({ runs }: { runs: Run[] }) {
+  const t = useT()
+  const { locale } = useI18n()
+  const took = useTook()
+  const shown = runs.slice(0, BARS).toReversed()
+  if (shown.length < 2) return null
+  const longest = Math.max(...shown.map((run) => secondsOf(run) ?? 0), 1)
+  return (
+    <ol
+      aria-label={t("tasks.lastRuns", shown.length)}
+      className="flex h-20 items-end gap-1.5 px-5 pt-4"
+    >
+      {shown.map((run) => {
+        const words = [
+          run.startedAt ? formatTime(run.startedAt, locale) : run.name,
+          t(`tasks.run.${run.status}`),
+          took(run),
+        ]
+          .filter(Boolean)
+          .join(t("common.sep"))
+        return (
+          <li key={run.name} className="flex h-full min-w-0 flex-1 items-end">
+            <Tooltip content={words}>
+              <span
+                role="img"
+                aria-label={words}
+                className={cn("h-(--h) w-full rounded-sm", barColour[run.status])}
+                style={{ "--h": `${Math.max(12, ((secondsOf(run) ?? 0) / longest) * 100)}%` }}
+              />
+            </Tooltip>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+const barColour = {
+  succeeded: "bg-usage-normal/50",
+  failed: "bg-fail",
+  running: "bg-progress",
+} as const
+
 /** A CronJob's runs, with their logs. */
 export function TaskRuns({ project, service }: { project: string; service: Service }) {
   const t = useT()
@@ -72,9 +174,25 @@ export function TaskRuns({ project, service }: { project: string; service: Servi
           <Problem error={runs.error} />
         </div>
       ) : (
-        <RunList project={project} service={service} runs={runs.data.runs} />
+        <>
+          <RunBars runs={runs.data.runs} />
+          <RunList project={project} service={service} runs={runs.data.runs} />
+          <KeptRuns service={service} runs={runs.data.runs} />
+        </>
       )}
     </Section>
+  )
+}
+
+/** Why the list is shorter than the runs there were: Kubernetes removes the rest. */
+function KeptRuns({ service, runs }: { service: Service; runs: Run[] }) {
+  const t = useT()
+  const { schedule } = service
+  if (!schedule || runs.length === 0 || runs.length >= BARS) return null
+  return (
+    <p className="px-5 py-3 type-meta text-secondary">
+      {t("tasks.kept", schedule.keepSucceeded, schedule.keepFailed)}
+    </p>
   )
 }
 
@@ -208,7 +326,7 @@ function RunRow({
   const pod = run.pods.at(-1)
   return (
     <li className="flex min-w-0 items-center gap-2.5 px-5 py-2.5">
-      <StatusDot health={run.health} />
+      <StatusDot health={runHealth(run)} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2 type-body">
           <span className="font-medium">{t(`tasks.run.${run.status}`)}</span>

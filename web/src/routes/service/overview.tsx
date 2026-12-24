@@ -5,40 +5,53 @@ import ArrowRightIcon from "~icons/ph/arrow-right"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/api/queries"
+import {
+  projectAlertsQuery,
+  projectQuery,
+  releasesQuery,
+  rolloutQuery,
+  traceQuery,
+} from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
-import { CopyButton, More } from "@/components/bits"
+import { Ago, CopyButton, More } from "@/components/bits"
 import { useBrowserChecks } from "@/components/browser-check"
 import { Fact, Facts, Section, Sheet } from "@/components/section"
 import { ServiceIcon } from "@/components/service-icon"
+import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
 import { serviceLink } from "@/lib/place"
-import { brokenAddresses, unreachedHere, withoutReached } from "@/model/address-reach"
+import { problemsByDomain, unreachedHere, withoutReached } from "@/model/address-reach"
 import { alertsFor, folded } from "@/model/alerts"
 import { isDomainEdge, neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
 import { overviewOf } from "@/model/overview"
+import { wentBack } from "@/model/recent"
+import { hasUsage, templateAmounts } from "@/model/usage"
 import { ownerChain, ownerName, type Owner } from "@/model/owners"
 import {
   imageParts,
   isTask,
+  needsAttention,
   statusOf,
   type Event,
   type Network,
   type Service,
 } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
-import { Attention, Underway } from "@/routes/service/attention"
-import { Front, PrivateAddresses } from "@/routes/service/front"
-import { TaskRuns } from "@/routes/service/task-runs"
-import { UsageGlance } from "@/routes/service/usage"
+import { Addresses } from "@/routes/service/addresses"
+import { LogTail } from "@/routes/service/log-tail"
+import { useRecentHistory } from "@/routes/service/recent-history"
+import { useReleaseWords } from "@/routes/service/release-words"
+import { ServiceHistory, UsageFacts } from "@/routes/service/service-history"
+import { StatusCard } from "@/routes/service/status-card"
+import { TaskFacts, TaskRuns } from "@/routes/service/task-runs"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type OnTab = (place: ServicePlace) => void
 
-/** How the service stands: its release, its addresses, and what the page says of them. */
+/** How the service stands: its release, its addresses, and what is wrong with either. */
 function useStanding(project: string, service: Service, events: Event[]) {
   const task = isTask(service.kind)
   const rollout = useQuery({
@@ -62,20 +75,21 @@ function useStanding(project: string, service: Service, events: Event[]) {
     const route = routes.find((r) => r.kind === "domain" && r.address === address)
     return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
   }
+  const { ofDomains, others } = problemsByDomain(
+    withoutReached(trace.data?.diagnoses ?? [], checks),
+    routes,
+  )
   return {
     rollout: rollout.data,
     trace,
     said,
-    problems: [
-      ...(service.diagnoses ?? []),
-      ...withoutReached(trace.data?.diagnoses ?? [], checks),
-    ],
-    unreached: unreachedHere(routes, said.waiting, checks),
-    broken: brokenAddresses(routes, said.waiting, checks),
+    problems: [...(service.diagnoses ?? []), ...others],
+    ofDomains,
+    unreached: new Set(unreachedHere(routes, said.waiting, checks).map((r) => r.address)),
   }
 }
 
-/** What needs someone, then how the service is reached, what it runs on and what it works with. */
+/** How the service stands and is reached, what happened to it lately, and what it works with. */
 export function OverviewTab({
   project,
   service,
@@ -93,58 +107,63 @@ export function OverviewTab({
   events: Event[]
   onTab: OnTab
 }) {
-  const t = useT()
-  const task = isTask(service.kind)
-  const { rollout, trace, said, problems, unreached, broken } = useStanding(
+  const runsOn = hasUsage(service)
+  const { rollout, trace, said, problems, ofDomains, unreached } = useStanding(
     project,
     service,
     events,
   )
-  const routes = trace.data?.routes ?? []
+  const recent = useRecentHistory(
+    project,
+    runsOn ? service : undefined,
+    needsAttention(statusOf(service)),
+  )
+  const drawn = ["installed", "empty", "loading"].includes(recent.state)
   return (
     <div className="flex flex-col gap-8">
-      <Attention
-        project={project}
-        service={service}
-        said={said}
-        rollout={rollout}
-        routes={routes}
-        problems={problems}
-        unreached={unreached}
-        onTab={onTab}
-      />
       <Sheet>
-        <Underway project={project} service={service} said={said} rollout={rollout} onTab={onTab} />
-        <div className="@container">
-          <div className="flex min-w-0 flex-col @3xl:flex-row">
-            <div className="min-w-0 flex-1 divide-y divide-v2-border">
-              <Front
-                project={project}
-                service={service}
-                network={network}
-                trace={trace}
-                waiting={said.waiting}
-                troubled={broken}
-                onTab={onTab}
-              />
-              <ServiceFacts
-                project={project}
-                service={service}
-                routes={routes}
-                warnings={said.warnings.length}
-                onTab={onTab}
-              />
-            </div>
-            {task ? null : (
-              <UsageGlance
-                project={project}
-                service={service}
-                action={<More onClick={() => onTab("usage")}>{t("tab.usage")}</More>}
-              />
-            )}
-          </div>
-        </div>
+        <StatusCard
+          project={project}
+          service={service}
+          said={said}
+          rollout={rollout}
+          routes={trace.data?.routes ?? []}
+          problems={problems}
+          onTab={onTab}
+        />
+        <Facts>
+          <Addresses
+            project={project}
+            service={service}
+            network={network}
+            trace={trace}
+            waiting={said.waiting}
+            problems={ofDomains}
+            unreached={unreached}
+            onTab={onTab}
+          />
+          {service.schedule ? <TaskFacts project={project} service={service} /> : null}
+          <LastDeployment project={project} service={service} onTab={onTab} />
+          {runsOn && !drawn ? (
+            <UsageFacts
+              project={project}
+              pods={service.pods}
+              limits={templateAmounts(service).limits}
+              onTab={onTab}
+            />
+          ) : null}
+          <ServiceFacts
+            project={project}
+            service={service}
+            warnings={said.warnings.length}
+            onTab={onTab}
+          />
+        </Facts>
       </Sheet>
+      <LogTail project={project} service={service} />
+      {runsOn ? (
+        <ServiceHistory project={project} service={service} recent={recent} onTab={onTab} />
+      ) : null}
       {service.kind === "CronJob" ? <TaskRuns project={project} service={service} /> : null}
       <Alerts project={project} service={service} />
       <Related project={project} service={service} services={services} edges={edges} />
@@ -152,17 +171,70 @@ export function OverviewTab({
   )
 }
 
-/** Its private addresses, what it runs, which tool manages it and where its documentation is. */
+/** What the last deployment changed, with the image it runs. */
+function LastDeployment({
+  project,
+  service,
+  onTab,
+}: {
+  project: string
+  service: Service
+  onTab: OnTab
+}) {
+  const t = useT()
+  const words = useReleaseWords()
+  const released = !isTask(service.kind)
+  const releases = useQuery({
+    ...releasesQuery(project, service.kind, service.name),
+    enabled: released,
+  })
+  const { image } = service
+  const current = releases.data?.items.find((r) => r.current) ?? releases.data?.items[0]
+  const again = releases.data && wentBack(releases.data.items) !== undefined
+  const known = current !== undefined || releases.isError
+  if (!image && !known) return null
+  return (
+    <Fact
+      label={t(known ? "overview.lastDeployment" : "overview.image")}
+      action={<ImageAction service={service} onTab={onTab} />}
+      tall={known}
+    >
+      <span className="flex min-w-0 flex-col gap-1">
+        {current ? (
+          <button
+            type="button"
+            onClick={() => onTab("deployments")}
+            className="flex min-w-0 flex-wrap items-baseline gap-x-2 rounded text-left hover:underline"
+          >
+            {words(current) ?? t("deployments.unknown")}
+            {again ? null : <Ago iso={current.createdAt} className="text-secondary" />}
+          </button>
+        ) : releases.isError ? (
+          <span className="flex items-center gap-2 text-secondary">
+            <StatusDot health="warn" />
+            {t("recent.deploymentsFailed")}
+          </span>
+        ) : null}
+        {image ? (
+          <span className="flex min-w-0 items-center gap-1.5 text-secondary">
+            <ImageRef image={image} />
+            <CopyButton value={image} of={t("overview.image")} />
+          </span>
+        ) : null}
+      </span>
+    </Fact>
+  )
+}
+
+/** What created it, which tool manages it, where its documentation is, and its warnings. */
 function ServiceFacts({
   project,
   service,
-  routes,
   warnings,
   onTab,
 }: {
   project: string
   service: Service
-  routes: Parameters<typeof PrivateAddresses>[0]["routes"]
   /** How many warning events no diagnosis explains. */
   warnings: number
   onTab: OnTab
@@ -170,17 +242,10 @@ function ServiceFacts({
   const t = useT()
   const owners = useQuery({ ...projectQuery(project), select: (d) => d.owners ?? [] }).data ?? []
   const chain = ownerChain(service, owners)
-  const { image, documentation } = service
+  const { documentation } = service
   const { tool } = service.provenance
   return (
-    <Facts>
-      <PrivateAddresses routes={routes} />
-      {image ? (
-        <Fact label={t("overview.image")} action={<ImageAction service={service} onTab={onTab} />}>
-          <ImageRef image={image} />
-          <CopyButton value={image} of={t("overview.image")} />
-        </Fact>
-      ) : null}
+    <>
       {chain.length > 0 ? (
         <Fact label={t("overview.createdBy")}>
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
@@ -224,7 +289,7 @@ function ServiceFacts({
           {t("overview.recentWarnings", warnings)}
         </Fact>
       ) : null}
-    </Facts>
+    </>
   )
 }
 

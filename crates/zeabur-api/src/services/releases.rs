@@ -17,6 +17,7 @@ use crate::projects::writes::releases::read_history;
 
 /// A workload's releases.
 #[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 #[schema(as = WorkloadReleaseList)]
 pub struct ReleaseList {
     /// Newest first. Jobs and CronJobs have none.

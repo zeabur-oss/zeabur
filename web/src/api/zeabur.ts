@@ -13548,7 +13548,7 @@ export type WorkloadReleaseList = {
    * was removed.
    * @nullable
    */
-  known_since?: string | null
+  knownSince?: string | null
 }
 
 /**

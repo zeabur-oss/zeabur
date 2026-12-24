@@ -163,13 +163,7 @@ export function Diagnoses({
 export const diagnosisKey = (d: Diagnosis) =>
   [d.kind, d.container, d.cause.key, d.cause.params?.address].join("/")
 
-export function DiagnosisEntry({
-  d,
-  service,
-  project,
-  also,
-  route,
-}: {
+interface AboutDiagnosis {
   d: Diagnosis
   service: Service
   project: string
@@ -177,6 +171,28 @@ export function DiagnosisEntry({
   also?: ReactNode
   /** The address it is about. */
   route?: Schemas.RouteTraceView
+}
+
+export function DiagnosisEntry(about: AboutDiagnosis) {
+  const write = useSentence()
+  return (
+    <Entry health={about.d.severity} title={write(about.d.cause)}>
+      <DiagnosisBody {...about} />
+    </Entry>
+  )
+}
+
+/** Everything under a diagnosis's cause: why, what to do, and what it was read from. */
+export function DiagnosisBody({
+  d,
+  service,
+  project,
+  also,
+  route,
+  lead: isLead = false,
+}: AboutDiagnosis & {
+  /** It is the page's one next step. */
+  lead?: boolean
 }) {
   const t = useT()
   const write = useSentence()
@@ -199,7 +215,7 @@ export function DiagnosisEntry({
     />
   )
   return (
-    <Entry health={d.severity} title={write(d.cause)}>
+    <>
       {where ? <p className="text-secondary">{where}</p> : null}
       {d.incident ? <IncidentCause project={project} id={d.incident} /> : null}
       <Layers
@@ -215,6 +231,7 @@ export function DiagnosisEntry({
             route={route}
             copy={copy}
             copyFirst={lead !== undefined}
+            lead={isLead && lead === undefined}
           />
         }
         evidence={d.evidence}
@@ -223,7 +240,7 @@ export function DiagnosisEntry({
         {raw.length > 0 ? <Raw rows={raw} /> : null}
       </Layers>
       {route ? <RouteChecks route={route} /> : null}
-    </Entry>
+    </>
   )
 }
 
@@ -234,6 +251,7 @@ function DiagnosisActions({
   route,
   copy,
   copyFirst,
+  lead,
 }: {
   d: Diagnosis
   service: Service
@@ -241,10 +259,13 @@ function DiagnosisActions({
   route?: Schemas.RouteTraceView
   copy: ReactNode
   copyFirst: boolean
+  /** The next step is the page's main button. */
+  lead: boolean
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
-  const button = buttonVariants({ variant: "outline", size: "sm" })
+  const planned = d.portFix != null || route?.fix != null
+  const button = buttonVariants({ variant: lead && !planned ? "default" : "outline", size: "sm" })
   const action = diagnosisAction(d, logs)
   const pod = action.pod ?? d.pods[0]
   return (

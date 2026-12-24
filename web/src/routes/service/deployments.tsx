@@ -40,6 +40,7 @@ import type { ServicePlace } from "@/routes/search"
 import { phaseWord, RunMeta, RunRecord, RunRevision } from "@/routes/service/build-run"
 import { happeningKey, Row } from "@/routes/service/deployment-row"
 import { Warnings } from "@/routes/service/deployment-warnings"
+import { useReleaseWords } from "@/routes/service/release-words"
 import { Comparison } from "@/routes/service/release-comparison"
 import { SourceSection, useServiceBuilds } from "@/routes/service/builds"
 import { imageParts, isTask, type Event, type Health, type Service } from "@/model/service"
@@ -352,23 +353,13 @@ function ActivityItem({ entry }: { entry: TimelineEntry }) {
   )
 }
 
-/** The changes a title names before it counts the rest. */
-const NAMED = 2
-
 function ReleaseTitle({ release }: { release: Release }) {
   const t = useT()
-  const write = useSentence()
-  const changed = release.changed ?? []
-  const more = changed.length - NAMED
+  const changed = useReleaseWords()(release)
   return (
     <>
-      {changed.length > 0 ? (
-        <span>
-          {[
-            ...changed.slice(0, NAMED).map(write),
-            ...(more > 0 ? [t("deployments.andMore", more)] : []),
-          ].join(t("common.sep"))}
-        </span>
+      {changed ? (
+        <span>{changed}</span>
       ) : (
         <Explain means={t("deployments.unknownBody")}>{t("deployments.unknown")}</Explain>
       )}

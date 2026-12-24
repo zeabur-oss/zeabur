@@ -25803,7 +25803,7 @@ components:
           items:
             $ref: "#/components/schemas/WorkloadRelease"
           description: Newest first. Jobs and CronJobs have none.
-        known_since:
+        knownSince:
           type:
           - string
           - "null"

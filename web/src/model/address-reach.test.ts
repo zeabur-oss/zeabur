@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import {
-  addressesOf,
-  brokenAddresses,
-  reachOf,
-  unreachedHere,
-  withoutReached,
-} from "@/model/address-reach"
+import { addressesOf, reachOf, unreachedHere, withoutReached } from "@/model/address-reach"
 import type { BrowserCheck } from "@/model/browser-check"
 import type { Overview } from "@/model/overview"
 import { diagnosis } from "@/test/fixtures"
@@ -23,7 +17,6 @@ const route = (
 ): Route => ({ kind, address, status, hops: [], via: { kind: "Ingress", name: "web" }, domain })
 
 const records = [{ type: "A" as const, value: "203.0.113.10" }]
-const missing: DomainCheck = { dns: "missing", records, setup: "invalid" }
 const elsewhere: DomainCheck = {
   dns: "elsewhere",
   records,
@@ -67,23 +60,6 @@ describe("reachOf", () => {
     expect(reachOf(shop, none).as).toBe("elsewhere")
     expect(reachOf(shop, browser("reachable")).as).toBe("reachable")
   })
-})
-
-test("an address that does not work is marked, unless it waits on the service", () => {
-  const routes = [
-    route("cdn.example.com", "unknown", elsewhere),
-    route("shop.example.com", "ok"),
-    route("api.example.com", "failed"),
-    route("www.example.com", "unknown", missing),
-    route("new.example.com", "unknown", issuing),
-  ]
-  expect([...brokenAddresses(routes, nothing, none)]).toEqual([
-    "cdn.example.com",
-    "api.example.com",
-    "www.example.com",
-  ])
-  const waiting: Overview["waiting"] = new Map([["api.example.com", "cause"]])
-  expect(brokenAddresses(routes, waiting, none).has("api.example.com")).toBe(false)
 })
 
 test("only this browser's own findings are added to the server's", () => {
