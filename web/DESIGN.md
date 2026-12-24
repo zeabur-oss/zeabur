@@ -171,13 +171,17 @@ beside the page, which scrolls on its own. There is no top bar and no breadcrumb
   Hide. Below it is only the screen, a centered message when no terminal can open, or, once a
   shell is over, one bar under what it printed with why and Reopen. A Terminal row at the sidebar's foot (Ctrl+\` anywhere, also from inside a
   terminal; a backtick alone still types) shows or hides it; ⌘K has Show terminal too. Its tabs
-  are a tab list: a service's shell (named by the service, and the container when the replica has
+  are a tab list: a replica's shell (named by the service, the replica, and the container when it has
   several), its debug container when the image has no shell, and the project's kubectl terminal
   ("kubectl shop"); Delete or × closes one, and closing the last kubectl terminal leaves its pod
   to the server's grace period. A service's terminal opens from its replica's row, its
-  Logs tab, a diagnosis or ⌘K; the kubectl one from ⌘K or the empty dock, through its plan the
-  first time and on the running pod after. The empty dock lists the person's running kubectl
-  terminals in the project, to open again after a reload or stop. A terminal closed by its
+  Logs tab, a diagnosis or ⌘K; the kubectl one from ⌘K, through its plan the
+  first time and on the running pod after. Both also open from the picker, which an empty dock
+  shows and + opens as a tab beside the terminals: the project's services and databases on the
+  left, the one on screen chosen, and the chosen one's replicas on the right as plain rows with
+  server, start time and Connect. A replica that does not run says so and has no Connect; without
+  the right to open a terminal, no row has it and one line above them says why. kubectl is last,
+  with the person's running kubectl terminals, to open again after a reload or stop. A terminal closed by its
   credential's expiry (4000) or idleness (4001) keeps its tab, says why and offers Reopen on the
   same screen; nothing folds the dock but the person. Its height is dragged at its top edge or
   moved with the arrow keys there, and kept per viewer. Folded, with terminals open, it is a bar:
@@ -332,7 +336,7 @@ project whose cluster lets Zeabur OSS hand over the person's credentials has a k
 the dock (an old `/projects/:p/terminal` link opens the project with it): a pod with kubectl and
 helm acting as the signed-in person, planned first (the review says whose rights it has, how
 long the credential lasts and that others with exec rights in the namespace can use it), listed
-with Open and Stop, and ended when the credential expires. Running locally, none is offered.
+with Connect and Stop, and ended when the credential expires. Running locally, none is offered.
 
 Settings holds the forms (TanStack Form, loaded with the tab): compute (replicas; requests and
 limits per container, with the largest node's allocatable beside them) and health checks (readiness,

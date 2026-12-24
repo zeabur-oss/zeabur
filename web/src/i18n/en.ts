@@ -1170,9 +1170,14 @@ export const en = {
   "dock.resize": "Terminal height",
   "dock.close": (name: string) => `Close ${name}`,
   "dock.count": (count: number) => (count === 1 ? "1 terminal" : `${count} terminals`),
-  "dock.emptyTitle": "No terminal open",
+  "dock.emptyTitle": "No project is open",
   "dock.emptyBody":
-    "Each replica on a service's Overview has a Terminal button. You can also open one from search.",
+    "Open a project to choose a service and a replica. You can also open a terminal from search.",
+  "dock.new": "New terminal",
+  "dock.closeNew": "Close new terminal",
+  "dock.connect": "Connect",
+  "dock.inProject": (project: string) => `Project ${project}`,
+  "dock.notRunning": "Not running",
   "dock.gone": "This service is no longer in the project.",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
