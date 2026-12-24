@@ -11,6 +11,7 @@ import UploadSimpleIcon from "~icons/ph/upload-simple"
 import { isStatus, toProblem } from "@/api/client"
 import { buildsQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
+import { CopyField } from "@/components/copy-field"
 import { useGitRepository } from "@/components/add/git-repository"
 import { CopyButton, More } from "@/components/bits"
 import { FormField } from "@/components/form-field"
@@ -39,7 +40,6 @@ import type { ServicePlace } from "@/routes/search"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { CopyInput } from "@zeabur-oss/design-system/components/copy-input"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
@@ -315,7 +315,7 @@ function Refused({
       {kind === "deployKey" ? (
         show.data ? (
           <FormField label={t("add.deployKeyPublic")}>
-            <CopyInput value={show.data.publicKey} copyLabel={t("common.copy")} />
+            <CopyField value={show.data.publicKey} label={t("common.copy")} />
           </FormField>
         ) : (
           <Button

@@ -459,6 +459,19 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_project_without_a_namespace_is_not_found_and_an_empty_one_is_read() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces
+                .push(serde_json::from_value(json!({"metadata": {"name": "fresh"}})).unwrap());
+        });
+        let (status, _, body) = call(app(&cluster), "GET", "/api/v1/projects/nowhere").await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let project = get(&cluster, "/api/v1/projects/fresh").await;
+        assert_eq!(project["services"], json!([]));
+    }
+
     /// A pod is tied to its Deployment through its ReplicaSet; with ReplicaSets unreadable, the
     /// Deployment shows no pod rather than the ones its labels would guess, and says why.
     #[tokio::test]
