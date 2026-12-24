@@ -20,10 +20,11 @@ import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
 import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
-import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
+import { GatedMenuItem, GateTip, useGate, useGates, type Gate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
+import type { Renaming } from "@/components/rename"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -148,11 +149,18 @@ export function ServicePage() {
   return <ServiceView project={project} service={service} data={view.data} />
 }
 
-/** Keep the resource name visible under a custom title, including when two apps share a label. */
-function serviceHeading(service: Service) {
-  const name = serviceTitle(service)
-  return { name, kind: name === service.name ? undefined : service.name }
-}
+const renamingOf = (service: Service, gate: Gate): Renaming => ({
+  name: service.name,
+  displayName: service.displayName,
+  fallback: service.appName ?? service.name,
+  tool: service.provenance.tool,
+  gate,
+  change: (displayName) => ({
+    op: "setServiceDisplayName",
+    workload: { kind: service.kind, name: service.name },
+    displayName,
+  }),
+})
 
 function ServiceView({
   project,
@@ -214,6 +222,7 @@ function ServiceView({
     enableBeforeUnload: () => unsaved,
     withResolver: true,
   })
+  const gate = useGate(project, "changeServices")
   const planner = usePlanner(project)
   const deleter = usePlanner(
     project,
@@ -363,7 +372,9 @@ function ServiceView({
       <StoreShell
         project={project}
         icon={<ServiceIcon service={service} size="lg" />}
-        {...serviceHeading(service)}
+        renaming={renamingOf(service, gate)}
+        // Two apps can share a label, so the resource name stays in sight under another title.
+        kind={serviceTitle(service) === service.name ? undefined : service.name}
         state={
           <>
             <ServiceStatus status={statusOf(service)} swap />

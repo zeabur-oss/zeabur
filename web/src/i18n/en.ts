@@ -2349,6 +2349,7 @@ export const en = {
   "title.env": (service: string) => `Variables for ${service}`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restartReplica": (replica: string) => `Restart replica ${replica}`,
+  "title.rename": (name: string) => `Rename ${name}`,
   "title.restart": (service: string) => `Restart ${service}`,
   "title.measure": (service: string) => `Measure the use of ${service}`,
   "title.deployBuild": (service: string) => `Deploy the latest build to ${service}`,
@@ -4633,8 +4634,8 @@ export const en = {
   "part.networking": "Networking",
   "part.storage": "Storage",
   "part.display-name": "Display name",
-  "form.serviceNameHint":
-    "Changes only the name shown here. Domains and private addresses stay the same.",
+  "form.nameHint":
+    "Changes only the name shown in Zeabur OSS. Domains, addresses and the Kubernetes name stay the same, and nothing restarts.",
   "confirm.serviceName": (name: string, title: string) =>
     `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
   "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,

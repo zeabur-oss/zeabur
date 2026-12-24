@@ -9,6 +9,7 @@ import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 import DatabaseIcon from "~icons/ph/database"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
 import GitBranchIcon from "~icons/ph/git-branch"
+import HardDrivesIcon from "~icons/ph/hard-drives"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 import MoonIcon from "~icons/ph/moon"
@@ -20,7 +21,14 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import TranslateIcon from "~icons/ph/translate"
 
 import { logsReadable } from "@/api/logs-access"
-import { namespaceQuery, projectQuery, projectsQuery, toolsQuery } from "@/api/queries"
+import {
+  databasesQuery,
+  namespaceQuery,
+  objectStorageQuery,
+  projectQuery,
+  projectsQuery,
+  toolsQuery,
+} from "@/api/queries"
 import { useAddChoices, type AddChoices } from "@/components/add/menu"
 import { usePages } from "@/components/gate"
 import {
@@ -28,13 +36,14 @@ import {
   groupItems,
   pageActions,
   shownItems,
+  storeItems,
   type Group,
   type Item,
 } from "@/components/shell/palette-items"
 import { localeName, locales, useI18n, useT, type Translate } from "@/i18n"
 import { openAdd } from "@/lib/adding"
 import { dock, openKubectl, openShell, toggleDock } from "@/lib/dock"
-import { serviceLink, usePlace } from "@/lib/place"
+import { databaseLink, objectStorageLink, serviceLink, usePlace } from "@/lib/place"
 import { palette, recent, remember } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { engineName } from "@/model/databases"
@@ -75,6 +84,7 @@ export function PaletteBody() {
   const recents = recent.useValue()
   const tools = useQuery({ ...toolsQuery(place.project ?? ""), enabled: !!place.project })
   const adds = useAddChoices(place.project)
+  const stores = useStores(place.project)
 
   const items: Item[] = []
   const g = {
@@ -205,6 +215,8 @@ export function PaletteBody() {
     }),
   )
 
+  if (project) items.push(...storeItems(g, project, stores))
+
   items.push({
     id: "action:dock",
     keywords: "terminal shell dock console",
@@ -329,6 +341,27 @@ export function PaletteBody() {
       </div>
     </Autocomplete.Root>
   )
+}
+
+/** The databases and object stores the sidebar lists. */
+function useStores(project: string | undefined) {
+  const router = useRouter()
+  const enabled = !!project
+  const databases = useQuery({ ...databasesQuery(project ?? ""), enabled }).data?.items ?? []
+  const stores = useQuery({ ...objectStorageQuery(project ?? ""), enabled }).data?.items ?? []
+  if (!project) return []
+  return [
+    ...databases.map((database) => ({
+      ...database,
+      icon: DatabaseIcon,
+      href: router.buildLocation(databaseLink(project, database)).href,
+    })),
+    ...stores.map((store) => ({
+      ...store,
+      icon: HardDrivesIcon,
+      href: router.buildLocation(objectStorageLink(project, store)).href,
+    })),
+  ]
 }
 
 /** The ways to deploy in the project on screen. */

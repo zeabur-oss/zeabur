@@ -106,6 +106,23 @@ impl ProjectIcon {
     }
 }
 
+/// The annotation of `key`, trimmed; none when it is missing or blank.
+fn text<'a>(annotations: Option<&'a BTreeMap<String, String>>, key: &str) -> Option<&'a str> {
+    annotations
+        .and_then(|a| a.get(key))
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+}
+
+/// The name to show in place of an object's own, from its display-name annotation.
+#[must_use]
+pub fn display_name(
+    annotations: Option<&BTreeMap<String, String>>,
+    conventions: &Conventions,
+) -> Option<String> {
+    text(annotations, &conventions.display_name_annotation).map(str::to_owned)
+}
+
 /// A project's details, as its namespace's annotations give them. Each is absent when its
 /// annotation is missing or blank (or, for the icon, names no built-in icon).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -136,17 +153,10 @@ impl ProjectDetails {
         annotations: Option<&BTreeMap<String, String>>,
         conventions: &Conventions,
     ) -> Self {
-        let text = |key: &str| {
-            annotations
-                .and_then(|a| a.get(key))
-                .map(|v| v.trim())
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned)
-        };
         Self {
-            display_name: text(&conventions.display_name_annotation),
-            description: text(&conventions.description_annotation),
-            icon: text(&conventions.icon_annotation).and_then(|v| ProjectIcon::parse(&v)),
+            display_name: display_name(annotations, conventions),
+            description: text(annotations, &conventions.description_annotation).map(str::to_owned),
+            icon: text(annotations, &conventions.icon_annotation).and_then(ProjectIcon::parse),
         }
     }
 }
@@ -179,6 +189,10 @@ mod tests {
                 display_name: Some("Shop".to_owned()),
                 ..ProjectDetails::default()
             }
+        );
+        assert_eq!(
+            display_name(Some(&annotations), &Conventions::ZEABUR).as_deref(),
+            Some("Shop")
         );
         assert_eq!(
             ProjectDetails::from_annotations(None),

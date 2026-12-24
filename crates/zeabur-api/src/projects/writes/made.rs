@@ -5,12 +5,15 @@
 //! list is named in the plan; a resource the cluster does not serve has nothing to list.
 //!
 //! Before it restarts a database (`RestartRoot`), the plan checks that its operator restarts on
-//! the restart annotation (`zeabur_modules::databases::DatabaseProvider::restart`).
+//! the restart annotation (`zeabur_modules::databases::DatabaseProvider::restart`). Before it
+//! names one (`SetRootDisplayName`), it checks that Zeabur shows the object as a database or an
+//! object store.
 
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_modules::Read;
 use zeabur_modules::databases::{DatabaseProvider, MADE, PROVIDERS};
+use zeabur_modules::seaweedfs::SEAWEEDS;
 use zeabur_plan::json::meta_of;
 use zeabur_plan::made::{DATABASE_LABEL, MadeReads};
 use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
@@ -103,32 +106,40 @@ fn fetched(read: &Read, resource: &ResourceRef, object: DynamicObject) -> Option
     })
 }
 
-/// Refuses to restart an object whose operator does not restart on the restart annotation.
-pub(super) fn refuse_unknown_restarts(request: &PlanRequest) -> Result<(), ApiError> {
+/// Refuses to restart an object whose operator does not restart on the restart annotation, and to
+/// name one that is neither a database nor an object store.
+pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError> {
     for (at, change) in request.changes.iter().enumerate() {
-        let Change::RestartRoot { resource, name } = change else {
-            continue;
+        let refusal = match change {
+            Change::RestartRoot { resource, name } if !restarts(resource) => format!(
+                "Zeabur does not know how to restart {} {name}: its operator does not restart on \
+                 the kubectl.kubernetes.io/restartedAt annotation.",
+                resource.resource
+            ),
+            Change::SetRootDisplayName { resource, name, .. } if !titled(resource) => format!(
+                "Zeabur shows no display name for {} {name}: it is neither a database nor an \
+                 object store.",
+                resource.resource
+            ),
+            _ => continue,
         };
-        if DatabaseProvider::of_resource(&resource.group, &resource.resource)
-            .is_some_and(|p| p.restart)
-        {
-            continue;
-        }
         return Err(ApiError::from(Problem {
             at: Some(ProblemAt {
                 change: at,
                 line: None,
                 field: None,
             }),
-            ..Problem::new(
-                Kind::Invalid,
-                format!(
-                    "Zeabur does not know how to restart {} {name}: its operator does not \
-                     restart on the kubectl.kubernetes.io/restartedAt annotation.",
-                    resource.resource
-                ),
-            )
+            ..Problem::new(Kind::Invalid, refusal)
         }));
     }
     Ok(())
+}
+
+fn restarts(resource: &ResourceRef) -> bool {
+    DatabaseProvider::of_resource(&resource.group, &resource.resource).is_some_and(|p| p.restart)
+}
+
+fn titled(resource: &ResourceRef) -> bool {
+    DatabaseProvider::of_resource(&resource.group, &resource.resource).is_some()
+        || *resource == plan_resource(&SEAWEEDS)
 }

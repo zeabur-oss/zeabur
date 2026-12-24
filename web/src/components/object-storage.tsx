@@ -28,6 +28,7 @@ import {
 import { chosenClass } from "@/model/storage"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { isNotInstalled, isRefused } from "@/lib/status"
+import { storeTitle } from "@/model/rename"
 
 type Data = Schemas.ProjectObjectStorage
 
@@ -60,7 +61,7 @@ export function ObjectStorageRow({ project, store }: { project: string; store: O
           className="truncate type-mono hover:underline"
           translate="no"
         >
-          {store.name}
+          {storeTitle(store)}
         </Link>
         <span className="truncate type-meta text-muted-foreground">
           {t("s3.engine")}

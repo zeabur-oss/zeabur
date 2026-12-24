@@ -122,6 +122,19 @@ After you choose a profile, select **Review changes** at the bottom of the page 
 
 Projects warn at the Pod Security `restricted` level. A project without the label `pod-security.kubernetes.io/warn` shows a suggestion on its page; an administrator applies it, or runs `kubectl label namespace <project> pod-security.kubernetes.io/warn=restricted`. When a service doesn't meet it, for example because it runs as root or adds a capability, the review screen shows the Kubernetes warning, which names the settings. Strict doesn't change settings such as `runAsUser: 0` or host access; use YAML to change them. If an administrator sets the project's security level (Pod Security) to `restricted`, only Strict services can start. See [Adjust the Pod Security level](./projects.mdx#change-the-pod-security-level).
 
+## Rename a service
+
+Select the pencil next to the name at the top of the service's page, enter the name you want and press Enter. Check the change, then select **Save**. The sidebar, the project page and search show the new name. Domains, addresses and the Kubernetes name stay the same, and nothing restarts. To return to the default name, clear the field. **Settings** has the same field under **Display name**.
+
+Databases and object stores are renamed the same way. If Argo CD, Flux or Helm manages the service, there is no pencil: change the name at its source.
+
+The name is the `zeabur.com/display-name` annotation on the workload itself, or on the operator's object for a database or an object store. The first command sets it and the second returns to the default:
+
+```sh
+kubectl -n demo annotate deployment/web --overwrite zeabur.com/display-name='Shop front'
+kubectl -n demo annotate deployment/web zeabur.com/display-name-
+```
+
 ## Group services in the sidebar
 
 The project sidebar lists services in one list. To list them by groups you name instead:
