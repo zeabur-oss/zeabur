@@ -131,17 +131,23 @@ mod tests {
     #[tokio::test]
     async fn a_failure_without_a_known_cause_says_what_was_looked_at() {
         let cluster = cluster();
-        // An earlier warning about another container of the replica is not this failure.
+        // Earlier warnings about another container, or about the replica's start, are not this
+        // failure.
         cluster.update(|s| {
-            let event = json!({
-                "metadata": {"name": "proxy", "namespace": "shop"}, "eventTime": null,
-                "type": "Warning", "reason": "Unhealthy",
-                "regarding": {"kind": "Pod", "name": "web-1abcd-aaaaa",
-                              "fieldPath": "spec.containers{proxy}"},
-                "deprecatedFirstTimestamp": "2026-10-02T07:00:00Z"
-            });
             let events = s.events.entry("shop".to_owned()).or_default();
-            events.push(from_value(event).unwrap());
+            for (reason, container) in [
+                ("Unhealthy", Some("spec.containers{proxy}")),
+                ("FailedScheduling", None),
+            ] {
+                let event = json!({
+                    "metadata": {"name": reason, "namespace": "shop"}, "eventTime": null,
+                    "type": "Warning", "reason": reason,
+                    "regarding": {"kind": "Pod", "name": "web-1abcd-aaaaa",
+                                  "fieldPath": container},
+                    "deprecatedFirstTimestamp": "2026-10-02T07:00:00Z"
+                });
+                events.push(from_value(event).unwrap());
+            }
         });
         let (status, body) = send(
             &app(&cluster),

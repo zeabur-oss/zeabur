@@ -201,11 +201,12 @@ fn failing_since(
                 .as_ref()
                 .is_some_and(|r| r.kind == "Pod" && r.name == pod.name)
         })
-        // A warning about a container that works says nothing of this failure.
+        // The container ran, so a warning about the pod's start is over, and one about a container
+        // that works says nothing of this failure.
         .filter(|event| {
             event
                 .container()
-                .is_none_or(|name| failing.iter().any(|status| status.name == name))
+                .is_some_and(|name| failing.iter().any(|status| status.name == name))
         })
         .filter_map(|event| event.first_seen)
         .min();
