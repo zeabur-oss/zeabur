@@ -9,7 +9,7 @@ import {
 } from "@/api/file-pages"
 import * as zeabur from "@/api/zeabur"
 import { queryClient } from "@/api/queries"
-import { nameOf } from "@/lib/paths"
+import { nameOf } from "@/api/paths"
 
 /** The bucket the calls go to: its project, its store, and its S3 name. */
 export interface BucketPlace {

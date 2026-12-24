@@ -50,21 +50,28 @@ function Ask({
   )
 }
 
-/** What goes with the folders, once they are counted. */
-function useCounted(source: FileSource, folders: Listed[]): string | undefined {
+/** What goes with the folders, which is counted before they can be deleted. */
+function useCounted(source: FileSource, folders: Listed[]) {
   const t = useT()
   const size = useSize()
   const { count } = source
   const counts = useQueries({ queries: count ? folders.map((f) => count(f.path)) : [] })
-  if (folders.length === 0) return undefined
-  if (!count || counts.some((c) => c.isError)) return t("files.deleteInside")
   const known = counts.flatMap((c) => (c.data ? [c.data] : []))
-  if (known.length < counts.length) return t("files.counting")
   const files = known.reduce((sum, c) => sum + c.files, 0)
   const bytes = known.reduce((sum, c) => sum + c.bytes, 0)
-  return known.some((c) => c.more)
-    ? t("files.deleteMore", files)
-    : t("files.deleteCounted", files, size(bytes))
+  const sentence = () => {
+    if (folders.length === 0) return t("files.deleteForever")
+    if (!count) return t("files.deleteInside")
+    if (known.length < counts.length) return t("files.counting")
+    return known.some((c) => c.more)
+      ? t("files.deleteMore", files)
+      : t("files.deleteCounted", files, size(bytes))
+  }
+  return {
+    ready: known.length === counts.length,
+    error: counts.find((c) => c.isError)?.error,
+    sentence: sentence(),
+  }
 }
 
 export function DeleteDialog({
@@ -81,7 +88,7 @@ export function DeleteDialog({
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<ProblemBody>()
-  const inside = useCounted(
+  const counted = useCounted(
     source,
     entries.filter((e) => e.folder),
   )
@@ -104,21 +111,26 @@ export function DeleteDialog({
           ? t("files.deleteTitle", only.name)
           : t("files.deleteMany", entries.length)
       }
-      problem={problem}
+      problem={problem ?? (counted.error ? toProblem(counted.error) : undefined)}
       onClose={() => (busy ? undefined : onClose())}
       actions={
         <>
           <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
             {t("plan.cancel")}
           </Button>
-          <Button variant="destructive" size="sm" disabled={busy} onClick={() => void run()}>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={busy || !counted.ready}
+            onClick={() => void run()}
+          >
             {t(busy ? "files.deleting" : "files.delete")}
           </Button>
         </>
       }
     >
       {risk ? <span className="mb-1 block text-main">{risk}</span> : null}
-      {inside ?? t("files.deleteForever")}
+      {counted.error ? null : counted.sentence}
     </Ask>
   )
 }

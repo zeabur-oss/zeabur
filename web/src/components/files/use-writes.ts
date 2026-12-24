@@ -8,7 +8,7 @@ import { freeName, goingTo } from "@/components/files/entries"
 import type { FileSource } from "@/components/files/source"
 import { useSize, type Upload } from "@/components/files/uploads"
 import { useT } from "@/i18n"
-import { join, nameOf, parentOf } from "@/lib/paths"
+import { join, nameOf, parentOf } from "@/api/paths"
 
 /** An entry made, moved or uploaded here. */
 export type Placed = Pick<Listed, "path" | "folder">

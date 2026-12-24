@@ -1,6 +1,6 @@
 import type { Schemas } from "@/api/client"
-import type { Action, Mark } from "@/components/files/source"
-import { within } from "@/lib/paths"
+import type { FileAction, Mark } from "@/components/files/source"
+import { within } from "@/api/paths"
 
 export type Files = Schemas.Files
 export type Mount = Schemas.FileMount
@@ -65,12 +65,12 @@ const holdsMount = (mounts: Mount[], path: string) =>
 export function allowedAt(
   { mounts }: Files,
   { path, folder }: { path: string; folder: boolean },
-): ReadonlySet<Action> {
+): ReadonlySet<FileAction> {
   const mount = mountOf(mounts, path)
   const takes = mount === undefined || !mount.readOnly
   const whole = !holdsMount(mounts, path)
   const secret = mount?.kind === "secret"
-  const allowed: [Action, boolean][] = [
+  const allowed: [FileAction, boolean][] = [
     ["add", folder && takes],
     ["move", whole && takes],
     ["delete", whole && takes],

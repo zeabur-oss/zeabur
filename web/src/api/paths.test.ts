@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { join, nameOf, parentOf, stepsOf, within } from "@/lib/paths"
+import { join, nameOf, parentOf, stepsOf, within } from "@/api/paths"
 
 test("a path leads through each of its folders", () => {
   expect(stepsOf("/")).toEqual([])

@@ -12,10 +12,10 @@ import {
 import { imageType, readImage } from "@/api/images"
 import * as zeabur from "@/api/zeabur"
 import { queryClient } from "@/api/queries"
-import { join, nameOf } from "@/lib/paths"
+import { join, nameOf } from "@/api/paths"
 
 /** Where the calls go: the pod, its container, and the debug container that reads for it. */
-export interface Place {
+export interface ContainerPlace {
   project: string
   pod: string
   container: string
@@ -23,10 +23,11 @@ export interface Place {
 }
 
 /** The container and its reader, as every call names them. */
-export const reader = ({ container, via }: Place) => (via ? { container, via } : { container })
+export const reader = ({ container, via }: ContainerPlace) =>
+  via ? { container, via } : { container }
 
 const filesKey = (project: string, pod: string) => ["project", project, "files", pod]
-const placeKey = (p: Place, ...more: string[]) => [
+const placeKey = (p: ContainerPlace, ...more: string[]) => [
   ...filesKey(p.project, p.pod),
   p.container,
   p.via,
@@ -56,7 +57,7 @@ const listed = (
 /** What the kernel shows as files, which the top folder leaves out. */
 const kernel = new Set(["proc", "sys", "dev"])
 
-export const listQuery = (p: Place, path: string) =>
+export const listQuery = (p: ContainerPlace, path: string) =>
   folderOptions(placeKey(p, path), async (_, signal) => {
     const list = await zeabur.listFiles(p.project, p.pod, { ...reader(p), path }, { signal })
     const items = path === "/" ? list.items.filter((e) => !kernel.has(e.name)) : list.items
@@ -66,7 +67,7 @@ export const listQuery = (p: Place, path: string) =>
     }
   })
 
-export const findQuery = (p: Place, path: string, filter: string) =>
+export const findQuery = (p: ContainerPlace, path: string, filter: string) =>
   foundOptions(placeKey(p, path, filter), async (signal) => {
     const found = await zeabur.searchFiles(
       p.project,
@@ -78,7 +79,7 @@ export const findQuery = (p: Place, path: string, filter: string) =>
   })
 
 /** What the container has at a path, if anything. */
-export async function entryAt(p: Place, folder: string, name: string) {
+export async function entryAt(p: ContainerPlace, folder: string, name: string) {
   const list = await zeabur.listFiles(p.project, p.pod, {
     ...reader(p),
     path: folder,
@@ -88,13 +89,13 @@ export async function entryAt(p: Place, folder: string, name: string) {
   return found && listed(folder, found)
 }
 
-export const contentUrl = (p: Place, path: string) =>
+export const contentUrl = (p: ContainerPlace, path: string) =>
   zeabur.getDownloadFileUrl(p.project, p.pod, { ...reader(p), path })
 
-export const archiveUrl = (p: Place, path: string) =>
+export const archiveUrl = (p: ContainerPlace, path: string) =>
   zeabur.getDownloadFolderUrl(p.project, p.pod, { ...reader(p), path })
 
-export const previewQuery = (p: Place, path: string) =>
+export const previewQuery = (p: ContainerPlace, path: string) =>
   bodyOptions(placeKey(p, path), async (signal): Promise<FileBody> => {
     const { text, ...file } = await zeabur.previewFile(
       p.project,

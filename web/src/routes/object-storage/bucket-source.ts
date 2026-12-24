@@ -12,14 +12,14 @@ import { ApiError } from "@/api/client"
 import { queryClient } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { PlainDocument } from "@/components/files/document"
-import type { Action, FileSource } from "@/components/files/source"
+import type { FileAction, FileSource } from "@/components/files/source"
 import { putBytes } from "@/components/files/uploads"
-import { nameOf, parentOf } from "@/lib/paths"
+import { nameOf, parentOf } from "@/api/paths"
 
-const object: ReadonlySet<Action> = new Set(["move", "copy", "delete", "preview", "edit"])
+const object: ReadonlySet<FileAction> = new Set(["move", "copy", "delete", "preview", "edit"])
 /** S3 has no folders to move: only the objects whose keys begin with the folder's name. */
-const folder: ReadonlySet<Action> = new Set(["add", "delete"])
-const reading: ReadonlySet<Action> = new Set(["preview"])
+const folder: ReadonlySet<FileAction> = new Set(["add", "delete"])
+const reading: ReadonlySet<FileAction> = new Set(["preview"])
 
 /** The files of a bucket, read and changed through the store's S3 gateway. */
 export function bucketSource(place: BucketPlace, why: string | undefined): FileSource {

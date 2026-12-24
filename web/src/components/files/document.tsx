@@ -16,7 +16,7 @@ import { LeaveDialog } from "@/components/leave-dialog"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
-import { nameOf } from "@/lib/paths"
+import { nameOf } from "@/api/paths"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 

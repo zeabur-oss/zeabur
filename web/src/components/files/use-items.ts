@@ -19,7 +19,7 @@ import UploadIcon from "~icons/ph/upload-simple"
 
 import type { Listed } from "@/api/file-pages"
 import { keys, type Item } from "@/components/files/menus"
-import type { Action, FileSource } from "@/components/files/source"
+import type { FileAction, FileSource } from "@/components/files/source"
 import type { Writes } from "@/components/files/use-writes"
 import { useT } from "@/i18n"
 import { copyText } from "@/lib/copy"
@@ -42,7 +42,22 @@ function downloadAll(files: { href: string; name: string }[]) {
   }
 }
 
-const when = (allowed: boolean, item: Item): Item[] => (allowed ? [item] : [])
+/** Downloads them all; nothing when one of them cannot be. */
+function downloading(source: FileSource, entries: Listed[]) {
+  const files = entries.flatMap((e) => {
+    const href = source.download(e)
+    return href ? [{ href, name: e.folder ? `${e.name}.tar` : e.name }] : []
+  })
+  return files.length > 0 && files.length === entries.length ? () => downloadAll(files) : undefined
+}
+
+/** Left out of its menu when it does nothing now. */
+const item = (
+  icon: Item["icon"],
+  label: string,
+  run: (() => void) | undefined,
+  shortcut?: string,
+): Item[] => (run ? [{ icon, label, run, keys: shortcut }] : [])
 
 /** What can be done with the chosen entries or with the folder on screen, for the menus and the
  * keys alike. */
@@ -87,33 +102,30 @@ export function useItems({
     run: () => void copyText(source.address(path), () => toast.success(t("files.pathCopied"))),
   })
   const paste = (into: string) => {
-    if (!clip) return
-    if (clip.how === "move") onClip(undefined)
-    void writes.transfer(clip.entries, into, clip.how)
+    if (!clip || !takes(into)) return undefined
+    return () => {
+      if (clip.how === "move") onClip(undefined)
+      void writes.transfer(clip.entries, into, clip.how)
+    }
   }
+  const terminalIn = (entry: Listed | undefined) =>
+    entry?.folder && openTerminal ? () => openTerminal(entry.path) : undefined
 
   /** What the entries allow, each action with what it runs. */
   const actionsOf = (entries: Listed[]) => {
-    const allowed = entries.map((e) => source.allows(e))
-    const all = (action: Action) =>
-      entries.length > 0 && !writes.busy && allowed.every((a) => a.has(action))
     const only = entries.length === 1 ? entries[0] : undefined
-    const hrefs = entries.flatMap((e) => {
-      const href = source.download(e)
-      return href ? [{ href, name: e.folder ? `${e.name}.tar` : e.name }] : []
-    })
+    const allowed = entries.map((e) => source.allows(e))
+    const having = (action: FileAction, run: () => void) =>
+      entries.length > 0 && !writes.busy && allowed.every((a) => a.has(action)) ? run : undefined
     return {
       only,
       open: only?.opens ? () => onOpen(only) : undefined,
       preview: only?.opens && !only.folder ? onPreview : undefined,
-      cut: all("move") ? () => onClip({ how: "move", entries }) : undefined,
-      copy: all("copy") ? () => onClip({ how: "copy", entries }) : undefined,
-      rename: only && all("move") ? () => onRename(only) : undefined,
-      download:
-        entries.length > 0 && hrefs.length === entries.length
-          ? () => downloadAll(hrefs)
-          : undefined,
-      remove: all("delete") ? () => onDelete(entries) : undefined,
+      cut: having("move", () => onClip({ how: "move", entries })),
+      copy: having("copy", () => onClip({ how: "copy", entries })),
+      rename: only && having("move", () => onRename(only)),
+      download: downloading(source, entries),
+      remove: having("delete", () => onDelete(entries)),
     }
   }
 
@@ -125,24 +137,19 @@ export function useItems({
       ]
     : []
 
-  const none = () => undefined
-  const item = (
-    icon: Item["icon"],
-    label: string,
-    run: (() => void) | undefined,
-    shortcut?: string,
-  ) => when(run !== undefined, { icon, label, run: run ?? none, keys: shortcut })
-
   return {
     making,
     forEntries: (entries: Listed[]): Item[][] => {
       const can = actionsOf(entries)
-      const { only } = can
-      const into = only?.folder && clip && takes(only.path) ? only.path : undefined
-      const n = entries.length
+      const several = entries.length > 1
       return [
         [
-          ...item(only?.folder ? FolderOpenIcon : FileIcon, t("files.open"), can.open, keys.open),
+          ...item(
+            entries[0]?.folder ? FolderOpenIcon : FileIcon,
+            t("files.open"),
+            can.open,
+            keys.open,
+          ),
           ...item(EyeIcon, t("files.quickLook"), can.preview, t("files.space")),
         ],
         [
@@ -151,41 +158,31 @@ export function useItems({
           ...item(
             PasteIcon,
             t("files.pasteInto"),
-            into === undefined ? undefined : () => paste(into),
+            can.only?.folder ? paste(can.only.path) : undefined,
           ),
         ],
         [
           ...item(RenameIcon, t("files.rename"), can.rename, keys.rename),
           ...item(
             DownloadIcon,
-            only ? t("files.download") : t("files.downloadMany", n),
+            several ? t("files.downloadMany", entries.length) : t("files.download"),
             can.download,
           ),
-          ...(only ? [copyPath(only.path)] : []),
-          ...item(
-            TerminalIcon,
-            t("files.terminal"),
-            only?.folder && openTerminal ? () => openTerminal(only.path) : undefined,
-          ),
+          ...(can.only ? [copyPath(can.only.path)] : []),
+          ...item(TerminalIcon, t("files.terminal"), terminalIn(can.only)),
         ],
-        when(can.remove !== undefined, {
-          icon: TrashIcon,
-          label: only ? t("files.delete") : t("files.deleteMany", n),
-          keys: keys.delete,
-          destructive: true,
-          run: can.remove ?? none,
-        }),
+        item(
+          TrashIcon,
+          several ? t("files.deleteMany", entries.length) : t("files.delete"),
+          can.remove,
+          keys.delete,
+        ).map((remove) => ({ ...remove, destructive: true })),
       ]
     },
     forFolder: [
       making,
       [
-        ...item(
-          PasteIcon,
-          t("files.paste"),
-          clip && takes(folder) ? () => paste(folder) : undefined,
-          keys.paste,
-        ),
+        ...item(PasteIcon, t("files.paste"), paste(folder), keys.paste),
         ...item(AllIcon, t("files.selectAll"), rows.length > 0 ? onAll : undefined, keys.all),
         ...item(UndoIcon, t("files.undo"), writes.canUndo ? writes.undo : undefined, keys.undo),
       ],
@@ -213,7 +210,7 @@ export function useItems({
             copy()
             toast.success(t("files.copied", entries.length))
           }),
-        onPaste: clip && takes(folder) ? () => paste(folder) : undefined,
+        onPaste: paste(folder),
         onUndo: writes.canUndo ? writes.undo : undefined,
       }
     },

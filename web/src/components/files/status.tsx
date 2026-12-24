@@ -1,15 +1,15 @@
-import type { UseInfiniteQueryResult } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import type { Listed } from "@/api/file-pages"
 import type { At, FileSource } from "@/components/files/source"
 import { useSize } from "@/components/files/uploads"
+import type { Read } from "@/components/files/use-entries"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
-import { join } from "@/lib/paths"
+import { join } from "@/api/paths"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
-export function StatusLine({ children, count }: { children: ReactNode; count?: ReactNode }) {
+function StatusLine({ children, count }: { children: ReactNode; count?: ReactNode }) {
   return (
     <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-main px-4 py-2 text-xs text-secondary">
       <span className="min-w-0 flex-1 basis-40">{children}</span>
@@ -18,15 +18,32 @@ export function StatusLine({ children, count }: { children: ReactNode; count?: R
   )
 }
 
-interface Read {
-  list: Pick<UseInfiniteQueryResult, "hasNextPage" | "isFetchingNextPage" | "fetchNextPage">
-  searching: boolean
-  pending: boolean
-  error: unknown
-  total?: number
-  cut: boolean
-  partly: boolean
+/** What is left to read of the folder or the search. */
+function Unread({ read, shown }: { read: Read; shown: number }) {
+  const t = useT()
+  const { list } = read
+  if (read.cut) return t("files.foundFirst", shown)
+  if (read.total !== undefined) return t("files.firstOf", shown, read.total)
+  return (
+    <span className="flex flex-wrap items-center gap-x-2">
+      {t(read.searching ? "files.searchedLoaded" : "files.moreHere")}
+      <Button
+        variant="ghost"
+        size="xs"
+        disabled={list.isFetchingNextPage}
+        onClick={() => void list.fetchNextPage()}
+      >
+        {t("files.loadMore")}
+      </Button>
+    </span>
+  )
 }
+
+/** Whether something is left to read, which the line says. */
+const unread = (read: Read) =>
+  read.cut === true ||
+  read.total !== undefined ||
+  (read.searching ? read.partly === true : read.list.hasNextPage)
 
 /** The line under the files: what is under way, what is left to read, or what becomes of a change
  * here; and how many files these are. */
@@ -48,42 +65,17 @@ export function Status({
   read: Read
   busy?: string
 }) {
-  const t = useT()
-  const more = file === undefined && read.list.hasNextPage && (!read.searching || read.partly)
-  const said = (): ReactNode => {
-    if (busy) return busy
-    if (more)
-      return (
-        <span className="flex flex-wrap items-center gap-x-2">
-          {t(read.searching ? "files.searchedLoaded" : "files.moreHere")}
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={read.list.isFetchingNextPage}
-            onClick={() => void read.list.fetchNextPage()}
-          >
-            {t("files.loadMore")}
-          </Button>
-        </span>
-      )
-    if (file === undefined && read.cut) return t("files.foundFirst", shown)
-    if (file === undefined && read.total !== undefined) return t("files.firstOf", shown, read.total)
-    const [only] = chosen
-    return source.note(
-      file !== undefined ? join(folder, file) : chosen.length === 1 && only ? only.path : folder,
-    )
-  }
+  const path = file === undefined ? folder : join(folder, file)
+  const about = chosen.length === 1 ? (chosen[0]?.path ?? path) : path
+  if (file !== undefined)
+    return <StatusLine count={<About entry={entry} />}>{busy ?? source.note(path)}</StatusLine>
   return (
     <StatusLine
       count={
-        file !== undefined ? (
-          <About entry={entry} />
-        ) : read.pending || read.error ? undefined : (
-          <Count chosen={chosen} shown={shown} loaded={more && !read.searching} />
-        )
+        read.pending || read.error ? undefined : <Count chosen={chosen} shown={shown} read={read} />
       }
     >
-      {said()}
+      {busy ?? (unread(read) ? <Unread read={read} shown={shown} /> : source.note(about))}
     </StatusLine>
   )
 }
@@ -102,9 +94,10 @@ function About({ entry }: { entry?: Listed }) {
   )
 }
 
-function Count({ chosen, shown, loaded }: { chosen: Listed[]; shown: number; loaded: boolean }) {
+function Count({ chosen, shown, read }: { chosen: Listed[]; shown: number; read: Read }) {
   const t = useT()
   const size = useSize()
+  const loaded = !read.searching && read.list.hasNextPage
   if (chosen.length === 0) return t(loaded ? "files.loaded" : "files.items", shown)
   const bytes = chosen.reduce((sum, e) => sum + (e.size ?? 0), 0)
   const whole = chosen.every((e) => !e.folder && e.size !== undefined)

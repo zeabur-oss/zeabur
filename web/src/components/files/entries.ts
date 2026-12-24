@@ -1,5 +1,5 @@
 import type { Listed } from "@/api/file-pages"
-import { join, within } from "@/lib/paths"
+import { join, within } from "@/api/paths"
 
 export type Column = "name" | "modified" | "size"
 export interface Order {

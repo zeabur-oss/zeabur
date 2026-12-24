@@ -76,7 +76,7 @@ export function PointMenu({
   opened: Opened | undefined
   onClose: () => void
   /** Where the keyboard goes when it closes; `false` leaves it. */
-  focusAfter: () => HTMLElement | false
+  focusAfter: () => HTMLElement | null | false
 }) {
   if (!opened) return null
   // In the body: a container query makes its own box the origin of a fixed place.

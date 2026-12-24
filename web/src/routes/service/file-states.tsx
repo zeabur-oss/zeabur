@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 import CubeIcon from "~icons/ph/cube"
 
 import type { Problem as ProblemBody } from "@/api/client"
-import type { Place } from "@/api/files"
+import type { ContainerPlace } from "@/api/files"
 import { debugQuery, terminalAccessQuery } from "@/api/queries"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
@@ -82,7 +82,7 @@ export function DebugOffer({
   waiting,
   onWaiting,
 }: {
-  place: Place
+  place: ContainerPlace
   files: Files
   waiting: boolean
   onWaiting: () => void

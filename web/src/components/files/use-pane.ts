@@ -4,7 +4,7 @@ import type { At } from "@/components/files/source"
 import type { Placed } from "@/components/files/use-writes"
 
 /** What is chosen and typed in the folder on screen; another folder starts afresh. */
-interface Pane {
+interface State {
   folder: string
   /** Paths, the one the keyboard is at last. */
   selected: string[]
@@ -20,34 +20,36 @@ interface Pane {
   made: Placed[]
 }
 
-const blank = (folder: string): Pane => ({ folder, selected: [], made: [] })
+const blank = (folder: string): State => ({ folder, selected: [], made: [] })
 
 export function usePane(folder: string) {
   const [pane, setPane] = useState(() => blank(folder))
   // Kept while its folder is on the way.
-  const [arriving, setArriving] = useState<Pane>()
+  const [arriving, setArriving] = useState<State>()
   if (pane.folder !== folder) {
     setPane(arriving?.folder === folder ? arriving : blank(folder))
     setArriving(undefined)
   }
-  const set = (change: Partial<Pane>) =>
+  const set = (change: Partial<State>) =>
     setPane((now) => (now.folder === folder ? { ...now, ...change } : now))
   return {
     ...pane,
     set,
     /** Changes the pane of `other`, now or once it is on screen. */
-    setIn: (other: string, change: Partial<Pane>) =>
+    setIn: (other: string, change: Partial<State>) =>
       other === folder ? set(change) : setArriving({ ...blank(other), ...change }),
-    /** Selects what was put in the folder. */
-    placed: (entries: Placed[]) =>
+    /** Selects what was put in the folder, while it is on screen. */
+    placed: (into: string, entries: Placed[]) =>
       setPane((now) =>
-        now.folder === folder
+        now.folder === into
           ? { ...now, selected: entries.map((e) => e.path), made: [...now.made, ...entries] }
           : now,
       ),
     clear: () => set({ selected: [], anchor: undefined }),
   }
 }
+
+export type Pane = ReturnType<typeof usePane>
 
 const same = (a: At | undefined, b: At) => a?.folder === b.folder && a.file === b.file
 

@@ -9,9 +9,9 @@ const namespace = `${process.env.ZEABUR_E2E_NAMESPACE ?? "zeabur-e2e"}-files`
 const project = `/projects/${encodeURIComponent(namespace)}`
 
 const panel = (page: Page) => page.getByRole("tabpanel", { name: "Files", exact: true })
-const folder = (page: Page, path: string) =>
-  panel(page).getByRole("table", { name: path, exact: true })
-const mounts = (page: Page) => folder(page, "Mounted folders and files")
+const row = (page: Page, name: string) =>
+  panel(page).getByRole("grid", { name: "Files" }).getByRole("row", { name, exact: true })
+const place = (page: Page, name: RegExp) => panel(page).getByRole("button", { name }).first()
 
 async function openFiles(page: Page, service: string) {
   await page.goto(`${project}/services/Deployment/${service}`)
@@ -20,96 +20,97 @@ async function openFiles(page: Page, service: string) {
     .getByRole("link", { name: /^Files of / })
     .first()
     .click()
-  await expect(panel(page).getByRole("table")).toBeVisible({ timeout: 30_000 })
+  await expect(panel(page)).toBeVisible()
 }
 
-async function goTo(page: Page, path: string) {
-  await panel(page).getByRole("button", { name: "Go to", exact: true }).click()
-  await page.getByRole("menuitem").filter({ hasText: path }).first().click()
+async function action(page: Page, name: string, does: string) {
+  await row(page, name).click({ button: "right" })
+  await page.getByRole("menuitem", { name: does, exact: true }).click()
 }
 
-async function rowAction(page: Page, path: string, name: string, action: string) {
-  await folder(page, path)
-    .getByRole("button", { name: `Actions for ${name}` })
-    .click()
-  await page.getByRole("menuitem", { name: action }).click()
+async function type(page: Page, name: string) {
+  await page.getByRole("textbox", { name: "New name" }).fill(name)
+  await page.keyboard.press("Enter")
+  await expect(row(page, name)).toBeVisible({ timeout: 30_000 })
 }
 
-test("a claim's files are listed, previewed, downloaded and changed after a confirmation", async ({
+test("a claim's files are listed, previewed, downloaded, changed and taken back", async ({
   page,
 }, info) => {
   await openFiles(page, "keeper")
-  await goTo(page, "/scratch")
-  await expect(panel(page)).toContainText("Files here are deleted when the replica is replaced.")
-  await goTo(page, "/data")
-  await expect(panel(page)).toContainText("From disk keeper-data.")
-  const data = folder(page, "/data")
-  await expect(data.getByRole("button", { name: "-odd name.txt", exact: true })).toBeVisible()
+  await place(page, /^scratch/).click({ timeout: 30_000 })
+  await expect(panel(page)).toContainText("Files here are deleted when the replica is replaced")
+  await place(page, /^data/).click()
+  await expect(panel(page)).toContainText("On disk keeper-data")
+  await expect(row(page, "-odd name.txt")).toBeVisible()
 
-  await data.getByRole("button", { name: "hello.txt", exact: true }).click()
-  await expect(panel(page).getByText("zeabur-e2e-files", { exact: true })).toBeVisible()
+  await row(page, "hello.txt").dblclick()
+  const contents = panel(page).getByRole("textbox", { name: "Contents of hello.txt" })
+  await expect(contents).toContainText("zeabur-e2e-files")
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    panel(page).getByRole("link", { name: "Download" }).click(),
+    panel(page)
+      .getByRole("link", { name: /^Download/ })
+      .click(),
   ])
   expect(download.suggestedFilename()).toBe("hello.txt")
   expect(await readFile(await download.path(), "utf8")).toBe("zeabur-e2e-files\n")
-  await panel(page).getByRole("button", { name: "Edit file", exact: true }).click()
-  await panel(page).getByRole("textbox", { name: "Contents of hello.txt" }).fill("edited\n")
-  await panel(page).getByRole("button", { name: "Save", exact: true }).click()
-  // The editor closes once the file is saved.
-  await expect(panel(page).getByRole("button", { name: "Edit file", exact: true })).toBeVisible()
-  await expect(panel(page).getByText("edited", { exact: true })).toBeVisible()
-  await panel(page).getByRole("button", { name: "data", exact: true }).click()
+  await contents.fill("edited")
+  await panel(page).getByRole("button", { name: "Save changes", exact: true }).click()
+  await expect(page.getByText("Saved hello.txt")).toBeVisible()
+  await page.reload()
+  await expect(contents).toHaveText("edited")
+  await panel(page).getByRole("button", { name: "Up one folder" }).click()
 
-  const newFolder = async () => {
-    await panel(page).getByRole("button", { name: "Folder actions", exact: true }).click()
-    await page.getByRole("menuitem", { name: "New folder", exact: true }).click()
-  }
-  await newFolder()
-  const create = page.getByRole("dialog", { name: "New folder" })
-  await expect(create.getByRole("button", { name: "Create", exact: true })).toBeDisabled()
-  await create.getByRole("button", { name: "Cancel", exact: true }).click()
-  await expect(create).toBeHidden()
-  await newFolder()
-  await create.getByRole("textbox", { name: "Folder name" }).fill("reports")
-  await create.getByRole("button", { name: "Create", exact: true }).click()
-  await expect(data.getByRole("button", { name: "reports", exact: true })).toBeVisible()
-
-  await rowAction(page, "/data", "reports", "Rename")
-  const rename = page.getByRole("dialog", { name: "Rename reports" })
-  await rename.getByRole("textbox", { name: "New name" }).fill("reports 2024")
-  await rename.getByRole("button", { name: "Rename", exact: true }).click()
-  await expect(data.getByRole("button", { name: "reports 2024", exact: true })).toBeVisible()
+  await panel(page).getByRole("button", { name: "New", exact: true }).click()
+  await page.getByRole("menuitem", { name: "New folder", exact: true }).click()
+  await type(page, "reports")
+  await action(page, "reports", "Rename")
+  await type(page, "reports 2024")
 
   const upload = info.outputPath("--upload me.txt")
   await writeFile(upload, "uploaded\n")
-  for (const replaced of [false, true]) {
-    await panel(page).locator('input[type="file"]').setInputFiles(upload)
-    const confirm = page.getByRole("dialog", { name: "Upload 1 file" })
-    await expect(confirm).toContainText("--upload me.txt")
-    await expect(confirm.getByText("Replaces", { exact: true })).toHaveCount(replaced ? 1 : 0)
-    await confirm.getByRole("button", { name: "Upload", exact: true }).click()
-    await expect(panel(page).getByText("Upload finished")).toBeVisible({ timeout: 30_000 })
-    await expect(data.getByRole("button", { name: "--upload me.txt", exact: true })).toBeVisible()
-  }
+  const picker = panel(page).locator('input[type="file"]')
+  await picker.setInputFiles(upload)
+  await expect(row(page, "--upload me.txt")).toBeVisible({ timeout: 30_000 })
+  await picker.setInputFiles(upload)
+  await page
+    .getByRole("dialog", { name: "--upload me.txt is already here" })
+    .getByRole("button", { name: "Keep both", exact: true })
+    .click()
+  await expect(row(page, "--upload me-2.txt")).toBeVisible({ timeout: 30_000 })
 
-  await rowAction(page, "/data", "--upload me.txt", "Delete")
-  const remove = page.getByRole("dialog", { name: "Delete --upload me.txt" })
-  await expect(remove).toContainText("keeper-data")
-  await remove.getByRole("button", { name: "Delete --upload me.txt", exact: true }).click()
-  await expect(data.getByRole("button", { name: "--upload me.txt", exact: true })).toHaveCount(0)
+  await row(page, "--upload me.txt").dragTo(row(page, "reports 2024"))
+  await expect(row(page, "--upload me.txt")).toHaveCount(0)
+  await panel(page).getByRole("grid", { name: "Files" }).press("ControlOrMeta+z")
+  await expect(row(page, "--upload me.txt")).toBeVisible({ timeout: 30_000 })
+  await action(page, "--upload me.txt", "Copy")
+  await row(page, "reports 2024").dblclick()
+  await expect(panel(page).getByRole("button", { name: "Choose files" })).toBeVisible()
+  await panel(page).getByRole("grid", { name: "Files" }).press("ControlOrMeta+v")
+  await expect(row(page, "--upload me.txt")).toBeVisible({ timeout: 30_000 })
+  await panel(page).getByRole("button", { name: "Up one folder" }).click()
+
+  await panel(page).getByRole("button", { name: "Search files" }).click()
+  await panel(page).getByRole("textbox", { name: "Search this folder" }).fill("upload me.txt")
+  await expect(row(page, "--upload me.txt")).toHaveCount(2)
+  await panel(page).getByRole("button", { name: "Close search" }).click()
+
+  await action(page, "reports 2024", "Delete")
+  const remove = page.getByRole("dialog", { name: "Delete reports 2024" })
+  await remove.getByRole("button", { name: "Delete", exact: true }).click()
+  await expect(row(page, "reports 2024")).toHaveCount(0)
 })
 
 test("a Secret's files show their names only, and their contents stay behind the reveal", async ({
   page,
 }) => {
   await openFiles(page, "keeper")
-  await goTo(page, "/etc/keeper")
-  await folder(page, "/etc/keeper").getByRole("button", { name: "token", exact: true }).click()
-  await expect(panel(page).getByText("The contents are hidden.")).toBeVisible()
+  await place(page, /^keeper\s?Secret/).click({ timeout: 30_000 })
+  await row(page, "token").dblclick()
+  await expect(panel(page).getByText("The contents are hidden")).toBeVisible()
   await expect(panel(page).getByText("zeabur-e2e-files-secret")).toHaveCount(0)
-  await panel(page).getByRole("button", { name: "Show contents", exact: true }).click()
+  await panel(page).getByRole("button", { name: "Show contents", exact: true }).last().click()
   await expect(panel(page).getByText("zeabur-e2e-files-secret")).toBeVisible()
 
   const document = (await (
@@ -128,9 +129,9 @@ test("a Secret's files show their names only, and their contents stay behind the
 
 test("a ConfigMap key mounted as a file opens as that file", async ({ page }) => {
   await openFiles(page, "keeper")
-  await goTo(page, "/etc/nginx/nginx.conf")
+  await place(page, /^nginx\.conf/).click({ timeout: 30_000 })
   await expect(panel(page).getByText("events {}")).toBeVisible()
-  await expect(panel(page)).toContainText("From config file keeper-config.")
+  await expect(panel(page)).toContainText("From config file keeper-config")
   await expect(panel(page).getByText("Not a directory")).toHaveCount(0)
 })
 
@@ -138,25 +139,21 @@ test("a crashing container shows what it mounts and opens the Secret behind it",
   page,
 }) => {
   await openFiles(page, "crashing")
-  await expect(panel(page).getByText("The replica is not running")).toBeVisible()
-  const token = mounts(page).getByRole("button", { name: /\/etc\/app\/token/ })
-  await expect(token).toContainText("keeper-secret")
-  await token.click()
+  await expect(panel(page).getByText(/^The replica is not running/)).toBeVisible({
+    timeout: 30_000,
+  })
+  await panel(page).getByRole("button", { name: "Edit keeper-secret" }).click()
   await expect(page.getByRole("dialog", { name: /keeper-secret/ })).toBeVisible()
 })
 
 test("a distroless image's claim is read through a debug container", async ({ page }) => {
   await openFiles(page, "distroless")
   const offer = panel(page)
-  await expect(offer).toContainText("This image has no tar")
-  await expect(mounts(page).getByRole("row", { name: /\/data/ })).toBeVisible()
+  await expect(offer).toContainText("This image has no tar", { timeout: 30_000 })
   await offer.getByRole("button", { name: "Add a debug container", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "Add a debug container" })
   // The review names the op as the terminal does.
   await dialog.getByRole("button", { name: "Open debug terminal", exact: true }).click()
   await expect(offer).toContainText("through debug container", { timeout: 60_000 })
-  await mounts(page)
-    .getByRole("button", { name: /\/data/ })
-    .click()
-  await expect(offer.getByText("Empty folder.")).toBeVisible()
+  await expect(offer.getByRole("button", { name: "Choose files" })).toBeVisible()
 })

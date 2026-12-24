@@ -21,7 +21,7 @@ export interface Keys {
   onCopy?: () => void
   onPaste?: () => void
   onUndo?: () => void
-  onAll: () => void
+  onAll?: () => void
   onEscape: () => void
   onUp?: () => void
   onBack?: () => void
@@ -33,25 +33,24 @@ const elsewhere = "input, textarea, [contenteditable=true], [role=dialog], [role
 const inside = (target: EventTarget, places: string) =>
   target instanceof Element && target.closest(places) !== null
 
+const withCommand = (keys: Keys): Record<string, (() => void) | undefined> => ({
+  a: keys.onAll,
+  c: keys.onCopy,
+  x: keys.onCut,
+  v: keys.onPaste,
+  z: keys.onUndo,
+})
+
+/** The Mac's own keys. */
+const withMeta = (keys: Keys): Record<string, (() => void) | undefined> => ({
+  ArrowUp: keys.onUp,
+  Backspace: keys.onDelete,
+})
+
 function command(keys: Keys, event: KeyboardEvent): (() => void) | undefined {
-  switch (event.key.toLowerCase()) {
-    case "a":
-      return keys.onAll
-    case "c":
-      return keys.onCopy
-    case "x":
-      return keys.onCut
-    case "v":
-      return keys.onPaste
-    case "z":
-      return event.shiftKey ? undefined : keys.onUndo
-    case "arrowup":
-      return event.metaKey ? keys.onUp : undefined
-    case "backspace":
-      return event.metaKey ? keys.onDelete : undefined
-    default:
-      return undefined
-  }
+  if (event.shiftKey) return undefined
+  const own = event.metaKey ? withMeta(keys)[event.key] : undefined
+  return own ?? withCommand(keys)[event.key.toLowerCase()]
 }
 
 const withAlt = (keys: Keys): Record<string, (() => void) | undefined> => ({
@@ -97,6 +96,13 @@ export function useKeys(keys: Keys) {
     if (found >= 0) keys.onIndex(found, false)
   }
 
+  const alone = ({ key, shiftKey }: KeyboardEvent): (() => void) | undefined => {
+    const next = moved(keys, key)
+    if (next !== undefined) return () => keys.onIndex(next, shiftKey)
+    const letter = key.length === 1 && key !== " " && keys.rows.length > 0
+    return plain(keys)[key] ?? (letter ? () => search(key) : undefined)
+  }
+
   return (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || inside(event.target, elsewhere)) return
     const run = (action: (() => void) | undefined) => {
@@ -108,11 +114,6 @@ export function useKeys(keys: Keys) {
     if (event.metaKey || event.ctrlKey) return run(command(keys, event))
     if (event.altKey) return run(withAlt(keys)[event.key])
     // A button has these keys to itself.
-    if (inside(event.target, "button, a")) return
-    const next = moved(keys, event.key)
-    if (next !== undefined) return run(() => keys.onIndex(next, event.shiftKey))
-    const action = plain(keys)[event.key]
-    if (action) return run(action)
-    if (event.key.length === 1 && event.key !== " ") run(() => search(event.key))
+    if (!inside(event.target, "button, a")) run(alone(event))
   }
 }

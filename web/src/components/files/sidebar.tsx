@@ -9,7 +9,7 @@ import { EntryIcon } from "@/components/files/icons"
 import type { FileSource, Place } from "@/components/files/source"
 import type { Dropping } from "@/components/files/use-dropping"
 import { useT } from "@/i18n"
-import { within } from "@/lib/paths"
+import { within } from "@/api/paths"
 import { cn } from "@/lib/utils"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
@@ -165,8 +165,25 @@ function Branches({ folder, depth, ...props }: TreeProps & { folder: string; dep
   )
 }
 
-function Branch({ entry, depth, ...props }: TreeProps & { entry: Listed; depth: number }) {
+function Caret({ name, open, onClick }: { name: string; open: boolean; onClick: () => void }) {
   const t = useT()
+  return (
+    <button
+      type="button"
+      aria-label={t(open ? "files.collapse" : "files.expand", name)}
+      aria-expanded={open}
+      onClick={onClick}
+      className="-mr-2 flex size-6 shrink-0 items-center justify-center text-tertiary hover:text-main"
+    >
+      <CaretRightIcon
+        aria-hidden="true"
+        className={cn("size-3 motion-safe:transition-transform", open && "rotate-90")}
+      />
+    </button>
+  )
+}
+
+function Branch({ entry, depth, ...props }: TreeProps & { entry: Listed; depth: number }) {
   const { source, at, marked, dropping, onOpen, onMenu } = props
   // Open on the way to the folder on screen, until the person closes it.
   const [toggled, setToggled] = useState<boolean>()
@@ -190,18 +207,7 @@ function Branch({ entry, depth, ...props }: TreeProps & { entry: Listed; depth: 
         )}
         style={{ "--indent": `${depth * 0.75}rem` }}
       >
-        <button
-          type="button"
-          aria-label={t(open ? "files.collapse" : "files.expand", entry.name)}
-          aria-expanded={open}
-          onClick={() => setToggled(!open)}
-          className="-mr-2 flex size-6 shrink-0 items-center justify-center text-tertiary hover:text-main"
-        >
-          <CaretRightIcon
-            aria-hidden="true"
-            className={cn("size-3 motion-safe:transition-transform", open && "rotate-90")}
-          />
-        </button>
+        <Caret name={entry.name} open={open} onClick={() => setToggled(!open)} />
         <button
           type="button"
           aria-current={here ? "true" : undefined}

@@ -22,7 +22,7 @@ import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { nameOf } from "@/lib/paths"
+import { nameOf } from "@/api/paths"
 import { keyOf, mountOf, sourceOf, type Mount, type Source } from "@/routes/service/file-paths"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -66,8 +66,86 @@ export function ContainerDocument(props: DocumentProps) {
   )
 }
 
-const valueAt = (values: Record<string, string>, key: string | undefined) =>
-  Object.entries(values).find(([name]) => name === key)?.[1]
+function ShowTool({
+  visible,
+  onVisible,
+}: {
+  visible: boolean
+  onVisible: (visible: boolean) => void
+}) {
+  const t = useT()
+  return (
+    <Tool
+      label={t(visible ? "files.hideContents" : "files.showContents")}
+      icon={visible ? EyeSlashIcon : EyeIcon}
+      onClick={() => onVisible(!visible)}
+    />
+  )
+}
+
+function Hidden({ onShow }: { onShow: () => void }) {
+  const t = useT()
+  return (
+    <Nothing
+      icon={LockIcon}
+      title={t("files.contentsHidden")}
+      action={
+        <Button variant="secondary" size="sm" onClick={onShow}>
+          <EyeIcon aria-hidden="true" />
+          {t("files.showContents")}
+        </Button>
+      }
+    />
+  )
+}
+
+/** The object is on its way, cannot be read, or does not hold the file as text. */
+function NoValue({
+  data: { pending, error },
+  name,
+  onEdit,
+}: {
+  data: Pick<ReturnType<typeof useDataObject>, "pending" | "error">
+  name: string
+  onEdit: () => void
+}) {
+  const t = useT()
+  if (pending || error)
+    return (
+      <div className="p-4">
+        {error ? <Problem error={error} /> : <LoadingRows label={t("files.loading")} />}
+      </div>
+    )
+  return (
+    <Nothing
+      icon={FileIcon}
+      title={t("files.keyElsewhere", name)}
+      action={
+        <Button variant="secondary" size="sm" onClick={onEdit}>
+          {t("files.edit", name)}
+        </Button>
+      }
+    />
+  )
+}
+
+/** The value behind the file, read once it may be seen, and why it may not be changed. */
+function useKeyValue(
+  project: string,
+  { kind, name }: Source,
+  key: string | undefined,
+  visible: boolean,
+) {
+  const t = useT()
+  const data = useDataObject(project, kind, name, { enabled: visible })
+  const gate = useGate(project, kind === "Secret" ? "changeSecrets" : "changeConfig")
+  const denied = useGateReason()(gate)
+  return {
+    data,
+    value: visible ? Object.entries(data.values).find(([name]) => name === key)?.[1] : undefined,
+    why: data.managed ? t("ops.managedEdit", data.managed) : denied,
+  }
+}
 
 /** Saving is a reviewed change of the object. */
 function KeyDocument({
@@ -83,14 +161,10 @@ function KeyDocument({
   const secret = kind === "Secret"
   const [visible, setVisible] = useState(!secret)
   const [editing, setEditing] = useState(false)
-  const data = useDataObject(project, kind, name, { enabled: visible })
   const key = keyOf(mount, path)
-  const value = visible ? valueAt(data.values, key) : undefined
+  const { data, value, why } = useKeyValue(project, object, key, visible)
   const draft = useDraft()
   const { plan, dialog } = usePlanner(project, draft.drop, true)
-  const gate = useGate(project, secret ? "changeSecrets" : "changeConfig")
-  const denied = useGateReason()(gate)
-  const why = data.managed ? t("ops.managedEdit", data.managed) : denied
   const href = source.download({ path, name: nameOf(path), folder: false, opens: true })
   const save = (original: string, text: string) => {
     if (key === undefined) return
@@ -107,38 +181,10 @@ function KeyDocument({
     })
   }
   const contents = () => {
-    if (!visible)
-      return (
-        <Nothing
-          icon={LockIcon}
-          title={t("files.contentsHidden")}
-          action={
-            <Button variant="secondary" size="sm" onClick={() => setVisible(true)}>
-              <EyeIcon aria-hidden="true" />
-              {t("files.showContents")}
-            </Button>
-          }
-        />
-      )
+    if (!visible) return <Hidden onShow={() => setVisible(true)} />
     if (value !== undefined)
       return <DocumentText path={path} text={value} readOnly={why !== undefined} draft={draft} />
-    if (data.pending || data.error)
-      return (
-        <div className="p-4">
-          {data.error ? <Problem error={data.error} /> : <LoadingRows label={t("files.loading")} />}
-        </div>
-      )
-    return (
-      <Nothing
-        icon={FileIcon}
-        title={t("files.keyElsewhere", name)}
-        action={
-          <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-            {t("files.edit", name)}
-          </Button>
-        }
-      />
-    )
+    return <NoValue data={data} name={name} onEdit={() => setEditing(true)} />
   }
   return (
     <>
@@ -152,13 +198,7 @@ function KeyDocument({
         }
         actions={
           <>
-            {secret ? (
-              <Tool
-                label={t(visible ? "files.hideContents" : "files.showContents")}
-                icon={visible ? EyeSlashIcon : EyeIcon}
-                onClick={() => setVisible(!visible)}
-              />
-            ) : null}
+            {secret ? <ShowTool visible={visible} onVisible={setVisible} /> : null}
             {href ? <DownloadTool href={href} name={nameOf(path)} /> : null}
           </>
         }

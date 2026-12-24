@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useMemo, useState, type ReactNode } from "react"
 
 import { toProblem } from "@/api/client"
-import { filesQuery, type Place as Reader } from "@/api/files"
+import { filesQuery, type ContainerPlace } from "@/api/files"
 import { FilesFrame, toolbarRow } from "@/components/files/frame"
 import { FileManager } from "@/components/files/manager"
 import { PlacesMenu, Sidebar } from "@/components/files/sidebar"
@@ -12,7 +12,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { isRefusal } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
-import { nameOf, parentOf } from "@/lib/paths"
+import { join, nameOf, parentOf } from "@/api/paths"
 import { podRuns, type Pod } from "@/model/service"
 import { ContainerFiles, SourceEditor } from "@/routes/service/container-document"
 import { containerSource } from "@/routes/service/container-source"
@@ -134,31 +134,10 @@ function placesOf(
   ]
 }
 
-function Container({
-  project,
-  pod,
-  container,
-  database = false,
-  at,
-  stopped,
-  running,
-  picker,
-  onTerminal,
-  onGo,
-}: PodFilesProps & {
-  pod: string
-  container: string
-  /** The sentence for a replica or container that does not run. */
-  stopped: string
-  running?: { name: string; open: () => void }
-  picker?: ReactNode
-}) {
-  const t = useT()
+/** The files' reader and mounts, read again while the reader is on its way. */
+function useFiles(project: string, pod: string, container: string) {
   const [waiting, setWaiting] = useState(false)
-  // Kept here, so the editor stays open when the replica starts or stops meanwhile.
-  const [editor, setEditor] = useState<Source>()
-  const why = useGateReason()(useHereGate("openTerminal"))
-  const { data, isPending, error } = useQuery({
+  const query = useQuery({
     ...filesQuery(project, pod, container),
     // A stopped container is read again until it runs; a starting debug container until it reads.
     refetchInterval: (q) => {
@@ -167,42 +146,60 @@ function Container({
       return waiting && kind === "none" ? 1500 : false
     },
   })
-  const reader: Reader = { project, pod, container, via: data?.reader.via ?? undefined }
-  const folder = at.path ?? (data ? startFolder(data, database) : "/")
-  const go = ({ folder: path, file }: At) => onGo({ ...at, path, file })
-  const places = data
-    ? placesOf(t, data, at.file ? `${folder}/${at.file}` : folder, (path, mount) =>
-        go(mount?.file ? { folder: parentOf(path), file: nameOf(path) } : { folder: path }),
-      )
-    : []
-  const editable = places.flatMap((place): Place[] => {
-    const source = sourceOf(data?.mounts.find((m) => m.path === place.key))
-    return source
-      ? [{ ...place, folder: undefined, current: false, onOpen: () => setEditor(source) }]
-      : []
-  })
-  const framed = (children: ReactNode, shown: Place[] = []) => (
+  return { ...query, waiting, wait: () => setWaiting(true) }
+}
+
+/** The card without a file manager: why there is none, and the places that open all the same. */
+function Framed({
+  picker,
+  places,
+  children,
+}: {
+  picker?: ReactNode
+  places: Place[]
+  children: ReactNode
+}) {
+  const t = useT()
+  const title = t("files.places")
+  return (
     <div className="@container">
       <FilesFrame
         toolbar={
-          picker || shown.length > 1 ? (
+          picker || places.length > 1 ? (
             <div className={`${toolbarRow} @2xl:hidden`}>
               {picker}
-              <PlacesMenu title={t("files.places")} places={shown} named={!picker} />
+              <PlacesMenu title={title} places={places} named={!picker} />
             </div>
           ) : undefined
         }
         sidebar={
-          picker || shown.length > 0 ? (
-            <Sidebar picker={picker} title={t("files.places")} places={shown} />
+          picker || places.length > 0 ? (
+            <Sidebar picker={picker} title={title} places={places} />
           ) : undefined
         }
       >
         <div className="min-h-0 flex-1">{children}</div>
       </FilesFrame>
-      <SourceEditor project={project} source={editor} onClose={() => setEditor(undefined)} />
     </div>
   )
+}
+
+function Container(
+  props: PodFilesProps & {
+    pod: string
+    container: string
+    /** The sentence for a replica or container that does not run. */
+    stopped: string
+    running?: { name: string; open: () => void }
+    picker?: ReactNode
+  },
+) {
+  const { project, pod, container, database = false, at, picker, onTerminal, onGo } = props
+  const t = useT()
+  // Kept here, so the editor stays open when the replica starts or stops meanwhile.
+  const [editor, setEditor] = useState<Source>()
+  const why = useGateReason()(useHereGate("openTerminal"))
+  const { data, isPending, error, waiting, wait } = useFiles(project, pod, container)
   const refused = (problem: unknown) =>
     isRefusal(toProblem(problem)) ? (
       <RefusedFiles project={project} problem={toProblem(problem)} />
@@ -210,72 +207,123 @@ function Container({
       <Problem error={problem} />
     )
   if (!data)
-    return framed(
-      <div className="p-4">
-        {isPending ? <LoadingRows label={t("files.loading")} /> : refused(error)}
-      </div>,
+    return (
+      <Framed picker={picker} places={[]}>
+        <div className="p-4">
+          {isPending ? <LoadingRows label={t("files.loading")} /> : refused(error)}
+        </div>
+      </Framed>
     )
-  if (data.reader.kind === "notRunning")
-    return framed(
+  const reader: ContainerPlace = { project, pod, container, via: data.reader.via ?? undefined }
+  const folder = at.path ?? startFolder(data, database)
+  const path = at.file ? join(folder, at.file) : folder
+  const go = ({ folder: next, file }: At) => onGo({ ...at, path: next, file })
+  const places = placesOf(t, data, path, (next, mount) =>
+    go(mount?.file ? { folder: parentOf(next), file: nameOf(next) } : { folder: next }),
+  )
+  if (reads(data) && !outOfReach(data, path))
+    return (
+      <Reachable
+        reader={reader}
+        files={data}
+        why={why}
+        database={database}
+        at={{ folder, file: at.file }}
+        places={places}
+        picker={picker}
+        onTerminal={onTerminal}
+        renderProblem={refused}
+        onGo={go}
+      />
+    )
+  return (
+    <>
+      <Framed picker={picker} places={reads(data) ? places : editable(data, places, setEditor)}>
+        <Unreachable
+          files={data}
+          reader={reader}
+          places={places}
+          stopped={props.stopped}
+          running={props.running}
+          onEdit={setEditor}
+        >
+          <DebugOffer place={reader} files={data} waiting={waiting} onWaiting={wait} />
+        </Unreachable>
+      </Framed>
+      <SourceEditor project={project} source={editor} onClose={() => setEditor(undefined)} />
+    </>
+  )
+}
+
+const reads = ({ reader: { kind } }: Files) => kind !== "notRunning" && kind !== "none"
+
+/** The places made of a ConfigMap or Secret, which opens without the container. */
+const editable = (files: Files, places: Place[], onEdit: (source: Source) => void) =>
+  places.flatMap((place): Place[] => {
+    const source = sourceOf(files.mounts.find((m) => m.path === place.key))
+    return source
+      ? [{ ...place, folder: undefined, current: false, onOpen: () => onEdit(source) }]
+      : []
+  })
+
+/** Why the folder cannot be read, and what helps. */
+function Unreachable({
+  files: { reader: by, mounts },
+  reader,
+  places,
+  stopped,
+  running,
+  children,
+  onEdit,
+}: {
+  files: Files
+  reader: ContainerPlace
+  places: Place[]
+  stopped: string
+  running?: { name: string; open: () => void }
+  /** Offered when the image has no `tar`. */
+  children: ReactNode
+  onEdit: (source: Source) => void
+}) {
+  const t = useT()
+  if (by.kind === "notRunning")
+    return (
       <Unread
-        title={data.reader.reason ? t("files.stoppedWhy", stopped, data.reader.reason) : stopped}
-        body={t(editable.length > 0 ? "files.stoppedSources" : "files.stoppedBody")}
-        mounts={data.mounts}
+        title={by.reason ? t("files.stoppedWhy", stopped, by.reason) : stopped}
+        body={t(mounts.some(sourceOf) ? "files.stoppedSources" : "files.stoppedBody")}
+        mounts={mounts}
         running={running}
-        onEdit={setEditor}
-      />,
-      editable,
+        onEdit={onEdit}
+      />
     )
-  if (data.reader.kind === "none")
-    return framed(
+  if (by.kind === "none")
+    return (
       <Unread
         title={t("files.noToolsTitle")}
         body={t("files.noToolsBody")}
-        mounts={data.mounts}
-        onEdit={setEditor}
+        mounts={mounts}
+        onEdit={onEdit}
       >
-        <DebugOffer
-          place={reader}
-          files={data}
-          waiting={waiting}
-          onWaiting={() => setWaiting(true)}
-        />
-      </Unread>,
-      editable,
-    )
-  if (outOfReach(data, at.file ? `${folder}/${at.file}` : folder))
-    return framed(
-      <Unread
-        title={t("files.outOfReach")}
-        body={t("files.viaDebug", reader.via ?? "")}
-        mounts={[]}
-        onEdit={setEditor}
-      >
-        <ul className="flex flex-col items-center gap-1">
-          {places.map((place) => (
-            <li key={place.key}>
-              <Button variant="ghost" size="sm" onClick={place.onOpen}>
-                {place.key}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </Unread>,
-      places,
+        {children}
+      </Unread>
     )
   return (
-    <Reachable
-      reader={reader}
-      files={data}
-      why={why}
-      database={database}
-      at={{ folder, file: at.file }}
-      places={places}
-      picker={picker}
-      onTerminal={onTerminal}
-      renderProblem={refused}
-      onGo={go}
-    />
+    <Unread
+      title={t("files.outOfReach")}
+      body={t("files.viaDebug", reader.via ?? "")}
+      mounts={[]}
+      onEdit={onEdit}
+    >
+      <ul className="flex flex-col items-center gap-1">
+        {places.map((place) => (
+          <li key={place.key}>
+            <Button variant="ghost" size="sm" onClick={place.onOpen}>
+              {place.key}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </Unread>
   )
 }
 
@@ -291,7 +339,7 @@ function Reachable({
   renderProblem,
   onGo,
 }: {
-  reader: Reader
+  reader: ContainerPlace
   files: Files
   why?: string
   database: boolean

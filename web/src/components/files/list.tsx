@@ -12,7 +12,7 @@ import { useSize } from "@/components/files/uploads"
 import type { Dropping } from "@/components/files/use-dropping"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo, formatTime } from "@/lib/format"
-import { parentOf } from "@/lib/paths"
+import { parentOf } from "@/api/paths"
 import { cn } from "@/lib/utils"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -100,7 +100,11 @@ function useRow(props: RowsProps, entry: Listed, index: number) {
       "aria-label": entry.name,
       onClick: (event: MouseEvent) => {
         event.stopPropagation()
-        if (!typing && !press.ended()) props.onChoose(entry, event)
+        if (typing || press.ended()) return
+        const { nativeEvent } = event
+        // A finger opens what it taps.
+        if ("pointerType" in nativeEvent && nativeEvent.pointerType === "touch") props.onOpen(entry)
+        else props.onChoose(entry, event)
       },
       onDoubleClick: () => {
         if (!typing) props.onOpen(entry)

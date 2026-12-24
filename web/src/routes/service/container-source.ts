@@ -7,13 +7,13 @@ import {
   previewQuery,
   reader,
   refreshFiles,
-  type Place,
+  type ContainerPlace,
 } from "@/api/files"
 import * as zeabur from "@/api/zeabur"
 import type { FileSource } from "@/components/files/source"
 import { putBytes } from "@/components/files/uploads"
 import type { Translate } from "@/i18n"
-import { nameOf, parentOf, within } from "@/lib/paths"
+import { nameOf, parentOf, within } from "@/api/paths"
 import { ContainerDocument } from "@/routes/service/container-document"
 import {
   allowedAt,
@@ -25,15 +25,16 @@ import {
   type Mount,
 } from "@/routes/service/file-paths"
 
+const isNamed = (kind: Mount["kind"]) =>
+  kind === "claim" || kind === "configMap" || kind === "secret"
+
 function noteOf(t: Translate, mount: Mount | undefined): string | undefined {
   if (!mount) return undefined
   const { kind, object, lost } = mount
   const note =
-    object && (kind === "claim" || kind === "configMap" || kind === "secret")
+    object && isNamed(kind)
       ? t(`files.note.${kind}`, object)
-      : kind === "image"
-        ? t("files.note.image")
-        : t(lost ? "files.note.emptyDir" : "files.note.other")
+      : t(`files.note.${kind === "image" ? "image" : lost ? "emptyDir" : "other"}`)
   // A ConfigMap's and a Secret's files are read-only in every pod, and edited through the object.
   const readOnly = mount.readOnly && sourceOf(mount) === undefined
   return readOnly ? t("files.about", [note, t("files.note.readOnly")]) : note
@@ -42,7 +43,7 @@ function noteOf(t: Translate, mount: Mount | undefined): string | undefined {
 /** The files of a container, read and changed through `exec`. */
 export function containerSource(
   t: Translate,
-  place: Place,
+  place: ContainerPlace,
   files: Files,
   {
     why,

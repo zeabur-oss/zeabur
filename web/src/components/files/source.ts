@@ -9,7 +9,7 @@ import type {
 } from "@/api/file-pages"
 
 /** What the person may do with an entry. */
-export type Action =
+export type FileAction =
   /** A folder takes new entries. */
   | "add"
   /** It can be renamed and moved. */
@@ -41,7 +41,7 @@ export interface FileSource {
   /** What is at a path the person typed; nothing when there is nothing. */
   locate: (path: string) => Promise<At | undefined>
 
-  allows: (entry: Pick<Listed, "path" | "folder">) => ReadonlySet<Action>
+  allows: (entry: Pick<Listed, "path" | "folder">) => ReadonlySet<FileAction>
   /** Why nothing may be written, for the person's rights. */
   why?: string
   mark: (path: string) => Mark | undefined

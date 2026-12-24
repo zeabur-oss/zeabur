@@ -10,7 +10,7 @@ import {
   toLineFeeds,
   withLineEndsOf,
 } from "@/components/files/entries"
-import { nameOf } from "@/lib/paths"
+import { nameOf } from "@/api/paths"
 
 const entry = (path: string, more: Partial<Listed> = {}): Listed => ({
   path,
