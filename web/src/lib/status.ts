@@ -44,6 +44,12 @@ export function resourceOf(status: Status): string {
   return group ? `${kind}.${group}` : kind
 }
 
+/** The errors of two reads, once for a resource that both name. */
+export function mergeErrors(first: readonly Status[], second: readonly Status[]): Status[] {
+  const named = new Set(first.map(resourceOf))
+  return [...first, ...second.filter((error) => !named.has(resourceOf(error)))]
+}
+
 /** Why it did not read: each field with its message, else the server's message. */
 export function reasonOf(status: Status): string {
   const causes = status.details?.causes ?? []

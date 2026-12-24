@@ -9,12 +9,12 @@ import { LoadingRows } from "@/components/page"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { refusedAmong, RefusedSome, Unusable } from "@/components/refused"
+import { RefusedSome, Unusable } from "@/components/refused"
 import { FoldedRows, Section } from "@/components/section"
 import { StatusDot, StatusPill } from "@/components/status"
 import { YamlDiff } from "@/components/yaml"
 import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
-import { resourceOf } from "@/lib/status"
+import { mergeErrors } from "@/lib/status"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -135,10 +135,7 @@ export function DeploymentsTab({
       ))}
       <UnreadHistory
         error={builds.error ?? timeline.error}
-        errors={[
-          ...builds.errors,
-          ...refusedAmong(timeline.data?.errors ?? [], builds.errors.map(resourceOf)),
-        ]}
+        errors={mergeErrors(builds.errors, timeline.data?.errors ?? [])}
       />
       <Earlier rows={earlier} truncated={timeline.data?.truncated}>
         {row}
