@@ -24,9 +24,9 @@ import {
 import type { Health } from "@/model/service"
 import {
   historyState,
+  limitAt,
   limitOver,
   nearLimit,
-  podsAtEnd,
   seriesOf,
   total,
   type Amount,
@@ -428,7 +428,7 @@ function MetricLane({
   const t = useT()
   const { label, format } = useResource(kind)
   const { values } = total(series)
-  const limit = each && each * Math.max(podsAtEnd(series), 1)
+  const limit = each && limitAt(series, each, at)
   const now = values.findLast((v) => v !== null) ?? undefined
   const shown = at === undefined ? now : (values[at] ?? undefined)
   return (

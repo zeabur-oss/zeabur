@@ -13,7 +13,7 @@ import {
   wentBack,
 } from "@/model/recent"
 import type { Pod } from "@/model/service"
-import { historyState, limitOver } from "@/model/usage"
+import { historyState, limitAt, limitOver } from "@/model/usage"
 import { containerStatus, diagnosis, pod, service } from "@/test/fixtures"
 
 const release = (
@@ -151,7 +151,11 @@ describe("the run whose last lines are shown", () => {
   test("is the one before the restart while the container waits to start again", () => {
     const failing = service({ pods: [running("web-2", day(21)), crashed] })
     failing.status = { ...failing.status, health: "fail" }
-    expect(failedRunOf(failing)).toEqual({ pod: "web-1", container: "web", previous: true })
+    expect(failedRunOf(failing)).toMatchObject({
+      pod: "web-1",
+      container: "web",
+      previous: true,
+    })
   })
 
   test("a replica the cause names comes first", () => {
@@ -159,6 +163,17 @@ describe("the run whose last lines are shown", () => {
     const failing = service({ pods: [crashed, other], diagnoses: [diagnosis({ pods: ["web-9"] })] })
     failing.status = { ...failing.status, health: "fail" }
     expect(failedRunOf(failing)?.pod).toBe("web-9")
+  })
+
+  test("is another one after the next stop", () => {
+    const after = (restarts: number) => {
+      const failing = service({
+        pods: [pod({ ready: false, containerStatuses: [containerStatus({ restarts })] })],
+      })
+      failing.status = { ...failing.status, health: "fail" }
+      return failedRunOf(failing)?.stop
+    }
+    expect(after(4)).not.toBe(after(3))
   })
 
   test("an init container that ended well is not the one that fails", () => {
@@ -186,6 +201,8 @@ test("the limit follows how many replicas ran at each time", () => {
     { pod: "b", values: [null, 1, null] },
   ]
   expect(limitOver(series, 256)).toEqual([256, 512, null])
+  expect(limitAt(series, 256, 0)).toBe(256)
+  expect(limitAt(series, 256)).toBe(512)
 })
 
 test("a history request that failed is not an empty history", () => {
