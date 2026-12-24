@@ -37,8 +37,8 @@ interface Props {
 const health = (row: ProjectRow, stopped: boolean): Health => {
   if (row.deleted) return "idle"
   if (row.unread) return "idle"
-  if (stopped || row.failed || row.failing.length > 0 || !row.restorableTo) return "warn"
-  return "ok"
+  const failed = row.failed || row.failing.length > 0
+  return stopped || failed || row.missing.length > 0 || !row.restorableTo ? "warn" : "ok"
 }
 
 function useWords(stopped: boolean) {
