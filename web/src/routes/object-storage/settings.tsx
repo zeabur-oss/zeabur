@@ -6,7 +6,7 @@ import { FormField } from "@/components/form-field"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
 import { kindWord, useGrowth } from "@/components/storage-class"
-import { ObjectYaml } from "@/components/store-detail"
+import { CreatedAt, ObjectYaml } from "@/components/store-detail"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { storageProblem } from "@/model/databases"
@@ -34,7 +34,10 @@ export function ObjectStorageSettings({
       {mode === "yaml" ? (
         <ObjectYaml project={project} address={storeAddress(store)} />
       ) : (
-        <Storage key={store.storage} project={project} store={store} />
+        <>
+          <Storage key={store.storage} project={project} store={store} />
+          <CreatedAt at={store.createdAt} />
+        </>
       )}
     </div>
   )

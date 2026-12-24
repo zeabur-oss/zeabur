@@ -1,23 +1,17 @@
-// The addresses of a service as facts on its Overview: each domain with what is wrong with it,
-// or who can reach a service without one, and the private addresses.
+// The domains of a service on its Overview: one line each, with what is wrong in a few words.
 import type { UseQueryResult } from "@tanstack/react-query"
 import { useState } from "react"
-import PlusIcon from "~icons/ph/plus"
+import ArrowUpRightIcon from "~icons/ph/arrow-up-right"
 
 import type { Schemas } from "@/api/client"
 import { CopyButton, More } from "@/components/bits"
-import { DiagnosisBody } from "@/components/diagnoses"
-import { Problem } from "@/components/problem"
-import { Domain, RouteState, routeUrl } from "@/components/route-trace"
-import { Explain, Fact } from "@/components/section"
+import { FactValue, LineButton, OverviewFact } from "@/components/overview-card"
+import { routeUrl, useAddressState } from "@/components/route-trace"
 import { StatusDot } from "@/components/status"
 import { useSentence, useT } from "@/i18n"
 import { addressesOf } from "@/model/address-reach"
 import type { Overview } from "@/model/overview"
-import { outside } from "@/model/port-addresses"
-import { endpointsOf, isTask, type Network, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 type Route = Schemas.RouteTraceView
@@ -26,133 +20,115 @@ type OnTab = (place: ServicePlace) => void
 const SHOWN = 3
 
 interface Standing {
+  service: string
   waiting: Overview["waiting"]
-  /** What is wrong with an address, by address. */
+  /** What is wrong with a domain, by address. */
   problems: ReadonlyMap<string, Schemas.Diagnosis>
-  /** The addresses only this browser cannot reach. */
-  unreached: ReadonlySet<string>
+  onTab: OnTab
 }
 
-export function Addresses({
-  project,
-  service,
-  network,
+export function Domains({
   trace,
-  onTab,
+  expected,
   ...standing
 }: Standing & {
-  project: string
-  service: Service
-  network: Network
   trace: UseQueryResult<Schemas.ServiceTrace>
-  onTab: OnTab
+  /** A route names the service, so there is a domain to wait for. */
+  expected: boolean
 }) {
   const t = useT()
   const [all, setAll] = useState(false)
-  if (isTask(service.kind)) return null
+  const label = t("common.domains")
   if (trace.isPending)
-    return (
-      <Fact label={t("overview.address")}>
-        <Skeleton className="h-5 w-48" />
-      </Fact>
-    )
+    return expected ? (
+      <OverviewFact label={label}>
+        <FactValue>
+          <Skeleton className="h-5 w-48" />
+        </FactValue>
+      </OverviewFact>
+    ) : null
   if (trace.isError)
     return (
-      <Fact label={t("overview.address")} tall>
-        <div className="min-w-0 flex-1">
-          <Problem error={trace.error} />
-        </div>
-      </Fact>
+      <OverviewFact label={label}>
+        <LineButton onClick={() => standing.onTab("networking")}>
+          <StatusDot health="warn" />
+          {t("overview.domainsFailed")}
+        </LineButton>
+      </OverviewFact>
     )
-  const { domains, privates } = addressesOf(trace.data.routes)
+  const { domains } = addressesOf(trace.data.routes)
+  if (domains.length === 0) return null
   const shown = all ? domains : domains.slice(0, SHOWN)
   const more = domains.length - shown.length
   return (
-    <>
-      {domains.length === 0 ? (
-        <WithoutDomain
-          service={service}
-          open={endpointsOf(network, service).some(outside)}
-          reachable={privates.length > 0}
-          onTab={onTab}
-        />
-      ) : (
-        <Fact label={t("overview.address")} tall>
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <ul className="flex min-w-0 flex-col gap-4">
-              {shown.map((route) => (
-                <li key={route.address}>
-                  <DomainLine
-                    project={project}
-                    service={service}
-                    route={route}
-                    onTab={onTab}
-                    {...standing}
-                  />
-                </li>
-              ))}
-            </ul>
-            {more > 0 ? <More onClick={() => setAll(true)}>{t("common.more", more)}</More> : null}
-          </div>
-        </Fact>
-      )}
-      <PrivateAddresses routes={privates} />
-    </>
+    <OverviewFact label={label}>
+      <ul className="flex max-w-full min-w-0 flex-col gap-0.5">
+        {shown.map((route) => (
+          <DomainLine key={route.address} route={route} {...standing} />
+        ))}
+      </ul>
+      {more > 0 ? <More onClick={() => setAll(true)}>{t("common.more", more)}</More> : null}
+    </OverviewFact>
   )
 }
 
-function DomainLine({
-  project,
-  service,
-  route,
-  waiting,
-  problems,
-  unreached,
-  onTab,
-}: Standing & { project: string; service: Service; route: Route; onTab: OnTab }) {
+function DomainLine({ route, service, waiting, problems, onTab }: Standing & { route: Route }) {
   const t = useT()
   const write = useSentence()
+  const { ref, health, text } = useAddressState(
+    route,
+    waitingWords(t, waiting.get(route.address), service),
+  )
   const problem = problems.get(route.address)
+  const fine = health === "ok"
+  const wrong = fine ? problem && write(problem.cause) : text
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-        <Domain route={route} />
-        {route.address.includes("*") ? null : (
-          <CopyButton value={routeUrl(route)} of={route.address} />
-        )}
-      </span>
-      {problem ? (
-        <>
-          <p className="flex items-baseline gap-1.5">
-            <StatusDot health={problem.severity} className="shrink-0" />
-            <span className="min-w-0 break-words">{write(problem.cause)}</span>
-          </p>
-          <DiagnosisBody d={problem} service={service} project={project} route={route} />
-        </>
-      ) : (
-        <RouteState
-          route={route}
-          troubled={false}
-          waiting={waitingWords(t, waiting.get(route.address), service.name)}
-          onSetup={() => onTab("networking")}
-        />
+    <li ref={ref} className="flex min-w-0 items-center gap-2">
+      <StatusDot health={fine && problem ? problem.severity : health} />
+      <div className="flex min-w-0 flex-col items-start @2xl:flex-row @2xl:items-center @2xl:gap-2">
+        <HostLink route={route} />
+        {wrong ? (
+          <div role="status">
+            <LineButton onClick={() => onTab("networking")}>
+              <span className="min-w-0 text-secondary">
+                {wrong}
+                <span className="sr-only"> {route.address}</span>
+              </span>
+            </LineButton>
+          </div>
+        ) : null}
+      </div>
+      {route.address.includes("*") ? null : (
+        <CopyButton value={routeUrl(route)} of={route.address} />
       )}
-      {!problem && unreached.has(route.address) ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-secondary">
-          <p className="min-w-0 flex-1 basis-60">
-            {t("common.sentences", [t("browserCheck.unreachableHint"), t("browserCheck.scope")])}
-          </p>
-          <More onClick={() => onTab("networking")}>
-            {t("verdict.reach.seeDetails")}
-            <span className="sr-only"> {route.address}</span>
-          </More>
-        </div>
-      ) : null}
-    </div>
+    </li>
   )
 }
 
-function waitingWords(
+/** The name opens the site. A wildcard opens nothing. */
+function HostLink({ route }: { route: Route }) {
+  const t = useT()
+  const name = (
+    <span className="min-w-0 wrap-anywhere" translate="no">
+      {route.address}
+    </span>
+  )
+  if (route.address.includes("*")) return <span className="py-1 text-sm text-main">{name}</span>
+  return (
+    <a
+      href={routeUrl(route)}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="flex min-w-0 items-center gap-1.5 rounded-sm py-1 text-sm text-main hover:underline"
+    >
+      {name}
+      <ArrowUpRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
+      <span className="sr-only"> {t("common.newTab")}</span>
+    </a>
+  )
+}
+
+export function waitingWords(
   t: ReturnType<typeof useT>,
   waits: ReturnType<Overview["waiting"]["get"]>,
   name: string,
@@ -160,74 +136,4 @@ function waitingWords(
   if (waits === "cause") return t("trace.waiting", name)
   if (waits === "stopped") return t("trace.stopped", name)
   return waits === "noReplica" ? t("trace.noReplica") : undefined
-}
-
-/** Who can reach a service all the same. */
-function WithoutDomain({
-  service,
-  open,
-  reachable,
-  onTab,
-}: {
-  service: Service
-  /** One of its ports is open to the internet. */
-  open: boolean
-  /** It has a private address. */
-  reachable: boolean
-  onTab: OnTab
-}) {
-  const t = useT()
-  if (!open && !reachable)
-    return (
-      <Fact label={t("overview.whoReaches")} tall>
-        <span className="flex min-w-0 flex-col gap-1">
-          {t("overview.nobody")}
-          <span className="text-secondary">{t("net.noneBody")}</span>
-        </span>
-      </Fact>
-    )
-  return (
-    <Fact
-      label={t("overview.whoReaches")}
-      action={
-        open ? (
-          <More onClick={() => onTab("networking")}>{t("tab.networking")}</More>
-        ) : service.role === "data" ? undefined : (
-          <Button variant="outline" size="sm" onClick={() => onTab("networking")}>
-            <PlusIcon aria-hidden="true" data-icon="inline-start" />
-            {t("net.addDomain")}
-          </Button>
-        )
-      }
-    >
-      {t(open ? "addr.internet" : "overview.clusterOnly")}
-    </Fact>
-  )
-}
-
-/** The addresses other services use. */
-function PrivateAddresses({ routes }: { routes: Route[] }) {
-  const t = useT()
-  const [all, setAll] = useState(false)
-  if (routes.length === 0) return null
-  const shown = all ? routes : routes.slice(0, SHOWN)
-  const more = routes.length - shown.length
-  return (
-    <Fact
-      label={<Explain means={t("explain.privateAddress")}>{t("trace.step.service")}</Explain>}
-      tall={routes.length > 1}
-    >
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        {shown.map((route) => (
-          <span key={route.address} className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-mono text-xs" translate="no" title={route.address}>
-              {route.address}
-            </span>
-            <CopyButton value={route.address} of={route.address} />
-          </span>
-        ))}
-        {more > 0 ? <More onClick={() => setAll(true)}>{t("common.more", more)}</More> : null}
-      </span>
-    </Fact>
-  )
 }

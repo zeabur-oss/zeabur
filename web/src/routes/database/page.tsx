@@ -21,7 +21,7 @@ import { Ago } from "@/components/bits"
 import { InstallAlert } from "@/components/install-alert"
 import { CoverageRow, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
-import { DatabaseState } from "@/components/databases"
+import { DatabaseState, EngineVersion } from "@/components/databases"
 import { CardRow, CardRows, CardSection } from "@/components/store-detail"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
@@ -51,7 +51,6 @@ import {
   turnOffSummary,
   backupKeys,
   daysOf,
-  engineName,
   eventsOf,
   backupFieldsUnknown,
   backupNames,
@@ -158,7 +157,6 @@ function Body({
     useStorePage(project, search.tab, tabsOf(database))
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
-  const terminalGate = gates("openTerminal")
   const restarter = usePlanner(project)
   const changeGate = gates("changeDatabases")
   const restart = () =>
@@ -185,8 +183,7 @@ function Body({
       icon={<DatabaseIcon aria-hidden="true" className="size-5" />}
       name={database.name}
       state={<DatabaseState database={database} size="md" counts />}
-      kind={`${engineName(database.engine)}${database.version ? ` ${database.version}` : ""}`}
-      created={database.createdAt}
+      kind={<EngineVersion database={database} />}
       updatedAt={updatedAt}
       failed={failed}
       tab={tab}
@@ -262,32 +259,12 @@ function Body({
               </GateTip>
             </>
           ) : null}
-          <GateTip gate={terminalGate} className="max-sm:hidden">
-            <Button
-              variant="outline"
-              size="sm"
-              className="max-sm:hidden"
-              onClick={() => shell(search.pod)}
-            >
-              <TerminalWindowIcon aria-hidden="true" data-icon="inline-start" />
-              {t("tab.terminal")}
-            </Button>
-          </GateTip>
-          <GateTip gate={terminalGate} className="sm:hidden">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              className="sm:hidden"
-              aria-label={t("tab.terminal")}
-              onClick={() => shell(search.pod)}
-            >
-              <TerminalWindowIcon aria-hidden="true" />
-            </Button>
-          </GateTip>
           <DatabaseMenu
             project={project}
             database={database}
+            updatedAt={updatedAt}
             deleteGate={changeGate}
+            onShell={() => shell(search.pod)}
             onDelete={planDelete}
           />
         </>
@@ -378,19 +355,31 @@ function BackUpNow({ project, database }: { project: string; database: Database 
 function DatabaseMenu({
   project,
   database,
+  updatedAt,
   deleteGate,
+  onShell,
   onDelete,
 }: {
   project: string
   database: Database
+  updatedAt: number
   deleteGate: Gate
+  onShell: () => void
   onDelete: () => void
 }) {
   const t = useT()
-  const copy = `${database.resource}/${database.name}`
-  if (database.unmanaged) return <StoreMenu copy={copy} />
+  const terminalGate = useGate(project, "openTerminal")
+  const menu = { project, updatedAt, copy: `${database.resource}/${database.name}` }
+  const terminal = (
+    <GatedMenuItem gate={terminalGate} onClick={onShell}>
+      <TerminalWindowIcon aria-hidden="true" />
+      {t("tab.terminal")}
+    </GatedMenuItem>
+  )
+  if (database.unmanaged) return <StoreMenu {...menu}>{terminal}</StoreMenu>
   return (
-    <StoreMenu copy={copy} deleteGate={deleteGate} deleteLabel={t("db.delete")} onDelete={onDelete}>
+    <StoreMenu {...menu} deleteGate={deleteGate} deleteLabel={t("db.delete")} onDelete={onDelete}>
+      {terminal}
       <ExportItem project={project} database={database} />
     </StoreMenu>
   )

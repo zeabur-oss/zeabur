@@ -12,10 +12,9 @@ import { projectQuery } from "@/api/queries"
 import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 
-import { Freshness } from "@/components/freshness"
-import { useI18n, useT } from "@/i18n"
+import { Freshness, RefreshItem } from "@/components/freshness"
+import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
-import { formatDate } from "@/lib/format"
 import { copyText } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 import type { Gate } from "@/components/gate"
@@ -60,7 +59,6 @@ export function StoreShell<Tab extends string>({
   name,
   state,
   kind,
-  created,
   updatedAt,
   failed,
   actions,
@@ -74,11 +72,12 @@ export function StoreShell<Tab extends string>({
   project: string
   icon: ReactNode
   name: string
+  /** Its state as a badge. Overview says it on its first card instead. */
   state: ReactNode
-  /** The engine and version, under the name. */
-  kind?: string
-  created?: string | null
+  /** The engine and version, or the resource's own name, beside the name. */
+  kind?: ReactNode
   updatedAt: number
+  /** The last refresh failed, so what the page shows is out of date. */
   failed: boolean
   actions: ReactNode
   /** Between the header and the tabs. */
@@ -101,34 +100,32 @@ export function StoreShell<Tab extends string>({
     >
       <header className="shrink-0">
         <PageColumn width="content">
-          <div className="flex flex-wrap items-start gap-x-3 gap-y-3 py-4 md:py-6">
+          <div className="flex items-center gap-3 py-4 md:py-6">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-main bg-card">
               {icon}
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1 className="min-w-0 truncate type-name" translate="no">
+                <h1 className="min-w-0 truncate type-name" title={name} translate="no">
                   {name}
                 </h1>
-                {state}
+                {kind ? (
+                  <span className="min-w-0 truncate text-sm text-secondary">{kind}</span>
+                ) : null}
+                {tab === "overview" ? null : state}
               </div>
-              <ShellMeta
-                project={project}
-                kind={kind}
-                created={created}
-                updatedAt={updatedAt}
-                failed={failed}
-              />
+              {failed ? <Freshness project={project} updatedAt={updatedAt} failed /> : null}
             </div>
-            <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full max-sm:pl-13">
-              {actions}
-            </div>
+            <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
           </div>
           {banner}
           <ShellTabList tabs={shown} label={tabsLabel} />
         </PageColumn>
       </header>
-      <PageColumn width="content" className={cn("mt-4", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}>
+      <PageColumn
+        width="content"
+        className={cn("mt-3 md:mt-5", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}
+      >
         <ShellPanels tab={tab} tabs={shown} />
         {children}
       </PageColumn>
@@ -170,14 +167,18 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   }
 }
 
-/** The ⋯ menu: copy the object's name, other items, then delete when `onDelete` is given. */
+/** The ⋯ menu: refresh, copy the object's name, other items, then delete when `onDelete` is given. */
 export function StoreMenu({
+  project,
+  updatedAt,
   copy,
   deleteGate,
   deleteLabel,
   onDelete,
   children,
 }: {
+  project: string
+  updatedAt: number
   copy: string
   deleteGate?: Gate
   deleteLabel?: string
@@ -194,6 +195,7 @@ export function StoreMenu({
         <DotsThreeIcon aria-hidden="true" />
       </MenuTrigger>
       <MenuContent align="end" className="w-72">
+        <RefreshItem project={project} updatedAt={updatedAt} />
         <MenuItem onClick={() => void copyName()}>
           <CopyIcon aria-hidden="true" />
           {t("service.copyName")}
@@ -250,32 +252,4 @@ function ShellPanels<Tab extends string>({ tab, tabs }: { tab: Tab; tabs: ShellT
       {tab === id || keepMounted ? render() : null}
     </TabsContent>
   ))
-}
-
-function ShellMeta({
-  project,
-  kind,
-  created,
-  updatedAt,
-  failed,
-}: {
-  project: string
-  kind?: string
-  created?: string | null
-  updatedAt: number
-  failed: boolean
-}) {
-  const t = useT()
-  const { locale } = useI18n()
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-secondary">
-      {kind ? <span className="whitespace-nowrap">{kind}</span> : null}
-      {created ? (
-        <span className="whitespace-nowrap">
-          {t("service.created", formatDate(created, locale))}
-        </span>
-      ) : null}
-      <Freshness project={project} updatedAt={updatedAt} failed={failed} />
-    </div>
-  )
 }

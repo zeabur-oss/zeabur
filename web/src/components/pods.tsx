@@ -10,13 +10,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
-import { SummaryCardCount } from "@zeabur-oss/design-system/components/summary-card"
-import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { podLogsLink, podObjectLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
-import { podHealth, podReason, type Pod } from "@/model/service"
+import { podHealth, podReason, type Health, type Pod } from "@/model/service"
 
 const cellColour = {
   fail: "bg-fail",
@@ -162,9 +160,10 @@ function PodList({
   )
 }
 
-/** The ready count beside a status word; it opens the replicas. */
+/** How many replicas are ready, as a fact's value; it opens the replicas. */
 export function ReplicaCount({
   project,
+  health,
   pods,
   ready,
   desired,
@@ -173,6 +172,7 @@ export function ReplicaCount({
   children,
 }: {
   project: string
+  health: Health
   pods: Pod[]
   ready: number
   desired: number
@@ -184,11 +184,12 @@ export function ReplicaCount({
   const t = useT()
   return (
     <Popover>
-      <PopoverTrigger
-        render={<SummaryCardCount aria-label={t("overview.replicas", ready, desired)} />}
-      >
-        <SwapText variant="number">{`${ready}/${desired}`}</SwapText>
-        <CaretDownIcon aria-hidden="true" />
+      <PopoverTrigger>
+        <span className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-main transition-colors hover:bg-v2-surface-hover">
+          <StatusDot health={health} />
+          {t("overview.replicasReady", ready, desired)}
+          <CaretDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
+        </span>
       </PopoverTrigger>
       <PopoverContent>
         <PodList project={project} pods={pods} primary={primary} onLogs={onLogs} />

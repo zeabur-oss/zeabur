@@ -6,13 +6,13 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import { useLogsReadable } from "@/api/logs-access"
 import { logsQuery } from "@/api/queries"
 import { LoadingRows } from "@/components/page"
-import { Section } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { failedRunOf } from "@/model/recent"
 import type { Service } from "@/model/service"
+import { Group } from "@/routes/service/group"
 import { parseLine } from "@/routes/service/logs"
 
 const LINES = 6
@@ -24,22 +24,21 @@ export function LogTail({ project, service }: { project: string; service: Servic
   if (!run || !readable) return null
   const previous = run.previous || undefined
   return (
-    <Section
+    <Group
       id="log-tail"
       title={t("overview.lastLines")}
-      description={t(run.previous ? "overview.lastLinesBefore" : "overview.lastLinesOf", run.pod)}
       action={
         <Link
           {...serviceLink(project, service, { tab: "logs", pod: run.pod, previous })}
           className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
         >
-          {t("common.all")}
+          {t("overview.seeAll")}
           <CaretRightIcon className="size-3.5" aria-hidden="true" />
         </Link>
       }
     >
       <Lines project={project} run={run} />
-    </Section>
+    </Group>
   )
 }
 
@@ -62,20 +61,20 @@ function Lines({
   )
   if (logs.isPending)
     return (
-      <div className="px-5 py-3">
+      <div className="px-4 py-3">
         <LoadingRows label={t("common.loading")} rows={2} />
       </div>
     )
   if (logs.isError)
     return (
-      <p className="flex items-center gap-2 px-5 py-3 type-body text-secondary">
+      <p className="flex items-center gap-2 px-4 py-3 type-body text-secondary">
         <StatusDot health="warn" />
         {t("overview.lastLinesFailed")}
       </p>
     )
   const lines = logs.data.lines.filter((line) => line.trim() !== "").slice(-LINES)
   if (lines.length === 0)
-    return <p className="px-5 py-3 type-body text-secondary">{t("overview.lastLinesNone")}</p>
+    return <p className="px-4 py-3 type-body text-secondary">{t("overview.lastLinesNone")}</p>
   const clock = new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
@@ -84,11 +83,11 @@ function Lines({
     timeZone,
   })
   return (
-    <ol className="flex flex-col gap-1.5 px-5 py-3 type-mono" translate="no">
+    <ol className="flex flex-col py-2 type-mono" translate="no">
       {lines.map((raw, i) => {
         const line = parseLine(raw)
         return (
-          <li key={`${i}:${raw}`} className="flex min-w-0 gap-x-4 max-sm:flex-col">
+          <li key={`${i}:${raw}`} className="flex min-w-0 gap-4 px-4 py-1">
             {line.time === undefined ? null : (
               <span className="shrink-0 text-tertiary tabular-nums">{clock.format(line.time)}</span>
             )}

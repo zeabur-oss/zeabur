@@ -1,0 +1,119 @@
+// The first card of an Overview: how it stands and what to do, then its facts, one line each.
+import type { ReactNode } from "react"
+import CaretRightIcon from "~icons/ph/caret-right"
+
+import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
+import {
+  SummaryCardSince,
+  SummaryCardStatus,
+  SummaryCardWord,
+} from "@zeabur-oss/design-system/components/summary-card"
+import { useI18n, useT } from "@/i18n"
+import { cn } from "@/lib/utils"
+import type { Health } from "@/model/service"
+
+export function OverviewCard({ children }: { children: ReactNode }) {
+  return (
+    <section className="min-w-0 overflow-hidden rounded-lg border border-main bg-card">
+      {children}
+    </section>
+  )
+}
+
+export function OverviewState({
+  health,
+  word,
+  beside,
+  since,
+  actions,
+  children,
+}: {
+  health: Health
+  word: string
+  /** After the word, such as a hint. */
+  beside?: ReactNode
+  /** One line: since when, or why. */
+  since?: ReactNode
+  /** Two buttons at most. */
+  actions?: ReactNode
+  /** Under the line: progress, or what else needs a look. */
+  children?: ReactNode
+}) {
+  const t = useT()
+  return (
+    <section
+      aria-label={t("overview.status")}
+      aria-live="polite"
+      className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 px-5 py-5"
+    >
+      <div className="min-w-0 flex-1 basis-60">
+        <div className="flex items-center gap-3">
+          <SummaryCardStatus tone={health}>
+            <SummaryCardWord>
+              <SwapText>{word}</SwapText>
+            </SummaryCardWord>
+          </SummaryCardStatus>
+          {beside}
+        </div>
+        {since ? <SummaryCardSince>{since}</SummaryCardSince> : null}
+        {children}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">{actions}</div>
+    </section>
+  )
+}
+
+export function OverviewFacts({ children }: { children: ReactNode }) {
+  return <dl className="divide-y divide-main border-t border-main empty:hidden">{children}</dl>
+}
+
+/** English names a fact in more letters than Chinese does, so on a phone the name goes above. */
+const labelled = {
+  en: { row: "flex-col @md:flex-row @md:gap-4", label: "@md:w-fact-label" },
+  "zh-TW": { row: "gap-4", label: "w-16" },
+  "zh-CN": { row: "gap-4", label: "w-16" },
+}
+
+export function OverviewFact({ label, children }: { label: ReactNode; children: ReactNode }) {
+  const { locale } = useI18n()
+  const { row, label: width } = labelled[locale]
+  return (
+    <div className={cn("flex min-w-0 px-5 py-2", row)}>
+      <dt className={cn("shrink-0 py-1 text-sm text-secondary", width)}>{label}</dt>
+      <dd className="flex max-w-full min-w-0 flex-1 flex-col items-start gap-0.5">{children}</dd>
+    </div>
+  )
+}
+
+/** A fact's value that leads nowhere, with its buttons beside it. */
+export function FactValue({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex min-h-7 max-w-full min-w-0 items-center gap-2 text-sm text-main">
+      {children}
+    </span>
+  )
+}
+
+/** One line that opens the tab where the rest is. */
+export function LineButton({
+  onClick,
+  label,
+  children,
+}: {
+  onClick: () => void
+  /** Where the line itself does not say what it is about. */
+  label?: string
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-main transition-colors hover:bg-v2-surface-hover"
+    >
+      {children}
+      <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
+    </button>
+  )
+}

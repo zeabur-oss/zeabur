@@ -60,19 +60,23 @@ import { useProjectEvents } from "@/routes/project/data"
 import { BucketFilesTab } from "@/routes/object-storage/files"
 import { ObjectStorageSettings } from "@/routes/object-storage/settings"
 import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
+import { Since } from "@/routes/service/status-card"
+import { dbWord } from "@/model/databases"
+import { useLogsReadable } from "@/api/logs-access"
+import { StatusDot } from "@/components/status"
+import {
+  FactValue,
+  OverviewCard,
+  OverviewFact,
+  OverviewFacts,
+  OverviewState,
+} from "@/components/overview-card"
 import { StoreMenu, StoreShell, useStorePage, type ShellTab } from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import {
-  SummaryCard,
-  SummaryCardAside,
-  SummaryCardFact,
-  SummaryCardFacts,
-  SummaryCardMain,
-} from "@zeabur-oss/design-system/components/summary-card"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { isRefused } from "@/lib/status"
 
@@ -161,7 +165,6 @@ function Body({
       name={store.name}
       state={<ObjectStorageState store={store} size="md" />}
       kind={`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`}
-      created={store.createdAt}
       updatedAt={updatedAt}
       failed={failed}
       tab={tab}
@@ -171,6 +174,7 @@ function Body({
             project={project}
             store={store}
             events={events}
+            onLogs={() => setTab("logs")}
             onEvents={() => setTab("events")}
             onFiles={openFiles}
           />
@@ -211,6 +215,8 @@ function Body({
       onTab={setTab}
       actions={
         <StoreMenu
+          project={project}
+          updatedAt={updatedAt}
           copy={`seaweeds/${store.name}`}
           deleteGate={gates("changeObjectStorage")}
           deleteLabel={t("s3.delete")}
@@ -232,43 +238,48 @@ function Overview({
   project,
   store,
   events,
+  onLogs,
   onEvents,
   onFiles,
 }: {
   project: string
   store: ObjectStorage
   events: Event[]
+  onLogs: () => void
   onEvents: () => void
   onFiles: (bucket: string) => void
 }) {
   const t = useT()
   const { amount } = useQuantityFormat()
+  const logs = useLogsReadable(project)
+  const ready = store.status.word === "ready"
   return (
-    <div className="flex flex-col gap-7">
-      <SummaryCard>
-        <SummaryCardMain>
-          <SummaryCardFacts className="mt-0">
-            <SummaryCardFact label={t("s3.fact.parts")}>
+    <div className="@container flex flex-col gap-5">
+      <OverviewCard>
+        <OverviewState
+          health={store.status.health}
+          word={t(dbWord(store.status))}
+          since={!ready && store.message ? store.message : <Since of={store} />}
+          actions={
+            logs ? (
+              <Button variant="secondary" onClick={onLogs}>
+                {t("deployments.seeLogs")}
+              </Button>
+            ) : null
+          }
+        />
+        <OverviewFacts>
+          <OverviewFact label={t("s3.fact.parts")}>
+            <FactValue>
+              <StatusDot health={store.status.health} />
               {t("db.membersReady", store.ready, store.members)}
-            </SummaryCardFact>
-            <SummaryCardFact label={t("db.fact.version")}>
-              <span className="truncate" translate="no" title={store.image ?? undefined}>
-                {store.version ?? "—"}
-              </span>
-            </SummaryCardFact>
-            <SummaryCardFact label={t("db.fact.storage")}>
-              <span translate="no">{store.storage ? amount(store.storage, "bytes") : "—"}</span>
-            </SummaryCardFact>
-            <SummaryCardFact label={t("s3.fact.buckets")}>{store.buckets.length}</SummaryCardFact>
-          </SummaryCardFacts>
-        </SummaryCardMain>
-        {store.message && store.status.word !== "ready" ? (
-          <SummaryCardAside>
-            <p className="type-meta text-muted-foreground">{t("db.fact.operator")}</p>
-            <p className="text-sm wrap-anywhere">{store.message}</p>
-          </SummaryCardAside>
-        ) : null}
-      </SummaryCard>
+            </FactValue>
+          </OverviewFact>
+          <OverviewFact label={t("db.fact.storage")}>
+            <FactValue>{store.storage ? amount(store.storage, "bytes") : "—"}</FactValue>
+          </OverviewFact>
+        </OverviewFacts>
+      </OverviewCard>
       <Alert variant="warn">
         <WarningIcon aria-hidden="true" />
         <AlertDescription>{t("s3.oneCopy")}</AlertDescription>

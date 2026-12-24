@@ -5,11 +5,11 @@ import { Link } from "@tanstack/react-router"
 import { useLogsReadable } from "@/api/logs-access"
 import { releasesQuery, usageQuery } from "@/api/queries"
 import { More } from "@/components/bits"
-import { Explain, Fact } from "@/components/section"
+import { FactValue, LineButton, OverviewFact } from "@/components/overview-card"
+import { Explain } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { podLogsLink } from "@/lib/place"
-import { useQuantityFormat } from "@/lib/quantity"
 import { isNotInstalled, unreadError } from "@/lib/status"
 import { datedReleases, lastStops, wentBack } from "@/model/recent"
 import { shortPodName, type Pod, type Service } from "@/model/service"
@@ -100,7 +100,7 @@ export function ServiceHistory({
       notes={[wentBack(items) ? t("recent.wentBack") : undefined]}
       action={
         <More onClick={() => onTab(stored ? "usage" : "deployments")}>
-          {t(stored ? "tab.usage" : "deployments.title")}
+          {t(stored ? "usage.see" : "deployments.see")}
         </More>
       }
     />
@@ -112,25 +112,26 @@ export function UsageFacts({
   project,
   pods,
   limits,
-  onTab,
+  onOpen,
 }: {
   project: string
   pods: Pod[]
   /** What one replica is limited to. */
   limits: Amount
-  onTab?: OnTab
+  /** Opens the Usage tab, where there is one. */
+  onOpen?: () => void
 }) {
   const t = useT()
   const usage = useQuery(usageQuery(project))
   const error = usage.data ? unreadError(usage.data.pods) : undefined
   if (usage.isError || (error && !isNotInstalled(error)))
     return (
-      <Fact label={t("recent.usage")}>
-        <span className="flex items-center gap-2 text-secondary">
+      <OverviewFact label={t("recent.usage")}>
+        <FactValue>
           <StatusDot health="warn" />
-          {t("recent.usageFailed")}
-        </span>
-      </Fact>
+          <span className="text-secondary">{t("recent.usageFailed")}</span>
+        </FactValue>
+      </OverviewFact>
     )
   const sum = usage.data && sumUsage(measured({ pods }, usage.data))
   if (!sum?.pods) return null
@@ -142,7 +143,7 @@ export function UsageFacts({
       each={limits[kind]}
       counted={sum.pods}
       replicas={pods.length}
-      onTab={kind === "memory" ? onTab : undefined}
+      onOpen={onOpen}
     />
   ))
 }
@@ -154,7 +155,7 @@ function UsageFact({
   each,
   counted,
   replicas,
-  onTab,
+  onOpen,
 }: {
   kind: "memory" | "cpu"
   used?: number
@@ -162,32 +163,27 @@ function UsageFact({
   each?: number
   counted: number
   replicas: number
-  onTab?: OnTab
+  onOpen?: () => void
 }) {
   const t = useT()
-  const { percent } = useQuantityFormat()
   const { label, means, format } = useResource(kind)
   if (used === undefined) return null
   const limit = each === undefined ? undefined : each * counted
-  return (
-    <Fact
-      label={<Explain means={means}>{label}</Explain>}
-      action={onTab ? <More onClick={() => onTab("usage")}>{t("tab.usage")}</More> : undefined}
-    >
-      <span className="flex flex-wrap items-center gap-x-2 tabular-nums">
-        <NearLimit kind={kind} used={used} limit={limit} />
-        {format(used)}
-        <span className="text-secondary">
-          {limit === undefined
-            ? t("usage.noMax")
-            : [t("usage.maxWord", format(limit)), t("usage.ofMax", percent(used / limit))].join(
-                t("common.sep"),
-              )}
-        </span>
-        {counted < replicas ? (
-          <span className="text-secondary">{t("usage.sampledOf", counted, replicas)}</span>
-        ) : null}
+  const said = (
+    <>
+      <NearLimit kind={kind} used={used} limit={limit} />
+      <span className="tabular-nums">{format(used)}</span>
+      <span className="text-secondary tabular-nums">
+        {limit === undefined ? t("usage.noMax") : t("usage.maxWord", format(limit))}
       </span>
-    </Fact>
+      {counted < replicas ? (
+        <span className="text-secondary">{t("usage.sampledOf", counted, replicas)}</span>
+      ) : null}
+    </>
+  )
+  return (
+    <OverviewFact label={<Explain means={means}>{label}</Explain>}>
+      {onOpen ? <LineButton onClick={onOpen}>{said}</LineButton> : <FactValue>{said}</FactValue>}
+    </OverviewFact>
   )
 }

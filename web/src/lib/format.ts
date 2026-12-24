@@ -39,6 +39,36 @@ export function formatDate(iso: string, locale: string, timeZone = shownZone()):
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone }).format(date)
 }
 
+const DAY = 86_400_000
+
+/** The day a person would name: "today" and its neighbours by name, any other by its date. */
+export function formatDay(iso: string, locale: string, now = Date.now(), timeZone = shownZone()) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const midnight = (at: Date | number) =>
+    Date.parse(new Intl.DateTimeFormat("en-CA", { timeZone }).format(at))
+  const days = Math.round((midnight(date) - midnight(now)) / DAY)
+  if (Math.abs(days) > 1)
+    return new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", timeZone }).format(
+      date,
+    )
+  const named = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day")
+  return named.charAt(0).toUpperCase() + named.slice(1)
+}
+
+/** "Today 03:00": the day as {@link formatDay} says it, with the time. */
+export function formatDayTime(
+  iso: string,
+  locale: string,
+  now = Date.now(),
+  timeZone = shownZone(),
+) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(date)
+  return `${formatDay(iso, locale, now, timeZone)} ${time}`
+}
+
 /** "Updated just now", "Updated 3m ago": how long ago the page last heard from the cluster. */
 export function updatedWords(t: Translate, updatedAt: number, now: number): string {
   const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000))

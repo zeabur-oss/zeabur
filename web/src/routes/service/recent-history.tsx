@@ -7,7 +7,6 @@ import { historyQuery } from "@/api/queries"
 import { Ago, Hint, Segmented } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
 import { Refused } from "@/components/refused"
-import { Section } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { formatDate, formatTime } from "@/lib/format"
@@ -36,6 +35,7 @@ import {
   type Series,
   type ServiceMetrics,
 } from "@/model/usage"
+import { Group } from "@/routes/service/group"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
@@ -114,9 +114,9 @@ export function RecentHistory({
   const t = useT()
   const { state, metrics } = recent
   return (
-    <Section id="recent" title={t("recent.title")} action={action}>
+    <Group id="recent" title={t("recent.title")} action={action}>
       {state === "loading" ? (
-        <div className="px-5 py-4">
+        <div className="px-4 py-4">
           <LoadingRows label={t("common.loading")} rows={3} />
         </div>
       ) : metrics && (state === "installed" || state === "empty") ? (
@@ -134,7 +134,7 @@ export function RecentHistory({
           <HappenedList lane={lane} stops={stops} notes={notes} />
         </>
       )}
-    </Section>
+    </Group>
   )
 }
 
@@ -144,7 +144,7 @@ function StoreUnread({ state, metrics }: { state: HistoryState; metrics?: Servic
   const error = metrics && unreadError(metrics.samples)
   if (state === "refused" && error)
     return (
-      <div className="px-5 py-3">
+      <div className="px-4 py-3">
         <Refused
           refusal="unreadable"
           what={t("usage.whatHistory")}
@@ -155,7 +155,7 @@ function StoreUnread({ state, metrics }: { state: HistoryState; metrics?: Servic
     )
   if (state !== "failed") return null
   return (
-    <p className="flex items-center gap-2 px-5 py-3 type-body text-secondary">
+    <p className="flex items-center gap-2 px-4 py-3 type-body text-secondary">
       <StatusDot health="warn" />
       {t("recent.storeFailed")}
       {error ? (
@@ -193,13 +193,13 @@ function HappenedList({
   return (
     <>
       {lane.failed ? (
-        <p className="flex items-center gap-2 px-5 py-3 type-body text-secondary">
+        <p className="flex items-center gap-2 px-4 py-3 type-body text-secondary">
           <StatusDot health="warn" />
           {lane.failed}
         </p>
       ) : null}
       {items.length > 0 ? (
-        <div className="px-5 py-4">
+        <div className="px-4 py-4">
           <Timeline>
             {items.map((item) => (
               <TimelineItem
@@ -214,7 +214,7 @@ function HappenedList({
           </Timeline>
         </div>
       ) : lane.failed ? null : (
-        <p className="px-5 py-3 type-body text-secondary">{lane.none ?? t("recent.nothing")}</p>
+        <p className="px-4 py-3 type-body text-secondary">{lane.none ?? t("recent.nothing")}</p>
       )}
       <Notes notes={said} />
     </>
@@ -278,7 +278,7 @@ function Lanes({
   )
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
         <Segmented
           label={t("usage.range")}
           value={range}
@@ -294,9 +294,7 @@ function Lanes({
       <Lane label={lane.label}>
         {plot(eventsFrom, <EventMarks lane={lane} events={events} range={words} />)}
       </Lane>
-      <RestartLane restarts={restarts} range={words}>
-        {(marks) => plot(samplesFrom, marks)}
-      </RestartLane>
+      <RestartLane restarts={restarts}>{(marks) => plot(samplesFrom, marks)}</RestartLane>
       {(["memory", "cpu"] as const).map((kind) => (
         <MetricLane
           key={kind}
@@ -360,7 +358,7 @@ function PointedAt({
   const { locale } = useI18n()
   const near = over === undefined ? [] : restarts.filter((r) => Math.abs(r.x - over) < 0.01)
   return (
-    <p className="type-meta text-secondary tabular-nums">
+    <p className="text-xs text-secondary tabular-nums">
       {time === undefined
         ? t("recent.latest")
         : [
@@ -373,12 +371,10 @@ function PointedAt({
 
 function RestartLane({
   restarts,
-  range,
   children,
 }: {
   /** Unset when the store does not count them. */
   restarts?: PlacedRestart[]
-  range: string
   children: (marks: ReactNode) => ReactNode
 }) {
   const t = useT()
@@ -386,30 +382,26 @@ function RestartLane({
     return (
       <Lane label={t("metric.restarts")}>
         {children(
-          <p className="flex items-center gap-1.5 py-3 type-body text-tertiary">
+          <p className="flex h-11 items-center gap-1.5 text-xs text-tertiary">
             {t("usage.restartsUnknown")}
             <Hint label={t("usage.restartsUnknown")}>{t("usage.restartsUnknownHint")}</Hint>
           </p>,
         )}
       </Lane>
     )
+  if (restarts.length === 0) return null
   const oom = restarts.filter((r) => r.oomKilled).length
   return (
     <Lane
-      label={t("metric.restarts")}
-      value={t("recent.times", restarts.length)}
+      label={t("pod.restarts", restarts.length)}
       detail={oom > 0 ? t("recent.oomTimes", oom) : undefined}
     >
       {children(
-        restarts.length > 0 ? (
-          <div className="h-12">
-            {restarts.map((r) => (
-              <RestartMark key={`${r.pod}@${r.at}`} x={r.x} oom={r.oomKilled} />
-            ))}
-          </div>
-        ) : (
-          <p className="py-3 type-body text-tertiary">{t("recent.noRestarts", range)}</p>
-        ),
+        <div className="h-11">
+          {restarts.map((r) => (
+            <RestartMark key={`${r.pod}@${r.at}`} x={r.x} oom={r.oomKilled} />
+          ))}
+        </div>,
       )}
     </Lane>
   )
@@ -453,7 +445,9 @@ function MetricLane({
     >
       {children(
         now === undefined ? (
-          <p className="py-3 type-body text-tertiary">{t("recent.noSamples", range)}</p>
+          <p className="flex h-20 items-center text-xs text-tertiary">
+            {t("recent.noSamples", range)}
+          </p>
         ) : (
           <Suspense fallback={<Skeleton className="h-20 w-full" />}>
             <LaneChart
@@ -469,7 +463,9 @@ function MetricLane({
   )
 }
 
-/** A lane's name and figure, at the facts' label column, and its plot. */
+const lane = "flex min-w-0 flex-col px-5 @xl:flex-row @xl:gap-4"
+
+/** A lane's name and figure, and its plot. */
 function Lane({
   label,
   value,
@@ -482,15 +478,19 @@ function Lane({
   children: ReactNode
 }) {
   return (
-    <div className="flex min-w-0 gap-x-4 px-5 max-sm:flex-col">
-      <div className="flex shrink-0 gap-x-2 py-2.5 type-body max-sm:items-baseline max-sm:pb-0 sm:w-fact-label sm:flex-col sm:justify-center">
-        <span className="text-secondary">{label}</span>
-        {value === undefined ? null : (
-          <span className="flex items-center gap-1.5 font-medium text-main tabular-nums">
-            {value}
+    <div className={lane}>
+      <div className="flex shrink-0 items-baseline justify-between gap-2 pt-3 @xl:w-36 @xl:flex-col @xl:items-start @xl:justify-center @xl:gap-0.5 @xl:py-2">
+        <span className="text-sm text-secondary">{label}</span>
+        {value === undefined && !detail ? null : (
+          <span className="flex items-baseline gap-2 @xl:flex-col @xl:gap-0.5">
+            {value === undefined ? null : (
+              <span className="flex items-center gap-2 text-sm font-medium text-main tabular-nums">
+                {value}
+              </span>
+            )}
+            {detail ? <span className="text-xs text-tertiary tabular-nums">{detail}</span> : null}
           </span>
         )}
-        {detail ? <span className="type-meta text-tertiary tabular-nums">{detail}</span> : null}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">{children}</div>
     </div>
@@ -565,15 +565,19 @@ function EventMarks({
 }) {
   if (lane.failed)
     return (
-      <p className="flex items-center gap-2 py-3 type-body text-secondary">
+      <p className="flex h-11 items-center gap-2 text-sm text-secondary">
         <StatusDot health="warn" />
         {lane.failed}
       </p>
     )
   if (events.length === 0)
-    return <p className="py-3 type-body text-tertiary">{lane.none ?? lane.empty(range)}</p>
+    return (
+      <p className="flex h-11 items-center text-xs text-tertiary">
+        {lane.none ?? lane.empty(range)}
+      </p>
+    )
   return (
-    <ul className="h-12">
+    <ul className="h-11">
       {events.map((event, i) => (
         <EventMark
           key={event.id}
@@ -603,9 +607,7 @@ function EventMark({
   before: number
   after: number
 }) {
-  const { locale } = useI18n()
   const { side, from, share } = roomFor(event.x, before, after)
-  const when = event.at ? formatTime(event.at, locale) : ""
   return (
     <li
       key={event.id}
@@ -616,22 +618,32 @@ function EventMark({
       )}
       style={{ "--x": percent(from), "--w": percent(share) }}
     >
-      <Tooltip content={`${event.title} ${when}`}>
-        <button
-          type="button"
-          onClick={event.onOpen}
-          aria-label={`${event.title} ${when}`}
-          className={cn(
-            "flex items-center gap-1.5 rounded-md px-1.5 py-1 type-meta font-medium text-main hover:bg-v2-surface-hover",
-            side === "left" && "flex-row-reverse",
-            side ? "max-w-full min-w-0" : "shrink-0",
-          )}
-        >
-          <StatusDot health={event.tone} className="shrink-0" />
-          {side ? <span className="truncate">{event.title}</span> : null}
-        </button>
-      </Tooltip>
+      <EventButton event={event} side={side} />
     </li>
+  )
+}
+
+/** Named where there is room, else a dot. */
+function EventButton({ event, side }: { event: PlacedEvent; side?: string }) {
+  const { locale } = useI18n()
+  const name = event.at ? `${event.title} ${formatTime(event.at, locale)}` : event.title
+  const marked = !side || event.tone === "fail" || event.tone === "warn"
+  return (
+    <Tooltip content={name}>
+      <button
+        type="button"
+        onClick={event.onOpen}
+        aria-label={name}
+        className={cn(
+          "flex items-center gap-1.5 rounded-md bg-card px-1.5 py-0.5 text-xs font-medium text-main transition-colors hover:bg-v2-surface-hover",
+          side === "left" && "flex-row-reverse",
+          side ? "mx-1 max-w-full min-w-0" : "shrink-0",
+        )}
+      >
+        {marked ? <StatusDot health={event.tone} className="shrink-0" /> : null}
+        {side ? <span className="truncate">{event.title}</span> : null}
+      </button>
+    </Tooltip>
   )
 }
 
@@ -665,8 +677,8 @@ function Axis({ span }: { span: Span }) {
   const at = (share: number) =>
     format.format(new Date((span.from + (span.to - span.from) * share) * 1000))
   return (
-    <div className="flex gap-x-4 px-5 py-2 type-meta text-tertiary tabular-nums">
-      <span className="w-fact-label shrink-0 max-sm:hidden" />
+    <div className="flex gap-4 px-5 py-2 text-xs text-tertiary tabular-nums">
+      <span className="hidden w-36 shrink-0 @xl:block" />
       <div className="flex flex-1 justify-between">
         <span>{at(0)}</span>
         <span>{at(0.5)}</span>

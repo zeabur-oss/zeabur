@@ -1,28 +1,32 @@
 // A database's Overview: how it stands, how to reach it, its last backup, and its recent history.
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import FileTextIcon from "~icons/ph/file-text"
+import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
+import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, CopyButton, More } from "@/components/bits"
-import { ConnectServices } from "@/components/connect"
-import { Diagnoses, DiagnosisBody } from "@/components/diagnoses"
+import { DiagnosisDrawer, diagnosisKey, NextFix } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
+import {
+  FactValue,
+  LineButton,
+  OverviewCard,
+  OverviewFact,
+  OverviewFacts,
+  OverviewState,
+} from "@/components/overview-card"
 import { useDraftPlanner } from "@/components/plan/planner"
 import { ReplicaCount } from "@/components/pods"
 import { Problem } from "@/components/problem"
 import { Unusable } from "@/components/refused"
-import { Fact, Facts, Sheet } from "@/components/section"
-import { StatusPill } from "@/components/status"
+import { StatusDot } from "@/components/status"
 import { Mono, Revealed, useReveal, Warnings } from "@/components/store-detail"
 import { useSentence, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
 import { useNow } from "@/lib/page-visible"
-import { claimObjectLink } from "@/lib/place"
-import { useQuantityFormat } from "@/lib/quantity"
 import { outcomeHealth } from "@/model/cluster-backups"
 import { workloadsOf } from "@/model/database-parts"
 import {
@@ -41,14 +45,13 @@ import {
 import { statefulSetOf } from "@/model/recent"
 import type { Event, Service } from "@/model/service"
 import type { DatabaseTab } from "@/routes/search"
-import { Outside } from "@/routes/database/outside"
+import { ConnectionDrawer } from "@/routes/database/connection"
 import { Restored } from "@/routes/database/restore"
 import { RecentHistory, useRecentHistory, type Happened } from "@/routes/service/recent-history"
 import { UsageFacts, useStops } from "@/routes/service/service-history"
 import { Since } from "@/routes/service/status-card"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 
 interface Shown {
   project: string
@@ -78,155 +81,215 @@ export function DatabaseOverview({
     database.status.health === "fail",
   )
   const drawn = ["installed", "empty", "loading"].includes(recent.state)
+  const [connecting, setConnecting] = useState(false)
   return (
-    <div className="flex flex-col gap-8">
+    <div className="@container flex flex-col gap-5">
       <Restored project={project} database={database} />
-      <Sheet>
-        <Standing {...shown} troubled={ready ? undefined : troubled} onLogs={onLogs} />
-        <Facts>
-          <Connection project={project} database={database} />
+      <OverviewCard>
+        <Standing {...shown} onConnection={() => setConnecting(true)} troubled={troubled} />
+        <OverviewFacts>
+          <Connection
+            project={project}
+            database={database}
+            linked={!ready && troubled !== undefined}
+            opened={connecting}
+            onOpen={setConnecting}
+          />
           <LastBackup {...shown} readable={backupsReadable} />
+          <Replicas {...shown} onLogs={onLogs} />
           {drawn ? null : (
             <UsageFacts project={project} pods={database.pods} limits={limitsOf(database)} />
           )}
-          <Built project={project} database={database} />
-        </Facts>
-      </Sheet>
+        </OverviewFacts>
+      </OverviewCard>
       <Unusable errors={[...(database.errors ?? []), ...(database.backups.errors ?? [])]} />
-      <Cautions project={project} database={database} troubled={ready ? troubled : undefined} />
+      <Cautions project={project} database={database} />
       <Backups {...shown} recent={recent} readable={backupsReadable} />
       <Warnings events={events} onEvents={() => onTab("events")} />
-      <Outside project={project} database={database} />
     </div>
   )
 }
 
-/** The state in words, since when, why, and what to do next. */
+/** The state in words, since when or why, and what to do next. */
 function Standing({
-  project,
-  database,
   troubled,
-  onTab,
-  onLogs,
+  ...shown
 }: Shown & {
-  /** The workload under a database that does not work, with what is wrong. */
+  /** The workload under the database with something wrong. */
   troubled?: Service
-  onLogs: (pod: string) => void
+  onConnection: () => void
 }) {
+  const { project, database } = shown
   const t = useT()
-  const write = useSentence()
-  const logs = useLogsReadable(project)
-  const cause = troubled?.diagnoses?.[0]
+  const [opened, setOpened] = useState<Schemas.Diagnosis>()
   const { status } = database
+  const { cause, beside } = problemsOf(database, troubled)
   return (
-    <section
-      aria-label={t("overview.status")}
-      aria-live="polite"
-      className="flex flex-col gap-4 px-5 py-5"
+    <OverviewState
+      health={beside.length > 0 ? "warn" : status.health}
+      word={t(dbWord(status))}
+      since={
+        cause ? (
+          <Why cause={cause} onMore={() => setOpened(cause)} />
+        ) : (
+          <SinceLine database={database} />
+        )
+      }
+      actions={<NextStep {...shown} cause={cause} troubled={troubled} />}
     >
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
-          <h2 className="type-name font-medium text-main">
-            <SwapText>{t(dbWord(status))}</SwapText>
-          </h2>
-          <Since of={database} />
-        </div>
-        <span className="flex items-center gap-2 type-body text-secondary">
-          {t("pod.pods")}
-          <ReplicaCount
-            project={project}
-            pods={database.pods}
-            ready={database.ready}
-            desired={database.members}
-            primary={database.primary}
-            onLogs={onLogs}
-          >
-            <More onClick={() => onTab("settings")}>{t("overview.replicaSettings")}</More>
-          </ReplicaCount>
-        </span>
-        {cause || !logs ? null : (
-          <Button variant="outline" size="sm" onClick={() => onTab("logs")}>
-            <FileTextIcon aria-hidden="true" data-icon="inline-start" />
-            {t("diagnosis.action.logs")}
-          </Button>
-        )}
-      </div>
-      {cause && troubled ? (
-        <div className="flex flex-col gap-1.5 type-body">
-          <p className="text-sm font-medium break-words text-main">{write(cause.cause)}</p>
-          <DiagnosisBody d={cause} service={troubled} project={project} lead />
-        </div>
+      <Beside problems={beside} onOpen={setOpened} />
+      {opened && troubled ? (
+        <DiagnosisDrawer
+          d={opened}
+          service={troubled}
+          project={project}
+          also={<OperatorSays database={database} />}
+          onClose={() => setOpened(undefined)}
+        />
       ) : null}
-      {database.message && status.word !== "ready" ? (
-        <p className="type-body wrap-anywhere">
-          <span className="text-secondary">
-            {t("db.fact.operator")}
-            {t("common.colon")}
-          </span>
-          {database.message}
-        </p>
-      ) : null}
-    </section>
+    </OverviewState>
   )
 }
 
-/** What a service needs to connect. */
-function Connection({ project, database }: { project: string; database: Database }) {
+/** What explains a state that is not fine, or else what is wrong beside one that is. */
+function problemsOf({ status }: Database, troubled?: Service) {
+  const problems = troubled?.diagnoses ?? []
+  return status.word === "ready"
+    ? { cause: undefined, beside: problems }
+    : { cause: problems[0], beside: [] }
+}
+
+function Why({ cause, onMore }: { cause: Schemas.Diagnosis; onMore: () => void }) {
   const t = useT()
-  const c = database.connection
-  const revealed = useReveal(project, c.secretName)
-  const secret = revealed.secret
-  const password = secret?.values?.[c.passwordKey]?.value
-  const username = c.username ?? secret?.values?.[c.usernameKey ?? ""]?.value
-  const uri = connectionUri({ ...database, connection: { ...c, username } }, password)
+  const write = useSentence()
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <span className="min-w-0 break-words">{write(cause.cause)}</span>
+      <More onClick={onMore}>{t("overview.why")}</More>
+    </span>
+  )
+}
+
+/** What its operator says of a database that is not ready. */
+const saidOf = ({ status, message }: Database) => (status.word === "ready" ? undefined : message)
+
+function SinceLine({ database }: { database: Database }) {
+  const t = useT()
+  const said = saidOf(database)
+  if (said) return said
+  return database.status.health === "progress" ? t("overview.updates") : <Since of={database} />
+}
+
+function OperatorSays({ database }: { database: Database }) {
+  const t = useT()
+  const said = saidOf(database)
+  if (!said) return null
+  return (
+    <p className="wrap-anywhere">
+      {t("db.fact.operator")}
+      {t("common.colon")}
+      {said}
+    </p>
+  )
+}
+
+/** What is wrong with a database that works. */
+function Beside({
+  problems,
+  onOpen,
+}: {
+  problems: Schemas.Diagnosis[]
+  onOpen: (d: Schemas.Diagnosis) => void
+}) {
+  const write = useSentence()
+  if (problems.length === 0) return null
+  return (
+    <div className="mt-3 flex flex-col items-start gap-0.5">
+      {problems.map((d) => (
+        <LineButton key={diagnosisKey(d)} onClick={() => onOpen(d)}>
+          <StatusDot health={d.severity} />
+          <span className="min-w-0 font-medium break-words">{write(d.cause)}</span>
+        </LineButton>
+      ))}
+    </div>
+  )
+}
+
+/** Logs, and the step that removes the cause; without one, how to connect. */
+function NextStep({
+  project,
+  cause,
+  troubled,
+  onTab,
+  onConnection,
+}: Shown & { cause?: Schemas.Diagnosis; troubled?: Service; onConnection: () => void }) {
+  const t = useT()
+  const logs = useLogsReadable(project)
   return (
     <>
-      <Fact label={t("trace.step.service")}>
-        <Mono text={c.host} />
-        <CopyButton value={c.host} of={c.host} />
-        <span className="shrink-0 text-secondary">{`${t("db.port")} ${c.port}`}</span>
-      </Fact>
-      <Fact label={t("db.password")}>
-        <Revealed value={password} reveal={revealed} />
-        {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
-      </Fact>
-      <Username named={username} inSecret={c.usernameKey ? c.secretName : undefined} />
-      <DatabaseName database={database} />
-      <Fact label={t("db.uri")}>
-        <Mono text={uri} />
-        <CopyButton value={uri} of={t("db.uri")} />
-      </Fact>
-      <Fact label={t("db.connect")}>
-        <div className="min-w-0 flex-1">
-          <ConnectServices project={project} database={database} />
-        </div>
-      </Fact>
+      {logs ? (
+        <Button variant="secondary" onClick={() => onTab("logs")}>
+          {t("deployments.seeLogs")}
+        </Button>
+      ) : null}
+      {cause && troubled ? (
+        <NextFix d={cause} project={project} service={troubled} />
+      ) : (
+        <Button variant="secondary" onClick={onConnection}>
+          {t("overview.seeConnection")}
+        </Button>
+      )}
     </>
   )
 }
 
-function Username({ named, inSecret }: { named?: string; inSecret?: string }) {
+/** What most services need to connect; the rest opens beside the page. */
+function Connection({
+  project,
+  database,
+  linked,
+  opened,
+  onOpen,
+}: {
+  project: string
+  database: Database
+  /** Links to the rest here, while the card's buttons are for a fix. */
+  linked: boolean
+  opened: boolean
+  onOpen: (open: boolean) => void
+}) {
   const t = useT()
-  if (!named && !inSecret) return null
+  const c = database.connection
+  const address = `${c.host}:${c.port}`
+  const revealed = useReveal(project, c.secretName)
+  const { secret } = revealed
+  const password = secret?.values?.[c.passwordKey]?.value
+  const username = c.username ?? secret?.values?.[c.usernameKey ?? ""]?.value
   return (
-    <Fact label={t("db.username")}>
-      {named ? (
-        <Mono text={named} />
-      ) : (
-        <span className="text-secondary">{t("db.inSecret", inSecret ?? "")}</span>
-      )}
-    </Fact>
-  )
-}
-
-function DatabaseName({ database }: { database: Database }) {
-  const t = useT()
-  const name = database.connection.database
-  if (!name && database.engine !== "mysql") return null
-  return (
-    <Fact label={t("db.database")}>
-      {name ? <Mono text={name} /> : <span className="text-secondary">{t("db.noDatabase")}</span>}
-    </Fact>
+    <>
+      <OverviewFact label={t("trace.step.service")}>
+        <FactValue>
+          <Mono text={address} />
+          <CopyButton value={address} of={address} />
+          {linked ? <More onClick={() => onOpen(true)}>{t("overview.connection")}</More> : null}
+        </FactValue>
+      </OverviewFact>
+      <OverviewFact label={t("db.password")}>
+        <FactValue>
+          <Revealed value={password} reveal={revealed} />
+        </FactValue>
+        {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
+      </OverviewFact>
+      {opened ? (
+        <ConnectionDrawer
+          project={project}
+          database={database}
+          username={username}
+          uri={connectionUri({ ...database, connection: { ...c, username } }, password)}
+          onClose={() => onOpen(false)}
+        />
+      ) : null}
+    </>
   )
 }
 
@@ -236,88 +299,53 @@ function LastBackup({ database, readable, onTab }: Shown & { readable: boolean }
   const run = lastRun(database)
   if (!backsUp(database.engine)) return null
   const stalled = run && isStalled(database, run, now)
+  const none = readable
+    ? t(backupsOn(database) ? "db.backup.noRun" : "db.backup.none")
+    : t("db.backupsFailed")
   return (
-    <Fact
-      label={t("db.backup.last")}
-      action={<More onClick={() => onTab("backups")}>{t("db.tab.backups")}</More>}
-    >
-      {run ? (
-        <>
-          <StatusPill health={stalled ? "warn" : outcomeHealth[run.outcome]} size="sm">
-            {stalled ? t("db.backup.stalled") : t(`backups.${run.outcome}`)}
-          </StatusPill>
-          <Ago iso={run.finishedAt ?? run.startedAt} />
-        </>
-      ) : (
-        <span className="text-secondary">
-          {t(
-            readable
-              ? backupsOn(database)
-                ? "db.backup.noRun"
-                : "db.backup.none"
-              : "db.backupsFailed",
-          )}
-        </span>
-      )}
-    </Fact>
+    <OverviewFact label={t("db.tab.backups")}>
+      <LineButton onClick={() => onTab("backups")}>
+        {run ? (
+          <>
+            <StatusDot health={stalled ? "warn" : outcomeHealth[run.outcome]} />
+            {stalled ? t("db.backup.stalled") : t(`db.backup.ended.${run.outcome}`)}
+            <Ago iso={run.finishedAt ?? run.startedAt} className="text-secondary" />
+          </>
+        ) : (
+          <>
+            <StatusDot health="warn" />
+            {none}
+          </>
+        )}
+      </LineButton>
+    </OverviewFact>
   )
 }
 
-/** Its version, storage and what each replica reserves. */
-function Built({ project, database }: { project: string; database: Database }) {
+/** How many replicas run, each of them, and what one alone means. */
+function Replicas({ project, database, onTab, onLogs }: Shown & { onLogs: (pod: string) => void }) {
   const t = useT()
-  const { amount } = useQuantityFormat()
-  const { cpuRequest, memoryRequest } = amountsOf(database)
-  const reserved = [
-    cpuRequest && amount(cpuRequest, "cpu"),
-    memoryRequest && amount(memoryRequest, "bytes"),
-  ].filter(Boolean)
   return (
-    <>
-      <Fact label={t("db.fact.version")}>
-        <span className="truncate" translate="no" title={database.image ?? undefined}>
-          {database.version ?? "—"}
-        </span>
-      </Fact>
-      <Fact label={t("db.fact.storage")}>
-        <Storage project={project} database={database} />
-      </Fact>
-      <Fact label={t("db.fact.reserved")}>
-        {reserved.length > 0 ? reserved.join(t("common.sep")) : "—"}
-      </Fact>
-    </>
-  )
-}
-
-function storageOf(database: Database, amount: (raw: string, dimension: "bytes") => string) {
-  if (!database.storage) return "—"
-  const each = amount(database.storage, "bytes")
-  return database.members > 1 ? `${database.members} × ${each}` : each
-}
-
-/** The storage each replica has, linked to its volume, or to the objects of the database when
- * it has several. */
-function Storage({ project, database }: { project: string; database: Database }) {
-  const { amount } = useQuantityFormat()
-  const text = storageOf(database, amount)
-  const [claim, ...more] = database.claims
-  if (!claim) return <span translate="no">{text}</span>
-  const link =
-    more.length > 0
-      ? {
-          to: "/projects/$project/objects" as const,
-          params: { project },
-          search: { q: database.name },
-        }
-      : claimObjectLink(project, claim)
-  return (
-    <Link
-      {...link}
-      translate="no"
-      className="underline decoration-rule underline-offset-2 hover:decoration-current"
-    >
-      {text}
-    </Link>
+    <OverviewFact label={t("pod.pods")}>
+      <ReplicaCount
+        project={project}
+        health={database.ready === database.members ? "ok" : database.status.health}
+        pods={database.pods}
+        ready={database.ready}
+        desired={database.members}
+        primary={database.primary}
+        onLogs={onLogs}
+      >
+        <div className="flex flex-col gap-2">
+          {database.members === 1 ? (
+            <p className="max-w-xs type-meta text-secondary">
+              {t("db.noRedundancy", !asksForBackups(database))}
+            </p>
+          ) : null}
+          <More onClick={() => onTab("settings")}>{t("overview.replicaSettings")}</More>
+        </div>
+      </ReplicaCount>
+    </OverviewFact>
   )
 }
 
@@ -362,28 +390,11 @@ function Backups({
   )
 }
 
-/** Warnings about this database and the services under it. */
-function Cautions({
-  project,
-  database,
-  troubled,
-}: {
-  project: string
-  database: Database
-  troubled?: Service
-}) {
+/** What the person who runs this database should know of its engine. */
+function Cautions({ project, database }: { project: string; database: Database }) {
   const t = useT()
   return (
     <>
-      {database.members === 1 ? (
-        <Alert variant="warn">
-          <WarningIcon aria-hidden="true" />
-          <AlertDescription>{t("db.noRedundancy", !asksForBackups(database))}</AlertDescription>
-        </Alert>
-      ) : null}
-      {troubled ? (
-        <Diagnoses diagnoses={troubled.diagnoses} service={troubled} project={project} />
-      ) : null}
       <RseqNote project={project} database={database} />
       {database.engine === "dragonfly" && !database.app ? (
         <Alert variant="warn">

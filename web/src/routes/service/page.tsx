@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { getRouteApi, useBlocker } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
+import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
 import ChartBarIcon from "~icons/ph/chart-bar"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
@@ -21,6 +22,7 @@ import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
 import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
+import { RefreshItem } from "@/components/freshness"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
@@ -72,9 +74,11 @@ import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
 import { NetworkingTab } from "@/routes/service/networking"
 import { OverviewTab } from "@/routes/service/overview"
+import { DomainProblems } from "@/routes/service/domain-problems"
 import { MetricsTab } from "@/routes/service/metrics"
 import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
+import { TaskRuns } from "@/routes/service/task-runs"
 import { VariablesTab } from "@/routes/service/variables"
 import { Events, Logs } from "@/routes/service/views"
 import { StoreShell, type ShellTab } from "@/routes/store/shell"
@@ -306,12 +310,16 @@ function ServiceView({
           onPod={setPod}
         />
       ) : (
-        <DeploymentsTab project={project} service={service} events={mine} onTab={go} />
+        <div className="flex flex-col gap-6">
+          {service.kind === "CronJob" ? <TaskRuns project={project} service={service} /> : null}
+          <DeploymentsTab project={project} service={service} events={mine} onTab={go} />
+        </div>
       )
     },
     usage: () => <MetricsTab project={project} service={service} />,
     networking: () => (
       <div key={draft.generation} className="flex flex-col gap-6">
+        <DomainProblems project={project} service={service} events={mine} />
         <NetworkingTab
           project={project}
           service={service}
@@ -346,7 +354,7 @@ function ServiceView({
   const tabs: ShellTab<Page>[] = serviceTabs.map((id) => ({
     id,
     icon: tabIcons[id],
-    label: t(`tab.${id}`),
+    label: t(id === "deployments" && service.kind === "CronJob" ? "tasks.runs" : `tab.${id}`),
     when: shown.includes(id),
     mark: pendingIn.has(id) ? <PendingMark /> : undefined,
     keepMounted: kept(id),
@@ -359,19 +367,7 @@ function ServiceView({
         project={project}
         icon={<ServiceIcon service={service} size="lg" />}
         {...serviceHeading(service)}
-        state={
-          <>
-            <ServiceStatus status={statusOf(service)} swap />
-            {statusOf(service).unchecked ? (
-              <Tooltip content={t("status.uncheckedHint")}>
-                <Button variant="muted" size="icon-xs" aria-label={t("status.uncheckedHint")}>
-                  <InfoIcon aria-hidden="true" />
-                </Button>
-              </Tooltip>
-            ) : null}
-          </>
-        }
-        created={service.createdAt}
+        state={<ServiceStatus status={statusOf(service)} swap />}
         updatedAt={fresh.dataUpdatedAt}
         failed={fresh.isRefetchError}
         actions={
@@ -380,6 +376,7 @@ function ServiceView({
             <ServiceActions
               project={project}
               service={service}
+              updatedAt={fresh.dataUpdatedAt}
               onRestart={restart}
               onDelete={planDeletion}
               onCopyDiagnosis={() => void copyDiagnosis()}
@@ -431,6 +428,7 @@ function ServiceView({
 function ServiceActions({
   project,
   service,
+  updatedAt,
   onRestart,
   onDelete,
   onCopyDiagnosis,
@@ -438,6 +436,7 @@ function ServiceActions({
 }: {
   project: string
   service: Service
+  updatedAt: number
   onRestart?: () => void
   onDelete: () => void
   onCopyDiagnosis: () => void
@@ -474,7 +473,8 @@ function ServiceActions({
         >
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
-        <MenuContent>
+        <MenuContent className="min-w-64">
+          <RefreshItem project={project} updatedAt={updatedAt} />
           <MenuItem onClick={onCopyDiagnosis}>
             <CopyIcon aria-hidden="true" />
             {t("diagnosis.copy")}
@@ -483,6 +483,15 @@ function ServiceActions({
             <CopyIcon aria-hidden="true" />
             {t("service.copyName")}
           </MenuItem>
+          {service.documentation ? (
+            <MenuItem
+              render={<a href={service.documentation} target="_blank" rel="noreferrer noopener" />}
+            >
+              <ArrowSquareOutIcon aria-hidden="true" />
+              {t("overview.documentation")}
+              <span className="sr-only"> {t("common.newTab")}</span>
+            </MenuItem>
+          ) : null}
           <MenuSeparator />
           {service.provenance.tool ? (
             <Tooltip content={t("common.managedByDetail", service.provenance.tool)}>

@@ -28,13 +28,11 @@ export function useBrowserChecks(): (address: string, tls: boolean) => BrowserCh
   }
 }
 
-/** Whether the person's browser reaches a domain the cluster could not check: once it is on
- * screen and the tab is visible, again at most once a minute or when asked. What to do about one
- * it does not reach is under "Needs attention". */
-export function BrowserCheckLine({ address, tls }: { address: string; tls: boolean }) {
-  const t = useT()
-  const [ref, seen] = useSeen<HTMLDivElement>()
-  const url = checkUrl(address, tls)
+/** Whether the person's browser reaches a domain the cluster could not check: once `ref` is on
+ * screen and the tab is visible, again at most once a minute or when asked. */
+export function useBrowserCheck(address: string, tls: boolean, on = true) {
+  const [ref, seen] = useSeen<HTMLElement>()
+  const url = on ? checkUrl(address, tls) : undefined
   const result = checks.useValue().get(url ?? "") ?? (url ? undefined : { state: "skipped" })
 
   useEffect(() => {
@@ -53,28 +51,30 @@ export function BrowserCheckLine({ address, tls }: { address: string; tls: boole
   }, [url, seen])
 
   const state = result?.state ?? "checking"
+  return { ref, state, health: browserHealth[state], again: url ? () => start(url) : undefined }
+}
+
+const browserHealth = {
+  reachable: "ok",
+  unreachable: severity.dnsElsewhere,
+  checking: "idle",
+  skipped: "idle",
+} as const
+
+/** The browser's result in one line, with a way to check again. What to do about a domain it does
+ * not reach is under "Needs attention". */
+export function BrowserCheckLine({ address, tls }: { address: string; tls: boolean }) {
+  const t = useT()
+  const { ref, state, health, again } = useBrowserCheck(address, tls)
   return (
     <div ref={ref} className="flex flex-col gap-0.5 text-sm">
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="flex items-center gap-1.5 text-secondary" role="status">
-          <StatusDot
-            health={
-              state === "reachable"
-                ? "ok"
-                : state === "unreachable"
-                  ? severity.dnsElsewhere
-                  : "idle"
-            }
-          />
+          <StatusDot health={health} />
           {t(`browserCheck.${state}`)}
         </span>
-        {url ? (
-          <Button
-            variant="link"
-            size="xs"
-            disabled={state === "checking"}
-            onClick={() => start(url)}
-          >
+        {again ? (
+          <Button variant="link" size="xs" disabled={state === "checking"} onClick={again}>
             {t("browserCheck.again")}
           </Button>
         ) : null}

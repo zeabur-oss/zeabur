@@ -1,124 +1,181 @@
 // The first thing on a service's Overview: how it stands, why, and what to do about it.
-import type { ReactNode } from "react"
-import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import FileTextIcon from "~icons/ph/file-text"
+import { useState, type ReactNode } from "react"
+import InfoIcon from "~icons/ph/info"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { More } from "@/components/bits"
-import { DiagnosisBody, DiagnosisEntry, diagnosisKey } from "@/components/diagnoses"
-import { GateTip, useGate } from "@/components/gate"
+import { DiagnosisDrawer, diagnosisAction, diagnosisKey, NextFix } from "@/components/diagnoses"
+import { GateTip, useGate, useHereGate } from "@/components/gate"
+import { LineButton, OverviewState } from "@/components/overview-card"
 import { usePlanner } from "@/components/plan/planner"
-import { routeUrl } from "@/components/route-trace"
-import { FoldedRows } from "@/components/section"
-import { useStatusWord } from "@/components/status"
+import { StatusDot, useStatusWord } from "@/components/status"
 import { UploadProgress } from "@/components/upload-folder"
+import { nextStep, quiet, type ButtonLook } from "@/components/wrong-port"
 import { useI18n, useSentence, useT } from "@/i18n"
 import { formatAgo, formatTime } from "@/lib/format"
-import { addressesOf, routeOf } from "@/model/address-reach"
+import { routeOf } from "@/model/address-reach"
 import type { Overview } from "@/model/overview"
 import { sinceOf } from "@/model/recent"
-import { isHealthy, replicaCounts, statusOf, type Service } from "@/model/service"
+import { isHealthy, replicaCounts, restartsOf, statusOf, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
 import { TaskActions, TaskWhen } from "@/routes/service/task-runs"
-import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Meter } from "@zeabur-oss/design-system/components/meter"
+import { Button } from "@zeabur-oss/design-system/components/button"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
-type OnTab = (place: ServicePlace) => void
+type OnTab = (place: ServicePlace, pod?: string) => void
 type RolloutProgress = Schemas.RolloutProgress
 
-/** How the service stands, in the project page's word for it: since when, why, and the one next
- * step. What else is wrong with the service follows, each once. */
-export function StatusCard({
-  project,
-  service,
-  said,
-  rollout,
-  routes,
-  problems,
-  onTab,
-}: {
+interface Standing {
   project: string
   service: Service
   said: Overview
   rollout?: RolloutProgress
+  onTab: OnTab
+}
+
+/** How the service stands, in the project page's word for it: since when or why, and the next step.
+ * The rest of a cause opens beside the page. */
+export function StatusCard({
+  routes,
+  problems,
+  domainTrouble,
+  ...standing
+}: Standing & {
   routes: Schemas.RouteTraceView[]
   /** What is wrong with the service, worst first; a domain's trouble is shown with the domain. */
   problems: Schemas.Diagnosis[]
-  onTab: OnTab
+  /** A domain below does not work. */
+  domainTrouble: boolean
 }) {
-  const t = useT()
+  const { project, service, said, rollout, onTab } = standing
   const word = useStatusWord()
-  const write = useSentence()
+  const [opened, setOpened] = useState<Schemas.Diagnosis>()
   const status = statusOf(service)
   // A state that is fine is not explained by what is wrong beside it, such as an address.
   const cause = isHealthy(status) ? undefined : service.diagnoses?.[0]
   const others = problems.filter((d) => d !== cause)
-  const held = <HeldRelease project={project} service={service} said={said} rollout={rollout} />
+  const beside = others.length > 0 || domainTrouble
   return (
-    <>
-      <section
-        aria-label={t("overview.status")}
-        aria-live="polite"
-        className="flex flex-col gap-4 px-5 py-5"
-      >
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
-            <h2 className="type-name font-medium text-main">
-              <SwapText>{word(status)}</SwapText>
-            </h2>
-            {service.schedule ? (
-              <p className="type-body text-secondary">
-                <TaskWhen schedule={service.schedule} />
-              </p>
-            ) : (
-              <Since of={service} />
-            )}
-          </div>
-          {cause ? null : (
-            <NextStep
-              project={project}
-              service={service}
-              routes={routes}
-              said={said}
-              onTab={onTab}
-            />
-          )}
-        </div>
-        {cause ? (
-          <div className="flex flex-col gap-1.5 type-body">
-            <p className="text-sm font-medium break-words text-main">{write(cause.cause)}</p>
-            <DiagnosisBody
-              d={cause}
-              service={service}
-              project={project}
-              route={routeOf(cause, routes)}
-              lead
-              also={held}
-            />
-          </div>
-        ) : null}
-        <Underway project={project} service={service} said={said} rollout={rollout} onTab={onTab} />
-      </section>
-      <FoldedRows items={others} limit={SHOWN} keyOf={diagnosisKey}>
-        {(d) => (
-          <DiagnosisEntry
-            d={d}
-            service={service}
-            project={project}
-            route={routeOf(d, routes)}
-            also={!cause && d === others[0] ? held : undefined}
-          />
-        )}
-      </FoldedRows>
-    </>
+    <OverviewState
+      health={status.health === "ok" && beside ? "warn" : status.health}
+      word={word(status)}
+      beside={status.unchecked ? <Unchecked /> : null}
+      since={
+        cause ? (
+          <Why cause={cause} service={service} onMore={() => setOpened(cause)} />
+        ) : (
+          <SinceLine {...standing} />
+        )
+      }
+      actions={
+        cause ? (
+          <FixActions cause={cause} routes={routes} {...standing} />
+        ) : (
+          <PlainActions {...standing} />
+        )
+      }
+    >
+      <Uploading project={project} service={service} />
+      <Others problems={others} warnings={said.warnings.length} onOpen={setOpened} onTab={onTab} />
+      {opened ? (
+        <DiagnosisDrawer
+          d={opened}
+          service={service}
+          project={project}
+          route={routeOf(opened, routes)}
+          also={
+            opened === (cause ?? others[0]) ? (
+              <HeldRelease project={project} service={service} said={said} rollout={rollout} />
+            ) : undefined
+          }
+          onClose={() => setOpened(undefined)}
+        />
+      ) : null}
+    </OverviewState>
   )
 }
 
-const SHOWN = 5
+/** The service runs and nothing checks that it answers. */
+function Unchecked() {
+  const t = useT()
+  return (
+    <Tooltip content={t("status.uncheckedHint")}>
+      <Button variant="muted" size="icon-xs" aria-label={t("status.uncheckedHint")}>
+        <InfoIcon aria-hidden="true" />
+      </Button>
+    </Tooltip>
+  )
+}
+
+/** The cause and how often it restarted, in one line. */
+function Why({
+  cause,
+  service,
+  onMore,
+}: {
+  cause: Schemas.Diagnosis
+  service: Service
+  onMore: () => void
+}) {
+  const t = useT()
+  const write = useSentence()
+  const restarts = restartsOf(service)
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <span className="min-w-0 break-words">
+        {t("common.sentences", [
+          write(cause.cause),
+          ...(restarts > 0 ? [t("overview.restarted", restarts)] : []),
+        ])}
+      </span>
+      <More onClick={onMore}>{t("overview.why")}</More>
+    </span>
+  )
+}
+
+/** What the state is not explained by, and the warnings nothing explains. */
+function Others({
+  problems,
+  warnings,
+  onOpen,
+  onTab,
+}: {
+  problems: Schemas.Diagnosis[]
+  /** How many warning events no diagnosis explains. */
+  warnings: number
+  onOpen: (d: Schemas.Diagnosis) => void
+  onTab: OnTab
+}) {
+  const t = useT()
+  const write = useSentence()
+  const [all, setAll] = useState(false)
+  if (problems.length === 0 && warnings === 0) return null
+  const shown = all ? problems : problems.slice(0, SHOWN)
+  return (
+    <div className="mt-3 flex flex-col items-start gap-0.5">
+      {shown.map((d) => (
+        <LineButton key={diagnosisKey(d)} onClick={() => onOpen(d)}>
+          <StatusDot health={d.severity} />
+          <span className="min-w-0 font-medium break-words">{write(d.cause)}</span>
+        </LineButton>
+      ))}
+      {problems.length > shown.length ? (
+        <More onClick={() => setAll(true)}>{t("common.more", problems.length - shown.length)}</More>
+      ) : null}
+      {warnings > 0 ? (
+        <LineButton onClick={() => onTab("deployments")}>
+          <StatusDot health="warn" />
+          <span className="font-medium">{t("overview.recentWarnings", warnings)}</span>
+        </LineButton>
+      ) : null}
+    </div>
+  )
+}
+
+const SHOWN = 3
 
 const sinceWords = {
   stopped: "overview.lastStopped",
@@ -132,90 +189,203 @@ export function Since({ of }: { of: Parameters<typeof sinceOf>[0] }) {
   const since = sinceOf(of)
   if (!since) return null
   return (
-    <p className="type-body text-secondary">
-      <Tooltip content={formatTime(since.at, locale)}>
-        <time dateTime={since.at}>{t(sinceWords[since.as], formatAgo(since.at, locale))}</time>
-      </Tooltip>
-    </p>
+    <Tooltip content={formatTime(since.at, locale)}>
+      <time dateTime={since.at}>{t(sinceWords[since.as], formatAgo(since.at, locale))}</time>
+    </Tooltip>
   )
 }
 
-const opens = (site: Schemas.RouteTraceView) =>
-  !site.address.includes("*") && site.status !== "failed" && site.domain?.setup !== "invalid"
-
-/** What people come for when nothing is wrong. */
-function NextStep({
-  project,
-  service,
-  routes,
-  said,
-  onTab,
-}: {
-  project: string
-  service: Service
-  routes: Schemas.RouteTraceView[]
-  said: Overview
-  onTab: OnTab
-}) {
+/** What a state without a cause says of itself. */
+function SinceLine({ service, said, rollout }: Standing): ReactNode {
   const t = useT()
-  const logs = useLogsReadable(project)
-  if (service.schedule)
-    return (
-      <div className="flex shrink-0 items-center gap-2">
-        <TaskActions project={project} service={service} />
-      </div>
-    )
-  if (statusOf(service).word === "scaledToZero")
-    return (
-      <Button variant="outline" size="sm" onClick={() => onTab("compute")}>
-        {t("overview.replicaSettings")}
-      </Button>
-    )
-  if (building(service) || said.rollout.as === "card") return null
-  const [site] = addressesOf(routes).domains
-  if (site && opens(site) && !said.waiting.has(site.address))
-    return (
-      <a
-        href={routeUrl(site)}
-        target="_blank"
-        rel="noreferrer noopener"
-        className={buttonVariants({ size: "sm" })}
-      >
-        <ArrowSquareOutIcon aria-hidden="true" data-icon="inline-start" />
-        {t("overview.openSite")}
-        <span className="sr-only"> {t("common.newTab")}</span>
-      </a>
-    )
-  if (!logs) return null
+  const { word } = statusOf(service)
+  const { tool } = service.provenance
+  if (word === "waitingUpload") return t("builds.waitingUpload", service.name)
+  if (word === "building") return t("overview.building")
+  if (said.rollout.as === "card" && rollout) return <Progress service={service} rollout={rollout} />
+  if (service.schedule?.suspended) return t("tasks.willNotRun")
   return (
-    <Button variant="outline" size="sm" onClick={() => onTab("logs")}>
-      <FileTextIcon aria-hidden="true" data-icon="inline-start" />
-      {t("diagnosis.action.logs")}
-    </Button>
+    <span className="flex flex-wrap items-center gap-x-3">
+      {service.schedule ? <TaskWhen schedule={service.schedule} /> : <Since of={service} />}
+      {tool ? (
+        <Tooltip content={t("common.managedByDetail", tool)}>
+          <span className="cursor-help">{t("overview.managed", tool)}</span>
+        </Tooltip>
+      ) : null}
+    </span>
   )
 }
 
-/** A build or a release on its way, which needs nobody. */
-function Underway({
+/** Logs, and the one step that removes the cause. */
+function FixActions({
+  cause,
   project,
   service,
   said,
   rollout,
+  routes,
+  onTab,
+}: Standing & { cause: Schemas.Diagnosis; routes: Schemas.RouteTraceView[] }) {
+  const goBack = said.rollout.as === "line" && rollout?.rollback ? rollout : undefined
+  const route = routeOf(cause, routes)
+  // What the server worked out comes before going back.
+  const planned = cause.portFix != null || route?.fix != null
+  return (
+    <>
+      <LogsButton project={project} cause={cause} onTab={onTab} />
+      {goBack && !planned ? (
+        <RollBack project={project} service={service} rollout={goBack} look={nextStep} />
+      ) : (
+        <NextFix d={cause} project={project} service={service} route={route} />
+      )}
+    </>
+  )
+}
+
+function LogsButton({
+  project,
+  cause,
   onTab,
 }: {
   project: string
-  service: Service
-  said: Overview
-  rollout?: RolloutProgress
+  cause?: Schemas.Diagnosis
   onTab: OnTab
-}): ReactNode {
-  if (building(service)) return <BuildProgress project={project} service={service} onTab={onTab} />
-  if (said.rollout.as !== "card" || !rollout) return null
-  return <Rollout project={project} service={service} data={rollout} />
+}) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  // The replicas' logs know nothing of the way to them or of a build.
+  if (!logs || cause?.remedy === "setNetworking" || cause?.remedy === "readBuild") return null
+  const { tab, pod } = cause ? diagnosisAction(cause) : { tab: "logs", pod: undefined }
+  return (
+    <Button
+      variant="secondary"
+      onClick={() => onTab("logs", tab === "logs" ? pod : cause?.pods[0])}
+    >
+      {t("deployments.seeLogs")}
+    </Button>
+  )
+}
+
+/** What people come for when nothing is wrong. */
+function PlainActions(standing: Standing) {
+  const { project, service, said, rollout, onTab } = standing
+  const t = useT()
+  if (service.schedule) return <TaskActions project={project} service={service} />
+  if (statusOf(service).word === "scaledToZero")
+    return (
+      <Button variant="secondary" onClick={() => onTab("compute")}>
+        {t("overview.replicaSettings")}
+      </Button>
+    )
+  if (building(service)) return <BuildActions project={project} service={service} onTab={onTab} />
+  if (said.rollout.as === "card" && rollout)
+    return (
+      <>
+        <LogsButton project={project} onTab={onTab} />
+        <RollBack
+          project={project}
+          service={service}
+          rollout={rollout}
+          look={{ variant: "secondary" }}
+        />
+      </>
+    )
+  return (
+    <>
+      <LogsButton project={project} onTab={onTab} />
+      <NewVersion project={project} service={service} onTab={onTab} />
+    </>
+  )
+}
+
+/** Builds a service again from its source, or opens its image where none is built. */
+function NewVersion({ project, service, onTab }: Pick<Standing, "project" | "service" | "onTab">) {
+  const t = useT()
+  const gate = useHereGate("build")
+  const { plan, dialog } = usePlanner(project, undefined, true)
+  const [made] = useServiceBuilds(project, service).built
+  if (service.kind === "Job" || (service.provenance.tool && !made)) return null
+  if (!made)
+    return (
+      <Button variant="secondary" onClick={() => onTab("images")}>
+        {t("overview.updateImage")}
+      </Button>
+    )
+  const build = made.build.name
+  return (
+    <>
+      <GateTip gate={gate}>
+        <Button
+          variant="secondary"
+          onClick={() =>
+            void plan({ title: t("title.rebuild", build), changes: [{ op: "rebuild", build }] })
+          }
+        >
+          {t("builds.rebuild")}
+        </Button>
+      </GateTip>
+      {dialog}
+    </>
+  )
 }
 
 const building = (service: Service) =>
   ["building", "waitingUpload"].includes(statusOf(service).word)
+
+/** The build a service waits for before its first image. */
+function BuildActions({
+  project,
+  service,
+  onTab,
+}: Pick<Standing, "project" | "service" | "onTab">) {
+  const t = useT()
+  const build = useServiceBuilds(project, service).built[0]?.build
+  const waits = statusOf(service).word === "waitingUpload" && build?.archive
+  return (
+    <>
+      <Button variant="secondary" onClick={() => onTab("deployments")}>
+        {t("overview.seeBuild")}
+      </Button>
+      {waits ? <UploadAction project={project} build={build.name} primary /> : null}
+    </>
+  )
+}
+
+/** How far a build's upload has come. */
+function Uploading({ project, service }: Pick<Standing, "project" | "service">) {
+  const upload = useServiceBuilds(project, service).built.find(({ build }) => build.archive)
+  if (!building(service) || !upload) return null
+  return <UploadProgress project={project} build={upload.build.name} />
+}
+
+/**
+ * How far the newest release has come, from its own replicas. Without the releases (ReplicaSets
+ * the person may not read) its replicas can't be told from older ones, so the service's are said.
+ */
+function useProgressWords() {
+  const t = useT()
+  return (service: Service, { revision, updatedReady, desired }: RolloutProgress) => {
+    const counts = replicaCounts(service)
+    return revision != null
+      ? t("rollout.ready", updatedReady, desired)
+      : t("overview.someReady", counts.ready, desired)
+  }
+}
+
+function Progress({ service, rollout }: { service: Service; rollout: RolloutProgress }) {
+  const t = useT()
+  const write = useSentence()
+  const text = useProgressWords()(service, rollout)
+  return (
+    <span className="flex flex-wrap items-center gap-x-3">
+      {rollout.status === "progressing" ? null : <span>{write(rollout.message)}</span>}
+      <span className="tabular-nums">
+        <SwapText variant="number">{text}</SwapText>
+      </span>
+      {rollout.old > 0 ? <span>{t("rollout.older", rollout.old)}</span> : null}
+    </span>
+  )
+}
 
 const heldLabels = {
   waits: "rollout.waitsLine",
@@ -253,55 +423,16 @@ function HeldRelease({
   )
 }
 
-/**
- * How far the newest release has come, from its own replicas. Without the releases (ReplicaSets
- * the person may not read) its replicas can't be told from older ones, so the service's are said.
- */
-function Rollout({
-  project,
-  service,
-  data,
-}: {
-  project: string
-  service: Service
-  data: RolloutProgress
-}) {
-  const t = useT()
-  const write = useSentence()
-  const known = data.revision != null
-  const counts = replicaCounts(service)
-  const ready = known ? data.updatedReady : counts.ready
-  const progress = known
-    ? t("rollout.ready", data.updatedReady, data.desired)
-    : t("overview.someReady", counts.ready, data.desired)
-  return (
-    <div className="flex flex-col gap-2 type-body text-secondary">
-      {data.status === "progressing" ? null : (
-        <p className="text-sm font-medium text-main">{write(data.message)}</p>
-      )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {data.revision ? <span>{t("changes.release", data.revision)}</span> : null}
-        <span className="tabular-nums">
-          <SwapText variant="number">{progress}</SwapText>
-        </span>
-        {data.old > 0 ? <span>{t("rollout.older", data.old)}</span> : null}
-        <span className="ml-auto">
-          <RollBack project={project} service={service} rollout={data} />
-        </span>
-      </div>
-      <Meter value={Math.min(ready, data.desired) / data.desired} label={progress} />
-    </div>
-  )
-}
-
 function RollBack({
   project,
   service,
   rollout,
+  look = quiet,
 }: {
   project: string
   service: Service
   rollout: RolloutProgress
+  look?: ButtonLook
 }) {
   const t = useT()
   const planner = usePlanner(project)
@@ -312,8 +443,7 @@ function RollBack({
     <>
       <GateTip gate={gate}>
         <Button
-          variant="outline"
-          size="sm"
+          {...look}
           onClick={() =>
             void planner.plan({
               title: t("rollout.rollBack", service.name),
@@ -327,34 +457,5 @@ function RollBack({
       </GateTip>
       {planner.dialog}
     </>
-  )
-}
-
-/** The build a service waits for before its first image. */
-function BuildProgress({
-  project,
-  service,
-  onTab,
-}: {
-  project: string
-  service: Service
-  onTab: OnTab
-}) {
-  const t = useT()
-  const { built } = useServiceBuilds(project, service)
-  const build = built[0]?.build
-  const waiting = statusOf(service).word === "waitingUpload"
-  const upload = build?.archive ? build.name : undefined
-  return (
-    <div className="flex flex-col gap-2 type-body">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <p className="min-w-0 flex-1 basis-60 wrap-anywhere text-secondary">
-          {waiting ? t("builds.waitingUpload", service.name) : t("overview.building")}
-        </p>
-        {waiting && upload ? <UploadAction project={project} build={upload} primary /> : null}
-        <More onClick={() => onTab("deployments")}>{t("overview.seeBuild")}</More>
-      </div>
-      {upload ? <UploadProgress project={project} build={upload} /> : null}
-    </div>
   )
 }

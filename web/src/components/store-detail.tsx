@@ -15,7 +15,8 @@ import { GateTip, useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { YamlView } from "@/components/yaml-view"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
+import { formatDate } from "@/lib/format"
 import type { Gate } from "@/components/gate"
 import { isWarning, type Event } from "@/model/service"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -108,6 +109,13 @@ export function useReveal(project: string, name: string) {
     }
   }
   return { secret, reveal, hide: () => setSecret(undefined), revealGate }
+}
+
+export function CreatedAt({ at }: { at?: string | null }) {
+  const t = useT()
+  const { locale } = useI18n()
+  if (!at) return null
+  return <p className="text-xs text-tertiary">{t("service.created", formatDate(at, locale))}</p>
 }
 
 export const Mono = ({ text }: { text: string }) => (

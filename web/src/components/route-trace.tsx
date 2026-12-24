@@ -5,7 +5,7 @@ import XCircleFillIcon from "~icons/ph/x-circle-fill"
 
 import type { Schemas } from "@/api/client"
 import { More } from "@/components/bits"
-import { BrowserCheckLine } from "@/components/browser-check"
+import { BrowserCheckLine, useBrowserCheck } from "@/components/browser-check"
 import { DomainState } from "@/components/domain-setup"
 import { StatusDot } from "@/components/status"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
@@ -14,7 +14,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
-import { useSentence, useT } from "@/i18n"
+import { useSentence, useT, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { checkUrl } from "@/model/browser-check"
 import { severity } from "@/model/severity"
@@ -152,6 +152,39 @@ function LeadLine({
     </span>
   )
 }
+
+/** The state of an address for a row of its own: a dot and a few words. `ref` goes on the row, whose
+ * domain the browser checks once it is on screen. */
+export function useAddressState(route: Route, waiting: string | undefined) {
+  const t = useT()
+  const lead = conclusion(route, waiting)
+  const browser = useBrowserCheck(
+    route.address,
+    lead.kind === "browser" && lead.tls,
+    lead.kind === "browser",
+  )
+  const said = (): { health: Said["health"]; text: string } => {
+    if (lead.kind === "browser")
+      return { health: browser.health, text: t(`browserCheck.${browser.state}`) }
+    if (lead.kind === "setup") return setupState(t, lead.check)
+    if (waiting) return { health: "idle", text: waiting }
+    return { health: verdict[route.status].health, text: t(verdict[route.status].key) }
+  }
+  return { ref: browser.ref, ...said() }
+}
+
+const setupHealth = {
+  valid: "ok",
+  invalid: severity.unreachable,
+  pending: severity.issuingCertificate,
+  elsewhere: severity.dnsElsewhere,
+  unknown: "idle",
+} as const
+
+const setupState = (t: Translate, { setup, dns }: NonNullable<Route["domain"]>) =>
+  setup === "invalid" && dns === "missing"
+    ? { health: severity.dnsMissing, text: t("domain.noRecord") }
+    : { health: setupHealth[setup], text: t(`domain.${setup}`) }
 
 type Lead =
   | { kind: "setup"; check: NonNullable<Route["domain"]> }
