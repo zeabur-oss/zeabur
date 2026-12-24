@@ -538,17 +538,21 @@ pub(crate) async fn nodes(
     State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<NodeList>, ApiError> {
+    Ok(Json(node_list(&state, cluster.as_ref()).await?))
+}
+
+/// What [`nodes`] answers.
+pub(crate) async fn node_list(
+    state: &AppState,
+    cluster: &dyn zeabur_kube::Cluster,
+) -> Result<NodeList, ApiError> {
     let (nodes, pods, usage, pod_usage, namespaces, asked) = futures_util::join!(
         cluster.list::<Node>(None),
         cluster.cluster_pods(WIDE_LIMIT),
-        node_metrics(cluster.as_ref()),
-        modules::read_metrics(
-            cluster.as_ref(),
-            &zeabur_modules::metrics_server::POD_METRICS,
-            None
-        ),
+        node_metrics(cluster),
+        modules::read_metrics(cluster, &zeabur_modules::metrics_server::POD_METRICS, None),
         cluster.namespaces(),
-        disks::ask(cluster.as_ref(), &state, disks::NODE_FILESYSTEMS)
+        disks::ask(cluster, state, disks::NODE_FILESYSTEMS)
     );
     let nodes = nodes.map_err(|e| {
         refused(
@@ -566,7 +570,7 @@ pub(crate) async fn nodes(
         Err(error) => (BTreeMap::new(), Some(error)),
     };
 
-    let movable = movable_pods(cluster.as_ref(), &nodes, pods.as_ref(), &mut unreadable).await?;
+    let movable = movable_pods(cluster, &nodes, pods.as_ref(), &mut unreadable).await?;
     let mut sums: BTreeMap<String, (Amount, Amount, u64)> = BTreeMap::new();
     if let Some(pods) = &pods {
         for pod in &pods.pods {
@@ -618,7 +622,7 @@ pub(crate) async fn nodes(
     let judged = node_health::judge(&mut items);
     let pod_scan = PodScan::of(pods.as_ref());
     let pods_scanned = pods.as_ref().map_or(0, |p| p.pods.len());
-    Ok(Json(NodeList {
+    Ok(NodeList {
         totals,
         pod_scan,
         pods_scanned,
@@ -630,7 +634,7 @@ pub(crate) async fn nodes(
         worst_first: judged.worst_first,
         worst: judged.worst,
         items,
-    }))
+    })
 }
 
 /// Each node's pods as maintenance sees them, when the pods were listed; a refused
