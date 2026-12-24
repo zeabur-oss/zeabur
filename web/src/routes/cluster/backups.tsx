@@ -155,7 +155,8 @@ function NotInstalled({
 }) {
   const open = useOpenComponent()
   const velero = providerOf(data.providers, "velero")?.component?.id
-  const failing = projects.rows.filter((row) => row.failing.length > 0)
+  const { live, rows } = projects
+  const known = rows.filter((row) => row.failing.length > 0 || row.unread)
   return (
     <>
       <TurnOn
@@ -167,8 +168,9 @@ function NotInstalled({
           open(velero)
         }}
       />
-      {failing.length > 0 ? (
-        <ProjectList rows={failing} stopped={false} gate={gate} onRestore={() => {}} />
+      {live.isError ? <Problem error={live.error} /> : null}
+      {known.length > 0 ? (
+        <ProjectList rows={known} stopped={false} gate={gate} onRestore={() => {}} />
       ) : null}
     </>
   )

@@ -40,6 +40,7 @@ const failing = {
   state: "failing",
   scheduledBy: [],
   points: [],
+  backedUp: false,
   errors: [],
 } satisfies Schemas.BackupCoverage
 

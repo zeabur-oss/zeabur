@@ -148,13 +148,6 @@ fn points_of(
     points
 }
 
-/// A finished backup of the target exists. An unreadable run is none.
-fn backed_up(coverage: &Coverage) -> bool {
-    coverage.points.iter().any(|run| {
-        run.error.is_none() && matches!(run.outcome, Outcome::Succeeded | Outcome::PartiallyFailed)
-    })
-}
-
 fn row(
     project: String,
     created_at: Option<Timestamp>,
@@ -191,7 +184,7 @@ fn row(
             .map(|c| ProjectData {
                 target: c.target.clone(),
                 state: c.state,
-                backed_up: backed_up(c),
+                backed_up: c.backed_up,
             })
             .collect(),
         targets: needing_a_look(coverage),

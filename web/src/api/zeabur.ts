@@ -2662,6 +2662,8 @@ export const BackupState = {
  * One target's coverage across providers.
  */
 export type BackupCoverage = {
+  /** A finished backup of it exists, by any provider, also one older than `points`. */
+  backedUp: boolean
   /**
    * Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
    * unreadable object may be a schedule or a later run of it.

@@ -7034,8 +7034,12 @@ components:
       - state
       - scheduledBy
       - points
+      - backedUp
       - errors
       properties:
+        backedUp:
+          type: boolean
+          description: A finished backup of it exists, by any provider, also one older than `points`.
         errors:
           type: array
           items:
