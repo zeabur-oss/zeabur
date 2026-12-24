@@ -1,17 +1,18 @@
-// One server: how full it is, and the facts about it.
+// One server: what is wrong with it, how full it is, what runs on it, and the facts about it.
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import type { Schemas } from "@/api/client"
-import { nodesQuery, upgradesQuery } from "@/api/queries"
+import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { ClusterProblem } from "@/components/cluster-problem"
 import { NodeShellPods } from "@/components/node-shell"
 import { LoadingRows } from "@/components/page"
-import { Fact, Facts, Sheet } from "@/components/section"
+import { Entry, Fact, Facts, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner } from "@/components/unreachable"
-import { useT } from "@/i18n"
+import { useSentence, useT, type Translate } from "@/i18n"
 import { podsOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
@@ -24,6 +25,7 @@ import {
   nodeReserved,
   systemName,
 } from "@/model/node-health"
+import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
 import {
@@ -36,6 +38,7 @@ import {
   serverState,
   useFillText,
 } from "@/routes/cluster/server-parts"
+import { RunningServices } from "@/routes/cluster/server-services"
 import { Notes } from "@/routes/cluster/servers"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
@@ -65,7 +68,7 @@ export function ServerPage() {
         <PageHeader
           title={<span translate="no">{server}</span>}
           badges={node ? <State node={node} /> : undefined}
-          actions={node ? <ServerActions node={node} /> : undefined}
+          actions={node ? <ServerActions node={node} onPage /> : undefined}
         />
       </div>
       <UnreachableBanner />
@@ -91,21 +94,69 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
   return (
     <>
+      <Wrong node={node} data={data} />
       <div className="flex flex-col gap-3">
         <Room node={node} />
         {memoryPressure(node) ? (
           <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
         ) : null}
-        {node.cordoned && (node.pinnedPods ?? 0) > 0 ? (
-          <p className="type-meta text-secondary">{t("node.pinnedLeft", node.pinnedPods ?? 0)}</p>
-        ) : null}
         <Notes data={data} />
         <NodeShellPods node={node.name} />
       </div>
+      <RunningServices server={node.name} />
       <Section id="server-system" title={t("node.system")}>
         <SystemFacts node={node} />
       </Section>
     </>
+  )
+}
+
+const MAINTENANCE = new Set<Schemas.NodeIssueKind>(["cordoned", "draining", "maintenance"])
+
+/** Whether its replicas stay, are leaving or have left. */
+function maintenanceText(t: Translate, node: NodeView, kind: Schemas.NodeIssueKind): string {
+  const pinned = node.pinnedPods ?? 0
+  const stays = pinned > 0 ? t("node.pinnedLeft", pinned) : undefined
+  if (kind === "draining")
+    return t("common.sentences", [
+      t("server.leaving", node.movablePods ?? 0),
+      stays,
+      t("node.draining.fix"),
+    ])
+  if (kind === "maintenance")
+    return t("common.sentences", [t("node.maintenance.why"), stays ?? t("node.maintenance.off")])
+  return t("server.kept")
+}
+
+/** The problems and the maintenance of this server, from the lists the cluster page shows. */
+function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
+  const t = useT()
+  const write = useSentence()
+  const here = (at: { name: string }) => at.name === node.name
+  const problems =
+    useQuery(clusterProblemsQuery).data?.items.filter((problem) => problem.nodes?.some(here)) ?? []
+  const items = nodeItems(t, write, {
+    attention: data.attention.flatMap((group) => {
+      const nodes = group.nodes.filter((at) => at.node === node.name)
+      return nodes.length > 0 && !MAINTENANCE.has(group.kind) ? [{ ...group, nodes }] : []
+    }),
+  })
+  const maintenance = node.issues.find((issue) => MAINTENANCE.has(issue.kind))
+  if (problems.length + items.length === 0 && !maintenance) return null
+  return (
+    <Sheet>
+      {problems.map((problem) => (
+        <ClusterProblem key={problem.id} problem={problem} on="server" />
+      ))}
+      {items.map((item) => (
+        <AttentionEntry key={item.key} item={{ ...item, link: undefined }} />
+      ))}
+      {maintenance ? (
+        <Entry health={maintenance.health} title={t("server.noNew")}>
+          <p className="text-pretty text-secondary">{maintenanceText(t, node, maintenance.kind)}</p>
+        </Entry>
+      ) : null}
+    </Sheet>
   )
 }
 
@@ -115,7 +166,7 @@ function Room({ node }: { node: NodeView }) {
   const placed = podsOf(node.requests)
   const most = podsOf(node.allocatable)
   return (
-    <StatGroup className="grid-cols-2 lg:grid-cols-4">
+    <StatGroup className="grid-cols-2 sm:grid-cols-2 lg:grid-cols-4">
       {ROOMS.map((room) => {
         const fill = nodeFill(node, room)
         return (
@@ -145,6 +196,8 @@ function SystemFacts({ node }: { node: NodeView }) {
     node.restricted ? t("node.restricted") : t("node.runsServices"),
     managesCluster(node) ? t("node.managesCluster") : "",
   ].filter(Boolean)
+  // Kubernetes sets those under this prefix for the node's state, which the page says in words.
+  const taints = node.taints.filter((taint) => !taint.key.startsWith("node.kubernetes.io/"))
   return (
     <Sheet>
       <Facts>
@@ -153,9 +206,9 @@ function SystemFacts({ node }: { node: NodeView }) {
         <Fact label={t("node.purpose")}>
           <span>
             {roles.join(t("common.sep"))}
-            {node.taints.length > 0 ? (
+            {taints.length > 0 ? (
               <span className="block type-mono text-secondary" translate="no">
-                {node.taints.map((taint) => `${taint.key}:${taint.effect}`).join(", ")}
+                {taints.map((taint) => `${taint.key}:${taint.effect}`).join(", ")}
               </span>
             ) : null}
           </span>

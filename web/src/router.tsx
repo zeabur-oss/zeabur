@@ -51,7 +51,7 @@ import { route as settings } from "@/routes/settings.route"
 //                                              back to that project's Git form)
 //   /cluster/github-app/continue               sends the App's manifest to GitHub (?state=…); the
 //                                              server lets this page's forms go to GitHub
-//   /cluster/servers/$server                   one server: how full it is and its system
+//   /cluster/servers/$server                   one server: what is wrong, what runs on it
 //   /cluster/settings                          what is set up once, one long page with #anchors:
 //                                              name, sign-in, domains, addresses, certificates,
 //                                              GitHub, notifications, usage history

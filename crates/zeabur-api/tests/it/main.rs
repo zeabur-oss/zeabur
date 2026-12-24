@@ -23,6 +23,7 @@ mod cluster_tools;
 #[path = "../common/mod.rs"]
 mod common;
 mod component_health;
+mod component_users;
 mod components;
 mod creations;
 mod database_changes;
@@ -30,6 +31,7 @@ mod databases;
 mod deploy_from_git;
 mod domains;
 mod durability;
+mod event_scaling;
 mod evidence;
 mod exec;
 mod feature_used;

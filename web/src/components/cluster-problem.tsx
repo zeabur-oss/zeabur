@@ -24,19 +24,20 @@ type ListedProblem = Schemas.ListedProblem
 const NAMED = 3
 
 /** One cause in the cluster, once: what follows from it, what to do, and what it reaches. A
- * project's page leaves out the project's name, and the cluster's who can act: its reader can. */
+ * project's page leaves out the project's name, and the cluster's pages who can act: their reader
+ * can. A server's page names no server. */
 export function ClusterProblem({
   problem,
   on,
 }: {
   problem: ListedProblem
-  on: "home" | "project" | "cluster"
+  on: "home" | "project" | "cluster" | "server"
 }) {
   const t = useT()
   const write = useSentence()
   const { percent } = useQuantityFormat()
   const { diagnosis, since, nodes = [], also = [] } = problem
-  const lead = on === "cluster" ? undefined : fixLead(t, diagnosis.fault.fixer)
+  const lead = on === "cluster" || on === "server" ? undefined : fixLead(t, diagnosis.fault.fixer)
   const fix = `${lead ?? ""}${write(diagnosis.fix) ?? ""}`
   return (
     <Entry
@@ -45,7 +46,7 @@ export function ClusterProblem({
       action={
         <span className="flex items-center gap-3 type-meta text-secondary">
           {since ? <Ago iso={since} /> : null}
-          <Place problem={problem} />
+          <Place problem={problem} onServer={on === "server"} />
         </span>
       }
     >
@@ -56,7 +57,7 @@ export function ClusterProblem({
       {also.length > 0 ? (
         <p className="text-pretty text-secondary">{t("node.also", also.map(write))}</p>
       ) : null}
-      {nodes.length > 1 ? (
+      {nodes.length > 1 && on !== "server" ? (
         <Members
           label={t("cluster.showMembers", nodes.length)}
           items={nodes.map((node) => ({
@@ -79,7 +80,13 @@ export function ClusterProblem({
 /** Freeing a disk takes steps on the node, which the docs have. */
 const DISK = new Set<Schemas.DiagnosisKind>(["nodeDiskFull", "nodeDiskPressure"])
 
-function Place({ problem: { diagnosis, nodes = [] } }: { problem: ListedProblem }) {
+function Place({
+  problem: { diagnosis, nodes = [] },
+  onServer,
+}: {
+  problem: ListedProblem
+  onServer: boolean
+}) {
   const t = useT()
   if (diagnosis.remedy === "seeComponents")
     return (
@@ -96,7 +103,7 @@ function Place({ problem: { diagnosis, nodes = [] } }: { problem: ListedProblem 
           </DocsLink>
         </span>
       ) : null}
-      <ServersLink names={nodes.map((node) => node.name)} />
+      {onServer ? null : <ServersLink names={nodes.map((node) => node.name)} />}
     </>
   )
 }

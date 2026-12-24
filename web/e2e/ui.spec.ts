@@ -1015,7 +1015,9 @@ test("the project's suggestions list what it misses, and a fix is planned and ap
   await expect(limits).toHaveCount(0, { timeout: 15_000 })
 })
 
-test("a component's install plan lists its steps before anything is written", async ({ page }) => {
+test("a component's drawer lists its install steps before anything is written", async ({
+  page,
+}) => {
   await page.goto("/cluster/components")
   await page
     .getByRole("region", { name: "Can be installed" })
@@ -1023,15 +1025,17 @@ test("a component's install plan lists its steps before anything is written", as
     .filter({ hasText: "Reloader" })
     .getByRole("button", { name: "Install" })
     .click()
-  const sheet = page.getByRole("dialog", { name: /^Install .*Reloader$/ })
-  await expect(sheet.getByText("Steps")).toBeVisible({ timeout: 30_000 })
-  await expect(sheet.getByText("Not started").first()).toBeVisible()
-  await expect(sheet.getByRole("button", { name: "Install" })).toBeEnabled()
-  await expect(sheet.getByRole("link", { name: "Install with Flux or Argo CD" })).toHaveAttribute(
+  const drawer = page.getByRole("dialog", { name: "Restart after a settings change" })
+  await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled({
+    timeout: 30_000,
+  })
+  await drawer.getByRole("button", { name: "Other settings and YAML" }).click()
+  await drawer.getByRole("button", { name: "Install steps" }).click()
+  await expect(drawer.getByText("Not started").first()).toBeVisible()
+  await expect(drawer.getByRole("link", { name: "Install with Flux or Argo CD" })).toHaveAttribute(
     "href",
     /cluster\/components\/#print-the-manifests-and-apply-them$/,
   )
-  await expect(sheet.getByText(/zeaburctl components export/)).toHaveCount(0)
 })
 
 // `<namespace>/<name>` of a Deployment whose container has no shell.

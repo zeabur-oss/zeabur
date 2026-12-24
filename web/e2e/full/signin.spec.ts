@@ -75,7 +75,7 @@ test("a first admin enrols a passkey, signs in and acts with full rights", async
   await test.step("a restart applies", async () => {
     await page.goto(servicePage)
     await expect(page.getByRole("heading", { level: 1, name: service })).toBeVisible()
-    await page.getByRole("button", { name: "Restart" }).click()
+    await page.getByRole("button", { name: "Restart", exact: true }).click()
     const dialog = page.getByRole("dialog", { name: `Restart ${service}` })
     await dialog.getByRole("button", { name: "Restart", exact: true }).click()
     await expect(
