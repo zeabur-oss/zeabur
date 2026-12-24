@@ -69,7 +69,14 @@ async function* placed<T>(
 /** The changes a file manager makes, one at a time, and taking them back. */
 export function useWrites(
   source: FileSource,
-  { onPlaced }: { onPlaced: (folder: string, entries: Placed[]) => void },
+  {
+    onPlaced,
+    onGone,
+  }: {
+    onPlaced: (folder: string, entries: Placed[]) => void
+    /** The entry is no longer at its path, but at `to` when it was moved. */
+    onGone: (entry: Placed, to?: string) => void
+  },
 ) {
   const t = useT()
   const size = useSize()
@@ -79,6 +86,15 @@ export function useWrites(
   const [question, setQuestion] = useState<Question>()
   const [uploads, setUploads] = useState<Upload[]>([])
   const [steps, setSteps] = useState<Step[]>([])
+
+  const move = async (entry: Placed, to: string, replace: boolean) => {
+    await source.move(entry.path, to, replace)
+    onGone(entry, to)
+  }
+  const discard = async (entry: Placed) => {
+    await source.remove(entry)
+    onGone(entry)
+  }
 
   const run = async (sentence: string, change: () => Promise<void>) => {
     setBusy(sentence)
@@ -153,10 +169,10 @@ export function useWrites(
       const finish = () => {
         if (done.length === 0) return
         const back = async () => {
-          for (const { from, to } of done.toReversed())
-            await (how === "move"
-              ? source.move(to, from.path, false)
-              : source.remove({ path: to, folder: from.folder }))
+          for (const { from, to } of done.toReversed()) {
+            const there = { path: to, folder: from.folder }
+            await (how === "move" ? move(there, from.path, false) : discard(there))
+          }
         }
         const paths = done.map((d) => d.to)
         did(t(`files.${how}Done`, what(paths), folder), replaced ? undefined : back)
@@ -168,7 +184,7 @@ export function useWrites(
       const targets = placed(going, folder, names, answer, (e) => ({ ...e, own: own(e) }))
       try {
         for await (const { thing, to, replace } of targets) {
-          await source[how](thing.path, to, replace)
+          await (how === "move" ? move(thing, to, replace) : source.copy(thing.path, to, replace))
           replaced ||= replace
           done.push({ from: thing, to })
         }
@@ -184,14 +200,14 @@ export function useWrites(
     let taken = false
     await run(t("files.renameRunning", entry.name), async () => {
       try {
-        await source.move(entry.path, to, false)
+        await move(entry, to, false)
       } catch (error) {
         if (!conflict(error)) throw error
         taken = true
         return
       }
       did(t("files.renamed", name), async () => {
-        await source.move(to, entry.path, false)
+        await move({ path: to, folder: entry.folder }, entry.path, false)
       })
       onPlaced(parentOf(entry.path), [{ path: to, folder: entry.folder }])
     })
@@ -267,7 +283,7 @@ export function useWrites(
   /** Deletes the entries; the caller shows what went wrong. */
   const remove = async (entries: readonly Listed[]) => {
     try {
-      for (const entry of entries) await source.remove(entry)
+      for (const entry of entries) await discard(entry)
       const paths = entries.map((e) => e.path)
       did(t("files.deleted", what(paths)))
     } finally {

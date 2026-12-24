@@ -380,7 +380,7 @@ function useManager({
   const selection = useSelection(pane, rows, (index) => `${id}-${index}`)
   const { chosen, cursor, goTo } = selection
 
-  const writes = useWrites(source, { onPlaced: pane.placed })
+  const writes = useWrites(source, { onPlaced: pane.placed, onGone: pane.gone })
   const naming = useNaming({ pane, folder, writes, searching: read.searching, onGo, focus })
   const takes = (into: string) =>
     !writes.busy && !source.why && source.allows({ path: into, folder: true }).has("add")
