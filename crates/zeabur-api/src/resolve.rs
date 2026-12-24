@@ -45,7 +45,12 @@ impl Resolve for System {
                         .into_iter()
                         .collect(),
                 ),
-                Ok(Err(error)) => Resolved::NotFound(error.to_string()),
+                Ok(Err(error)) => match nameserver().await {
+                    Some(server) if has_no_address(server, name).await => {
+                        Resolved::NotFound(error.to_string())
+                    }
+                    _ => Resolved::Unknown,
+                },
                 Err(_) => Resolved::Unknown,
             }
         })
@@ -112,9 +117,15 @@ fn chain<'a>(mut name: Name<'a>, records: &[ResourceRecord<'a>]) -> Vec<String> 
     Vec::new()
 }
 
-// A best-effort extra query to the pod's own recursive resolver. Keep
-// getaddrinfo authoritative for addresses, including hosts-file overrides.
-async fn aliases(server: IpAddr, name: &str, kind: TYPE) -> Option<Vec<String>> {
+// One query to the pod's own recursive resolver, and what `read` finds in a
+// response that answers it. Keep getaddrinfo authoritative for addresses,
+// including hosts-file overrides.
+async fn ask<T>(
+    server: SocketAddr,
+    name: &str,
+    kind: TYPE,
+    read: impl FnOnce(Name<'_>, &Packet<'_>) -> Option<T>,
+) -> Option<T> {
     // RFC 1034 §3.1: the trailing dot denotes the root in presentation
     // form. The packet encoder writes the root label (RFC 1035 §4.1.2).
     let name = Name::new(name.trim_end_matches('.')).ok()?;
@@ -142,7 +153,7 @@ async fn aliases(server: IpAddr, name: &str, kind: TYPE) -> Option<Vec<String>> 
     })
     .await
     .ok()?;
-    socket.connect(SocketAddr::new(server, 53)).await.ok()?;
+    socket.connect(server).await.ok()?;
     socket.send(&request.build_bytes_vec().ok()?).await.ok()?;
     // Local receive capacity only. This query advertises no EDNS size.
     let mut buf = [0; 4096];
@@ -154,23 +165,59 @@ async fn aliases(server: IpAddr, name: &str, kind: TYPE) -> Option<Vec<String>> 
     // and address resolution to the system lookup instead of retrying TCP.
     if response.id() != request.id()
         || !response.has_flags(PacketFlag::RESPONSE)
-        || response.rcode() != RCODE::NoError
         || response.has_flags(PacketFlag::TRUNCATION)
         || !matches!(response.questions.as_slice(), [q] if q.qname == name && q.qtype == kind.into() && q.qclass == CLASS::IN.into())
     {
         return None;
     }
-    // RFC 1035 §4.1 distinguishes answers from authority and additional
-    // data. Only the answer section can supply evidence for this walk.
-    let aliases = chain(name, &response.answers);
-    (!aliases.is_empty()).then_some(aliases)
+    read(name, &response)
+}
+
+async fn aliases(server: SocketAddr, name: &str, kind: TYPE) -> Option<Vec<String>> {
+    ask(server, name, kind, |name, response| {
+        if response.rcode() != RCODE::NoError {
+            return None;
+        }
+        // RFC 1035 §4.1 distinguishes answers from authority and additional
+        // data. Only the answer section can supply evidence for this walk.
+        let aliases = chain(name, &response.answers);
+        (!aliases.is_empty()).then_some(aliases)
+    })
+    .await
+}
+
+// Whether the resolver says that the name has no address. getaddrinfo reports
+// a refused or failed lookup as the same kind of error as a missing name, and
+// only the response code tells them apart. RFC 2308 §2.1: a Name Error means
+// the name does not exist. §2.2: No Error without a record of the type asked
+// for means no data. Any other code is a failure and proves nothing.
+async fn has_no_address(server: SocketAddr, name: &str) -> bool {
+    let missing = |kind| {
+        ask(server, name, kind, move |_, response| {
+            let code = response.rcode();
+            if code == RCODE::NameError {
+                return Some(true);
+            }
+            (code == RCODE::NoError).then(|| {
+                !response
+                    .answers
+                    .iter()
+                    .any(|r| matches!(r.rdata, RData::A(_) | RData::AAAA(_)))
+            })
+        })
+    };
+    let both = async { tokio::join!(missing(TYPE::A), missing(TYPE::AAAA)) };
+    matches!(
+        tokio::time::timeout(TIMEOUT, both).await,
+        Ok((Some(true), Some(true)))
+    )
 }
 
 // Zeabur deployment convention, not a DNS protocol requirement. Use the
 // first usable nameserver in the pod's resolver configuration. Never send
 // private cluster names to a hard-coded public fallback.
-async fn nameserver() -> Option<IpAddr> {
-    tokio::fs::read_to_string("/etc/resolv.conf")
+async fn nameserver() -> Option<SocketAddr> {
+    let server = tokio::fs::read_to_string("/etc/resolv.conf")
         .await
         .ok()?
         .lines()
@@ -179,8 +226,9 @@ async fn nameserver() -> Option<IpAddr> {
             if fields.next()? != "nameserver" {
                 return None;
             }
-            fields.next()?.parse().ok()
-        })
+            fields.next()?.parse::<IpAddr>().ok()
+        })?;
+    Some(SocketAddr::new(server, 53))
 }
 
 // A hosts-file mapping takes precedence over public aliases in the pod.
@@ -294,6 +342,39 @@ mod tests {
             fixed.resolve("b.example.test").await,
             Resolved::NotFound(_)
         ));
+    }
+
+    /// A nameserver that answers every question with `code` and no records.
+    async fn nameserver_saying(code: RCODE) -> SocketAddr {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let address = socket.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut buf = [0; 512];
+            while let Ok((len, from)) = socket.recv_from(&mut buf).await {
+                let mut reply = Packet::parse(&buf[..len]).unwrap().into_reply();
+                *reply.rcode_mut() = code;
+                let bytes = reply.build_bytes_vec().unwrap();
+                socket.send_to(&bytes, from).await.unwrap();
+            }
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn only_an_answer_without_addresses_means_there_is_no_record() {
+        for (code, missing) in [
+            (RCODE::NameError, true),
+            (RCODE::NoError, true),
+            (RCODE::ServerFailure, false),
+            (RCODE::Refused, false),
+        ] {
+            let server = nameserver_saying(code).await;
+            assert_eq!(
+                has_no_address(server, "app.example.test").await,
+                missing,
+                "{code:?}"
+            );
+        }
     }
 
     #[test]

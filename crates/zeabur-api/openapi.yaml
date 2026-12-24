@@ -12227,6 +12227,11 @@ components:
           description: |-
             Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
             template's id otherwise.
+        main:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: Its main service, whose page a person opens.
+          - type: "null"
         releaseHistory:
           type: array
           items:
@@ -12251,6 +12256,11 @@ components:
           description: |-
             The template's `revision` it was rendered from; absent for an install that does not
             record it.
+        signIn:
+          oneOf:
+          - $ref: "#/components/schemas/SignIn"
+            description: The account its template made at the first start.
+          - type: "null"
         template:
           type: string
           description: The template's id (`miniflux`).
@@ -23044,6 +23054,13 @@ components:
                 Whether Keel moves it to new images, and which policies its images allow; absent for a
                 Job or CronJob. Whether Keel runs is the cluster's.
             - type: "null"
+          podSecurity:
+            oneOf:
+            - $ref: "#/components/schemas/PodSecurityLevel"
+              description: |-
+                The security profile its template has the settings of, `restricted` or `baseline`; absent
+                when it has a mix of the two.
+            - type: "null"
           pods:
             type: array
             items:
@@ -23429,6 +23446,22 @@ components:
       - starting
       - running
       - ended
+    SignIn:
+      type: object
+      description: |-
+        The first sign-in of an install: the account its template made at the first start. The
+        password can be another one since, when someone changed it in the application.
+      required:
+      - password
+      properties:
+        account:
+          type:
+          - string
+          - "null"
+          description: The email address of the account, when the template asks for it.
+        password:
+          $ref: "#/components/schemas/SecretKey"
+          description: The Secret key that holds the password.
     SignInChange:
       type: object
       description: A change of how admin accounts sign in. A field left out stays as it is.
@@ -23638,6 +23671,16 @@ components:
       - local
       - replicated
       - other
+    StoreEngine:
+      type: string
+      description: A database engine an operator runs.
+      enum:
+      - postgresql
+      - mongodb
+      - mysql
+      - mariadb
+      - dragonfly
+      - seaweedfs
     StoreFenceApply:
       type: object
       description: The writes a plan returned.
@@ -23944,6 +23987,15 @@ components:
       - template
       - revision
       properties:
+        displayName:
+          type:
+          - string
+          - "null"
+          description: |-
+            The name shown for the install's main service, as `setServiceDisplayName` sets it later.
+            It is the person's own setting: the saved release does not hold it, and an upgrade keeps
+            it. A template without a main service takes none.
+          maxLength: 64
         domain:
           type:
           - string
@@ -24124,6 +24176,11 @@ components:
       required:
       - name
       properties:
+        engine:
+          oneOf:
+          - $ref: "#/components/schemas/StoreEngine"
+            description: What it stores data with, when it is a database or object storage.
+          - type: "null"
         name:
           type: string
           description: The name of its workload or database object.
@@ -24244,6 +24301,13 @@ components:
         license:
           type: string
           description: The licence of the application and its images (SPDX).
+        main:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: |-
+              The workload that takes the name a person gives the deploy; absent for a template without
+              one, such as a database.
+          - type: "null"
         name:
           type: string
           description: The application's name (`Miniflux`).

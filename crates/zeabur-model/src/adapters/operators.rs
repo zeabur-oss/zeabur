@@ -1,7 +1,12 @@
 //! Database operators: the kinds of their databases.
 
+use serde::{Deserialize, Serialize};
+
 /// A database engine an operator runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(as = StoreEngine))]
+#[serde(rename_all = "lowercase")]
 pub enum Engine {
     /// PostgreSQL.
     PostgreSql,

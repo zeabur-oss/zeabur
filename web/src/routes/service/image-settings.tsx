@@ -1,41 +1,44 @@
-import { useId, useState } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Label } from "@zeabur-oss/design-system/components/label"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
-import { Switch } from "@zeabur-oss/design-system/components/switch"
 import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 
 import { inspectImage } from "@/api/zeabur"
 import type { Schemas } from "@/api/client"
-import { creatableQuery, namespaceQuery, objectQuery, type ObjectAddress } from "@/api/queries"
+import { creatableQuery, objectQuery, type ObjectAddress } from "@/api/queries"
 import { useSettled } from "@/components/add/image-port"
-import { FormField, TrimmedInput } from "@/components/form-field"
-import { GateNote, gateOf, objectPermission } from "@/components/gate"
-import { LoadingRows } from "@/components/page"
+import { TrimmedInput } from "@/components/form-field"
 import { useHold } from "@/components/plan/draft"
 import { Problem } from "@/components/problem"
 import { RegistryLoginFields, useRegistrySecrets } from "@/components/registry-login"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { addressOf } from "@/lib/objects"
 import { imageOptions, imageProblem, rightsOf } from "@/model/image-service"
 import {
   imageChanges,
   imageSettings,
+  joinImage,
   loginComplete,
   newLogin,
   registryOf,
-  tagStart,
+  splitImage,
   type Images,
   type PullLogin,
 } from "@/model/image-settings"
 import type { Service } from "@/model/service"
+import {
+  ReadOnlySettings,
+  SettingButton,
+  SettingDrawer,
+  SettingRow,
+  useReadOnly,
+} from "@/components/setting-rows"
 
 type Props = { project: string; service: Service }
 
-/** The image each container runs, and the registry logins the pod pulls them with. */
-export function ImageSection({ project, service }: Props) {
+/** The image and version each container runs, and the registry logins the pod pulls them with. */
+export function ImageRows({ project, service }: Props) {
   const address = addressOf(service.kind, service.name)
   return address ? <ImageObject project={project} service={service} address={address} /> : null
 }
@@ -43,33 +46,29 @@ export function ImageSection({ project, service }: Props) {
 function ImageObject({ project, service, address }: Props & { address: ObjectAddress }) {
   const t = useT()
   const object = useQuery(objectQuery(project, address))
-  const readOnly = useQuery(namespaceQuery(project)).data?.readOnly
-  if (object.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
-  if (object.isError) return <Problem error={object.error} />
-  const gate = gateOf("changeObject", objectPermission(readOnly, object.data.canEdit), "project")
-  const managed = service.provenance.tool || object.data.provenance.tool
+  const readOnly = useReadOnly()
+  if (object.isPending)
+    return <SettingRow label={t("add.field.image")} hint={t("common.loading")} />
+  if (object.isError)
+    return (
+      <div className="px-5 py-4">
+        <Problem error={object.error} />
+      </div>
+    )
   const initial = imageSettings(object.data.yaml, service.kind)
+  if (!initial) return <SettingRow label={t("add.field.image")} hint={t("images.unreadable")} />
+  // Another tool may own the workload's own object, or the person's right to change it be refused.
+  const closed = object.data.canEdit?.denied === true || !!object.data.provenance.tool
   return (
-    <section aria-labelledby="images-title" className="flex flex-col gap-3">
-      <SectionHeader id="images-title" title={t("part.images")} />
-      {managed ? (
-        <p className="type-meta text-muted-foreground">{t("common.managedByDetail", managed)}</p>
-      ) : (
-        <GateNote gate={gate} />
-      )}
-      {initial ? (
-        <ImageForm
-          key={JSON.stringify(initial)}
-          project={project}
-          service={service}
-          address={address}
-          initial={initial}
-          disabled={!!managed || !gate.open}
-        />
-      ) : (
-        <p className="type-meta text-muted-foreground">{t("images.unreadable")}</p>
-      )}
-    </section>
+    <ReadOnlySettings value={readOnly || closed}>
+      <ImageForm
+        key={JSON.stringify(initial)}
+        project={project}
+        service={service}
+        address={address}
+        initial={initial}
+      />
+    </ReadOnlySettings>
   )
 }
 
@@ -78,9 +77,9 @@ function ImageForm({
   service,
   address,
   initial,
-  disabled,
-}: Props & { address: ObjectAddress; initial: Images; disabled: boolean }) {
+}: Props & { address: ObjectAddress; initial: Images }) {
   const t = useT()
+  const readOnly = useReadOnly()
   const { containers } = initial
   const [images, setImages] = useState(() =>
     Object.fromEntries(containers.map((c) => [c.name, c.image])),
@@ -90,9 +89,8 @@ function ImageForm({
   )
   const { names, saved } = useRegistrySecrets(project)
   const workload = { kind: service.kind, name: service.name }
-  const changes = disabled ? [] : imageChanges(workload, address, initial, images, logins, names)
+  const changes = readOnly ? [] : imageChanges(workload, address, initial, images, logins, names)
   const loginsChanged = changes.some((c) => c.op === "edit")
-  const complete = logins.every(loginComplete)
   const valid = Object.values(images).every((image) => !imageProblem(image))
   useHold(
     "images",
@@ -100,166 +98,270 @@ function ImageForm({
       ? {
           changes,
           part: "images",
-          blocked: !valid ? t("images.blocked") : !complete ? t("add.problem.registry") : undefined,
+          said: [
+            ...containers.flatMap(({ name, image }) =>
+              imageSaid(t, image, images[name] ?? image, containers.length > 1 ? name : undefined),
+            ),
+            ...(loginsChanged ? [loginsSaid(t, logins)] : []),
+          ],
+          blocked: valid ? undefined : t("images.blocked"),
           scope: { ops: ["image"], workload },
         }
       : undefined,
   )
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-v2-border bg-card p-5">
+    <>
       {containers.map(({ name, image }) => (
-        <ImageField
+        <ImageFields
           key={name}
           project={project}
-          label={containers.length > 1 ? name : t("add.field.image")}
+          container={containers.length > 1 ? name : undefined}
           value={images[name] ?? image}
           logins={logins}
-          check={complete && (loginsChanged || images[name] !== image)}
-          disabled={disabled}
+          check={!readOnly && (loginsChanged || images[name] !== image)}
           onChange={(next) => setImages((all) => ({ ...all, [name]: next }))}
         />
       ))}
-      <Logins
+      <LoginRow
         project={project}
-        initial={initial.secrets}
         value={logins}
         saved={saved}
         server={registryOf(Object.values(images)[0] ?? "")}
-        disabled={disabled}
         onChange={setLogins}
       />
-    </div>
+    </>
   )
 }
 
-function ImageField({
+const loginsSaid = (t: Translate, logins: readonly PullLogin[]) =>
+  logins.length === 0
+    ? t("images.removeLogin")
+    : t("images.logins", t("common.list", logins.map(loginName)))
+
+/** An image's edit in words: its name, its version or both. */
+function imageSaid(t: Translate, before: string, after: string, container?: string): string[] {
+  const [was, now] = [splitImage(before), splitImage(after)]
+  const label = (name: string) => (container ? `${container} ${name}` : name)
+  return [
+    was.name !== now.name && t("draft.fromTo", label(t("add.field.image")), was.name, now.name),
+    was.version !== now.version &&
+      t(
+        "draft.fromTo",
+        label(t("images.version")),
+        was.version || "latest",
+        now.version || "latest",
+      ),
+  ].filter((words) => words !== false)
+}
+
+function ImageFields({
   project,
-  label,
+  container,
   value,
   logins,
   check,
-  disabled,
   onChange,
 }: {
   project: string
-  label: string
+  container?: string
   value: string
   logins: readonly PullLogin[]
   check: boolean
-  disabled: boolean
   onChange: (image: string) => void
 }) {
   const t = useT()
+  // As typed: an image with its own tag keeps it in this field until the field is left.
+  const [parts, setParts] = useState(() => splitImage(value))
+  const { name, version } = parts
   const problem = imageProblem(value)
   const access = useImageAccess(project, value, logins, check && !problem)
+  const digest = version.startsWith("sha256:")
+  const type = (patch: Partial<typeof parts>) => {
+    const next = { ...parts, ...patch }
+    setParts(next)
+    onChange(joinImage(next.name, next.version))
+  }
+  const named = (label: string) => (container ? `${label} ${container}` : label)
   return (
-    <FormField
-      label={label}
-      disabled={disabled}
-      errors={problem ? [t(`add.problem.image.${problem}`)] : []}
-      hint={access ? <span role="status">{t(`images.${access}`)}</span> : undefined}
-    >
-      <TrimmedInput
-        size="sm"
-        mono
-        value={value}
-        autoComplete="off"
-        spellCheck={false}
-        disabled={disabled}
-        // A new version is the usual edit, so the tag is ready to be typed over. The click that
-        // gives focus places the caret after this event.
-        onFocus={({ currentTarget: input }) =>
-          requestAnimationFrame(() =>
-            input.setSelectionRange(tagStart(input.value), input.value.length),
+    <>
+      <SettingRow
+        label={t("add.field.image")}
+        container={container}
+        error={problem ? t(`add.problem.image.${problem}`) : undefined}
+        value={<span className="type-mono">{name}</span>}
+      >
+        <TrimmedInput
+          size="sm"
+          mono
+          className="w-full sm:w-80"
+          aria-label={named(t("add.field.image"))}
+          aria-invalid={problem !== undefined}
+          value={name}
+          autoComplete="off"
+          spellCheck={false}
+          onBlur={() => setParts(splitImage(value))}
+          onValue={(next) => type({ name: next })}
+        />
+      </SettingRow>
+      <SettingRow
+        label={t("images.version")}
+        container={container}
+        hint={
+          access ? (
+            <span role="status">{t(`images.${access}`)}</span>
+          ) : digest ? (
+            t("images.digestHint")
+          ) : (
+            t("images.versionHint")
           )
         }
-        onValue={onChange}
-      />
-    </FormField>
+        value={<span className="type-mono">{version || "latest"}</span>}
+      >
+        <TrimmedInput
+          size="sm"
+          mono
+          className={digest ? "w-full sm:w-80" : "w-full sm:w-40"}
+          aria-label={named(t("images.version"))}
+          value={version}
+          placeholder="latest"
+          autoComplete="off"
+          spellCheck={false}
+          onValue={(next) => type({ version: next })}
+        />
+      </SettingRow>
+    </>
   )
 }
 
+const loginName = (login: PullLogin) => ("secret" in login ? login.secret : login.server)
+
 /** The logins, as the pod's `imagePullSecrets`: a list all its containers share. */
-function Logins({
+function LoginRow({
   project,
-  initial,
   value,
   saved,
   server,
-  disabled,
   onChange,
 }: {
   project: string
-  initial: readonly string[]
   value: readonly PullLogin[]
   saved: readonly string[]
   server: string
-  disabled: boolean
   onChange: (logins: PullLogin[]) => void
 }) {
   const t = useT()
-  const id = useId()
+  const [open, setOpen] = useState(false)
   const canCreate = imageOptions(rightsOf(useQuery(creatableQuery(project)).data)).secrets
-  const used = value.flatMap((login) => ("secret" in login ? [login.secret] : []))
-  const free = saved.filter((name) => !used.includes(name))
-  const first = free[0]
-  const next = canCreate ? newLogin(server) : first ? { secret: first } : undefined
-  const on = value.length > 0
-  const turnOn = () => {
-    if (initial.length > 0) onChange(initial.map((secret) => ({ secret })))
-    else if (next) onChange([next])
-  }
+  const none = value.length === 0
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <Switch
-          id={id}
-          size="sm"
-          checked={on}
-          disabled={disabled || (!on && !next && initial.length === 0)}
-          onCheckedChange={(checked) => (checked ? turnOn() : onChange([]))}
-        />
-        <Label htmlFor={id}>{t("add.registry")}</Label>
+    <SettingRow
+      label={t("images.private")}
+      hint={none ? t("images.noLogin") : t("images.logins", t("common.list", value.map(loginName)))}
+    >
+      <div className="flex gap-2">
+        {none ? null : (
+          <Button variant="ghost" size="sm" onClick={() => onChange([])}>
+            {t("images.removeLogin")}
+          </Button>
+        )}
+        {none && !canCreate && saved.length === 0 ? null : (
+          <SettingButton onClick={() => setOpen(true)}>
+            {t(none ? "images.addLogin" : "images.editLogin")}
+          </SettingButton>
+        )}
       </div>
-      {value.map((login, index) => (
-        // Rows have no identity of their own: a login is what its fields say.
-        <div key={index} className="flex items-start gap-2 sm:items-end">
-          <RegistryLoginFields
-            value={login}
-            saved={saved.filter(
-              (name) => !used.includes(name) || ("secret" in login && login.secret === name),
-            )}
-            canCreate={canCreate}
-            server={server}
-            disabled={disabled}
-            onChange={(changed) => onChange(value.map((l, i) => (i === index ? changed : l)))}
-          />
-          {value.length > 1 ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("registry.remove")}
-              disabled={disabled}
-              onClick={() => onChange(value.filter((_, i) => i !== index))}
-            >
-              <TrashIcon aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
-      ))}
-      {on && next ? (
-        <Button
-          variant="ghost"
-          size="xs"
-          className="-ml-2 self-start"
-          disabled={disabled}
-          onClick={() => onChange([...value, next])}
-        >
-          <PlusIcon aria-hidden="true" />
-          {t("registry.add")}
-        </Button>
+      {open ? (
+        <LoginDrawer
+          value={value}
+          saved={saved}
+          server={server}
+          canCreate={canCreate}
+          onSave={onChange}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
-    </div>
+    </SettingRow>
+  )
+}
+
+function LoginDrawer({
+  value,
+  saved,
+  server,
+  canCreate,
+  onSave,
+  onClose,
+}: {
+  value: readonly PullLogin[]
+  saved: readonly string[]
+  server: string
+  canCreate: boolean
+  onSave: (logins: PullLogin[]) => void
+  onClose: () => void
+}) {
+  const t = useT()
+  const nextLogin = (logins: readonly PullLogin[]): PullLogin | undefined => {
+    if (canCreate) return newLogin(server)
+    const free = saved.find((name) => !logins.some((l) => "secret" in l && l.secret === name))
+    return free === undefined ? undefined : { secret: free }
+  }
+  const first = value.length > 0 ? undefined : nextLogin([])
+  return (
+    <SettingDrawer
+      title={t("images.private")}
+      description={t("images.privateHint")}
+      initial={{ logins: first ? [first] : value }}
+      invalid={({ logins }) => !logins.every(loginComplete)}
+      onSave={({ logins }) => onSave([...logins])}
+      onClose={onClose}
+    >
+      {({ logins }, set, tried) => {
+        const used = logins.flatMap((login) => ("secret" in login ? [login.secret] : []))
+        const next = nextLogin(logins)
+        return (
+          <>
+            {logins.map((login, index) => (
+              // Rows have no identity of their own: a login is what its fields say.
+              <div key={index} className="flex items-start gap-2">
+                <RegistryLoginFields
+                  value={login}
+                  saved={saved.filter(
+                    (name) => !used.includes(name) || ("secret" in login && login.secret === name),
+                  )}
+                  canCreate={canCreate}
+                  server={server}
+                  tried={tried}
+                  onChange={(changed) =>
+                    set({ logins: logins.map((l, i) => (i === index ? changed : l)) })
+                  }
+                />
+                {logins.length > 1 ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("registry.remove")}
+                    onClick={() => set({ logins: logins.filter((_, i) => i !== index) })}
+                  >
+                    <TrashIcon aria-hidden="true" />
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+            {next ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="-ml-2 self-start"
+                onClick={() => set({ logins: [...logins, next] })}
+              >
+                <PlusIcon aria-hidden="true" />
+                {t("registry.add")}
+              </Button>
+            ) : null}
+          </>
+        )
+      }}
+    </SettingDrawer>
   )
 }
 

@@ -1,41 +1,19 @@
 import { Select } from "@zeabur-oss/design-system/components/select"
 import type { DeployedTemplate } from "@/api/zeabur"
 import { FormField } from "@/components/form-field"
-import { SwitchRow } from "@/components/input-field"
-import { Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 
+/** The version of an install that runs, and an older one to restore instead of updating. */
 export function ReleaseSettings({
   installed,
-  record,
-  onRecord,
   restore,
   onRestore,
 }: {
-  installed?: DeployedTemplate
-  record: boolean
-  onRecord: (value: boolean) => void
+  installed: DeployedTemplate
   restore: number
   onRestore: (value: number) => void
 }) {
   const t = useT()
-  if (!installed)
-    return (
-      <Sheet>
-        <SwitchRow
-          label={t("add.recordRelease")}
-          description={t("add.recordNote")}
-          checked={record}
-          onChange={onRecord}
-        />
-      </Sheet>
-    )
-  if (installed.releaseUnreadable)
-    return (
-      <p role="alert" className="type-body">
-        {t("add.releaseUnreadable")}
-      </p>
-    )
   const n = installed.releaseRevision
   if (!n) return null
   const history = installed.releaseHistory ?? []
