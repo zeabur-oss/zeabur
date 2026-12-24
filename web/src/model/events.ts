@@ -89,7 +89,9 @@ function causeOf({ warning, reason, note }: ClusterEvent): string {
 function rowKey(event: ClusterEvent): string {
   const about = event.service ?? event.regarding
   if (!about) return event.id
-  return JSON.stringify([about.namespace, about.kind, about.name, causeOf(event)])
+  // The container, for a pod's event about one: each can fail for its own reason.
+  const part = event.regarding?.fieldPath
+  return JSON.stringify([about.namespace, about.kind, about.name, part, causeOf(event)])
 }
 
 /** `events`, newest first, as one row for each cause. */
@@ -104,8 +106,13 @@ export function eventRows(events: ClusterEvent[]): EventRow[] {
     }
     row.count += event.count
     row.warning ||= event.type === "Warning"
-    // An image has three events. Two of them name only the state ("Error: ErrImagePull").
-    if (event.warning === "imagePull" && event.note.length > row.event.note.length)
+    // A pod has three events about its image. Two name only the state ("Error: ErrImagePull").
+    // Another pod may be about an older image.
+    if (
+      event.warning === "imagePull" &&
+      event.regarding?.name === row.event.regarding?.name &&
+      event.note.length > row.event.note.length
+    )
       row.event = { ...row.event, note: event.note }
   }
   return [...rows.values()]

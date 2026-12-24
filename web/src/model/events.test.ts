@@ -17,6 +17,10 @@ const event = (id: string, more: Partial<ClusterEvent>): ClusterEvent => ({
 })
 const service = { kind: "Deployment", name: "web", namespace: "blog" }
 const pod = (name: string) => ({ kind: "Pod", name, namespace: "blog" })
+const container = (name: string, inside: string) => ({
+  ...pod(name),
+  fieldPath: `spec.containers{${inside}}`,
+})
 
 describe("an event in plain words", () => {
   test("an image that cannot be pulled is said as that, whatever the reason", () => {
@@ -42,14 +46,25 @@ describe("an event in plain words", () => {
 describe("the rows of the cluster's events", () => {
   test("an image that cannot be pulled is one row, with the message that says why", () => {
     const why = 'Failed to pull image "ghcr.io/example/blog:2": not found'
-    const image = { service, warning: "imagePull" } as const
+    const image = { service, warning: "imagePull", regarding: container("web-2", "web") } as const
+    const older = 'Failed to pull image "ghcr.io/example/blog:1-with-a-long-tag": not found'
     const rows = eventRows([
       event("a", { ...image, type: "Normal", note: "Back-off pulling image", count: 5 }),
       event("b", { ...image, reason: "Failed", note: "Error: ErrImagePull", count: 2 }),
-      event("c", { ...image, reason: "Failed", note: why, count: 2, regarding: pod("web-2") }),
+      event("c", { ...image, reason: "Failed", note: why, count: 2 }),
+      event("d", { ...image, regarding: container("web-1", "web"), note: older }),
     ])
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ count: 9, warning: true, event: { id: "a", note: why } })
+    expect(rows[0]).toMatchObject({ count: 10, warning: true, event: { id: "a", note: why } })
+  })
+
+  test("two containers of one service keep a row each", () => {
+    const failed = { service, reason: "Failed", warning: "imagePull" } as const
+    const rows = eventRows([
+      event("a", { ...failed, regarding: container("web-1", "web"), note: "not found" }),
+      event("b", { ...failed, regarding: container("web-1", "proxy"), note: "unauthorized" }),
+    ])
+    expect(rows.map((row) => row.event.note)).toEqual(["not found", "unauthorized"])
   })
 
   test("other causes, other services and other objects keep their own rows", () => {
