@@ -18,7 +18,7 @@ import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
 import { serviceLink } from "@/lib/place"
-import { addressTroubles } from "@/model/address-reach"
+import { brokenAddresses, unreachedHere, withoutReached } from "@/model/address-reach"
 import { alertsFor, folded } from "@/model/alerts"
 import { isDomainEdge, neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
@@ -70,8 +70,17 @@ function useStanding(project: string, service: Service, events: Event[]) {
     const route = routes.find((r) => r.kind === "domain" && r.address === address)
     return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
   }
-  const addresses = addressTroubles(routes, said.waiting, checks)
-  return { rollout: rollout.data, trace, said, addresses }
+  return {
+    rollout: rollout.data,
+    trace,
+    said,
+    problems: [
+      ...(service.diagnoses ?? []),
+      ...withoutReached(trace.data?.diagnoses ?? [], checks),
+    ],
+    unreached: unreachedHere(routes, said.waiting, checks),
+    broken: brokenAddresses(routes, said.waiting, checks),
+  }
 }
 
 /** What needs someone, then how the service is reached, what it runs on and what it works with. */
@@ -94,7 +103,11 @@ export function OverviewTab({
 }) {
   const t = useT()
   const task = isTask(service.kind)
-  const { rollout, trace, said, addresses } = useStanding(project, service, events)
+  const { rollout, trace, said, problems, unreached, broken } = useStanding(
+    project,
+    service,
+    events,
+  )
   const routes = trace.data?.routes ?? []
   return (
     <div className="flex flex-col gap-8">
@@ -103,8 +116,9 @@ export function OverviewTab({
         service={service}
         said={said}
         rollout={rollout}
-        addresses={addresses}
-        diagnoses={trace.data?.diagnoses ?? []}
+        routes={routes}
+        problems={problems}
+        unreached={unreached}
         onTab={onTab}
       />
       <Sheet>
@@ -118,7 +132,7 @@ export function OverviewTab({
                 network={network}
                 trace={trace}
                 waiting={said.waiting}
-                troubled={new Set(addresses.map(({ route }) => route.address))}
+                troubled={broken}
                 onTab={onTab}
               />
               <ServiceFacts

@@ -1,5 +1,5 @@
-// What a service's Overview says, each cause once: the diagnoses that are causes, the addresses
-// that wait on them, whether a rollout gets a card of its own, and the warnings no diagnosis explains.
+// What a service's Overview says beside the server's diagnoses: the addresses that wait on them,
+// whether a rollout gets a card of its own, and the warnings no diagnosis explains.
 import type { Schemas } from "@/api/client"
 import { isWarning, type Event } from "@/model/service"
 
@@ -18,7 +18,11 @@ const explains: Record<Diagnosis["kind"], readonly string[]> = {
   quotaBlocked: ["FailedCreate"],
   configMissing: ["FailedMount", "Failed"],
   podSecurity: ["FailedCreate", "Failed"],
+  wrongPort: ["Unhealthy", "Killing", "BackOff"],
   unreachable: [],
+  routeNotAccepted: [],
+  domain: [],
+  buildFailed: [],
   unexplained: [],
 }
 
@@ -41,14 +45,12 @@ type RolloutShown =
   | { as: "none" }
   | { as: "card" }
   /**
-   * A line in the cause's card: the release waits on it, a Deployment's is stuck when it never
+   * A line in the first diagnosis's card: the release waits on it, a Deployment's is stuck when it never
    * will, and a StatefulSet or DaemonSet has a replica not ready for ten minutes.
    */
   | { as: "line"; label: LineLabel }
 
 export interface Overview {
-  /** The diagnoses to show, causes only. */
-  causes: Diagnosis[]
   /** Addresses whose only failing hop is that no replica is ready, and why that is. */
   waiting: Map<string, Waiting>
   rollout: RolloutShown
@@ -85,17 +87,14 @@ export function overviewOf(
   events: Event[],
 ): Overview {
   const diagnoses = service.diagnoses ?? []
-  const hasCause = diagnoses.some((d) => !d.consequence)
-  const causes = hasCause ? diagnoses.filter((d) => !d.consequence) : diagnoses
   const known: Waiting | undefined =
-    causes.length > 0 ? "cause" : service.stopped ? "stopped" : undefined
+    diagnoses.length > 0 ? "cause" : service.stopped ? "stopped" : undefined
   const waiting = new Map<string, Waiting>()
   if (known) for (const route of routes) if (stopsAtReady(route)) waiting.set(route.address, known)
   markNoReplica(waiting, routes, service.replicas)
   return {
-    causes,
     waiting,
-    rollout: rolloutShown(rollout, causes),
+    rollout: rolloutShown(rollout, diagnoses),
     warnings: events.filter((e) => isWarning(e) && !explainedBy(e, diagnoses)),
   }
 }
@@ -111,9 +110,10 @@ function lineLabel(rollout: Rollout): LineLabel {
   return rollout.status === "stuck" && rollout.workload.kind === "Deployment" ? "stuck" : "waits"
 }
 
-function rolloutShown(rollout: Rollout | undefined, causes: Diagnosis[]): RolloutShown {
+function rolloutShown(rollout: Rollout | undefined, diagnoses: Diagnosis[]): RolloutShown {
   if (settled(rollout)) return { as: "none" }
-  if (causes.length === 0) return { as: "card" }
+  // A build that failed holds back only its own image, not a release under way.
+  if (diagnoses.every((d) => d.kind === "buildFailed")) return { as: "card" }
   // A replica crashing with no release under way is the diagnosis alone, not a stuck rollout.
   if (!underway(rollout)) return { as: "none" }
   return { as: "line", label: lineLabel(rollout) }

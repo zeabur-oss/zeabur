@@ -195,11 +195,15 @@ export const DiagnosisKind = {
   outOfMemory: "outOfMemory",
   imagePull: "imagePull",
   probeFailure: "probeFailure",
+  wrongPort: "wrongPort",
   unreachable: "unreachable",
+  routeNotAccepted: "routeNotAccepted",
+  domain: "domain",
   quotaBlocked: "quotaBlocked",
   unschedulable: "unschedulable",
   configMissing: "configMissing",
   podSecurity: "podSecurity",
+  buildFailed: "buildFailed",
   unexplained: "unexplained",
 } as const
 
@@ -7498,6 +7502,24 @@ export type DiagnosisGroup = {
 }
 
 /**
+ * The port a container should use instead: the lowest its image declares.
+ */
+export type PortFix = {
+  /** The container. */
+  container: string
+  /**
+   * The port the service uses now.
+   * @minimum 0
+   */
+  from: number
+  /**
+   * The port its image declares.
+   * @minimum 0
+   */
+  to: number
+}
+
+/**
  * What to change, or read, to remove a diagnosis's cause. A client shows each where the person
  * does it.
  */
@@ -7506,6 +7528,7 @@ export type Remedy = (typeof Remedy)[keyof typeof Remedy]
 export const Remedy = {
   readLogs: "readLogs",
   readEvents: "readEvents",
+  readBuild: "readBuild",
   setMemory: "setMemory",
   setRequests: "setRequests",
   setReplicas: "setReplicas",
@@ -7518,16 +7541,21 @@ export const Remedy = {
 } as const
 
 /**
+ * How much a diagnosis matters, worst first.
+ */
+export type DiagnosisSeverity = (typeof DiagnosisSeverity)[keyof typeof DiagnosisSeverity]
+
+export const DiagnosisSeverity = {
+  fail: "fail",
+  warn: "warn",
+} as const
+
+/**
  * One explained failure of a service's container.
  */
 export type Diagnosis = {
   /** The cause, in one sentence. */
   cause: Message
-  /**
-   * It only follows from another failure of the service: no ready replica, because none
-   * starts.
-   */
-  consequence?: boolean
   /**
    * The container it is about; absent for what is about the service as a whole (traffic,
    * quota, scheduling, the fallback).
@@ -7556,14 +7584,11 @@ export type Diagnosis = {
   lastSeenAt?: string | null
   /** The pods it was seen in, sorted. */
   pods: string[]
-  /**
-   * The port a failing readiness check was refused on: nothing listens there.
-   * @minimum 0
-   * @nullable
-   */
-  refusedPort?: number | null
+  portFix?: PortFix | null
   /** What to change, or read, to remove the cause. */
   remedy: Remedy
+  /** How much it matters. */
+  severity: DiagnosisSeverity
   /** Why: the rule that applies, with this occurrence's numbers where Zeabur knows them. */
   why: Message
 }

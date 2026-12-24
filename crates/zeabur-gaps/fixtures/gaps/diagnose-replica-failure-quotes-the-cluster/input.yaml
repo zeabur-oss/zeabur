@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  uid: deployment-api
+  namespace: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: api
+          image: example/api:1.0
+status:
+  unavailableReplicas: 1
+  conditions:
+    - type: ReplicaFailure
+      status: "True"
+      reason: FailedCreate
+      message: 'admission webhook "labels.example.test" denied the request: the label team is missing'
+      lastUpdateTime: "2026-10-15T11:50:00Z"
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-7d9f8c6b5
+  namespace: demo
+  uid: replicaset-api-7d9f8c6b5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: api
+      uid: deployment-api
+      controller: true

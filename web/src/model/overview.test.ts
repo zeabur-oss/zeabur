@@ -24,6 +24,7 @@ const diagnosis = (
   fault: { layer: "configuration", fixer: "you" },
   pods: [],
   remedy: "readEvents",
+  severity: "fail",
   ...more,
 })
 
@@ -31,7 +32,6 @@ const imagePull = diagnosis("imagePull", "notFound", {
   pods: ["web-1"],
   evidence: [{ kind: "Event", name: "b1" }],
 })
-const noReady = diagnosis("unreachable", "noReadyEndpoints", { consequence: true })
 
 const hop = (step: Schemas.HopStep, status: Schemas.HopStatus): Schemas.Hop => ({
   step,
@@ -82,21 +82,15 @@ const rollout = (more: Partial<Rollout>): Rollout => ({
 })
 
 describe("a service's overview", () => {
-  test("says a cause once and folds what follows from it", () => {
+  test("an address waits on the problem that leaves the service without a ready replica", () => {
     const o = overviewOf(
-      { diagnoses: [imagePull, noReady], stopped: false },
+      { diagnoses: [imagePull], stopped: false },
       undefined,
       [blogDomain, privateAddress],
       [],
     )
-    expect(o.causes).toStrictEqual([imagePull])
     expect(o.waiting.get("blog.example.com")).toBe("cause")
     expect(o.waiting.get("web.blog.svc.cluster.local")).toBe("cause")
-  })
-
-  test("keeps no ready replica as the cause when nothing else explains it", () => {
-    const o = overviewOf({ diagnoses: [noReady], stopped: false }, undefined, [privateAddress], [])
-    expect(o.causes).toStrictEqual([noReady])
   })
 
   test("leaves an address red when its own hop fails", () => {

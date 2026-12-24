@@ -102,24 +102,18 @@ export const serverZhCn = {
     `集群中的其他服务无法连接到 ${p.service ?? ""}：此服务没有私有地址（Service）。`,
   "sentence.diagnosis.unreachable.cause.targetPort": (p: P) =>
     `${p.endpoint ?? ""} 把流量转发到端口 ${p.targetPort ?? ""}，但 ${p.service ?? ""} 的容器没有声明此端口${!p.ports || p.ports === "none" ? `` : `，声明的是 ${p.ports ?? ""}`}。`,
-  "sentence.diagnosis.unreachable.cause.noReadyEndpoints": (p: P) =>
-    `${!p.endpoint || p.endpoint === "none" ? `${p.address ?? ""}` : `${p.endpoint ?? ""}`} 无处转发流量：${p.service ?? ""} 没有任何就绪的副本。`,
-  "sentence.diagnosis.unreachable.cause.routeNotAccepted": (p: P) =>
+  "sentence.diagnosis.routeNotAccepted.cause": (p: P) =>
     `发往 ${p.route ?? ""} 域名的请求无法到达 ${p.service ?? ""}：流量入口报告 ${p.condition ?? ""} ${p.reason ?? ""}。`,
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `路由以名称 ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} 转发流量，但只有同名的私有地址（Service）才能接收。` : `${p.from ?? ""} 以名称 ${p.service ?? ""} 转发流量，但只有同名的私有地址（Service）才能接收。`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
     "私有地址会转发到自己指定的端口。用名称指定时，必须是容器声明的端口。",
-  "sentence.diagnosis.unreachable.why.noReadyEndpoints": () =>
-    "私有地址只会把流量转发给通过就绪检查的副本。",
-  "sentence.diagnosis.unreachable.why.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.why": () =>
     "域名的流量入口必须接受这条路由，并找到路由指定的地址，请求才会通过。",
   "sentence.diagnosis.unreachable.fix.noService": () =>
     "添加私有地址（Service），让其他服务或域名可以把流量转发到此服务。",
   "sentence.diagnosis.unreachable.fix.targetPort": () => "让私有地址指向容器声明的端口。",
-  "sentence.diagnosis.unreachable.fix.noReadyEndpoints": () =>
-    "找出为什么没有副本就绪：检查服务的其他问题、就绪检查和日志。",
-  "sentence.diagnosis.unreachable.fix.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.fix": () =>
     "检查路由的流量入口和路由指向的地址，路由的状态会指出问题出在哪一个。",
   "sentence.diagnosis.unexplained.cause.waiting": (p: P) =>
     `${p.stuck === "true" ? `${p.service ?? ""} 的部署卡住了：新副本 ${p.pod ?? ""} 正在等待（${p.reason ?? ""}）。` : `${p.pod ?? ""} 未在运行：${p.container ?? ""} 正在等待（${p.reason ?? ""}）。`}`,
@@ -160,6 +154,53 @@ export const serverZhCn = {
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `查看 ${p.pod ?? ""} 的事件和日志。`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `查看 ${p.service ?? ""} 的事件。`,
   "sentence.diagnosis.unexplained.fix.jobFailed": () => "按上方信息排除问题，再重新运行此任务。",
+  "sentence.diagnosis.unexplained.cause.replicaFailure": (p: P) =>
+    `集群无法创建 ${p.service ?? ""} 的副本。`,
+  "sentence.diagnosis.unexplained.why.replicaFailure": (p: P) => `集群报告：“${p.message ?? ""}”。`,
+  "sentence.diagnosis.unexplained.fix.replicaFailure": () =>
+    "按信息排除问题。集群会自动重试，不需要重启服务。",
+  "sentence.diagnosis.wrongPort.cause": (p: P) =>
+    `${p.container ?? ""} 没有监听端口 ${p.port ?? ""}。`,
+  "sentence.diagnosis.wrongPort.why": (p: P) =>
+    `Zeabur 把 PORT 设为 ${p.port ?? ""}，也会检查这个端口。连接一直被拒绝，已经超过一分钟。`,
+  "sentence.diagnosis.wrongPort.fix.none": () =>
+    "让应用读取 PORT，或改用实际监听的端口，日志通常会写出是哪一个。如果只监听 127.0.0.1，请改为监听 0.0.0.0。",
+  "sentence.diagnosis.wrongPort.fix.declared": (p: P) =>
+    `镜像声明的端口是 ${p.to ?? ""}，可以改用它，或让应用读取 PORT。如果只监听 127.0.0.1，请改为监听 0.0.0.0。`,
+  "sentence.diagnosis.buildFailed.cause": (p: P) =>
+    p.serving === "true"
+      ? `${p.service ?? ""} 最新的构建失败，上一个版本仍在运行。`
+      : `${p.service ?? ""} 构建失败。`,
+  "sentence.diagnosis.buildFailed.why.deployKey": () => "Git 主机不接受部署密钥。",
+  "sentence.diagnosis.buildFailed.why.token": () => "Git 主机不接受访问令牌。",
+  "sentence.diagnosis.buildFailed.why.outOfMemory": () => "构建时内存不足。",
+  "sentence.diagnosis.buildFailed.why.message": (p: P) => `构建工具报告：“${p.message ?? ""}”。`,
+  "sentence.diagnosis.buildFailed.why.none": () => "构建工具没有说明原因。",
+  "sentence.diagnosis.buildFailed.fix.deployKey": () =>
+    "把密钥添加到仓库的部署密钥，不要授予写入权限。",
+  "sentence.diagnosis.buildFailed.fix.token": () => "确认令牌仍能读取仓库。",
+  "sentence.diagnosis.buildFailed.fix.outOfMemory": () =>
+    "调高此项目的构建内存，或缩小构建的内容。",
+  "sentence.diagnosis.buildFailed.fix.steps": () => "打开构建，查看是哪个步骤失败。",
+  "sentence.diagnosis.domain.cause.missing": (p: P) => `${p.address ?? ""} 没有 DNS 记录。`,
+  "sentence.diagnosis.domain.cause.elsewhere": (p: P) =>
+    `${p.address ?? ""} 指向 ${p.resolved ?? ""}，而不是此集群。`,
+  "sentence.diagnosis.domain.cause.readAsAddress": (p: P) =>
+    `${p.address ?? ""} 指向 ${p.resolved ?? ""}，而不是此集群。`,
+  "sentence.diagnosis.domain.why.missing": () => "浏览器要先从 DNS 查到服务器的地址，才能连接。",
+  "sentence.diagnosis.domain.why.elsewhere": () => "如果前面有 CDN 或代理，这是正常的。",
+  "sentence.diagnosis.domain.why.readAsAddress": () =>
+    "sslip.io 把地址前面的数字也读成地址的一部分。",
+  "sentence.diagnosis.domain.fix.missing": (p: P) =>
+    p.records
+      ? `在你的 DNS 服务商处添加此记录：${p.records}`
+      : "向管理员确认集群的入口地址，再到你的 DNS 服务商处添加记录。",
+  "sentence.diagnosis.domain.fix.elsewhere": (p: P) =>
+    p.records
+      ? `如果没有使用 CDN 或代理，请把记录改成：${p.records}`
+      : "如果没有使用 CDN 或代理，请把记录改成集群的入口地址。",
+  "sentence.diagnosis.domain.fix.readAsAddress": () =>
+    "让名称以英文字母结尾，或把地址中的点换成 -，例如 203-0-113-7。",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) => `${p.container ?? ""} 反复崩溃、重启。`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>
     `${p.container ?? ""} 反复正常退出后又重启。`,
@@ -431,12 +472,6 @@ export const serverZhCn = {
     "私有地址只会把流量转发到标签符合 selector 的副本。",
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `让 ${p.endpoint ?? ""} 的 selector 匹配 ${p.service ?? ""} 的标签，或让路由改为指向 ${p.service ?? ""} 自己的私有地址。`,
-  "sentence.diagnosis.unreachable.cause.scaledToZero": (p: P) =>
-    `流量无法到达 ${p.service ?? ""}：副本数设为 0。`,
-  "sentence.diagnosis.unreachable.why.scaledToZero": () =>
-    "私有地址只会把流量转发到运行中的副本，而目前配置为不运行任何副本。",
-  "sentence.diagnosis.unreachable.fix.scaledToZero": (p: P) =>
-    `把 ${p.service ?? ""} 的副本数调到至少 1。`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径不在任何卷上，每次替换副本，数据都会丢失。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>

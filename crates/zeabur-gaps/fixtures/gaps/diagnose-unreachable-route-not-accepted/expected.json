@@ -1,10 +1,10 @@
 [
   {
-    "kind": "unreachable",
+    "kind": "routeNotAccepted",
     "remedy": "setNetworking",
     "container": null,
     "cause": {
-      "key": "diagnosis.unreachable.cause.routeNotAccepted",
+      "key": "diagnosis.routeNotAccepted.cause",
       "params": {
         "service": "api",
         "route": "api",
@@ -13,10 +13,10 @@
       }
     },
     "why": {
-      "key": "diagnosis.unreachable.why.routeNotAccepted"
+      "key": "diagnosis.routeNotAccepted.why"
     },
     "fix": {
-      "key": "diagnosis.unreachable.fix.routeNotAccepted"
+      "key": "diagnosis.routeNotAccepted.fix"
     },
     "evidence": [
       {

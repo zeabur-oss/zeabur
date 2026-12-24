@@ -642,7 +642,7 @@ mod tests {
                 "reason": "ProgressDeadlineExceeded"}]}));
         let web = Workload::Deployment(&object);
         let diagnosis: Diagnosis = serde_json::from_value(json!({
-            "kind": "crashLoop", "container": "app", "pods": ["web-2-abcde"],
+            "kind": "crashLoop", "severity": "fail", "container": "app", "pods": ["web-2-abcde"],
             "cause": {"key": "diagnosis.crashLoop.cause.exitCode", "params": {}},
             "why": {"key": "w", "params": {}}, "fix": {"key": "f", "params": {}},
             "evidence": [], "group": {"key": "crashLoop"},

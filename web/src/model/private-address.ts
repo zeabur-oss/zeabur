@@ -45,27 +45,22 @@ export function likelyPort(service: Service): number | undefined {
   return declaredPorts(service).find((p) => !p.protocol)?.port
 }
 
-/** The TCP ports each running container's image declares (`EXPOSE`), lowest first, read from
- * the Build that made it. A container that runs an older image than the Build's newest is left
+/** The TCP ports the running containers' images declare (`EXPOSE`), read from the Builds that
+ * made them. A container that runs an older image than the Build's newest is left
  * out, since the newest image's ports may not be the ones it listens on. */
-export function imageDeclared(
-  service: Service,
-  builds: readonly Build[],
-): { container: string; ports: number[] }[] {
+function imageDeclared(service: Service, builds: readonly Build[]): number[] {
   const running = new Set(service.containers.filter((c) => !c.init).map((c) => c.name))
-  const out: { container: string; ports: number[] }[] = []
+  const ports: number[] = []
   for (const built of builtContainers(service, builds)) {
     if (!running.has(built.container) || runsLatest(built.image, built.build) !== true) continue
-    const ports: number[] = []
     for (const spec of built.build.exposedPorts ?? []) {
       const [port = "", protocol = "tcp"] = spec.split("/")
       const number = Number(port)
       if (protocol.toLowerCase() === "tcp" && /^\d+$/.test(port) && isPort(number))
         ports.push(number)
     }
-    out.push({ container: built.container, ports: ports.sort((a, b) => a - b) })
   }
-  return out
+  return ports
 }
 
 /** The ports the service's images declare that it does not use yet: none of its containers
@@ -79,7 +74,7 @@ export function imagePorts(
     ...declaredPorts(service).map((p) => p.port),
     ...endpoints.flatMap((e) => e.ports.map((p) => p.port)),
   ])
-  const declared = imageDeclared(service, builds).flatMap((d) => d.ports)
+  const declared = imageDeclared(service, builds)
   return [...new Set(declared)].filter((port) => !used.has(port)).sort((a, b) => a - b)
 }
 

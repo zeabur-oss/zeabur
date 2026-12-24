@@ -56,14 +56,13 @@ pub(super) fn build_failed(
             (why, Message::new("diagnosis.buildFailed.fix.steps"))
         }
     };
-    let serving = service.pods.iter().any(|pod| pod.ready);
+    let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
     let cause = Message::new("diagnosis.buildFailed.cause")
         .with("service", &service.workload.name)
         .with("serving", serving.to_string());
-    let evidence = newest.map_or_else(
-        || (zeabur_builder::BUILDS.kind, &build.name),
-        |run| (zeabur_builder::BUILD_RUNS.kind, &run.name),
-    );
+    let evidence = newest.map_or((zeabur_builder::BUILDS.kind, &build.name), |run| {
+        (zeabur_builder::BUILD_RUNS.kind, &run.name)
+    });
     Diagnosis {
         kind: DiagnosisKind::BuildFailed,
         severity: DiagnosisSeverity::Fail,
@@ -164,4 +163,161 @@ fn declared(image: &str, build: &ZeaburBuilderBuild) -> Option<Vec<u16>> {
             .filter(|port| *port > 0)
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const IMAGE: &str = "zot.zot.svc:5000/lab/checkout:main-1-5d41402";
+    const NOW: &str = "2026-10-26T09:00:00Z";
+
+    fn typed<T: serde::de::DeserializeOwned>(value: Value) -> T {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn build(extra: &Value) -> ZeaburBuilderBuild {
+        let mut value = json!({
+            "name": "checkout", "archive": false, "awaitingUpload": false, "env": [],
+            "suspended": false, "keelWebhooks": [],
+            "readiness": {"status": "current", "reason": "ready"}, "conditions": [],
+            "repository": "zot.zot.svc:5000/lab/checkout", "latestImage": IMAGE,
+        });
+        if let (Some(fields), Some(extra)) = (value.as_object_mut(), extra.as_object()) {
+            fields.extend(extra.clone());
+        }
+        typed(value)
+    }
+
+    /// The Deployment checkout, whose readiness probe says `output` and whose container started
+    /// at `started`.
+    fn checkout(output: &str, started: &str) -> Service {
+        let snapshot = zeabur_graph::Snapshot {
+            namespace: "lab".to_owned(),
+            now: Some(NOW.parse().unwrap()),
+            deployments: vec![typed(json!({
+                "metadata": {"name": "checkout", "namespace": "lab", "uid": "checkout"},
+                "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "checkout"}},
+                    "template": {"metadata": {"labels": {"app": "checkout"}},
+                        "spec": {"containers": [{"name": "checkout", "image": IMAGE}]}}}
+            }))],
+            replica_sets: vec![typed(json!({
+                "name": "checkout-5d8f", "namespace": "lab", "uid": "checkout-5d8f",
+                "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+                    "name": "checkout", "uid": "checkout", "controller": true}]
+            }))],
+            pods: vec![typed(json!({
+                "metadata": {"name": "checkout-1", "namespace": "lab",
+                    "labels": {"app": "checkout"},
+                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                        "name": "checkout-5d8f", "uid": "checkout-5d8f", "controller": true}]},
+                "spec": {"containers": [{"name": "checkout", "image": IMAGE}]},
+                "status": {"phase": "Running", "containerStatuses": [{"name": "checkout",
+                    "image": IMAGE, "imageID": "", "ready": false, "restartCount": 0,
+                    "state": {"running": {"startedAt": started}}}]}
+            }))],
+            ..zeabur_graph::Snapshot::default()
+        };
+        let mut service = zeabur_graph::project(&snapshot).services.remove(0);
+        service.diagnoses = vec![typed(json!({
+            "kind": "probeFailure", "severity": "fail", "container": "checkout",
+            "pods": ["checkout-1"], "evidence": [], "group": {"key": "probeFailure"},
+            "cause": {"key": "diagnosis.probeFailure.cause.readiness",
+                "params": {"container": "checkout", "output": output}},
+            "why": {"key": "w"}, "fix": {"key": "f"},
+            "fault": {"layer": "configuration", "fixer": "you"}, "remedy": "setHealthChecks"
+        }))];
+        service
+    }
+
+    fn judged(output: &str, started: &str, builds: &[ZeaburBuilderBuild]) -> Diagnosis {
+        let mut service = checkout(output, started);
+        wrong_port(&mut service, builds, NOW.parse().unwrap());
+        service.diagnoses.remove(0)
+    }
+
+    const REFUSED: &str = "dial tcp 10.42.2.31:8080: connect: connection refused";
+    const LONG_AGO: &str = "2026-10-26T08:55:00Z";
+
+    #[test]
+    fn a_built_app_that_still_refuses_its_port_after_a_minute_listens_on_another() {
+        let ports = [build(
+            &json!({"exposedPorts": ["9000/tcp", "3000/tcp", "53/udp"]}),
+        )];
+        let wrong = judged(REFUSED, LONG_AGO, &ports);
+        assert_eq!(wrong.kind, DiagnosisKind::WrongPort);
+        assert_eq!(wrong.cause.params["port"], "8080");
+        assert_eq!(wrong.fix.key, "diagnosis.wrongPort.fix.declared");
+        let fix = wrong.port_fix.unwrap();
+        assert_eq!(
+            (fix.container.as_str(), fix.from, fix.to),
+            ("checkout", 8080, 3000)
+        );
+
+        let starting = judged(REFUSED, "2026-10-26T08:59:20Z", &ports);
+        assert_eq!(starting.kind, DiagnosisKind::ProbeFailure);
+        let slow = judged("dial tcp 10.42.2.31:8080: i/o timeout", LONG_AGO, &ports);
+        assert_eq!(slow.kind, DiagnosisKind::ProbeFailure);
+        let not_built = judged(REFUSED, LONG_AGO, &[]);
+        assert_eq!(not_built.kind, DiagnosisKind::ProbeFailure);
+    }
+
+    #[test]
+    fn a_wrong_port_offers_only_a_port_the_running_image_is_known_to_declare() {
+        for extra in [
+            json!({}),
+            json!({"exposedPorts": ["8080/tcp", "3000/tcp"]}),
+            json!({"exposedPorts": ["53/udp"]}),
+            json!({"exposedPorts": ["3000/tcp"],
+                "latestImage": "zot.zot.svc:5000/lab/checkout:main-2-aaaaaaa"}),
+        ] {
+            let wrong = judged(REFUSED, LONG_AGO, &[build(&extra)]);
+            assert_eq!(wrong.kind, DiagnosisKind::WrongPort, "{extra}");
+            assert_eq!(wrong.port_fix, None, "{extra}");
+            assert_eq!(wrong.fix.key, "diagnosis.wrongPort.fix.none", "{extra}");
+        }
+    }
+
+    #[test]
+    fn a_failed_build_says_why_as_far_as_the_builder_does() {
+        let service = checkout("", LONG_AGO);
+        let run = |extra: Value| -> ZeaburBuilderRun {
+            let mut value = json!({"name": "checkout-1", "build": "checkout", "phase": "Failed",
+                "tags": []});
+            if let (Some(fields), Some(extra)) = (value.as_object_mut(), extra.as_object()) {
+                fields.extend(extra.clone());
+            }
+            typed(value)
+        };
+        let why = |b: &Value, r: Option<Value>| {
+            let run = r.map(run);
+            build_failed(&service, &build(b), run.as_ref()).why.key
+        };
+        let refused = |url: &str| {
+            json!({"gitUrl": url, "credentials": {"name": "git", "own": true},
+                "problem": {"condition": "SourceReady", "reason": "AuthFailed", "lasting": true}})
+        };
+        assert_eq!(
+            why(&refused("git@github.com:a/b.git"), None),
+            "diagnosis.buildFailed.why.deployKey"
+        );
+        assert_eq!(
+            why(&refused("https://github.com/a/b"), None),
+            "diagnosis.buildFailed.why.token"
+        );
+        assert_eq!(
+            why(&json!({}), Some(json!({"reason": "OutOfMemory"}))),
+            "diagnosis.buildFailed.why.outOfMemory"
+        );
+        assert_eq!(why(&json!({}), None), "diagnosis.buildFailed.why.none");
+        let said = json!({"reason": "BuildFailed", "message": "exit code 1"});
+        assert_eq!(
+            build_failed(&service, &build(&json!({})), Some(&run(said)))
+                .why
+                .params["message"],
+            "exit code 1"
+        );
+    }
 }

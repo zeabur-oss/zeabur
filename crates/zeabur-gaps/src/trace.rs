@@ -1141,10 +1141,10 @@ fn ready(service: &Service) -> Hop {
 pub fn diagnoses(traces: &[RouteTrace], service: &Service) -> Vec<Diagnosis> {
     let mut out: Vec<Diagnosis> = Vec::new();
     for trace in traces {
-        let found = match trace.first_failure() {
-            Some(hop) => failed_hop(trace, hop, service),
-            None => domain_problem(trace, service),
-        };
+        let found = trace.first_failure().map_or_else(
+            || domain_problem(trace, service),
+            |hop| failed_hop(trace, hop, service),
+        );
         let Some(found) = found else {
             continue;
         };

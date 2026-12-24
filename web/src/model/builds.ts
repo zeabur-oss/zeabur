@@ -272,16 +272,6 @@ function troubleKind(problem: NonNullable<Build["problem"]>): SourceTrouble["as"
   return problem.condition === "BuilderReady" ? "builderMissing" : "sourceFailed"
 }
 
-/** The first words that say why a build failed: its own message, then the run's, then the
- * resource's. */
-export function failureText(build: Build | undefined, run: BuildRun | undefined) {
-  const problem = build ? buildProblem(build, run) : undefined
-  const ready = build?.conditions?.find((c) => c.type === "Ready")
-  return [problem?.message, run?.message, run?.reason, ready?.message, ready?.reason].find(
-    (text) => !!text,
-  )
-}
-
 const REASON_KEYS = {
   PlanFailed: "builds.reason.PlanFailed",
   SourceFailed: "builds.reason.SourceFailed",

@@ -263,8 +263,8 @@ impl<'a> Namespace<'a> {
         let severity = DiagnosisSeverity::of(service.status.health);
         let mut diagnoses = found.finish(runs, severity);
         let refused = workload.and_then(replica_failure);
-        let short = matches!(service.status.health, Health::Fail | Health::Warn);
-        if diagnoses.is_empty() && (short || refused.is_some()) {
+        let failing = matches!(service.status.health, Health::Fail | Health::Warn);
+        if diagnoses.is_empty() && (failing || refused.is_some()) {
             let spec = |pod: &str| {
                 self.pod(pod)
                     .and_then(|p| p.spec.as_ref())
@@ -1371,6 +1371,23 @@ fn replica_failure(workload: Workload<'_>) -> Option<&DeploymentCondition> {
         .find(|c| c.type_ == "ReplicaFailure" && c.status == "True")
 }
 
+/// The replicas that fail, else those not ready yet; one being deleted is neither.
+fn not_ready(service: &Service) -> Vec<&PodSummary> {
+    let of = |health: Health| -> Vec<&PodSummary> {
+        service
+            .pods
+            .iter()
+            .filter(|pod| pod.health == health && !pod.terminating)
+            .collect()
+    };
+    let failing = of(Health::Fail);
+    if failing.is_empty() {
+        of(Health::Warn)
+    } else {
+        failing
+    }
+}
+
 /// A service with too few ready replicas that nothing else explains: what was seen of its first
 /// replica that is not ready, and the newest event about that replica. With no such replica,
 /// `refused` says why the controller creates none.
@@ -1385,37 +1402,19 @@ fn unexplained<'e, 's>(
     let name = &service.workload.name;
     let reason = service.status.reason.as_deref();
     let stuck = service.status.word == StatusWord::RolloutStuck;
-    let of = |health: Health| -> Vec<&PodSummary> {
-        service
-            .pods
-            .iter()
-            .filter(|pod| pod.health == health && !pod.terminating)
-            .collect()
-    };
-    let mut affected = of(Health::Fail);
-    if affected.is_empty() {
-        affected = of(Health::Warn);
-    }
+    let affected = not_ready(service);
     let serving = service.pods.iter().filter(|pod| pod.ready).count();
     let first = affected.first();
     let refused = refused.filter(|_| first.is_none());
-    let desired = service.workload.replicas.map_or(0, |r| r.desired);
     let (variant, container, state) = match first {
         Some(pod) => seen(pod),
         None if refused.is_some() => ("replicaFailure", None, None),
-        None if serving > 0 => ("short", None, None),
         None => ("none", None, reason),
     };
     let mut cause = Message::new(&format!("diagnosis.unexplained.cause.{variant}"))
         .with("service", name)
         .with("stuck", stuck.to_string());
-    if variant == "short" {
-        cause = cause
-            .with("ready", serving.to_string())
-            .with("desired", desired.to_string());
-    }
-    let step = if variant == "short" { "none" } else { variant };
-    let mut fix = Message::new(&format!("diagnosis.unexplained.fix.{step}"))
+    let mut fix = Message::new(&format!("diagnosis.unexplained.fix.{variant}"))
         .with("service", name)
         .with("stuck", stuck.to_string());
     let mut evidence: Vec<Evidence> = affected
@@ -1451,18 +1450,10 @@ fn unexplained<'e, 's>(
             evidence.push(event.origin.clone().into());
         }
     } else if let Some(condition) = refused {
-        why = Message::new("diagnosis.unexplained.why.replicaFailure").with(
-            "message",
-            truncate(condition.message.as_deref().unwrap_or_default()),
-        );
-        evidence.push(
-            ObjectReference::field(
-                "Deployment",
-                name,
-                "status.conditions[type=ReplicaFailure]".to_owned(),
-            )
-            .into(),
-        );
+        let message = truncate(condition.message.as_deref().unwrap_or_default());
+        why = Message::new("diagnosis.unexplained.why.replicaFailure").with("message", message);
+        let field = "status.conditions[type=ReplicaFailure]".to_owned();
+        evidence.push(ObjectReference::field("Deployment", name, field).into());
         last_seen = condition.last_update_time.as_ref().map(|t| t.0);
     } else if let Some(event) = newest {
         why = Message::new("diagnosis.unexplained.why.event")
