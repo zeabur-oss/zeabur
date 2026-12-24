@@ -2744,6 +2744,7 @@ export const zhTW: Messages = {
   "gap.install": "安裝",
   "gap.setUpBackups": "設定備份",
   "gap.openSettings": "開啟設定",
+  "gap.createDatabase": "建立資料庫",
   "fix.resources": (container: string) => `為 ${container} 設定 CPU 和記憶體`,
   "fix.readiness": (container: string) => `為 ${container} 加上就緒檢查`,
   "fix.addVolume": (container, path) => `把 ${container} 的 ${path} 存到磁碟區`,

@@ -141,6 +141,14 @@ describe("fixLink", () => {
     expect(none).toBe(undefined)
   })
 
+  test("a database without an operator opens the form that creates one", () => {
+    const form = fixLink(gap({ id: "databases.create", params: { engine: "postgresql" } }), project)
+    expect(form).toMatchObject({
+      label: "gap.createDatabase",
+      link: { params: { project: "shop", what: "postgresql" } },
+    })
+  })
+
   test("a declined template opens the part of Settings that sets it by hand", () => {
     const named = fixLink(gap({ id: "probes.readiness", workload: api }), project)
     expect(named).toMatchObject({ label: "gap.openSettings", link: { hash: "health-checks" } })

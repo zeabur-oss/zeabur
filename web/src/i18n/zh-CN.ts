@@ -2736,6 +2736,7 @@ export const zhCN: Messages = {
   "gap.install": "安装",
   "gap.setUpBackups": "设置备份",
   "gap.openSettings": "打开设置",
+  "gap.createDatabase": "创建数据库",
   "fix.resources": (container: string) => `为 ${container} 设置 CPU 和内存`,
   "fix.readiness": (container: string) => `为 ${container} 添加就绪检查`,
   "fix.addVolume": (container, path) => `把 ${container} 的 ${path} 存到卷上`,

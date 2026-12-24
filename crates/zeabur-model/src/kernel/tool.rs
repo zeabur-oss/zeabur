@@ -17,3 +17,15 @@ pub enum Tool {
     /// Flux.
     Flux,
 }
+
+impl Tool {
+    /// Its display name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Helm => "Helm",
+            Self::ArgoCd => "Argo CD",
+            Self::Flux => "Flux",
+        }
+    }
+}
