@@ -3,13 +3,13 @@ import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { nodesQuery, recommendationsQuery, usageQuery } from "@/api/queries"
-import { rules } from "@/api/rules"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { usePlanner } from "@/components/plan/planner"
+import { NameRow } from "@/components/rename"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { memoryOf, millicoresOf, type Dimension } from "@/lib/amount"
 import { formatAgo } from "@/lib/format"
@@ -498,20 +498,10 @@ export function DisplayNameRow({ service }: { service: Service }) {
       : undefined,
   )
   return (
-    <SettingRow
-      label={t("part.display-name")}
-      hint={t("form.serviceNameHint")}
-      value={service.displayName ?? fallback}
-    >
-      <Input
-        size="sm"
-        aria-label={t("part.display-name")}
-        className="w-full sm:w-56"
-        value={value}
-        placeholder={fallback}
-        maxLength={rules["Change.setServiceDisplayName.displayName"].maxLength}
-        onChange={(event) => set(event.target.value)}
-      />
-    </SettingRow>
+    <NameRow
+      renaming={{ displayName: service.displayName, fallback }}
+      value={value}
+      onChange={set}
+    />
   )
 }

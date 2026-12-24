@@ -12,6 +12,7 @@ import {
   type Health,
   type Service,
 } from "@/model/service"
+import { storeTitle } from "@/model/rename"
 
 export type Row = { service: Service; database?: never } | { database: Database; service?: never }
 
@@ -24,7 +25,7 @@ export const rowKey = ({ service, database }: Row) =>
   database ? `database:${database.kind}/${database.name}` : serviceId(service)
 
 export const rowName = ({ service, database }: Row) =>
-  database ? database.name : serviceTitle(service)
+  database ? storeTitle(database) : serviceTitle(service)
 
 export const rowKind = ({ service, database }: Row) => (database ? database.kind : service.kind)
 

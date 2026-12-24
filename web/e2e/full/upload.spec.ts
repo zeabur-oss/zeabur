@@ -5,7 +5,7 @@ import { join } from "node:path"
 import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
-import { invite, member, signInAdmin, toast } from "./members.ts"
+import { deployForm, invite, member, signInAdmin, toast } from "./members.ts"
 
 // Upload a folder: a Developer picks a small folder with a Dockerfile, applies the plan, and the
 // folder goes up through Zeabur to the registry as an OCI artifact; Zeabur Builder builds it,
@@ -43,22 +43,17 @@ test("a Developer uploads a folder and the service runs it", async ({ page, brow
   const developer = await member(browser, developerLink, "e2e-upload-developer", zeabur)
   let made = false
   try {
-    await test.step("the Developer chooses the folder and applies the plan", async () => {
+    await test.step("the Developer chooses the folder and deploys it", async () => {
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
       await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
       await developer.getByRole("button", { name: /^Upload a folder/ }).click()
-      const drawer = developer.getByRole("dialog", { name: "Upload a folder" })
-      await drawer.locator("input[type=file][webkitdirectory]").setInputFiles(await folder())
-      await expect(drawer).toContainText("2 files")
-      await expect(drawer).toContainText("1 file left out")
-      await expect(drawer.getByRole("textbox", { name: "Name" })).toHaveValue(name)
-      await drawer.getByRole("combobox", { name: "Build with" }).click()
-      await developer.getByRole("option", { name: "Dockerfile", exact: true }).click()
-      await drawer.getByRole("textbox", { name: "Port" }).fill("80")
-      await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
-      const plan = developer.getByRole("dialog", { name: `Deploy ${name} from a folder` })
-      await expect(plan).toContainText("Build")
-      await plan.getByRole("button", { name: "Create", exact: true }).click()
+      const form = developer.getByRole("main")
+      await form.locator("input[type=file][webkitdirectory]").setInputFiles(await folder())
+      await expect(form).toContainText("2 files")
+      await expect(form).toContainText("1 file left out")
+      await expect(form.getByRole("textbox", { name: "Name" })).toHaveValue(name)
+      await form.getByRole("textbox", { name: "Port" }).fill("80")
+      await deployForm(developer)
       await expect(toast(developer, "Uploaded")).toBeVisible({ timeout: 120_000 })
       made = true
     })

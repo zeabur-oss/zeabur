@@ -20,34 +20,22 @@ When you finish this page, the **Projects** page has a new project you can deplo
 
 ## Create a project
 
-<Steps>
-<Step>
+1. On the **Projects** page, click **New project**.
+2. Enter `hello` in **Name**. The name in the cluster is shown below it. Click **Change** to use another one.
 
-### Enter a name
+   ![New project dialog with hello entered as the name](../images/shots/project-new.avif)
 
-On the **Projects** page, click **New project**. Enter `hello` in **Name**. **Display name** is optional. If you enter one, it appears in the interface instead of the name.
+3. Click **Create project**. The page to create the first service opens.
 
-![New project dialog with hello entered as the name](../images/shots/project-new.avif)
+You can call the project anything, such as "Online Shop". Its name in the cluster then becomes `online-shop`. When that name is in use, it gets a number, such as `online-shop-2`. For a name without Latin letters or digits, the form asks for the name in the cluster too.
 
-In the cluster, a project is a namespace, the space Kubernetes uses to keep a group of services apart. The project name is the namespace name, so you can't change it later. If a namespace with the same name already exists, the form prompts you to use it instead. See the [next section](#add-an-existing-namespace-to-zeabur-oss).
+In the cluster, a project is a namespace, the space Kubernetes uses to keep a group of services apart. The name in the cluster is the name of the namespace, so you can't change it later. To use a namespace that already exists, see the [next section](#add-an-existing-namespace-to-zeabur-oss).
 
-</Step>
-<Step>
+A new project has these settings:
 
-### Review and create
-
-Click **Review changes**. The screen lists what Zeabur OSS will do:
-
-- Create namespace `hello` with the project label. Its security level is `baseline`: services can run as root but can't access the host.
+- The namespace has the project label. Its security level is `baseline`: services can run as root but can't access the host.
 - Services that don't ask for one get no token for the Kubernetes API.
 - If the cluster has a namespace labeled `zeabur.com/platform: "true"`, Zeabur OSS also [isolates the project](#isolate-the-project-from-other-projects), so services in other projects can't connect to it.
-
-![Review screen before creating project hello, showing the namespace and security settings to create](../images/shots/project-new-review.avif)
-
-Click **Create**. The new project opens.
-
-</Step>
-</Steps>
 
 ## Add an existing namespace to Zeabur OSS
 

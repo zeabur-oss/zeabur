@@ -23,6 +23,7 @@ import {
   projectRank,
   readable,
   projectIcons,
+  projectNameFrom,
   projectTitle,
   restartsIn,
   standing,
@@ -211,6 +212,23 @@ describe("a new project's name", () => {
     expect(newProjectProblem("shop-", [])).toBe("invalid")
     expect(newProjectProblem("a".repeat(64), [])).toBe("long")
     expect(newProjectProblem("web", ["web"])).toBe("taken")
+  })
+})
+
+describe("the name in the cluster, made from what the project is called", () => {
+  test.each([
+    ["Online Shop", [], "online-shop"],
+    ["  Café & Bar!  ", [], "cafe-bar"],
+    ["線上商店 shop", [], "shop"],
+    ["Shop", ["shop", "shop-2"], "shop-3"],
+    ["線上商店", [], ""],
+  ])("%s", (title, taken, name) => {
+    expect(projectNameFrom(title, taken)).toBe(name)
+  })
+
+  test("a long one is still a name after its number", () => {
+    const long = projectNameFrom("a".repeat(80), [])
+    expect(newProjectProblem(projectNameFrom("a".repeat(80), [long]), [long])).toBeUndefined()
   })
 })
 

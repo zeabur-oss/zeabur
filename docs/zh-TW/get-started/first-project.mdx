@@ -9,13 +9,11 @@ description: 用一個公開的 Nginx 映像檔，從建立專案走到在瀏覽
 
 ## 建立專案
 
-打開**專案**，按**新增專案**，**名稱**填 `hello`。這個名稱也會是 Kubernetes Namespace 的名稱，建立後不能修改。
+打開**專案**，按**新增專案**，**名稱**填 `hello`。這也是專案在 Kubernetes 中的 Namespace 名稱，建立後不能修改。
 
 ![新增專案視窗，名稱填了 hello](../images/shots/project-new.avif)
 
-按**檢查變更**，畫面會列出 Zeabur 開源版準備做的事：建立 `hello` Namespace，加上專案標籤，並套用 Pod Security `baseline` 設定，允許容器以 root 執行，但禁止存取主機。確認沒問題就按**建立**。
-
-![建立專案 hello 前的確認畫面，說明會建立的 Namespace 與安全性設定](../images/shots/project-new-review.avif)
+按**建立專案**。Zeabur 開源版會建立 `hello` Namespace，加上專案標籤，並套用 Pod Security `baseline`，允許容器以 root 執行，但禁止存取主機。接著會進入建立服務的頁面。
 
 如果找不到**新增專案**，表示你的角色不能建立 Namespace。請管理員先建立專案並把你加進去，再從下一步開始。
 
@@ -25,28 +23,27 @@ description: 用一個公開的 Nginx 映像檔，從建立專案走到在瀏覽
 
 | 欄位 | 填入 |
 | --- | --- |
-| **映像檔** | `docker.io/nginxinc/nginx-unprivileged:1.30.5-alpine-slim` |
+| **映像檔** | `docker.io/nginxinc/nginx-unprivileged` |
+| **版本** | `1.30.5-alpine-slim` |
 | **名稱** | `web` |
-| **連接埠** | `8080` |
-| **公開網域** | 開啟，用建議的網址或你準備的網域 |
+| **公開到網際網路** | 開啟 |
+| **網域** | 用建議的網域或你準備的網域 |
 
-Zeabur 開源版讀出 `nginx-unprivileged` 以使用者 101 執行，會自動選**嚴格**，表單會說明選擇原因。這個映像檔監聽 `8080`。`nginx:latest` 也能執行，這時 Zeabur 開源版會選**相容**。建立前仍能自行切換。
+Zeabur 開源版讀出 `nginx-unprivileged` 以使用者 101 執行，**更多設定**的**安全性**會自動選**嚴格**，並說明選擇原因。`nginx:latest` 也能執行，這時 Zeabur 開源版會選**相容**。部署前仍能自行切換。
 
-填完映像檔後，表單會讀出映像檔宣告的連接埠，正常會自動帶入 `8080`。
+表單也會讀出映像檔宣告的連接埠 `8080`。讀不到時，才會請你填寫。
 
 ![部署映像檔表單，填好映像檔、名稱 web、讀到的連接埠 8080，並開啟公開網域](../images/shots/image-form.avif)
 
-## 檢查變更，再套用
+## 部署
 
-按**檢查變更**，確認副本數和網域。套用後會建立三個物件：
+表單旁的**將會建立**列出服務和網域。這時候叢集裡還沒有任何新東西，發現網域填錯，直接在表單改。確認無誤再按**部署**，會建立三個物件：
 
 - `web` Deployment，執行剛才的映像檔，1 個副本
 - `web` Service，把 `8080` 轉給容器
 - `web` Ingress，把你的網域導向 `web` Service
 
-![部署 web 的確認畫面顯示將啟動一個副本，並啟用公開網域](../images/shots/image-review.avif)
-
-這時候叢集裡還沒有任何新東西。發現網域填錯，就回到表單改。確認無誤再按**建立**，Zeabur 開源版會帶你到服務頁。
+接著 Zeabur 開源版會帶你到服務頁。
 
 ## 打開網址
 

@@ -1341,8 +1341,16 @@ fn state() -> State {
                     "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("pg")},
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie",
-                    "storage": {"size": "5Gi"}},
+                    "storage": {"size": "5Gi"},
+                    "plugins": [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                        "parameters": {"barmanObjectName": "pg-backups"}}]},
                 "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
+                    "conditions": [
+                        {"type": "ContinuousArchiving", "status": "True", "message": "",
+                            "reason": "ContinuousArchivingSuccess",
+                            "lastTransitionTime": minutes_ago(60 * 24 * 7)},
+                        {"type": "Ready", "status": "True", "message": "", "reason": "ClusterIsReady",
+                            "lastTransitionTime": minutes_ago(60 * 24 * 7)}],
                     "instanceNames": ["pg-1"],
                     "currentPrimary": "pg-1", "writeService": "pg-rw"}
             })),
@@ -1401,6 +1409,14 @@ fn state() -> State {
                 "metadata": {"name": "mysql-app-setup", "namespace": "lab"},
                 "status": {"conditions": [{"type": "Complete", "status": "True"}],
                     "completionTime": "2026-09-21T10:03:00Z"}
+            })),
+            from(json!({
+                "apiVersion": "batch/v1", "kind": "Job",
+                "metadata": {"name": "moco-backup-mysql-29356020", "namespace": "lab",
+                    "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
+                        "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000002",
+                        "controller": true}]},
+                "status": {"startTime": "2026-10-26T03:00:00Z", "completionTime": "2026-10-26T03:00:44Z"}
             })),
             from(json!({
                 "apiVersion": "batch/v1", "kind": "Job",
@@ -1528,6 +1544,7 @@ fn state() -> State {
         .chain(api_tokens())
         .chain(velero())
         .chain(k8up())
+        .chain(pg_backups())
         .chain(alerting())
         .chain(cluster_issuers())
         .chain(edited_chart())
@@ -1843,6 +1860,48 @@ fn k8up_served() -> Vec<ServedResource> {
     .collect()
 }
 
+/// The backups of lab's PostgreSQL: its log archived all the time, and one every night for a week.
+fn pg_backups() -> Vec<DynamicObject> {
+    // Last night at 02:00 UTC, seven hours before the time of the screenshots.
+    let nights_ago = |night: i64| 60 * (7 + 24 * night);
+    let labels = json!({"zeabur.com/database": "pg"});
+    let store = from(json!({
+        "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+        "metadata": {"name": "pg-backups", "namespace": "lab", "labels": labels,
+            "creationTimestamp": minutes_ago(nights_ago(7))},
+        "spec": {"retentionPolicy": "7d", "configuration": {
+            "destinationPath": "s3://acme-backups/lab/pg",
+            "endpointURL": "https://4f1c.r2.cloudflarestorage.com",
+            "s3Credentials": {
+                "accessKeyId": {"name": "pg-backups-s3", "key": "ACCESS_KEY_ID"},
+                "secretAccessKey": {"name": "pg-backups-s3", "key": "SECRET_ACCESS_KEY"}}}},
+        "status": {"serverRecoveryWindow": {"pg": {
+            "firstRecoverabilityPoint": minutes_ago(nights_ago(6)),
+            "lastSuccessfulBackupTime": minutes_ago(nights_ago(0))}}}
+    }));
+    let schedule = from(json!({
+        "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+        "metadata": {"name": "pg-scheduled", "namespace": "lab", "labels": labels},
+        "spec": {"schedule": "0 0 2 * * *", "cluster": {"name": "pg"}, "method": "plugin",
+            "pluginConfiguration": {"name": "barman-cloud.cloudnative-pg.io"}}
+    }));
+    let backup = |night: i64| {
+        let started = nights_ago(night);
+        from(json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": format!("pg-backups-{night}"), "namespace": "lab", "labels": labels,
+                "creationTimestamp": minutes_ago(started)},
+            "spec": {"cluster": {"name": "pg"}, "method": "plugin"},
+            "status": {"phase": "completed", "startedAt": minutes_ago(started),
+                "stoppedAt": minutes_ago(started - 2), "backupId": format!("backup-{night}")}
+        }))
+    };
+    [store, schedule]
+        .into_iter()
+        .chain((0..7).map(backup))
+        .collect()
+}
+
 /// A nightly schedule of shop's Redis volume, kept 7 days and 4 weeks; last night's backup
 /// failed, the one before succeeded. Its snapshots can be restored, and one was restored into a
 /// new volume.
@@ -1910,7 +1969,8 @@ fn k8up() -> Vec<DynamicObject> {
             "spec": {"backend": backend, "snapshot": "3f9a6c1e7b2d4a58",
                 "restoreMethod": {"folder": {"claimName": "data-redis-0-copy"}}},
             "status": {"conditions": [{"type": "Completed", "status": "True",
-                "reason": "Succeeded", "lastTransitionTime": minutes_ago(88)}]}
+                "reason": "Succeeded", "message": "the job succeeded",
+                "lastTransitionTime": minutes_ago(88)}]}
         })),
     ]
     .into_iter()
@@ -2526,6 +2586,14 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
     let (start, end, step) = (number("start"), number("end"), number("step").max(1));
     let promql = params.get("query").map_or("", String::as_str);
     let namespace = label(promql, "namespace=\"");
+    if promql.contains("service_request") {
+        return Ok(requests(
+            promql,
+            start,
+            number("end").max(number("time")),
+            step,
+        ));
+    }
     if route == zeabur_modules::prometheus_api::QUERY {
         let result: Vec<&Value> = DISKS
             .get()
@@ -2632,6 +2700,78 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
         })
         .collect();
     Ok(json!({"status": "success", "data": {"resultType": "matrix", "result": result}}))
+}
+
+/// The sample store's answers about requests: a daily curve, and a burst of 5xx with slower answers
+/// half an hour ago.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Unix seconds and indexes are far below 2^52"
+)]
+fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
+    let service = label(promql, "service=~\"");
+    let instant = |result: Value| json!({"status": "success", "data": {"resultType": "vector", "result": result}});
+    // The last minute counted: a minute shows up about two minutes late.
+    let counted = end - 120;
+    if promql.contains("timestamp(") {
+        return instant(json!([{"metric": {}, "value": [end, counted.to_string()]}]));
+    }
+    let per_minute = (hash(service) % 240 + 30) as f64;
+    let burst = |t: i64| (end - 36 * 60..end - 28 * 60).contains(&t);
+    if start == 0 {
+        return instant(json!([
+            {"metric": {"quantile": "0.5"}, "value": [end, "0.038"]},
+            {"metric": {"quantile": "0.95"}, "value": [end, "0.21"]},
+        ]));
+    }
+    let series = |label: &str, name: &str, value: &dyn Fn(i64, f64) -> f64| {
+        let mut noise = Noise::new(&format!("requests:{service}:{}", end - start));
+        let values: Vec<Value> = (start..=counted)
+            .step_by(usize::try_from(step).unwrap_or(1))
+            .map(|t| {
+                let daily = 0.4_f64.mul_add(
+                    ((t % 86_400) as f64 / 86_400.0)
+                        .mul_add(std::f64::consts::TAU, -1.2)
+                        .sin(),
+                    1.0,
+                );
+                let wobble = noise.next().mul_add(0.3, 0.85);
+                json!([t, value(t, daily * wobble).to_string()])
+            })
+            .collect();
+        json!({"metric": {label: name}, "values": values})
+    };
+    let all = per_minute * (step as f64 / 60.0);
+    let result = if promql.contains("service_requests_counted") {
+        json!([series(
+            "namespace",
+            label(promql, "namespace=\""),
+            &|_, _| 1.0
+        )])
+    } else if promql.contains("service_requests{") {
+        json!([
+            series("code", "2xx", &|_, w| (all * w).round()),
+            series("code", "5xx", &|t, w| if burst(t) {
+                (all * w * 0.12).round()
+            } else {
+                0.0
+            }),
+        ])
+    } else {
+        json!([
+            series("quantile", "0.5", &|t, w| if burst(t) {
+                0.09
+            } else {
+                0.035
+            } * w),
+            series("quantile", "0.95", &|t, w| if burst(t) {
+                0.9
+            } else {
+                0.18
+            } * w),
+        ])
+    };
+    json!({"status": "success", "data": {"resultType": "matrix", "result": result}})
 }
 
 const GIB: u64 = 1 << 30;
@@ -3049,6 +3189,19 @@ fn s3_destinations(s: &mut State) {
                                  "zeabur.com/s3-destination-keys":
                                      "AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY"},
                              "resourceVersion": "22"},
+                "type": "Opaque"
+            })),
+            key_count: 3,
+        });
+    }
+    if let Some(lab) = s.objects.get_mut("lab") {
+        lab.secrets.push(SecretSummary {
+            secret: from(json!({
+                "metadata": {"name": "pg-backups-s3", "namespace": "lab", "labels": labels,
+                             "annotations": {
+                                 "zeabur.com/s3-destination-keys":
+                                     "ACCESS_KEY_ID,SECRET_ACCESS_KEY"},
+                             "resourceVersion": "23"},
                 "type": "Opaque"
             })),
             key_count: 3,
@@ -3681,6 +3834,45 @@ fn demo_repositories(installation: &str) -> Value {
     json!({"total_count": repositories.len(), "repositories": repositories})
 }
 
+/// The files of the demo's public repositories as GitHub's REST API lists them: `acme/web` has a
+/// `Dockerfile`, `acme/docs` has none, and any other repository is not found.
+fn repository_files() -> axum::Router {
+    use axum::extract::Path;
+    use axum::http::StatusCode;
+    use axum::routing::get;
+    use axum::{Json, Router};
+    use base64::Engine as _;
+
+    let content = base64::engine::general_purpose::STANDARD.encode("FROM nginx\nEXPOSE 3000\n");
+    Router::new()
+        .route(
+            "/repos/acme/{repository}/contents",
+            get(async |Path(repository): Path<String>| {
+                let file = match repository.as_str() {
+                    "web" => "Dockerfile",
+                    "docs" => "package.json",
+                    _ => return (StatusCode::NOT_FOUND, Json(json!({"message": "Not Found"}))),
+                };
+                (
+                    StatusCode::OK,
+                    Json(json!([{"name": file, "type": "file"}])),
+                )
+            }),
+        )
+        .route(
+            "/repos/acme/web/contents/Dockerfile",
+            get(async move || Json(json!({"content": content}))),
+        )
+}
+
+/// Serves `router` at the URL it answers with, on a port of its own.
+async fn served(router: axum::Router) -> std::io::Result<String> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    Ok(url)
+}
+
 /// GitHub's web pages and REST API as far as Zeabur uses them, at `http://127.0.0.1:<port>`.
 /// Nothing checks the App's JWT.
 async fn fake_github(installed: bool) -> std::io::Result<(String, Arc<FakeGitHub>)> {
@@ -3794,11 +3986,9 @@ async fn fake_github(installed: bool) -> std::io::Result<(String, Arc<FakeGitHub
                 ))
             }),
         )
-        .with_state(Arc::clone(&fake));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("http://{}", listener.local_addr()?);
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    Ok((url, fake))
+        .with_state(Arc::clone(&fake))
+        .merge(repository_files());
+    Ok((served(router).await?, fake))
 }
 
 /// Zeabur Builder's namespace, empty for the manifest flow.
@@ -3967,9 +4157,21 @@ async fn main() -> std::io::Result<()> {
             } else {
                 cluster.update(builder_system);
             }
-            Some(url)
+            let real = zeabur_api::settings::GitHubSettings::default();
+            zeabur_api::settings::GitHubSettings {
+                // Only the manifest flow opens GitHub's pages; the repositories are on github.com.
+                web_url: if mode == "installed" {
+                    real.web_url
+                } else {
+                    url.clone()
+                },
+                api_url: url,
+            }
         }
-        Err(_) => None,
+        Err(_) => zeabur_api::settings::GitHubSettings {
+            api_url: served(repository_files()).await?,
+            ..zeabur_api::settings::GitHubSettings::default()
+        },
     };
     kubelet(cluster.clone());
     upload_controller(cluster.clone(), fake_registry().await?);
@@ -3999,10 +4201,7 @@ async fn main() -> std::io::Result<()> {
         builds: zeabur_api::settings::BuildSettings {
             registry: Some("zot.zot.svc:5000".to_owned()),
         },
-        github: github.map_or_default(|url| zeabur_api::settings::GitHubSettings {
-            web_url: url.clone(),
-            api_url: url,
-        }),
+        github,
         ..zeabur_api::Settings::default()
     };
     let origin = settings.github.web_origin();

@@ -128,6 +128,9 @@ function autoUpdateSentence(t: Translate, service: string, update: Schemas.Updat
   }
 }
 
+const nameSentence = (t: Translate, name: string, displayName?: string | null) =>
+  displayName ? t("confirm.serviceName", name, displayName) : t("confirm.resetServiceName", name)
+
 function scaleAction(t: Translate, replicas: number, changes: readonly Change[]): string {
   const count = changes.length
   if (changes.every((c) => c.op === "scale" && c.replicas === 0))
@@ -143,6 +146,7 @@ export const workloadOps: OpsOf<
   | "image"
   | "autoUpdate"
   | "setServiceDisplayName"
+  | "setRootDisplayName"
   | "group"
   | "resources"
   | "probe"
@@ -204,10 +208,11 @@ export const workloadOps: OpsOf<
     },
   },
   setServiceDisplayName: {
-    sentence: (t, c) =>
-      c.displayName
-        ? t("confirm.serviceName", c.workload.name, c.displayName)
-        : t("confirm.resetServiceName", c.workload.name),
+    sentence: (t, c) => nameSentence(t, c.workload.name, c.displayName),
+    action: (t) => t("action.save"),
+  },
+  setRootDisplayName: {
+    sentence: (t, c) => nameSentence(t, c.name, c.displayName),
     action: (t) => t("action.save"),
   },
   group: {

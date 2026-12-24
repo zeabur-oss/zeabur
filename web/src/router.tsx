@@ -22,6 +22,7 @@ import { route as home } from "@/routes/home.route"
 import { route as members } from "@/routes/members.route"
 import { route as objectStorage } from "@/routes/object-storage/page.route"
 import { route as problem } from "@/routes/problem.route"
+import { route as createForm } from "@/routes/project/create-form.route"
 import { route as createObjects } from "@/routes/project/create.route"
 import { route as createService } from "@/routes/project/create-service.route"
 import { route as createTemplate } from "@/routes/project/create-template.route"
@@ -96,6 +97,7 @@ export const router = createRouter({
     objects,
     createService,
     createTemplate,
+    createForm,
     createObjects,
     projectSettings,
     service,

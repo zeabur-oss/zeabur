@@ -431,7 +431,7 @@ pub(crate) async fn inspect(
 
 /// Refused unless kube-apiserver says the person may create Deployments in `project`, so only
 /// someone who may deploy there makes Zeabur read a registry.
-async fn may_deploy(cluster: &dyn Cluster, project: &str) -> Result<(), ApiError> {
+pub(crate) async fn may_deploy(cluster: &dyn Cluster, project: &str) -> Result<(), ApiError> {
     let right = Denied::new("create", "apps", "deployments", Some(project), None);
     match cluster.review_access(&right).await {
         Ok(true) => Ok(()),

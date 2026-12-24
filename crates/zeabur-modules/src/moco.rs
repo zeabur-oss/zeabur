@@ -49,6 +49,7 @@ use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Status}
 
 use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
@@ -319,6 +320,7 @@ fn backups_of(
         schedules,
         runs,
         stored,
+        standing: Standing::default(),
         recovery_window: None,
         archive_failure: None,
         errors,
@@ -401,6 +403,8 @@ pub fn database(
         password_key: WRITABLE_KEY.to_owned(),
     });
     Ok(Database {
+        display_name: databases::display_name(&object.metadata),
+        provenance: zeabur_graph::provenance(&object.metadata),
         group: None,
         origin: zeabur_model::ObjectReference::complete(
             "moco.cybozu.com/v1beta2",
@@ -461,10 +465,11 @@ pub fn database(
             &jobs,
             gaps.into_iter().flatten().collect(),
         ),
+        backup_abilities: None,
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(&object.metadata),
+        restored: databases::restored(&object.metadata, state),
         unmanaged: false,
         errors: Vec::new(),
         name,

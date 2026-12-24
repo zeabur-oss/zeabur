@@ -1355,6 +1355,59 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     }
 
+    /// Given a PostgreSQL database, when it is named, then only the display-name annotation of its
+    /// `Cluster` changes and the list shows the name; one Argo CD manages is refused, and so is an
+    /// object that is neither a database nor an object store.
+    #[tokio::test]
+    async fn a_database_is_named_on_its_own_object() {
+        let cluster = cluster();
+        with_postgres(&cluster);
+        let app = app(&cluster);
+        let rename = |resource: Value, name: &str, to: &str| json!([{"op": "setRootDisplayName", "resource": resource, "name": name, "displayName": to}]);
+        let named = async || {
+            let (_, list) = send(&app, "GET", "/api/v1/projects/shop/databases", None).await;
+            let pg = list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["name"] == "pg")
+                .cloned();
+            pg.unwrap()["displayName"].clone()
+        };
+        let planned =
+            crate::common::planned_and_applied(&app, "shop", rename(clusters(), "pg", " Orders "))
+                .await;
+        let changes = &planned["objects"][0]["changes"];
+        assert_eq!(changes.as_array().unwrap().len(), 1, "{planned}");
+        assert_eq!(
+            changes[0]["path"],
+            "metadata.annotations.zeabur.com/display-name"
+        );
+        assert_eq!(named().await, "Orders");
+        crate::common::planned_and_applied(&app, "shop", rename(clusters(), "pg", "")).await;
+        assert_eq!(named().await, Value::Null);
+
+        let refused = async |resource: Value, name: &str| {
+            let body = json!({"changes": rename(resource, name, "Orders")});
+            post(app.clone(), "/api/v1/projects/shop/plan", &body)
+                .await
+                .0
+        };
+        assert_eq!(
+            refused(deployments(), "web").await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                object.metadata.labels = Some(BTreeMap::from([(
+                    "argocd.argoproj.io/instance".to_owned(),
+                    "shop".to_owned(),
+                )]));
+            }
+        });
+        assert_eq!(refused(clusters(), "pg").await, StatusCode::CONFLICT);
+    }
+
     /// web and worker, each with a uid; web alone reads the ConfigMap flags.
     fn with_flags(cluster: &MemoryCluster) {
         cluster.update(|s| {

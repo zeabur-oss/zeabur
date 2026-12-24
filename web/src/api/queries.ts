@@ -800,6 +800,21 @@ export const historyQuery = (
     refetchIntervalInBackground: false,
   })
 
+export const requestsQuery = (
+  project: string,
+  kind: string,
+  name: string,
+  range: Schemas.PrometheusRange,
+) =>
+  queryOptions({
+    queryKey: ["project", project, "requests", kind, name, range],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceRequests(project, kind.toLowerCase(), name, { range }, { signal }),
+    staleTime: range === "1h" ? 10_000 : 5 * 60_000,
+    refetchInterval: range === "1h" ? 30_000 : false,
+    refetchIntervalInBackground: false,
+  })
+
 export const logHistoryQuery = (
   project: string,
   kind: string,
@@ -851,6 +866,28 @@ export const imageInspectionQuery = (project: string, body: Schemas.InspectReque
   queryOptions({
     queryKey: ["project", project, "image", body],
     queryFn: async ({ signal }) => await zeabur.inspectImage(project, body, { signal }),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+
+/** A Compose file as the services it describes. Kept only while its form is open, as the files may
+ * hold passwords. */
+export const composeConversionQuery = (project: string, body: Schemas.ComposeRequest) =>
+  queryOptions({
+    queryKey: ["compose", project, body],
+    queryFn: async ({ signal }) => await zeabur.convertCompose(project, body, { signal }),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+
+/** Whether a public repository's folder has a `Dockerfile` and the ports it declares; no
+ * `dockerfile` in the answer when the server could not look. A `POST`, since an address may hold a
+ * token. */
+export const sourceInspectionQuery = (project: string, body: Schemas.InspectSourceRequest) =>
+  queryOptions({
+    queryKey: ["project", project, "git-source", body],
+    queryFn: async ({ signal }) => await zeabur.inspectGitSource(project, body, { signal }),
     staleTime: 5 * 60_000,
     retry: false,
   })
