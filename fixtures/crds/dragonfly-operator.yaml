@@ -52,7 +52,10 @@ spec:
           metadata:
             type: object
           spec:
-            description: DragonflySpec defines the desired state of Dragonfly
+            description: |-
+              DragonflySpec defines the desired state of Dragonfly.
+              An empty podManagementPolicy is treated as OrderedReady, so updates to an
+              existing instance are still accepted when the field was left unset.
             properties:
               aclFromSecret:
                 description: (Optional) Acl file Secret to pass to the container
@@ -145,7 +148,9 @@ spec:
                                 description: Selects a key of a ConfigMap.
                                 properties:
                                   key:
-                                    description: The key to select.
+                                    description: |-
+                                      The key to select from the ConfigMap's Data field.
+                                      Keys in the BinaryData field are not currently propagated to container env vars.
                                     type: string
                                   name:
                                     default: ""
@@ -415,6 +420,11 @@ spec:
                                     Number must be in the range 1 to 65535.
                                     Name must be an IANA_SVC_NAME.
                                   x-kubernetes-int-or-string: true
+                                protocol:
+                                  description: |-
+                                    Protocol selects the wire protocol for the probe connection.
+                                    Nil defaults to HTTP/1.1.
+                                  type: string
                                 scheme:
                                   description: |-
                                     Scheme to use for connecting to the host.
@@ -528,6 +538,11 @@ spec:
                                     Number must be in the range 1 to 65535.
                                     Name must be an IANA_SVC_NAME.
                                   x-kubernetes-int-or-string: true
+                                protocol:
+                                  description: |-
+                                    Protocol selects the wire protocol for the probe connection.
+                                    Nil defaults to HTTP/1.1.
+                                  type: string
                                 scheme:
                                   description: |-
                                     Scheme to use for connecting to the host.
@@ -610,6 +625,13 @@ spec:
                         grpc:
                           description: GRPC specifies a GRPC HealthCheckRequest.
                           properties:
+                            mode:
+                              description: |-
+                                mode specifies the connection mode for the gRPC health probe.
+                                Set to "TLS" to use TLS without certificate verification.
+                                Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                If not specified, the probe uses a plaintext (insecure) connection.
+                              type: string
                             port:
                               description: Port number of the gRPC service. Number
                                 must be in the range 1 to 65535.
@@ -667,6 +689,11 @@ spec:
                                 Number must be in the range 1 to 65535.
                                 Name must be an IANA_SVC_NAME.
                               x-kubernetes-int-or-string: true
+                            protocol:
+                              description: |-
+                                Protocol selects the wire protocol for the probe connection.
+                                Nil defaults to HTTP/1.1.
+                              type: string
                             scheme:
                               description: |-
                                 Scheme to use for connecting to the host.
@@ -822,6 +849,13 @@ spec:
                         grpc:
                           description: GRPC specifies a GRPC HealthCheckRequest.
                           properties:
+                            mode:
+                              description: |-
+                                mode specifies the connection mode for the gRPC health probe.
+                                Set to "TLS" to use TLS without certificate verification.
+                                Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                If not specified, the probe uses a plaintext (insecure) connection.
+                              type: string
                             port:
                               description: Port number of the gRPC service. Number
                                 must be in the range 1 to 65535.
@@ -879,6 +913,11 @@ spec:
                                 Number must be in the range 1 to 65535.
                                 Name must be an IANA_SVC_NAME.
                               x-kubernetes-int-or-string: true
+                            protocol:
+                              description: |-
+                                Protocol selects the wire protocol for the probe connection.
+                                Nil defaults to HTTP/1.1.
+                              type: string
                             scheme:
                               description: |-
                                 Scheme to use for connecting to the host.
@@ -1332,6 +1371,13 @@ spec:
                         grpc:
                           description: GRPC specifies a GRPC HealthCheckRequest.
                           properties:
+                            mode:
+                              description: |-
+                                mode specifies the connection mode for the gRPC health probe.
+                                Set to "TLS" to use TLS without certificate verification.
+                                Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                If not specified, the probe uses a plaintext (insecure) connection.
+                              type: string
                             port:
                               description: Port number of the gRPC service. Number
                                 must be in the range 1 to 65535.
@@ -1389,6 +1435,11 @@ spec:
                                 Number must be in the range 1 to 65535.
                                 Name must be an IANA_SVC_NAME.
                               x-kubernetes-int-or-string: true
+                            protocol:
+                              description: |-
+                                Protocol selects the wire protocol for the probe connection.
+                                Nil defaults to HTTP/1.1.
+                              type: string
                             scheme:
                               description: |-
                                 Scheme to use for connecting to the host.
@@ -1528,10 +1579,21 @@ spec:
                         description: VolumeMount describes a mounting of a Volume
                           within a container.
                         properties:
-                          mountPath:
+                          bindMountOptions:
                             description: |-
-                              Path within the container at which the volume should be mounted.  Must
-                              not contain ':'.
+                              bindMountOptions is the list of additional bind mount options to apply when
+                              mounting this volume into the container. Allowed values are noexec,
+                              nodev, and nosuid. These are Linux mount options and have no effect on
+                              Windows nodes.
+                              This field is not supported with image volumes.
+                              This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+                            items:
+                              type: string
+                            type: array
+                            x-kubernetes-list-type: set
+                          mountPath:
+                            description: Path within the container at which the volume
+                              should be mounted.
                             type: string
                           mountPropagation:
                             description: |-
@@ -1597,6 +1659,84 @@ spec:
                         Cannot be updated.
                       type: string
                   required:
+                  - name
+                  type: object
+                type: array
+              additionalVolumeMounts:
+                description: |-
+                  (Optional) Additional volume mounts to add to the Dragonfly main container.
+                  Pair with additionalVolumes to mount an extra volume — e.g. back the snapshot
+                  dir with an emptyDir. Replace mount on name collision.
+                items:
+                  description: VolumeMount describes a mounting of a Volume within
+                    a container.
+                  properties:
+                    bindMountOptions:
+                      description: |-
+                        bindMountOptions is the list of additional bind mount options to apply when
+                        mounting this volume into the container. Allowed values are noexec,
+                        nodev, and nosuid. These are Linux mount options and have no effect on
+                        Windows nodes.
+                        This field is not supported with image volumes.
+                        This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
+                    mountPath:
+                      description: Path within the container at which the volume should
+                        be mounted.
+                      type: string
+                    mountPropagation:
+                      description: |-
+                        mountPropagation determines how mounts are propagated from the host
+                        to container and the other way around.
+                        When not set, MountPropagationNone is used.
+                        This field is beta in 1.10.
+                        When RecursiveReadOnly is set to IfPossible or to Enabled, MountPropagation must be None or unspecified
+                        (which defaults to None).
+                      type: string
+                    name:
+                      description: This must match the Name of a Volume.
+                      type: string
+                    readOnly:
+                      description: |-
+                        Mounted read-only if true, read-write otherwise (false or unspecified).
+                        Defaults to false.
+                      type: boolean
+                    recursiveReadOnly:
+                      description: |-
+                        RecursiveReadOnly specifies whether read-only mounts should be handled
+                        recursively.
+
+                        If ReadOnly is false, this field has no meaning and must be unspecified.
+
+                        If ReadOnly is true, and this field is set to Disabled, the mount is not made
+                        recursively read-only.  If this field is set to IfPossible, the mount is made
+                        recursively read-only, if it is supported by the container runtime.  If this
+                        field is set to Enabled, the mount is made recursively read-only if it is
+                        supported by the container runtime, otherwise the pod will not be started and
+                        an error will be generated to indicate the reason.
+
+                        If this field is set to IfPossible or Enabled, MountPropagation must be set to
+                        None (or be unspecified, which defaults to None).
+
+                        If this field is not specified, it is treated as an equivalent of Disabled.
+                      type: string
+                    subPath:
+                      description: |-
+                        Path within the volume from which the container's volume should be mounted.
+                        Defaults to "" (volume's root).
+                      type: string
+                    subPathExpr:
+                      description: |-
+                        Expanded path within the volume from which the container's volume should be mounted.
+                        Behaves similarly to SubPath but environment variable references $(VAR_NAME) are expanded using the container's environment.
+                        Defaults to "" (volume's root).
+                        SubPathExpr and SubPath are mutually exclusive.
+                      type: string
+                  required:
+                  - mountPath
                   - name
                   type: object
                 type: array
@@ -1817,6 +1957,13 @@ spec:
                             mode, like fsGroup, and the result can be other mode bits set.
                           format: int32
                           type: integer
+                        defaultUser:
+                          description: |-
+                            defaultUser is Optional: The owner UID of the created files by default.
+                            The defaultUser field is only used as a fallback when the item-level user field is unset.
+                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                          format: int64
+                          type: integer
                         items:
                           description: |-
                             items if unspecified, each key-value pair in the Data field of the referenced
@@ -1849,6 +1996,13 @@ spec:
                                   May not contain the path element '..'.
                                   May not start with the string '..'.
                                 type: string
+                              user:
+                                description: |-
+                                  user is Optional: The owner UID of the created file.
+                                  If specified, the item-level user field takes precedence over defaultUser.
+                                  (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                format: int64
+                                type: integer
                             required:
                             - key
                             - path
@@ -1935,6 +2089,13 @@ spec:
                             mode, like fsGroup, and the result can be other mode bits set.
                           format: int32
                           type: integer
+                        defaultUser:
+                          description: |-
+                            defaultUser is Optional: The owner UID of the created files by default.
+                            The defaultUser field is only used as a fallback when the item-level user field is unset.
+                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                          format: int64
+                          type: integer
                         items:
                           description: Items is a list of downward API volume file
                           items:
@@ -1999,6 +2160,13 @@ spec:
                                 - resource
                                 type: object
                                 x-kubernetes-map-type: atomic
+                              user:
+                                description: |-
+                                  user is Optional: The owner UID of the created file.
+                                  If specified, the item-level user field takes precedence over defaultUser.
+                                  (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                format: int64
+                                type: integer
                             required:
                             - path
                             type: object
@@ -2017,6 +2185,18 @@ spec:
                             Must be an empty string (default) or Memory.
                             More info: https://kubernetes.io/docs/concepts/storage/volumes#emptydir
                           type: string
+                        mode:
+                          description: |-
+                            mode specifies the permission bits for the emptyDir directory, in numeric
+                            notation (e.g., 0755, 01777). Must be a value between 0000 and 01777.
+                            If not specified, defaults to 0777.
+                            This might be in conflict with other options that affect the file
+                            mode, like fsGroup. If fsGroup is specified, the fsGroup permissions
+                            will override the mode specified here.
+                            This field has no effect on Windows.
+                            This field is alpha and requires EmptyDirVolumeMode featuregate to be enabled.
+                          format: int32
+                          type: integer
                         sizeLimit:
                           anyOf:
                           - type: integer
@@ -2110,8 +2290,8 @@ spec:
                                     * An existing PVC (PersistentVolumeClaim)
                                     If the provisioner or an external controller can support the specified data source,
                                     it will create a new volume based on the contents of the specified data source.
-                                    When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                                    and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                                    dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                                    copied to dataSource when dataSourceRef.namespace is not specified.
                                     If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                                   properties:
                                     apiGroup:
@@ -2156,7 +2336,6 @@ spec:
                                       specified.
                                     * While dataSource only allows local objects, dataSourceRef allows objects
                                       in any namespaces.
-                                    (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                                     (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                                   properties:
                                     apiGroup:
@@ -2723,6 +2902,13 @@ spec:
                             mode, like fsGroup, and the result can be other mode bits set.
                           format: int32
                           type: integer
+                        defaultUser:
+                          description: |-
+                            defaultUser is Optional: The owner UID of the created files by default.
+                            The defaultUser field is only used as a fallback when the item-level user field is unset.
+                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                          format: int64
+                          type: integer
                         sources:
                           description: |-
                             sources is the list of volume projections. Each entry in this list
@@ -2822,6 +3008,13 @@ spec:
                                       Mutually-exclusive with name.  The contents of all selected
                                       ClusterTrustBundles will be unified and deduplicated.
                                     type: string
+                                  user:
+                                    description: |-
+                                      user is Optional: The owner UID of the created file.
+                                      If specified, the item-level user field takes precedence over defaultUser.
+                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                    format: int64
+                                    type: integer
                                 required:
                                 - path
                                 type: object
@@ -2862,6 +3055,13 @@ spec:
                                             May not contain the path element '..'.
                                             May not start with the string '..'.
                                           type: string
+                                        user:
+                                          description: |-
+                                            user is Optional: The owner UID of the created file.
+                                            If specified, the item-level user field takes precedence over defaultUser.
+                                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                          format: int64
+                                          type: integer
                                       required:
                                       - key
                                       - path
@@ -2957,6 +3157,13 @@ spec:
                                           - resource
                                           type: object
                                           x-kubernetes-map-type: atomic
+                                        user:
+                                          description: |-
+                                            user is Optional: The owner UID of the created file.
+                                            If specified, the item-level user field takes precedence over defaultUser.
+                                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                          format: int64
+                                          type: integer
                                       required:
                                       - path
                                       type: object
@@ -3064,6 +3271,13 @@ spec:
                                     description: Kubelet's generated CSRs will be
                                       addressed to this signer.
                                     type: string
+                                  user:
+                                    description: |-
+                                      user is Optional: The owner UID of the created file.
+                                      If specified, the item-level user field takes precedence over defaultUser.
+                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                    format: int64
+                                    type: integer
                                   userAnnotations:
                                     additionalProperties:
                                       type: string
@@ -3123,6 +3337,13 @@ spec:
                                             May not contain the path element '..'.
                                             May not start with the string '..'.
                                           type: string
+                                        user:
+                                          description: |-
+                                            user is Optional: The owner UID of the created file.
+                                            If specified, the item-level user field takes precedence over defaultUser.
+                                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                          format: int64
+                                          type: integer
                                       required:
                                       - key
                                       - path
@@ -3170,6 +3391,13 @@ spec:
                                       path is the path relative to the mount point of the file to project the
                                       token into.
                                     type: string
+                                  user:
+                                    description: |-
+                                      user is Optional: The owner UID of the created file.
+                                      If specified, the item-level user field takes precedence over defaultUser.
+                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                    format: int64
+                                    type: integer
                                 required:
                                 - path
                                 type: object
@@ -3376,6 +3604,13 @@ spec:
                             mode, like fsGroup, and the result can be other mode bits set.
                           format: int32
                           type: integer
+                        defaultUser:
+                          description: |-
+                            defaultUser is Optional: The owner UID of the created files by default.
+                            The defaultUser field is only used as a fallback when the item-level user field is unset.
+                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                          format: int64
+                          type: integer
                         items:
                           description: |-
                             items If unspecified, each key-value pair in the Data field of the referenced
@@ -3408,6 +3643,13 @@ spec:
                                   May not contain the path element '..'.
                                   May not start with the string '..'.
                                 type: string
+                              user:
+                                description: |-
+                                  user is Optional: The owner UID of the created file.
+                                  If specified, the item-level user field takes precedence over defaultUser.
+                                  (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                format: int64
+                                type: integer
                             required:
                             - key
                             - path
@@ -4455,6 +4697,345 @@ spec:
                     - key
                     type: object
                     x-kubernetes-map-type: atomic
+                  ldap:
+                    description: |-
+                      (Optional) Authenticate clients against an LDAP directory. The operator
+                      adds an auth sidecar container to every Dragonfly pod and makes Dragonfly
+                      delegate AUTH to it.
+                      Requires a Dragonfly image that supports the --auth_validate flags.
+                    properties:
+                      groupMappings:
+                        description: |-
+                          (Optional) Maps LDAP groups to Dragonfly ACL users. When set, a user is
+                          authenticated as the aclUser of the first mapping whose group it is a
+                          member of, and rejected when no mapping matches. When unset, the LDAP
+                          username is used as the ACL user.
+                        items:
+                          description: LDAPGroupMapping maps the members of an LDAP
+                            group to a Dragonfly ACL user.
+                          properties:
+                            aclUser:
+                              description: Dragonfly ACL user the members of the group
+                                are authenticated as.
+                              minLength: 1
+                              type: string
+                            groupDN:
+                              description: DN of the LDAP group.
+                              minLength: 1
+                              type: string
+                          required:
+                          - aclUser
+                          - groupDN
+                          type: object
+                        type: array
+                      groupSearchAttribute:
+                        description: |-
+                          (Optional) Group attribute compared with the DN of the user.
+                          Defaults to member.
+                        type: string
+                      groupSearchBaseDN:
+                        description: (Optional) Base DN of the group search. Required
+                          with groupMappings.
+                        type: string
+                      groupSearchDNAttribute:
+                        description: (Optional) Attribute holding the DN of a group
+                          entry. Defaults to entryDN.
+                        type: string
+                      groupSearchFilter:
+                        description: |-
+                          (Optional) LDAP filter that group entries must match.
+                          Defaults to (objectClass=*).
+                        type: string
+                      groupSearchScope:
+                        description: (Optional) Scope of the group search. Defaults
+                          to sub.
+                        enum:
+                        - base
+                        - one
+                        - sub
+                        type: string
+                      http:
+                        description: (Optional) Settings of the HTTP server Dragonfly
+                          sends AUTH requests to.
+                        properties:
+                          idleTimeout:
+                            description: |-
+                              (Optional) Time an idle keep-alive connection is kept open.
+                              Defaults to 10s.
+                            type: string
+                            x-kubernetes-validations:
+                            - message: must be greater than zero
+                              rule: duration(self) > duration('0s')
+                          readHeaderTimeout:
+                            description: (Optional) Time allowed to read the request
+                              headers. Defaults to 5s.
+                            type: string
+                            x-kubernetes-validations:
+                            - message: must be greater than zero
+                              rule: duration(self) > duration('0s')
+                          readTimeout:
+                            description: (Optional) Time allowed to read the whole
+                              request. Defaults to 10s.
+                            type: string
+                            x-kubernetes-validations:
+                            - message: must be greater than zero
+                              rule: duration(self) > duration('0s')
+                          shutdownTimeout:
+                            description: |-
+                              (Optional) Time allowed for in-flight requests to finish on shutdown.
+                              Defaults to 10s.
+                            type: string
+                            x-kubernetes-validations:
+                            - message: must be greater than zero
+                              rule: duration(self) > duration('0s')
+                          writeTimeout:
+                            description: (Optional) Time allowed to write the response.
+                              Defaults to 10s.
+                            type: string
+                            x-kubernetes-validations:
+                            - message: must be greater than zero
+                              rule: duration(self) > duration('0s')
+                        type: object
+                      image:
+                        description: |-
+                          (Optional) Image of the auth sidecar container. Defaults to the image
+                          published with the operator release,
+                          ghcr.io/dragonflydb/operator-auth-sidecar:<operator version>.
+                        type: string
+                      resources:
+                        description: (Optional) Auth sidecar container resource limits.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                      searchBindDN:
+                        description: DN the sidecar binds as to search for users and
+                          groups.
+                        minLength: 1
+                        type: string
+                      searchBindPasswordFromSecret:
+                        description: Password of searchBindDN, as a reference to a
+                          specific Secret key.
+                        properties:
+                          key:
+                            description: The key of the secret to select from.  Must
+                              be a valid secret key.
+                            type: string
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                          optional:
+                            description: Specify whether the Secret or its key must
+                              be defined
+                            type: boolean
+                        required:
+                        - key
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      servers:
+                        description: |-
+                          URLs of the LDAP servers, using the ldap:// or ldaps:// scheme.
+                          Exactly one server is supported.
+                        items:
+                          pattern: ^ldaps?://.+
+                          type: string
+                        maxItems: 1
+                        minItems: 1
+                        type: array
+                      timeoutConnection:
+                        description: (Optional) Timeout for connecting to the LDAP
+                          server. Defaults to 10s.
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must be greater than zero
+                          rule: duration(self) > duration('0s')
+                      timeoutLDAPOperation:
+                        description: (Optional) Time limit of an LDAP search, at least
+                          1s. Defaults to 10s.
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must be at least one second
+                          rule: duration(self) >= duration('1s')
+                      tlsCACertSecret:
+                        description: |-
+                          (Optional) PEM encoded CA certificate used to verify the LDAP server,
+                          as a reference to a specific Secret key. It is trusted in addition to
+                          the system roots.
+                        properties:
+                          key:
+                            description: The key of the secret to select from.  Must
+                              be a valid secret key.
+                            type: string
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                          optional:
+                            description: Specify whether the Secret or its key must
+                              be defined
+                            type: boolean
+                        required:
+                        - key
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      tlsCertSecret:
+                        description: |-
+                          (Optional) PEM encoded client certificate presented to the LDAP server,
+                          as a reference to a specific Secret key. Requires tlsKeySecret.
+                        properties:
+                          key:
+                            description: The key of the secret to select from.  Must
+                              be a valid secret key.
+                            type: string
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                          optional:
+                            description: Specify whether the Secret or its key must
+                              be defined
+                            type: boolean
+                        required:
+                        - key
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      tlsKeySecret:
+                        description: |-
+                          (Optional) PEM encoded private key of the client certificate, as a
+                          reference to a specific Secret key. Requires tlsCertSecret.
+                        properties:
+                          key:
+                            description: The key of the secret to select from.  Must
+                              be a valid secret key.
+                            type: string
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                          optional:
+                            description: Specify whether the Secret or its key must
+                              be defined
+                            type: boolean
+                        required:
+                        - key
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      useStartTLS:
+                        description: (Optional) Upgrade ldap:// connections with StartTLS.
+                        type: boolean
+                      userSearchAttribute:
+                        description: (Optional) Attribute compared with the username.
+                          Defaults to uid.
+                        type: string
+                      userSearchBaseDN:
+                        description: Base DN of the user search.
+                        minLength: 1
+                        type: string
+                      userSearchDNAttribute:
+                        description: (Optional) Attribute holding the DN of a user
+                          entry. Defaults to entryDN.
+                        type: string
+                      userSearchFilter:
+                        description: |-
+                          (Optional) LDAP filter that user entries must match.
+                          Defaults to (objectClass=*).
+                        type: string
+                      userSearchScope:
+                        description: (Optional) Scope of the user search. Defaults
+                          to sub.
+                        enum:
+                        - base
+                        - one
+                        - sub
+                        type: string
+                    required:
+                    - searchBindDN
+                    - searchBindPasswordFromSecret
+                    - servers
+                    - userSearchBaseDN
+                    type: object
+                    x-kubernetes-validations:
+                    - message: tlsCertSecret and tlsKeySecret must be set together
+                      rule: has(self.tlsCertSecret) == has(self.tlsKeySecret)
+                    - message: groupSearchBaseDN is required when groupMappings is
+                        set
+                      rule: '!has(self.groupMappings) || size(self.groupMappings)
+                        == 0 || (has(self.groupSearchBaseDN) && size(self.groupSearchBaseDN)
+                        > 0)'
                   passwordFromSecret:
                     description: (Optional) Dragonfly Password from Secret as a reference
                       to a specific key
@@ -4756,7 +5337,9 @@ spec:
                           description: Selects a key of a ConfigMap.
                           properties:
                             key:
-                              description: The key to select.
+                              description: |-
+                                The key to select from the ConfigMap's Data field.
+                                Keys in the BinaryData field are not currently propagated to container env vars.
                               type: string
                             name:
                               default: ""
@@ -4976,7 +5559,9 @@ spec:
                                 description: Selects a key of a ConfigMap.
                                 properties:
                                   key:
-                                    description: The key to select.
+                                    description: |-
+                                      The key to select from the ConfigMap's Data field.
+                                      Keys in the BinaryData field are not currently propagated to container env vars.
                                     type: string
                                   name:
                                     default: ""
@@ -5246,6 +5831,11 @@ spec:
                                     Number must be in the range 1 to 65535.
                                     Name must be an IANA_SVC_NAME.
                                   x-kubernetes-int-or-string: true
+                                protocol:
+                                  description: |-
+                                    Protocol selects the wire protocol for the probe connection.
+                                    Nil defaults to HTTP/1.1.
+                                  type: string
                                 scheme:
                                   description: |-
                                     Scheme to use for connecting to the host.
@@ -5359,6 +5949,11 @@ spec:
                                     Number must be in the range 1 to 65535.
                                     Name must be an IANA_SVC_NAME.
                                   x-kubernetes-int-or-string: true
+                                protocol:
+                                  description: |-
+                                    Protocol selects the wire protocol for the probe connection.
+                                    Nil defaults to HTTP/1.1.
+                                  type: string
                                 scheme:
                                   description: |-
                                     Scheme to use for connecting to the host.
@@ -5441,6 +6036,13 @@ spec:
                         grpc:
                           description: GRPC specifies a GRPC HealthCheckRequest.
                           properties:
+                            mode:
+                              description: |-
+                                mode specifies the connection mode for the gRPC health probe.
+                                Set to "TLS" to use TLS without certificate verification.
+                                Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                If not specified, the probe uses a plaintext (insecure) connection.
+                              type: string
                             port:
                               description: Port number of the gRPC service. Number
                                 must be in the range 1 to 65535.
@@ -5498,6 +6100,11 @@ spec:
                                 Number must be in the range 1 to 65535.
                                 Name must be an IANA_SVC_NAME.
                               x-kubernetes-int-or-string: true
+                            protocol:
+                              description: |-
+                                Protocol selects the wire protocol for the probe connection.
+                                Nil defaults to HTTP/1.1.
+                              type: string
                             scheme:
                               description: |-
                                 Scheme to use for connecting to the host.
@@ -5653,6 +6260,13 @@ spec:
                         grpc:
                           description: GRPC specifies a GRPC HealthCheckRequest.
                           properties:
+                            mode:
+                              description: |-
+                                mode specifies the connection mode for the gRPC health probe.
+                                Set to "TLS" to use TLS without certificate verification.
+                                Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                If not specified, the probe uses a plaintext (insecure) connection.
+                              type: string
                             port:
                               description: Port number of the gRPC service. Number
                                 must be in the range 1 to 65535.
@@ -5710,6 +6324,11 @@ spec:
                                 Number must be in the range 1 to 65535.
                                 Name must be an IANA_SVC_NAME.
                               x-kubernetes-int-or-string: true
+                            protocol:
+                              description: |-
+                                Protocol selects the wire protocol for the probe connection.
+                                Nil defaults to HTTP/1.1.
+                              type: string
                             scheme:
                               description: |-
                                 Scheme to use for connecting to the host.
@@ -6163,6 +6782,13 @@ spec:
                         grpc:
                           description: GRPC specifies a GRPC HealthCheckRequest.
                           properties:
+                            mode:
+                              description: |-
+                                mode specifies the connection mode for the gRPC health probe.
+                                Set to "TLS" to use TLS without certificate verification.
+                                Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                If not specified, the probe uses a plaintext (insecure) connection.
+                              type: string
                             port:
                               description: Port number of the gRPC service. Number
                                 must be in the range 1 to 65535.
@@ -6220,6 +6846,11 @@ spec:
                                 Number must be in the range 1 to 65535.
                                 Name must be an IANA_SVC_NAME.
                               x-kubernetes-int-or-string: true
+                            protocol:
+                              description: |-
+                                Protocol selects the wire protocol for the probe connection.
+                                Nil defaults to HTTP/1.1.
+                              type: string
                             scheme:
                               description: |-
                                 Scheme to use for connecting to the host.
@@ -6359,10 +6990,21 @@ spec:
                         description: VolumeMount describes a mounting of a Volume
                           within a container.
                         properties:
-                          mountPath:
+                          bindMountOptions:
                             description: |-
-                              Path within the container at which the volume should be mounted.  Must
-                              not contain ':'.
+                              bindMountOptions is the list of additional bind mount options to apply when
+                              mounting this volume into the container. Allowed values are noexec,
+                              nodev, and nosuid. These are Linux mount options and have no effect on
+                              Windows nodes.
+                              This field is not supported with image volumes.
+                              This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+                            items:
+                              type: string
+                            type: array
+                            x-kubernetes-list-type: set
+                          mountPath:
+                            description: Path within the container at which the volume
+                              should be mounted.
                             type: string
                           mountPropagation:
                             description: |-
@@ -6461,6 +7103,14 @@ spec:
               pdb:
                 description: (Optional) Dragonfly Pod Disruption Budget configuration
                 properties:
+                  enabled:
+                    description: |-
+                      (Optional) Whether the operator creates a PodDisruptionBudget for this
+                      instance. Defaults to true. Set false to manage disruption budgets
+                      outside the operator, for example one budget for the master pod and
+                      another for the replicas: the operator's budget selects every pod, and a
+                      pod selected by more than one budget cannot be evicted at all.
+                    type: boolean
                   maxUnavailable:
                     anyOf:
                     - type: integer
@@ -6483,6 +7133,40 @@ spec:
                 x-kubernetes-validations:
                 - message: minAvailable and maxUnavailable cannot be both set
                   rule: '!(has(self.minAvailable) && has(self.maxUnavailable))'
+              persistentVolumeClaimRetentionPolicy:
+                description: |-
+                  (Optional) PersistentVolumeClaimRetentionPolicy for StatefulSet PVCs.
+                  Controls whether PVCs are deleted when the StatefulSet is deleted or scaled down.
+                properties:
+                  whenDeleted:
+                    description: |-
+                      WhenDeleted specifies what happens to PVCs created from StatefulSet
+                      VolumeClaimTemplates when the StatefulSet is deleted. The default policy
+                      of `Retain` causes PVCs to not be affected by StatefulSet deletion. The
+                      `Delete` policy causes those PVCs to be deleted.
+                    type: string
+                  whenScaled:
+                    description: |-
+                      WhenScaled specifies what happens to PVCs created from StatefulSet
+                      VolumeClaimTemplates when the StatefulSet is scaled down. The default
+                      policy of `Retain` causes PVCs to not be affected by a scaledown. The
+                      `Delete` policy causes the associated PVCs for any excess pods above
+                      the replica count to be deleted.
+                    type: string
+                type: object
+              podManagementPolicy:
+                description: |-
+                  (Optional) podManagementPolicy of the Dragonfly StatefulSet.
+                  OrderedReady (default) starts and stops pods one at a time, in order.
+                  Parallel starts and stops pods at the same time, so a pod that cannot
+                  schedule does not block the rest of the instance from starting.
+                  This field is immutable. The API server rejects a change, and the
+                  operator leaves the existing StatefulSet policy in place. Delete and
+                  recreate the Dragonfly instance to change it.
+                enum:
+                - OrderedReady
+                - Parallel
+                type: string
               podMetadata:
                 description: (Optional) Labels and annotations to add to the Dragonfly
                   pods.
@@ -6590,11 +7274,8 @@ spec:
                       Eligible volumes are in-tree FibreChannel and iSCSI volumes, and all CSI volumes
                       whose CSI driver announces SELinux support by setting spec.seLinuxMount: true in their
                       CSIDriver instance. Other volumes are always re-labelled recursively.
-                      "MountOption" value is allowed only when SELinuxMount feature gate is enabled.
 
-                      If not specified and SELinuxMount feature gate is enabled, "MountOption" is used.
-                      If not specified and SELinuxMount feature gate is disabled, "MountOption" is used for ReadWriteOncePod volumes
-                      and "Recursive" for all other volumes.
+                      If not specified, "MountOption" is used.
 
                       This field affects only Pods that have SELinux label set, either in PodSecurityContext or in SecurityContext of all containers.
 
@@ -6866,8 +7547,8 @@ spec:
                           * An existing PVC (PersistentVolumeClaim)
                           If the provisioner or an external controller can support the specified data source,
                           it will create a new volume based on the contents of the specified data source.
-                          When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                          and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                          dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                          copied to dataSource when dataSourceRef.namespace is not specified.
                           If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                         properties:
                           apiGroup:
@@ -6910,7 +7591,6 @@ spec:
                             specified.
                           * While dataSource only allows local objects, dataSourceRef allows objects
                             in any namespaces.
-                          (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                           (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                         properties:
                           apiGroup:
@@ -7044,6 +7724,14 @@ spec:
                         type: string
                     type: object
                 type: object
+              terminationGracePeriodSeconds:
+                description: |-
+                  (Optional) Duration in seconds the Dragonfly pod needs to terminate gracefully.
+                  Raise it when the shutdown snapshot of a large dataset needs more than the
+                  Kubernetes default of 30 seconds. Defaults to the Kubernetes default when unset.
+                format: int64
+                minimum: 0
+                type: integer
               tiering:
                 description: (Optional) Dragonfly SSD Tiering configuration
                 properties:
@@ -7065,8 +7753,8 @@ spec:
                           * An existing PVC (PersistentVolumeClaim)
                           If the provisioner or an external controller can support the specified data source,
                           it will create a new volume based on the contents of the specified data source.
-                          When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                          and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                          dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                          copied to dataSource when dataSourceRef.namespace is not specified.
                           If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                         properties:
                           apiGroup:
@@ -7109,7 +7797,6 @@ spec:
                             specified.
                           * While dataSource only allows local objects, dataSourceRef allows objects
                             in any namespaces.
-                          (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                           (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                         properties:
                           apiGroup:
@@ -7474,6 +8161,13 @@ spec:
                   type: object
                 type: array
             type: object
+            x-kubernetes-validations:
+            - message: podManagementPolicy is immutable; delete and recreate the Dragonfly
+                instance to change it
+              rule: '(has(self.podManagementPolicy) && size(self.podManagementPolicy)
+                > 0 ? self.podManagementPolicy : ''OrderedReady'') == (has(oldSelf.podManagementPolicy)
+                && size(oldSelf.podManagementPolicy) > 0 ? oldSelf.podManagementPolicy
+                : ''OrderedReady'')'
           status:
             description: DragonflyStatus defines the observed state of Dragonfly
             properties:

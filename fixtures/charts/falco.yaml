@@ -28,10 +28,10 @@ metadata:
   name: falco
   namespace: falco
   labels:
-    helm.sh/chart: falco-9.2.1
+    helm.sh/chart: falco-9.2.2
     app.kubernetes.io/name: falco
     app.kubernetes.io/instance: falco
-    app.kubernetes.io/version: "0.45.1"
+    app.kubernetes.io/version: "0.45.2"
     app.kubernetes.io/managed-by: Helm
 
 ---
@@ -559,10 +559,10 @@ metadata:
   name: falco
   namespace: falco
   labels:
-    helm.sh/chart: falco-9.2.1
+    helm.sh/chart: falco-9.2.2
     app.kubernetes.io/name: falco
     app.kubernetes.io/instance: falco
-    app.kubernetes.io/version: "0.45.1"
+    app.kubernetes.io/version: "0.45.2"
     app.kubernetes.io/managed-by: Helm
 data:
   falco.yaml: |-
@@ -707,10 +707,10 @@ metadata:
   name: falco-falcoctl
   namespace: falco
   labels:
-    helm.sh/chart: falco-9.2.1
+    helm.sh/chart: falco-9.2.2
     app.kubernetes.io/name: falco
     app.kubernetes.io/instance: falco
-    app.kubernetes.io/version: "0.45.1"
+    app.kubernetes.io/version: "0.45.2"
     app.kubernetes.io/managed-by: Helm
 data:
   falcoctl.yaml: |-
@@ -730,7 +730,7 @@ data:
         pluginsDir: /plugins
         refs:
         - falco-rules:5
-        - ghcr.io/falcosecurity/plugins/plugin/container:0.7.5
+        - ghcr.io/falcosecurity/plugins/plugin/container:0.7.6
         resolveDeps: true
         rulesfilesDir: /rulesfiles
         stateDir: /artifactstate
@@ -875,10 +875,10 @@ metadata:
   name: falco
   namespace: falco
   labels:
-    helm.sh/chart: falco-9.2.1
+    helm.sh/chart: falco-9.2.2
     app.kubernetes.io/name: falco
     app.kubernetes.io/instance: falco
-    app.kubernetes.io/version: "0.45.1"
+    app.kubernetes.io/version: "0.45.2"
     app.kubernetes.io/managed-by: Helm
 spec:
   selector:
@@ -892,7 +892,7 @@ spec:
         app.kubernetes.io/name: falco
         app.kubernetes.io/instance: falco
       annotations:
-        checksum/config: fd70112de84999782d86cdf1e3e40f4973d8bc426159a9bb066545b25b008dda
+        checksum/config: 022027fd2411591c271d3e03fc3ab7f441af0d304749358472e206cb646c3a05
         checksum/rules: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
         checksum/certs: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     spec:

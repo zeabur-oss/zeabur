@@ -5,7 +5,7 @@ kind: ServiceAccount
 automountServiceAccountToken: true
 metadata:
   labels:    
-    helm.sh/chart: kube-state-metrics-8.6.0
+    helm.sh/chart: kube-state-metrics-9.1.1
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: kube-state-metrics
@@ -22,13 +22,13 @@ metadata:
   name: vm-prometheus-node-exporter
   namespace: observability
   labels:
-    helm.sh/chart: prometheus-node-exporter-4.59.0
+    helm.sh/chart: prometheus-node-exporter-6.0.0
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: prometheus-node-exporter
     app.kubernetes.io/name: prometheus-node-exporter
     app.kubernetes.io/instance: vm
-    app.kubernetes.io/version: "1.12.1"
+    app.kubernetes.io/version: "1.13.1"
 automountServiceAccountToken: false
 ---
 # Source: victoria-metrics-k8s-stack/templates/sync-job/rbac.yaml
@@ -42,8 +42,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v0.0.17
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v0.0.20
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 
 ---
 # Source: victoria-metrics-k8s-stack/templates/victoria-metrics-operator/vmalertmanager/vmalertmanager.yaml
@@ -57,8 +57,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v0.35.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 stringData:
   alertmanager.yaml: |
     receivers:
@@ -76,7 +76,7 @@ metadata:
   name: vm-kube-state-metrics-customresourcestate-config
   namespace: observability
   labels:    
-    helm.sh/chart: kube-state-metrics-8.6.0
+    helm.sh/chart: kube-state-metrics-9.1.1
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: kube-state-metrics
@@ -108,7 +108,7 @@ data:
           reason:
           - status
           - reason
-        metricNamePrefix: zeabur_builder_buildrun
+        metricNamePrefix: kube_customresource_builder_buildrun
         metrics:
         - each:
             gauge:
@@ -130,7 +130,7 @@ data:
           namespace:
           - metadata
           - namespace
-        metricNamePrefix: zeabur_cnpg_cluster
+        metricNamePrefix: kube_customresource_cnpg_cluster
         metrics:
         - each:
             info:
@@ -159,7 +159,7 @@ data:
           phase:
           - status
           - phase
-        metricNamePrefix: zeabur_cnpg_backup
+        metricNamePrefix: kube_customresource_cnpg_backup
         metrics:
         - each:
             gauge:
@@ -180,7 +180,7 @@ data:
           namespace:
           - metadata
           - namespace
-        metricNamePrefix: zeabur_psmdb
+        metricNamePrefix: kube_customresource_psmdb
         metrics:
         - each:
             info:
@@ -208,7 +208,7 @@ data:
           state:
           - status
           - state
-        metricNamePrefix: zeabur_psmdb_backup
+        metricNamePrefix: kube_customresource_psmdb_backup
         metrics:
         - each:
             gauge:
@@ -229,7 +229,7 @@ data:
           namespace:
           - metadata
           - namespace
-        metricNamePrefix: zeabur_k8up_backup
+        metricNamePrefix: kube_customresource_k8up_backup
         metrics:
         - each:
             gauge:
@@ -260,7 +260,7 @@ data:
           phase:
           - status
           - phase
-        metricNamePrefix: zeabur_velero_backup
+        metricNamePrefix: kube_customresource_velero_backup
         metrics:
         - each:
             gauge:
@@ -281,7 +281,7 @@ data:
           namespace:
           - metadata
           - namespace
-        metricNamePrefix: zeabur_certmanager_certificate
+        metricNamePrefix: kube_customresource_certmanager_certificate
         metrics:
         - each:
             gauge:
@@ -318,8 +318,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v0.0.17
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v0.0.20
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 data:
   config.yaml: |
     common:
@@ -433,8 +433,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v0.34.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v0.35.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 data:
   monzo.tmpl: |-
     # This builds the silence URL. We exclude the alertname in the range
@@ -530,7 +530,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   labels:    
-    helm.sh/chart: kube-state-metrics-8.6.0
+    helm.sh/chart: kube-state-metrics-9.1.1
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: kube-state-metrics
@@ -646,7 +646,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   labels:    
-    helm.sh/chart: kube-state-metrics-8.6.0
+    helm.sh/chart: kube-state-metrics-9.1.1
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: kube-state-metrics
@@ -674,8 +674,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v0.0.17
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v0.0.20
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 rules:
   - apiGroups: [""]
     resources: ["serviceaccounts"]
@@ -696,8 +696,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v0.0.17
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v0.0.20
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -715,7 +715,7 @@ metadata:
   name: vm-kube-state-metrics
   namespace: observability
   labels:    
-    helm.sh/chart: kube-state-metrics-8.6.0
+    helm.sh/chart: kube-state-metrics-9.1.1
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: kube-state-metrics
@@ -743,13 +743,13 @@ metadata:
   name: vm-prometheus-node-exporter
   namespace: observability
   labels:
-    helm.sh/chart: prometheus-node-exporter-4.59.0
+    helm.sh/chart: prometheus-node-exporter-6.0.0
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: prometheus-node-exporter
     app.kubernetes.io/name: prometheus-node-exporter
     app.kubernetes.io/instance: vm
-    app.kubernetes.io/version: "1.12.1"
+    app.kubernetes.io/version: "1.13.1"
     jobLabel: node-exporter
   annotations:
     prometheus.io/scrape: "true"
@@ -776,8 +776,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec:
   clusterIP: None
   ports:
@@ -797,13 +797,13 @@ metadata:
   name: vm-prometheus-node-exporter
   namespace: observability
   labels:
-    helm.sh/chart: prometheus-node-exporter-4.59.0
+    helm.sh/chart: prometheus-node-exporter-6.0.0
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: prometheus-node-exporter
     app.kubernetes.io/name: prometheus-node-exporter
     app.kubernetes.io/instance: vm
-    app.kubernetes.io/version: "1.12.1"
+    app.kubernetes.io/version: "1.13.1"
 spec:
   selector:
     matchLabels:
@@ -824,7 +824,7 @@ spec:
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: prometheus-node-exporter
         app.kubernetes.io/part-of: prometheus-node-exporter
-        app.kubernetes.io/version: 1.12.1
+        app.kubernetes.io/version: 1.13.1
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -835,7 +835,7 @@ spec:
       serviceAccountName: vm-prometheus-node-exporter
       containers:
         - name: node-exporter
-          image: quay.io/prometheus/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+          image: quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7
           imagePullPolicy: IfNotPresent
           args:
             - --path.procfs=/host/proc
@@ -843,6 +843,8 @@ spec:
             - --path.rootfs=/host/root
             - --path.udev.data=/host/root/run/udev/data
             - --web.listen-address=[$(HOST_IP)]:9100
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|run/k3s/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
+            - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|erofs|sysfs|tracefs)$
             - --collector.disable-defaults
             - --collector.filesystem
             - --collector.cpu
@@ -858,10 +860,14 @@ spec:
             - --collector.mdadm
             - --collector.bonding
             - --collector.textfile
-            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|run/k3s/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
-            - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|erofs|sysfs|tracefs)$
           securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
             readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
           env:
             - name: HOST_IP
               value: 0.0.0.0
@@ -879,7 +885,7 @@ spec:
             initialDelaySeconds: 0
             periodSeconds: 10
             successThreshold: 1
-            timeoutSeconds: 1
+            timeoutSeconds: 5
           readinessProbe:
             failureThreshold: 3
             httpGet:
@@ -890,7 +896,7 @@ spec:
             initialDelaySeconds: 0
             periodSeconds: 10
             successThreshold: 1
-            timeoutSeconds: 1
+            timeoutSeconds: 5
           resources:
             limits:
               memory: 64Mi
@@ -948,7 +954,7 @@ metadata:
   name: vm-kube-state-metrics
   namespace: observability
   labels:    
-    helm.sh/chart: kube-state-metrics-8.6.0
+    helm.sh/chart: kube-state-metrics-9.1.1
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: metrics
     app.kubernetes.io/part-of: kube-state-metrics
@@ -990,14 +996,14 @@ spec:
         args:
         - --port=8080
         - --resources=pods,replicasets,deployments,statefulsets,daemonsets,jobs,cronjobs,nodes,persistentvolumeclaims,namespaces
-        - --metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component],jobs=[zeabur.com/notification-test],namespaces=[zeabur.com/project]
+        - --metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component],jobs=[*],namespaces=[*]
         - --custom-resource-state-config-file=/etc/customresourcestate/config.yaml
         volumeMounts:
         - name: customresourcestate-config
           mountPath: /etc/customresourcestate
           readOnly: true
         imagePullPolicy: IfNotPresent
-        image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b
+        image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
         ports:
         - containerPort: 8080
           name: http
@@ -1033,6 +1039,8 @@ spec:
             drop:
             - ALL
           readOnlyRootFilesystem: true
+      nodeSelector:
+        kubernetes.io/os: linux
       volumes:
         - name: customresourcestate-config
           configMap:
@@ -1050,14 +1058,14 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   externalLabels: {}
   extraArgs:
     promscrape.streamParse: "true"
   image:
-    tag: v1.154.0
+    tag: v1.158.0
   port: "8429"
   remoteWrite:
   - url: http://vmsingle-vm-victoria-metrics-k8s-stack.observability.svc.cluster.local.:8428/api/v1/write
@@ -1082,8 +1090,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   configMaps: []
   datasource:
@@ -1094,7 +1102,7 @@ spec:
     http.pathPrefix: /
     remoteWrite.disablePathAppend: "true"
   image:
-    tag: v1.154.0
+    tag: v1.158.0
   notifiers:
   - url: http://vmalertmanager-vm-victoria-metrics-k8s-stack-0.vmalertmanager-vm-victoria-metrics-k8s-stack.observability.svc.cluster.local.:9093
   port: "8080"
@@ -1108,6 +1116,13 @@ spec:
     requests:
       cpu: 10m
       memory: 64Mi
+  ruleNamespaceSelector: {}
+  ruleSelector:
+    matchExpressions:
+    - key: oss-catalog.zeabur.com/datasource
+      operator: NotIn
+      values:
+      - victoria-logs
   selectAllByDefault: true
 
 ---
@@ -1122,8 +1137,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v0.35.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   arbitraryFSAccessThroughSMs:
     deny: true
@@ -1131,7 +1146,7 @@ spec:
   disableNamespaceMatcher: false
   externalURL: ""
   image:
-    tag: v0.34.0
+    tag: v0.35.0
   port: "9093"
   replicaCount: 1
   resources:
@@ -1157,8 +1172,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
   honorLabels: true
@@ -1200,8 +1215,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
   honorLabels: true
@@ -1242,8 +1257,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
   honorLabels: true
@@ -1277,49 +1292,6 @@ spec:
 ---
 # Source: victoria-metrics-k8s-stack/templates/servicemonitors.yaml
 apiVersion: operator.victoriametrics.com/v1beta1
-kind: VMNodeScrape
-metadata:
-  name: vm-victoria-metrics-k8s-stack-resources
-  namespace: observability
-  labels: 
-    app.kubernetes.io/instance: vm
-    app.kubernetes.io/managed-by: Helm
-    app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
-spec: 
-  bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
-  honorLabels: true
-  honorTimestamps: false
-  interval: 30s
-  metricRelabelConfigs:
-  - action: labeldrop
-    regex: (uid)
-  - action: labeldrop
-    regex: (id|name)
-  - action: drop
-    regex: .+_bucket|(apiserver|etcd|kine|rest_client|workqueue|scheduler|authentication|authorization|aggregator|admission|watch_cache|storage)_.+
-    source_labels:
-    - __name__
-  path: /metrics/resource
-  relabelConfigs:
-  - action: labelmap
-    regex: __meta_kubernetes_node_label_(.+)
-  - sourceLabels:
-    - __metrics_path__
-    targetLabel: metrics_path
-  - replacement: kubelet
-    targetLabel: job
-  scheme: https
-  scrapeTimeout: 5s
-  selector: {}
-  tlsConfig:
-    caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-    insecureSkipVerify: true
-
----
-# Source: victoria-metrics-k8s-stack/templates/servicemonitors.yaml
-apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMServiceScrape
 metadata:
   name: vm-victoria-metrics-k8s-stack-core-dns
@@ -1328,8 +1300,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   endpoints:
   - bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
@@ -1355,8 +1327,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   endpoints:
   - honorLabels: true
@@ -1364,9 +1336,9 @@ spec:
     - action: labeldrop
       regex: (uid|container_id|image_id)
     - action: drop
-      if: '{__name__="zeabur_cnpg_backup_created", phase="completed"}'
+      if: '{__name__="kube_customresource_cnpg_backup_created", phase="completed"}'
     - action: drop
-      if: '{__name__="zeabur_psmdb_backup_created", state="ready"}'
+      if: '{__name__="kube_customresource_psmdb_backup_created", state="ready"}'
     port: http
   jobLabel: app.kubernetes.io/name
   selector:
@@ -1385,8 +1357,8 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   endpoints:
   - metricRelabelConfigs:
@@ -1413,13 +1385,13 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v1.154.0
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+    app.kubernetes.io/version: v1.158.0
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
 spec: 
   extraArgs:
     vmalert.proxyURL: http://vmalert-vm-victoria-metrics-k8s-stack.observability.svc.cluster.local.:8080
   image:
-    tag: v1.154.0
+    tag: v1.158.0
   port: "8428"
   replicaCount: 1
   resources:
@@ -1447,11 +1419,11 @@ metadata:
     app.kubernetes.io/instance: vm
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: victoria-metrics-k8s-stack
-    app.kubernetes.io/version: v0.0.17
-    helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
-  annotations:
-    "helm.sh/hook": post-install,post-upgrade
-    "helm.sh/hook-delete-policy": before-hook-creation
+    app.kubernetes.io/version: v0.0.20
+    helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
+  annotations: 
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
 spec:
   ttlSecondsAfterFinished: 600
   backoffLimit: 3
@@ -1462,14 +1434,14 @@ spec:
         app.kubernetes.io/instance: vm
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: victoria-metrics-k8s-stack
-        app.kubernetes.io/version: v0.0.17
-        helm.sh/chart: victoria-metrics-k8s-stack-0.96.0
+        app.kubernetes.io/version: v0.0.20
+        helm.sh/chart: victoria-metrics-k8s-stack-0.100.2
     spec:
       serviceAccountName: vm-victoria-metrics-k8s-stack-sync-job
       restartPolicy: OnFailure
       containers:
         - name: sync-job
-          image: "ghcr.io/victoriametrics/sync-job:v0.0.17@sha256:b6f233532a85cda65e645264d24f995e5ee97f88b60610643f01f170516f444b"
+          image: "ghcr.io/victoriametrics/sync-job:v0.0.20@sha256:ebd9bb386c9efed68bbcc81941f796c30a0080dae810c6cd4f0033b74513fdda"
           imagePullPolicy: IfNotPresent
           env:
             - name: NAMESPACE
@@ -1497,269 +1469,6 @@ spec:
           configMap:
             name: vm-victoria-metrics-k8s-stack-sync-job-config
 
----
-apiVersion: operator.victoriametrics.com/v1beta1
-kind: VMRule
-metadata:
-  name: zeabur-notifications
-  namespace: observability
-spec:
-  groups:
-    - name: zeabur-project
-      interval: 30s
-      rules:
-        - alert: ZeaburBuildFailed
-          expr: |
-            max by (namespace, build, buildrun, reason) (
-              zeabur_builder_buildrun_completion_time{phase="Failed"}
-            ) > time() - 900
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: build-failed, zeabur_kind: event, severity: warning}
-          annotations:
-            summary: "Build {{ $labels.build }} failed ({{ $labels.reason }})."
-            description: "BuildRun {{ $labels.buildrun }} in {{ $labels.namespace }} failed with reason {{ $labels.reason }}."
-        - alert: ZeaburBuildSucceeded
-          expr: |
-            max by (namespace, build, buildrun) (
-              zeabur_builder_buildrun_completion_time{phase="Succeeded"}
-            ) > time() - 900
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: build-succeeded, zeabur_kind: event, severity: info}
-          annotations:
-            summary: "Build {{ $labels.build }} succeeded."
-            description: "BuildRun {{ $labels.buildrun }} in {{ $labels.namespace }} succeeded."
-        # The Deployment controller gives up on a rollout after
-        # progressDeadlineSeconds (600 by default).
-        - alert: ZeaburDeployFailed
-          expr: |
-            max by (namespace, deployment) (
-              kube_deployment_status_condition{condition="Progressing", status="false"}
-            ) == 1
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: deploy-failed, zeabur_kind: state, severity: warning}
-          annotations:
-            summary: "Deployment of {{ $labels.deployment }} failed."
-            description: "The rollout of {{ $labels.deployment }} in {{ $labels.namespace }} passed its progress deadline."
-        # A rollout makes a new ReplicaSet. It succeeded when the
-        # Deployment then runs only up-to-date, available replicas. A
-        # rollback to an earlier ReplicaSet does not count.
-        - alert: ZeaburDeploySucceeded
-          expr: |
-            max by (namespace, deployment) (
-              label_replace(
-                (time() - kube_replicaset_created < 1800)
-                * on (namespace, replicaset) group_left (owner_name)
-                kube_replicaset_owner{owner_kind="Deployment"},
-                "deployment", "$1", "owner_name", "(.+)"
-              )
-            )
-            and on (namespace, deployment) (kube_deployment_status_observed_generation == kube_deployment_metadata_generation)
-            and on (namespace, deployment) (kube_deployment_status_replicas_updated == kube_deployment_spec_replicas)
-            and on (namespace, deployment) (kube_deployment_status_replicas_available == kube_deployment_spec_replicas)
-            and on (namespace, deployment) (kube_deployment_status_replicas == kube_deployment_spec_replicas)
-            and on (namespace, deployment) (kube_deployment_spec_replicas > 0)
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: deploy-succeeded, zeabur_kind: event, severity: info}
-          annotations:
-            summary: "{{ $labels.deployment }} is deployed."
-            description: "All replicas of {{ $labels.deployment }} in {{ $labels.namespace }} run the new version."
-        # The kubelet's back-off waiting reason shows only for a moment between two runs
-        # on K3s 1.36, so the alert counts restarts, as Zeabur's status light does.
-        - alert: ZeaburCrashLooping
-          expr: |
-            max by (namespace, pod, container) (
-              increase(kube_pod_container_status_restarts_total[10m])
-            ) >= 2
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: crash-loop, zeabur_kind: state, severity: warning}
-          annotations:
-            summary: "{{ $labels.pod }} keeps crashing."
-            description: "Container {{ $labels.container }} of {{ $labels.pod }} in {{ $labels.namespace }} restarted at least twice in 10 minutes."
-        - alert: ZeaburOutOfMemory
-          expr: |
-            max by (namespace, pod, container) (
-              kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}
-            ) == 1
-            and on (namespace, pod, container) (
-              max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[10m])) > 0
-            )
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: out-of-memory, zeabur_kind: event, severity: warning}
-          annotations:
-            summary: "{{ $labels.pod }} ran out of memory."
-            description: "Container {{ $labels.container }} of {{ $labels.pod }} in {{ $labels.namespace }} used its memory limit and restarted."
-        # Without the phase in the grouping, a move from one unhealthy
-        # phase to another does not restart the 15 minutes.
-        - alert: ZeaburPostgresUnhealthy
-          expr: |
-            max by (namespace, cluster) (
-              zeabur_cnpg_cluster_phase{phase!="Cluster in healthy state"}
-            ) == 1
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          for: 15m
-          labels: {zeabur_event: database-unhealthy, zeabur_kind: state, severity: critical}
-          annotations:
-            summary: "PostgreSQL {{ $labels.cluster }} is not healthy."
-            description: "PostgreSQL cluster {{ $labels.cluster }} in {{ $labels.namespace }} has not been healthy for 15 minutes."
-        - alert: ZeaburMongoDBUnhealthy
-          expr: |
-            max by (namespace, cluster) (zeabur_psmdb_state{state="error"}) == 1
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          for: 10m
-          labels: {zeabur_event: database-unhealthy, zeabur_kind: state, severity: critical}
-          annotations:
-            summary: "MongoDB {{ $labels.cluster }} is in error."
-            description: "MongoDB cluster {{ $labels.cluster }} in {{ $labels.namespace }} has been in error for 10 minutes."
-        - alert: ZeaburPostgresBackupFailed
-          expr: |
-            max by (namespace, cluster, backup) (
-              zeabur_cnpg_backup_created{phase=~"failed|walArchivingFailing"}
-            ) > time() - 21600
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: backup-failed, zeabur_kind: event, severity: critical}
-          annotations:
-            summary: "Backup {{ $labels.backup }} of PostgreSQL {{ $labels.cluster }} failed."
-            description: "Backup {{ $labels.backup }} in {{ $labels.namespace }} failed."
-        - alert: ZeaburMongoDBBackupFailed
-          expr: |
-            max by (namespace, cluster, backup) (
-              zeabur_psmdb_backup_created{state=~"error|rejected"}
-            ) > time() - 21600
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: backup-failed, zeabur_kind: event, severity: critical}
-          annotations:
-            summary: "Backup {{ $labels.backup }} of MongoDB {{ $labels.cluster }} failed."
-            description: "Backup {{ $labels.backup }} in {{ $labels.namespace }} failed."
-        - alert: ZeaburVolumeBackupFailed
-          expr: |
-            max by (namespace, backup) (
-              zeabur_k8up_backup_condition_time{type="Completed", reason="Failed"}
-            ) > time() - 21600
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: backup-failed, zeabur_kind: event, severity: critical}
-          annotations:
-            summary: "Volume backup {{ $labels.backup }} failed."
-            description: "K8up backup {{ $labels.backup }} in {{ $labels.namespace }} failed."
-        # Volumes on local-path report no usage; this covers the others.
-        - alert: ZeaburVolumeAlmostFull
-          expr: |
-            max by (namespace, persistentvolumeclaim) (
-              kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes
-            ) < 0.1
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          for: 10m
-          labels: {zeabur_event: volume-almost-full, zeabur_kind: state, severity: warning}
-          annotations:
-            summary: "Volume {{ $labels.persistentvolumeclaim }} is almost full."
-            description: "Less than 10% of volume {{ $labels.persistentvolumeclaim }} in {{ $labels.namespace }} is free."
-        # cert-manager renews 30 days before expiry, so 14 days left
-        # means renewal keeps failing.
-        - alert: ZeaburCertificateExpiring
-          expr: |
-            max by (namespace, certificate) (zeabur_certmanager_certificate_not_after) - time() < 14 * 86400
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          labels: {zeabur_event: certificate, zeabur_kind: state, severity: warning}
-          annotations:
-            summary: "Certificate {{ $labels.certificate }} expires soon."
-            description: "Certificate {{ $labels.certificate }} in {{ $labels.namespace }} expires in less than 14 days and was not renewed."
-        - alert: ZeaburCertificateNotReady
-          expr: |
-            max by (namespace, certificate) (zeabur_certmanager_certificate_condition{type="Ready"}) == 0
-            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
-          for: 1h
-          labels: {zeabur_event: certificate, zeabur_kind: state, severity: warning}
-          annotations:
-            summary: "Certificate {{ $labels.certificate }} is not ready."
-            description: "Certificate {{ $labels.certificate }} in {{ $labels.namespace }} has not been issued for an hour."
-        # Zeabur creates a short-lived Job with this label to test a
-        # channel. The namespace comes from the Job, so a person can
-        # only test the channels of a namespace where they create Jobs.
-        - alert: ZeaburNotificationTest
-          expr: |
-            label_replace(
-              max by (namespace, label_zeabur_com_notification_test) (
-                kube_job_labels{label_zeabur_com_notification_test!=""}
-              ),
-              "zeabur_channel", "$1", "label_zeabur_com_notification_test", "(.+)"
-            )
-          labels: {zeabur_event: test, zeabur_kind: event, severity: info}
-          annotations:
-            summary: "Test notification from Zeabur."
-            description: "This channel receives notifications from {{ $labels.namespace }}."
-    - name: zeabur-cluster
-      interval: 30s
-      # The cluster's channels are in observability.
-      labels: {namespace: observability}
-      rules:
-        - alert: ZeaburNodeNotReady
-          expr: |
-            max by (node) (kube_node_status_condition{condition="Ready", status="true"}) == 0
-          for: 5m
-          labels: {zeabur_event: node-not-ready, zeabur_kind: state, severity: critical}
-          annotations:
-            summary: "Node {{ $labels.node }} is not ready."
-            description: "Node {{ $labels.node }} has not been ready for 5 minutes."
-        - alert: ZeaburNodeDiskAlmostFull
-          expr: |
-            max by (instance, mountpoint) (
-              node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|ramfs"}
-            ) < 0.1
-          for: 10m
-          labels: {zeabur_event: volume-almost-full, zeabur_kind: state, severity: warning}
-          annotations:
-            summary: "Disk {{ $labels.mountpoint }} on {{ $labels.instance }} is almost full."
-            description: "Less than 10% of {{ $labels.mountpoint }} on {{ $labels.instance }} is free."
-        - alert: ZeaburSystemCrashLooping
-          expr: |
-            label_move(
-              max by (namespace, pod, container) (
-                kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}
-              ) == 1
-              unless on (namespace) kube_namespace_labels{label_zeabur_com_project!=""},
-              "namespace", "object_namespace"
-            )
-          for: 5m
-          labels: {zeabur_event: crash-loop, zeabur_kind: state, severity: critical}
-          annotations:
-            summary: "System pod {{ $labels.pod }} keeps crashing."
-            description: "Container {{ $labels.container }} of {{ $labels.pod }} in {{ $labels.object_namespace }} has been in CrashLoopBackOff for 5 minutes."
-        - alert: ZeaburSystemVolumeAlmostFull
-          expr: |
-            label_move(
-              max by (namespace, persistentvolumeclaim) (
-                kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes
-              ) < 0.1
-              unless on (namespace) kube_namespace_labels{label_zeabur_com_project!=""},
-              "namespace", "object_namespace"
-            )
-          for: 10m
-          labels: {zeabur_event: volume-almost-full, zeabur_kind: state, severity: warning}
-          annotations:
-            summary: "Volume {{ $labels.persistentvolumeclaim }} is almost full."
-            description: "Less than 10% of volume {{ $labels.persistentvolumeclaim }} in {{ $labels.object_namespace }} is free."
-        - alert: ZeaburSystemCertificateExpiring
-          expr: |
-            label_move(
-              max by (namespace, certificate) (zeabur_certmanager_certificate_not_after) - time() < 14 * 86400
-              unless on (namespace) kube_namespace_labels{label_zeabur_com_project!=""},
-              "namespace", "object_namespace"
-            )
-          labels: {zeabur_event: certificate, zeabur_kind: state, severity: warning}
-          annotations:
-            summary: "Certificate {{ $labels.certificate }} expires soon."
-            description: "Certificate {{ $labels.certificate }} in {{ $labels.object_namespace }} expires in less than 14 days and was not renewed."
-        - alert: ZeaburClusterBackupFailed
-          expr: |
-            label_move(
-              max by (namespace, backup) (
-                zeabur_velero_backup_created{phase=~"Failed|PartiallyFailed|FailedValidation"}
-              ) > time() - 21600,
-              "namespace", "object_namespace"
-            )
-          labels: {zeabur_event: backup-failed, zeabur_kind: event, severity: critical}
-          annotations:
-            summary: "Cluster backup {{ $labels.backup }} failed."
-            description: "Velero backup {{ $labels.backup }} did not complete."
 ---
 # Only the alert senders and the scraper reach Alertmanager. Without
 # this, any pod could post alerts with another project's namespace, or
