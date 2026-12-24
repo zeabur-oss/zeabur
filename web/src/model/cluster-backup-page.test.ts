@@ -135,6 +135,17 @@ describe("the first line", () => {
     expect(nextStep(good, causeOf(good, []))).toBeUndefined()
   })
 
+  test("a project without data whose schedule could not be read is not called safe", () => {
+    const whole = {
+      ...failing,
+      target: { kind: "namespace", name: "shop" },
+      state: "unknown",
+    } as const
+    expect(causeOf(data("ok"), projectRows([project("shop", { targets: [whole] })], [])).kind).toBe(
+      "unknown",
+    )
+  })
+
   test("a project that could not be read is not called safe", () => {
     const rows = projectRows(
       [project("shop", { errors: [{ message: "refused", code: 403, reason: "Forbidden" }] })],

@@ -42,7 +42,8 @@ function liveRow(p: Schemas.BackupProject): ProjectRow {
         .map((c) => c.target.name),
     ),
     failed: p.targets.some((c) => c.state === "failing" && c.target.kind === "namespace"),
-    unread: p.errors.length > 0 || p.data.some((d) => d.state === "unknown"),
+    unread:
+      p.errors.length > 0 || [...p.data, ...p.targets].some((held) => held.state === "unknown"),
   }
 }
 
