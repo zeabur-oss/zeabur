@@ -709,6 +709,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_person_copies_one_object_and_replaces_one_only_when_asked() {
+        let (held, app) = filled().await;
+        let copy = async |to: &str, replace: bool| {
+            let body = json!({"from": "docs/readme.txt", "to": to, "replace": replace});
+            json_of(&app, "POST", &format!("{BASE}/copies"), Some(body))
+                .await
+                .0
+        };
+        assert_eq!(copy("notes/a b.txt", false).await, StatusCode::NO_CONTENT);
+        assert_eq!(copy("docs/img/a.png", false).await, StatusCode::CONFLICT);
+        assert_eq!(held.lock().unwrap().objects["docs/img/a.png"].0, b"\x89PNG");
+        assert_eq!(copy("docs/img/a.png", true).await, StatusCode::NO_CONTENT);
+        assert_eq!(copy("docs/readme.txt", true).await, StatusCode::BAD_REQUEST);
+        assert_eq!(copy("notes/", false).await, StatusCode::BAD_REQUEST);
+        for key in ["docs/readme.txt", "notes/a b.txt", "docs/img/a.png"] {
+            assert_eq!(held.lock().unwrap().objects[key].0, b"hello", "{key}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_rename_keeps_the_source_when_the_gateway_is_unsure() {
         let (held, app) = filled().await;
         held.lock().unwrap().broken_head = true;
