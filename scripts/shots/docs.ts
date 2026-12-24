@@ -696,7 +696,7 @@ test("release-compare", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  const first = "section[aria-labelledby=earlier] li:last-child"
+  const first = "section[aria-labelledby=deployments-title] li:last-child"
   await page.locator(first).locator("button").first().click()
   await shot({ clip: first })
 })
@@ -705,7 +705,10 @@ test("rollback-review", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("section[aria-labelledby=earlier] li:last-child button").last().click()
+  await page
+    .locator("section[aria-labelledby=deployments-title] li:last-child button")
+    .last()
+    .click()
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })

@@ -9,7 +9,7 @@
 import type { Schemas } from "@/api/client"
 import type { Pod, Service } from "@/model/service"
 import { memoryOf, millicoresOf, parseQuantity } from "@/lib/amount"
-import { listItems } from "@/lib/status"
+import { listItems, providerState, unreadError, type ProviderState } from "@/lib/status"
 
 export type ProjectUsage = Schemas.ProjectUsage
 export type ServiceMetrics = Schemas.ServiceMetrics
@@ -18,7 +18,6 @@ export interface Series {
   pod: string
   values: (number | null)[]
 }
-export type Restart = Schemas.PrometheusRestart
 
 export const ranges = [
   "1h",
@@ -225,6 +224,19 @@ export function podsAtEnd(series: Series[]): number {
 /** Whether the store holds any value for these series. */
 export const hasValues = (series: Series[]) =>
   series.some((s) => s.values.some((v) => v !== null && v !== undefined))
+
+/** `empty`: the store answered and holds nothing for the service in the range. */
+export type HistoryState = ProviderState | "loading" | "empty"
+
+export function historyState(
+  history: ServiceMetrics | undefined,
+  requestFailed: boolean,
+): HistoryState {
+  if (!history) return requestFailed ? "failed" : "loading"
+  const state = providerState(unreadError(history.samples))
+  if (state !== "installed") return state
+  return listItems(history.samples)?.length ? "installed" : "empty"
+}
 
 /** The pods of a history that no longer exist (a rollout replaced them). */
 export const replaced = (memory: Series[], service: Service): Set<string> => {

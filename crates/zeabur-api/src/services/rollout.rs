@@ -458,6 +458,9 @@ mod tests {
             images: Vec::new(),
             created_at: None,
             change_cause: None,
+            changed: None,
+            differences: Vec::new(),
+            earlier_revisions: Vec::new(),
             current: true,
             pods: ReleasePods {
                 ready: pods,

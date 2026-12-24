@@ -21465,6 +21465,27 @@ components:
           type: string
           format: date
           description: Its first release.
+    ReleaseDifference:
+      type: object
+      description: A setting that two releases of a workload have differently.
+      required:
+      - setting
+      properties:
+        current:
+          type:
+          - string
+          - "null"
+          description: Its value in the release that runs now; absent when the setting is not set.
+        setting:
+          $ref: "#/components/schemas/Message"
+          description: |-
+            The setting: `release.setting.<image|variable|…>`, with the `container` when the template
+            has several. `release.setting.field` names the `path` of a field without a name here.
+        this:
+          type:
+          - string
+          - "null"
+          description: Its value in this release; absent when the setting is not set.
     ReleaseInput:
       type: object
       description: An input of a release, and where a form reads and writes its value.
@@ -25845,15 +25866,38 @@ components:
           - string
           - "null"
           description: Why it was made, from `kubernetes.io/change-cause`.
+        changed:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Message"
+          description: |-
+            What it changed from the release before it, the most telling first:
+            `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+            release, so the change is not known.
         createdAt:
           type:
           - string
           - "null"
           format: date-time
-          description: When it was made.
+          description: When its template was first used.
         current:
           type: boolean
           description: It is the template the workload runs now.
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReleaseDifference"
+          description: The settings it has differently from the release that runs now.
+        earlierRevisions:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: |-
+            The numbers it had before it was used again. `createdAt` is not the time it was last put in
+            use then.
         images:
           type: array
           items:
