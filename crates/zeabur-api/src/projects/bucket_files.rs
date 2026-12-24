@@ -1,5 +1,5 @@
-//! A bucket's files: browse, download, preview, upload, make a folder, rename and delete, through
-//! the store's S3 gateway (see [`crate::cluster::s3`]).
+//! A bucket's files: browse, download, preview, upload, make a folder, move, copy and delete,
+//! through the store's S3 gateway (see [`crate::cluster::s3`]).
 //!
 //! Zeabur reads the store's access key from its Secret as the person for each request, so a
 //! person who may not read the Secret cannot browse. A change also needs the right to update the
@@ -8,9 +8,9 @@
 //!
 //! S3 has no folders. A folder is a key prefix that ends in `/` [s3-folders]; a listing groups the
 //! keys under it (`list`), "make folder" writes the empty object `<prefix>/`, and deleting a
-//! folder deletes every key under the prefix, a thousand at a time [s3-delete]. S3 cannot rename
-//! either; a rename of one object copies it and deletes the old key [s3-copy]. Folders are not
-//! renamed.
+//! folder deletes every key under the prefix, a thousand at a time [s3-delete]. S3 cannot move
+//! either; a move of one object copies it and deletes the old key [s3-copy]. Folders are neither
+//! moved nor copied.
 //!
 //! An upload streams through the server. An object larger than [`PART`] bytes goes to the gateway
 //! in parts of that size [s3-multipart], so the server holds at most one part of an upload. An
@@ -23,6 +23,7 @@
 //! [s3-multipart]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{RawQuery, State};
@@ -56,6 +57,8 @@ pub const MAX_KEYS: usize = 1000;
 pub const PART: usize = 16 * 1024 * 1024;
 /// The largest object shown as text or as an image, in bytes.
 pub const MAX_PREVIEW: u64 = 1_000_000;
+/// How long the gateway may take for a copy, which reads and writes the whole object.
+const COPY_TIME: Duration = Duration::from_mins(10);
 /// The most objects counted before a folder is deleted.
 pub const MAX_COUNT: u64 = 10_000;
 /// Image types shown in the page; any other object is downloaded as bytes, so the gateway's
@@ -165,14 +168,17 @@ pub struct BucketNewFolder {
     pub prefix: String,
 }
 
-/// A rename of one object.
+/// A move, a rename or a copy of one object.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct BucketMove {
+pub struct BucketTransfer {
     /// The object's key.
     pub from: String,
-    /// Its new key; no object may have it.
+    /// Its new key.
     pub to: String,
+    /// Replace the object that has the key `to`.
+    #[serde(default)]
+    pub replace: bool,
 }
 
 /// The parameters that name a bucket's keys.
@@ -1064,39 +1070,88 @@ pub(crate) async fn make_folder(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Renames one object: copies it to the new key, then deletes the old one.
+/// Moves or renames one object: copies it to the new key, then deletes the old one. An object that
+/// has the key `to` is a `409`, or is replaced with `replace`.
+///
+/// It answers when both are done.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/moves",
-    tag = "projects", operation_id = "renameBucketObject",
+    tag = "projects", operation_id = "moveBucketObject",
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
            ("bucket" = String, Path)),
-    request_body = BucketMove,
-    responses((status = 204, description = "Renamed"),
+    request_body = BucketTransfer,
+    responses((status = 204, description = "Moved"),
               Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
-pub(crate) async fn rename(
+pub(crate) async fn move_object(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
-    Json(request): Json<BucketMove>,
+    Json(request): Json<BucketTransfer>,
 ) -> Result<StatusCode, ApiError> {
+    transfer_valid(&request)?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    copy(&place, &request).await?;
+    let delete = DeleteObject::new(
+        &place.gateway.bucket,
+        Some(&place.gateway.keys),
+        &request.from,
+    );
+    place
+        .gateway
+        .read(Signed::new(delete), Vec::new())
+        .await
+        .map_err(place.refused(&format!("object {}", request.from)))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
+/// with `replace`.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/copies",
+    tag = "projects", operation_id = "copyBucketObject",
+    params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
+           ("bucket" = String, Path)),
+    request_body = BucketTransfer,
+    responses((status = 204, description = "Copied"),
+              Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
+pub(crate) async fn copy_object(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+    Path((project, store, bucket)): Path<(String, String, String)>,
+    Json(request): Json<BucketTransfer>,
+) -> Result<StatusCode, ApiError> {
+    transfer_valid(&request)?;
+    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    copy(&place, &request).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn transfer_valid(request: &BucketTransfer) -> Result<(), ApiError> {
     if !key_valid(&request.from) || !key_valid(&request.to) {
         return Err(bad("`from` and `to` must name objects, not folders."));
     }
     if request.from == request.to {
         return Err(bad("`to` is the object's own key."));
     }
-    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
-    match place.head(&request.to).await {
-        Ok(_) => {
-            return Err(Problem::new(
-                Kind::Conflict,
-                format!("Bucket {bucket} already has an object {}.", request.to),
-            )
-            .into());
+    Ok(())
+}
+
+async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
+    if !request.replace {
+        match place.head(&request.to).await {
+            Ok(_) => {
+                return Err(Problem::new(
+                    Kind::Conflict,
+                    format!(
+                        "Bucket {} already has an object {}.",
+                        place.bucket, request.to
+                    ),
+                )
+                .into());
+            }
+            // Only a definite "not found" frees the name; any other answer could hide an object
+            // the copy would overwrite.
+            Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => {}
+            Err(e) => return Err(place.refused(&format!("object {}", request.to))(e)),
         }
-        // Only a definite "not found" frees the name; any other answer could hide an object the
-        // copy would overwrite.
-        Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => {}
-        Err(e) => return Err(place.refused(&format!("object {}", request.to))(e)),
     }
     let refused = place.refused(&format!("object {}", request.from));
     // `x-amz-copy-source` is `/<bucket>/<key>`, URL-encoded [s3-copy]: the path of the source's
@@ -1111,22 +1166,11 @@ pub(crate) async fn rename(
         .insert("x-amz-copy-source", source.path().to_owned());
     let (_, answer) = place
         .gateway
-        .read(Signed::new(copy), Vec::new())
+        .read(Signed::new(copy).wait(COPY_TIME), Vec::new())
         .await
         .map_err(&refused)?;
     // S3 can answer a copy that fails with 200 and an `<Error>` [s3-copy].
-    refused_in(&answer).map_err(&refused)?;
-    let delete = DeleteObject::new(
-        &place.gateway.bucket,
-        Some(&place.gateway.keys),
-        &request.from,
-    );
-    place
-        .gateway
-        .read(Signed::new(delete), Vec::new())
-        .await
-        .map_err(&refused)?;
-    Ok(StatusCode::NO_CONTENT)
+    refused_in(&answer).map_err(refused)
 }
 
 /// Deletes an object (`key`) or a folder and everything under it (`prefix`).

@@ -612,7 +612,7 @@ function RenameDialog({
       folder={where(place.bucket, prefix)}
       refresh={() => refreshBucket(place)}
       onSave={(name) =>
-        zeabur.renameBucketObject(place.project, place.store, place.bucket, {
+        zeabur.moveBucketObject(place.project, place.store, place.bucket, {
           from: object.key,
           to: `${prefix}${name}`,
         })
