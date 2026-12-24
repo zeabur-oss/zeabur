@@ -177,7 +177,6 @@ mod tests {
         let (status, body) = call(&app, "GET", "/api/v1/cluster/health").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let health: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(health["ready"], true, "{body}");
         assert_eq!(health["failing"], json!([]), "{body}");
         assert!(health["checks"].as_u64().unwrap() > 5, "{body}");
         assert_eq!(health["leaders"], json!([]), "{body}");

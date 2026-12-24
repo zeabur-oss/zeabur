@@ -389,7 +389,7 @@ mod tests {
     async fn build_views(cluster: &MemoryCluster, code: Option<u64>) -> Value {
         let api = app(cluster);
         let mut builds = Value::Null;
-        for path in ["builds", "", "services/deployment/site"] {
+        for path in ["builds", ""] {
             let url = format!("/api/v1/projects/shop/{path}");
             let (status, doc) = send(&api, "GET", url.trim_end_matches('/'), None).await;
             assert_eq!(status, StatusCode::OK, "{doc}");
@@ -406,11 +406,7 @@ mod tests {
             if path == "builds" {
                 builds = doc;
             } else if code.is_some() {
-                let service = if path.is_empty() {
-                    &doc["services"][0]
-                } else {
-                    &doc
-                };
+                let service = &doc["services"][0];
                 assert_eq!(service["name"], "site", "{doc}");
                 assert_ne!(service["status"]["word"], "building");
                 assert_ne!(service["status"]["reason"], "BuildFailed");

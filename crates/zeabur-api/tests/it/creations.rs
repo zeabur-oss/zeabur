@@ -748,12 +748,6 @@ stringData:
             .unwrap();
         assert_eq!(certificate["custom"], true);
         assert_eq!(certificate["access"], json!({"allowed": false}));
-        assert!(
-            list["clusterScoped"]
-                .as_array()
-                .unwrap()
-                .contains(&json!({"group": "", "kind": "Namespace"}))
-        );
     }
 
     /// A template Zeabur offers answers with its id; any other is not found.

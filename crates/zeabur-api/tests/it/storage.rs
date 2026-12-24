@@ -168,7 +168,6 @@ mod tests {
                 ("longhorn", "replicated", false, true)
             ]
         );
-        assert_eq!(classes[0]["bindingMode"], "WaitForFirstConsumer");
         assert_eq!(classes[0]["origin"]["kind"], "StorageClass");
         assert_eq!(body["errors"], json!([]));
     }

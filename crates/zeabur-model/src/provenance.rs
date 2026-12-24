@@ -15,6 +15,4 @@ pub struct Provenance {
     /// The `app.kubernetes.io/managed-by` label, verbatim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_by: Option<String>,
-    /// A direct edit is likely to be reverted, so a client warns before making one.
-    pub warn_before_edit: bool,
 }

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import type { PodSummary, Problem, ServiceStatus, ServiceVerdict } from "../src/api/zeabur.ts"
+import type { PodSummary, Problem, ServiceStatus } from "../src/api/zeabur.ts"
 import { answer, change, hold, refuse } from "./api.ts"
 import { expect, test } from "./fixtures.ts"
 import crashing from "./server/crashing.json" with { type: "json" }
@@ -122,8 +122,8 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
 }) => {
   const finished = new Date(Date.now() - 4 * 60_000).toISOString()
   // What the server sends for a Ready pod whose last run ended with an error, checked against
-  // services/verdict.rs by its tests.
-  const server = crashing as { status: ServiceStatus; verdict: ServiceVerdict }
+  // services.rs by its tests.
+  const server = crashing as { status: ServiceStatus }
   const pod: Partial<PodSummary> = {
     ready: true,
     phase: "Running",
@@ -144,7 +144,6 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
     const first = target?.pods[0]
     if (target && first) {
       target.status = server.status
-      target.verdict = server.verdict
       Object.assign(first, pod)
     }
     return body

@@ -279,13 +279,6 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
         access("Widget"),
         Some((json!({"allowed": false}), json!(true)))
     );
-    assert!(
-        list["clusterScoped"]
-            .as_array()
-            .unwrap()
-            .contains(&json!({"group": "rbac.authorization.k8s.io", "kind": "ClusterRole"})),
-        "{list}"
-    );
 
     // Four objects in the order written, created dependencies first; the answer hides the Secret's
     // value.

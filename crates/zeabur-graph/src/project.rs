@@ -41,7 +41,6 @@ pub fn provenance(meta: &ObjectMeta) -> Provenance {
     Provenance {
         tool,
         managed_by: managed_by(meta).map(str::to_owned),
-        warn_before_edit: tool.is_some(),
     }
 }
 
@@ -611,7 +610,6 @@ fn service(
         }),
         diagnoses: Vec::new(),
         role: ServiceRole::default(),
-        verdict: None,
     };
     service.image_updates = image_updates(workload, &service.containers);
     service.data_store = data_store(&service);

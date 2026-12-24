@@ -29,8 +29,8 @@ use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{
-    AccessReview, Endpoint, Health, ObjectReference, Project, ProjectDetails, ProjectHealth,
-    ResourceList, Route, Service, WorkloadKind,
+    AccessReview, Health, ObjectReference, Project, ProjectDetails, ProjectHealth, ResourceList,
+    WorkloadKind,
 };
 
 /// kube-apiserver's answer to `request`, which failed, naming the resource in `details` as
@@ -207,8 +207,6 @@ pub enum InstallMethod {
 pub struct ClusterHealth {
     /// `cluster/health`.
     pub id: String,
-    /// Every check passed.
-    pub ready: bool,
     /// How many checks ran.
     pub checks: usize,
     /// The checks that failed, in the API server's order.
@@ -237,15 +235,9 @@ pub struct LeaderLease {
     pub origin: ObjectReference,
     /// `kube-scheduler` or `kube-controller-manager`.
     pub component: String,
-    /// The leading replica, as it names itself.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub holder: Option<String>,
     /// When the leader last renewed the lease.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub renewed_at: Option<Timestamp>,
-    /// How long the lease holds without a renewal.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duration_seconds: Option<i32>,
     /// Renewed within its duration: a replica is leading.
     pub current: bool,
 }
@@ -355,8 +347,6 @@ pub struct ProjectList {
 pub struct ProjectDocument {
     /// `projects/<name>`.
     pub id: String,
-    /// How many of its services are in each state, and the worst.
-    pub health: ProjectHealth,
     /// The projection.
     #[serde(flatten)]
     pub project: Project,
@@ -374,26 +364,6 @@ pub struct ProjectExtensions {
     /// cluster's network plugin enforces them is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network_policy: Option<zeabur_modules::network_policy::Reachability>,
-}
-
-/// One service of a project, as the project document holds it, with the details of its own
-/// endpoints and routes.
-///
-/// In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
-/// `routeNames` name its own; here they are only the service's, so the document stays the size of
-/// one workload.
-#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ServiceDocument {
-    /// The service.
-    #[serde(flatten)]
-    pub service: Service,
-    /// The Kubernetes Services selecting its pods, in the order of `endpointNames`.
-    pub endpoints: Vec<Endpoint>,
-    /// The Ingresses routing to them, in the order of `routeNames`.
-    pub routes: Vec<Route>,
-    /// Kinds the person could not list.
-    pub errors: Vec<Status>,
 }
 
 /// One event about an object.
@@ -543,8 +513,6 @@ pub struct CapabilityList {
     pub catalogue_commit: String,
     /// Each capability, sorted by name: existing (with evidence) or not (with what to install).
     pub items: Vec<zeabur_catalog::Capability>,
-    /// How many capabilities exist.
-    pub installed: usize,
 }
 
 /// A node taint.
@@ -756,8 +724,6 @@ pub struct NodeList {
     pub pod_scan: PodScan,
     /// How many unfinished pods were read.
     pub pods_scanned: usize,
-    /// Pods not yet placed on a node.
-    pub unscheduled_pods: usize,
     /// Whether usage could be read.
     pub metrics: MetricsState,
     /// Whether the nodes' disks could be read.
@@ -815,18 +781,6 @@ pub struct Upgrades {
     pub upgrading: Vec<String>,
     /// What could not be read (nodes, Plans); the rest is still right.
     pub errors: Vec<Status>,
-    /// What the integrations add, by module; a module whose component is not installed adds
-    /// nothing.
-    pub extensions: UpgradeExtensions,
-}
-
-/// What integrations add to the cluster's upgrades, one member per module.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UpgradeExtensions {
-    /// system-upgrade-controller's Plans.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub system_upgrade_controller: Option<zeabur_modules::system_upgrade_controller::Upgrades>,
 }
 
 /// One event of the whole cluster.

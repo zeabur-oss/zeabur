@@ -38,14 +38,13 @@ pub mod starting;
 pub mod status;
 pub mod table;
 mod trace;
-mod verdict;
 mod workload;
 
 pub use attribution::{Attribution, LocalObjectRef, NamespaceAttribution, Ownership, WorkloadRef};
 pub use build_limits::{ProjectBuildLimits, is_build_quantity};
 pub use container::{
     Container, ContainerPort, ContainerResources, EnvVar, ImportedEnv, Mount, MountCategory,
-    PendingRestart, ProbeHandler, ProbeSummary, Probes, ReadOnlyReason,
+    PendingRestart, ProbeHandler, ProbeSummary, Probes,
 };
 pub use details::{DESCRIPTION_MAX, DISPLAY_NAME_MAX, ProjectDetails, ProjectIcon};
 pub use diagnosis::{
@@ -61,8 +60,8 @@ pub use image_updates::{
 };
 pub use kernel::quantity::ResourceList;
 pub use network::{
-    Endpoint, InferredFrom, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol,
-    ProtocolInference, Route, RouteMiddleware, RouteRule, RouteTls,
+    Endpoint, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol, Route, RouteMiddleware,
+    RouteRule, RouteTls,
 };
 pub use pod_security::{PodSecurityLevel, RunAs};
 pub use project::{
@@ -77,7 +76,6 @@ pub use trace::{
     AddressKind, CertificateCheck, DnsRecord, DnsState, DomainCheck, DomainSetup, Hop, HopStatus,
     HopStep, RouteTrace, is_sslip, reads_as_address,
 };
-pub use verdict::{Headline, ServiceVerdict, Trouble};
 pub use workload::{
     Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, POD_TEMPLATES,
     PodSummary, PodTemplateAt, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,

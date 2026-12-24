@@ -4,8 +4,7 @@ use k8s_openapi::api::core::v1::{Node, Pod, Service as KubeService, ServicePort}
 use k8s_openapi::api::networking::v1::{Ingress, IngressServiceBackend};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::{
-    Endpoint, InferredFrom, ObjectReference, Port, PortAddress, PortAddressKind, PortProtocol,
-    ProtocolInference, RouteRule,
+    Endpoint, ObjectReference, Port, PortAddress, PortAddressKind, PortProtocol, RouteRule,
 };
 
 use crate::snapshot::{Snapshot, name_of};
@@ -18,7 +17,7 @@ use crate::snapshot::{Snapshot, name_of};
 ///
 /// Zeabur keeps no record of its own for this: the Service says it, or it is inferred.
 #[must_use]
-pub fn port_protocol(port: &ServicePort) -> ProtocolInference {
+pub fn port_protocol(port: &ServicePort) -> PortProtocol {
     let declared = port.app_protocol.as_deref().and_then(|protocol| {
         match protocol.to_ascii_lowercase().as_str() {
             "http" => Some(PortProtocol::Http),
@@ -28,10 +27,7 @@ pub fn port_protocol(port: &ServicePort) -> ProtocolInference {
         }
     });
     if let Some(protocol) = declared {
-        return ProtocolInference {
-            protocol,
-            inferred_from: InferredFrom::AppProtocol,
-        };
+        return protocol;
     }
     let name = port
         .name
@@ -54,18 +50,12 @@ pub fn port_protocol(port: &ServicePort) -> ProtocolInference {
         None
     };
     if let Some(protocol) = by_name {
-        return ProtocolInference {
-            protocol,
-            inferred_from: InferredFrom::Name,
-        };
+        return protocol;
     }
-    ProtocolInference {
-        protocol: if port.protocol.as_deref() == Some("UDP") {
-            PortProtocol::Udp
-        } else {
-            PortProtocol::Tcp
-        },
-        inferred_from: InferredFrom::Protocol,
+    if port.protocol.as_deref() == Some("UDP") {
+        PortProtocol::Udp
+    } else {
+        PortProtocol::Tcp
     }
 }
 

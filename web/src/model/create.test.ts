@@ -51,7 +51,6 @@ const creatable: Schemas.CreatableList = {
       access: { allowed: false, denied: true },
     },
   ],
-  clusterScoped: [{ group: "rbac.authorization.k8s.io", kind: "ClusterRole" }],
 }
 
 describe("documentsOf", () => {

@@ -332,9 +332,6 @@ pub struct TaskSchedule {
     /// The controller starts no new runs (`spec.suspend`).
     #[serde(default, skip_serializing_if = "crate::is_false")]
     pub suspended: bool,
-    /// When a run was last started.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_scheduled_at: Option<Timestamp>,
     /// The service it was made from: its `zeabur.com/task-of` label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_of: Option<String>,

@@ -367,14 +367,12 @@ fn time(tag: u8, value: &[u8]) -> Option<Timestamp> {
     iso.parse().ok()
 }
 
-/// The dates of the certificate in a `kubernetes.io/tls` Secret. Never its key.
+/// When the certificate in a `kubernetes.io/tls` Secret expires. Never its key.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CertificateDates {
     /// The Secret.
     pub(crate) secret_name: String,
-    /// From when the certificate is valid.
-    pub(crate) not_before: Timestamp,
     /// When it expires.
     pub(crate) not_after: Timestamp,
 }
@@ -399,7 +397,7 @@ pub(crate) async fn get(
         .get("tls.crt")
         .and_then(|pem| CertificateDer::pem_slice_iter(pem).next()?.ok())
         .and_then(|leaf| validity(&leaf));
-    let Some((not_before, not_after)) = dates else {
+    let Some((_, not_after)) = dates else {
         return Err(ApiError::from(Problem::new(
             Kind::Invalid,
             format!("Secret {secret} holds no readable certificate under tls.crt."),
@@ -407,7 +405,6 @@ pub(crate) async fn get(
     };
     Ok(Json(CertificateDates {
         secret_name: secret,
-        not_before,
         not_after,
     }))
 }

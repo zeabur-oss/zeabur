@@ -230,7 +230,6 @@ macro_rules! handlers {
             projects::placement::get,
             projects::namespace::get,
             projects::gateways::list,
-            services::service,
             gaps::project,
             incidents::project,
             resources::objects::list,

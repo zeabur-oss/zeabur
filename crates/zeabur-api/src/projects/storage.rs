@@ -91,9 +91,6 @@ pub struct StorageClassView {
     pub allow_expansion: bool,
     /// `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`).
     pub reclaim_policy: String,
-    /// `volumeBindingMode`: `WaitForFirstConsumer` makes the volume where its first pod runs,
-    /// `Immediate` when the claim is made.
-    pub binding_mode: String,
 }
 
 /// Where one claim's data is.
@@ -306,10 +303,6 @@ fn view(class: &StorageClass) -> StorageClassView {
             .reclaim_policy
             .clone()
             .unwrap_or_else(|| "Delete".to_owned()),
-        binding_mode: class
-            .volume_binding_mode
-            .clone()
-            .unwrap_or_else(|| "Immediate".to_owned()),
     }
 }
 

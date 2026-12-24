@@ -68,15 +68,6 @@ pub struct Plan {
     pub errors: Vec<Status>,
 }
 
-/// What system-upgrade-controller adds to the cluster's upgrades.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = SystemUpgradeControllerUpgrades)]
-pub struct Upgrades {
-    /// The Plans, by namespace and name.
-    pub plans: Vec<Plan>,
-}
-
 /// Each Plan's fields from its object, sorted by namespace and name.
 ///
 /// A Plan that does not read as its kind is one row with no fields and the reason in `errors`. One

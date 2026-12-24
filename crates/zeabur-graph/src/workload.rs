@@ -629,11 +629,6 @@ fn schedule(workload: Workload<'_>) -> Option<TaskSchedule> {
         cron: spec.schedule.clone(),
         time_zone: spec.time_zone.clone(),
         suspended: spec.suspend.unwrap_or(false),
-        last_scheduled_at: cron_job
-            .status
-            .as_ref()
-            .and_then(|s| s.last_schedule_time.as_ref())
-            .map(|time| time.0),
         task_of: cron_job
             .metadata
             .labels

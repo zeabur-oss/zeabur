@@ -471,9 +471,9 @@ mod tests {
     }
 
     /// The project document lists each Kubernetes Service and Ingress once and a service names
-    /// its own; the service document carries the details of those it names.
+    /// its own.
     #[tokio::test]
-    async fn a_service_is_cut_from_the_document_with_its_kind_in_any_case() {
+    async fn a_service_names_its_endpoints_and_routes_in_the_project_document() {
         let cluster = cluster();
         cluster.update(|s| {
             let shop = s.objects.get_mut("shop").unwrap();
@@ -502,29 +502,6 @@ mod tests {
         assert_eq!(document["endpoints"][0]["ports"][0]["targetPort"], "http");
         assert_eq!(document["routes"][0]["hostnames"], json!(["shop.example"]));
         assert_eq!(document.get("relations"), None);
-        for kind in ["deployment", "Deployment", "DEPLOYMENT"] {
-            let service = get(
-                &cluster,
-                &format!("/api/v1/projects/shop/services/{kind}/web"),
-            )
-            .await;
-            assert_eq!(service["id"], "projects/shop/services/deployment/web");
-            assert_eq!(service["errors"], json!([]));
-            let mut expected = document["services"][0].clone();
-            expected["errors"] = json!([]);
-            expected["endpoints"] = document["endpoints"].clone();
-            expected["routes"] = document["routes"].clone();
-            assert_eq!(service, expected);
-        }
-        for uri in [
-            "/api/v1/projects/shop/services/deployment/missing",
-            "/api/v1/projects/shop/services/statefulset/web",
-            "/api/v1/projects/shop/services/replicaset/web",
-        ] {
-            let (status, _, body) = call(app(&cluster), "GET", uri).await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
-            assert_eq!(json(&body)["type"], "/problems/not-found");
-        }
     }
 
     #[tokio::test]
@@ -1614,7 +1591,6 @@ mod tests {
         for uri in [
             "/api/v1/projects",
             "/api/v1/projects/shop",
-            "/api/v1/projects/shop/services/deployment/web",
             "/api/v1/projects/shop/configmaps",
             "/api/v1/projects/shop/objects",
         ] {
@@ -1797,12 +1773,6 @@ mod tests {
         sorted.sort();
         assert_eq!(names(&capabilities), sorted);
         assert!(capabilities["catalogueCommit"].is_string());
-        let items = capabilities["items"].as_array().unwrap();
-        let counted = |keep: fn(&Value) -> bool| items.iter().filter(|c| keep(c)).count();
-        assert_eq!(
-            capabilities["installed"],
-            counted(|c| c["existing"] == true)
-        );
         assert!(capabilities.get("recommended").is_none(), "{capabilities}");
 
         cluster.update(|s| {
@@ -1998,7 +1968,6 @@ mod tests {
     async fn health_names_only_the_failing_checks_and_a_refusal_is_its_own_403() {
         let cluster = with_nodes();
         let health = get(&cluster, "/api/v1/cluster/health").await;
-        assert_eq!(health["ready"], true);
         assert_eq!(health["failing"], json!([]));
         assert_eq!(health["leaders"], json!([]));
 
@@ -2008,7 +1977,6 @@ mod tests {
                 .to_owned();
         });
         let health = get(&cluster, "/api/v1/cluster/health").await;
-        assert_eq!(health["ready"], false);
         assert_eq!(health["checks"], 3);
         assert_eq!(
             health["failing"],
@@ -2066,10 +2034,6 @@ mod tests {
         });
         let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
         assert_eq!(upgrades["patch"], "v1.34.12-k3s1");
-        assert_eq!(
-            upgrades["extensions"]["systemUpgradeController"]["plans"][0]["latestVersion"],
-            "v1.34.12-k3s1"
-        );
         assert!(
             upgrades["states"]
                 .as_array()
@@ -2106,6 +2070,25 @@ mod tests {
         let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
         assert_eq!(upgrades["errors"][0]["details"]["kind"], "plans");
         assert!(upgrades.get("patch").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_plan_that_does_not_read_is_named() {
+        let cluster = with_nodes();
+        cluster.update(|s| {
+            s.served.push(plans_served());
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
+                    "metadata": {"name": "server", "namespace": "system-upgrade"},
+                    "spec": {"channel": 7, "upgrade": {"image": "rancher/k3s-upgrade"}}
+                }))
+                .unwrap(),
+            );
+        });
+        let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
+        assert_eq!(upgrades["errors"][0]["details"]["kind"], "Plan");
+        assert_eq!(upgrades["errors"][0]["details"]["name"], "server");
     }
 
     #[tokio::test]
@@ -2394,7 +2377,6 @@ mod tests {
         own::<zeabur_api::gaps::GapList>(&mut expected);
         own::<ProjectList>(&mut expected);
         own::<ProjectDocument>(&mut expected);
-        own::<ServiceDocument>(&mut expected);
         own::<EventList>(&mut expected);
         own::<LogSnapshot>(&mut expected);
         own::<ConfigMapList>(&mut expected);

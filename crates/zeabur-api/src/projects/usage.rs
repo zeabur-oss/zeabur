@@ -15,7 +15,6 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{Health, ObjectReference};
 use zeabur_modules::Reading;
 
@@ -61,9 +60,6 @@ pub struct ProjectUsage {
     pub id: String,
     /// Whether usage could be read.
     pub state: MetricsState,
-    /// When the newest sample was taken.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sampled_at: Option<Timestamp>,
     /// The window CPU is averaged over, as metrics-server writes it (`15s`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<String>,
@@ -95,7 +91,6 @@ pub(crate) async fn get(
     let mut usage = ProjectUsage {
         id: format!("projects/{project}/usage"),
         state: MetricsState::Available,
-        sampled_at: None,
         window: None,
         pods: Vec::new(),
         errors: Vec::new(),
@@ -105,7 +100,6 @@ pub(crate) async fn get(
             Ok(parsed) => {
                 let pods = zeabur_modules::metrics_server::pod_usage(&parsed);
                 if let Some(newest) = pods.iter().max_by(|a, b| a.sampled_at.cmp(&b.sampled_at)) {
-                    usage.sampled_at = newest.sampled_at;
                     usage.window.clone_from(&newest.window);
                 }
                 usage.pods = pods.into_iter().map(|pod| view(&project, pod)).collect();

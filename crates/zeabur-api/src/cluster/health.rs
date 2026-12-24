@@ -65,8 +65,7 @@ pub(crate) fn parse(body: &str) -> (usize, Vec<FailingCheck>) {
     (checks, failing)
 }
 
-/// One lease as shown: who holds it, when it was renewed, and whether that is within its
-/// duration at `now`.
+/// One lease as shown: when it was renewed, and whether that is within its duration at `now`.
 fn leader(component: &str, lease: &Lease, now: Timestamp) -> LeaderLease {
     let spec = lease.spec.as_ref();
     let renewed = spec.and_then(|s| s.renew_time.as_ref()).map(|t| t.0);
@@ -85,11 +84,7 @@ fn leader(component: &str, lease: &Lease, now: Timestamp) -> LeaderLease {
             component,
         ),
         component: component.to_owned(),
-        holder: spec
-            .and_then(|s| s.holder_identity.clone())
-            .filter(|h| !h.is_empty()),
         renewed_at: renewed,
-        duration_seconds: duration,
         current,
     }
 }
@@ -140,7 +135,6 @@ pub(crate) async fn read(
     let (checks, failing) = parse(&body.map_err(refused)?);
     Ok(ClusterHealth {
         id: "cluster/health".to_owned(),
-        ready: failing.is_empty(),
         checks,
         failing,
         leaders,
@@ -199,7 +193,6 @@ mod tests {
     fn lease(renewed: &str, seconds: i32) -> Lease {
         Lease {
             spec: Some(LeaseSpec {
-                holder_identity: Some("server-0_1f2e".to_owned()),
                 lease_duration_seconds: Some(seconds),
                 renew_time: Some(MicroTime(renewed.parse().unwrap())),
                 ..LeaseSpec::default()
@@ -213,7 +206,6 @@ mod tests {
         let now: Timestamp = "2026-10-22T10:00:30Z".parse().unwrap();
         let fresh = leader("kube-scheduler", &lease("2026-10-22T10:00:20Z", 15), now);
         assert!(fresh.current);
-        assert_eq!(fresh.holder.as_deref(), Some("server-0_1f2e"));
         assert_eq!(
             fresh.renewed_at,
             Some("2026-10-22T10:00:20Z".parse().unwrap())

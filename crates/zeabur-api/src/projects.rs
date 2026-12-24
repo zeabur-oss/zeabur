@@ -331,14 +331,6 @@ pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Sta
     (snapshot, unreadable)
 }
 
-pub(crate) async fn document_of(
-    cluster: &dyn Cluster,
-    project: &str,
-    now: Timestamp,
-) -> Result<ProjectDocument, ApiError> {
-    Ok(read(cluster, project, now).await?.document)
-}
-
 /// One read of a project: the document and what it was made from.
 pub(crate) struct ProjectRead {
     pub(crate) document: ProjectDocument,
@@ -433,23 +425,12 @@ pub(crate) async fn read(
     unreadable.extend(nodes_unreadable);
     unreadable.extend(build_error);
     unreadable.extend(policy_unreadable);
-    for service in &mut projection.services {
-        service.verdict = Some(crate::services::verdict::of(service, now));
-    }
-    let health = ProjectHealth::count(
-        projection
-            .services
-            .iter()
-            .filter(|s| !zeabur_graph::OwnerGraph::is_owned_job(&s.workload))
-            .map(|s| s.status.health),
-    );
     let extensions = ProjectExtensions {
         network_policy: network_policy?,
     };
     Ok(ProjectRead {
         document: ProjectDocument {
             id: id::project(project),
-            health,
             project: projection,
             errors: unreadable,
             extensions,

@@ -1,4 +1,4 @@
-//! A project's placement: a K8up `Schedule` is on the Backups tab of the volume it selects, and
+//! A project's Other resources: a K8up `Schedule` that selects a volume is not one of them, and
 //! besides the project's own lists only the kinds the catalog declares are read. An object in
 //! Other resources has the columns `kubectl get` prints for its kind.
 
@@ -63,7 +63,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_schedule_is_on_its_volume_and_only_declared_kinds_are_read() {
+    async fn a_schedule_goes_with_its_volume_and_only_declared_kinds_are_read() {
         let cluster = MemoryCluster::new(State {
             served: vec![
                 ServedResource::readable("k8up.io", "v1", "schedules", "Schedule", true),
@@ -108,15 +108,7 @@ mod tests {
         let (status, placement) = send(&app, "GET", "/api/v1/projects/shop/placement", None).await;
 
         assert_eq!(status, StatusCode::OK, "{placement}");
-        let data = placement["roots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|root| root["object"]["name"] == "data")
-            .unwrap();
-        assert_eq!(data["role"], "volume");
-        assert_eq!(data["tabs"][0]["capability"], "backups");
-        assert_eq!(data["tabs"][0]["items"][0]["object"]["name"], "daily");
+        assert_eq!(placement["other"], json!([]), "{placement}");
         let calls = recording.calls();
         assert!(
             calls.contains(&"list_objects schedules.k8up.io shop".to_owned()),

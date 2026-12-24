@@ -8,7 +8,6 @@ const read = (...ports: [number, string][]): Schemas.ImageInspection => ({
   platform: "linux/amd64",
   exposedPorts: ports.map(([port, protocol]) => ({ port, protocol })),
   user: "",
-  runsAsRoot: true,
 })
 
 const nginx = read([80, "TCP"])

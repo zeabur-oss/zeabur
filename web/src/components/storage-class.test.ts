@@ -14,7 +14,6 @@ const local: StorageClass = {
   default: true,
   allowExpansion: false,
   reclaimPolicy: "Delete",
-  bindingMode: "WaitForFirstConsumer",
 }
 
 const kept: StorageClass = {
