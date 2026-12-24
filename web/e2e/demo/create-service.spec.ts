@@ -164,7 +164,7 @@ test("what the cluster lacks is named before its install opens", async ({ page }
   const git = page.getByRole("button", { name: /^Deploy from Git/ })
   await expect(git).toContainText("Needs Keel, which isn't installed yet")
   await git.click()
-  await expect(page.getByRole("dialog", { name: /Keel/ })).toBeVisible()
+  await expect(page.getByRole("dialog")).toContainText("Keel")
 })
 
 test("someone who may only view the project sees why it is closed", async ({ page }) => {

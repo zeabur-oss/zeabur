@@ -129,12 +129,15 @@ export function InputRow({
   input,
   value,
   fallback,
+  choices,
   problem,
   onChange,
 }: {
   input: TemplateInput
   value: string
   fallback: string
+  /** The values to choose from, for an input that takes any value. */
+  choices?: string[]
   problem?: InputProblem
   onChange: (value: string) => void
 }) {
@@ -172,10 +175,16 @@ export function InputRow({
       label={words.label}
       description={words.description}
       errors={errors}
-      wide={input.schema.type === "string"}
+      wide={input.schema.type === "string" && !choices}
       onReset={value !== "" && value !== fallback ? () => onChange("") : undefined}
     >
-      <RowControl input={input} value={value} fallback={fallback} onChange={onChange} />
+      <RowControl
+        input={input}
+        value={value}
+        fallback={fallback}
+        offered={choices}
+        onChange={onChange}
+      />
     </Row>
   )
 }
@@ -246,11 +255,13 @@ function RowControl({
   input,
   value,
   fallback,
+  offered,
   onChange,
 }: {
   input: TemplateInput
   value: string
   fallback: string
+  offered?: string[]
   onChange: (value: string) => void
 }) {
   const t = useT()
@@ -261,7 +272,9 @@ function RowControl({
     return (
       <Switch size="sm" checked={held === "true"} onCheckedChange={(on) => onChange(String(on))} />
     )
-  const choices = inputChoices(input, fallback, t)
+  const choices =
+    offered?.map((value) => ({ value, label: amountWords(value, t) })) ??
+    inputChoices(input, fallback, t)
   if (choices) return <Select size="sm" value={held} onValueChange={onChange} items={choices} />
   const integer = input.schema.type === "integer"
   return (
@@ -415,6 +428,15 @@ export function NamespacesField({
       <Errors errors={errors} />
     </fieldset>
   )
+}
+
+/** A duration (`14d`) or an amount of memory (`512Mi`) in words; any other value as it is. */
+function amountWords(value: string, t: Translate) {
+  const [, count, unit] = /^(\d+)([dwy]|[MG]i)$/.exec(value) ?? []
+  if (!count || !unit) return value
+  if (unit === "d" || unit === "w" || unit === "y")
+    return t(`components.for.${unit}`, Number(count))
+  return `${count} ${unit}B`
 }
 
 /** The select's items for an input with choices; an optional one without a default can be unset. */
