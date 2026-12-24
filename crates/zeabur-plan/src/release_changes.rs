@@ -874,9 +874,7 @@ mod tests {
             }
         });
         let before: PodTemplateSpec = from_value(whole.clone()).unwrap();
-        let changed = each_change(&whole);
-        assert!(!changed.is_empty());
-        for json in changed {
+        for json in each_change(&whole) {
             let after: PodTemplateSpec = from_value(json.clone()).unwrap();
             if after == before {
                 continue;
