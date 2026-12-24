@@ -133,6 +133,98 @@ mod tests {
         );
     }
 
+    /// The name a person gives the deploy is the person's own field: no body of the catalogue and
+    /// no saved release holds it, so an upgrade leaves it as it is.
+    #[tokio::test]
+    async fn the_name_of_a_deploy_is_zeaburs_own_field_and_an_upgrade_keeps_it() {
+        for mut request in [miniflux(), recording()] {
+            let cluster = cluster();
+            serve_cloudnative_pg(&cluster);
+            let app = TestApi::new(&cluster).with_settings(settings()).router();
+            request["changes"][0]["displayName"] = json!(" 新聞 ");
+            let planned = plan_and_apply(&app, &request).await;
+            // An apply that names no field manager is Zeabur's own.
+            let naming: Vec<(&Value, &Value, Option<&Value>)> = planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|o| o["write"].to_string().contains("新聞"))
+                .map(|o| {
+                    let write = &o["write"];
+                    (
+                        &o["target"]["name"],
+                        &write["type"],
+                        write.get("fieldManager"),
+                    )
+                })
+                .collect();
+            assert_eq!(naming, [(&json!("miniflux"), &json!("apply"), None)]);
+            assert_eq!(display_name(&cluster).await, json!("新聞"));
+            let recorded = cluster
+                .inspect(|s| format!("{:?}", s.secret_values))
+                .unwrap();
+            assert!(!recorded.contains("display-name"), "{recorded}");
+
+            let release = request["changes"][0]["recordRelease"] == json!(true);
+            let mut next = if release {
+                next_release(1)
+            } else {
+                upgrade(&[])
+            };
+            next["changes"][0]["domain"] = json!("new.example.com");
+            let upgraded = plan_and_apply(&app, &next).await;
+            assert!(
+                upgraded["objects"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|o| !o["write"].to_string().contains("display-name")),
+                "{upgraded}"
+            );
+            assert_eq!(display_name(&cluster).await, json!("新聞"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_name_that_is_too_long_or_names_no_service_is_refused() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut long = miniflux();
+        long["changes"][0]["displayName"] = json!("n".repeat(65));
+        let mut nameless = mysql("template", "db");
+        nameless["changes"][0]["displayName"] = json!("Orders");
+        for (request, want) in [
+            (long, StatusCode::BAD_REQUEST),
+            (nameless, StatusCode::UNPROCESSABLE_ENTITY),
+        ] {
+            let (status, problem) =
+                send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+            assert_eq!(status, want, "{problem}");
+            assert_eq!(problem["at"]["change"], 0, "{problem}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_install_says_its_main_service_and_first_sign_in() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+        let miniflux = &installed["items"][0];
+        assert_eq!(
+            miniflux["main"],
+            json!({"kind": "Deployment", "name": "miniflux"}),
+            "{miniflux}"
+        );
+        assert_eq!(
+            miniflux["signIn"],
+            json!({"password": {"name": "miniflux-secrets", "key": "admin-password"}}),
+            "{miniflux}"
+        );
+    }
+
     /// The apply of `request` as planned now, with its answer.
     async fn try_apply(app: &axum::Router, request: &Value) -> (StatusCode, Value) {
         let (status, planned) =
@@ -843,14 +935,22 @@ mod tests {
         }
     }
 
-    async fn replicas(cluster: &MemoryCluster) -> Value {
+    async fn running(cluster: &MemoryCluster) -> Value {
         let target = deployment("miniflux");
         let found = cluster
             .find_object(&target.resource(), target.namespace(), &target.name)
             .await
             .unwrap()
             .unwrap();
-        serde_json::to_value(found).unwrap()["spec"]["replicas"].clone()
+        serde_json::to_value(found).unwrap()
+    }
+
+    async fn replicas(cluster: &MemoryCluster) -> Value {
+        running(cluster).await["spec"]["replicas"].clone()
+    }
+
+    async fn display_name(cluster: &MemoryCluster) -> Value {
+        running(cluster).await["metadata"]["annotations"]["zeabur.com/display-name"].clone()
     }
 
     /// An upgrade checks the nodes' architectures as a deploy does: a template whose nodes are
