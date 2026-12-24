@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { parentOf } from "@/api/paths"
 import type { At } from "@/components/files/source"
 import type { Placed } from "@/components/files/use-writes"
 
@@ -22,6 +23,9 @@ interface State {
 
 const blank = (folder: string): State => ({ folder, selected: [], made: [] })
 
+const without = (made: Placed[], entries: Placed[]) =>
+  made.filter((m) => !entries.some((e) => e.path === m.path))
+
 export function usePane(folder: string) {
   const [pane, setPane] = useState(() => blank(folder))
   // Kept while its folder is on the way.
@@ -42,9 +46,19 @@ export function usePane(folder: string) {
     placed: (into: string, entries: Placed[]) =>
       setPane((now) =>
         now.folder === into
-          ? { ...now, selected: entries.map((e) => e.path), made: [...now.made, ...entries] }
+          ? {
+              ...now,
+              selected: entries.map((e) => e.path),
+              made: [...without(now.made, entries), ...entries],
+            }
           : now,
       ),
+    /** Forgets an entry that is no longer at its path; `to` is where it was moved. */
+    gone: (entry: Placed, to?: string) =>
+      setPane((now) => {
+        const there = to && parentOf(to) === now.folder ? [{ path: to, folder: entry.folder }] : []
+        return { ...now, made: [...without(now.made, [entry, ...there]), ...there] }
+      }),
     clear: () => set({ selected: [], anchor: undefined }),
   }
 }
