@@ -119,3 +119,31 @@ test("settings that Argo CD manages are text, and a card says where to change th
   await expect(settings.getByRole("button", { name: "Delete service" })).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Open YAML" })).toBeVisible()
 })
+
+test("a link to one setting opens the page there", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings#security")
+  await expect(page.locator("#security")).toBeInViewport()
+})
+
+test("the drawer that connects a source stays open when the service gets its first Build", async ({
+  page,
+}) => {
+  const { promise: arrives, resolve: arrive } = Promise.withResolvers<void>()
+  await page.route("**/api/v1/projects/lab/builds", async (route) => {
+    await arrives
+    await route.continue()
+  })
+  // The demo cluster has no Keel; here it has one.
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+  await page.goto("/projects/lab/services/Deployment/storefront?tab=settings")
+  const settings = page.getByRole("tabpanel", { name: "Settings" })
+  await settings.getByRole("button", { name: "Connect Git" }).click()
+  const repository = page.getByRole("dialog").getByRole("textbox", { name: "Repository" })
+  await repository.fill("git@github.com:example/private.git")
+  arrive()
+  await expect(page.locator("#build")).toContainText("Build options")
+  await expect(repository).toHaveValue("git@github.com:example/private.git")
+})

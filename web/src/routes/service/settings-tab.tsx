@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useLocation } from "@tanstack/react-router"
-import { lazy, Suspense, useEffect, type ReactNode } from "react"
+import { lazy, Suspense, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import type { Schemas } from "@/api/client"
@@ -59,11 +58,6 @@ export function SettingsTab(props: Props) {
   const { project, service, mode, onMode } = props
   const t = useT()
   const draft = useDraft()
-  const hash = useLocation({ select: (l) => l.hash })
-  useEffect(() => {
-    if (!hash || mode) return
-    document.getElementById(hash)?.scrollIntoView({ block: "start" })
-  }, [hash, mode])
   return (
     <>
       {mode === "yaml" ? (
@@ -152,7 +146,7 @@ function Source({ project, service }: { project: string; service: Service }) {
   const job = service.kind === "Job"
   if (job && !built) return null
   const build = (
-    <SettingRows id="build">
+    <SettingRows key="build" id="build">
       <BuildRows
         project={project}
         service={service}
@@ -161,29 +155,21 @@ function Source({ project, service }: { project: string; service: Service }) {
       />
     </SettingRows>
   )
+  const image = job ? null : (
+    <SettingRows key="images" id="images">
+      <ImageRows project={project} service={service} />
+    </SettingRows>
+  )
+  const updates = (
+    <SettingRows key="updates" id="updates">
+      <ImageUpdateRows service={service} />
+    </SettingRows>
+  )
   return (
     <SettingsGroup title={t("settings.group.source")}>
-      {built ? build : null}
-      {job ? null : (
-        <SettingRows id="images">
-          <ImageRows project={project} service={service} />
-        </SettingRows>
-      )}
-      {built ? null : <Unbuilt service={service}>{build}</Unbuilt>}
+      {/* Keyed, so the drawer that connects a source stays open when its first Build arrives. */}
+      {built ? [build, image] : [image, updates, isTask(service.kind) ? null : build]}
     </SettingsGroup>
-  )
-}
-
-/** Built services deploy through their build settings. A long-running one without a Build may
- * connect its source. */
-function Unbuilt({ service, children }: { service: Service; children: ReactNode }) {
-  return (
-    <>
-      <SettingRows id="updates">
-        <ImageUpdateRows service={service} />
-      </SettingRows>
-      {isTask(service.kind) ? null : children}
-    </>
   )
 }
 

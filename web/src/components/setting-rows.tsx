@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react"
 
 import { GateNote, useGate, type Action } from "@/components/gate"
+import { useAnchor } from "@/components/part-nav"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { useT } from "@/i18n"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -25,8 +26,9 @@ export function SettingsGroup({ title, children }: { title: string; children: Re
 
 /** The rows of one setting, with the anchor its links scroll to. */
 export function SettingRows({ id, children }: { id: string; children: ReactNode }) {
+  const ref = useAnchor<HTMLDivElement>(id)
   return (
-    <div id={id} className="scroll-mt-6 divide-y divide-v2-border empty:hidden">
+    <div ref={ref} id={id} className="scroll-mt-6 divide-y divide-v2-border empty:hidden">
       {children}
     </div>
   )
