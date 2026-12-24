@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
 import { Children, useId, useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -27,7 +26,7 @@ import { InputField, InputRow, type InputProblem } from "@/components/input-fiel
 import { InstallAlert } from "@/components/install-alert"
 import { Sheet } from "@/components/section"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
-import { usePlanStep, type PlanStepState } from "@/components/plan/planner"
+import { useCreateStep, usePlanStep, type PlanStepState } from "@/components/plan/planner"
 import { useI18n, useT, type Translate } from "@/i18n"
 import {
   deployProblems,
@@ -109,15 +108,15 @@ export function TemplateDrawer({
 }) {
   const t = useT()
   const { locale } = useI18n()
-  const navigate = useNavigate()
   const template = useQuery(templatesQuery).data?.items.find((item) => item.id === id)
   const [instance, setInstance] = useState<string>()
   const [creating, setCreating] = useState(false)
   const { deployed, copies, installed, existing } = useInstalls(project, id, instance, creating)
   const formId = useId()
   const page = useSettingsPage()
-  const planner = usePlanStep(project, onClose, () => {
-    void navigate({ to: "/projects/$project", params: { project } })
+  const planner = useCreateStep(project, onClose, {
+    to: "/projects/$project",
+    params: { project },
   })
   const footer = (
     <DrawerFooter

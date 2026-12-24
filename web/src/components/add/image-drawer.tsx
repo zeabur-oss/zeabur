@@ -14,7 +14,7 @@ import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
 import { RegistryLoginFields, useRegistrySecrets } from "@/components/registry-login"
 import { Note, PortField, PublicUrlFields, Toggle } from "@/components/add/built-service"
-import { usePlanStep } from "@/components/plan/planner"
+import { useCreateStep } from "@/components/plan/planner"
 import { SecurityProfileField } from "@/components/security-profile"
 import { growthWords, newDiskSize, useStorage } from "@/components/storage-class"
 import { useTyped } from "@/lib/typed"
@@ -144,9 +144,11 @@ export function ImageDrawer({
   const blocked = Object.values(problems).some(Boolean)
   const shown = (problem: unknown, text: () => string) => (tried && problem ? [text()] : [])
 
-  const planner = usePlanStep(project, onClose, () => {
-    void navigate(serviceLink(project, { kind: "Deployment", name }))
-  })
+  const planner = useCreateStep(
+    project,
+    onClose,
+    serviceLink(project, { kind: "Deployment", name }),
+  )
   const review = () => {
     setTried(true)
     if (blocked) return

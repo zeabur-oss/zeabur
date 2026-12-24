@@ -9,11 +9,11 @@ import { SizeDetail } from "@/components/amount-input"
 import { FormField, NameField } from "@/components/form-field"
 import { ConnectFields, useNewConnections } from "@/components/connect"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { usePlanStep } from "@/components/plan/planner"
+import { useCreateStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT, type Translate } from "@/i18n"
-import { databaseLink, useGoTo } from "@/lib/place"
+import { databaseLink } from "@/lib/place"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
@@ -223,7 +223,7 @@ export function NewDatabaseDrawer({
   const { form, set, pick, switchEngine } = useNewDatabase(first, nodes, templates, storage)
   const templateProblem = useTemplateProblem(form.engine, templates)
   const [tried, setTried] = useState(false)
-  const step = usePlanStep(project, onClose, useGoTo(databaseLink(project, form)))
+  const step = useCreateStep(project, onClose, databaseLink(project, form))
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const nameIssue = nameProblem(form.name, taken)
   const storageIssue = storageBad(form, templates)
