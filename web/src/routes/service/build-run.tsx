@@ -42,7 +42,7 @@ const triggers = {
 } as const
 
 /** What started a run and how long it took. */
-export function RunMeta({ run }: { run: BuildRun }) {
+export function useRunFacts(run: BuildRun): string[] {
   const t = useT()
   const [now] = useState(() => Date.now())
   const ms = durationOf(run, now)
@@ -50,9 +50,7 @@ export function RunMeta({ run }: { run: BuildRun }) {
   return [
     trigger ? t(trigger) : undefined,
     ms === undefined ? undefined : t("builds.took", Math.round(ms / 1000)),
-  ]
-    .filter(Boolean)
-    .join(t("common.sep"))
+  ].filter((fact) => fact !== undefined)
 }
 
 /** A run's commit, or the uploaded folder's digest. */

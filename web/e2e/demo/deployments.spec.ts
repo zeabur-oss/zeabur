@@ -8,6 +8,7 @@ test("a deployment is named by its change, and Compare lists the settings that d
   await expect(rows.nth(0)).toContainText("Image updated")
   await expect(rows.nth(1)).toContainText("2 variables changed, Health check changed")
   await expect(rows.nth(2)).toContainText("First deployment")
+  await expect(rows.nth(0)).toContainText("in use")
   await expect(rows.nth(0).getByRole("button")).toHaveCount(0)
 
   await rows.nth(2).getByRole("button", { name: "Compare" }).click()
@@ -24,9 +25,13 @@ test("a deployment is named by its change, and Compare lists the settings that d
 
 test("a warning is listed with the cluster's message and the replica's logs", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=deployments")
-  const warnings = page.getByRole("region", { name: "Recent warnings" })
-  await expect(warnings).toContainText("BackOff on web (2 times).")
+  const warnings = page.getByRole("region", { name: "Recent events" })
+  await expect(warnings).toContainText("web failed to start and was retried 2 times")
   await expect(warnings).toContainText("Back-off restarting failed container web")
+
+  await warnings.getByRole("button", { name: "See all events" }).click()
+  await expect(page.getByRole("region", { name: "Events" })).toContainText("BackOff")
+  await page.getByRole("button", { name: "See deployments" }).click()
   await warnings.getByRole("link", { name: "Logs of web-7c9d8-fghij" }).click()
   await expect(page).toHaveURL(/tab=logs&pod=web-7c9d8-fghij/)
 })

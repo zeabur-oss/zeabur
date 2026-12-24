@@ -1,45 +1,54 @@
 // What went wrong with a service lately, on the Deployments tab.
 import { Link } from "@tanstack/react-router"
+import CaretRightIcon from "~icons/ph/caret-right"
 
-import { More } from "@/components/bits"
-import { FoldedRows, Section } from "@/components/section"
+import { Ago, More } from "@/components/bits"
+import { FoldedRows } from "@/components/section"
 import { useSentence, useT } from "@/i18n"
 import { podLogsLink } from "@/lib/place"
-import type { Happening, TimelineEntry } from "@/model/changes"
-import { statusOf, type Event, type Service } from "@/model/service"
+import { isTrouble, type Happening, type TimelineEntry } from "@/model/changes"
+import { shortPodName, statusOf, type Event, type Service } from "@/model/service"
 import { activityTone, warningTone } from "@/model/severity"
+import { writerOf } from "@/routes/project/side"
 import { happeningKey, Row } from "@/routes/service/deployment-row"
+import { Group } from "@/routes/service/group"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
+import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 
 const SHOWN = 5
 
-/** What went wrong lately, newest first, each with the cluster's own words. */
-export function Warnings({
+/** What went wrong lately, newest first, each with the cluster's own words, then the other changes. */
+export function RecentEvents({
   project,
   service,
-  warnings,
+  happenings,
   incomplete,
   onEvents,
 }: {
   project: string
   service: Service
-  warnings: Happening[]
-  /** The history could not be read, so having none here says nothing. */
+  happenings: readonly Happening[]
+  /** The history could not be read, so having no warnings here says nothing. */
   incomplete: boolean
   onEvents: () => void
 }) {
   const t = useT()
-  if (warnings.length === 0 && incomplete) return null
+  const warnings = happenings.filter(isTrouble)
   return (
-    <Section
+    <Group
       id="warnings"
-      title={t("deployments.warnings")}
-      action={
-        warnings.length > 0 ? <More onClick={onEvents}>{t("changes.seeEvents")}</More> : undefined
-      }
+      title={t("deployments.events")}
+      action={<More onClick={onEvents}>{t("deployments.allEvents")}</More>}
     >
       {warnings.length === 0 ? (
-        <p className="px-5 py-4 type-body text-secondary">{t("deployments.noWarnings")}</p>
+        <p className="px-4 py-4 text-sm text-secondary">
+          {t(incomplete ? "deployments.warningsUnread" : "deployments.noWarnings")}
+        </p>
       ) : null}
       <FoldedRows items={warnings} limit={SHOWN} keyOf={happeningKey}>
         {(warning) =>
@@ -50,7 +59,49 @@ export function Warnings({
           )
         }
       </FoldedRows>
-    </Section>
+      <OtherChanges changes={happenings.filter((h) => !isTrouble(h))} />
+    </Group>
+  )
+}
+
+/** The writes of any tool to the service, newest first, as a count that opens. */
+function OtherChanges({ changes }: { changes: readonly Happening[] }) {
+  const t = useT()
+  if (changes.length === 0) return null
+  return (
+    <div className="px-4 py-3">
+      <Collapsible>
+        <CollapsibleTrigger variant="disclosure">
+          <CaretRightIcon aria-hidden="true" />
+          {t("changes.others", changes.length)}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="pt-3">
+            <Timeline aria-label={t("changes.activity")}>
+              {changes.map((change) =>
+                change.kind === "timeline" ? (
+                  <ActivityItem key={happeningKey(change)} entry={change.entry} />
+                ) : null,
+              )}
+            </Timeline>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+}
+
+function ActivityItem({ entry }: { entry: TimelineEntry }) {
+  const t = useT()
+  const write = useSentence()
+  const who = writerOf(t, entry.writer)
+  return (
+    <TimelineItem
+      tone={activityTone(entry)}
+      time={<Ago iso={entry.at} />}
+      title={write(entry.message)}
+      meta={who ? t("timeline.by", who) : undefined}
+    />
   )
 }
 
@@ -65,10 +116,11 @@ function EventRow({ service, event, at }: { service: Service; event: Event; at?:
           {event.count > 1 ? ` ×${event.count}` : ""}
         </span>
       }
-      at={at}
-    >
-      <Original>{event.note}</Original>
-    </Row>
+      facts={[
+        at ? <Ago key="at" iso={at} /> : null,
+        event.note ? <Original key="note">{event.note}</Original> : null,
+      ]}
+    />
   )
 }
 
@@ -90,13 +142,14 @@ function TroubleRow({
   return (
     <Row
       health={failing ? "fail" : "warn"}
-      title={write(entry.message)}
-      at={entry.at}
-      meta={replica ? `${t("events.forPod")} ${replica}` : undefined}
+      title={write(entry.message).replace(/[.。]$/u, "")}
+      facts={[
+        <Ago key="at" iso={entry.at} />,
+        replica ? `${t("events.forPod")} ${shortPodName(service, { name: replica })}` : null,
+        note ? <Original key="note">{note}</Original> : null,
+      ]}
       actions={<LogsLink project={project} service={service} pod={replica} />}
-    >
-      {note ? <Original>{note}</Original> : null}
-    </Row>
+    />
   )
 }
 
@@ -107,10 +160,10 @@ function LogsLink({ project, service, pod }: { project: string; service: Service
   return (
     <Link
       {...podLogsLink(project, service, pod)}
-      className={buttonVariants({ variant: "ghost", size: "xs" })}
+      className={buttonVariants({ variant: "ghost", size: "sm" })}
       aria-label={t("pod.logsOf", pod)}
     >
-      {t("tab.logs")}
+      {t("deployments.seeLogs")}
     </Link>
   )
 }
@@ -118,7 +171,7 @@ function LogsLink({ project, service, pod }: { project: string; service: Service
 /** The cluster's own message. */
 function Original({ children }: { children: string }) {
   return (
-    <span className="type-meta break-words text-tertiary" lang="en" translate="no">
+    <span lang="en" translate="no">
       {children}
     </span>
   )

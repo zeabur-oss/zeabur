@@ -37,14 +37,14 @@ Jobs and scheduled jobs don't have a **Restart** action. To run a scheduled job 
 
 ## Roll back to an earlier version
 
-Each time you change the image or a setting in the pod template, **Deployments** adds an entry named by what changed, such as **Image updated** or **2 variables changed**, with its revision number, such as `#3`, below it. The revision marked **Running** is the current version.
+Each time you change the image or a setting in the pod template, **Deployments** adds an entry named by what changed, such as **Image updated** or **2 variables changed**, with the image tag below it. The entry marked **in use** is the current version.
 
 <Steps>
 <Step>
 
 ### Compare two versions
 
-Open the service's **Deployments** tab and click **Compare** on the version you want to return to. It lists the settings that differ, with the value in that version and in the running one. Click **View YAML diff** to see the whole pod template. If it says **The settings are the same as in the running version.**, rolling back won't change any setting.
+Open the service's **Deployments** tab and click **Compare** on the version you want to return to. It lists the settings that differ, with the value in that version and in the one in use. The revision number, such as `#3`, and the full image are below the table. Click **View YAML diff** to see the whole pod template. If it says **The settings are the same as in the running version.**, rolling back won't change any setting.
 
 ![Comparison for revision #1 in Deployments, listing the settings that differ from the running version](../images/shots/release-compare.avif)
 
