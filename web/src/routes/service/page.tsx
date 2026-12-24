@@ -492,6 +492,22 @@ function ServiceActions({
   )
 }
 
+/** `value`, or while `current` is false what it was when that was last true. */
+function useLast<T extends Record<string, unknown>>(value: T, current: boolean): T {
+  const [last, setLast] = useState(value)
+  if (current && Object.keys(value).some((key) => value[key] !== last[key])) setLast(value)
+  return last
+}
+
+function DraftDetail({ detail, effect }: { detail?: string; effect?: string }) {
+  return (
+    <>
+      {detail}
+      {effect ? <span className="block whitespace-normal">{effect}</span> : null}
+    </>
+  )
+}
+
 function PendingChanges({
   project,
   service,
@@ -509,31 +525,17 @@ function PendingChanges({
   const { label, detail } = describeDraft(t, draft, service)
   const effect = useDraftEffect(project, service, draft)
   // While it fades out after Discard or Apply, it keeps saying what it held.
-  const editing = draft.editing
-  const [shown, setShown] = useState({ count: draft.count, label, detail, effect, editing })
-  if (
-    (draft.count > 0 || editing || draft.blocked !== undefined) &&
-    (draft.count !== shown.count ||
-      label !== shown.label ||
-      detail !== shown.detail ||
-      effect !== shown.effect ||
-      editing !== shown.editing)
+  const shown = useLast(
+    { count: draft.count, label, detail, effect, editing: draft.editing },
+    draft.count > 0 || draft.editing || draft.blocked !== undefined,
   )
-    setShown({ count: draft.count, label, detail, effect, editing })
   // The wrapper sticks in the bar's place, so it can fade the bar in and out.
   return (
     <div {...presence} className="sticky bottom-3 z-10 mt-6 overlay-motion">
       <DraftBar
         label={shown.editing && shown.count === 0 ? t("draft.none") : shown.label}
         detail={
-          shown.count > 0 && (shown.detail || shown.effect) ? (
-            <>
-              {shown.detail}
-              {shown.effect ? (
-                <span className="block whitespace-normal">{shown.effect}</span>
-              ) : null}
-            </>
-          ) : undefined
+          shown.count > 0 ? <DraftDetail detail={shown.detail} effect={shown.effect} /> : undefined
         }
         blocked={draft.blocked}
         actions={

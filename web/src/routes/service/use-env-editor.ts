@@ -2,7 +2,7 @@ import { useRef, useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { covers, useDraft, useHold } from "@/components/plan/draft"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { databaseOfEnv, disconnection } from "@/model/connect"
 import type { Database } from "@/model/databases"
 import {
@@ -75,6 +75,28 @@ function envChanges(
   })
 }
 
+/** The Secrets and ConfigMaps that stay when a variable that reads them goes. */
+const keptObjects = (rows: readonly EnvRow[]) =>
+  rows.flatMap((row) => (row.removed && row.was?.from ? [row.was.from.name] : []))
+
+/** Why the edits can't be reviewed yet. */
+function blockedBy(t: Translate, unread: number[], problems: number) {
+  if (unread.length > 0) return t("vars.unread", unread)
+  return problems > 0 ? t("vars.blocked", problems) : undefined
+}
+
+const holdOf = (
+  workload: Schemas.WorkloadRef,
+  changes: Schemas.Change[],
+  blocked: string | undefined,
+  notes: string[],
+) => ({
+  changes,
+  blocked,
+  scope: { ops: ["env" as const], workload },
+  notes: notes.length > 0 ? notes : undefined,
+})
+
 /** The service's own variables as rows that are edited in the list or as text. What was typed
  * waits in the page's draft; until something is, the rows follow the cluster. */
 export function useEnvEditor({
@@ -118,33 +140,18 @@ export function useEnvEditor({
   const disconnects = editing ? disconnectsOf(service, effective, databases) : []
   const going = new Set(disconnects.flatMap((d) => d.names.map((n) => placeOf(d.container, n))))
 
+  const blocked = blockedBy(t, parsed?.unread ?? [], problems.size)
   const notes = [
     ...new Set([
       ...disconnects.map((d) => disconnectNote(d.database)),
-      ...effective.flatMap((row) =>
-        row.removed && row.was?.from ? [t("vars.referenceKept", row.was.from.name)] : [],
-      ),
+      ...keptObjects(effective).map((name) => t("vars.referenceKept", name)),
     ]),
   ]
-  const blocked = parsed?.unread.length
-    ? t("vars.unread", parsed.unread)
-    : problems.size > 0
-      ? t("vars.blocked", problems.size)
-      : undefined
-  useHold(
-    "variables",
-    editing
-      ? {
-          changes: [
-            ...envChanges(service, effective, disconnects),
-            ...keyChanges(keyEditsOf(effective), exists),
-          ],
-          blocked,
-          scope: { ops: ["env"], workload },
-          notes: notes.length > 0 ? notes : undefined,
-        }
-      : undefined,
-  )
+  const changes = () => [
+    ...envChanges(service, effective, disconnects),
+    ...keyChanges(keyEditsOf(effective), exists),
+  ]
+  useHold("variables", editing && holdOf(workload, changes(), blocked, notes))
 
   const staged = (draft?.changes ?? []).some((edit) => covers({ ops: ["env"], workload }, edit))
   /** Rows that all stand as in the cluster are not kept, so they follow it again. */

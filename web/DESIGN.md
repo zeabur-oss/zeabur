@@ -313,15 +313,18 @@ change it, `429` to try again shortly; anything else passes the server's detail 
 
 Edits are made where the value lives: a literal variable in the Variables tab, a ConfigMap or Secret value
 in that object's editor (a panel on the right, the key a variable reads highlighted), a domain in
-Networking. Variables are edited together (`model/env-edit.ts`): Edit turns the list into a table
-of names and values; rows are added at the bottom, removed with a strike-through and Undo, and
-marked new, changed or to be removed, with a count. Pasting `NAME=value` lines into a name splits
-them into rows, and the .env view becomes a text field (one container only) that reads quotes,
-`export`, comments and blank lines. Repeated, invalid or already-set names are flagged where they
-are typed and hold Save. Save stages one env change per container in the service's pending plan,
-so its one review shows them all; Discard reverts; leaving the page with edits asks first. A
-value from a Secret, a config file or Kubernetes is a read-only row naming its source in plain
-words, with a link to where it changes; a Secret's value is masked until revealed, and the
+Networking. Variables are edited in the list itself (`model/env-edit.ts`), without a mode: Add
+variable opens a row at the top, the pencil opens a row's name and value, and a removed row stays
+struck through with Undo until the change is applied. Each ConfigMap or Secret the service reads
+is a group of its own under its name, and what Kubernetes fills in comes last. Pasting
+`NAME=value` lines into a name splits them into rows, and the .env view is a text field (one
+container only) that reads quotes, `export`, comments and blank lines, with the variables from
+elsewhere below it to read. Repeated, invalid or already-set names are flagged where they are
+typed and hold the review. The edits wait in the service's pending changes, one env change per
+container; the bar names the variables and says what applying does to the running service, in the
+server's judgement. Discard reverts; leaving the page with edits asks first. The pencil of a
+variable that reads a key opens the object's editor at that key; a Secret's value is masked until
+shown, and the
 review never shows it. A workload or object managed by Helm, Argo CD or Flux keeps its edit
 controls disabled with the reason in a tooltip; restart stays allowed.
 

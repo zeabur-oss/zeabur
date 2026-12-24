@@ -24,7 +24,7 @@ import { resourceOf } from "@/lib/status"
 import { disconnectChange, disconnection } from "@/model/connect"
 import type { Edge } from "@/model/connections"
 import type { Database } from "@/model/databases"
-import { quote, type KeyRef } from "@/model/env-edit"
+import { quote, type EnvRow, type KeyRef } from "@/model/env-edit"
 import { groupVariables } from "@/model/env-groups"
 import { importedKeys } from "@/model/imported-keys"
 import { isLongList } from "@/model/lists"
@@ -63,10 +63,7 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
     (useQuery(configMapsQuery(project)).data?.items ?? []).map((c) => [c.origin.name, c.data]),
   )
   const databases = useQuery(databasesQuery(project)).data?.items ?? []
-  const projectSecrets = (useQuery(projectQuery(project)).data?.resources ?? [])
-    .filter((r) => r.kind === "Secret" && !r.name.startsWith("sh.helm.release."))
-    .map((r) => r.name)
-    .toSorted()
+  const projectSecrets = useProjectSecrets(project)
   const valueOf = keyValueOf(secrets.states, configMaps)
   const disconnectNote = (database: Database) =>
     t(
@@ -132,17 +129,11 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
         </Suspense>
       ) : null}
       {row ? (
-        <MoveDialog
-          project={project}
-          variable={row.name.trim()}
+        <MoveRow
+          variables={variables}
+          row={row}
           secrets={projectSecrets}
-          suggested={`${service.name}-env`}
-          taken={editor.takenKeys}
           onClose={() => askMove(undefined)}
-          onMove={(to) => {
-            askMove(undefined)
-            editor.move(row.id, to)
-          }}
         />
       ) : null}
       {disconnector.dialog}
@@ -150,6 +141,41 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
   )
   return { variables, dialogs, listRefused, query, setQuery }
 }
+
+/** Asks which key of which Secret a row's value moves into. */
+function MoveRow({
+  variables: { project, service, editor },
+  row,
+  secrets,
+  onClose,
+}: {
+  variables: Variables
+  row: EnvRow
+  secrets: string[]
+  onClose: () => void
+}) {
+  return (
+    <MoveDialog
+      project={project}
+      variable={row.name.trim()}
+      secrets={secrets}
+      suggested={`${service.name}-env`}
+      taken={editor.takenKeys}
+      onClose={onClose}
+      onMove={(to) => {
+        onClose()
+        editor.move(row.id, to)
+      }}
+    />
+  )
+}
+
+/** The Secrets of the project a person can move a value into. */
+const useProjectSecrets = (project: string) =>
+  (useQuery(projectQuery(project)).data?.resources ?? [])
+    .filter((r) => r.kind === "Secret" && !r.name.startsWith("sh.helm.release."))
+    .map((r) => r.name)
+    .toSorted()
 
 /** The services each variable's value names, by `container/variable`. */
 function targetsBy(edges: Edge[]) {

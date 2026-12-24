@@ -22,39 +22,50 @@ export interface ObjectGroup {
 const objectOf = ({ kind, name }: Schemas.ValueSource) =>
   (kind === "ConfigMap" || kind === "Secret") && name ? { kind, name } : undefined
 
-/** The variables by where they come from in the cluster: the service itself, each ConfigMap or
- * Secret it reads, and Kubernetes. A row moved here stays in its group until it is saved. */
-export function groupVariables(service: Pick<Service, "containers">, rows: readonly EnvRow[]) {
-  const edited = new Set(
-    rows.flatMap((row) => (row.was ? [`${row.container}/${row.was.name}`] : [])),
-  )
-  const objects = new Map<string, ObjectGroup>()
-  const groupOf = ({ kind, name }: { kind: KeyRef["kind"]; name: string }) => {
+type Object = Pick<ObjectGroup, "kind" | "name">
+
+/** The groups of objects, made as they are asked for. */
+function objectGroups() {
+  const groups = new Map<string, ObjectGroup>()
+  const of = ({ kind, name }: Object) => {
     const id = `${kind}/${name}`
-    const group = objects.get(id) ?? { kind, name, rows: [], given: [], imports: [] }
-    objects.set(id, group)
+    const group = groups.get(id) ?? { kind, name, rows: [], given: [], imports: [] }
+    groups.set(id, group)
     return group
   }
-  const system: Given[] = []
-  for (const { name: container, env, importedEnv } of service.containers) {
-    for (const variable of env) {
-      if (edited.has(`${container}/${variable.name}`)) continue
-      const object = objectOf(variable.source)
-      if (object) groupOf(object).given.push({ container, env: variable })
-      else system.push({ container, env: variable })
-    }
+  const sorted = () =>
+    [...groups.values()].toSorted(
+      (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
+    )
+  return { of, sorted }
+}
+
+/** The variables by where they come from in the cluster: the service itself, each ConfigMap or
+ * Secret it reads, and Kubernetes. A row moved here stays in its group until it is saved. */
+export function groupVariables(
+  { containers }: Pick<Service, "containers">,
+  rows: readonly EnvRow[],
+) {
+  const edited = new Set(rows.map((row) => `${row.container}/${row.was?.name}`))
+  const given = containers.flatMap((c) =>
+    c.env
+      .filter((env) => !edited.has(`${c.name}/${env.name}`))
+      .map((env) => ({ container: c.name, env })),
+  )
+  const groups = objectGroups()
+  for (const item of given) {
+    const object = objectOf(item.env.source)
+    if (object) groups.of(object).given.push(item)
+  }
+  for (const { name: container, importedEnv } of containers)
     for (const imported of importedEnv) {
       const object = objectOf(imported.source)
-      if (object) groupOf(object).imports.push({ container, imported })
+      if (object) groups.of(object).imports.push({ container, imported })
     }
+  for (const row of rows) if (row.was?.from) groups.of(row.was.from).rows.push(row)
+  return {
+    own: rows.filter((row) => !row.was?.from),
+    objects: groups.sorted(),
+    system: given.filter(({ env }) => !objectOf(env.source)),
   }
-  const own: EnvRow[] = []
-  for (const row of rows) {
-    if (row.was?.from) groupOf(row.was.from).rows.push(row)
-    else own.push(row)
-  }
-  const sorted = [...objects.values()].toSorted(
-    (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
-  )
-  return { own, objects: sorted, system }
 }

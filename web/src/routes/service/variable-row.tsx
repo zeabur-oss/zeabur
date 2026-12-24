@@ -193,6 +193,17 @@ function useRowValue(row: EnvRow): string | undefined {
 const Pending = ({ env }: { env?: Schemas.EnvVar }) =>
   env?.pendingRestart ? <PendingMark pending={env.pendingRestart} /> : null
 
+/** The Secret a row moves into, or the key it reads when that has another name. */
+function ReadsKey({ row }: { row: EnvRow }) {
+  const t = useT()
+  if (!row.from || (!row.moved && row.from.key === row.name)) return null
+  return (
+    <span className="min-w-0 truncate text-xs text-tertiary">
+      {row.moved ? sourceWords(t, row.from) : t("vars.keyNamed", row.from.key)}
+    </span>
+  )
+}
+
 function RowValue({ row, known }: { row: EnvRow; known?: string }) {
   const t = useT()
   const { project, service, databases, targetsOf } = useVariables()
@@ -203,11 +214,7 @@ function RowValue({ row, known }: { row: EnvRow; known?: string }) {
   return (
     <>
       {known === undefined ? <Masked /> : <Value>{known}</Value>}
-      {row.from && (row.moved || row.from.key !== row.name) ? (
-        <span className="min-w-0 truncate text-xs text-tertiary">
-          {row.moved ? sourceWords(t, row.from) : t("vars.keyNamed", row.from.key)}
-        </span>
-      ) : null}
+      <ReadsKey row={row} />
       {database ? <FromDatabase project={project} database={database} /> : null}
       {targets.map((target) => (
         <Button
