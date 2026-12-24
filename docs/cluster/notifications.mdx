@@ -124,7 +124,7 @@ spec:
 
 Keep these details in the configuration:
 
-- The first matcher lists the events to receive. Add `test` at the end so **Send test** can deliver a message. Project channels support `build-failed`, `build-succeeded`, `crash-loop`, `out-of-memory`, `database-unhealthy`, `backup-failed`, `volume-almost-full`, and `certificate`. Cluster channels support `node-not-ready`, `runtime-security`, `crash-loop`, `volume-almost-full`, `certificate`, and `backup-failed`.
+- The first matcher lists the events to receive. Add `test` at the end so **Send test** can deliver a message. Project channels support `build-failed`, `build-succeeded`, `crash-loop`, `out-of-memory`, `database-unhealthy`, `backup-failed`, `volume-almost-full`, `certificate`, and `domain-down`. Cluster channels support `node-not-ready`, `runtime-security`, `crash-loop`, `volume-almost-full`, `certificate`, and `backup-failed`.
 - The second matcher's `|ops` lets this channel receive regular alerts and tests addressed to `ops`.
 - The `events` and `states` receiver settings are identical except for `send_resolved`. State alerts send another notification when the condition resolves.
 

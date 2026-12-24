@@ -118,11 +118,11 @@ export function RenameDialog({
       folder={parentOf(path)}
       refresh={() => refreshFiles(place.project, place.pod)}
       onSave={(name) =>
-        zeabur.renameFile(place.project, place.pod, {
+        zeabur.moveFile(place.project, place.pod, {
           container: place.container,
           via: place.via,
           path,
-          name,
+          to: join(parentOf(path), name),
         })
       }
       onClose={onClose}

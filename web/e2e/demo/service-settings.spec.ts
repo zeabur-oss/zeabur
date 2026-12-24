@@ -42,9 +42,7 @@ test("edits wait in the bar by name, and leaving asks before they are lost", asy
   await expect(replicas).toHaveValue(after)
 })
 
-test("a health check and a volume are set in drawers and dropped with Discard", async ({
-  page,
-}) => {
+test("a health check is set in a drawer and dropped with Discard", async ({ page }) => {
   const settings = await open(page)
   await settings.getByRole("button", { name: "Edit Restart check" }).click()
   const check = page.getByRole("dialog", { name: "Restart check" })
@@ -60,32 +58,23 @@ test("a health check and a volume are set in drawers and dropped with Discard", 
   await expect(check).toBeHidden()
   await expect(settings.locator("#health-checks")).toContainText("pg_isready -q")
 
-  await settings.getByRole("button", { name: "Add a volume" }).click()
-  const volume = page.getByRole("dialog", { name: "Add a volume" })
-  await volume.getByRole("textbox", { name: "Mount path" }).fill("/data")
-  await volume.getByRole("button", { name: "Add to changes" }).click()
-  await expect(settings.locator("#storage")).toContainText("/data")
-  await expect(page.getByText("2 changes pending")).toBeVisible()
-
   await page.getByRole("button", { name: "Discard", exact: true }).click()
-  await expect(settings.locator("#storage")).not.toContainText("/data")
   await expect(settings.locator("#health-checks")).not.toContainText("pg_isready")
   await expect(review(page)).toBeHidden()
 })
 
-test("a mounted volume turns read-only or is unmounted, and Undo brings it back", async ({
-  page,
-}) => {
+test("a disk turns read-only or is unmounted, and Undo brings it back", async ({ page }) => {
   await page.goto("/projects/lab/services/Deployment/editor?tab=settings#storage")
   const storage = page.locator("#storage")
   const edit = storage.getByRole("button", { name: /^Edit / }).first()
   await edit.click()
+  await page.getByRole("dialog").getByRole("button", { name: "Advanced" }).click()
   await page.getByRole("dialog").getByRole("switch", { name: "Read-only" }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Add to changes" }).click()
   await expect(storage).toContainText("Read-only")
   await edit.click()
-  await page.getByRole("dialog").getByRole("button", { name: "Unmount volume" }).click()
-  await expect(storage).toContainText("Unmounts when applied; its data stays")
+  await page.getByRole("dialog").getByRole("button", { name: "Unmount disk" }).click()
+  await expect(storage).toContainText("Unmounts when applied; its files stay")
   await expect(review(page)).toBeVisible()
   await storage.getByRole("button", { name: "Undo" }).click()
   await expect(storage).not.toContainText("Unmounts when applied")
@@ -200,7 +189,7 @@ test("a security setting put back follows the cluster again", async ({ page }) =
   await expect(review(page)).toBeHidden()
 })
 
-test("the edit of a volume that is gone goes with it", async ({ page }) => {
+test("the edit of a disk that is gone goes with it", async ({ page }) => {
   let gone = false
   await changing(page, "lab", (s) =>
     s.name === "editor" && gone
@@ -214,6 +203,7 @@ test("the edit of a volume that is gone goes with it", async ({ page }) => {
     .first()
     .click()
   const drawer = page.getByRole("dialog")
+  await drawer.getByRole("button", { name: "Advanced" }).click()
   await drawer.getByRole("switch", { name: "Read-only" }).click()
   await drawer.getByRole("button", { name: "Add to changes" }).click()
   await expect(review(page)).toBeVisible()
@@ -223,19 +213,60 @@ test("the edit of a volume that is gone goes with it", async ({ page }) => {
   await expect(review(page)).toBeHidden()
 })
 
-test("undoing an unmount waits until no other volume has its path", async ({ page }) => {
+test("a new disk cannot take the path of one that waits to be unmounted", async ({ page }) => {
   await page.goto("/projects/lab/services/Deployment/editor?tab=settings#storage")
   const storage = page.locator("#storage")
-  const edit = storage.getByRole("button", { name: /^Edit \// }).first()
-  const path = ((await edit.getAttribute("aria-label")) ?? "").replace("Edit ", "")
-  await edit.click()
+  await storage.getByRole("button", { name: "Edit /data" }).click()
   const drawer = page.getByRole("dialog")
-  await drawer.getByRole("button", { name: "Unmount volume" }).click()
-  await storage.getByRole("button", { name: "Add a volume" }).click()
-  await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
-  await drawer.getByRole("button", { name: "Add to changes" }).click()
-  await expect(review(page)).toBeEnabled()
-  await storage.getByRole("button", { name: "Undo" }).first().click()
-  await expect(storage.getByRole("alert")).toHaveText("Another mount uses this path.")
-  await expect(review(page)).toBeDisabled()
+  await drawer.getByRole("button", { name: "Unmount disk" }).click()
+  await storage.getByRole("button", { name: "Add disk" }).click()
+  await drawer.getByRole("textbox", { name: "Mount path" }).fill("/data")
+  await expect(drawer).toContainText("Another mount uses this path.")
+})
+
+test("a disk is added in plain words, and deleted only after a tick", async ({ page }) => {
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
+  const storage = page.locator("#storage")
+  await expect(storage).toContainText("Files are lost")
+  await storage.getByRole("button", { name: "Add disk" }).click()
+  const form = page.getByRole("dialog", { name: "Add disk" }).first()
+  await form.getByRole("textbox", { name: "Mount path" }).fill("/uploads")
+  // A disk of one server has no size to ask: nothing holds it to one.
+  await form.getByRole("radio", { name: /On one server only/ }).click()
+  await expect(form.getByRole("textbox", { name: "Size" })).toHaveCount(0)
+  await expect(form).toContainText("It has no size limit of its own")
+  await form.getByRole("radio", { name: /A copy on each of 2 servers/ }).click()
+  await expect(form.getByRole("textbox", { name: "Size" })).toBeVisible()
+  await expect(form).toContainText("files already in /uploads are not moved")
+  await expect(form).toContainText("they all have to run on one server")
+  await expect(form).not.toContainText("ReadWriteOnce")
+
+  // Two replicas share the disk, which the plan warns about first.
+  await form.getByRole("button", { name: "Add disk" }).click()
+  const plan = page.getByRole("dialog", { name: "Add disk" }).last()
+  await expect(plan).toContainText("Replicas on other servers won't start.")
+  await plan.getByRole("button", { name: "Add disk" }).click()
+  await expect(form).toBeHidden()
+
+  await storage.getByRole("button", { name: "Edit /uploads" }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Delete disk" }).click()
+  const deletion = page.getByRole("dialog", { name: /^Delete / })
+  const apply = deletion.getByRole("button", { name: "Delete disk" })
+  await expect(deletion).toContainText("web no longer has the files in /uploads.")
+  await expect(deletion).toContainText(/backup/)
+  await expect(apply).toBeDisabled()
+  await deletion.getByRole("checkbox", { name: /^I understand/ }).click()
+  await apply.click()
+  await expect(storage).not.toContainText("/uploads")
+})
+
+test("a disk of a StatefulSet is changed in place, never added or removed", async ({ page }) => {
+  await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings#storage")
+  const storage = page.locator("#storage")
+  await expect(storage).toContainText("A copy on each of vps-2 and vps-3")
+  await expect(storage.getByRole("button", { name: "Add disk" })).toHaveCount(0)
+  await storage.getByRole("button", { name: "Edit /data" }).click()
+  const drawer = page.getByRole("dialog")
+  await expect(drawer.getByRole("textbox", { name: "Size" })).toBeVisible()
+  await expect(drawer.getByRole("button", { name: /disk$/ })).toHaveCount(0)
 })

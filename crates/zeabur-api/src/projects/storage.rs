@@ -11,6 +11,14 @@
 //! `dataLocality: strict-local`, which keeps the one replica on the engine's node
 //! [longhorn-locality].
 //!
+//! Where a volume is kept does not say whether its size is a limit. The local-path provisioner
+//! ignores the size a claim asks for: "No support for the volume capacity limit currently"
+//! [local-path-cons], so its volumes share the free space of their node. Of the provisioners
+//! Zeabur knows, it is the only one documented so. The provisioner of a claim is in the claim's own
+//! annotation [k8s-provisioner], else its class names it.
+//!
+//! [local-path-cons]: https://github.com/rancher/local-path-provisioner#cons
+//! [k8s-provisioner]: https://kubernetes.io/docs/reference/labels-annotations-taints/#volume-kubernetes-io-storage-provisioner
 //! [k8s-sc]: https://kubernetes.io/docs/concepts/storage/storage-classes/
 //! [local-path]: https://github.com/rancher/local-path-provisioner/blob/master/README.md
 //! [longhorn]: https://longhorn.io/docs/1.9.0/concepts/
@@ -36,6 +44,14 @@ use crate::handlers::Person;
 /// [k8s-default-class]: https://kubernetes.io/docs/tasks/administer-cluster/change-default-storage-class/
 const DEFAULT_CLASS: &str = "storageclass.kubernetes.io/is-default-class";
 
+/// The annotation naming the plugin that provisions a claim's volume [k8s-provisioner].
+///
+/// [k8s-provisioner]: https://kubernetes.io/docs/reference/labels-annotations-taints/#volume-kubernetes-io-storage-provisioner
+const PROVISIONER: &str = "volume.kubernetes.io/storage-provisioner";
+
+/// k3s's local-path provisioner.
+const LOCAL_PATH: &str = "rancher.io/local-path";
+
 /// The node label a local volume's node affinity names its node by.
 const HOSTNAME: &str = "kubernetes.io/hostname";
 
@@ -56,9 +72,7 @@ pub enum StorageKind {
 impl StorageKind {
     fn of(class: &StorageClass) -> Self {
         match class.provisioner.as_str() {
-            "rancher.io/local-path" | "openebs.io/local" | "kubernetes.io/no-provisioner" => {
-                Self::Local
-            }
+            LOCAL_PATH | "openebs.io/local" | "kubernetes.io/no-provisioner" => Self::Local,
             "driver.longhorn.io" if strict_local(class) => Self::Local,
             "driver.longhorn.io" => Self::Replicated,
             _ => Self::Other,
@@ -66,11 +80,28 @@ impl StorageKind {
     }
 }
 
+fn parameter<'a>(class: &'a StorageClass, key: &str) -> Option<&'a str> {
+    class.parameters.as_ref()?.get(key).map(String::as_str)
+}
+
 /// Whether a Longhorn class keeps one replica on the node that uses the volume.
 fn strict_local(class: &StorageClass) -> bool {
-    let parameter = |key| class.parameters.as_ref().and_then(|p| p.get(key));
-    parameter("numberOfReplicas").is_some_and(|n| n == "1")
-        && parameter("dataLocality").is_some_and(|l| l == "strict-local")
+    copies(class) == Some(1) && parameter(class, "dataLocality") == Some("strict-local")
+}
+
+/// How many copies a Longhorn class asks for (`numberOfReplicas`) [longhorn-parameters]; `None`
+/// when it leaves that to Longhorn's own setting, or another driver provides it.
+///
+/// [longhorn-parameters]: https://github.com/longhorn/longhorn-manager/blob/v1.13.0/csi/util.go
+fn copies(class: &StorageClass) -> Option<u32> {
+    (class.provisioner == longhorn::DRIVER)
+        .then(|| parameter(class, "numberOfReplicas")?.parse().ok())
+        .flatten()
+}
+
+/// Whether `provisioner` is known to ignore the size a claim asks for.
+fn ignores_size(provisioner: &str) -> bool {
+    provisioner == LOCAL_PATH
 }
 
 /// A `StorageClass`.
@@ -85,6 +116,12 @@ pub struct StorageClassView {
     pub provisioner: String,
     /// What kind of disk it gives.
     pub kind: StorageKind,
+    /// How many nodes keep a copy of a volume's data, when the class says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copies: Option<u32>,
+    /// The provisioner is known to ignore the size a claim asks for: its volumes have no limit of
+    /// their own and share the free space of their node. `false` says only that this is not known.
+    pub ignores_size: bool,
     /// The cluster's default (`storageclass.kubernetes.io/is-default-class`).
     pub default: bool,
     /// `allowVolumeExpansion`: its claims may grow.
@@ -104,9 +141,17 @@ pub struct ClaimStorage {
     /// `spec.storageClassName`; absent when it names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
-    /// The size it has (`status.capacity.storage`), once bound.
+    /// The size it has (`status.capacity.storage`), once bound. No limit where `ignoresSize`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capacity: Option<String>,
+    /// The size it asks for (`spec.resources.requests.storage`): larger than `capacity` while the
+    /// disk grows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requested: Option<String>,
+    /// Its provisioner is known to ignore the size it asks for; absent when its provisioner is
+    /// not known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ignores_size: Option<bool>,
     /// Its PersistentVolume (`spec.volumeName`), once bound.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub volume: Option<String>,
@@ -173,7 +218,8 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
     let mut errors = Vec::new();
     let claims = match cluster.list::<PersistentVolumeClaim>(Some(project)).await {
         Ok(list) => {
-            let mut claims: Vec<ClaimStorage> = list.iter().map(|c| claim(project, c)).collect();
+            let mut claims: Vec<ClaimStorage> =
+                list.iter().map(|c| claim(project, c, &classes)).collect();
             claims.sort_by(|a, b| a.claim.cmp(&b.claim));
             errors.extend(place(cluster, &mut claims).await?);
             Listed::Items(claims)
@@ -296,6 +342,8 @@ fn view(class: &StorageClass) -> StorageClassView {
         origin: ObjectReference::complete("storage.k8s.io/v1", "StorageClass", None, &name),
         name,
         kind: StorageKind::of(class),
+        copies: copies(class),
+        ignores_size: ignores_size(&class.provisioner),
         provisioner: class.provisioner.clone(),
         default: is_default(class),
         allow_expansion: class.allow_volume_expansion == Some(true),
@@ -306,19 +354,45 @@ fn view(class: &StorageClass) -> StorageClassView {
     }
 }
 
-fn claim(project: &str, claim: &PersistentVolumeClaim) -> ClaimStorage {
+fn claim(
+    project: &str,
+    claim: &PersistentVolumeClaim,
+    classes: &Listed<StorageClassView>,
+) -> ClaimStorage {
     let name = claim.metadata.name.clone().unwrap_or_default();
     let spec = claim.spec.as_ref();
+    let storage_class = spec.and_then(|s| s.storage_class_name.clone());
+    let ignores_size = claim
+        .metadata
+        .annotations
+        .as_ref()
+        .and_then(|a| a.get(PROVISIONER))
+        .map(|provisioner| ignores_size(provisioner))
+        .or_else(|| {
+            let Listed::Items(classes) = classes else {
+                return None;
+            };
+            let class = classes
+                .iter()
+                .find(|c| Some(&c.name) == storage_class.as_ref())?;
+            Some(class.ignores_size)
+        });
     ClaimStorage {
         origin: ObjectReference::complete("v1", "PersistentVolumeClaim", Some(project), &name),
         claim: name,
-        storage_class: spec.and_then(|s| s.storage_class_name.clone()),
+        storage_class,
         capacity: claim
             .status
             .as_ref()
             .and_then(|s| s.capacity.as_ref())
             .and_then(|c| c.get("storage"))
             .map(|q| q.0.clone()),
+        requested: spec
+            .and_then(|s| s.resources.as_ref())
+            .and_then(|r| r.requests.as_ref())
+            .and_then(|r| r.get("storage"))
+            .map(|q| q.0.clone()),
+        ignores_size,
         volume: spec.and_then(|s| s.volume_name.clone()),
         pinned: None,
         node: None,
@@ -384,6 +458,19 @@ mod tests {
             longhorn(json!({"numberOfReplicas": "3", "dataLocality": "strict-local"})),
             StorageKind::Replicated
         );
+    }
+
+    #[test]
+    fn a_disk_of_one_node_can_have_a_size_that_holds() {
+        let longhorn = view(&class(
+            "driver.longhorn.io",
+            &json!({"numberOfReplicas": "1", "dataLocality": "strict-local"}),
+        ));
+        assert_eq!(longhorn.kind, StorageKind::Local);
+        assert_eq!((longhorn.copies, longhorn.ignores_size), (Some(1), false));
+        let local_path = view(&class("rancher.io/local-path", &json!({})));
+        assert_eq!(local_path.kind, StorageKind::Local);
+        assert_eq!((local_path.copies, local_path.ignores_size), (None, true));
     }
 
     fn volume(value: serde_json::Value) -> PersistentVolume {

@@ -177,11 +177,12 @@ test("the cluster page shows the cluster itself, and its components on their own
   await expect(page.getByRole("heading", { level: 1, name: "Cluster" })).toBeVisible()
   await expect(page.getByText(/^v1\.\d+\.\d+/).first()).toBeVisible()
   await expect(page.getByRole("region", { name: "Projects" })).toHaveCount(0)
-  const nodes = page.getByRole("region", { name: "Nodes" })
-  await expect(
-    nodes.getByRole("list", { name: "Nodes" }).getByRole("listitem").first(),
-  ).toContainText(/Ready|Not ready|Cordoned|Out of|nearly full|over-reserved|No network|Unknown/)
-  await expect(nodes.getByRole("img", { name: /^CPU/ }).first()).toBeVisible()
+  const servers = page.getByRole("region", { name: "Servers" })
+  const server = servers.getByRole("list", { name: "Servers" }).getByRole("listitem").first()
+  await expect(server).toContainText(
+    /Running|Not ready|Cordoned|Out of|nearly full|Little room|No network|Unknown|maintenance|Moving/,
+  )
+  await expect(server.getByRole("term").filter({ hasText: "CPU" })).toBeVisible()
   // What is set once is in Settings.
   await expect(page.getByRole("region", { name: "Domains" })).toHaveCount(0)
 
@@ -886,32 +887,31 @@ test("a readiness probe is set through a plan", async ({ page }) => {
   )
 })
 
-test("volumes are added, changed and removed from their rows in Settings", async ({ page }) => {
+test("disks are added, changed and unmounted from their rows in Settings", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#storage`)
   const part = page.locator("#storage")
-  await expect(part).toContainText("No volumes")
+  await expect(part).toContainText("No disk")
   for (const path of ["/e2e-data", "/e2e-cache"]) {
-    await part.getByRole("button", { name: "Add a volume" }).click()
-    const drawer = page.getByRole("dialog", { name: "Add a volume" })
+    await part.getByRole("button", { name: "Add disk" }).click()
+    const drawer = page.getByRole("dialog", { name: "Add disk" })
     await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
-    await drawer.getByRole("button", { name: "Add to changes" }).click()
-    await expect(drawer).toBeHidden()
+    await drawer.getByRole("button", { name: "Add disk" }).click()
+    await expect(drawer).toBeHidden({ timeout: 15_000 })
+    await expect(part.getByText(path)).toBeVisible({ timeout: 15_000 })
   }
-  await review(page)
-  await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", `${editor} gets a new`)
-  await expect(part.getByText("/e2e-cache")).toBeVisible({ timeout: 15_000 })
 
-  // k3d's local-path class cannot grow a claim, so the kept volume turns read-only instead.
+  // k3d's local-path class cannot grow a claim, so the kept disk turns read-only instead.
   await part.getByRole("button", { name: "Edit /e2e-data" }).click()
   const data = page.getByRole("dialog")
+  await data.getByRole("button", { name: "Advanced" }).click()
   await data.getByRole("switch", { name: "Read-only" }).click()
   await data.getByRole("button", { name: "Add to changes" }).click()
   await part.getByRole("button", { name: "Edit /e2e-cache" }).click()
   const cache = page.getByRole("dialog")
-  await cache.getByRole("button", { name: "Unmount volume" }).click()
+  await cache.getByRole("button", { name: "Unmount disk" }).click()
   await expect(part).toContainText("Unmounts when applied")
   await review(page)
-  await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", "stops mounting /e2e-cache")
+  await confirmPlan(page, `Save changes to ${editor}`, "Save disks", "stops mounting /e2e-cache")
   await expect(part.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
   await expect(part.getByText("/e2e-data")).toBeVisible()
   await expect(part).toContainText("Read-only")

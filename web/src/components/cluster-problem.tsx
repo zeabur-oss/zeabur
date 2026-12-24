@@ -35,7 +35,7 @@ export function ClusterProblem({
   const t = useT()
   const write = useSentence()
   const { percent } = useQuantityFormat()
-  const { diagnosis, since, nodes = [] } = problem
+  const { diagnosis, since, nodes = [], also = [] } = problem
   const lead = on === "cluster" ? undefined : fixLead(t, diagnosis.fault.fixer)
   const fix = `${lead ?? ""}${write(diagnosis.fix) ?? ""}`
   return (
@@ -53,6 +53,9 @@ export function ClusterProblem({
         {/* What follows from it shows in the services it reaches, when there are any. */}
         {problem.services.length === 0 ? t("common.sentences", [write(diagnosis.why), fix]) : fix}
       </p>
+      {also.length > 0 ? (
+        <p className="text-pretty text-secondary">{t("node.also", also.map(write))}</p>
+      ) : null}
       {nodes.length > 1 ? (
         <Members
           label={t("cluster.showMembers", nodes.length)}
@@ -76,12 +79,11 @@ export function ClusterProblem({
 /** Freeing a disk takes steps on the node, which the docs have. */
 const DISK = new Set<Schemas.DiagnosisKind>(["nodeDiskFull", "nodeDiskPressure"])
 
-function Place({ problem: { diagnosis } }: { problem: ListedProblem }) {
+function Place({ problem: { diagnosis, nodes = [] } }: { problem: ListedProblem }) {
   const t = useT()
-  const className = buttonVariants({ variant: "outline", size: "sm" })
   if (diagnosis.remedy === "seeComponents")
     return (
-      <Link to="/cluster/components" className={className}>
+      <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
         {t("settings.components")}
       </Link>
     )
@@ -94,10 +96,24 @@ function Place({ problem: { diagnosis } }: { problem: ListedProblem }) {
           </DocsLink>
         </span>
       ) : null}
-      <Link to="/cluster" hash="cluster-nodes" className={className}>
-        {t("cluster.nodes")}
-      </Link>
+      <ServersLink names={nodes.map((node) => node.name)} />
     </>
+  )
+}
+
+/** Opens the one server, or the list of them when there are several. */
+export function ServersLink({ names }: { names: readonly string[] }) {
+  const t = useT()
+  const [name] = names
+  const className = buttonVariants({ variant: "outline", size: "sm" })
+  return name !== undefined && names.length === 1 ? (
+    <Link to="/cluster/servers/$server" params={{ server: name }} className={className}>
+      {t("node.view", name)}
+    </Link>
+  ) : (
+    <Link to="/cluster" hash="cluster-nodes" className={className}>
+      {t("cluster.nodes")}
+    </Link>
   )
 }
 

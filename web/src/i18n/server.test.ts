@@ -3,12 +3,13 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
 import { en, type Messages } from "@/i18n/en"
+import { NodeIssueKind } from "@/api/zeabur"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
 import { present } from "@/test/present"
 
 const crates = resolve(import.meta.dir, "../../../crates")
-const scopes = /^(diagnosis|gap|trace|problem)\./
+const scopes = /^(diagnosis|gap|trace|problem|nodeIssue)\./
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -34,6 +35,8 @@ function sentKeys() {
       /"(node(?!Name)[A-Z]\w+)"/g,
     ))
       for (const part of ["cause", "why", "fix"]) found.add(`diagnosis.${name}.${part}`)
+  // `NodeIssueGroup::says` names a sentence after each kind.
+  for (const kind of Object.values(NodeIssueKind)) found.add(`nodeIssue.${kind}`)
   return [...found].sort()
 }
 
@@ -89,5 +92,12 @@ describe("server sentences", () => {
     )
     expect(say("zh-TW", key, { services: "api,web" })).toContain("保護 api、web：")
     expect(say("zh-CN", key, { services: "api" })).toContain("保护 api：")
+  })
+
+  test("a share is the highest of them when it is about several servers", () => {
+    const key = "nodeIssue.reservedMemory"
+    expect(say("en", key, { nodes: "1", percent: "169" })).toBe("169% of memory is reserved")
+    expect(say("en", key, { nodes: "2", percent: "169" })).toBe("up to 169% of memory is reserved")
+    expect(say("zh-TW", key, { nodes: "2", percent: "169" })).toBe("記憶體最多已保留 169%")
   })
 })

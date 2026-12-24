@@ -567,6 +567,12 @@ pub struct NodeView {
     pub cordoned: bool,
     /// Its taints.
     pub taints: Vec<Taint>,
+    /// It takes only pods that tolerate a taint someone set (`NoSchedule` or `NoExecute`), not one
+    /// Kubernetes sets for a condition or a cordon.
+    pub restricted: bool,
+    /// Its address inside the cluster's network (`InternalIP`), when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub internal_ip: Option<String>,
     /// The kubelet's version.
     pub kubelet_version: String,
     /// The operating system image.
