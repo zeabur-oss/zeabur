@@ -206,41 +206,22 @@ const disabledPrimaries = (page: Page) =>
   )
 
 for (const width of [1440, 390, 1960]) {
-  test.describe(`Storage at ${width}px`, () => {
-    test.use({ viewport: { width, height: 900 } })
-
-    test("the volume list and its add row span the column, with no disabled primary button", async ({
-      page,
-    }) => {
-      await page.goto(`${project}/services/Deployment/${healthy}?tab=settings#storage`)
-      const part = page.locator("#storage")
-      await expect(part.getByRole("heading", { name: "Volumes" })).toBeVisible()
-      await expect(disabledPrimaries(page)).toHaveCount(0)
-
-      const edit = part.getByRole("button", { name: "Edit", exact: true })
-      if (await edit.isVisible()) await edit.click()
-      else await part.getByRole("button", { name: "Add a volume" }).click()
-      const list = part.getByRole("group", { name: "Volumes" })
-      const add = list.getByRole("button", { name: "Add a volume" })
-      if (!(await list.getByRole("textbox", { name: "Mount path of the new volume" }).count()))
-        await add.click()
-      const row = add.locator("..")
-      const edges = (locator: Locator) =>
-        locator.evaluate((element) => {
-          const rect = element.getBoundingClientRect()
-          return [Math.round(rect.left), Math.round(rect.right)]
-        })
-      const column = await edges(part)
-      expect(await edges(list)).toEqual(column)
-      const [left, right] = column as [number, number]
-      const [rowLeft, rowRight] = (await edges(row)) as [number, number]
-      // The add row sits inside the list's border, one pixel in on each side.
-      expect(rowLeft - left).toBeLessThanOrEqual(1)
-      expect(right - rowRight).toBeLessThanOrEqual(1)
-      expect(await mainOverflows(page)).toBe(false)
-      await expect(disabledPrimaries(page)).toHaveCount(0)
-      await part.screenshot({ path: test.info().outputPath(`storage-${width}.png`) })
-    })
+  test(`a service's settings share both edges, with no disabled primary button, at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(`${project}/services/Deployment/${healthy}?tab=settings`)
+    const settings = page.getByRole("tabpanel", { name: "Settings" })
+    await expect(settings.getByRole("region", { name: "Volumes and schedules" })).toBeVisible()
+    const edges = await settings.getByRole("region").evaluateAll((groups) =>
+      groups.map((group) => {
+        const card = group.querySelector(":scope > :last-child")?.getBoundingClientRect()
+        return [Math.round(card?.left ?? 0), Math.round(card?.right ?? 0)].join(" ")
+      }),
+    )
+    expect(new Set(edges).size, edges.join(", ")).toBe(1)
+    expect(await mainOverflows(page)).toBe(false)
+    await expect(disabledPrimaries(page)).toHaveCount(0)
   })
 }
 

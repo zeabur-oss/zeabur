@@ -31,6 +31,8 @@ describe("the logs of the previous run", () => {
     expect(serviceSearch.parse({ tab: "logs", previous: true }).previous).toBe(true)
     expect(serviceSearch.parse({ tab: "usage", previous: true }).previous).toBeUndefined()
     expect(databaseSearch.parse({ tab: "logs", previous: "true" }).previous).toBe(true)
+    expect(serviceSearch.parse({ tab: "logs", previous: false }).previous).toBe(false)
+    expect(serviceSearch.parse({ tab: "logs" }).previous).toBeUndefined()
   })
 })
 

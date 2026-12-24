@@ -127,6 +127,19 @@ export function worstPod(service: Pick<Service, "pods">): Pod | undefined {
   )
 }
 
+/** Whether the error is in the log of the container's run before its last restart: the pod crashes
+ * because of this container, and the run now is another one, or none yet. */
+export function failedBefore(pod: Pod, container?: string): boolean {
+  if (pod.cause !== "crashing" && pod.cause !== "outOfMemory") return false
+  const statuses = pod.containerStatuses ?? []
+  const status = statuses.find((c) => c.name === container)
+  if (!status?.lastTermination || status.terminated) return false
+  // The cause is the pod's. A container that is ready between two crashes is the last that ended.
+  const ended = (c: Schemas.ContainerStatusSummary) =>
+    Date.parse(c.lastTermination?.finishedAt ?? "") || 0
+  return !status.ready || statuses.every((other) => ended(other) <= ended(status))
+}
+
 export const restartsOf = (service: Pick<Service, "pods">) =>
   service.pods.reduce((sum, pod) => sum + pod.restarts, 0)
 

@@ -121,11 +121,11 @@ The Build's `READY` is `True`, `REVISION` is the commit used for the build, and 
 
 Zeabur Builder checks the branch every minute. When it finds a new commit, it builds a new image and notifies Keel when the build finishes. Keel then updates the service to use the new image. The build history shows what triggered each build, such as **New commit** or **Pushed**. For details on how the Builder detects new commits and connects to Git host webhooks, see the [Zeabur Builder documentation](https://oss.zeabur.com/docs/builder/).
 
-**Auto-deploy new builds** is on by default under **Build** in the service's **Settings**. It controls whether a build goes live as soon as it finishes.
+**Auto-deploy new builds** is on by default under **Source and version** in the service's **Settings**. It controls whether a build goes live as soon as it finishes.
 
-To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**. After the build succeeds, select **Deploy newest**, then review and apply the image change.
+To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**, then review and apply. After the build succeeds, select **Deploy newest**, then review and apply the image change.
 
-To change the build folder, Dockerfile, or build variables, go to **Build** in the service's **Settings**. Changes take effect on the next build.
+To change the build folder, Dockerfile, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
 
 ## Build with the agent
 
@@ -135,9 +135,9 @@ Use **Agent** for a repository that has no Dockerfile and that Railpack can't bu
 
 **Agent plan** in a build's details shows its plan: whether the model wrote the Dockerfile, the language and port it found, the variables the app reads, and the model tokens it used. Zeabur OSS shows tokens, not cost; your model provider's prices give the cost. When the model stops without a Dockerfile, the section says why and what to change, such as the root directory.
 
-To have every build ask the model for a new Dockerfile, for example after the app's layout changed, turn on **Plan again on every build**. Each build then uses tokens. Turn it off to reuse the saved Dockerfile.
+To have every build ask the model for a new Dockerfile, for example after the app's layout changed, turn on **Plan again on every build**, then review and apply. Each build then uses tokens. Turn it off to reuse the saved Dockerfile.
 
-To switch an existing service to the agent, select **Change repository** in the service's **Settings** → **Build** and choose **Agent** under **Build with**.
+To switch an existing service to the agent, select **Change repository** on the **Source** row under **Settings** → **Source and version**. Choose **Agent** under **Build with**, then review and apply the change from the drawer.
 
 ## Do the same with kubectl
 
@@ -310,6 +310,6 @@ When the image declares a port with `EXPOSE` and the service uses another one, t
 
 ## Delete a service
 
-Select **More** → **Delete service** in the upper-right corner of the service. Review which objects will be deleted and which will be kept, then apply the changes. If no other service uses the same Build, deletion also removes the Build. Git credential secrets created by the form are deleted only if no other Build uses them.
+To stop builds and keep the current image running, find **Stop building from source** under **Settings** → **Source and version**, select **Stop building**, and review and apply. To delete the service, select **Delete service** under **Settings** → **Name and deletion**. Review which objects will be deleted and which will be kept, then apply the changes. If no other service uses the same Build, deletion also removes the Build. Git credential secrets created by the form are deleted only if no other Build uses them.
 
 If you used a deploy key, also remove the public key you added from the Git host. If you created a dedicated token, revoke it on the Git host too.
