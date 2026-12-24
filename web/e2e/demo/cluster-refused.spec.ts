@@ -32,7 +32,7 @@ test("without the right to read the components, the tab names it and the other t
   await page.getByRole("tab", { name: "Components" }).click()
   await page.getByRole("button", { name: "Details" }).click()
   await expect(page.getByRole("main")).toContainText(
-    "list customresourcedefinitions.apiextensions.k8s.io",
+    "get/list customresourcedefinitions.apiextensions.k8s.io",
   )
   await expect(page.getByRole("button", { name: "Copy ClusterRole" })).toBeEnabled()
   await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible()

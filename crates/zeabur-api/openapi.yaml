@@ -1212,7 +1212,7 @@ paths:
       tags:
       - cluster
       summary: |-
-        The role that lets the person list what a cluster page reads, and the binding to them, to ask
+        The role that lets the person read what a cluster page shows, and the binding to them, to ask
         an administrator for. Nothing is written.
       operationId: getClusterRoleRequest
       parameters:
@@ -10205,7 +10205,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RoleRule"
-          description: What the role lists, to show what is missing.
+          description: What the role reads, to show what is missing.
         yaml:
           type: string
           description: >-
@@ -22043,7 +22043,7 @@ components:
       - deletes
     RoleRule:
       type: object
-      description: What a role lists.
+      description: What a role reads.
       required:
       - group
       - resources
@@ -22055,7 +22055,7 @@ components:
           type: array
           items:
             type: string
-          description: The resources it lists.
+          description: The resources it reads.
     Rollout:
       type: object
       description: One workload whose pods a plan changes.

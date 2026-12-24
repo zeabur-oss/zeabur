@@ -156,6 +156,7 @@ export function ComponentsPage() {
           error={capabilities.error}
           what={t("cluster.whatComponents")}
           role="components"
+          verbs="get/list"
         />
       </ClusterFrame>
     )

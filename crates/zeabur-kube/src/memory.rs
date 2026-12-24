@@ -117,6 +117,10 @@ pub struct State {
     /// namespace's objects leave them out and name them in `unreadable`. `secrets` also refuses
     /// a Secret's values.
     pub forbidden_in_namespaces: BTreeSet<String>,
+    /// When set, a list of objects and a read of one object are refused with `403 Forbidden`
+    /// unless their right is here, as `verb resource` (`get
+    /// customresourcedefinitions.apiextensions.k8s.io`).
+    pub granted_reads: Option<BTreeSet<String>>,
     /// Every write that was persisted (not dry runs), in order.
     pub writes: Vec<WriteRequest>,
     /// How many dry-run writes were made.
@@ -916,6 +920,39 @@ impl MemoryCluster {
         Ok(state)
     }
 
+    /// Refuses `verb` on `resource` when [`State::granted_reads`] leaves it out.
+    fn granted(&self, verb: &str, resource: &ResourceRef) -> Result<(), ClusterError> {
+        let right = format!("{verb} {}", resource.key());
+        match &self.lock()?.granted_reads {
+            Some(granted) if !granted.contains(&right) => Err(forbidden(&right)),
+            _ => Ok(()),
+        }
+    }
+
+    /// The objects of `resource`; `None` when the cluster does not serve it.
+    #[expect(clippy::disallowed_types, reason = "objects of any kind")]
+    async fn stored(
+        &self,
+        verb: &str,
+        resource: &ResourceRef,
+        namespace: Option<&str>,
+    ) -> Result<Option<Vec<DynamicObject>>, ClusterError> {
+        // Not installed comes before any permission, as on a cluster, where discovery tells it
+        // from a refusal.
+        if !self.lock()?.serves(&resource.api_version()) {
+            return Ok(None);
+        }
+        let hangs = self.lock()?.hanging.contains(&resource.key());
+        if hangs {
+            std::future::pending::<()>().await;
+        }
+        self.granted(verb, resource)?;
+        let items = self
+            .readable(resource, namespace)?
+            .objects_of(resource, namespace)?;
+        Ok(Some(RawList::of(resource, &items)?.objects()?))
+    }
+
     fn allowed(&self, namespace: Option<&str>) -> Result<MutexGuard<'_, State>, ClusterError> {
         let state = self.lock()?;
         if let Some(seconds) = state.busy {
@@ -1436,21 +1473,7 @@ impl Cluster for MemoryCluster {
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Vec<DynamicObject>>> {
-        Box::pin(async move {
-            // Not installed comes before any permission, as on a cluster, where discovery tells it
-            // from a refusal.
-            if !self.lock()?.serves(&resource.api_version()) {
-                return Ok(None);
-            }
-            let hangs = self.lock()?.hanging.contains(&resource.key());
-            if hangs {
-                std::future::pending::<()>().await;
-            }
-            let items = self
-                .readable(resource, namespace)?
-                .objects_of(resource, namespace)?;
-            Ok(Some(RawList::of(resource, &items)?.objects()?))
-        })
+        Box::pin(self.stored("list", resource, namespace))
     }
 
     fn list_table<'a>(
@@ -1602,7 +1625,7 @@ impl Cluster for MemoryCluster {
             }
             let resource = &resource;
             self.lock()?.object_reads += 1;
-            let Some(items) = self.list_objects(resource, namespace).await? else {
+            let Some(items) = self.stored("get", resource, namespace).await? else {
                 return Ok(None);
             };
             let found = items
