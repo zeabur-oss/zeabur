@@ -213,6 +213,30 @@ test("a file is edited in place, and typed text is not lost by leaving", async (
   await expect(contents).toHaveText(text)
 })
 
+test("what is typed while a file is saved stays", async ({ page }) => {
+  await page.goto(`${web}?tab=files&path=/app&file=server.js`)
+  const contents = panel(page).getByRole("textbox", { name: "Contents of server.js" })
+  const save = panel(page).getByRole("button", { name: "Save changes" })
+  let write = () => {}
+  const written = new Promise<void>((resolve) => (write = resolve))
+  await page.route("**/files**", async (route) => {
+    if (route.request().method() !== "GET") await written
+    await route.continue()
+  })
+  const text = `first ${Date.now()}`
+  await contents.fill(text)
+  await save.click()
+  await expect(save).toBeDisabled()
+  await contents.fill(`${text}, then more`)
+  write()
+  await expect(said(page, "Saved server.js")).toBeVisible()
+  await expect(contents).toHaveText(`${text}, then more`)
+  await save.click()
+  await expect(save).toHaveCount(0)
+  await page.reload()
+  await expect(contents).toHaveText(`${text}, then more`)
+})
+
 test("saving does not replace a file that someone else changed, however often it is tried", async ({
   page,
 }) => {
