@@ -10,6 +10,7 @@ import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { VolumeUseMissing } from "@/components/volume-use"
 import { useT } from "@/i18n"
+import { isOn } from "@/model/disk"
 import { diskName, sharedServer } from "@/model/project-disks"
 import { serviceTitle } from "@/model/service"
 import { DiskFilters } from "@/routes/cluster/disk-filters"
@@ -48,9 +49,6 @@ function Disks() {
   )
 }
 
-const onServer = ({ disk: { place } }: ClusterDisk, server: string) =>
-  place !== undefined && "servers" in place && place.servers.includes(server)
-
 const searched = (shown: ClusterDisk) =>
   [
     nameOf(shown),
@@ -66,7 +64,7 @@ function matching(disks: ClusterDisk[], { q, server, unused }: ClusterDisksSearc
   return disks.filter(
     (d) =>
       (!needle || searched(d).includes(needle)) &&
-      (!server || onServer(d, server)) &&
+      (!server || isOn(d.disk.place, server)) &&
       (!unused || d.kind === "unused"),
   )
 }
