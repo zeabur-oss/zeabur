@@ -111,8 +111,6 @@ pub struct RolloutProgress {
     pub updated_ready: i32,
     /// Pods of earlier releases still there.
     pub old: i32,
-    /// Of those, ready.
-    pub old_ready: i32,
     /// The diagnoses of the new pods.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnoses: Vec<Diagnosis>,
@@ -350,8 +348,7 @@ pub(crate) async fn rollout(
         desired,
         updated: current.map_or(0, |r| r.pods.total),
         updated_ready: current.map_or(0, |r| r.pods.ready),
-        old: older.clone().map(|r| r.pods.total).sum(),
-        old_ready: older.map(|r| r.pods.ready).sum(),
+        old: older.map(|r| r.pods.total).sum(),
         diagnoses,
         evidence,
         rollback,

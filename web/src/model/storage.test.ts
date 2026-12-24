@@ -22,7 +22,6 @@ const localPath: StorageClass = {
   default: true,
   allowExpansion: false,
   reclaimPolicy: "Delete",
-  bindingMode: "WaitForFirstConsumer",
 }
 
 const longhorn: StorageClass = {
@@ -33,7 +32,6 @@ const longhorn: StorageClass = {
   default: false,
   allowExpansion: true,
   reclaimPolicy: "Delete",
-  bindingMode: "Immediate",
 }
 
 const longhornLocal: StorageClass = {

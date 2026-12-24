@@ -301,9 +301,6 @@ pub struct ImageInspection {
     /// as root. Kubernetes' `runAsNonRoot` cannot check a name, only a number.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
-    /// Whether the image runs as root: no user, `root` or UID `0`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub runs_as_root: Option<bool>,
     /// Why nothing was read; absent when it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<UnreadableReason>,
@@ -321,7 +318,6 @@ impl ImageInspection {
             digest: None,
             exposed_ports: Vec::new(),
             user: None,
-            runs_as_root: None,
             unreadable: Some(reason),
             detail,
         }
@@ -405,23 +401,19 @@ pub(crate) async fn inspect(
         )
         .await
     {
-        Ok(read) => {
-            let runs_as_root = runs_as_root(&read.user);
-            ImageInspection {
-                image,
-                platform: Some(read.platform),
-                digest: Some(read.digest),
-                exposed_ports: read
-                    .exposed_ports
-                    .into_iter()
-                    .map(|(port, protocol)| ExposedPort { port, protocol })
-                    .collect(),
-                user: Some(read.user),
-                runs_as_root: Some(runs_as_root),
-                unreadable: None,
-                detail: None,
-            }
-        }
+        Ok(read) => ImageInspection {
+            image,
+            platform: Some(read.platform),
+            digest: Some(read.digest),
+            exposed_ports: read
+                .exposed_ports
+                .into_iter()
+                .map(|(port, protocol)| ExposedPort { port, protocol })
+                .collect(),
+            user: Some(read.user),
+            unreadable: None,
+            detail: None,
+        },
         Err(unreadable) => {
             let (reason, detail) = match unreadable {
                 Unreadable::NotFound => (UnreadableReason::NotFound, None),
@@ -517,11 +509,6 @@ fn architectures(nodes: &[Node]) -> Vec<String> {
     sorted.into_iter().map(|(a, _)| a).collect()
 }
 
-fn runs_as_root(user: &str) -> bool {
-    let name = user.split(':').next().unwrap_or_default().trim();
-    name.is_empty() || name == "root" || name == "0"
-}
-
 /// The entry for `registry` in a `.dockerconfigjson` (`{"auths": {…}}`) or `.dockercfg` (the
 /// same map without `auths`).
 fn from_pull_secret(values: &BTreeMap<String, Vec<u8>>, registry: &str) -> Option<Credential> {
@@ -567,16 +554,6 @@ mod tests {
     use zeabur_registry::fake::nginx;
 
     use super::*;
-
-    #[test]
-    fn root_is_no_user_root_or_uid_zero() {
-        for user in ["", "root", "0", "0:0", "root:root"] {
-            assert!(runs_as_root(user), "{user}");
-        }
-        for user in ["nginx", "1000", "1000:0", "65532:65532"] {
-            assert!(!runs_as_root(user), "{user}");
-        }
-    }
 
     #[test]
     fn a_pull_secret_gives_only_its_registrys_entry() {

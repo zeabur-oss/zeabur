@@ -6,7 +6,7 @@ use k8s_openapi::api::core::v1::{ConfigMap, EnvFromSource, EnvVar as KubeEnvVar}
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::adapters::{CATALOG_FIELD_MANAGER, FIELD_MANAGER};
-use zeabur_model::{EnvVar, ImportedEnv, ReadOnlyReason, Source, SourceKind};
+use zeabur_model::{EnvVar, ImportedEnv, Source, SourceKind};
 
 use crate::fields::{Fields, Step, may_own};
 use crate::snapshot::{ByName, Snapshot};
@@ -140,21 +140,13 @@ pub(crate) fn env_from_in(
                     keys,
                     meta,
                 } = import_source(snapshot, objects, import)?;
-                let read_only_reason = list_manager
-                    .map(|manager| ReadOnlyReason::ListManagedBy {
-                        manager: manager.to_owned(),
-                    })
-                    .or_else(|| {
-                        meta.and_then(detect_tool)
-                            .map(|tool| ReadOnlyReason::SourceManagedBy { tool })
-                    });
+                let read_only = list_manager.is_some() || meta.and_then(detect_tool).is_some();
                 Some(ImportedEnv {
                     source,
                     prefix: import.prefix.clone().filter(|prefix| !prefix.is_empty()),
                     key_count,
                     keys,
-                    read_only: read_only_reason.is_some(),
-                    read_only_reason,
+                    read_only,
                     pending_restart: None,
                     origin: workload.origin(format!("{path}.envFrom[{index}]")),
                 })

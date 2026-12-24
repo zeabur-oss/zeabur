@@ -2034,10 +2034,6 @@ mod tests {
         });
         let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
         assert_eq!(upgrades["patch"], "v1.34.12-k3s1");
-        assert_eq!(
-            upgrades["extensions"]["systemUpgradeController"]["plans"][0]["latestVersion"],
-            "v1.34.12-k3s1"
-        );
         assert!(
             upgrades["states"]
                 .as_array()

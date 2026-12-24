@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use crate::attribution::Attribution;
 use crate::is_false;
 use crate::kernel::quantity::{self, ResourceList};
-use crate::provenance::Tool;
 use crate::source::{ObjectRef, ObjectReference, Source};
 
 /// One container of a workload.
@@ -179,8 +178,6 @@ pub struct PendingRestart {
     pub written_at: Timestamp,
     /// That manager.
     pub manager: String,
-    /// When the oldest running pod started (`status.startTime`).
-    pub pod_started_at: Timestamp,
     /// That pod.
     pub pod: String,
 }
@@ -204,37 +201,13 @@ pub struct ImportedEnv {
     /// from its `managedFields`, and only when they account for every key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<Vec<String>>,
-    /// The import must not be edited in place; see [`ReadOnlyReason`].
+    /// The import must not be edited in place.
     pub read_only: bool,
-    /// Why it is read-only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub read_only_reason: Option<ReadOnlyReason>,
     /// The imported object was written after a running pod started; see [`PendingRestart`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_restart: Option<PendingRestart>,
     /// The entry in its workload.
     pub origin: ObjectReference,
-}
-
-/// Why an `envFrom` entry is read-only. Either way the way out is the same: override one
-/// variable with a same-named `env` entry, which takes precedence and leaves the import alone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum ReadOnlyReason {
-    /// Another field manager owns the container's `envFrom`. The list is atomic, so changing one
-    /// entry takes the whole list from that manager and its next apply conflicts.
-    #[serde(rename_all = "camelCase")]
-    ListManagedBy {
-        /// The field manager.
-        manager: String,
-    },
-    /// The imported object is managed by a tool that restores its contents on the next sync.
-    #[serde(rename_all = "camelCase")]
-    SourceManagedBy {
-        /// The tool.
-        tool: Tool,
-    },
 }
 
 /// What kind of storage a mount is.
@@ -296,9 +269,6 @@ pub struct Mount {
     /// The claim's storage class.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
-    /// The claim's volume mode.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub volume_mode: Option<String>,
     /// The claim's phase, such as `Bound`, once a PVC exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,

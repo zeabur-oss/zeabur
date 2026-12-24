@@ -115,13 +115,8 @@ mod tests {
         assert_eq!(body["reason"], "crashLoop");
         assert_eq!(body["message"]["key"], "rollout.stuck.crashLoop");
         assert_eq!(
-            [
-                &body["updated"],
-                &body["updatedReady"],
-                &body["old"],
-                &body["oldReady"]
-            ],
-            [&json!(1), &json!(0), &json!(1), &json!(1)]
+            [&body["updated"], &body["updatedReady"], &body["old"]],
+            [&json!(1), &json!(0), &json!(1)]
         );
         assert_eq!(body["diagnoses"][0]["pods"], json!(["web-2abcd-bbbbb"]));
         assert_eq!(

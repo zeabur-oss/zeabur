@@ -150,7 +150,6 @@ mod tests {
         );
         assert_eq!(body["platform"], "linux/arm64");
         assert_eq!(body["user"], "node");
-        assert_eq!(body["runsAsRoot"], false);
         assert!(body.get("unreadable").is_none(), "{body}");
         let sent = registry.sent.lock().unwrap().clone();
         assert!(

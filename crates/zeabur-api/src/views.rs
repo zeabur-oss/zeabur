@@ -235,15 +235,9 @@ pub struct LeaderLease {
     pub origin: ObjectReference,
     /// `kube-scheduler` or `kube-controller-manager`.
     pub component: String,
-    /// The leading replica, as it names itself.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub holder: Option<String>,
     /// When the leader last renewed the lease.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub renewed_at: Option<Timestamp>,
-    /// How long the lease holds without a renewal.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duration_seconds: Option<i32>,
     /// Renewed within its duration: a replica is leading.
     pub current: bool,
 }
@@ -787,18 +781,6 @@ pub struct Upgrades {
     pub upgrading: Vec<String>,
     /// What could not be read (nodes, Plans); the rest is still right.
     pub errors: Vec<Status>,
-    /// What the integrations add, by module; a module whose component is not installed adds
-    /// nothing.
-    pub extensions: UpgradeExtensions,
-}
-
-/// What integrations add to the cluster's upgrades, one member per module.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UpgradeExtensions {
-    /// system-upgrade-controller's Plans.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub system_upgrade_controller: Option<zeabur_modules::system_upgrade_controller::Upgrades>,
 }
 
 /// One event of the whole cluster.

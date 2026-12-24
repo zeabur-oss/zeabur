@@ -27,31 +27,6 @@ pub enum PortProtocol {
     Udp,
 }
 
-/// Which signal decided a [`PortProtocol`], so a client can tell a declared protocol from a
-/// guessed one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum InferredFrom {
-    /// The port's `appProtocol`.
-    AppProtocol,
-    /// The port name's convention, such as `http` or `grpc-…`.
-    Name,
-    /// The transport protocol.
-    Protocol,
-}
-
-/// A port's application protocol and how it was decided.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ProtocolInference {
-    /// The protocol.
-    pub protocol: PortProtocol,
-    /// The signal that decided it.
-    pub inferred_from: InferredFrom,
-}
-
 /// One port of a Kubernetes Service.
 #[expect(
     clippy::struct_field_names,
@@ -72,9 +47,8 @@ pub struct Port {
     /// The node port, for `NodePort` and `LoadBalancer` Services.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_port: Option<i32>,
-    /// The application protocol and how it was inferred.
-    #[serde(flatten)]
-    pub protocol: ProtocolInference,
+    /// The application protocol, declared or inferred.
+    pub protocol: PortProtocol,
     /// Where clients connect to this port: in the project, in the cluster, on the nodes and from
     /// the load balancer, as far as the Service type gives each.
     #[serde(default)]

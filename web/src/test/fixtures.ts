@@ -26,7 +26,7 @@ export const service = (over: Partial<Schemas.Service> = {}): Schemas.Service =>
     namespace: "shop",
     origin: origin(kind, name),
     readiness: { status: "current", reason: "available" },
-    provenance: { warnBeforeEdit: false },
+    provenance: {},
     containers: [],
     endpointNames: [],
     id: `${kind}/${name}`,
@@ -208,7 +208,7 @@ export const route = (over: Partial<Schemas.Route> = {}): Schemas.Route => ({
   hostnames: [],
   name: "public",
   origin: origin("Ingress", over.name ?? "public"),
-  provenance: { warnBeforeEdit: false },
+  provenance: {},
   rules: [],
   ...over,
 })

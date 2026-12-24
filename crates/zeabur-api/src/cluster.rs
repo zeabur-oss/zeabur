@@ -103,7 +103,7 @@ use crate::query::{EventQuery, LimitParams};
 use crate::settings::cluster_name;
 use crate::views::{
     CapabilityList, Cluster, ClusterEventList, ClusterEventView, ClusterHealth, DiskUsage,
-    MetricsState, NodeList, NodeTotals, NodeView, PodScan, Taint, UpgradeExtensions, Upgrades,
+    MetricsState, NodeList, NodeTotals, NodeView, PodScan, Taint, Upgrades,
 };
 
 /// The most pods or events a cluster-wide read takes.
@@ -688,11 +688,10 @@ pub(crate) async fn upgrades(
     let nodes = optional(nodes, list_read("", "nodes", None), &mut unreadable)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's nodes")))?
         .unwrap_or_default();
-    let mut extensions = UpgradeExtensions::default();
     // Plans refused: `unreadable` names the missing permission. Not installed (no CRD): none.
     let statuses =
         match plans.map_err(|e| ApiError::from(e.into_problem("the cluster's upgrade plans")))? {
-            Reading::Objects(objects) => plan_statuses(&objects, &mut extensions),
+            Reading::Objects(objects) => plan_statuses(&objects),
             Reading::NotInstalled(_) => Vec::new(),
             Reading::Refused(refusal) => {
                 unreadable.push(refusal);
@@ -739,7 +738,6 @@ pub(crate) async fn upgrades(
         skew: assessment.skew,
         upgrading: assessment.upgrading,
         errors: unreadable,
-        extensions,
     }))
 }
 
@@ -750,25 +748,21 @@ async fn upgrade_plans(
     modules::read(cluster, &zeabur_modules::system_upgrade_controller::PLANS).await
 }
 
-/// The Plans as the version assessment reads them, and as the module's extension. A Plan that does
-/// not read is in the extension with the reason, and says nothing to the assessment.
+/// The Plans as the version assessment reads them. A Plan that does not read says nothing to the
+/// assessment.
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port answers objects of any kind"
 )]
-fn plan_statuses(objects: &[DynamicObject], extensions: &mut UpgradeExtensions) -> Vec<PlanStatus> {
-    let plans = zeabur_modules::system_upgrade_controller::plans(objects);
-    let statuses = plans
-        .iter()
+fn plan_statuses(objects: &[DynamicObject]) -> Vec<PlanStatus> {
+    zeabur_modules::system_upgrade_controller::plans(objects)
+        .into_iter()
         .filter(|p| p.errors.is_empty())
         .map(|p| PlanStatus {
-            latest_version: p.latest_version.clone(),
-            applying: p.applying.clone(),
+            latest_version: p.latest_version,
+            applying: p.applying,
         })
-        .collect();
-    extensions.system_upgrade_controller =
-        Some(zeabur_modules::system_upgrade_controller::Upgrades { plans });
-    statuses
+        .collect()
 }
 
 /// The parameters of the cluster's events (for the description; parsed by [`EventQuery`]).

@@ -2399,9 +2399,7 @@ paths:
     get:
       tags:
       - resources
-      summary: |-
-        The kinds the person may create in a project, each with an access hint, and the kinds that
-        belong to the whole cluster.
+      summary: The kinds the person may create in a project, each with an access hint.
       operationId: listCreatable
       parameters:
       - name: project
@@ -8207,20 +8205,15 @@ components:
           description: cert-manager's reason (`Failed`, `DoesNotExist`) or the ACME challenge's state.
     CertificateDates:
       type: object
-      description: The dates of the certificate in a `kubernetes.io/tls` Secret. Never its key.
+      description: When the certificate in a `kubernetes.io/tls` Secret expires. Never its key.
       required:
       - secretName
-      - notBefore
       - notAfter
       properties:
         notAfter:
           type: string
           format: date-time
           description: When it expires.
-        notBefore:
-          type: string
-          format: date-time
-          description: From when the certificate is valid.
         secretName:
           type: string
           description: The Secret.
@@ -10042,19 +10035,6 @@ components:
           items:
             $ref: "#/components/schemas/IssuerView"
           description: The issuers, by name.
-    ClusterKind:
-      type: object
-      description: A kind that belongs to the whole cluster.
-      required:
-      - group
-      - kind
-      properties:
-        group:
-          type: string
-          description: The API group; empty for the core group.
-        kind:
-          type: string
-          description: The kind.
     ClusterNameChange:
       type: object
       description: A change of the cluster's name.
@@ -10238,12 +10218,6 @@ components:
           type: integer
           description: How many unfinished pods were read.
           minimum: 0
-        sampledAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When the newest sample was taken.
         totals:
           $ref: "#/components/schemas/UsageTotals"
           description: Every namespace together.
@@ -11429,13 +11403,7 @@ components:
       description: What can be created in a project.
       required:
       - items
-      - clusterScoped
       properties:
-        clusterScoped:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterKind"
-          description: The cluster-scoped kinds, which a project cannot hold.
         items:
           type: array
           items:
@@ -14579,11 +14547,6 @@ components:
           - string
           - "null"
           description: The platform read, such as `linux/amd64`; absent when nothing was read.
-        runsAsRoot:
-          type:
-          - boolean
-          - "null"
-          description: "Whether the image runs as root: no user, `root` or UID `0`."
         unreadable:
           oneOf:
           - $ref: "#/components/schemas/UnreadableReason"
@@ -14755,12 +14718,7 @@ components:
           description: The prefix added to every imported name.
         readOnly:
           type: boolean
-          description: The import must not be edited in place; see [`ReadOnlyReason`].
-        readOnlyReason:
-          oneOf:
-          - $ref: "#/components/schemas/ReadOnlyReason"
-            description: Why it is read-only.
-          - type: "null"
+          description: The import must not be edited in place.
         source:
           $ref: "#/components/schemas/ValueSource"
           description: The imported ConfigMap or Secret.
@@ -14848,15 +14806,6 @@ components:
           items:
             $ref: "#/components/schemas/Incident"
           description: The incidents, sorted by id.
-    InferredFrom:
-      type: string
-      description: |-
-        Which signal decided a [`PortProtocol`], so a client can tell a declared protocol from a
-        guessed one.
-      enum:
-      - appProtocol
-      - name
-      - protocol
     InputItemFormat:
       type: string
       description: What a string in an input's list is.
@@ -15355,17 +15304,6 @@ components:
         current:
           type: boolean
           description: "Renewed within its duration: a replica is leading."
-        durationSeconds:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: How long the lease holds without a renewal.
-        holder:
-          type:
-          - string
-          - "null"
-          description: The leading replica, as it names itself.
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The Lease.
@@ -16473,11 +16411,6 @@ components:
           - string
           - "null"
           description: The sub-path mounted, if not the whole volume.
-        volumeMode:
-          type:
-          - string
-          - "null"
-          description: The claim's volume mode.
     MountCategory:
       type: string
       description: What kind of storage a mount is.
@@ -18151,7 +18084,6 @@ components:
       required:
       - writtenAt
       - manager
-      - podStartedAt
       - pod
       properties:
         manager:
@@ -18160,10 +18092,6 @@ components:
         pod:
           type: string
           description: That pod.
-        podStartedAt:
-          type: string
-          format: date-time
-          description: When the oldest running pod started (`status.startTime`).
         writtenAt:
           type: string
           format: date-time
@@ -19599,45 +19527,46 @@ components:
           type: string
           description: The pod.
     Port:
-      allOf:
-      - $ref: "#/components/schemas/ProtocolInference"
-        description: The application protocol and how it was inferred.
-      - type: object
-        required:
-        - port
-        - origin
-        properties:
-          addresses:
-            type: array
-            items:
-              $ref: "#/components/schemas/PortAddress"
-            description: |-
-              Where clients connect to this port: in the project, in the cluster, on the nodes and from
-              the load balancer, as far as the Service type gives each.
-          name:
-            type:
-            - string
-            - "null"
-            description: The port's name.
-          nodePort:
-            type:
-            - integer
-            - "null"
-            format: int32
-            description: The node port, for `NodePort` and `LoadBalancer` Services.
-          origin:
-            $ref: "#/components/schemas/ObjectReference"
-            description: The port in its Service.
-          port:
-            type: integer
-            format: int32
-            description: The Service port.
-          targetPort:
-            type:
-            - string
-            - "null"
-            description: The target port, a number or a container port name.
+      type: object
       description: One port of a Kubernetes Service.
+      required:
+      - port
+      - protocol
+      - origin
+      properties:
+        addresses:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortAddress"
+          description: |-
+            Where clients connect to this port: in the project, in the cluster, on the nodes and from
+            the load balancer, as far as the Service type gives each.
+        name:
+          type:
+          - string
+          - "null"
+          description: The port's name.
+        nodePort:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The node port, for `NodePort` and `LoadBalancer` Services.
+        origin:
+          $ref: "#/components/schemas/ObjectReference"
+          description: The port in its Service.
+        port:
+          type: integer
+          format: int32
+          description: The Service port.
+        protocol:
+          $ref: "#/components/schemas/PortProtocol"
+          description: The application protocol, declared or inferred.
+        targetPort:
+          type:
+          - string
+          - "null"
+          description: The target port, a number or a container port name.
     PortAddress:
       type: object
       description: "Where clients connect to a Service port: a host and a port, an IPv6 host in brackets."
@@ -20908,12 +20837,6 @@ components:
           items:
             $ref: "#/components/schemas/PodUsage"
           description: Every pod with a sample, by name. A running pod missing here has none yet.
-        sampledAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When the newest sample was taken.
         state:
           $ref: "#/components/schemas/MetricsState"
           description: Whether usage could be read.
@@ -20948,24 +20871,9 @@ components:
         pod:
           type: string
           description: The pod.
-    ProtocolInference:
-      type: object
-      description: A port's application protocol and how it was decided.
-      required:
-      - protocol
-      - inferredFrom
-      properties:
-        inferredFrom:
-          $ref: "#/components/schemas/InferredFrom"
-          description: The signal that decided it.
-        protocol:
-          $ref: "#/components/schemas/PortProtocol"
-          description: The protocol.
     Provenance:
       type: object
       description: Which tool manages an object, if any.
-      required:
-      - warnBeforeEdit
       properties:
         managedBy:
           type:
@@ -20977,9 +20885,6 @@ components:
           - $ref: "#/components/schemas/Tool"
             description: The managing tool, when its labels or annotations are present.
           - type: "null"
-        warnBeforeEdit:
-          type: boolean
-          description: A direct edit is likely to be reverted, so a client warns before making one.
     PublicAddresses:
       type: object
       description: The addresses people reach the cluster on.
@@ -21073,41 +20978,6 @@ components:
       enum:
       - base64url
       - hex
-    ReadOnlyReason:
-      oneOf:
-      - type: object
-        description: |-
-          Another field manager owns the container's `envFrom`. The list is atomic, so changing one
-          entry takes the whole list from that manager and its next apply conflicts.
-        required:
-        - manager
-        - type
-        properties:
-          manager:
-            type: string
-            description: The field manager.
-          type:
-            type: string
-            enum:
-            - listManagedBy
-      - type: object
-        description: >-
-          The imported object is managed by a tool that restores its contents on the next
-          sync.
-        required:
-        - tool
-        - type
-        properties:
-          tool:
-            $ref: "#/components/schemas/Tool"
-            description: The tool.
-          type:
-            type: string
-            enum:
-            - sourceManagedBy
-      description: |-
-        Why an `envFrom` entry is read-only. Either way the way out is the same: override one
-        variable with a same-named `env` entry, which takes precedence and leaves the import alone.
     ReadinessReason:
       type: string
       description: |-
@@ -22057,7 +21927,6 @@ components:
       - updated
       - updatedReady
       - old
-      - oldReady
       - evidence
       - errors
       properties:
@@ -22090,10 +21959,6 @@ components:
           type: integer
           format: int32
           description: Pods of earlier releases still there.
-        oldReady:
-          type: integer
-          format: int32
-          description: Of those, ready.
         reason:
           oneOf:
           - $ref: "#/components/schemas/StuckReason"
@@ -23662,16 +23527,10 @@ components:
       - default
       - allowExpansion
       - reclaimPolicy
-      - bindingMode
       properties:
         allowExpansion:
           type: boolean
           description: "`allowVolumeExpansion`: its claims may grow."
-        bindingMode:
-          type: string
-          description: |-
-            `volumeBindingMode`: `WaitForFirstConsumer` makes the volume where its first pod runs,
-            `Immediate` when the claim is made.
         default:
           type: boolean
           description: The cluster's default (`storageclass.kubernetes.io/is-default-class`).
@@ -23823,56 +23682,6 @@ components:
           - string
           - "null"
           description: The memory request, in whole mebibytes (`64Mi`).
-    SystemUpgradeControllerPlan:
-      type: object
-      description: A Plan, reduced to what an upgrade overview needs.
-      required:
-      - namespace
-      - name
-      - applying
-      properties:
-        applying:
-          type: array
-          items:
-            type: string
-          description: "`status.applying`: the nodes being upgraded now."
-        channel:
-          type:
-          - string
-          - "null"
-          description: "`spec.channel`: the URL the controller resolves to the newest version."
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: Fields that could not be read, so a conclusion above is not known.
-        latestVersion:
-          type:
-          - string
-          - "null"
-          description: "`status.latestVersion`: what the channel (or `version`) resolved to."
-        name:
-          type: string
-          description: Its name.
-        namespace:
-          type: string
-          description: Its namespace.
-        version:
-          type:
-          - string
-          - "null"
-          description: "`spec.version`: a fixed target version."
-    SystemUpgradeControllerUpgrades:
-      type: object
-      description: What system-upgrade-controller adds to the cluster's upgrades.
-      required:
-      - plans
-      properties:
-        plans:
-          type: array
-          items:
-            $ref: "#/components/schemas/SystemUpgradeControllerPlan"
-          description: The Plans, by namespace and name.
     TableColumnDefinition:
       type: object
       description: A column of a Table, as `meta.k8s.io/v1` `TableColumnDefinition` names it.
@@ -24037,12 +23846,6 @@ components:
           type: integer
           format: int32
           description: How many succeeded runs Kubernetes keeps (`spec.successfulJobsHistoryLimit`).
-        lastScheduledAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When a run was last started.
         suspended:
           type: boolean
           description: The controller starts no new runs (`spec.suspend`).
@@ -24805,15 +24608,6 @@ components:
           format: int32
           description: The hour, 0 to 23, UTC.
           minimum: 0
-    UpgradeExtensions:
-      type: object
-      description: What integrations add to the cluster's upgrades, one member per module.
-      properties:
-        systemUpgradeController:
-          oneOf:
-          - $ref: "#/components/schemas/SystemUpgradeControllerUpgrades"
-            description: system-upgrade-controller's Plans.
-          - type: "null"
     UpgradeFinding:
       type: object
       description: A state of the cluster's version with how it shows.
@@ -24853,7 +24647,6 @@ components:
       - skew
       - upgrading
       - errors
-      - extensions
       properties:
         attention:
           type: array
@@ -24879,11 +24672,6 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: What could not be read (nodes, Plans); the rest is still right.
-        extensions:
-          $ref: "#/components/schemas/UpgradeExtensions"
-          description: |-
-            What the integrations add, by module; a module whose component is not installed adds
-            nothing.
         id:
           type: string
           description: "`cluster/upgrades`."

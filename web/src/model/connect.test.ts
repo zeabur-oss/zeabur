@@ -246,13 +246,13 @@ describe("connecting a database to a service", () => {
 
   test("only services, not the database's own or another tool's", () => {
     const service = (name: string, extra: Partial<Service> = {}) =>
-      ({ kind: "Deployment", name, provenance: { warnBeforeEdit: false }, ...extra }) as Service
+      ({ kind: "Deployment", name, provenance: {}, ...extra }) as Service
     const all = [
       service("web"),
       service("api"),
       service("mongo-rs0", { kind: "StatefulSet", dataStore: {} as Service["dataStore"] }),
       service("chart", {
-        provenance: { warnBeforeEdit: true, tool: "Helm" } as Service["provenance"],
+        provenance: { tool: "Helm" } as Service["provenance"],
       }),
     ]
     expect(candidates(all).map((s) => s.name)).toEqual(["web", "api"])

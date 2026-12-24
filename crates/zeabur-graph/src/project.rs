@@ -41,7 +41,6 @@ pub fn provenance(meta: &ObjectMeta) -> Provenance {
     Provenance {
         tool,
         managed_by: managed_by(meta).map(str::to_owned),
-        warn_before_edit: tool.is_some(),
     }
 }
 
