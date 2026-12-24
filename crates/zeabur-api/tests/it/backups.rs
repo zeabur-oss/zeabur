@@ -1045,7 +1045,7 @@ mod tests {
         let (status, gone) = send(
             &app,
             "GET",
-            "/api/v1/cluster/backups/zeabur-all/deleted-projects",
+            "/api/v1/cluster/backups/deleted-projects",
             None,
         )
         .await;
@@ -1056,7 +1056,7 @@ mod tests {
         let (_, gone) = send(
             &app,
             "GET",
-            "/api/v1/cluster/backups/zeabur-all/deleted-projects",
+            "/api/v1/cluster/backups/deleted-projects",
             None,
         )
         .await;
@@ -1504,11 +1504,12 @@ mod tests {
         assert_eq!(found["backups"]["items"][0]["location"], "default");
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{project}");
-        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
+        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
         assert_eq!(status, StatusCode::OK, "{targets}");
-        assert_eq!(targets["read"], 1);
-        assert_eq!(targets["projects"][0]["project"], "shop");
-        let row = &targets["projects"][0]["targets"][0];
+        let shop = &targets["items"][0];
+        assert_eq!(shop["project"], "shop");
+        assert_eq!(shop["restorable"], Value::Null, "{shop}");
+        let row = &shop["targets"][0];
         assert_eq!(row["target"]["kind"], "namespace");
         assert_eq!(row["state"], "failing");
         assert!(
@@ -1749,9 +1750,9 @@ mod tests {
             .unwrap();
         assert_eq!(shop["state"], "unknown", "{project}");
         assert_eq!(shop["errors"][0]["reason"], "Forbidden", "{project}");
-        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
+        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
         assert_eq!(status, StatusCode::OK, "{targets}");
-        let shop = &targets["projects"][0];
+        let shop = &targets["items"][0];
         assert_eq!(shop["project"], "shop", "{targets}");
         assert_eq!(shop["errors"][0]["reason"], "Forbidden", "{targets}");
     }
