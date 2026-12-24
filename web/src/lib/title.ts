@@ -36,6 +36,7 @@ export function titleParts(place: Place, t: Translate): string[] {
   const { project = "" } = place
   const name = place.service ?? place.database ?? place.objectStorage
   if (name) return [name.slice(name.lastIndexOf("/") + 1), project]
+  if (place.server) return cluster(t, place.server)
   return own[place.route]?.(t, project) ?? []
 }
 

@@ -18,8 +18,8 @@ mod tests {
     use zeabur_builder_api::build_run::BuildRun;
     use zeabur_builder_api::cluster_builder::ClusterBuilder;
     use zeabur_modules::{
-        alertmanager, cert_manager, cloudnative_pg, dragonfly, falco, k8up, longhorn,
-        mariadb_operator, moco, mongodb_kubernetes, percona_mongodb, seaweedfs,
+        alertmanager, blackbox_exporter, cert_manager, cloudnative_pg, dragonfly, falco, k8up,
+        longhorn, mariadb_operator, moco, mongodb_kubernetes, percona_mongodb, seaweedfs,
         system_upgrade_controller, trivy_operator, velero, vertical_pod_autoscaler,
     };
 
@@ -148,6 +148,21 @@ mod tests {
         );
     }
 
+    /// Its `spec` is open too.
+    #[test]
+    fn the_probe_status_is_in_its_crd() {
+        let ours = json!({"type": "object", "properties": {
+            "spec": schema_of::<blackbox_exporter::crd::VmProbeSpec>(),
+            "status": schema_of::<blackbox_exporter::crd::VmProbeStatus>(),
+        }});
+        aligned_to(
+            "victoria-metrics-operator",
+            "vmprobes.operator.victoriametrics.com",
+            "v1beta1",
+            &ours,
+        );
+    }
+
     #[test]
     fn the_cluster_issuer_is_in_its_crd() {
         aligned::<cert_manager::crd::ClusterIssuer>("cert-manager");
@@ -226,6 +241,7 @@ mod tests {
             "vmalertmanagerconfigs.operator.victoriametrics.com",
             "spec.receivers",
         ),
+        ("vmprobes.operator.victoriametrics.com", "spec.vmProberSpec"),
     ];
 
     /// Panics with every field of `K` that its CRD in `fixtures/crds/<component>.yaml` does not

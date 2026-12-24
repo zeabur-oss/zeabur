@@ -16,6 +16,7 @@ import {
 import { route as cluster } from "@/routes/cluster/layout.route"
 import { route as clusterNotifications } from "@/routes/cluster/notifications.route"
 import { route as clusterOverview } from "@/routes/cluster/page.route"
+import { route as clusterServer } from "@/routes/cluster/server.route"
 import { route as clusterSettings } from "@/routes/cluster/settings.route"
 import { route as database } from "@/routes/database/page.route"
 import { route as home } from "@/routes/home.route"
@@ -40,7 +41,7 @@ import { route as settings } from "@/routes/settings.route"
 //
 //   /                                          Home: what needs you, grouped by where it comes
 //                                              from, then the projects
-//   /cluster                                   the cluster: version, attention, nodes, usage
+//   /cluster                                   the cluster: version, attention, servers, usage
 //   /cluster/events                            the cluster's Kubernetes events, filtered in the URL
 //   /cluster/backups                           Velero's backups: where they go, the schedule, each
 //                                              run
@@ -50,6 +51,7 @@ import { route as settings } from "@/routes/settings.route"
 //                                              back to that project's Git form)
 //   /cluster/github-app/continue               sends the App's manifest to GitHub (?state=…); the
 //                                              server lets this page's forms go to GitHub
+//   /cluster/servers/$server                   one server: how full it is and its system
 //   /cluster/settings                          what is set up once, one long page with #anchors:
 //                                              name, sign-in, domains, addresses, certificates,
 //                                              GitHub, notifications, usage history
@@ -89,6 +91,7 @@ export const router = createRouter({
       clusterEvents,
       clusterBackups,
       clusterNotifications,
+      clusterServer,
       clusterSettings,
       components,
       gitHubApp,

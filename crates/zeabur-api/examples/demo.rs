@@ -1094,6 +1094,16 @@ fn state() -> State {
             ServedResource {
                 verbs: ["create", "delete", "get", "list"].map(str::to_owned).to_vec(),
                 ..ServedResource::readable(
+                    "operator.victoriametrics.com",
+                    "v1beta1",
+                    "vmprobes",
+                    "VMProbe",
+                    true,
+                )
+            },
+            ServedResource {
+                verbs: ["create", "delete", "get", "list"].map(str::to_owned).to_vec(),
+                ..ServedResource::readable(
                     "autoscaling.k8s.io",
                     "v1",
                     "verticalpodautoscalers",
@@ -2025,6 +2035,56 @@ fn autoscalers(state: &mut State) {
     })));
 }
 
+/// The shop's main domain is checked; the exporter runs where Zeabur Catalog installs it.
+fn uptime(state: &mut State) {
+    use zeabur_modules::blackbox_exporter::{EXPORTER, probe};
+    let (namespace, name) = EXPORTER;
+    state.dynamic.push(from(json!({
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": name, "namespace": namespace, "resourceVersion": "1"},
+        "spec": {"selector": {"matchLabels": {"app": name}}, "template": {}},
+        "status": {"replicas": 1, "availableReplicas": 1}
+    })));
+    let mut checked = probe("shop", CHECKED, &format!("https://{CHECKED}"));
+    checked.metadata.namespace = Some("shop".to_owned());
+    checked.metadata.resource_version = Some("1".to_owned());
+    state.dynamic.push(from(json!(checked)));
+}
+
+/// The domain whose check has a history in the sample store.
+const CHECKED: &str = "shop.example.com";
+
+/// What the sample store has of [`CHECKED`]: it answers now, and failed for an hour 9 hours ago.
+fn uptime_samples(namespace: &str, promql: &str, start: i64, end: i64, step: i64) -> Value {
+    let metric = json!({"instance": format!("https://{CHECKED}")});
+    let outage = end - 9 * 3600;
+    let answer = |kind: &str, series: Value| {
+        let result = if namespace == "shop" {
+            vec![series]
+        } else {
+            Vec::new()
+        };
+        json!({"status": "success", "data": {"resultType": kind, "result": result}})
+    };
+    if start > 0 {
+        let values: Vec<Value> = (start..=end)
+            .step_by(usize::try_from(step).unwrap_or(1))
+            .map(|t| json!([t, if (t - outage).abs() < 1800 { "0" } else { "1" }]))
+            .collect();
+        return answer("matrix", json!({"metric": metric, "values": values}));
+    }
+    let value = if promql.contains("timestamp") {
+        outage.to_string()
+    } else if promql.contains("probe_duration_seconds") {
+        "0.182".to_owned()
+    } else if promql.contains("avg_over_time") {
+        "0.9942".to_owned()
+    } else {
+        "1".to_owned()
+    };
+    answer("vector", json!({"metric": metric, "value": [end, value]}))
+}
+
 /// A project `archive` whose Namespace is being deleted, held by a database's finalizer.
 fn deleting(state: &mut State) {
     let since = minutes_ago(12);
@@ -2841,6 +2901,10 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
     let (start, end, step) = (number("start"), number("end"), number("step").max(1));
     let promql = params.get("query").map_or("", String::as_str);
     let namespace = label(promql, "namespace=\"");
+    if promql.contains("probe_") {
+        let end = end.max(number("time"));
+        return Ok(uptime_samples(namespace, promql, start, end, step));
+    }
     if promql.contains("service_request") {
         return Ok(requests(
             promql,
@@ -4368,6 +4432,7 @@ async fn main() -> std::io::Result<()> {
     object_storage_keys(&mut state);
     autoscalers(&mut state);
     scans(&mut state);
+    uptime(&mut state);
     docs_build_pod(&mut state);
     if std::env::var_os("ZEABUR_DEMO_DELETING").is_some() {
         deleting(&mut state);

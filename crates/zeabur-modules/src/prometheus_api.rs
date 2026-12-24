@@ -311,7 +311,7 @@ pub fn series(
     clippy::disallowed_types,
     reason = "the answer is the service proxy's JSON body; `data` reads it as typed results"
 )]
-fn series_by(
+pub fn series_by(
     answer: &Value,
     label: &str,
     times: &[i64],
