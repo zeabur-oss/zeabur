@@ -5,10 +5,8 @@ import { expect, test } from "./fixtures.ts"
 test.use({ viewport: { width: 544, height: 544 } })
 
 test("shot", async ({ page, shot }) => {
-  await page.goto("/projects/shop", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="add"]')).toBeVisible()
-  await page.locator('[data-testid="add"]').click()
-  await page.locator('[data-testid="add-image"]').click()
+  await page.goto("/projects/shop/create", { waitUntil: "networkidle" })
+  await page.locator('[data-testid="add-image-tile"]').click()
   await page
     .locator('[data-slot="dialog-content"] input')
     .first()

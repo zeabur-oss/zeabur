@@ -127,8 +127,8 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
   for (const db of engines) {
     await test.step(`the Developer creates ${db.engine} database ${db.name}`, async () => {
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
-      await developer.getByRole("button", { name: "New", exact: true }).click()
-      await developer.getByRole("menuitem", { name: db.engine, exact: true }).click()
+      await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+      await developer.getByTestId(`add-${db.engine.toLowerCase()}-tile`).click()
       const drawer = developer.getByRole("dialog", { name: "New database" })
       await drawer.getByRole("textbox", { name: "Name" }).fill(db.name)
       if (db.engine === "PostgreSQL" && pgVersion) {

@@ -20,6 +20,7 @@
     { "file": "src/routes/members.tsx", "exports": ["MembersPage"] },
     { "file": "src/routes/object-storage/page.tsx", "exports": ["ObjectStoragePage"] },
     { "file": "src/routes/problem.tsx", "exports": ["ProblemPage"] },
+    { "file": "src/routes/project/create-service.tsx", "exports": ["CreateServicePage"] },
     { "file": "src/routes/project/create.tsx", "exports": ["CreatePage"] },
     { "file": "src/routes/project/objects.tsx", "exports": ["ObjectsPage"] },
     { "file": "src/routes/project/page.tsx", "exports": ["ProjectPage"] },
