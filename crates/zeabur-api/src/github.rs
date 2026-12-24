@@ -1,6 +1,7 @@
 //! A client of GitHub's REST API for the cluster's GitHub App (see
 //! [`crate::cluster::github_app`]): the manifest conversion, the App's installations, and the
-//! repositories an installation can read.
+//! repositories an installation can read. The form of a new service also reads the `Dockerfile` of
+//! a public repository with it, without credentials (see [`crate::git`]).
 //!
 //! The App signs in with a JWT that its private key signs with RS256 [gh-jwt]; an installation
 //! with an installation access token that the JWT gets [gh-token]. Zeabur keeps neither: each
@@ -11,7 +12,7 @@
 
 use axum::http::{self, Request};
 use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use http_body_util::Full;
 use serde::{Deserialize, Serialize};
@@ -78,6 +79,24 @@ pub(crate) struct Repository {
     pub default_branch: String,
     #[serde(default)]
     pub private: bool,
+}
+
+/// An entry of a folder in a repository [gh-contents].
+///
+/// [gh-contents]: https://docs.github.com/en/rest/repos/contents#get-repository-content
+#[derive(Debug, Deserialize)]
+struct Entry {
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// A file of a repository, its text in Base64 with line breaks [gh-contents].
+///
+/// [gh-contents]: https://docs.github.com/en/rest/repos/contents#get-repository-content
+#[derive(Debug, Deserialize)]
+struct File {
+    content: String,
 }
 
 /// GitHub's REST API at `api`.
@@ -274,5 +293,54 @@ impl GitHub<'_> {
         }
         out.sort_by(|a, b| a.full_name.cmp(&b.full_name));
         Ok(out)
+    }
+
+    /// The `Dockerfile` in `folder` of a public repository on `branch` (empty: the default one),
+    /// read without credentials in at most two requests; `None` when the folder has none. The
+    /// caller checks that each is a plain path.
+    pub(crate) async fn dockerfile(
+        &self,
+        repository: &str,
+        branch: &str,
+        folder: &str,
+    ) -> Result<Option<String>, String> {
+        let reference = if branch.is_empty() {
+            String::new()
+        } else {
+            format!("?ref={branch}")
+        };
+        let contents = format!("/repos/{repository}/contents");
+        let folder = if folder.is_empty() {
+            contents
+        } else {
+            format!("{contents}/{folder}")
+        };
+        let entries: Vec<Entry> = self
+            .expect(
+                http::Method::GET,
+                &format!("{folder}{reference}"),
+                None,
+                None,
+                200,
+            )
+            .await?;
+        if !entries
+            .iter()
+            .any(|e| e.name == "Dockerfile" && e.kind != "dir")
+        {
+            return Ok(None);
+        }
+        let File { mut content } = self
+            .expect(
+                http::Method::GET,
+                &format!("{folder}/Dockerfile{reference}"),
+                None,
+                None,
+                200,
+            )
+            .await?;
+        content.retain(|c| !c.is_ascii_whitespace());
+        let text = STANDARD.decode(content).map_err(|e| e.to_string())?;
+        Ok(Some(String::from_utf8_lossy(&text).into_owned()))
     }
 }

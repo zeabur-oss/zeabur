@@ -8900,6 +8900,24 @@ export type InspectRequest = {
 }
 
 /**
+ * The part of a repository to look into.
+ */
+export type InspectSourceRequest = {
+  /**
+   * The branch; the default one without it.
+   * @nullable
+   */
+  branch?: string | null
+  /**
+   * The folder to build, from the repository's root.
+   * @nullable
+   */
+  directory?: string | null
+  /** The repository's address, `https://…`, `ssh://…` or `git@host:path`. */
+  url: string
+}
+
+/**
  * How Zeabur was installed, which says how to upgrade it.
  */
 export type InstallMethod = (typeof InstallMethod)[keyof typeof InstallMethod]
@@ -12967,6 +12985,23 @@ export type SignInSetting = {
 }
 
 /**
+ * What the folder of a repository says about building it.
+ */
+export type SourceInspection = {
+  /**
+   * Whether the folder has a `Dockerfile`. Absent when Zeabur could not look: the repository is
+   * private or not on GitHub, or GitHub did not answer.
+   * @nullable
+   */
+  dockerfile?: boolean | null
+  /**
+   * The ports the `Dockerfile` declares with `EXPOSE` in its last stage; empty when it declares
+   * none or was not read.
+   */
+  exposedPorts: ExposedPort[]
+}
+
+/**
  * An sslip.io or nip.io name, which needs no DNS record.
  * @pattern \.(sslip|nip)\.io$
  */
@@ -15893,6 +15928,25 @@ export const listProjectGateways = async (
   return zeaburFetch<ProjectGateways>(getListProjectGatewaysUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getInspectGitSourceUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/git/inspect`
+}
+
+/**
+ * @summary Looks for a `Dockerfile` in a public repository on GitHub, and reads the ports it declares.
+Refused with `403` unless the person may create Deployments in the project.
+ */
+export const inspectGitSource = async (
+  project: ProjectName,
+  inspectSourceRequest: InspectSourceRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SourceInspection> => {
+  return zeaburFetch<SourceInspection>(getInspectGitSourceUrl(project), {
+    ...options,
+    ...jsonRequestOptions("POST", inspectSourceRequest, options?.headers),
   })
 }
 

@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link } from "@tanstack/react-router"
+import { getRouteApi } from "@tanstack/react-router"
 import { useState } from "react"
-import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import type { DeployedTemplate } from "@/api/zeabur"
+import { CreateHead } from "@/components/add/create-form"
 import { useAddChoices } from "@/components/add/menu"
 import { DeployTemplate, UpgradeTemplate } from "@/components/add/template-form"
 import { Viewer } from "@/components/add/viewer"
@@ -17,7 +17,6 @@ import { useT } from "@/i18n"
 import { isCopyName, type AppTemplate } from "@/model/app-templates"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
-import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 const route = getRouteApi("/projects/$project/create/template/$template")
@@ -41,38 +40,19 @@ function Template() {
   if (templates.isError)
     return (
       <>
-        <Head title={id} />
+        <CreateHead project={project} title={id} />
         <Problem error={templates.error} />
       </>
     )
   if (templates.isPending || !choices) return <LoadingRows label={t("common.loading")} rows={4} />
   const template = templates.data.items.find((item) => item.id === id)
-  if (!template) return <Head title={t("deploy.unknownTemplate", id)} />
+  if (!template) return <CreateHead project={project} title={t("deploy.unknownTemplate", id)} />
   if (choices.image) return <Copies project={project} template={template} />
   return (
     <>
-      <Head title={template.name} />
+      <CreateHead project={project} title={template.name} />
       <Viewer project={project} />
     </>
-  )
-}
-
-/** The page's title, under the way back to every other choice. */
-function Head({ title }: { title: string }) {
-  const t = useT()
-  const { project } = route.useParams()
-  return (
-    <div className="flex flex-col items-start gap-3">
-      <Link
-        to="/projects/$project/create"
-        params={{ project }}
-        className="flex items-center gap-1.5 type-body text-secondary hover:text-main"
-      >
-        <ArrowLeftIcon className="size-4" aria-hidden="true" />
-        {t("project.entry.create")}
-      </Link>
-      <PageHeader title={title} />
-    </div>
   )
 }
 
@@ -104,7 +84,10 @@ function CopyForm({
   const installed = creating ? undefined : copies.find((d) => d.instance === instance)
   return (
     <>
-      <Head title={t(installed ? "add.templateUpgrade" : "add.templateDeploy", template.name)} />
+      <CreateHead
+        project={project}
+        title={t(installed ? "add.templateUpgrade" : "add.templateDeploy", template.name)}
+      />
       {copies.length > 0 ? (
         <CopyChoice
           template={template}
