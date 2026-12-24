@@ -126,8 +126,8 @@ export const podLogsLink = (
   project: string,
   service: { kind: string; name: string },
   pod: string,
-  { previous }: { previous?: true } = {},
-) => serviceLink(project, service, { tab: "logs", pod, previous })
+  { previous, container }: { previous?: true; container?: string } = {},
+) => serviceLink(project, service, { tab: "logs", pod, previous, container })
 
 /** The pod's YAML on the Objects page. */
 export const podObjectLink = (project: string, pod: string) => ({

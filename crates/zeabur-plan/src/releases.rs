@@ -19,7 +19,7 @@
 //! [k8s-deployment-rollback]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment
 //! [k8s-controllerrevision]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/controller-revision-v1/
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
 use k8s_openapi::api::core::v1::{Container, Pod, PodTemplateSpec};
@@ -203,13 +203,18 @@ pub fn releases(
     Ok(out)
 }
 
-/// The time from which `releases`, newest first, hold every release; `None` when they reach the
-/// first one. A release used again keeps its first creation time, so it does not date the others.
+/// The time from which `releases`, newest first, hold every release; `None` when no revision from
+/// the first to the newest is missing. A release used again keeps its first creation time, so it
+/// does not date the others.
 #[must_use]
 pub fn known_since(releases: &[Release]) -> Option<Timestamp> {
-    if releases
+    let held: BTreeSet<i64> = releases
         .iter()
-        .any(|r| r.revision == 1 || r.earlier_revisions.contains(&1))
+        .flat_map(|r| std::iter::once(r.revision).chain(r.earlier_revisions.iter().copied()))
+        .collect();
+    if (1..)
+        .zip(&held)
+        .all(|(expected, &revision)| expected == revision)
     {
         return None;
     }
@@ -451,7 +456,23 @@ mod tests {
             .as_deref(),
             Some("2026-10-11T00:00:00Z")
         );
-        assert_eq!(known(&[(3, "1", "2026-10-01T00:00:00Z")]), None);
+        // The first one is in use again, but those between are gone.
+        assert_eq!(
+            known(&[
+                (12, "1", "2026-10-01T00:00:00Z"),
+                (11, "", "2026-10-11T00:00:00Z"),
+                (10, "", "2026-10-10T00:00:00Z"),
+            ])
+            .as_deref(),
+            Some("2026-10-10T00:00:00Z")
+        );
+        assert_eq!(
+            known(&[
+                (3, "1", "2026-10-01T00:00:00Z"),
+                (2, "", "2026-10-02T00:00:00Z"),
+            ]),
+            None
+        );
         assert_eq!(known(&[]), None);
     }
 

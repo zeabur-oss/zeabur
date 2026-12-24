@@ -48,7 +48,10 @@ export function useStops(
     action:
       logs && linked ? (
         <Link
-          {...podLogsLink(project, owner, stop.pod, { previous: true })}
+          {...podLogsLink(project, owner, stop.pod, {
+            previous: true,
+            container: stop.container,
+          })}
           className={buttonVariants({ variant: "ghost", size: "xs" })}
           aria-label={t("pod.logsOf", stop.pod)}
         >
