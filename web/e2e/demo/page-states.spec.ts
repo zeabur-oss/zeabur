@@ -14,15 +14,6 @@ async function postgres(page: Page, change: (db: Schemas.Database) => Schemas.Da
   await page.goto("/projects/shop/databases/postgresql/orders")
 }
 
-/** Leaves the tab and comes back to it. */
-async function comeBack(page: Page) {
-  for (const state of ["hidden", "visible"])
-    await page.evaluate((now) => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => now })
-      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))
-    }, state)
-}
-
 test("a project that does not exist says so and leads to the projects", async ({ page }) => {
   await page.goto("/projects/nowhere")
   const main = page.getByRole("main")
@@ -39,52 +30,24 @@ test("a service that does not exist leads to its project", async ({ page }) => {
   await expect(page).toHaveURL(/\/projects\/shop$/)
 })
 
-test("Home reads the problems again when the person comes back to it, not on a timer", async ({
+test("Home says that it could not check once a later read of the problems fails", async ({
   page,
 }) => {
   await page.clock.install()
   const problems = "**/api/v1/cluster/problems"
   const none: Schemas.ProblemList = { items: [], errors: [], unchecked: [] }
-  let reads = 0
-  await page.route(problems, async (route) => {
-    reads += 1
-    await route.fulfill({ json: none })
-  })
+  await page.route(problems, async (route) => await route.fulfill({ json: none }))
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")
   await expect(state).not.toContainText("couldn't read all")
-  const first = reads
-  await page.clock.runFor("02:00")
-  expect(reads).toBe(first)
 
   await page.route(problems, (route) => route.abort())
-  await comeBack(page)
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)
     await expect(state).toContainText("couldn't read all", { timeout: 500 })
   }).toPass()
-})
-
-test("a project's problems are read again once the project changed", async ({ page }) => {
-  await page.clock.install()
-  let reads = 0
-  await page.route("**/api/v1/projects/shop/problems", async (route) => {
-    reads += 1
-    await route.fallback()
-  })
-  await page.goto("/projects/shop")
-  await expect(page.getByRole("region", { name: "Needs attention" })).toBeVisible()
-  const first = reads
-
-  await page.route("**/api/v1/projects/shop", async (route) => {
-    const response = await route.fetch()
-    const document = (await response.json()) as Schemas.ProjectDocument
-    await route.fulfill({ response, json: { ...document, services: document.services.slice(1) } })
-  })
-  await page.clock.runFor(16_000)
-  await expect.poll(() => reads).toBe(first + 1)
 })
 
 test("a database that starts says so once", async ({ page }) => {

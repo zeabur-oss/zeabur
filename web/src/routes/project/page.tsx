@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import LightbulbIcon from "~icons/ph/lightbulb"
@@ -268,16 +268,9 @@ function Suggestions({ project, data }: { project: string; data: Project }) {
 }
 
 function useProblems(project: string) {
-  const { data, error, refetch } = useQuery(projectProblemsQuery(project))
+  const { data, error } = useQuery(projectProblemsQuery(project))
   // With the databases' own workloads, which the server's list names too.
-  const document = useQuery(projectQuery(project)).data
-  const services = document?.services ?? []
-  // The same object as long as every read answers the same.
-  const judged = useRef(document)
-  useEffect(() => {
-    if (judged.current && judged.current !== document) void refetch({ cancelRefetch: false })
-    judged.current = document
-  }, [document, refetch])
+  const services = useQuery(projectQuery(project)).data?.services ?? []
   // While an earlier answer shows, the page's banner says that the cluster does not answer.
   const failed = error !== null && !(data && isUnreachable(error))
   return { problems: data?.items ?? [], services, unchecked: failed || !!data?.errors.length }
