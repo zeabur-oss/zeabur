@@ -1,3 +1,4 @@
+import type { Status, Timeline } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
 
 test("a deployment is named by its change, and Compare lists the settings that differ", async ({
@@ -34,4 +35,24 @@ test("a warning is listed with the cluster's message and the replica's logs", as
   await page.getByRole("button", { name: "See deployments" }).click()
   await warnings.getByRole("link", { name: "Logs of web-7c9d8-fghij" }).click()
   await expect(page).toHaveURL(/tab=logs&pod=web-7c9d8-fghij/)
+})
+
+test("events that could not be read are not taken for no warnings", async ({ page }) => {
+  await page.route("**/services/deployment/web/timeline", async (route) => {
+    const response = await route.fetch()
+    const timeline = (await response.json()) as Timeline
+    const unread: Status = {
+      code: 403,
+      reason: "Forbidden",
+      message: "events.events.k8s.io is forbidden",
+      details: { group: "events.k8s.io", kind: "events" },
+    }
+    await route.fulfill({ response, json: { ...timeline, items: [], errors: [unread] } })
+  })
+  await page.goto("/projects/shop/services/Deployment/web?tab=deployments")
+  const warnings = page.getByRole("region", { name: "Recent events" })
+  await expect(warnings).toContainText(
+    "The history could not be read, so recent warnings may be missing",
+  )
+  await expect(warnings).not.toContainText("No recent warnings")
 })

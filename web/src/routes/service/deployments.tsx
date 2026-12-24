@@ -114,13 +114,17 @@ export function DeploymentsTab({
         project={project}
         service={service}
         happenings={activity}
-        incomplete={timeline.isError}
+        incomplete={timeline.isError || !readsEvents(timeline.data?.errors)}
         onEvents={() => onTab("events")}
       />
       {planner.dialog}
     </div>
   )
 }
+
+/** Without the events, no warning is not good news. */
+const readsEvents = (errors: Schemas.Status[] = []) =>
+  !errors.some((error) => error.details?.kind === "events")
 
 function UnreadHistory({ error, errors }: { error: unknown; errors: Schemas.Status[] }) {
   if (error) return <Problem error={error} />
