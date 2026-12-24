@@ -65,6 +65,8 @@ export function StatusCard({
   const status = statusOf(service)
   const { cause, failure } = useCause(project, service)
   const others = problems.filter((d) => d !== cause)
+  // A newer read of the same problem has other counts and times.
+  const open = opened && (service.diagnoses?.find((d) => sameProblem(d, opened)) ?? opened)
   return (
     <OverviewState
       health={healthWith(status.health, others.length > 0 || domainTrouble)}
@@ -82,12 +84,12 @@ export function StatusCard({
       {failure ? <JustBefore failure={failure} onOpen={() => setOpened(cause)} /> : null}
       <Uploading project={project} service={service} />
       <Others problems={others} warnings={said.warnings.length} onOpen={setOpened} onTab={onTab} />
-      {opened ? (
+      {open ? (
         <Opened
-          d={opened}
-          failure={opened === cause ? failure : undefined}
+          d={open}
+          failure={open === cause ? failure : undefined}
           routes={routes}
-          holds={opened === (cause ?? others[0])}
+          holds={open === (cause ?? others[0])}
           onClose={() => setOpened(undefined)}
           {...standing}
         />
@@ -95,6 +97,9 @@ export function StatusCard({
     </OverviewState>
   )
 }
+
+const sameProblem = (a: Schemas.Diagnosis, b: Schemas.Diagnosis) =>
+  diagnosisKey(a) === diagnosisKey(b)
 
 /** Why the service stands as it does, and what else is known when that is not. */
 function useCause(project: string, service: Service) {
