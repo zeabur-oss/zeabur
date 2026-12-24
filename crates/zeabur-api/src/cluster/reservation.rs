@@ -23,9 +23,12 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_graph::controller_of;
+use zeabur_kube::k8s_openapi::Resource;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
-use zeabur_kube::k8s_openapi::api::batch::v1::CronJob;
+use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::api::core::v1::{Pod, Taint as NodeTaint, Toleration};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
     Cluster, ClusterExt as _, ClusterPod, ClusterWorkload, DynamicObject, ResourceRef,
 };
@@ -226,7 +229,8 @@ struct Now {
     taints: Vec<NodeTaint>,
     own: NodeTaint,
     services: BTreeMap<NodeWorkload, Found>,
-    /// The database each workload of an operator belongs to.
+    /// The service each workload that is not one of its own belongs to: the database of an
+    /// operator's workload, the `CronJob` of a Job.
     parents: BTreeMap<NodeWorkload, NodeWorkload>,
     projects: BTreeSet<String>,
     pods: Vec<Pod>,
@@ -253,7 +257,12 @@ impl Now {
             })
             .filter_map(|n| n.metadata.name)
             .collect();
-        let (services, parents) = sorted(workloads?, &projects);
+        let (services, mut parents) = sorted(workloads?, &projects);
+        let pods: Vec<Pod> = pods
+            .into_iter()
+            .filter(|p| runs(p) && !is_mirror(p))
+            .collect();
+        parents.extend(cron_jobs(cluster, &pods, &services).await?);
         let uid = node.metadata.uid.as_deref().unwrap_or_default();
         Ok(Self {
             taints: taints_of(&node),
@@ -262,10 +271,7 @@ impl Now {
             services,
             parents,
             projects,
-            pods: pods
-                .into_iter()
-                .filter(|p| runs(p) && !is_mirror(p))
-                .collect(),
+            pods,
         })
     }
 
@@ -310,6 +316,49 @@ fn is_mirror(pod: &Pod) -> bool {
         .annotations
         .as_ref()
         .is_some_and(|a| a.contains_key("kubernetes.io/config.mirror"))
+}
+
+/// The `CronJob` of each Job with a pod in `pods`. A Job has no service of its own to choose.
+async fn cron_jobs(
+    cluster: &dyn Cluster,
+    pods: &[Pod],
+    services: &BTreeMap<NodeWorkload, Found>,
+) -> Result<Vec<(NodeWorkload, NodeWorkload)>, ApiError> {
+    let jobs: BTreeSet<NodeWorkload> = pods
+        .iter()
+        .filter_map(|pod| owned_by::<Job>(&pod.metadata))
+        .collect();
+    let found: Vec<Option<_>> = futures_util::stream::iter(jobs)
+        .map(|job| async move {
+            let resource = ResourceRef::of::<Job>();
+            let read = cluster
+                .find_object(&resource, Some(&job.namespace), &job.name)
+                .await
+                .map_err(|e| {
+                    let denied = resource.got(Some(&job.namespace), &job.name);
+                    read_problem(e, &format!("Job {}", job.name), denied)
+                })?;
+            let cron_job = read.and_then(|job| owned_by::<CronJob>(&job.metadata));
+            Ok::<_, ApiError>(cron_job.map(|cron_job| (job, cron_job)))
+        })
+        .buffered(CONCURRENCY)
+        .try_collect()
+        .await?;
+    Ok(found
+        .into_iter()
+        .flatten()
+        .filter(|(_, cron_job)| services.contains_key(cron_job))
+        .collect())
+}
+
+/// The controller of the object with `meta`, when it is a `K`.
+fn owned_by<K: Resource>(meta: &ObjectMeta) -> Option<NodeWorkload> {
+    let owner = controller_of(meta).filter(|o| o.kind == K::KIND)?;
+    Some(NodeWorkload {
+        namespace: meta.namespace.clone()?,
+        kind: owner.kind.clone(),
+        name: owner.name.clone(),
+    })
 }
 
 async fn read_workloads(

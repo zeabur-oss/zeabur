@@ -52,6 +52,11 @@ mod tests {
     /// `shop` has the services api and web, chart from Helm, and the database orders. Each runs on
     /// vps-3; web also on vps-1.
     fn cluster() -> MemoryCluster {
+        cluster_with(|_| {})
+    }
+
+    /// The same, with `change` made to `shop`.
+    fn cluster_with(change: impl FnOnce(&mut NamespaceObjects)) -> MemoryCluster {
         let node = |name: &str| {
             read(json!({
                 "metadata": {"name": name, "uid": format!("uid-{name}"),
@@ -61,7 +66,7 @@ mod tests {
             }))
         };
         let helm = json!({"metadata": {"annotations": {"meta.helm.sh/release-name": "chart"}}});
-        let shop = NamespaceObjects {
+        let mut shop = NamespaceObjects {
             namespace: "shop".to_owned(),
             deployments: vec![
                 read(deployment(
@@ -98,6 +103,7 @@ mod tests {
             ],
             ..NamespaceObjects::default()
         };
+        change(&mut shop);
         let system = NamespaceObjects {
             namespace: "monitoring".to_owned(),
             pods: vec![read(pod("monitoring", ("DaemonSet", "agent"), "vps-3"))],
@@ -245,6 +251,43 @@ mod tests {
             written(&again),
             Vec::<String>::new(),
             "nothing is left to write"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_running_job_of_a_chosen_cron_job_stays() {
+        let app = app(&cluster_with(|shop| {
+            shop.cron_jobs = vec![read(json!({
+                "metadata": {"name": "nightly", "namespace": "shop"},
+                "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template":
+                    {"spec": {"containers": [{"name": "main", "image": "x"}]}}}}}
+            }))];
+            shop.jobs = vec![read(json!({
+                "metadata": {"name": "nightly-1", "namespace": "shop",
+                    "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
+                        "name": "nightly", "uid": "c", "controller": true}]},
+                "spec": {"template": {"spec": {"containers": []}}}
+            }))];
+            shop.pods
+                .push(read(pod("shop", ("Job", "nightly-1"), "vps-3")));
+        }));
+        let nightly = service("CronJob", "nightly");
+        let now = get(&app).await;
+        let services = now["services"].as_array().unwrap();
+        let listed = services.iter().find(|s| s["workload"] == nightly).unwrap();
+        assert_eq!(listed["here"], true);
+
+        let plan = plan(
+            &app,
+            json!({"type": "chosen", "services": [nightly], "now": true}),
+        )
+        .await;
+        let writes = plan["writes"].as_array().unwrap();
+        assert!(
+            writes
+                .iter()
+                .any(|w| w["target"]["kind"] == "Pod" && w["target"]["name"] == "nightly-1-vps-3"),
+            "{plan}"
         );
     }
 
