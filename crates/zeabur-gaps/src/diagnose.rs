@@ -413,8 +413,9 @@ impl Found {
     }
 }
 
-/// The port a failing readiness probe was refused on, from the cause of its diagnosis: the probe's
-/// output as the kubelet writes it: `dial tcp 10.42.0.7:8080: connect: connection refused`.
+/// The port a failing readiness probe was refused on. The cause of its diagnosis holds the probe's
+/// output as the kubelet writes it, such as
+/// `dial tcp 10.42.0.7:8080: connect: connection refused`.
 #[must_use]
 pub fn refused_port(cause: &Message) -> Option<u16> {
     if cause.key != "diagnosis.probeFailure.cause.readiness" {

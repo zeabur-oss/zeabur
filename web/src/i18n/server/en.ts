@@ -198,7 +198,7 @@ export const serverEn = {
     "Browsers look a domain up in DNS to find the server behind it.",
   "sentence.diagnosis.domain.why.elsewhere": () => "That's expected behind a CDN or proxy.",
   "sentence.diagnosis.domain.why.readAsAddress": () =>
-    "sslip.io reads the number before the address as part of it.",
+    "sslip.io reads the number before the address as part of the address.",
   "sentence.diagnosis.domain.fix.missing": (p: P) =>
     p.records
       ? `Add this record at your DNS provider: ${p.records}`
