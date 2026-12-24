@@ -56,46 +56,72 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keda_names_what_it_scales_and_the_jobs_it_starts() {
-        let user = |kind: &str, name: &str| {
-            json!({"apiVersion": "keda.sh/v1alpha1", "kind": kind,
-                "metadata": {"name": name, "namespace": "shop"}, "spec": {}})
-        };
-        let cluster = cluster(vec![
-            user("ScaledObject", "web"),
-            user("ScaledJob", "resize"),
-        ]);
-        let served =
-            |resource, kind| ServedResource::readable("keda.sh", "v1alpha1", resource, kind, true);
-        cluster.update(|s| {
-            s.served = vec![
-                served("scaledobjects", "ScaledObject"),
-                served("scaledjobs", "ScaledJob"),
-            ];
-        });
-        let (_, answer) = users(&cluster, "keda").await;
-        let items = answer["items"].as_array().unwrap();
-        for (kind, name) in [("ScaledObject", "web"), ("ScaledJob", "resize")] {
-            let expected = json!({"namespace": "shop", "name": name, "kind": kind});
-            assert!(items.contains(&expected), "{answer}");
+    async fn a_component_with_two_kinds_of_users_names_both() {
+        for (component, group, kinds) in [
+            (
+                "keda",
+                "keda.sh",
+                [("v1alpha1", "ScaledObject"), ("v1alpha1", "ScaledJob")],
+            ),
+            (
+                "keda-http-add-on",
+                "http.keda.sh",
+                [
+                    ("v1beta1", "InterceptorRoute"),
+                    ("v1alpha1", "HTTPScaledObject"),
+                ],
+            ),
+            (
+                "external-secrets",
+                "external-secrets.io",
+                [("v1", "ExternalSecret"), ("v1alpha1", "PushSecret")],
+            ),
+        ] {
+            let objects = kinds.map(|(version, kind)| {
+                json!({"apiVersion": format!("{group}/{version}"), "kind": kind,
+                    "metadata": {"name": "web", "namespace": "shop"}, "spec": {}})
+            });
+            let cluster = cluster(objects.to_vec());
+            cluster.update(|s| {
+                s.served = kinds
+                    .iter()
+                    .map(|(version, kind)| {
+                        let resource = format!("{}s", kind.to_lowercase());
+                        ServedResource::readable(group, version, &resource, kind, true)
+                    })
+                    .collect();
+            });
+            let (_, answer) = users(&cluster, component).await;
+            let items = answer["items"].as_array().unwrap();
+            for (_, kind) in kinds {
+                let expected = json!({"namespace": "shop", "name": "web", "kind": kind});
+                assert!(items.contains(&expected), "{component}: {answer}");
+            }
         }
     }
 
     #[tokio::test]
-    async fn reloader_names_the_workloads_that_ask_for_a_restart() {
-        let cluster = cluster(vec![
-            deployment(
-                "shop",
-                "web",
-                &json!({"reloader.stakater.com/auto": "true"}),
-            ),
-            deployment("shop", "api", &json!({})),
-        ]);
-        let (_, answer) = users(&cluster, "reloader").await;
-        assert_eq!(
-            answer["items"],
-            json!([{"namespace": "shop", "name": "web", "kind": "Deployment"}])
-        );
+    async fn a_workload_uses_what_its_labels_or_annotations_ask_for() {
+        for (component, annotation) in [
+            ("reloader", "reloader.stakater.com/auto"),
+            ("reloader", "reloader.stakater.com/search"),
+            ("reloader", "configmap.reloader.stakater.com/reload"),
+            ("keel", "keel.sh/policy"),
+        ] {
+            let mut pods = deployment("shop", "pods", &json!({}));
+            pods["spec"] = json!({"template": {"metadata": {"annotations": {annotation: "true"}}}});
+            let cluster = cluster(vec![
+                deployment("shop", "asks", &json!({annotation: "true"})),
+                deployment("shop", "off", &json!({annotation: "false"})),
+                deployment("shop", "other", &json!({"example.com/auto": "true"})),
+                pods,
+            ]);
+            let (_, answer) = users(&cluster, component).await;
+            let names: Vec<_> = answer["items"].as_array().unwrap().iter().collect();
+            let expected = ["asks", "pods"]
+                .map(|name| json!({"namespace": "shop", "name": name, "kind": "Deployment"}));
+            assert_eq!(names, expected.iter().collect::<Vec<_>>(), "{annotation}");
+        }
     }
 
     #[tokio::test]
