@@ -165,16 +165,11 @@ pub(crate) async fn project(
 ) -> Result<Json<GapList>, ApiError> {
     let cluster = cluster.as_ref();
     let namespace = ResourceRef::new("", "v1", "namespaces", "Namespace");
-    let (objects, facts, namespace, unenforced) = futures_util::join!(
+    let (objects, facts, namespace, distribution_ignores) = futures_util::join!(
         cluster.namespace_objects(&project),
         facts(cluster),
         cluster.get_object(&namespace, None, &project),
-        async {
-            // Someone who may not read `kube-system` is told nothing about enforcement.
-            let system = cluster.get_object(&namespace, None, "kube-system").await;
-            let annotations = system.ok().flatten().and_then(|n| n.metadata.annotations);
-            ignores_policies(cluster, annotations.as_ref()).await
-        },
+        distribution_ignores_policies(cluster),
     );
     let objects = objects
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
@@ -205,17 +200,28 @@ pub(crate) async fn project(
         &mut unreadable,
     )
     .await?;
+    let labels = namespace.labels.unwrap_or_default();
+    let adopted = labels.contains_key(LABEL_PROJECT);
+    let rests_on_policies = |gap: &Gap| {
+        matches!(
+            gap.rule,
+            GapRule::NoNetworkPolicy | GapRule::BlockedConnection | GapRule::DnsEgress
+        )
+    };
+    // Kubernetes audits a refused read, so `kube-system` is read only when its answer can change
+    // the list. A person who may not read it learns nothing of what it declares.
+    let unenforced = distribution_ignores
+        || ((adopted || found.iter().any(rests_on_policies)) && {
+            let system = ResourceRef::new("", "v1", "namespaces", "Namespace");
+            let system = cluster.get_object(&system, None, "kube-system").await;
+            let annotations = system.ok().flatten().and_then(|n| n.metadata.annotations);
+            declares_no_enforcement(annotations.as_ref())
+        });
     if unenforced {
         // No policy blocks or protects anything there, whatever the objects say.
-        found.retain(|gap| {
-            !matches!(
-                gap.rule,
-                GapRule::NoNetworkPolicy | GapRule::BlockedConnection | GapRule::DnsEgress
-            )
-        });
+        found.retain(|gap| !rests_on_policies(gap));
     }
-    let labels = namespace.labels.unwrap_or_default();
-    if labels.contains_key(LABEL_PROJECT) {
+    if adopted {
         found.extend(pod_security_warn(&project, &labels));
         found.extend(unenforced.then(|| policies_not_enforced(&project)));
     }
@@ -444,19 +450,21 @@ fn claim_owner(project: &zeabur_model::Project, name: &str) -> Option<zeabur_mod
         .and_then(|r| r.attribution.owners.first().cloned())
 }
 
-/// Whether the network plugin ignores NetworkPolicies, by the annotations of `kube-system` or the
-/// distribution. Kubernetes lists the objects either way.
-async fn ignores_policies(
-    cluster: &dyn Cluster,
-    system: Option<&BTreeMap<String, String>>,
-) -> bool {
-    // A cluster administrator declares it there.
+/// Whether the annotations of `kube-system`, where a cluster administrator declares it, say that
+/// the network plugin ignores NetworkPolicies.
+fn declares_no_enforcement(system: Option<&BTreeMap<String, String>>) -> bool {
     system
         .and_then(|annotations| annotations.get("zeabur.com/network-policy-enforcement"))
         .is_some_and(|value| value == "disabled")
-        || cluster.version().await.is_ok_and(|version| {
-            crate::cluster::distribution(&version).as_deref() == Some("kubesolo")
-        })
+}
+
+/// Whether the distribution's network plugin ignores NetworkPolicies. Kubernetes lists the objects
+/// either way. Every signed-in person may read the version.
+async fn distribution_ignores_policies(cluster: &dyn Cluster) -> bool {
+    cluster
+        .version()
+        .await
+        .is_ok_and(|version| crate::cluster::distribution(&version).as_deref() == Some("kubesolo"))
 }
 
 /// The cluster's namespaces and which hold the project policy, and every NetworkPolicy as
@@ -507,8 +515,8 @@ async fn namespace_facts(
     let system = found
         .iter()
         .find(|meta| meta.name.as_deref() == Some("kube-system"));
-    let unenforced =
-        ignores_policies(cluster, system.and_then(|meta| meta.annotations.as_ref())).await;
+    let unenforced = declares_no_enforcement(system.and_then(|meta| meta.annotations.as_ref()))
+        || distribution_ignores_policies(cluster).await;
     if !unenforced && isolated.is_none() {
         return Ok((Vec::new(), every));
     }
