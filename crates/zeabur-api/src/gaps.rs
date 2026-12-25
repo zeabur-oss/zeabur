@@ -6,8 +6,9 @@
 //! Gaps are their own read, not part of the project document: the rules need two cluster-wide
 //! facts (whether Gateway API serves a Gateway, and which `IngressClasses` belong to a retired
 //! controller) that change rarely and that a polled document should not pay for every few
-//! seconds. Each gap carries its fix: a plan template id the web interface turns into a plan (or
-//! into the form that asks for what the plan needs), or an install from the catalogue.
+//! seconds. Each gap carries its fix ([`Fix`](zeabur_model::Fix)): what to change, on which object
+//! and to which values, which the web interface turns into a plan or into the form that asks for
+//! what the plan needs.
 //!
 //! The cluster-wide facts are read as the person. Someone who may not list `IngressClasses` or
 //! Gateways gets the rules that do not need them, and the refused reads are named in
@@ -38,7 +39,7 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
 /// What a project or the cluster is missing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GapList {
     /// The findings: warnings first, then by rule and subject.

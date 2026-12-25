@@ -13,11 +13,9 @@
       "params": {"container": "api", "missing": "requests.cpu,requests.memory,limits.memory"}
     },
     "fix": {
-      "kind": "plan",
-      "id": "compute.resources",
+      "type": "setResources",
       "workload": {"kind": "Deployment", "name": "api"},
       "values": {
-        "type": "resources",
         "container": "api",
         "requests": {"cpu": "20m", "memory": "128Mi"},
         "limits": {"memory": "256Mi"}

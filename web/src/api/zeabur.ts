@@ -9135,66 +9135,145 @@ export type Files = {
 }
 
 /**
- * What the template or component is filled in with.
+ * Limits, the same way.
  */
-export type FixParams = { [key: string]: string }
+export type ResourceValuesLimits = { [key: string]: string }
 
 /**
- * How a gap is closed.
+ * Requests, by resource (`cpu`, `memory`).
  */
-export type FixKind = (typeof FixKind)[keyof typeof FixKind]
-
-export const FixKind = {
-  plan: "plan",
-  install: "install",
-  manual: "manual",
-} as const
+export type ResourceValuesRequests = { [key: string]: string }
 
 /**
- * The values a fix's plan sets in one container.
+ * CPU and memory requests and limits: what the container sets, and starting values for what it
+ * does not.
  */
-export type FixValues =
-  | {
-      /** The container. */
-      container: string
-      /** Limits, the same way. */
-      limits: { [key: string]: string }
-      /** Requests, by resource (`cpu`, `memory`). */
-      requests: { [key: string]: string }
-      type: "resources"
-    }
-  | {
-      /** The container. */
-      container: string
-      /** Seconds between checks. */
-      periodSeconds: number
-      /** The port. */
-      port: number
-      type: "tcpReadiness"
-    }
-  | {
-      /** The container. */
-      container: string
-      /** Where the container sees the disk. */
-      mountPath: string
-      /** The disk's size, a Kubernetes quantity. */
-      size: string
-      type: "volume"
-    }
-
-/**
- * The fix of a gap.
- */
-export type Fix = {
-  /** The plan template, component or manual action. */
-  id: string
-  /** How it is closed. */
-  kind: FixKind
-  /** What the template or component is filled in with. */
-  params?: FixParams
-  values?: FixValues | null
-  workload?: WorkloadRef | null
+export type ResourceValues = {
+  /** The container. */
+  container: string
+  /** Limits, the same way. */
+  limits: ResourceValuesLimits
+  /** Requests, by resource (`cpu`, `memory`). */
+  requests: ResourceValuesRequests
 }
+
+/**
+ * A TCP readiness check on the port the Service sends traffic to.
+ */
+export type ReadinessValues = {
+  /** The container. */
+  container: string
+  /** Seconds between checks. */
+  periodSeconds: number
+  /** The port. */
+  port: number
+}
+
+/**
+ * A new disk mounted at a directory.
+ */
+export type VolumeValues = {
+  /** The container. */
+  container: string
+  /** Where the container sees the disk. */
+  mountPath: string
+  /** The disk's size, a Kubernetes quantity. */
+  size: string
+}
+
+/**
+ * How a gap is closed, and what it is closed on.
+ *
+ * A case that changes a container carries the values its plan sets. They are absent when a person
+ * must choose them on the workload's page.
+ */
+export type Fix =
+  | {
+      type: "setResources"
+      /** What the plan sets. */
+      values: ResourceValues
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      type: "addReadinessCheck"
+      values?: ReadinessValues | null
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      type: "addVolume"
+      values?: VolumeValues | null
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The id of the service that connects. */
+      from: string
+      /** The policy to create. */
+      policy: KubeObject
+      /** The id of the service it connects to. */
+      to: string
+      type: "allowConnection"
+      /** The workload the policy selects, on the side that blocks the connection. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The policies to create. */
+      policies: KubeObject[]
+      type: "createPolicies"
+    }
+  | {
+      type: "warnRestricted"
+    }
+  | {
+      /** The store, by the name of its policy. */
+      store: string
+      type: "fenceStore"
+    }
+  | {
+      /** The database's `Cluster`. */
+      database: string
+      type: "backUpDatabase"
+    }
+  | {
+      /** The claim. */
+      claim: string
+      type: "backUpVolume"
+      workload?: WorkloadRef | null
+    }
+  | {
+      type: "backUpCluster"
+    }
+  | {
+      /** The claim. */
+      claim: string
+      type: "seeVolumeHealth"
+      workload?: WorkloadRef | null
+    }
+  | {
+      /** The component's id. */
+      component: string
+      type: "installComponent"
+    }
+  | {
+      /** The Ingress. */
+      ingress: string
+      type: "moveToHttpRoute"
+    }
+  | {
+      /** `Ingress` or `HTTPRoute`. */
+      kind: string
+      /** The route's name. */
+      route: string
+      type: "editRoute"
+    }
+  | {
+      type: "enforceNetworkPolicies"
+    }
+  | {
+      type: "manual"
+    }
 
 /**
  * How much a gap matters.
