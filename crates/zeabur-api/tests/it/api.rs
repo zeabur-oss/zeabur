@@ -2733,6 +2733,87 @@ mod tests {
         );
     }
 
+    /// The problems of a project tell it, and the suggestions no longer do. With the Deployments
+    /// unread, the Service can select the pods of one of them.
+    #[tokio::test]
+    async fn a_service_that_selects_no_pod_is_told_once() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().services.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "web", "namespace": "shop"},
+                    "spec": {"selector": {"app": "wbe"}, "ports": [{"port": 80}]}
+                }))
+                .unwrap(),
+            );
+        });
+        let told = async || {
+            let problems = get(&cluster, "/api/v1/projects/shop/problems").await;
+            let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
+            let causes = problems["items"].as_array().unwrap().iter();
+            let rules = gaps["items"].as_array().unwrap().iter();
+            (
+                causes
+                    .filter(|p| {
+                        p["diagnosis"]["cause"]["key"] == "diagnosis.unreachable.cause.selectsNone"
+                    })
+                    .count(),
+                rules.filter(|g| g["rule"] == "service-selector").count(),
+            )
+        };
+        assert_eq!(told().await, (1, 0));
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("statefulsets.apps".to_owned());
+        });
+        assert_eq!(told().await, (0, 0));
+    }
+
+    /// Whether a policy blocks anything is up to the network plugin, so the two rules that say so
+    /// are silent where it is known to ignore policies.
+    #[tokio::test]
+    async fn a_policy_that_nothing_enforces_blocks_neither_dns_nor_a_connection() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let api: Value = json!({
+                "metadata": {"name": "api", "namespace": "shop"},
+                "spec": {"selector": {"matchLabels": {"app": "api"}},
+                    "template": {"metadata": {"labels": {"app": "api"}},
+                        "spec": {"containers": [{"name": "api", "image": "api",
+                            "env": [{"name": "WEB_URL", "value": "http://web:80"}]}]}}}
+            });
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.deployments.push(serde_json::from_value(api).unwrap());
+            shop.services.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "web", "namespace": "shop"},
+                    "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
+                }))
+                .unwrap(),
+            );
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+                    "metadata": {"name": "closed", "namespace": "shop"},
+                    "spec": {"podSelector": {"matchLabels": {"app": "api"}},
+                        "policyTypes": ["Egress"]}
+                }))
+                .unwrap(),
+            );
+        });
+        let rules = async || -> Vec<String> {
+            let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
+            let items = gaps["items"].as_array().unwrap().iter();
+            items
+                .map(|g| g["rule"].as_str().unwrap().to_owned())
+                .filter(|rule| ["dns-egress", "blocked-connection"].contains(&rule.as_str()))
+                .collect()
+        };
+        assert_eq!(rules().await, ["blocked-connection", "dns-egress"]);
+        cluster.update(|s| "v1.34.0+kubesolo".clone_into(&mut s.version));
+        assert_eq!(rules().await, Vec::<String>::new());
+    }
+
     #[tokio::test]
     async fn a_project_without_network_policy_is_one_advice_gap() {
         let cluster = cluster();

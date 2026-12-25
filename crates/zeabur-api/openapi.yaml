@@ -16596,7 +16596,6 @@ components:
       - project-without-network-policy
       - retired-ingress-controller
       - service-selector
-      - stateful-service
       - store-open
       - volume-without-backup
     GapSeverity:

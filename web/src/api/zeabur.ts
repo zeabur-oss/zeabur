@@ -1868,7 +1868,6 @@ export const GapRule = {
   "project-without-network-policy": "project-without-network-policy",
   "retired-ingress-controller": "retired-ingress-controller",
   "service-selector": "service-selector",
-  "stateful-service": "stateful-service",
   "store-open": "store-open",
   "volume-without-backup": "volume-without-backup",
 } as const

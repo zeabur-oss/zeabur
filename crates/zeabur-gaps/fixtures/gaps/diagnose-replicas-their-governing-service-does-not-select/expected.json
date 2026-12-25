@@ -1,0 +1,41 @@
+[
+  {
+    "cause": {
+      "key": "diagnosis.unreachable.cause.governingSelectsOther",
+      "params": {
+        "endpoint": "queue-peers",
+        "service": "queue"
+      }
+    },
+    "evidence": [
+      {
+        "fieldPath": "spec.selector",
+        "kind": "Service",
+        "name": "queue-peers",
+        "value": "app=rabbitmq"
+      }
+    ],
+    "fault": {
+      "fixer": "you",
+      "layer": "configuration"
+    },
+    "fix": {
+      "key": "diagnosis.unreachable.fix.governingSelectsOther",
+      "params": {
+        "endpoint": "queue-peers",
+        "service": "queue"
+      }
+    },
+    "kind": "unreachable",
+    "pods": [],
+    "remedy": "setNetworking",
+    "severity": "warn",
+    "why": {
+      "key": "diagnosis.unreachable.why.governingSelectsOther",
+      "params": {
+        "endpoint": "queue-peers",
+        "service": "queue"
+      }
+    }
+  }
+]

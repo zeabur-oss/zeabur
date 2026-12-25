@@ -59,12 +59,11 @@ pub trait Rule: Sync {
 ///
 /// Each is about something that a person loses or that does not work: a setting that is only
 /// missing is on the page of that setting. What the diagnosis of a service says is not said here.
-pub static BUILTIN: [&dyn Rule; 7] = [
+pub static BUILTIN: [&dyn Rule; 6] = [
     &crate::durability::EphemeralData,
     &DanglingRoute,
     &crate::operations::METRIC,
     &crate::operations::UNMATCHED,
-    &crate::operations::GOVERNING,
     &crate::operations::PAUSED,
     &crate::operations::LOST,
 ];

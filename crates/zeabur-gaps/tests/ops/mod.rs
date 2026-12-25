@@ -111,6 +111,8 @@ struct DiagnoseParams {
     namespace: String,
     #[serde(default = "readable")]
     services_readable: bool,
+    #[serde(default = "readable")]
+    workloads_readable: bool,
 }
 
 impl FixtureOp for Diagnose {
@@ -128,6 +130,7 @@ impl FixtureOp for Diagnose {
         let service = service.ok_or_else(|| format!("no workload {:?}", params.service))?;
         let namespace = Namespace::new(&read.snapshot, &read.events, &read.http_routes)
             .services_readable(params.services_readable)
+            .workloads_readable(params.workloads_readable)
             .owners(&read.owners);
         to_value(namespace.diagnose(service)).map_err(|e| e.to_string())
     }

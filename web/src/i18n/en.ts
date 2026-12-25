@@ -3293,9 +3293,6 @@ export const en = {
   "gap.title.service-selector": (who: string, _n: number) =>
     `The private address ${who} leads nowhere`,
   "gap.why.service-selector": "Its labels match no replica",
-  "gap.title.stateful-service": (who: string, _n: number) =>
-    `The replicas of ${who} can't find each other`,
-  "gap.why.stateful-service": "The private address they use doesn't exist",
   "gap.title.store-open": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
   "gap.why.store-open": "The metrics or logs of every project are stored there",

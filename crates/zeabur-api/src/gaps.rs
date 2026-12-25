@@ -206,14 +206,8 @@ pub(crate) async fn project(
         found.extend(pod_security_warn(&project, &labels));
         found.extend(unenforced.then(|| policies_not_enforced(&project)));
     }
-    let workloads_incomplete = unreadable.iter().any(|u| {
-        matches!(
-            u.resource().split('.').next(),
-            Some("pods" | "deployments" | "statefulsets" | "daemonsets" | "jobs" | "cronjobs")
-        )
-    });
     let traits = ClusterTraits {
-        workloads_incomplete,
+        workloads_incomplete: crate::projects::workloads_unread(&unreadable),
         gateways,
     };
     let gaps = evaluate(
