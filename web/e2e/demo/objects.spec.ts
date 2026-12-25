@@ -12,28 +12,27 @@ async function openObject(page: Page, service: string, object: string) {
   await page.goto(`/projects/shop/objects?of=apps/Deployment/${service}&object=${object}`)
 }
 
-/** Types over the first `word` of the YAML. The word is found by its place on the screen: an element
- * is a whole line until the YAML has its colours, and a word after that. */
+/** Types over the first `word` of the YAML. The word is selected in its text: an element is a whole
+ * line until the YAML has its colours, and a place on the screen moves while the page loads. */
 async function replace(page: Page, name: string, word: string, text: string) {
+  // It is read-only until the page knows that the person may change the object.
+  await expect(editor(page, name)).toHaveAttribute("contenteditable", "true")
   await expect(editor(page, name)).toContainText(word)
-  const place = await editor(page, name).evaluate((root, wanted) => {
+  await editor(page, name).evaluate((root, wanted) => {
+    root.focus()
     const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     while (nodes.nextNode()) {
       const node = nodes.currentNode
       const start = node.textContent?.indexOf(wanted) ?? -1
       if (start < 0) continue
-      node.parentElement?.scrollIntoView({ block: "center" })
-      const range = document.createRange()
-      range.setStart(node, start)
-      range.setEnd(node, start + wanted.length)
-      const { x, y, width, height } = range.getBoundingClientRect()
-      return { x: x + width / 2, y: y + height / 2 }
+      getSelection()?.setBaseAndExtent(node, start, node, start + wanted.length)
+      return
     }
     throw new Error(`${wanted} is in no text of the editor`)
   }, word)
-  await page.mouse.dblclick(place.x, place.y)
   await page.keyboard.type(text)
   await page.keyboard.press("Escape")
+  await expect(editor(page, name)).toContainText(text)
 }
 
 test("a service's objects are drawn from its domain to its replicas", async ({ page }) => {
@@ -123,6 +122,58 @@ test("the edits of several objects are reviewed together, line by line", async (
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await page.getByRole("button", { name: "Stay" }).click()
   await expect(listed(page, "api").getByText("Edited")).toHaveCount(2)
+})
+
+const edited = (page: Page) => listed(page, "api").getByText("Edited")
+const goToObject = (page: Page, name: RegExp) =>
+  listed(page, "api").getByRole("link", { name }).click()
+
+/** Edits a Service and a ConfigMap of the service `api`; the ConfigMap stays open. */
+async function editTwo(page: Page) {
+  await openObject(page, "api", "core/v1/services/api")
+  await replace(page, "Service/api", "8080", "8081")
+  await goToObject(page, /ConfigMap\/shared-config/)
+  await replace(page, "ConfigMap/shared-config", "Taipei", "Tokyo")
+  await expect(edited(page)).toHaveCount(2)
+}
+
+test("a deleted object leaves no edit behind, and the others stay", async ({ page }) => {
+  await editTwo(page)
+  await page.locator("main").getByRole("button", { name: "More" }).click()
+  await page.getByRole("menuitem", { name: "Delete" }).click()
+  const deletion = page.getByRole("dialog", { name: "Delete ConfigMap shared-config" })
+  await deletion.getByRole("textbox").fill("shared-config")
+  await deletion.getByRole("button", { name: "Delete" }).click()
+  await expect(page).not.toHaveURL(/object=/)
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /^Private address/ })
+    .click()
+  await expect(edited(page)).toHaveCount(1)
+  await reviewButton(page).click()
+  await expect(page.getByRole("dialog", { name: "Edit Service/api" })).toBeVisible()
+})
+
+test("the edit of an object that someone else deleted can be discarded alone", async ({ page }) => {
+  await editTwo(page)
+  // The server's own answer for a ConfigMap that does not exist.
+  await page.route("**/objects/core/v1/configmaps/shared-config*", (route) =>
+    route.continue({ url: route.request().url().replace("shared-config", "gone") }),
+  )
+  await goToObject(page, /Service\/api/)
+  await goToObject(page, /ConfigMap\/shared-config/)
+  await page.getByRole("button", { name: "Discard the edits to ConfigMap/shared-config" }).click()
+  await expect(edited(page)).toHaveCount(1)
+  await expect(reviewButton(page)).toBeVisible()
+})
+
+test("an object opened by its kind has the same edit as in the list", async ({ page }) => {
+  await openObject(page, "api", "core/v1/ConfigMap/shared-config")
+  await replace(page, "ConfigMap/shared-config", "Taipei", "Tokyo")
+  await expect(edited(page)).toHaveCount(1)
+  await goToObject(page, /Service\/api/)
+  await goToObject(page, /ConfigMap\/shared-config/)
+  await expect(editor(page, "ConfigMap/shared-config")).toContainText("Asia/Tokyo")
 })
 
 test("an applied edit is not left to review again", async ({ page }) => {

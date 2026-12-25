@@ -2292,6 +2292,7 @@ export const zhTW: Messages = {
   "objects.gone": (name) => `${name} 已經不存在`,
   "objects.editedCount": (n) => `已修改 ${n} 個物件`,
   "objects.editMany": (n) => `編輯 ${n} 個物件`,
+  "objects.discardOne": (what) => `捨棄 ${what} 的變更`,
   "objects.errorIn": (what) => `${what} 有錯誤`,
   "yaml.lineIs": (line, what) => `第 ${line} 行：${what}`,
   "yaml.goToLine": (line) => `前往第 ${line} 行`,

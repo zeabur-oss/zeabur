@@ -41,6 +41,13 @@ export const withSettled = (held: Held, edit: ObjectEdit): Held =>
     ? { ...held, settled: withEdit(held.settled, edit) }
     : held
 
+/** `held` without the edit of `key`, whose object is gone or whose text the person gave up. */
+export function withoutEdit({ edits, settled }: Held, key: string): Held {
+  const { [key]: _edit, ...others } = edits
+  const { [key]: _settled, ...otherSettled } = settled
+  return { edits: others, settled: otherSettled }
+}
+
 /** Which of the edits `asked` an apply wrote before it stopped. */
 export const writtenOf = (
   asked: readonly ObjectEdit[],

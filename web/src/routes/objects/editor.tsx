@@ -1,6 +1,6 @@
 // The YAML of one object, beside the others of the same service. What is wrong shows while the
 // person types, at its line and at the bottom; one review applies every object that was changed.
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useMemo, useRef } from "react"
 
@@ -11,7 +11,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import type { LineMark, YamlEditorHandle } from "@/components/yaml-editor"
 import { useT, type Translate } from "@/i18n"
-import { refId, type Ref } from "@/lib/objects"
+import { objectKey as keyOfAddress, refId, type Ref } from "@/lib/objects"
 import { objectLink, objectsLink } from "@/lib/place"
 import type { KindSchema } from "@/model/kind-schema"
 import type { ObjectEdit } from "@/model/object-edits"
@@ -35,6 +35,7 @@ import {
   type ObjectWords,
 } from "@/routes/objects/words"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
+import { Button } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -54,11 +55,31 @@ interface Shown {
   edits: ObjectEdits
 }
 
-export function ObjectEditor(shown: Shown) {
-  const { project, objectKey, address, placement, root, roots, edits } = shown
+type Asked = Omit<Shown, "objectKey">
+
+/** The object, under the one key of its edit: a link may name the kind in place of the plural. */
+function useShown(asked: Asked) {
+  const { project, address, placement } = asked
+  const object = useQuery(objectQuery(project, address, { poll: true }))
+  const gates = useObjectGates(project, object.data)
+  const resource = object.data?.resource ?? address.resource
+  const objectKey = keyOfAddress({ ...address, resource })
+  const placed = placement?.objects.find((o) => keyOf(o) === objectKey)
+  return {
+    shown: { ...asked, objectKey },
+    object,
+    gates,
+    placed,
+    editable: gates.edit.open && isEditable(object, placed),
+  }
+}
+
+export function ObjectEditor(asked: Asked) {
+  const { project, root, roots, edits } = asked
+  const { shown, object, gates, placed, editable } = useShown(asked)
+  const { objectKey } = shown
   const t = useT()
   const navigate = useNavigate()
-  const object = useQuery(objectQuery(project, address, { poll: true }))
   const editor = useRef<YamlEditorHandle | undefined>(undefined)
   /** The line to show once the editor of another object is there. */
   const wanted = useRef<{ object: string; line: number } | undefined>(undefined)
@@ -67,8 +88,6 @@ export function ObjectEditor(shown: Shown) {
     wanted.current = { object: to, line }
     void navigate(objectLink(project, to, root))
   }
-  const gates = useObjectGates(project, object.data)
-  const placed = placement?.objects.find((o) => keyOf(o) === objectKey)
   const known = root && roots.get(refId(root))
   const onEditor = (handle: YamlEditorHandle) => {
     editor.current = handle
@@ -108,11 +127,12 @@ export function ObjectEditor(shown: Shown) {
               known={known}
               placed={placed}
               object={object.data}
-              editable={gates.edit.open && isEditable(object.data, placed)}
+              editable={editable}
               gate={gates.edit}
               onEditor={onEditor}
             />
           )}
+          {object.isPending || editable ? null : <DiscardOne edits={edits} objectKey={objectKey} />}
           <EditBar edits={edits} objectKey={objectKey} editor={editor} onGoTo={goTo} />
         </div>
       </div>
@@ -121,11 +141,32 @@ export function ObjectEditor(shown: Shown) {
 }
 
 /** A tool or a controller would write the object back. */
-const isEditable = ({ provenance, resource }: Schemas.ObjectDocument, placed: Placed | undefined) =>
-  !provenance.tool && !placed?.madeBy && !readOnlyResources.has(resource)
+function isEditable(object: UseQueryResult<Schemas.ObjectDocument>, placed: Placed | undefined) {
+  if (isUnread(object) || !object.data) return false
+  const { provenance, resource } = object.data
+  return !provenance.tool && !placed?.madeBy && !readOnlyResources.has(resource)
+}
+
+/** For an edit that can't be saved any more, since its object is gone or read-only now. The bar
+ * discards all of them. */
+function DiscardOne({ edits, objectKey }: { edits: ObjectEdits; objectKey: string }) {
+  const t = useT()
+  const edit = edits.edits[objectKey]
+  if (!edit || edits.list.length === 1) return null
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="self-start"
+      onClick={() => edits.drop(objectKey)}
+    >
+      {t("objects.discardOne", label(edit.ref))}
+    </Button>
+  )
+}
 
 function Header({
-  shown: { project, address, placement, root },
+  shown: { project, objectKey, address, placement, root, edits },
   placed,
   rootName,
   object,
@@ -139,7 +180,8 @@ function Header({
 }) {
   const t = useT()
   const words = wordsOf(t, { placement, placed, address, rootName, object })
-  const menu = { project, address, root, deleteGate }
+  const onDeleted = () => edits.drop(objectKey)
+  const menu = { project, address, root, deleteGate, onDeleted }
   return (
     <PageHeader
       title={words.title}
@@ -300,7 +342,6 @@ function Yaml({
   const marks = useMemo(() => marksOf(t, problems, refused), [t, problems, refused])
   const editOf = (text: string): ObjectEdit => ({
     key: objectKey,
-    // The link may name the kind.
     address: { ...address, resource: object.resource },
     apiVersion,
     ref,

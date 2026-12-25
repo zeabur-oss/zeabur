@@ -39,7 +39,6 @@ export function ObjectsPage() {
       return (
         <ObjectEditor
           project={project}
-          objectKey={search.object}
           address={address}
           placement={placement.data}
           root={root}

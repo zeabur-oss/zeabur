@@ -14,6 +14,7 @@ import {
   nothingHeld,
   refusedLine,
   withEdit,
+  withoutEdit,
   withSettled,
   withoutWritten,
   writtenOf,
@@ -115,6 +116,7 @@ export function useObjectEdits(project: string) {
     change: (edit: ObjectEdit) =>
       setHeld((held) => ({ ...held, edits: withEdit(held.edits, edit) })),
     settle: (edit: ObjectEdit) => setHeld((held) => withSettled(held, edit)),
+    drop: (key: string) => setHeld((held) => withoutEdit(held, key)),
     discard: () => {
       clear()
       setGeneration((n) => n + 1)

@@ -2514,6 +2514,7 @@ export const en = {
   "objects.gone": (name: string) => `${name} no longer exists`,
   "objects.editedCount": (n: number) => (n === 1 ? `${n} object edited` : `${n} objects edited`),
   "objects.editMany": (n: number) => `Edit ${n} objects`,
+  "objects.discardOne": (what: string) => `Discard the edits to ${what}`,
   "objects.errorIn": (what: string) => `${what} has an error`,
   "yaml.lineIs": (line: number, what: string) => `Line ${line}: ${what}`,
   "yaml.goToLine": (line: number) => `Go to line ${line}`,

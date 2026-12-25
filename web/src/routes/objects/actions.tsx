@@ -64,24 +64,28 @@ export function ObjectMenu({
   object,
   root,
   deleteGate,
+  onDeleted,
 }: {
   project: string
   address: ObjectAddress
   object: Schemas.ObjectDocument
   root?: Ref
   deleteGate: Gate
+  onDeleted: () => void
 }) {
   const t = useT()
   const navigate = useNavigate()
   const [status, setStatus] = useState(false)
   const deleter = usePlanner(
     project,
-    () =>
+    () => {
+      onDeleted()
       void navigate(
         root
           ? objectsLink(project, root)
           : { to: "/projects/$project/objects", params: { project }, search: {} },
-      ),
+      )
+    },
     true,
   )
   const { group, version, resource, name } = address
