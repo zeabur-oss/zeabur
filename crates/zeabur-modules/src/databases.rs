@@ -474,13 +474,39 @@ pub struct ArchiveFailure {
 /// The times a new database can recover to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryWindow {
-    /// The earliest time: when the oldest backup in the store finished.
-    pub earliest_at: Timestamp,
+    /// The earliest time: when the oldest backup finished that has no possible break after it.
+    /// Absent until a backup finishes after `archive_break`.
+    pub earliest_at: Option<Timestamp>,
     /// The newest time is this many seconds before now: the archive may not hold the most
     /// recent writes yet.
     pub lag_seconds: u64,
     /// When archiving began to fail: the newest time is counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
+    /// What makes the earliest time later than the oldest backup in the store.
+    pub archive_break: Option<ArchiveBreak>,
+}
+
+/// The last event that can leave a gap in a database's log archive. The provider does not say
+/// whether there is one, so no time from before the next backup is offered, only the backups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseArchiveBreak)]
+pub struct ArchiveBreak {
+    /// What happened.
+    pub reason: ArchiveBreakReason,
+    /// When.
+    pub at: Timestamp,
+}
+
+/// What can leave a gap in a database's log archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseArchiveBreakReason)]
+pub enum ArchiveBreakReason {
+    /// Another instance became the primary: what the old one had not archived may be lost.
+    PrimaryChanged,
+    /// The backup schedule was edited: while backups are off, nothing is archived.
+    ScheduleChanged,
 }
 
 /// How far a restore into a new database is.

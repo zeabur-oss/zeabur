@@ -173,6 +173,11 @@ mod tests {
 
     /// `pg` archives as `pg-2025`; `enabled` says whether its backups are on.
     fn postgresql(enabled: bool) -> MemoryCluster {
+        postgresql_promoted_at(enabled, "2026-10-18T23:00:00.000000Z")
+    }
+
+    /// [`postgresql`] whose primary became the primary at `promoted`.
+    fn postgresql_promoted_at(enabled: bool, promoted: &str) -> MemoryCluster {
         let plugin = "barman-cloud.cloudnative-pg.io";
         cluster(
             &PG_KINDS,
@@ -185,7 +190,8 @@ mod tests {
                                       {"name": plugin, "enabled": enabled, "isWALArchiver": true,
                                        "parameters": {"barmanObjectName": "pg-backups",
                                                       "serverName": "pg-2025"}}]},
-                 "status": {"conditions": [{"type": "ContinuousArchiving", "status": "True",
+                 "status": {"currentPrimaryTimestamp": promoted,
+                            "conditions": [{"type": "ContinuousArchiving", "status": "True",
                      "message": "", "reason": "Reason", "lastTransitionTime": "2026-10-19T00:00:00Z"}]}},
                 {"apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
                  "metadata": {"name": "pg-backups", "namespace": "shop",
@@ -256,6 +262,19 @@ mod tests {
                 "{outside}: {body}"
             );
         }
+    }
+
+    /// The old primary may have lost what it had not archived, and no backup has finished since: a
+    /// time is refused, and the backup from before is not.
+    #[tokio::test]
+    async fn postgresql_recovers_to_no_time_after_a_possible_gap_in_the_archive() {
+        let cluster = postgresql_promoted_at(true, "2026-10-21T10:00:00Z");
+        for at in ["2026-10-20T07:30:05Z", "2026-10-21T10:30:00Z"] {
+            let from = json!({"type": "time", "at": at});
+            let (status, body) = draft(&cluster, "postgresql/pg", from, "copy").await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{at}: {body}");
+        }
+        created(&cluster, "postgresql/pg", backup("pg-1")).await;
     }
 
     #[tokio::test]

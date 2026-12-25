@@ -4561,6 +4561,10 @@ export const en = {
   "restore.db.check": "You check the data, then decide whether to switch",
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
+  "restore.db.primaryChanged": (at: string) =>
+    `The database moved to another replica (${at}). Any time can be chosen from the first backup after that. To go back further, choose a backup.`,
+  "restore.db.scheduleChanged": (at: string) =>
+    `The backup settings changed (${at}). Any time can be chosen from the first backup after that. To go back further, choose a backup.`,
   "restore.db.open": "Open database",
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,

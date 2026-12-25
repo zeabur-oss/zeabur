@@ -4150,6 +4150,10 @@ export const zhCN: Messages = {
   "restore.db.unchanged": (name) => `${name} 照常运行，数据不会变动`,
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
+  "restore.db.primaryChanged": (at) =>
+    `数据库换到了另一个副本（${at}），从那之后的第一次备份起才能指定时间。要还原到更早，请选择备份。`,
+  "restore.db.scheduleChanged": (at) =>
+    `备份设置改过（${at}），从那之后的第一次备份起才能指定时间。要还原到更早，请选择备份。`,
   "restore.db.open": "打开数据库",
   "restore.db.creating": (name) => `正在创建 ${name}`,
   "restore.db.failed": (name) => `${name} 还原失败`,

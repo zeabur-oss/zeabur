@@ -42,6 +42,8 @@ interface RestoreFormProps {
   name: string
   moments: Moment[]
   range?: TimeRange
+  /** Why the range starts later than the oldest backup, or is missing. */
+  rangeNote?: string
   /** The backup the person chose in the list. */
   start?: string
   places?: Places
@@ -97,6 +99,9 @@ export function RestoreForm(props: RestoreFormProps) {
     >
       <ReviewForm onReview={start}>
         <WhenField form={form} set={set} moments={moments} range={range} />
+        {props.rangeNote && (form.mode === "time" || !range) ? (
+          <p className="type-meta text-secondary">{props.rangeNote}</p>
+        ) : null}
         {places ? <WhereField places={places} into={form.into} set={set} /> : null}
         {form.into === "new" ? (
           <NameField

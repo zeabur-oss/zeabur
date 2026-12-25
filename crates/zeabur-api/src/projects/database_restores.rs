@@ -88,7 +88,9 @@ pub(crate) async fn restore(
             &format!("finished backup {backup} of database {name}"),
         ),
         NoPoint::OutsideRange(at) => {
-            refused(format!("The backups of database {name} do not reach {at}."))
+            refused(format!(
+                "The backups and the archived log of database {name} are not known to cover {at}. Choose another time, or one of the backups."
+            ))
         }
     })?;
     let new = form.name.as_str();

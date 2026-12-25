@@ -66,6 +66,7 @@ export function DatabaseRestore({
       name={database.name}
       moments={points.map((p) => ({ id: p.backup, at: p.time }))}
       range={recoveryRange(database)}
+      rangeNote={rangeNote(t, locale, database)}
       start={start}
       newName={{
         label: t("db.restore.name"),
@@ -85,6 +86,12 @@ export function DatabaseRestore({
       onClose={onClose}
     />
   )
+}
+
+/** Why not every time since the oldest backup can be chosen. */
+function rangeNote(t: Translate, locale: Locale, database: Database) {
+  const found = database.backups.standing.archiveBreak
+  return found ? t(`restore.db.${found.reason}`, formatDayTime(found.at, locale)) : undefined
 }
 
 /** `name`, or the first of `name-2`, `name-3`… nothing has. */

@@ -4164,6 +4164,10 @@ export const zhTW: Messages = {
   "restore.db.unchanged": (name) => `${name} 照常運作，資料不會變動`,
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
+  "restore.db.primaryChanged": (at) =>
+    `資料庫換到了另一個副本（${at}），從那之後的第一次備份起才能指定時間。要還原到更早，請選擇備份。`,
+  "restore.db.scheduleChanged": (at) =>
+    `備份設定改過（${at}），從那之後的第一次備份起才能指定時間。要還原到更早，請選擇備份。`,
   "restore.db.open": "開啟資料庫",
   "restore.db.creating": (name) => `正在建立 ${name}`,
   "restore.db.failed": (name) => `${name} 還原失敗`,
