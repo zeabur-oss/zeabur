@@ -30,7 +30,7 @@ pub use attribution::{
     attribute, attribution, created_by_claim_template, ingress_backends, is_machinery_secret,
     relations,
 };
-pub use connections::{connections, data_store, named_hosts, names_host};
+pub use connections::{connections, data_store, named_hosts, names_host, readers};
 pub use env::{env, env_from};
 pub use evidence::{Controller, Evidence, PodUse, evidence};
 pub use health::{crash_looping, failing, pod_health, status};

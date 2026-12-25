@@ -27,7 +27,7 @@ import { carryOut } from "@/components/plan/outcome"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import { DescribeYaml } from "@/components/describe-yaml"
 import { plannedObjects } from "@/components/plan/planned-objects"
-import { PlanPreview } from "@/components/plan/preview"
+import { DataLosses, PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
@@ -135,6 +135,10 @@ function RefusedPlan({
   )
 }
 
+/** The deleted claims whose data a warning speaks of. */
+const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
+  warnings.flatMap((w) => (w.type === "claimDataMayBeLost" ? [w.claim] : []))
+
 function PlanSays({
   project,
   ask,
@@ -147,7 +151,7 @@ function PlanSays({
   ask: PlanAsk
   plan: Schemas.PlanResponse
   description: Description
-  /** The rows and the warnings say it all. */
+  /** The rows, the data it loses and the warnings say it all. */
   brief: boolean
   grouped: boolean
 }) {
@@ -173,6 +177,7 @@ function PlanSays({
           ))}
         </Card>
       ) : null}
+      <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )
@@ -757,9 +762,7 @@ function PlanBody({
       ) : null}
       <PlanPreview
         preview={plan.preview}
-        warnedClaims={plan.warnings.flatMap((w) =>
-          w.type === "claimDataMayBeLost" ? [w.claim] : [],
-        )}
+        warnedClaims={warnedClaims(plan)}
         said={description.said}
         rollouts={!description.outcomes}
         removals={description.listsRemovals}

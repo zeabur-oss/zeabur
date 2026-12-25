@@ -7,6 +7,7 @@ mod tests {
 
     use axum::http::StatusCode;
     use serde_json::{Value, json};
+    use zeabur_kube::k8s_openapi::api::batch::v1::Job;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource, WriteBody};
     use zeabur_plan::FILLED_AT_APPLY;
@@ -684,5 +685,97 @@ mod tests {
             "mine"
         );
         assert!(bodies.iter().all(|b| b["kind"] != "ServiceAccount"));
+    }
+
+    /// A workload whose one container has `fields`, with the metadata `meta`.
+    fn workload<K: serde::de::DeserializeOwned>(name: &str, meta: &Value, fields: &Value) -> K {
+        let mut metadata = json!({"name": name, "namespace": "shop"});
+        let mut container = json!({"name": "app", "image": "example/app:1"});
+        for (to, from) in [(&mut metadata, meta), (&mut container, fields)] {
+            to.as_object_mut()
+                .unwrap()
+                .extend(from.as_object().unwrap().clone());
+        }
+        serde_json::from_value(json!({
+            "metadata": metadata,
+            "spec": {"selector": {"matchLabels": {"app": name}},
+                     "template": {"metadata": {"labels": {"app": name}},
+                                  "spec": {"containers": [container]}}}
+        }))
+        .unwrap()
+    }
+
+    async fn readers(cluster: &MemoryCluster) -> (StatusCode, Value) {
+        send(
+            &app(cluster),
+            "GET",
+            "/api/v1/projects/shop/databases/postgresql/pg/readers",
+            None,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn the_readers_of_a_database_are_all_that_use_its_secret_or_its_host() {
+        let cluster = postgresql(true);
+        let import = json!({"envFrom": [{"secretRef": {"name": "pg-app"}}]});
+        let none = json!({});
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.deployments = vec![
+                workload("imports", &none, &import),
+                workload(
+                    "chart",
+                    &json!({"labels": {"app.kubernetes.io/managed-by": "Helm"},
+                        "annotations": {"meta.helm.sh/release-name": "chart",
+                                        "meta.helm.sh/release-namespace": "shop"}}),
+                    &json!({"env": [{"name": "DATABASE_URL", "valueFrom":
+                        {"secretKeyRef": {"name": "pg-app", "key": "uri"}}}]}),
+                ),
+                workload(
+                    "url",
+                    &none,
+                    &json!({"env": [{"name": "DATABASE_URL",
+                        "value": "postgresql://seller:x@pg-rw.shop.svc:5432/shop"}]}),
+                ),
+                workload(
+                    "other",
+                    &none,
+                    &json!({"envFrom": [{"secretRef": {"name": "other-app"}}]}),
+                ),
+            ];
+            // The Job that made the app user, and the database's own workload, read it too.
+            let mut setup: Job = workload("pg-setup", &none, &import);
+            setup.status = serde_json::from_value(json!({"conditions": [
+                {"type": "Complete", "status": "True"}]}))
+            .unwrap();
+            objects.jobs = vec![setup];
+            objects.stateful_sets = vec![workload(
+                "pg-members",
+                &json!({"ownerReferences": [{"apiVersion": "postgresql.cnpg.io/v1",
+                    "kind": "Cluster", "name": "pg", "uid": "u-pg", "controller": true}]}),
+                &import,
+            )];
+        });
+        let (status, found) = readers(&cluster).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(
+            found,
+            json!({"items": [
+                {"kind": "Deployment", "name": "chart"},
+                {"kind": "Deployment", "name": "imports"},
+                {"kind": "Deployment", "name": "url"}
+            ], "errors": []})
+        );
+
+        cluster.update(|s| {
+            s.forbidden_resources.insert("deployments.apps".to_owned());
+            s.forbidden_in_namespaces
+                .insert("deployments.apps".to_owned());
+        });
+        let (status, refused) = readers(&cluster).await;
+        assert_eq!(status, StatusCode::OK, "{refused}");
+        assert_eq!(refused["items"], json!([]));
+        assert_eq!(refused["errors"][0]["reason"], "Forbidden", "{refused}");
     }
 }

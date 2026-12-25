@@ -154,3 +154,34 @@ test("after a possible gap in the log only the backups are left, until the next 
   await form.getByRole("button", { name: "A backup", exact: true }).click()
   await expect(form.getByRole("button", { name: "Start restore" })).toBeEnabled()
 })
+
+test("a restored database says who still reads the original only once that is known", async ({
+  page,
+}) => {
+  const readers = "**/api/v1/projects/lab/databases/mysql/mysql/readers"
+  const open = async (answer: { status?: number; json: Schemas.DatabaseReaders | object }) => {
+    await page.unroute(readers)
+    await page.route(readers, (route) => route.fulfill(answer))
+    await page.goto("/projects/lab/databases/mysql/mysql-restored-1022")
+    return page.getByRole("note").filter({ hasText: "Restored from mysql" })
+  }
+  const read = await open({
+    json: { items: [{ kind: "Deployment", name: "importer" }], errors: [] },
+  })
+  await expect(read).toContainText("Reading mysql: importer")
+
+  const none = await open({ json: { items: [], errors: [] } })
+  await expect(none).toContainText("No service reads mysql")
+
+  const refused = await open({ status: 403, json: { title: "Forbidden", status: 403 } })
+  await expect(refused).toContainText("Can't tell which services use mysql")
+  await expect(refused).not.toContainText("No service reads")
+
+  const partly = await open({
+    json: {
+      items: [],
+      errors: [{ code: 403, message: "", metadata: {}, reason: "Forbidden", status: "Failure" }],
+    },
+  })
+  await expect(partly).toContainText("Can't tell which services use mysql")
+})
