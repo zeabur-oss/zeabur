@@ -13,6 +13,7 @@ const staleSince = () => Number(renderToStaticMarkup(createElement(Since)))
 const failure = (status: number, problem: Partial<Problem> = {}) =>
   new ApiError(status, { ...localProblem(status, "No answer."), ...problem })
 const gone = failure(404, { type: "/problems/not-found" })
+const refused = failure(403, { type: "/problems/forbidden" })
 
 /** A read shown on a page: `answer` gives what it reads next, or the error. */
 let answer: () => string
@@ -54,7 +55,7 @@ describe("a read that fails", () => {
   test.each([
     ["with no answer", failure(0)],
     ["with an error", failure(500)],
-    ["with a refusal", failure(403)],
+    ["with a proxy's 403", failure(403)],
     ["with a proxy's 404", failure(404)],
   ])("%s is unread before the first success, and old after it", async (_, error) => {
     const before = await shown(fails(error))
@@ -69,8 +70,11 @@ describe("a read that fails", () => {
     expect(staleSince()).toBe(after.dataUpdatedAt)
   })
 
-  test("with the server's 404 says that the object is gone, also after the first success", async () => {
-    const after = await shown(() => "web", fails(gone))
+  test.each([
+    ["404 says that the object is gone", gone],
+    ["403 says that the person may not see it", refused],
+  ])("with the server's %s, also after the first success", async (_, denial) => {
+    const after = await shown(() => "web", fails(denial))
     expect(isUnread(after)).toBe(true)
     expect(staleSince()).toBe(0)
   })
