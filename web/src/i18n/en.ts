@@ -5237,6 +5237,8 @@ export const en = {
     "Add a passkey from your account instead, or ask another admin.",
   "sentence.members.removeSelf": () => "You can't remove yourself",
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
+  "sentence.members.notAllRead": (p: P) =>
+    `Couldn't read everything ${p.name} can sign in with, so nothing was removed`,
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own admin rights",

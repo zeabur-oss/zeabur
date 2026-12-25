@@ -4753,6 +4753,8 @@ export const zhCN: Messages = {
   "sentence.members.resetSelf.fix": () => "改从账号页添加通行密钥，或请其他管理员处理。",
   "sentence.members.removeSelf": () => "你不能移除自己",
   "sentence.members.removeSelf.fix": () => "请其他管理员移除你。",
+  "sentence.members.notAllRead": (p) =>
+    `无法读取 ${p.name} 所有的登录方式和登录状态，所以没有移除任何东西`,
   "sentence.members.noIssuer": () => "未设置 Zeabur Identity 的地址",
   "sentence.members.noIssuer.fix": () => "启动 Zeabur 时加上 --issuer-url。",
   "sentence.members.demoteSelf": () => "你不能移除自己的管理员权限",
