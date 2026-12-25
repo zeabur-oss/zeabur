@@ -309,6 +309,7 @@ export const zhCN: Messages = {
   "cluster.versionOf": (version, tested) => `${version}，已测试 ${tested}`,
   "cluster.showMembers": (n) => `显示全部 ${n} 个`,
   "cluster.notChecked": "可读取的部分没有问题，但集群有些部分无法检查。",
+  "cluster.partlyChecked": "集群有些部分无法检查，可能还有其他事项。",
   "cluster.cannotCheck": "无法检查：无法连接集群。",
   "cluster.notRead": "未读取：无法连接集群。",
   "cluster.apiServer": "Kubernetes API",
@@ -328,6 +329,7 @@ export const zhCN: Messages = {
   "node.cordoned": (n, node) => (n === 1 ? `${node} 维护中` : `${n} 台服务器维护中`),
   "node.cordoned.why": "不会放入新的副本，运行中的副本会留在上面。",
   "node.cordoned.fix": "维护完成后，到服务器的页面结束维护。",
+  "node.wrong": (n, node) => (n === 1 ? `${node} 需要处理` : `${n} 台服务器需要处理`),
   "node.noRoom": (n, node) =>
     n === 1 ? `${node} 可能放不下新的副本` : `${n} 台服务器可能放不下新的副本`,
   "node.noRoom.fix": "调低上面服务的预留量，或增加服务器。",
@@ -442,6 +444,10 @@ export const zhCN: Messages = {
   "reserve.quiet": (node) => `不会影响运行中的服务，之后未勾选的服务无法在 ${node} 启动。`,
   "reserve.lost": (n) => `${n} 个副本会永久移除`,
   "reserve.lost.why": "这些副本不属于任何服务，移除后不会重新启动。",
+  "reserve.stuck": (n) => `${n} 个服务的副本无法移到其他服务器`,
+  "reserve.stuck.why": (node) =>
+    `磁盘只在 ${node} 上，或目前没有其他服务器可以运行这些副本。应用后，这些副本可能会停止，停止后就无法重新启动。没有其他副本的服务会停止运行。`,
+  "reserve.stuck.confirm": "我了解这些副本停止后可能无法恢复。",
   "reserve.stops": (n) => `${n} 个服务会短暂中断`,
   "reserve.stops.why": "新的副本就绪之前，没有其他副本可以接手。",
   "reserve.replaced": (n) => `${n} 个服务会更换副本`,
@@ -617,6 +623,7 @@ export const zhCN: Messages = {
   "maint.move": "把副本迁移到其他服务器",
   "maint.move.hint": "适合停机较久，或准备移除服务器。",
   "maint.move.noServer": "目前没有其他服务器可以接收新的副本。",
+  "maint.move.notRead": "读不到其他服务器，暂时无法迁移副本。",
   "maint.move.noTerminal": "迁移副本需要使用 kubectl 终端，但你无法在此集群使用。",
   "maint.move.run": "迁移副本",
   "maint.move.first": "先迁移副本",
@@ -633,17 +640,21 @@ export const zhCN: Messages = {
     `${node} 是唯一负责管理集群的服务器，停机时 Zeabur 也可能无法打开。`,
   "maint.off.noMajority": (node) =>
     `负责管理集群的服务器需要过半数正常运行。少了 ${node} 就不够，Zeabur 也可能无法打开。`,
+  "maint.off.serversNotChecked": (node) => `如果是，${node} 停机时无法打开 Zeabur，也无法部署。`,
   "maint.affects": "迁移副本对服务的影响",
   "maint.affects.none": "这台服务器上没有服务。",
   "maint.checking": "正在检查上面的服务",
   "maint.effect.localVolume": (claim, node) =>
     `磁盘 ${claim} 只在 ${node} 上，所以服务无法迁移，${node} 恢复前会停止运行。`,
-  "maint.effect.noOtherNode": "其他服务器都没有它要求的标签，要等到有符合的服务器才会启动。",
+  "maint.effect.noOtherNode": "目前没有其他服务器可以运行这个服务，要等到有才会启动。",
+  "maint.effect.notChecked": "无法确认其他服务器能不能运行这个服务，迁移后可能无法启动。",
   "maint.effect.held": "这个服务目前不能再少任何副本，迁移时会等其他副本恢复。",
   "maint.effect.heldAlone": "这个服务不能少掉唯一的副本，请先增加副本，否则迁移时会停在这里等待。",
   "maint.effect.turns": (n) => `这个服务一次最多只能少 ${n} 个副本，会分批迁移。`,
   "maint.effect.unmanaged": "删除后不会重建。除非在选项中允许删除，否则命令会停在这里。",
   "maint.effect.interrupted": "其他服务器上没有可用的副本，会短暂中断。",
+  "maint.scratch": (n) => `${n} 个副本的临时空间会清空`,
+  "maint.scratch.why": "迁移副本时会删除里面的文件，磁盘上的文件会保留。",
   "maint.brief": (n) => `${n} 个服务会短暂中断`,
   "maint.brief.why": "其他服务器上没有可用的副本，迁移过去重新启动后才会恢复。",
   "maint.others": (n) => `其他 ${n} 个服务`,
@@ -675,6 +686,9 @@ export const zhCN: Messages = {
   "maint.warn.lastControlPlane": "这是最后一台控制平面服务器，移除后集群会停止运行。",
   "maint.warn.fewControlPlanes": (n) =>
     `移除后只剩 ${n} 台控制平面服务器。少于三台时，只要再有一台故障，控制平面就会停止运行。`,
+  "maint.warn.serversNotChecked":
+    "读不到集群的服务器。这台可能是唯一的服务器，或最后一台控制平面服务器。",
+  "maint.warn.dataNotChecked": "无法确认有没有数据只在这台主机上，移除后可能会丢失。",
   "maint.warn.podsLeft": (n) => `上面还有 ${n} 个副本。`,
   "maint.warn.localVolumes": (services) =>
     `${listZh("zh-CN", services)} 的卷只在这台主机上。移除后，服务无法在其他服务器启动。`,
@@ -1649,8 +1663,12 @@ export const zhCN: Messages = {
   "disk.cluster.left": (size) => `剩 ${size}`,
   "disk.cluster.view": (server) => `查看 ${server} 的磁盘`,
   "disk.cluster.search": "搜索磁盘",
-  "disk.cluster.unused": (n) => `未使用 ${n}`,
+  "disk.withoutPod": "目前没有 Pod 使用",
+  "disk.cluster.withoutPod": (n) => `目前没有 Pod 使用 ${n}`,
   "disk.cluster.partial": "磁盘太多，没有全部列出。",
+  "disk.cluster.refused": "没有权限列出整个集群的磁盘。",
+  "disk.cluster.byProject": "各项目的磁盘",
+  "disk.gone": "这个磁盘已经不存在。",
   "disk.cluster.filter": "显示",
   "disk.cluster.server": "服务器",
   "disk.fact.room": "空间",
@@ -1680,6 +1698,7 @@ export const zhCN: Messages = {
   "disk.delete": "删除磁盘",
   "disk.delete.hint": "磁盘和里面的文件会一起删除",
   "disk.delete.title": (disk) => `删除 ${disk}`,
+  "disk.delete.withoutPod": "已停止的服务和没在运行的定时任务都不会有 Pod，但可能还需要这个磁盘。",
   "disk.delete.unused": (service, path) => `${service} 会读不到 ${path} 里的文件。`,
   "disk.delete.restorable": (at) => `最近的备份在${latinStart(at)}${at}，之后可以从备份还原文件。`,
   "disk.delete.noBackup": "这个磁盘没有可以还原的备份。",
@@ -2330,6 +2349,9 @@ export const zhCN: Messages = {
   "plan.ownedChoice": "与服务一起删除",
   "plan.ownedChoiceHint":
     "只有此服务使用这些对象。Zeabur 已勾选自己创建的对象，其他对象没有勾选：Zeabur 看不到的程序可能仍在使用这些对象，例如通过 Kubernetes API 读取对象的应用。",
+  "plan.namedDisks": "其他名称相符的磁盘",
+  "plan.namedDisksHint":
+    "这里没有用到，可能存有以前同名数据库或对象存储的数据。勾选的磁盘会一并删除。",
   "plan.ownedChoiceData": "存有数据",
   "plan.alsoRestart": () => "一并重启",
   "plan.restartByItself": "下次自动重启",
@@ -3077,7 +3099,6 @@ export const zhCN: Messages = {
   "dataBackups.unsupported": "Zeabur 无法备份这个数据库",
   "dataBackups.failing": "最近的备份失败",
   "dataBackups.inProject": "整个项目的备份里有这些文件",
-  "dataBackups.unused": "未使用的磁盘",
   "dataBackups.disk": "磁盘",
   "dataBackups.filter": "筛选数据库和磁盘",
   "dataBackups.noMatch": "没有匹配的数据库或磁盘",
@@ -3144,8 +3165,8 @@ export const zhCN: Messages = {
   "backups.volume.openSecurity": "打开安全性设置",
   "backups.volume.stop": "停止备份",
   "backups.volume.planStop": (claim) => `停止备份 ${claim}`,
-  "backups.volume.stopSaid": (claim, secret) =>
-    `不再备份 ${claim}。已完成的备份会留在存储桶中，机密变量 ${secret} 也会保留还原所需的密码。`,
+  "backups.volume.stopSaid": (claim) =>
+    `不再备份 ${claim}。已完成的备份会留在存储桶中，存放还原密码的机密变量也会保留。`,
   "backups.volume.long": "此磁盘的名称超过 63 个字符，无法备份。",
   "backups.volume.notInstalled": "此集群还不能备份磁盘，可请管理员安装需要的组件。",
   "backups.volume.openK8up": "打开组件",
@@ -3296,6 +3317,7 @@ export const zhCN: Messages = {
   "clusterBackups.copyName": "新项目名称",
   "clusterBackups.problem.intoTaken": "已有项目使用此名称，请改用其他名称。",
   "clusterBackups.openCopy": "打开项目",
+  "clusterBackups.openOriginal": "打开原来的项目",
   "clusterBackups.plan.copy": (source) => `从备份还原 ${source}`,
   "clusterBackups.copy.into": (source, into) =>
     `备份会还原到新项目 ${into}，服务、卷和数据库都是另外一份。${source} 不会变动。`,
@@ -3303,34 +3325,21 @@ export const zhCN: Messages = {
   "clusterBackups.copy.webhooks": (source) => `自动部署和 Git webhook 仍然会发到 ${source}。`,
   "clusterBackups.copy.sameName": (source) =>
     `${source} 已经不存在，备份会用原来的名称还原。如果应用前又有人创建了同名项目，里面已有的内容会保留，只还原缺少的部分。`,
+  "clusterBackups.copy.domainsStay": (source, into) =>
+    `域名会留在 ${source}，${into} 的服务也可能还在用原项目的地址。还原后，可以到各个服务的页面修改域名和地址。`,
   "clusterBackups.copy.domainsLast": (routes) =>
     `域名不会跟着还原（${routes}）。确认项目无误后，再点“接回域名”。`,
   "clusterBackups.copy.domainsLastAny": "域名不会跟着还原。确认项目无误后，再点“接回域名”。",
   "clusterBackups.copy.cronJobs": (n) =>
     `${n} 个定时任务会先暂停，避免同一个任务运行两次。确认新项目无误后，到各自的页面恢复：`,
-  "clusterBackups.copy.services": (source, into, example) =>
-    `使用这些服务地址的值（例如 ${example}.${source}.svc）仍会连接到 ${source}。还原完成后，用“改写地址”改为 ${into}：`,
-  "clusterBackups.copy.secrets": (source) =>
-    `这些机密变量也可能包含 ${source} 的地址，“改写地址”会一并读取并修改：`,
   "clusterBackups.copy.unread": (reason) => `无法读取备份内容，所以无法在此列出：${reason}`,
-  "clusterBackups.move.action": "移动域名",
   "clusterBackups.attach.action": "接回域名",
   "clusterBackups.attach.title": (to) => `把域名接回 ${to}`,
   "clusterBackups.attach.hosts": (hosts, to) => `会从备份把 ${hosts} 接回 ${to}。`,
   "clusterBackups.attach.brief": "这些域名的证书会重新申请。",
-  "clusterBackups.attach.held": (hosts, project, to) =>
-    `${project} 目前正在使用 ${hosts}，请改为从 ${project} 移到 ${to}。`,
-  "clusterBackups.attach.move": (project) => `从 ${project} 移动域名`,
+  "clusterBackups.attach.held": (hosts, project) =>
+    `${project} 正在使用 ${hosts}。先到那里移除，再接回域名。`,
   "clusterBackups.thing.ConfigMap": (name) => `暂停定时任务的规则 ${name}`,
-  "clusterBackups.move.title": (into) => `把域名移到 ${into}`,
-  "clusterBackups.move.hosts": (hosts, from, to) => `${hosts} 会从 ${from} 移到 ${to}。`,
-  "clusterBackups.move.managed": (routes) => `这些路由由工具管理，不会移动：${routes}。`,
-  "clusterBackups.move.brief": "移动时每个域名会短暂无法访问，新项目会重新获取证书。",
-  "clusterBackups.rewrite.action": "改写地址",
-  "clusterBackups.rewrite.title": (into) => `改写 ${into} 的地址`,
-  "clusterBackups.rewrite.note": (source, into) => `含有 ${source}.svc 的值会改为 ${into}.svc。`,
-  "clusterBackups.rewrite.none": (source) =>
-    `新项目中没有任何变量、配置文件或机密变量含有 ${source}。`,
   "clusterBackups.thing.Restore": (name) => `还原 ${name}，会立即开始`,
   "clusterBackups.plan.location": "设置备份存放位置",
   "clusterBackups.plan.schedule": "设置备份定时",
@@ -3348,7 +3357,6 @@ export const zhCN: Messages = {
   "clusterBackups.thing.Schedule": "定时",
   "clusterBackups.thing.Backup": (name) => `备份 ${name}，会立即开始`,
   "clusterBackups.thing.Namespace": (name) => `项目 ${name}`,
-  "clusterBackups.thing.route": (namespace, name) => `${namespace} 的路由 ${name}`,
   "clusterBackups.kube.keys": "密钥",
   "clusterBackups.advanced": "高级",
   "clusterBackups.cause.accessDenied": (name) => `${name} 拒绝访问`,
@@ -3411,7 +3419,7 @@ export const zhCN: Messages = {
   "clusterBackups.form.copy": "还原服务、设置和磁盘里的文件",
   "clusterBackups.form.copyNoFiles": "还原服务和设置",
   "clusterBackups.form.pause": (step) => `${step}，定时任务先暂停`,
-  "clusterBackups.form.domains": "域名留在原项目，等你检查后再移过去",
+  "clusterBackups.form.domains": "域名留在原项目",
   "clusterBackups.form.domainsGone": "域名先不接上，等你检查后再接回",
   "clusterBackups.form.missing": (names) => `${names} 的数据不会还原`,
   "clusterBackups.form.missingBody": "这些数据没有备份，新项目里会是空的",
@@ -3422,12 +3430,11 @@ export const zhCN: Messages = {
   "clusterBackups.done.title": (name) => `${name} 已还原完成`,
   "clusterBackups.done.partial": "有些项目没有还原",
   "clusterBackups.done.failed": (name) => `${name} 还原失败`,
-  "clusterBackups.done.variables": (source) => `变量可能仍连接到 ${source}`,
-  "clusterBackups.done.variablesBody": "改写连接地址后，新项目才会使用自己的服务",
   "clusterBackups.done.cron": "定时任务已暂停",
   "clusterBackups.done.cronBody": "避免两个项目重复执行，检查后到新项目恢复",
-  "clusterBackups.done.domains": (source) => `域名仍在 ${source}`,
-  "clusterBackups.done.domainsBody": "确认新项目正常后再移动，期间会短暂无法访问",
+  "clusterBackups.done.domains": (source) => `域名留在 ${source}`,
+  "clusterBackups.done.domainsBody": (into) =>
+    `${into} 的服务可能还在用它的地址。域名和地址都在各个服务的页面修改`,
   "clusterBackups.done.domainsGone": "域名还没接上",
   "clusterBackups.done.domainsGoneBody": "确认项目正常后再接回",
   "clusterBackups.settings.allProjects": "包含所有项目",
@@ -3910,6 +3917,9 @@ export const zhCN: Messages = {
     `文件夹打包后超过 256 MiB。请在 .gitignore 排除最大的几项：${largest}。`,
   "upload.problem.unpacked": (largest) =>
     `文件加起来超过 1 GiB。请在 .gitignore 排除最大的几项：${largest}。`,
+  "upload.problem.ignoreFile": (path) =>
+    `无法读取 ${path}。请确认文件可以打开，并以 UTF-8 编码保存，再重新选择文件夹。`,
+  "upload.problem.unreadable": (path) => `无法读取 ${path}。请确认有打开的权限，再重新选择文件夹。`,
   "upload.problem.archiveInvalid": "无法读取此压缩包。",
   "upload.problem.archiveLink": "此压缩包中有链接指向文件夹以外的位置。",
   "upload.problem.archivePacked": "压缩包超过 256 MiB。",
@@ -4924,6 +4934,10 @@ export const zhCN: Messages = {
     "在你自己的终端里运行 kubectl 和 helm，使用的是和 Zeabur 同一份 kubeconfig。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已经有名为 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "请刷新页面，此端口可能已经开放。",
+  "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
+    `端口 ${p.port} 已经开放，而且用了这个端口需要的名称。`,
+  "sentence.problem.publicPort.fix.otherProtocolOpen": (p) =>
+    `请先关闭端口 ${p.port}，再重新开放两者，名称就会分开。`,
   "sentence.problem.summary.publicPort.nameTooLong": (p) =>
     `${p.name} 超过了 Service 名称 63 个字符的上限。`,
   "sentence.problem.publicPort.fix.nameTooLong": () => "改用名称较短的 Service，然后重试。",

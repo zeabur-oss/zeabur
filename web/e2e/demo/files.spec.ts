@@ -350,7 +350,13 @@ test("a config file's file is saved as a reviewed change of the config file", as
     .getByRole("textbox", { name: /^Contents/ })
     .fill("theme: dark")
   await panel(page).getByRole("button", { name: "Review changes" }).click()
-  await expect(dialog(page, /web-files/)).toContainText("app.yaml")
+  const review = dialog(page, /web-files/)
+  await expect(review).toContainText("app.yaml")
+  await review.getByRole("button", { name: /^Save/ }).click()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
+  // The text that was applied is no draft any more.
+  await expect(panel(page).getByRole("button", { name: "Review changes" })).toHaveCount(0)
+  await expect(panel(page).getByRole("textbox", { name: /^Contents/ })).toHaveText("theme: dark")
 })
 
 test("a secret's file shows only on request", async ({ page }) => {

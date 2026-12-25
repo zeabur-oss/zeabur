@@ -39,7 +39,7 @@ pub use network::{port_protocol, ports, with_node_addresses};
 pub use owners::owners;
 pub use ownership::{ObjectKey, OwnerGraph, controller_of, maintenance_of};
 pub use pods::{pods_of, summary as pod_summary};
-pub use project::{endpoint, project, project_with, provenance, with_http_routes};
+pub use project::{endpoint, opened_port, project, project_with, provenance, with_http_routes};
 pub use snapshot::{DeclaredObject, OtherObject, OwnerObject, Snapshot};
 pub use workload::{
     Stage, Workload, classify, classify_with, conditions, deployment_stage, on_delete, readiness,

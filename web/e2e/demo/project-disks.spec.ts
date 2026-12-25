@@ -7,7 +7,7 @@ test("the disks of a project are one page, with one action on each", async ({ pa
   await expect(page).toHaveURL(/\/projects\/shop\/data$/)
   const table = page.getByRole("main").getByRole("table")
   await expect(table.getByRole("row", { name: /redis/ })).toContainText("of 2 GiB used")
-  await expect(table.getByRole("row", { name: /old-uploads/ })).toContainText("Unused")
+  await expect(table.getByRole("row", { name: /old-uploads/ })).toContainText("No Pod using it")
 
   await table.getByRole("button", { name: "Edit redis" }).click()
   const drawer = page.getByRole("dialog")

@@ -31,11 +31,10 @@ const KUBELET_MOUNTS: [&str; 4] = ["/var/lib/kubelet", "/var/lib", "/var", "/"];
 pub(crate) const NODE_FILESYSTEMS: &str = "{__name__=~\"node_filesystem_(size|free|avail)_bytes\",\
      mountpoint=~\"/var/lib/kubelet|/var/lib|/var|/\"}";
 
-/// The kubelet's volume metrics for the claims in `namespace`, a Kubernetes name.
-pub(crate) fn volume_query(namespace: &str) -> String {
-    format!(
-        "{{__name__=~\"kubelet_volume_stats_(capacity|used|available)_bytes\",namespace=\"{namespace}\"}}"
-    )
+/// The kubelet's volume metrics for the claims in `namespace`, a Kubernetes name, or in every one.
+pub(crate) fn volume_query(namespace: Option<&str>) -> String {
+    let within = namespace.map_or_else(String::new, |n| format!(",namespace=\"{n}\""));
+    format!("{{__name__=~\"kubelet_volume_stats_(capacity|used|available)_bytes\"{within}}}")
 }
 
 /// What the store answered.
@@ -147,10 +146,10 @@ pub(crate) fn node_disks(
     disks
 }
 
-/// Each claim's volume in the kubelet's series ([`volume_query`]), by claim. A volume mounted on
-/// several nodes is measured by each kubelet; the fullest counts.
-pub(crate) fn volume_disks(samples: &[PrometheusSample]) -> BTreeMap<String, DiskUsage> {
-    let mut found: BTreeMap<&str, [Option<f64>; 3]> = BTreeMap::new();
+/// Each claim's volume in the kubelet's series ([`volume_query`]), by namespace and claim. A volume
+/// mounted on several nodes is measured by each kubelet; the fullest counts.
+pub(crate) fn volume_disks(samples: &[PrometheusSample]) -> BTreeMap<(String, String), DiskUsage> {
+    let mut found: BTreeMap<(&str, &str), [Option<f64>; 3]> = BTreeMap::new();
     for sample in samples {
         let claim = sample.label("persistentvolumeclaim");
         let slot = match sample.label("__name__") {
@@ -162,7 +161,7 @@ pub(crate) fn volume_disks(samples: &[PrometheusSample]) -> BTreeMap<String, Dis
         if claim.is_empty() {
             continue;
         }
-        let values = found.entry(claim).or_default();
+        let values = found.entry((sample.label("namespace"), claim)).or_default();
         if let Some(value) = values.get_mut(slot) {
             *value = Some(match slot {
                 // Fullest: the least available.
@@ -173,13 +172,13 @@ pub(crate) fn volume_disks(samples: &[PrometheusSample]) -> BTreeMap<String, Dis
     }
     found
         .into_iter()
-        .filter_map(|(claim, values)| {
+        .filter_map(|((namespace, claim), values)| {
             let [Some(capacity), used, Some(available)] = values else {
                 return None;
             };
             (capacity > 0.0).then(|| {
                 (
-                    claim.to_owned(),
+                    (namespace.to_owned(), claim.to_owned()),
                     DiskUsage {
                         capacity_bytes: bytes(capacity),
                         used_bytes: bytes(used.unwrap_or(capacity - available)),
@@ -281,6 +280,7 @@ mod tests {
             sample(
                 name,
                 &[
+                    ("namespace", "shop"),
                     ("persistentvolumeclaim", "data-db-0"),
                     ("instance", kubelet),
                 ],
@@ -296,7 +296,7 @@ mod tests {
         ];
         let disks = volume_disks(&samples);
         assert_eq!(
-            disks["data-db-0"],
+            disks[&("shop".to_owned(), "data-db-0".to_owned())],
             DiskUsage {
                 capacity_bytes: 10,
                 used_bytes: 8,

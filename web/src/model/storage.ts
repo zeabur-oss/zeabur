@@ -8,12 +8,13 @@ export type ProjectStorage = Schemas.ProjectStorage
 type ClaimStorage = Schemas.ClaimStorage
 
 /** The class a new volume gets when none is named. */
-const defaultClass = (storage: ProjectStorage | undefined): StorageClass | undefined =>
-  listItems(storage?.classes)?.find((c) => c.default)
+const defaultClass = (
+  storage: Pick<ProjectStorage, "classes"> | undefined,
+): StorageClass | undefined => listItems(storage?.classes)?.find((c) => c.default)
 
 /** The class `name` names, or the default for none; `undefined` when it cannot be read. */
 export function classNamed(
-  storage: ProjectStorage | undefined,
+  storage: Pick<ProjectStorage, "classes"> | undefined,
   name: string | null | undefined,
 ): StorageClass | undefined {
   if (!name) return defaultClass(storage)

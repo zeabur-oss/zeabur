@@ -177,6 +177,12 @@ mod tests {
             .collect()
     }
 
+    /// Whether `plan` has `workload` in its list of effects `list`.
+    fn told(plan: &Value, list: &str, workload: &Value) -> bool {
+        let effects = plan[list].as_array().unwrap();
+        effects.iter().any(|effect| effect["workload"] == *workload)
+    }
+
     fn written(plan: &Value) -> Vec<String> {
         plan["writes"]
             .as_array()
@@ -334,9 +340,75 @@ mod tests {
         assert_eq!(taints(&cluster)[0]["effect"], "NoExecute");
     }
 
+    /// `orders` with its data on a disk of vps-3.
+    fn with_local_disk() -> MemoryCluster {
+        let cluster = cluster_with(|shop| {
+            let orders = shop.pods.last_mut().and_then(|pod| pod.spec.as_mut());
+            orders.unwrap().volumes = Some(vec![read(json!({"name": "storage",
+                "persistentVolumeClaim": {"claimName": "storage-orders-0"}}))]);
+        });
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "",
+                "v1",
+                "persistentvolumes",
+                "PersistentVolume",
+                false,
+            ));
+            s.dynamic.push(read(json!({
+                "apiVersion": "v1", "kind": "PersistentVolume", "metadata": {"name": "pvc-1"},
+                "spec": {"claimRef": {"namespace": "shop", "name": "storage-orders-0"},
+                         "nodeAffinity": {"required": {"nodeSelectorTerms": [
+                             {"matchExpressions": [{"key": "kubernetes.io/hostname",
+                                 "operator": "In", "values": ["vps-3"]}]}]}}}
+            })));
+        });
+        cluster
+    }
+
+    #[tokio::test]
+    async fn a_database_with_its_disk_here_is_named_as_unable_to_start_elsewhere() {
+        let orders = service("MariaDB", "orders");
+        for now in [true, false] {
+            let app = app(&with_local_disk());
+            let chosen =
+                |services: Value| json!({"type": "chosen", "services": services, "now": now});
+            let others = plan(&app, chosen(json!([]))).await;
+            assert_eq!(others["stuck"], json!([orders]), "now: {now}");
+            assert!(
+                !told(&others, "leaving", &orders),
+                "it does not move: {others}"
+            );
+            let kept = reserve(&app, chosen(json!([orders]))).await;
+            assert_eq!(kept["stuck"], json!([]), "a chosen service comes back here");
+            let left_out = plan(&app, chosen(json!([]))).await;
+            assert_eq!(left_out["stuck"], json!([orders]), "now: {now}");
+            assert!(!told(&left_out, "replaced", &orders), "{left_out}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reservation_that_leaves_no_other_place_names_every_service() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.nodes[0].status = read(json!({"conditions": [{"type": "Ready", "status": "False"}]}));
+        });
+        let plan = plan(&app(&cluster), json!({"type": "chosen", "services": []})).await;
+        assert_eq!(
+            plan["stuck"],
+            json!([
+                service("Deployment", "api"),
+                service("Deployment", "chart"),
+                service("Deployment", "web"),
+                service("MariaDB", "orders")
+            ]),
+            "a pod that nothing starts again has no place to look for"
+        );
+    }
+
     #[tokio::test]
     async fn the_rollout_strategy_says_what_a_change_stops_or_leaves_here() {
-        let app = app(&cluster_with(|shop| {
+        let cluster = cluster_with(|shop| {
             shop.deployments.push(read(deployment(
                 "in-place",
                 &json!({"spec": {"strategy": {"type": "RollingUpdate",
@@ -351,7 +423,8 @@ mod tests {
             })));
             shop.pods
                 .push(read(pod("shop", ("StatefulSet", "by-hand"), "vps-3")));
-        }));
+        });
+        let app = app(&cluster);
         let (in_place, by_hand) = (
             service("Deployment", "in-place"),
             service("StatefulSet", "by-hand"),
@@ -364,6 +437,14 @@ mod tests {
         );
         let left = reserve(&app, json!({"type": "chosen", "services": [], "now": true})).await;
         assert_eq!(left["staying"], json!([by_hand]));
+        // With no other node to take them, the running pod still stays.
+        cluster.update(|s| {
+            s.nodes[0].status = read(json!({"conditions": [{"type": "Ready", "status": "False"}]}));
+        });
+        let again = plan(&app, json!({"type": "chosen", "services": [], "now": true})).await;
+        assert_eq!(again["staying"], json!([by_hand]));
+        let stuck = again["stuck"].as_array().unwrap();
+        assert!(!stuck.is_empty() && !stuck.contains(&by_hand), "{again}");
     }
 
     #[tokio::test]

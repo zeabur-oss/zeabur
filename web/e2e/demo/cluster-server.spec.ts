@@ -166,6 +166,24 @@ test("reserving a server says what stops, and does what the review shows", async
   expect(allowed).not.toContain("alerts")
 })
 
+test("a service that starts nowhere else is named before the server is reserved", async ({
+  page,
+}) => {
+  await page.goto("/cluster/servers/vps-3")
+  const settings = page.getByRole("region", { name: "Settings" })
+  await settings.getByRole("button", { name: "Edit: Who can use it" }).click()
+  await page.getByRole("radio", { name: /Only chosen services/ }).click()
+  await page.getByRole("button", { name: "Clear all" }).click()
+  await page.getByRole("button", { name: "Review changes" }).click()
+  const review = page.getByRole("dialog", { name: "Changes to vps-3" })
+  const stuck = review.getByText(/can't move to other servers/).locator("..")
+  await expect(stuck).toContainText("shop/db")
+  const apply = review.getByRole("button", { name: "Apply" })
+  await expect(apply).toBeDisabled()
+  await review.getByRole("checkbox", { name: /may not start again/ }).click()
+  await expect(apply).toBeEnabled()
+})
+
 test("a server is reserved and opened to every service again", async ({ page }) => {
   await page.goto("/cluster/servers/vps-2")
   const settings = page.getByRole("region", { name: "Settings" })

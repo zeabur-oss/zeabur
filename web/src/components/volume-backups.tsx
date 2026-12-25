@@ -222,7 +222,7 @@ function ScheduleActions({
               ask(zeabur.planStopVolumeBackups(project, claim), {
                 title: t("backups.volume.planStop", claim),
                 summary: {
-                  lines: [t("backups.volume.stopSaid", claim, `${claim}-backup`)],
+                  lines: [t("backups.volume.stopSaid", claim)],
                   action: t("backups.volume.stop"),
                 },
               })

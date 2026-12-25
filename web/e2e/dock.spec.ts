@@ -88,13 +88,13 @@ test("the dock folds to a bar with Ctrl+`, keeps Escape for the shell, and resiz
   await page.keyboard.press("Control+Backquote")
   await expect(dock(page)).toBeVisible()
   await expect.poll(() => inTerminal(page)).toBe(true)
-  await page.keyboard.type("echo `printf zeabur-tick`\n")
-  await expect(screen(page)).toContainText("zeabur-tick")
-
-  // Still for the drag: the dock has risen all the way.
+  // The dock has risen all the way: each new height makes the shell draw its line again.
   await page.waitForFunction(
     () => document.querySelector('[data-slot="dock"]')?.getAnimations().length === 0,
   )
+  await page.keyboard.type("echo `printf zeabur-tick`\n")
+  await expect(screen(page)).toContainText("zeabur-tick")
+
   const edge = dock(page).getByRole("separator", { name: "Terminal height" })
   const before = Number(await edge.getAttribute("aria-valuenow"))
   const height = present(await dock(page).boundingBox()).height

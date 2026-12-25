@@ -131,7 +131,7 @@ The `selector` must match the Deployment's replica labels.
 
 ### Public ports
 
-When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `app.kubernetes.io/name` label holds the service name, so this Service is deleted along with the service. To expose port 5432 on `db`:
+When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, with `-udp` or `-sctp` at the end when the port isn't TCP. It copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `app.kubernetes.io/name` label holds the service name, so this Service is deleted along with the service. To expose port 5432 on `db`:
 
 ```yaml
 apiVersion: v1

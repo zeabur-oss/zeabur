@@ -40,18 +40,19 @@ function openOf(chosen: string | undefined, entries: DomainEntry[], routes: Rout
 const URLS_PER_REQUEST = 64
 
 /** What each domain's uptime check says; nothing for a domain without one. */
-function useUptime(project: string, entries: DomainEntry[]) {
+function useUptime(project: string, entries: DomainEntry[], on: boolean) {
   const checked = entries.flatMap(({ host, https }) =>
     host && !host.includes("*") ? [{ host, url: hostUrl({ host, https }) }] : [],
   )
   const parts = inParts(checked, URLS_PER_REQUEST)
   const answers = useQueries({
-    queries: parts.map((part) =>
-      uptimeQuery(
+    queries: parts.map((part) => ({
+      ...uptimeQuery(
         project,
         part.map(({ url }) => url),
       ),
-    ),
+      enabled: on,
+    })),
   })
   const states = new Map(
     parts.flatMap((part, i) =>
@@ -65,7 +66,8 @@ function useUptime(project: string, entries: DomainEntry[]) {
   return (host: string) => states.get(host)
 }
 
-/** The domains' states, which one's DNS block is open, and checking one again. */
+/** The domains' states, which one's DNS block is open, and checking one again. Nothing is asked
+ * unless `on`. */
 export function useDomainStates(
   project: string,
   service: Service,
@@ -79,7 +81,7 @@ export function useDomainStates(
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
   const waiting = waitingOf(service, routes)
   const { ofDomains, unreached } = useDomainProblems(trace, waiting)
-  const uptimeOf = useUptime(project, entries)
+  const uptimeOf = useUptime(project, entries, on)
   const open = openOf(chosen, entries, routes)
   const check = async (host: string) => {
     const route = routes.find((r) => r.address === host)

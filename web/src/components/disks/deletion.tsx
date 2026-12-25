@@ -71,7 +71,9 @@ export function useDiskDeletion(project: string, claim: string, as: BackupUser, 
       ],
       summary: {
         lines: [
-          ...(user ? [t("disk.delete.unused", user.workload.name, user.mountPath)] : []),
+          user
+            ? t("disk.delete.unused", user.workload.name, user.mountPath)
+            : t("disk.delete.withoutPod"),
           restorable,
         ],
         action: t("disk.delete"),

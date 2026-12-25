@@ -1,0 +1,8 @@
+description: "The claims of a StatefulSet that the store does not own stay, although their names fit."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: seaweed.seaweedfs.com, version: v1, resource: seaweeds}
+        name: files

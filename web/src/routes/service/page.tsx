@@ -353,6 +353,7 @@ function ServiceView({
     networking: () => (
       <div key={draft.generation} className="flex flex-col gap-6">
         <NetworkingTab
+          shown={tab === "networking"}
           project={project}
           service={service}
           services={data.services}
