@@ -45,10 +45,12 @@ test("suggestions leave out what is broken and put lost data first", () => {
   const gaps = [
     listedGap({ rule: "pod-security-warn", group: "security" }),
     listedGap({ rule: "paused-rollout", group: "broken" }),
+    listedGap({ rule: "database-without-backup", group: "dataLoss" }),
     unsaved("db"),
   ]
   expect(suggestionsOf(gaps, project).map((row) => row.rule)).toStrictEqual([
     "ephemeral-data",
+    "database-without-backup",
     "pod-security-warn",
   ])
 })

@@ -289,7 +289,7 @@ export const serverZhTw = {
   "sentence.gap.podSecurityWarn": (p: P) =>
     `專案 ${p.namespace ?? ""} 沒有 Pod Security 的 warn 標籤，Zeabur 無法指出哪些服務達不到「嚴格」。`,
   "sentence.gap.storeOpen": (p: P) =>
-    `沒有 NetworkPolicy 限制連到 ${p.namespace ?? ""} 裡 ${p.service ?? ""} 的連線，裡面有每個專案的歷史資料。`,
+    `${p.namespace ?? ""} 裡的 ${p.service ?? ""} 存有每個專案的歷史資料，但沒有 NetworkPolicy 限制誰可以連線。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止維護。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>

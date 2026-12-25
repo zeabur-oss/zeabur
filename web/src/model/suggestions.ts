@@ -47,15 +47,19 @@ function namesOf(gap: Listed, project?: Project): string[] {
 
 export const isBroken = (gap: Listed) => gap.group === "broken"
 
+/** Data that the next replacement of a replica loses comes before data that a failure can lose. */
+function place({ rule, group }: SuggestionRow): number {
+  if (rule === "ephemeral-data") return 0
+  return group === "dataLoss" ? 1 : 2
+}
+
 /** The suggestions among `gaps`, those about lost data first. A problem is under Needs attention. */
 export function suggestionsOf(gaps: Listed[], project?: Project): SuggestionRow[] {
   const rows = rowsOf(
     gaps.filter((gap) => !isBroken(gap)),
     project,
   )
-  return (["dataLoss", "security"] as const).flatMap((group) =>
-    rows.filter((row) => row.group === group),
-  )
+  return rows.toSorted((a, b) => place(a) - place(b))
 }
 
 /** What is left to do, without what a person skipped. */
