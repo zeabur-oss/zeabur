@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::output;
-use crate::process::{Cmd, on_path, random_hex, wait_for};
+use crate::process::{Cmd, INSTALL, QUICK, on_path, random_hex, wait_for};
 
 const A: &str = "proxy-canary";
 const B: &str = "proxy-canary-b";
@@ -179,7 +179,7 @@ pub(crate) fn run() -> Result<(), String> {
 }
 
 fn kubectl() -> Cmd {
-    Cmd::new("kubectl")
+    Cmd::new("kubectl", QUICK)
 }
 
 impl Canary {
@@ -197,7 +197,7 @@ impl Canary {
     /// The namespaces, their writers and their readers.
     fn namespaces(&mut self) -> Result<(), String> {
         kubectl()
-            .args(["delete", "namespace", A, B, "--wait"])
+            .args(["delete", "namespace", A, B, "--timeout=100s"])
             .attempt();
         for namespace in [A, B] {
             kubectl().args(["create", "namespace", namespace]).quiet()?;
@@ -285,7 +285,7 @@ impl Canary {
         extra: &[&str],
     ) -> Result<Answer, String> {
         let host = self.config.host();
-        let mut curl = Cmd::new("curl")
+        let mut curl = Cmd::new("curl", QUICK)
             .args(["-s", "-w", "\n%{http_code}", "--max-time", "40", "--cacert"])
             .arg(&self.ca)
             .args([
@@ -886,7 +886,7 @@ fn probe(namespace: &str, name: &str, labels: &str, url: &str) -> Result<String,
         .arg(format!("--labels={labels}"))
         .args(["--command", "--", "sleep", "600"])
         .quiet()?;
-    kubectl()
+    Cmd::new("kubectl", INSTALL)
         .args(["-n", namespace, "wait", "--for=condition=Ready"])
         .arg(format!("pod/{name}"))
         .arg("--timeout=120s")

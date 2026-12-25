@@ -5,7 +5,7 @@
 //! `ClusterRole` it offers.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Router;
 use axum::http::StatusCode;
@@ -19,8 +19,10 @@ use zeabur_core::problem::Problem;
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding};
 use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
+use zeabur_test_support::wait::until;
 
 use crate::common::{self, send};
+use crate::waits::answered;
 
 /// Long enough for helm-controller to pull the chart and the nodes the images.
 const WAIT: Duration = Duration::from_secs(600);
@@ -65,19 +67,24 @@ async fn call(app: &Router, verb: &str, action: &str, version: &str) -> (StatusC
 
 /// Applies the plan until it is done; any failed step fails the test.
 async fn apply_all(app: &Router, action: &str) -> Value {
-    let started = Instant::now();
-    // The ClusterRoleBinding takes a moment to take effect.
-    let (mut status, mut plan) = call(app, "plan", action, "").await;
-    while status == StatusCode::FORBIDDEN && started.elapsed() < Duration::from_secs(30) {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        (status, plan) = call(app, "plan", action, "").await;
-    }
-    assert_eq!(status, StatusCode::OK, "{plan}");
-    let version = plan["catalogVersion"].as_str().unwrap().to_owned();
-    loop {
-        let (status, applied) = call(app, "apply", action, &version).await;
+    let plan = until(
+        "the ClusterRoleBinding to count",
+        Duration::from_secs(30),
+        async || {
+            let (status, plan) = call(app, "plan", action, "").await;
+            if status == StatusCode::FORBIDDEN {
+                return Err(plan);
+            }
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            Ok(plan)
+        },
+    )
+    .await;
+    let version = plan["catalogVersion"].as_str().unwrap();
+    until("the plan to be done", WAIT, async || {
+        let (status, applied) = call(app, "apply", action, version).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        let plan = &applied["plan"];
+        let plan = applied["plan"].clone();
         let failed = plan["steps"]
             .as_array()
             .unwrap()
@@ -85,11 +92,12 @@ async fn apply_all(app: &Router, action: &str) -> Value {
             .any(|s| s["state"] == "failed");
         assert!(!failed, "{plan}");
         if plan["done"] == true {
-            return plan.clone();
+            Ok(plan)
+        } else {
+            Err(plan)
         }
-        assert!(started.elapsed() < WAIT, "not done in time: {plan}");
-        tokio::time::sleep(Duration::from_secs(5)).await;
-    }
+    })
+    .await
 }
 
 fn kind(group: &str, kind: &str, plural: &str) -> ApiResource {
@@ -147,17 +155,19 @@ async fn an_administrator_installs_cert_manager_and_removes_it() {
     // helm-controller uninstalls the release once the chart is gone; the CRDs stay.
     let deployments: Api<zeabur_kube::k8s_openapi::api::apps::v1::Deployment> =
         Api::namespaced(admin.clone(), "cert-manager");
-    let started = Instant::now();
-    while !deployments
-        .list(&kube::api::ListParams::default())
-        .await
-        .unwrap()
-        .items
-        .is_empty()
-    {
-        assert!(started.elapsed() < WAIT, "cert-manager's Deployments stay");
-        tokio::time::sleep(Duration::from_secs(5)).await;
-    }
+    until("cert-manager's Deployments to be gone", WAIT, async || {
+        let left = deployments
+            .list(&kube::api::ListParams::default())
+            .await
+            .unwrap()
+            .items;
+        if left.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("{} Deployments", left.len()))
+        }
+    })
+    .await;
     let crds: Api<zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition> =
         Api::all(admin);
     assert!(
@@ -196,13 +206,5 @@ async fn the_offered_role_opens_the_components_page() {
     create(&Api::<ClusterRoleBinding>::all(admin), binding).await;
 
     // The binding takes a moment to take effect.
-    let started = Instant::now();
-    loop {
-        let (status, page) = send(&app, "GET", capabilities, None).await;
-        if status == StatusCode::OK {
-            break;
-        }
-        assert!(started.elapsed() < Duration::from_secs(30), "{page}");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+    answered(&app, capabilities, Duration::from_secs(30), |_| true).await;
 }

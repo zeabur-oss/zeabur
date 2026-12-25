@@ -3,13 +3,13 @@
 use std::time::Duration;
 
 use super::{DevCluster, IDENTITY_HOST, cluster};
-use crate::process::{Cmd, wait_for};
+use crate::process::{Cmd, QUICK, wait_for};
 
 const RELOADS: &str = "apiserver_authentication_config_controller_automatic_reloads_total";
 
 /// `zeabur-identityctl` of this cluster.
 pub(crate) fn identityctl(dev: &DevCluster) -> Cmd {
-    dev.cmd(dev.identityctl())
+    dev.cmd(dev.identityctl(), QUICK)
         .env("ZEABUR_IDENTITY_ISSUER", format!("https://{IDENTITY_HOST}"))
 }
 
@@ -59,7 +59,7 @@ fn trust(dev: &DevCluster) -> Result<(), String> {
     let wanted = wanted.trim_end();
     let path = format!("{}/authn.yaml", cluster::AUTHN_DIR);
     let current = dev
-        .cmd("docker")
+        .cmd("docker", QUICK)
         .args(["exec", cluster::NODE, "cat", &path])
         .probe()
         .unwrap_or_default();
@@ -67,7 +67,7 @@ fn trust(dev: &DevCluster) -> Result<(), String> {
         return Ok(());
     }
     let before = reloads(dev)?;
-    dev.cmd("docker")
+    dev.cmd("docker", QUICK)
         .args(["exec", "-i", cluster::NODE, "sh", "-c"])
         .arg(format!(
             "cat >{dir}/.authn.yaml.tmp && mv {dir}/.authn.yaml.tmp {path}",

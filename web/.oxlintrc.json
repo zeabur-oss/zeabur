@@ -37,6 +37,11 @@
       {
         "paths": [
           {
+            "name": "@playwright/test",
+            "importNames": ["test", "expect"],
+            "message": "Import them from web/e2e/fixtures.ts, which starts the demo server of a test and checks the Content Security Policy."
+          },
+          {
             "name": "@tanstack/react-query",
             "importNames": ["useQueryClient"],
             "message": "A query key is built only in web/src/api. Use the query options and helpers of web/src/api/queries.ts (`refresh`, `refreshProject`, `cached`)."
@@ -84,6 +89,12 @@
     ]
   },
   "overrides": [
+    {
+      "files": ["e2e/fixtures.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
     {
       "files": ["src/api/zeabur.ts"],
       "rules": {

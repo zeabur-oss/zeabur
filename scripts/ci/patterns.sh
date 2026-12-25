@@ -39,6 +39,10 @@ rule catalog-embed 'crates/**/*.rs' 'include_(str|bytes)!\(concat!\(env!\("(OUT_
 rule catalog-release 'crates/** flake.nix' 'ZEABUR_CATALOG_(RELEASE|COMMIT)' \
   'ZEABUR_CATALOG_RELEASE = "${inputs.catalog.packages.${system}.release}";' "$embedded"
 
+rule cluster-test-sleep 'crates/*/tests/kubernetes.rs crates/*/tests/kubernetes/*.rs' '\btime::sleep\(' \
+  'tokio::time::sleep(Duration::from_millis(500)).await;' \
+  "wait with zeabur_test_support::wait::until, which has a limit and says what was last seen"
+
 # Demo data assigns this field. Reject reads, including equality checks and split lines.
 owners='\.\s*owner_references\b(?!\s*=(?!=))'
 # Destructuring binds the field without a dot. Match pattern positions; struct literals

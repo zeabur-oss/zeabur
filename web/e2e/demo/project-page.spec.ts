@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../fixtures"
 
 test("a failure, the failing backups and the suggestions share Needs attention", async ({
   page,

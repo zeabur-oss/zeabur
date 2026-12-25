@@ -9,6 +9,7 @@
 //! [k8s-token-request]: https://kubernetes.io/docs/reference/kubernetes-api/authentication-resources/token-request-v1/
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use kube::api::{Api, DeleteParams, PostParams};
 use kube::{Client, Config};
@@ -24,6 +25,8 @@ use zeabur_kube::k8s_openapi::api::rbac::v1::{
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{ClusterEndpoint, UserClient, UserToken};
+
+use crate::wait::until;
 
 /// The name of the person's ServiceAccount, Role and RoleBinding.
 pub const PERSON: &str = "alice";
@@ -50,23 +53,18 @@ impl std::fmt::Debug for Sandbox {
 /// namespace is created, and a `ResourceQuota` made before then never counts it.
 #[expect(
     clippy::expect_used,
-    clippy::panic,
     reason = "a test cannot go on without its sandbox"
 )]
 async fn root_ca(admin: &Client, namespace: &str) {
     let config_maps = Api::<ConfigMap>::namespaced(admin.clone(), namespace);
-    for _ in 0..240 {
-        if config_maps
+    until("kube-root-ca.crt", Duration::from_secs(60), async || {
+        config_maps
             .get_opt("kube-root-ca.crt")
             .await
             .expect("read kube-root-ca.crt")
-            .is_some()
-        {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-    panic!("kube-root-ca.crt never appeared in {namespace}");
+            .ok_or("no such ConfigMap")
+    })
+    .await;
 }
 
 /// Waits until the RBAC authorizer allows the person the first of `rules`. It reads Roles and
@@ -76,7 +74,6 @@ async fn root_ca(admin: &Client, namespace: &str) {
 /// [k8s-rbac]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 #[expect(
     clippy::expect_used,
-    clippy::panic,
     reason = "a test cannot go on without its sandbox"
 )]
 async fn bound(admin: &Client, namespace: &str, rules: &[PolicyRule]) {
@@ -111,17 +108,24 @@ async fn bound(admin: &Client, namespace: &str, rules: &[PolicyRule]) {
         ..SubjectAccessReview::default()
     };
     let reviews = Api::<SubjectAccessReview>::all(admin.clone());
-    for _ in 0..60 {
-        let answer = reviews
-            .create(&PostParams::default(), &review)
-            .await
-            .expect("subject access review");
-        if answer.status.is_some_and(|s| s.allowed) {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-    panic!("the person's RoleBinding never took effect");
+    until(
+        "the person's RoleBinding to count",
+        Duration::from_secs(15),
+        async || {
+            let status = reviews
+                .create(&PostParams::default(), &review)
+                .await
+                .expect("subject access review")
+                .status
+                .unwrap_or_default();
+            if status.allowed {
+                Ok(())
+            } else {
+                Err(status.reason.unwrap_or_else(|| "refused".to_owned()))
+            }
+        },
+    )
+    .await;
 }
 
 impl Sandbox {
@@ -340,8 +344,9 @@ where
 /// a failed assertion unwinds, so a failed run leaves nothing behind.
 ///
 /// Rust has no async drop, so `drop` starts a thread with a runtime and a client of its own (a
-/// client's connection belongs to the runtime that made it) and waits for the deletes to be sent.
-/// Failures are ignored: cleanup is best effort.
+/// client's connection belongs to the runtime that made it) and waits for the deletes to be sent,
+/// for [`CLEANUP`] at most. What it could not delete is in the test's output; the test's result
+/// stays its own.
 #[derive(Debug)]
 struct Cleanup {
     namespace: String,
@@ -349,7 +354,14 @@ struct Cleanup {
     crds: Mutex<Vec<String>>,
 }
 
+/// How long the deletes of a sandbox may take.
+const CLEANUP: Duration = Duration::from_secs(30);
+
 impl Drop for Cleanup {
+    #[expect(
+        clippy::print_stderr,
+        reason = "a drop cannot return its error, and the test's output is where it is read"
+    )]
     fn drop(&mut self) {
         let namespace = std::mem::take(&mut self.namespace);
         let cluster_roles = self
@@ -361,34 +373,55 @@ impl Drop for Cleanup {
             .get_mut()
             .map_or_else(|_| Vec::new(), std::mem::take);
         let cleanup = std::thread::spawn(move || {
-            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
-            else {
-                return;
-            };
-            runtime.block_on(async move {
-                let Ok(admin) = Client::try_default().await else {
-                    return;
-                };
-                let delete = DeleteParams::background();
-                for name in &cluster_roles {
-                    let _ignored = Api::<ClusterRoleBinding>::all(admin.clone())
-                        .delete(name, &delete)
-                        .await;
-                    let _ignored = Api::<ClusterRole>::all(admin.clone())
-                        .delete(name, &delete)
-                        .await;
-                }
-                let _ignored = Api::<Namespace>::all(admin.clone())
-                    .delete(&namespace, &delete)
-                    .await;
-                let definitions = Api::<CustomResourceDefinition>::all(admin);
-                for name in &crds {
-                    let _ignored = definitions.delete(name, &delete).await;
-                }
-            });
+                .map_err(|e| e.to_string())?;
+            runtime.block_on(async {
+                tokio::time::timeout(CLEANUP, delete(&namespace, &cluster_roles, &crds))
+                    .await
+                    .unwrap_or_else(|_| Err(format!("{namespace}: not deleted in {CLEANUP:?}")))
+            })
         });
-        let _ignored = cleanup.join();
+        match cleanup.join() {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => eprintln!("sandbox cleanup: {e}"),
+            Err(_) => eprintln!("sandbox cleanup panicked"),
+        }
+    }
+}
+
+/// Sends every delete, whatever the others answer; the error names each that failed. An object
+/// that is not there counts as deleted.
+async fn delete(namespace: &str, cluster_roles: &[String], crds: &[String]) -> Result<(), String> {
+    let admin = Client::try_default().await.map_err(|e| e.to_string())?;
+    let bindings = Api::<ClusterRoleBinding>::all(admin.clone());
+    let roles = Api::<ClusterRole>::all(admin.clone());
+    let namespaces = Api::<Namespace>::all(admin.clone());
+    let definitions = Api::<CustomResourceDefinition>::all(admin);
+    let mut failed = Vec::new();
+    for name in cluster_roles {
+        failed.extend(delete_one(&bindings, name).await.err());
+        failed.extend(delete_one(&roles, name).await.err());
+    }
+    failed.extend(delete_one(&namespaces, namespace).await.err());
+    for name in crds {
+        failed.extend(delete_one(&definitions, name).await.err());
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("; "))
+    }
+}
+
+async fn delete_one<K>(api: &Api<K>, name: &str) -> Result<(), String>
+where
+    K: Clone + serde::de::DeserializeOwned + std::fmt::Debug,
+{
+    match api.delete(name, &DeleteParams::background()).await {
+        Ok(_) => Ok(()),
+        Err(kube::Error::Api(status)) if status.is_not_found() => Ok(()),
+        Err(e) => Err(format!("{name}: {e}")),
     }
 }
