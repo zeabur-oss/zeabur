@@ -263,6 +263,40 @@ mod tests {
         assert_eq!(body["changes"], json!([delete("schedules")]));
     }
 
+    /// `schedule` as `name` that uses the `PodConfig` `pod_config`.
+    fn using(schedule: &DynamicObject, name: &str, pod_config: &Value) -> DynamicObject {
+        let mut value = serde_json::to_value(schedule).unwrap();
+        value["metadata"]["name"] = json!(name);
+        value["spec"]["podConfigRef"] = json!({"name": pod_config});
+        object(value)
+    }
+
+    #[tokio::test]
+    async fn stopping_keeps_a_pod_config_that_another_schedule_uses_or_may_use() {
+        let own = scheduled(true);
+        let schedule = own.last().unwrap();
+        let another = |pod_config: Value| {
+            let mut objects = own.clone();
+            objects.push(using(schedule, "uploads-backup", &pod_config));
+            objects
+        };
+        let shared = vec![using(schedule, "data-backup", &json!("restricted"))];
+        for (case, objects, deletes) in [
+            ("a config of the person's own", shared, 1),
+            ("used by another schedule", another(json!("data-backup")), 1),
+            ("another schedule that does not read", another(json!(7)), 1),
+            (
+                "another schedule with its own",
+                another(json!("uploads-backup")),
+                2,
+            ),
+        ] {
+            let body = planned(&with(objects, true), "stop").await;
+            let all = [delete("schedules"), delete("podconfigs")];
+            assert_eq!(body["changes"], json!(all[..deletes]), "{case}");
+        }
+    }
+
     #[tokio::test]
     async fn a_backup_now_runs_once_with_the_schedules_backend() {
         let objects = scheduled(true);

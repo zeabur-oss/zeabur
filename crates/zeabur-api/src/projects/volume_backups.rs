@@ -26,7 +26,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject};
 use zeabur_modules::database_backups::Time;
 use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
@@ -461,9 +461,27 @@ fn deleted(resource: &str, name: String) -> Change {
     }
 }
 
+/// Every `Schedule` of `project`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
+async fn schedules(cluster: &dyn Cluster, project: &str) -> Result<Vec<DynamicObject>, ApiError> {
+    let [schedules] = read_all(cluster, [&k8up::SCHEDULES], Some(project), &mut Vec::new())
+        .await
+        .map_err(|e| ApiError::from(e.into_problem(&format!("backups of {project}"))))?
+        .map_err(|status| {
+            ApiError::from(Problem::new(
+                Kind::from_status(&status.reason, status.code),
+                status.message,
+            ))
+        })?;
+    Ok(schedules)
+}
+
 /// The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-/// `Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-/// backups taken. Nothing is written.
+/// `Schedule`, and of the `PodConfig` made for it when no other schedule uses it. The Secret stays:
+/// its password restores the backups taken. Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/stop/plan", tag = "projects",
     operation_id = "planStopVolumeBackups",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -474,26 +492,14 @@ pub(crate) async fn stop(
     Path((project, claim)): Path<(String, String)>,
 ) -> Result<Json<Draft>, ApiError> {
     let name = k8up::schedule_name(&claim);
-    let object = cluster
-        .find_object(&k8up::SCHEDULES.resource(), Some(&project), &name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("backup schedule {name}"),
-                get_read(
-                    k8up::SCHEDULES.group,
-                    k8up::SCHEDULES.resource,
-                    Some(&project),
-                    &name,
-                ),
-            )
-        })?
-        .ok_or_else(|| missing(&project, &format!("backup schedule {name}")))?;
-    // A schedule that does not read names no PodConfig that Zeabur knows of; it still goes.
-    let pod_config = zeabur_modules::try_parsed(&object)
-        .ok()
-        .and_then(|schedule| k8up::pod_config(&schedule));
+    let schedules = schedules(cluster.as_ref(), &project).await?;
+    if !schedules
+        .iter()
+        .any(|s| s.metadata.name.as_deref() == Some(name.as_str()))
+    {
+        return Err(missing(&project, &format!("backup schedule {name}")));
+    }
+    let pod_config = k8up::own_pod_config(&schedules, &claim);
     let mut changes = vec![deleted(k8up::SCHEDULES.resource, name)];
     changes.extend(pod_config.map(|name| deleted("podconfigs", name)));
     Ok(Json(Draft::of(changes)))
@@ -528,15 +534,7 @@ pub(crate) async fn now(
             )
         })?
         .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
-    let [schedules] = read_all(cluster, [&k8up::SCHEDULES], Some(&project), &mut Vec::new())
-        .await
-        .map_err(|e| ApiError::from(e.into_problem(&format!("backups of {project}"))))?
-        .map_err(|status| {
-            ApiError::from(Problem::new(
-                Kind::from_status(&status.reason, status.code),
-                status.message,
-            ))
-        })?;
+    let schedules = schedules(cluster, &project).await?;
     let volume = k8up::Volume {
         name: claim.clone(),
         labels: source.metadata.labels.unwrap_or_default(),

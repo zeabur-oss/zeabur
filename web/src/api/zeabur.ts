@@ -20586,8 +20586,8 @@ export const getPlanStopVolumeBackupsUrl = (project: ProjectName, claim: string)
 
 /**
  * @summary The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-`Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-backups taken. Nothing is written.
+`Schedule`, and of the `PodConfig` made for it when no other schedule uses it. The Secret stays:
+its password restores the backups taken. Nothing is written.
  */
 export const planStopVolumeBackups = async (
   project: ProjectName,
