@@ -171,6 +171,31 @@ export const mostDuring = (
 export const zoneOf = (hours: readonly Hours[]) =>
   hours.every((h) => h.zone === hours[0]?.zone) ? hours[0]?.zone : undefined
 
+export const sameHours = (a: readonly Hours[], b: readonly Hours[]) =>
+  JSON.stringify(a.map(triggerOf)) === JSON.stringify(b.map(triggerOf))
+
+const triggersOf = ({ hours, others }: Scaling) => [...hours.map(triggerOf), ...others]
+
+/** The most replicas of the rule after an edit. Where only hours ask for more it follows them, and a
+ * larger one that was set elsewhere stays. */
+function maximumAfter(rule: Rule, before: Scaling, after: Scaling): number {
+  if (after.others.length > 0) return Number(after.maximum)
+  const most = asked(after)
+  return rule.maximum === asked(before) ? most : Math.max(rule.maximum, most)
+}
+
+/** The fields of the rule's spec that an edit changes. */
+function editedSpec(rule: Rule, before: Scaling, after: Scaling) {
+  const maxReplicaCount = maximumAfter(rule, before, after)
+  return {
+    ...(after.otherwise === before.otherwise
+      ? {}
+      : { minReplicaCount: Number(after.otherwise), idleReplicaCount: null }),
+    ...(maxReplicaCount === rule.maximum ? {} : { maxReplicaCount }),
+    ...(sameHours(before.hours, after.hours) ? {} : { triggers: triggersOf(after) }),
+  }
+}
+
 /** The changes that save `after`. Without a trigger the rule goes, and the service keeps
  * `otherwise`. */
 export function scalingChanges(
@@ -182,54 +207,41 @@ export function scalingChanges(
   /** The names other rules of the project have. */
   taken: readonly string[],
 ): Schemas.Change[] {
-  const before = scalingOf(rule, replicas)
-  if (JSON.stringify(before) === JSON.stringify(after)) return []
-  const triggers = [...after.hours.map(triggerOf), ...after.others]
-  const otherwise = Number(after.otherwise)
-  if (triggers.length === 0) {
-    if (!rule) return []
-    const remove = { op: "delete" as const, resource: RESOURCE, name: rule.name }
+  if (!rule) return triggersOf(after).length > 0 ? [newRule(workload, after, taken)] : []
+  const { name } = rule
+  const spec = editedSpec(rule, scalingOf(rule, replicas), after)
+  if (spec.triggers?.length === 0) {
+    const otherwise = Number(after.otherwise)
+    const remove = { op: "delete" as const, resource: RESOURCE, name }
     return replicas === otherwise
       ? [remove]
       : [remove, { op: "scale", workload, replicas: otherwise }]
   }
-  const maxReplicaCount = after.others.length > 0 ? Number(after.maximum) : asked(after)
-  if (rule) {
-    const spec = {
-      ...(after.otherwise === before.otherwise
-        ? {}
-        : { minReplicaCount: otherwise, idleReplicaCount: null }),
-      maxReplicaCount,
-      triggers,
-    }
-    return [
-      {
-        op: "edit",
-        resource: RESOURCE,
-        name: rule.name,
-        specOnly: true,
-        yaml: JSON.stringify({ spec }),
+  if (Object.keys(spec).length === 0) return []
+  const yaml = JSON.stringify({ spec })
+  return [{ op: "edit", resource: RESOURCE, name, specOnly: true, yaml }]
+}
+
+function newRule(
+  { kind, name }: Schemas.WorkloadRef,
+  after: Scaling,
+  taken: readonly string[],
+): Schemas.Change {
+  return {
+    op: "create",
+    object: {
+      apiVersion: "keda.sh/v1alpha1",
+      kind: "ScaledObject",
+      metadata: {
+        name: taken.includes(name) ? `${name}-${kind.toLowerCase()}` : name,
+        labels: { "app.kubernetes.io/name": name, "zeabur.com/service": name },
       },
-    ]
-  }
-  const { kind, name } = workload
-  return [
-    {
-      op: "create",
-      object: {
-        apiVersion: "keda.sh/v1alpha1",
-        kind: "ScaledObject",
-        metadata: {
-          name: taken.includes(name) ? `${name}-${kind.toLowerCase()}` : name,
-          labels: { "app.kubernetes.io/name": name, "zeabur.com/service": name },
-        },
-        spec: {
-          scaleTargetRef: { apiVersion: "apps/v1", kind, name },
-          minReplicaCount: otherwise,
-          maxReplicaCount,
-          triggers,
-        },
+      spec: {
+        scaleTargetRef: { apiVersion: "apps/v1", kind, name },
+        minReplicaCount: Number(after.otherwise),
+        maxReplicaCount: after.others.length > 0 ? Number(after.maximum) : asked(after),
+        triggers: triggersOf(after),
       },
     },
-  ]
+  }
 }

@@ -58,12 +58,11 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const { amount } = useQuantityFormat()
   const { rule } = useScaling(project, service)
   const now = computeOf(service)
-  const {
-    before,
-    value: values,
-    set: change,
-    applied,
-  } = useEdit(rule ? { ...now, replicas: String(lowest(rule)) } : now)
+  // Two edits, so that a change of an amount does not hold the number of replicas.
+  const replicas = useEdit(rule ? String(lowest(rule)) : now.replicas)
+  const containers = useEdit(now.containers)
+  const before = { replicas: replicas.before, containers: containers.before }
+  const values = { replicas: replicas.value, containers: containers.value }
   // With hours, the number is part of the rule that keeps them.
   const fixed = (compute: ComputeValues) => (rule ? { ...compute, replicas: undefined } : compute)
   const changes = readOnly ? [] : computeChanges(workload, fixed(before), fixed(values))
@@ -75,7 +74,10 @@ export function ComputeRows({ project, service }: { project: string; service: Se
           said: computeSaid(t, amount, fixed(before), fixed(values)),
           blocked: computeValid(values) ? undefined : t("form.computeBlocked"),
           scope: { ops: ["scale", "resources"], workload },
-          applied,
+          applied: () => {
+            replicas.applied()
+            containers.applied()
+          },
         }
       : undefined,
   )
@@ -85,12 +87,13 @@ export function ComputeRows({ project, service }: { project: string; service: Se
     <>
       {values.replicas === undefined ? null : (
         <>
-          <ReplicasRow
-            rule={rule}
+          <ReplicasRow rule={rule} replicas={values.replicas} onChange={replicas.set} />
+          <ScalingRow
+            project={project}
+            service={service}
             replicas={values.replicas}
-            onChange={(replicas) => change({ ...values, replicas })}
+            onApplied={replicas.applied}
           />
-          <ScalingRow project={project} service={service} replicas={values.replicas} />
         </>
       )}
       {values.containers.map((container, index) => (
@@ -101,10 +104,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
           container={container}
           name={several ? container.name : undefined}
           onChange={(patch) =>
-            change({
-              ...values,
-              containers: values.containers.map((c, i) => (i === index ? { ...c, ...patch } : c)),
-            })
+            containers.set(values.containers.map((c, i) => (i === index ? { ...c, ...patch } : c)))
           }
         />
       ))}
