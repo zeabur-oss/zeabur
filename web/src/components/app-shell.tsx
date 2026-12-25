@@ -12,6 +12,7 @@ import { ComponentInstalls } from "@/components/component-installs"
 import { CommandPalette } from "@/components/shell/command-palette"
 import { DockSlot } from "@/components/shell/dock-slot"
 import { Sidebar } from "@/components/shell/sidebar"
+import { ProjectUpdates } from "@/components/project-updates"
 import { useT } from "@/i18n"
 import { usePlace } from "@/lib/place"
 import { usePageTitle } from "@/lib/title"
@@ -59,6 +60,7 @@ export function AppShell() {
           >
             {t("shell.skip")}
           </a>
+          {place.project ? <ProjectUpdates key={place.project} project={place.project} /> : null}
           <FrameSidebar>{nav}</FrameSidebar>
           <FramePanel>
             <RouteProgress />

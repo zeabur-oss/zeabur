@@ -363,6 +363,70 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/components/crowdsec/allow:
+    post:
+      tags:
+      - cluster
+      summary: |-
+        Lets an address through: adds it to CrowdSec's allowlist, so that no scenario blocks it again,
+        and deletes the decisions against it. Traefik follows at its next pull, within a minute.
+      operationId: allowAddress
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AllowAddress"
+        required: true
+      responses:
+        "204":
+          description: CrowdSec lets the address through
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/components/crowdsec/state:
+    get:
+      tags:
+      - cluster
+      summary: Whether CrowdSec works, whom it blocks and why, read as the person.
+      operationId: getCrowdSec
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrowdSec"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/components/health:
     get:
       tags:
@@ -5482,6 +5546,33 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/scaling":
+    get:
+      tags:
+      - projects
+      summary: |-
+        How KEDA scales the services of a project: the range of replicas, the triggers and whether the
+        rule works. Always `200`: `error` says when the cluster does not serve `ScaledObject` or the
+        person may not read it.
+      operationId: getProjectScaling
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectScaling"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/secrets":
     get:
       tags:
@@ -7262,6 +7353,26 @@ components:
       - domain-down
       - node-not-ready
       - runtime-security
+    AllowAddress:
+      type: object
+      description: An address to let through.
+      required:
+      - address
+      properties:
+        address:
+          type: string
+          description: An IPv4 or IPv6 address, or a range (`203.0.113.0/24`).
+        comment:
+          type: string
+          description: Why, for whoever reads CrowdSec's allowlist later.
+        days:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: For how many days; until someone removes it when absent.
+          minimum: 0
+      additionalProperties: false
     ApiTokenView:
       type: object
       description: One API token.
@@ -8180,6 +8291,46 @@ components:
         username:
           type: string
           description: The user name; no colon.
+    BlockedAddress:
+      type: object
+      description: An address that CrowdSec blocks.
+      required:
+      - address
+      - scenarios
+      - until
+      properties:
+        address:
+          type: string
+          description: The address or range, as CrowdSec saw it.
+        country:
+          type:
+          - string
+          - "null"
+          description: The two-letter code of its country, when CrowdSec knows it.
+        scenarios:
+          type: array
+          items:
+            type: string
+          description: The scenarios behind it (`crowdsecurity/http-probing`), the newest first.
+        until:
+          type: string
+          format: date-time
+          description: When the block ends.
+    Blocking:
+      type: object
+      description: The Traefik plugin that turns blocked addresses away.
+      required:
+      - state
+      properties:
+        lastPull:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it last asked CrowdSec whom to block.
+        state:
+          $ref: "#/components/schemas/ProtectionState"
+          description: How it goes.
     BucketCount:
       type: object
       description: What is under a prefix.
@@ -12169,6 +12320,24 @@ components:
           items:
             $ref: "#/components/schemas/CreatableKind"
           description: The namespaced kinds, by group then kind.
+    CrowdSec:
+      type: object
+      description: CrowdSec as it works now.
+      required:
+      - reading
+      - blocking
+      properties:
+        blocking:
+          $ref: "#/components/schemas/Blocking"
+          description: "The last step: turning away whom CrowdSec decided to block."
+        decisions:
+          oneOf:
+          - $ref: "#/components/schemas/Decisions"
+            description: "The step between: absent while CrowdSec's local API does not run."
+          - type: "null"
+        reading:
+          $ref: "#/components/schemas/LogReading"
+          description: "The first step: reading the visits."
     DataEdit:
       type: object
       description: One requested change to a ConfigMap or Secret key.
@@ -12950,6 +13119,27 @@ components:
         target:
           type: string
           description: The container it shares processes with.
+    Decisions:
+      type: object
+      description: What CrowdSec decided.
+      required:
+      - blocked
+      - more
+      - attacks
+      properties:
+        attacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeenAttack"
+          description: The latest attacks, the newest first.
+        blocked:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlockedAddress"
+          description: Whom it blocks now, the newest first.
+        more:
+          type: boolean
+          description: There are more than `blocked` holds.
     DeletedProject:
       type: object
       description: A project that no longer exists. It comes back under its own name.
@@ -16781,6 +16971,21 @@ components:
           type: string
           format: date-time
           description: When it was written.
+    LogReading:
+      type: object
+      description: The agents that read Traefik's access log.
+      required:
+      - state
+      - lines
+      properties:
+        lines:
+          type: integer
+          format: int64
+          description: The lines read since the agents started.
+          minimum: 0
+        state:
+          $ref: "#/components/schemas/ProtectionState"
+          description: How it goes.
     LogSnapshot:
       type: object
       description: A snapshot of a container's log.
@@ -21764,6 +21969,7 @@ components:
       - type: object
         required:
         - id
+        - inProgress
         - errors
         - extensions
         properties:
@@ -21780,6 +21986,12 @@ components:
           id:
             type: string
             description: "`projects/<name>`."
+          inProgress:
+            type: boolean
+            description: |-
+              Something in it is on its way: a service rolls out, a replica that should run is not up, a
+              build runs, or its new image is about to reach its service. A client reads the project
+              again soon, and only then on a timer.
       description: |-
         A project: its services, the resources they use and how they relate, read as the person.
 
@@ -22165,6 +22377,38 @@ components:
       enum:
       - developer
       - viewer
+    ProjectScaling:
+      type: object
+      description: How KEDA scales a project's services.
+      required:
+      - id
+      - canCreate
+      - items
+      - errors
+      properties:
+        canCreate:
+          $ref: "#/components/schemas/AccessReview"
+          description: Whether the person may create a `ScaledObject` in the project.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the `ScaledObject`s could not be read: `404 NotFound` when the cluster does not serve
+              them, the refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The objects that do not read, so their rules are not known.
+        id:
+          type: string
+          description: "`projects/{project}/scaling`."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScalingRule"
+          description: The rules, by workload.
     ProjectStorage:
       type: object
       description: A project's storage.
@@ -22363,6 +22607,15 @@ components:
         pod:
           type: string
           description: The pod.
+    ProtectionState:
+      type: string
+      description: How one step of the protection goes.
+      enum:
+      - works
+      - waiting
+      - stopped
+      - "off"
+      - unknown
     Provenance:
       type: object
       description: Which tool manages an object, if any.
@@ -24000,6 +24253,96 @@ components:
         name:
           type: string
           description: The pod's name.
+    ScaleTrigger:
+      type: object
+      description: One trigger, whole, so that writing it back loses nothing.
+      required:
+      - type
+      - metadata
+      properties:
+        authenticationRef:
+          oneOf:
+          - $ref: "#/components/schemas/TriggerAuthenticationRef"
+            description: Where its credentials are.
+          - type: "null"
+        metadata:
+          type: object
+          description: The scaler's settings.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        metricType:
+          type:
+          - string
+          - "null"
+          description: "`Utilization`, `AverageValue` or `Value`."
+        name:
+          type:
+          - string
+          - "null"
+          description: Its name.
+        type:
+          type: string
+          description: "The scaler: `cron`, `cpu`, `rabbitmq`, …."
+        useCachedMetrics:
+          type:
+          - boolean
+          - "null"
+          description: Whether the metric is read once for each polling interval.
+    ScalingRule:
+      type: object
+      description: How KEDA scales one workload.
+      required:
+      - workload
+      - name
+      - minimum
+      - maximum
+      - triggers
+      - state
+      properties:
+        idle:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The replicas while no trigger is active, when they are not `minimum`.
+        maximum:
+          type: integer
+          format: int32
+          description: The most replicas.
+        message:
+          type:
+          - string
+          - "null"
+          description: Why it does not, in KEDA's words.
+        minimum:
+          type: integer
+          format: int32
+          description: The fewest replicas while a trigger is active.
+        name:
+          type: string
+          description: The `ScaledObject`'s name.
+        state:
+          $ref: "#/components/schemas/ScalingState"
+          description: Whether it works.
+        triggers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScaleTrigger"
+          description: What asks for replicas, as the object has them.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: The workload.
+    ScalingState:
+      type: string
+      description: Whether KEDA scales a workload by its rule now.
+      enum:
+      - pending
+      - active
+      - idle
+      - paused
+      - failed
     SeaweedAccessKey:
       type: object
       description: An access key of the store, from an `S3Credentials`.
@@ -24304,6 +24647,25 @@ components:
         value:
           type: string
           description: "The value: text as is, binary data as base64."
+    SeenAttack:
+      type: object
+      description: An attack that CrowdSec saw.
+      required:
+      - address
+      - scenario
+      properties:
+        address:
+          type: string
+          description: The address it came from.
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When CrowdSec reported it.
+        scenario:
+          type: string
+          description: The scenario it matched.
     ServerFrame:
       oneOf:
       - type: object
@@ -26027,6 +26389,20 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
+    TriggerAuthenticationRef:
+      type: object
+      description: The `TriggerAuthentication` or `ClusterTriggerAuthentication` of a trigger.
+      required:
+      - name
+      properties:
+        kind:
+          type:
+          - string
+          - "null"
+          description: Its kind; `TriggerAuthentication` when left out.
+        name:
+          type: string
+          description: Its name.
     TrustedHostKey:
       type: object
       description: A host key a deploy key's Secret trusts.

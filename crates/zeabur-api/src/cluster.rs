@@ -61,6 +61,7 @@ pub mod component_health;
 pub mod component_users;
 pub mod components;
 pub mod config_reload;
+pub mod crowdsec;
 pub(crate) mod disks;
 pub mod github_app;
 pub(crate) mod health;
