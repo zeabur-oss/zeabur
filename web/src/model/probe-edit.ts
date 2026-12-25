@@ -120,6 +120,35 @@ export function probeProblems(values: ProbeValues) {
   }
 }
 
+const changed = (before: ProbeValues, after: ProbeValues, key: keyof ProbeValues) =>
+  after[key].trim() !== before[key].trim()
+
+/** What the edit says of how the check is made: all of it for a new handler. */
+function handlerEdit(
+  before: ProbeValues,
+  after: ProbeValues,
+  handler: Schemas.ProbeHandler,
+): Schemas.ProbeRequest {
+  const other = handler !== before.handler
+  const edited = (key: keyof ProbeValues) => other || changed(before, after, key)
+  const set: Schemas.ProbeRequest = other ? { handler } : {}
+  if (handler === "Exec") {
+    if (edited("command")) set.command = splitWords(after.command)
+    return set
+  }
+  if (edited("port")) set.port = Number(after.port)
+  if (handler === "HTTPGet" && edited("path")) set.path = after.path.trim() || "/"
+  return set
+}
+
+/** The timings that changed; a cleared one goes back to its default. */
+function timingEdit(before: ProbeValues, after: ProbeValues): Schemas.ProbeRequest {
+  const set: Schemas.ProbeRequest = {}
+  for (const key of ["periodSeconds", "failureThreshold"] as const)
+    if (changed(before, after, key)) set[key] = Number(after[key].trim() || probeDefaults[key])
+  return set
+}
+
 /** The edit from `before` to `after`, with only the fields that changed: `set` is `null` for a
  * check that is turned off. `undefined` when nothing changed. */
 export function probeEdit(
@@ -127,18 +156,10 @@ export function probeEdit(
   after: ProbeValues,
 ): { set: Schemas.ProbeRequest | null } | undefined {
   const { handler } = after
-  const other = handler !== before.handler
-  if (handler === "none") return other ? { set: null } : undefined
-  const changed = (key: keyof ProbeValues) => after[key].trim() !== before[key].trim()
-  const set: Schemas.ProbeRequest = {}
-  if (other) set.handler = handler
-  if (handler === "Exec") {
-    if (other || changed("command")) set.command = splitWords(after.command)
-  } else {
-    if (other || changed("port")) set.port = Number(after.port)
-    if (handler === "HTTPGet" && (other || changed("path"))) set.path = after.path.trim() || "/"
+  if (handler === "none") return before.handler === "none" ? undefined : { set: null }
+  const set = {
+    ...handlerEdit(before, after, handler),
+    ...timingEdit(before, after),
   }
-  for (const key of ["periodSeconds", "failureThreshold"] as const)
-    if (changed(key)) set[key] = Number(after[key].trim() || probeDefaults[key])
   return Object.keys(set).length > 0 ? { set } : undefined
 }

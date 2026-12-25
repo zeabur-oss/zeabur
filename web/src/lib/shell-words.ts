@@ -6,29 +6,26 @@ const quoted = (word: string) =>
 
 export const joinWords = (words: readonly string[]) => words.map(quoted).join(" ")
 
+// The next piece of a line: space, an escape, a quoted string, a quote left open or plain text.
+const piece = /(\s+)|\\([\s\S])|'([^']*)'|"((?:\\[\s\S]|[^\\"])*)"|(['"])|[^\s'"\\]+|\\/g
+
+/** Between double quotes, a backslash escapes only these; before a line break, both go. */
+const unescaped = (text: string) =>
+  text.replace(/\\([\\"$`\n])/g, (_, char: string) => (char === "\n" ? "" : char))
+
 /** The arguments of `line`; `undefined` while a quote is not closed. */
 export function splitWords(line: string): string[] | undefined {
   const words: string[] = []
   let word: string | undefined
-  let quote = ""
-  for (let i = 0; i < line.length; i++) {
-    const char = line.charAt(i)
-    const next = line.charAt(i + 1)
-    if (char === "\\" && next && (!quote || (quote === '"' && '"\\$`\n'.includes(next)))) {
-      if (next !== "\n") word = (word ?? "") + next
-      i++
-    } else if (char === quote) {
-      quote = ""
-    } else if (!quote && (char === '"' || char === "'")) {
-      quote = char
-      word ??= ""
-    } else if (!quote && /\s/.test(char)) {
+  for (const [plain, space, escaped, single, double, open] of line.matchAll(piece)) {
+    if (open) return undefined
+    if (space) {
       if (word !== undefined) words.push(word)
       word = undefined
-    } else {
-      word = (word ?? "") + char
+    } else if (escaped !== "\n") {
+      const quoted = double === undefined ? single : unescaped(double)
+      word = (word ?? "") + (escaped ?? quoted ?? plain)
     }
   }
-  if (quote) return undefined
   return word === undefined ? words : [...words, word]
 }

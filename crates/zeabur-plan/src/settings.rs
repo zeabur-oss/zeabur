@@ -785,10 +785,6 @@ impl<'a> Planner<'a> {
 
     // ── Probes and compute ───────────────────────────────────────────────────────────────────
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn probe(
         &mut self,
         reference: &WorkloadRef,
@@ -910,11 +906,6 @@ impl<'a> Planner<'a> {
         self.patch(index, vec![operation])
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn resources(
         &mut self,
         reference: &WorkloadRef,

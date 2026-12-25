@@ -11,7 +11,7 @@ mod tests {
     use serde_json::{Value, from_value, json};
     use zeabur_graph::Snapshot;
     use zeabur_plan::json::apply_patch;
-    use zeabur_plan::{Input, PlanError, Write, plan};
+    use zeabur_plan::{Input, PlanError, PlanRequest, Write, plan};
 
     const CONTAINER: &str = "/spec/template/spec/containers/0";
 
@@ -55,20 +55,37 @@ mod tests {
         })
     }
 
-    /// What the write of `change` leaves in the cluster.
-    fn written(mut change: Value) -> Result<Value, PlanError> {
-        change["workload"] = json!({"kind": "Deployment", "name": "web"});
-        let snapshot = Snapshot {
+    /// A namespace that holds the Deployment.
+    fn snapshot() -> Snapshot {
+        Snapshot {
             namespace: "shop".to_owned(),
             deployments: vec![from_value(web()).unwrap()],
             ..Snapshot::default()
-        };
-        let request = from_value(json!({"changes": [change]})).unwrap();
-        let plan = plan(Input::new(&snapshot, "2026-10-23T00:00:00Z"), &request)?;
+        }
+    }
+
+    /// The request for `change` of the Deployment.
+    fn requested(mut change: Value) -> PlanRequest {
+        change["workload"] = json!({"kind": "Deployment", "name": "web"});
+        from_value(json!({"changes": [change]})).unwrap()
+    }
+
+    /// The Deployment with `operations` applied to it.
+    fn patched(operations: &[Value]) -> Value {
+        apply_patch(&web(), operations).unwrap()
+    }
+
+    /// What the write of `change` leaves in the cluster.
+    fn written(change: Value) -> Result<Value, PlanError> {
+        let input = snapshot();
+        let plan = plan(
+            Input::new(&input, "2026-10-23T00:00:00Z"),
+            &requested(change),
+        )?;
         let Write::Patch { operations } = &plan.objects[0].write else {
             panic!("the Deployment is patched");
         };
-        Ok(apply_patch(&web(), operations).unwrap())
+        Ok(patched(operations))
     }
 
     /// The stored Deployment with each value set at its place in the container.
