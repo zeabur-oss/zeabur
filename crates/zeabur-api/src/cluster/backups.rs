@@ -40,6 +40,7 @@ use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::is_ca_bundle;
 use zeabur_model::{AccessReview, Health, Listed, PodSecurityLevel};
@@ -61,6 +62,7 @@ use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::notifications::Notice;
 use crate::projects::backups::{BackupProvider, provider};
+use crate::services::cron;
 use crate::writes::{ClusterWrite, Sealer, WriteTarget};
 
 /// Velero's API group.
@@ -122,7 +124,8 @@ pub enum VerdictState {
     /// Velero is not installed.
     NotInstalled,
     /// A location, schedule or backup list could not be read, or an object in it does not match
-    /// its definition, so what the others say may not be the whole truth. `error` says why.
+    /// its definition, so what the others say may not be the whole truth: `error` says why. Or
+    /// Zeabur does not work out the times of `schedule`, so it may have missed some.
     Unknown,
     /// There is no main location: none is the default and none is named `default`.
     NoLocation,
@@ -132,13 +135,17 @@ pub enum VerdictState {
     NoSchedule,
     /// Every schedule is paused.
     Paused,
+    /// Velero refused an active schedule, which then makes no backups. `reason` says why.
+    ScheduleRefused,
+    /// An active schedule made no backup at two of its times or more.
+    Missed,
     /// A schedule runs, and no backup has finished yet.
     Waiting,
     /// The newest backup failed, or failed for some items.
     Failed,
     /// A backup is running.
     Running,
-    /// The newest backup succeeded.
+    /// The newest backup succeeded, and every active schedule makes its backups.
     Ok,
 }
 
@@ -155,10 +162,17 @@ pub struct Verdict {
     /// and `ok`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
+    /// The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
     /// For `failed` and `locationUnavailable`: when the first backup of the current run of
-    /// failures started. Absent when none has failed yet.
+    /// failures started. Absent when none has failed yet. For `missed`: the first time without a
+    /// backup.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<Timestamp>,
+    /// Velero's own words, for `scheduleRefused`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     /// Why the state is `unknown`: the read that failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Status>,
@@ -171,7 +185,10 @@ impl Verdict {
             VerdictState::NoLocation | VerdictState::NoSchedule | VerdictState::Unknown => {
                 Health::Warn
             }
-            VerdictState::LocationUnavailable | VerdictState::Failed => Health::Fail,
+            VerdictState::LocationUnavailable
+            | VerdictState::ScheduleRefused
+            | VerdictState::Missed
+            | VerdictState::Failed => Health::Fail,
             VerdictState::Waiting | VerdictState::Running => Health::Progress,
             VerdictState::Ok => Health::Ok,
         };
@@ -179,7 +196,9 @@ impl Verdict {
             state,
             health,
             backup: None,
+            schedule: None,
             since: None,
+            reason: None,
             error: None,
         }
     }
@@ -193,7 +212,8 @@ impl Verdict {
     }
 
     /// The verdict over what Velero holds: the main location first, then the schedules, then
-    /// the newest backup. A running backup counts even while every schedule is paused.
+    /// the newest backup. A schedule that makes no backups comes before them. A running backup
+    /// counts even while every schedule is paused.
     fn read(
         locations: &[v::Location],
         schedules: &[v::ScheduleView],
@@ -211,6 +231,9 @@ impl Verdict {
         if schedules.is_empty() {
             return Self::of(VerdictState::NoSchedule);
         }
+        if let Some(stopped) = Self::stopped(schedules) {
+            return stopped;
+        }
         let latest = backups.iter().find(|b| b.outcome != Outcome::Unknown);
         let about = |state| Self {
             backup: latest.map(|b| b.name.clone()),
@@ -224,8 +247,40 @@ impl Verdict {
                 since: failing_since(backups),
                 ..about(VerdictState::Failed)
             },
-            Some(_) => about(VerdictState::Ok),
+            Some(_) => schedules
+                .iter()
+                .find(|s| !s.paused && s.timing == v::Timing::Unknown)
+                .map_or_else(
+                    || about(VerdictState::Ok),
+                    |s| Self {
+                        schedule: Some(s.name.clone()),
+                        ..Self::of(VerdictState::Unknown)
+                    },
+                ),
         }
+    }
+
+    /// The verdict when an active one of `schedules` makes no backups: Velero refused it, or it
+    /// missed its times.
+    fn stopped(schedules: &[v::ScheduleView]) -> Option<Self> {
+        let active = || schedules.iter().filter(|s| !s.paused);
+        let refused = active()
+            .find(|s| !s.validation_errors.is_empty())
+            .map(|s| Self {
+                schedule: Some(s.name.clone()),
+                reason: Some(s.validation_errors.join("; ")),
+                ..Self::of(VerdictState::ScheduleRefused)
+            });
+        refused.or_else(|| {
+            active().find_map(|s| match s.timing {
+                v::Timing::Missed { since } => Some(Self {
+                    schedule: Some(s.name.clone()),
+                    since: Some(since),
+                    ..Self::of(VerdictState::Missed)
+                }),
+                v::Timing::OnTime | v::Timing::Unknown => None,
+            })
+        })
     }
 }
 
@@ -247,11 +302,11 @@ fn failing_since(backups: &[v::BackupView]) -> Option<Timestamp> {
 }
 
 /// When the next backup of `schedules` runs after `now`; `None` when an active one runs at times
-/// other than once a day or a week.
+/// other than once a day or a week. One that Velero refused never runs.
 fn next_run(schedules: &[v::ScheduleView], now: Timestamp) -> Option<Timestamp> {
     schedules
         .iter()
-        .filter(|s| !s.paused)
+        .filter(|s| !s.paused && s.validation_errors.is_empty())
         .map(|s| Time::of_cron(&s.cron)?.next_after(now))
         .collect::<Option<Vec<_>>>()?
         .into_iter()
@@ -876,7 +931,9 @@ pub(crate) async fn get(
         ]
     };
     let mut backups = match velero_namespace(cluster).await? {
-        Velero::In(namespace) => read_velero(cluster, &namespace, providers).await?,
+        Velero::In(namespace) => {
+            read_velero(cluster, &namespace, providers, (state.clock)()).await?
+        }
         Velero::Several(namespaces) => return Err(several_veleros(&namespaces)),
         Velero::NotInstalled(error) | Velero::Refused(error) => {
             unread(None, error.clone(), providers(Some(error)))
@@ -895,6 +952,7 @@ async fn read_velero(
     cluster: &dyn Cluster,
     namespace: &str,
     providers: impl Fn(Option<Status>) -> Vec<BackupProvider>,
+    now: Timestamp,
 ) -> Result<ClusterBackups, ApiError> {
     let within = Some(namespace);
     let Some(schedules) = reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, within).await?
@@ -940,7 +998,11 @@ async fn read_velero(
         .objects
         .iter()
         .map(|s| {
-            let mut view = v::schedule(s, &readable_locations, &listed);
+            // Velero reads the times in its server's clock, which is UTC unless set otherwise.
+            let timing = v::Timing::of(s, now, |after| {
+                cron::next(&s.spec.schedule, &TimeZone::UTC, after)
+            });
+            let mut view = v::schedule(s, &readable_locations, &listed, timing);
             let found = readable_locations
                 .iter()
                 .any(|l| Some(&l.name) == view.location.as_ref());
@@ -974,7 +1036,7 @@ async fn read_velero(
         next_run: schedules
             .error()
             .is_none()
-            .then(|| next_run(&readable_schedules, Timestamp::now()))
+            .then(|| next_run(&readable_schedules, now))
             .flatten(),
         notice: Notice::default(),
         error: None,

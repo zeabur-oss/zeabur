@@ -63,17 +63,42 @@ function Line({ health, children }: { health: Health; children: ReactNode }) {
   )
 }
 
+/** The data the plan loses. */
+export function DataLosses({
+  preview,
+  warnedClaims = [],
+}: {
+  preview?: Preview | null
+  /** Deleted claims a plan warning already describes, with the volume's reclaim policy. */
+  warnedClaims?: string[]
+}) {
+  const t = useT()
+  const losses = (preview?.dataLoss ?? []).filter(
+    (loss) => !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
+  )
+  if (losses.length === 0) return null
+  return (
+    <ul className="flex flex-col gap-1.5" aria-label={t("preview.dataLoss")}>
+      {losses.map((loss) => (
+        <Line key={JSON.stringify(loss)} health="fail">
+          {lossText(t, loss)}
+        </Line>
+      ))}
+    </ul>
+  )
+}
+
 /** What the plan does to running pods beyond what its sentences or rows already say. */
 export function PlanPreview({
   preview,
-  warnedClaims = [],
+  warnedClaims,
   said = [],
   rollouts: showRollouts = true,
   removals: showRemovals = true,
   saidIn = [],
 }: {
   preview: Preview
-  /** Deleted claims a plan warning already describes, with the volume's reclaim policy. */
+  /** See {@link DataLosses}. */
   warnedClaims?: string[]
   /** Workloads the sentences already speak of; their rollout is not said again. */
   said?: readonly Schemas.WorkloadRef[]
@@ -108,9 +133,6 @@ export function PlanPreview({
       ]
     : []
   const removals = showRemovals ? preview.removals : []
-  const dataLoss = preview.dataLoss.filter(
-    (loss) => !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
-  )
   return (
     <div className="flex flex-col gap-3 empty:hidden">
       {(
@@ -149,15 +171,7 @@ export function PlanPreview({
           </section>
         ) : null,
       )}
-      {dataLoss.length > 0 ? (
-        <ul className="flex flex-col gap-1.5" aria-label={t("preview.dataLoss")}>
-          {dataLoss.map((loss) => (
-            <Line key={JSON.stringify(loss)} health="fail">
-              {lossText(t, loss)}
-            </Line>
-          ))}
-        </ul>
-      ) : null}
+      <DataLosses preview={preview} warnedClaims={warnedClaims} />
       {removals.length > 0 ? (
         <ul className="flex flex-col gap-1.5" aria-label={t("preview.removals")}>
           {removals.map((r) => (

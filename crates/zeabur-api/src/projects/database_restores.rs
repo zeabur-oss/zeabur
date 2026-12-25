@@ -19,6 +19,7 @@ use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_modules::backups::Location;
 use zeabur_modules::database_restore::{KeptSecret, NoPoint, Point, copy};
 use zeabur_modules::database_standing::standing;
 use zeabur_modules::databases::Engine;
@@ -87,6 +88,14 @@ pub(crate) async fn restore(
             &project,
             &format!("finished backup {backup} of database {name}"),
         ),
+        NoPoint::Elsewhere(Location {
+            destination,
+            endpoint,
+        }) => refused(format!(
+            "This backup of database {name} is in {destination} at {}, and the database now keeps \
+             its backups in another place. Set its backups to that place again, then restore it.",
+            endpoint.as_deref().unwrap_or("the default endpoint")
+        )),
         NoPoint::OutsideRange(at) => {
             refused(format!("The backups of database {name} do not reach {at}."))
         }

@@ -12,6 +12,12 @@
 //! either; a move of one object copies it and deletes the old key [s3-copy]. Folders are neither
 //! moved nor copied.
 //!
+//! A write that is not to replace an object carries `If-None-Match: *`, and the delete that ends a
+//! move carries `If-Match` with the version that was there before the copy [s3-conditional], so
+//! neither takes what another client writes meanwhile. `SeaweedFS` checks an upload's condition
+//! from 3.97 on, and those of a copy and a delete from 4.18 on. An older one ignores them, so
+//! Zeabur also looks for the object before it writes.
+//!
 //! An upload streams through the server. An object larger than [`PART`] bytes goes to the gateway
 //! in parts of that size [s3-multipart], so the server holds at most one part of an upload. An
 //! upload that does not end, also when the client goes away, is aborted, so the gateway keeps no
@@ -20,6 +26,7 @@
 //! [s3-folders]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-folders.html
 //! [s3-delete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
 //! [s3-copy]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html
+//! [s3-conditional]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-requests.html
 //! [s3-multipart]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html
 
 use std::sync::Arc;
@@ -30,7 +37,7 @@ use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use futures_util::TryStreamExt as _;
-use rusty_s3::S3Action as _;
+use rusty_s3::S3Action;
 use rusty_s3::actions::{
     AbortMultipartUpload, CompleteMultipartUpload, CreateMultipartUpload, DeleteObject,
     DeleteObjects, DeleteObjectsResponse, GetObject, HeadObject, ListObjectsV2,
@@ -47,7 +54,7 @@ use crate::cluster::s3::{Failed, Forward, Gateway, Keys, MAX_ANSWER, Route, Said
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::pods::files::disposition;
+use crate::pods::files::{disposition, refuse};
 use crate::projects::backups::read_all;
 use crate::settings::ServiceAddress;
 
@@ -197,6 +204,8 @@ pub(crate) struct BucketParams {
     after: Option<String>,
     /// Shows an image in the page instead of downloading it.
     inline: Option<bool>,
+    /// An upload replaces the object that has the key.
+    replace: Option<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -205,6 +214,7 @@ struct Query {
     prefix: String,
     after: Option<String>,
     inline: bool,
+    replace: bool,
 }
 
 impl Query {
@@ -216,6 +226,7 @@ impl Query {
                 "prefix" => parsed.prefix = value.into_owned(),
                 "after" if !value.is_empty() => parsed.after = Some(value.into_owned()),
                 "inline" => parsed.inline = value == "true",
+                "replace" => parsed.replace = value == "true",
                 _ => {}
             }
         }
@@ -258,6 +269,14 @@ fn bad(detail: &str) -> ApiError {
     ApiError::from(Problem::new(Kind::BadRequest, detail))
 }
 
+/// What `HeadObject` says of an object.
+struct Head {
+    size: u64,
+    content_type: Option<String>,
+    /// Its version, as `If-Match` takes it.
+    etag: Option<String>,
+}
+
 /// A bucket of a store, at its gateway.
 struct Place {
     gateway: Gateway,
@@ -294,13 +313,36 @@ impl Place {
             .await
     }
 
-    /// The size and `Content-Type` of the object `key`.
-    async fn head(&self, key: &str) -> Result<(u64, Option<String>), Failed> {
+    async fn head(&self, key: &str) -> Result<Head, Failed> {
         let head = HeadObject::new(&self.gateway.bucket, Some(&self.gateway.keys), key);
         let (headers, _) = self.gateway.read(Signed::new(head), Vec::new()).await?;
         let size = length_of(&headers)
             .ok_or_else(|| Failed::Garbled("the answer has no Content-Length".to_owned()))?;
-        Ok((size, content_type(&headers)))
+        Ok(Head {
+            size,
+            content_type: content_type(&headers),
+            etag: etag(&headers),
+        })
+    }
+
+    /// Refused when the bucket has an object `key`.
+    async fn free(&self, key: &str) -> Result<(), ApiError> {
+        match self.head(key).await {
+            Ok(_) => Err(self.taken(key)),
+            // Only a definite "not found" frees the name; any other answer could hide an object
+            // the write would replace.
+            Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => Ok(()),
+            Err(e) => Err(self.refused(&format!("object {key}"))(e)),
+        }
+    }
+
+    fn taken(&self, key: &str) -> ApiError {
+        refuse(
+            Kind::Conflict,
+            &format!("Bucket {} already has an object {key}.", self.bucket),
+            "exists",
+            &[("path", key)],
+        )
     }
 }
 
@@ -572,12 +614,26 @@ fn s3_problem(error: &Failed, bucket: &str, what: &str) -> ApiError {
     Problem::new(kind, detail.trim_end_matches([' ', ':']).to_owned()).into()
 }
 
+/// Whether the gateway refused a request because its `If-Match` or `If-None-Match` did not hold.
+fn unmet(error: &Failed) -> bool {
+    matches!(error, Failed::Refused { status, said }
+        if *status == StatusCode::PRECONDITION_FAILED || said.code == "PreconditionFailed")
+}
+
 /// The `Content-Type` a request or an answer gives the object, if it gives a valid one.
 fn content_type(headers: &HeaderMap) -> Option<String> {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .filter(|t| !t.is_empty() && t.len() <= 255)
+        .map(str::to_owned)
+}
+
+/// The `ETag` of an answer.
+fn etag(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::ETAG)
+        .and_then(|v| v.to_str().ok())
         .map(str::to_owned)
 }
 
@@ -767,7 +823,9 @@ pub(crate) async fn preview(
     let key = query.key()?;
     let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
     let refused = place.refused(&format!("object {key}"));
-    let (size, content_type) = place.head(key).await.map_err(&refused)?;
+    let Head {
+        size, content_type, ..
+    } = place.head(key).await.map_err(&refused)?;
     let too_large = size > MAX_PREVIEW;
     let image = !too_large && image_of(content_type.as_deref()).is_some();
     let text = if too_large || image {
@@ -802,15 +860,17 @@ pub(crate) async fn preview(
     }))
 }
 
-/// Uploads an object, replacing one with its key. An object larger than [`PART`] bytes goes to
-/// the gateway in parts.
+/// Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
+/// `replace=true`.
+///
+/// An object larger than [`PART`] bytes goes to the gateway in parts.
 #[utoipa::path(put, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/object",
     tag = "projects", operation_id = "uploadBucketObject",
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
            ("bucket" = String, Path), BucketParams),
     request_body(content = Vec<u8>, content_type = "application/octet-stream"),
     responses((status = 204, description = "Written"),
-              Problems<400>, Problems<403>, Problems<404>, Problems<503>))]
+              Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
 pub(crate) async fn upload(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -822,11 +882,15 @@ pub(crate) async fn upload(
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
     let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    if !query.replace {
+        place.free(key).await?;
+    }
     let refused = place.refused(&format!("the upload of {key}"));
     let mut upload = Upload {
-        gateway: place.gateway,
+        gateway: place.gateway.clone(),
         key: key.to_owned(),
         content_type: content_type(&headers),
+        replace: query.replace,
         held: Held::default(),
         started: None,
     };
@@ -834,7 +898,7 @@ pub(crate) async fn upload(
     loop {
         match body.try_next().await {
             Ok(Some(chunk)) => upload.write(chunk).await.map_err(&refused)?,
-            Ok(None) => break upload.close().await.map_err(&refused)?,
+            Ok(None) => break,
             Err(e) => {
                 return Err(bad(&format!(
                     "The upload of {key} stopped before its end: {e}"
@@ -842,7 +906,21 @@ pub(crate) async fn upload(
             }
         }
     }
+    upload.close().await.map_err(|e| {
+        if unmet(&e) {
+            place.taken(key)
+        } else {
+            refused(e)
+        }
+    })?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lets `action` write only a key that has no object, unless it is to `replace` one.
+fn only_new<'a>(action: &mut impl S3Action<'a>, replace: bool) {
+    if !replace {
+        action.headers_mut().insert("if-none-match", "*");
+    }
 }
 
 /// The bytes of an upload not yet sent.
@@ -888,6 +966,7 @@ struct Upload {
     gateway: Gateway,
     key: String,
     content_type: Option<String>,
+    replace: bool,
     held: Held,
     started: Option<Started>,
 }
@@ -938,12 +1017,14 @@ impl Upload {
             if let Some(kind) = &self.content_type {
                 put.headers_mut().insert("content-type", kind.clone());
             }
+            only_new(&mut put, self.replace);
             return self.gateway.read(Signed::new(put), rest).await.map(drop);
         };
         let gateway = self.gateway.clone();
         let key = std::mem::take(&mut self.key);
+        let replace = self.replace;
         let closing = tokio::spawn(async move {
-            let completed = complete(&gateway, &key, &mut started, rest).await;
+            let completed = complete(&gateway, &key, &mut started, rest, replace).await;
             if completed.is_err() {
                 abort(&gateway, &key, &started.id).await;
             }
@@ -987,11 +1068,7 @@ async fn send_part(
         &started.id,
     );
     let (headers, _) = gateway.read(Signed::new(send), part).await?;
-    headers
-        .get(header::ETAG)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned)
-        .ok_or_else(|| Failed::Garbled("the answer to a part has no ETag".to_owned()))
+    etag(&headers).ok_or_else(|| Failed::Garbled("the answer to a part has no ETag".to_owned()))
 }
 
 /// Sends the last part of `started`, then completes it.
@@ -1000,18 +1077,20 @@ async fn complete(
     key: &str,
     started: &mut Started,
     rest: Vec<Bytes>,
+    replace: bool,
 ) -> Result<(), Failed> {
     if !rest.is_empty() {
         let tag = send_part(gateway, key, started, rest).await?;
         started.tags.push(tag);
     }
-    let complete = CompleteMultipartUpload::new(
+    let mut complete = CompleteMultipartUpload::new(
         &gateway.bucket,
         Some(&gateway.keys),
         key,
         &started.id,
         started.tags.iter().map(String::as_str),
     );
+    only_new(&mut complete, replace);
     let signed = Signed::new(complete.clone());
     let body = complete.body();
     let (_, answer) = gateway.read(signed, vec![body.into()]).await?;
@@ -1071,7 +1150,8 @@ pub(crate) async fn make_folder(
 }
 
 /// Moves or renames one object: copies it to the new key, then deletes the old one. An object that
-/// has the key `to` is a `409`, or is replaced with `replace`.
+/// has the key `to` is a `409` (`files.exists`), or is replaced with `replace`. One that changes
+/// during the move stays, and is a `409` (`files.changed`).
 ///
 /// It answers when both are done.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/moves",
@@ -1089,22 +1169,40 @@ pub(crate) async fn move_object(
 ) -> Result<StatusCode, ApiError> {
     transfer_valid(&request)?;
     let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    let BucketTransfer { from, to, .. } = &request;
+    let refused = place.refused(&format!("object {from}"));
+    let version = place
+        .head(from)
+        .await
+        .and_then(|head| {
+            head.etag
+                .ok_or_else(|| Failed::Garbled("the answer has no ETag".to_owned()))
+        })
+        .map_err(&refused)?;
     copy(&place, &request).await?;
-    let delete = DeleteObject::new(
-        &place.gateway.bucket,
-        Some(&place.gateway.keys),
-        &request.from,
-    );
+    let mut delete = DeleteObject::new(&place.gateway.bucket, Some(&place.gateway.keys), from);
+    delete.headers_mut().insert("if-match", version);
     place
         .gateway
         .read(Signed::new(delete), Vec::new())
         .await
-        .map_err(place.refused(&format!("object {}", request.from)))?;
+        .map_err(|e| {
+            if unmet(&e) {
+                refuse(
+                    Kind::Conflict,
+                    &format!("{from} changed during the move, so it was not deleted. The version that was moved is at {to}."),
+                    "changed",
+                    &[("path", from), ("to", to)],
+                )
+            } else {
+                refused(e)
+            }
+        })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
-/// with `replace`.
+/// Copies one object inside its bucket. An object that has the key `to` is a `409`
+/// (`files.exists`), or is replaced with `replace`.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/copies",
     tag = "projects", operation_id = "copyBucketObject",
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
@@ -1136,22 +1234,7 @@ fn transfer_valid(request: &BucketTransfer) -> Result<(), ApiError> {
 
 async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     if !request.replace {
-        match place.head(&request.to).await {
-            Ok(_) => {
-                return Err(Problem::new(
-                    Kind::Conflict,
-                    format!(
-                        "Bucket {} already has an object {}.",
-                        place.bucket, request.to
-                    ),
-                )
-                .into());
-            }
-            // Only a definite "not found" frees the name; any other answer could hide an object
-            // the copy would overwrite.
-            Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => {}
-            Err(e) => return Err(place.refused(&format!("object {}", request.to))(e)),
-        }
+        place.free(&request.to).await?;
     }
     let refused = place.refused(&format!("object {}", request.from));
     // `x-amz-copy-source` is `/<bucket>/<key>`, URL-encoded [s3-copy]: the path of the source's
@@ -1164,13 +1247,20 @@ async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     );
     copy.headers_mut()
         .insert("x-amz-copy-source", source.path().to_owned());
-    let (_, answer) = place
+    only_new(&mut copy, request.replace);
+    place
         .gateway
         .read(Signed::new(copy).wait(COPY_TIME), Vec::new())
         .await
-        .map_err(&refused)?;
-    // S3 can answer a copy that fails with 200 and an `<Error>` [s3-copy].
-    refused_in(&answer).map_err(refused)
+        // S3 can answer a copy that fails with 200 and an `<Error>` [s3-copy].
+        .and_then(|(_, answer)| refused_in(&answer))
+        .map_err(|e| {
+            if unmet(&e) {
+                place.taken(&request.to)
+            } else {
+                refused(e)
+            }
+        })
 }
 
 /// Deletes an object (`key`) or a folder and everything under it (`prefix`).

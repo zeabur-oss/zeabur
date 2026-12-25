@@ -112,7 +112,7 @@ impl Query {
     }
 }
 
-fn refuse(kind: Kind, detail: &str, key: &str, params: &[(&str, &str)]) -> ApiError {
+pub(crate) fn refuse(kind: Kind, detail: &str, key: &str, params: &[(&str, &str)]) -> ApiError {
     ApiError::from(files::browse::refuse(kind, detail, key, params))
 }
 
@@ -280,6 +280,22 @@ fn file_problem(
             "tooLong",
             &[("path", at)],
         ),
+        FileError::Left { error, at: left } => {
+            let key = if matches!(*error, FileError::TooLong(_)) {
+                "stillWriting"
+            } else {
+                "left"
+            };
+            let left: Vec<&str> = left.iter().map(FilePath::as_str).collect();
+            let left = left.join(", ");
+            let message = error.to_string();
+            refuse(
+                Kind::Conflict,
+                &format!("The replacement of {at} did not end ({message}). See what is at {left}."),
+                key,
+                &[("path", at), ("left", &left), ("message", &message)],
+            )
+        }
         FileError::Protocol(message) => ApiError::from(Problem::new(
             Kind::Internal,
             format!("The container answered something unexpected: {message}"),
@@ -906,13 +922,22 @@ async fn transfer(
             .await
             .map_err(|e| place.problem(e, &from))?;
     }
-    files::transfer(place.target(), how, &source, &real_to, request.replace)
-        .await
-        .map_err(|e| place.problem(e, &to))?;
+    // Its own task, so a dropped request cannot stop a replacement halfway.
+    let transfer = tokio::spawn(async move {
+        files::transfer(place.target(), how, &source, &real_to, request.replace)
+            .await
+            .map_err(|e| place.problem(e, &to))
+    });
+    transfer.await.map_err(|e| {
+        ApiError::from(Problem::new(
+            Kind::Internal,
+            format!("The move or copy stopped: {e}"),
+        ))
+    })??;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Deletes a file, or a folder with everything in it.
+/// Deletes a file, or a folder with everything in it. One that is already gone counts as deleted.
 #[utoipa::path(delete, path = "/api/v1/projects/{project}/pods/{pod}/files/entries", tag = "pods",
     operation_id = "deleteFile",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
@@ -932,19 +957,6 @@ pub(crate) async fn delete(
     let [real] = real_places(&mut place, Follow::Write, [&path]).await?;
     place.movable(&real)?;
     place.certain()?;
-    if files::stat(place.target(), &real)
-        .await
-        .map_err(|e| place.problem(e, &path))?
-        .is_none()
-    {
-        return Err(place.problem(
-            FileError::Failed {
-                failure: Failure::NotFound,
-                message: "No such file or directory".to_owned(),
-            },
-            &path,
-        ));
-    }
     files::remove(place.target(), &real)
         .await
         .map_err(|e| place.problem(e, &path))?;

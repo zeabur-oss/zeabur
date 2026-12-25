@@ -1,6 +1,6 @@
 // What an apply that stopped had done, from the members the server sends with its problem, never
 // from the wording of `detail`.
-import type { Problem, Schemas } from "@/api/client"
+import { ApiError, toProblem, type Problem, type Schemas } from "@/api/client"
 
 type Written = Schemas.AppliedObject
 type Named = Pick<Schemas.PlanTarget, "apiVersion" | "kind" | "name">
@@ -20,6 +20,29 @@ export function effectsOf(problem: Problem): Effects | undefined {
   const uncertain = problem.unknown ?? undefined
   if (done.length === 0 && !uncertain) return undefined
   return { done, uncertain, refused: uncertain ? undefined : problem.failed?.object }
+}
+
+/** How an apply ended:
+ * - `done`: every write is made.
+ * - `stopped`: some writes are made, or one may be; the problem says which.
+ * - `refused`: nothing is written.
+ * - `changed`: nothing is written, because the project moved on after the review.
+ * - `unknown`: no answer came, so nothing says what is written. */
+export type Ending = { end: "done"; applied: Schemas.Applied[] } | Unfinished
+
+export interface Unfinished {
+  end: "stopped" | "refused" | "changed" | "unknown"
+  problem: Problem
+}
+
+/** How an apply ended whose request failed with `error`. */
+export function unfinished(error: unknown): Unfinished {
+  const problem = toProblem(error)
+  if (effectsOf(problem)) return { end: "stopped", problem }
+  // A proxy's 5xx and a bug in Zeabur name no write either.
+  if (!(error instanceof ApiError) || (problem.kind === "internal" && !problem.failed))
+    return { end: "unknown", problem }
+  return { end: problem.kind === "changed" ? "changed" : "refused", problem }
 }
 
 /** The verbs the page has words for; a server that sends none, or a new one, wrote it. */
