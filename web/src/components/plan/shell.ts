@@ -2,7 +2,7 @@
 // not load it.
 import type { Schemas } from "@/api/client"
 import { store } from "@/lib/stores"
-import type { PlanAsk } from "@/components/plan/planner"
+import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import type { Reviewed } from "@/components/plan/replan"
 import type { Stopped } from "@/components/plan/stopped"
 
@@ -15,12 +15,16 @@ export interface Open {
   reviewed?: Reviewed
   /** The write of that plan whose answer was lost. */
   uncertain?: Schemas.AppliedObject
-  /** What the page that asked first does once the change is applied. */
+  /** What the page that asked does once the change is applied, as it was when it asked. */
   onApplied?: () => void
+  hooks?: PlanHooks
 }
 
-/** What a plan made after an apply that stopped keeps of it. */
-export type After = Pick<Open, "uncertain" | "onApplied">
+/** What follows a plan, wherever it shows. */
+export type After = Pick<Open, "uncertain" | "onApplied" | "hooks">
+
+/** What follows the plan made again: the lost answer was said once. */
+export const afterOf = ({ onApplied, hooks }: Open): After => ({ onApplied, hooks })
 
 let attempts = 0
 export const next = (project: string, ask: PlanAsk, reviewed?: Reviewed, after?: After): Open => ({

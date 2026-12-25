@@ -33,6 +33,8 @@ pub struct MemoryFiles {
     pub rights: BTreeMap<String, (String, String)>,
     /// The commands the image does not have.
     pub missing: Vec<String>,
+    /// The commands that never end: a move or a copy stops with half of each file written.
+    pub stalled: Vec<String>,
 }
 
 const MODIFIED: i64 = 1_760_000_000;
@@ -186,6 +188,11 @@ impl MemoryFiles {
                 .zip(FilePath::parse(ro))
                 .is_some_and(|(p, ro)| p.is_within(&ro))
         })
+    }
+
+    /// Whether `command` never ends.
+    pub(crate) fn stalls(&self, command: &[String]) -> bool {
+        command.first().is_some_and(|p| self.stalled.contains(p))
     }
 
     /// Runs `command` with `input` on standard input: its exit, standard output and error.
@@ -461,8 +468,13 @@ impl MemoryFiles {
                 if taken.is_empty() {
                     return fail(format!("{program}: '{from}': No such file or directory"));
                 }
-                for (path, node) in taken {
-                    if moves {
+                let stalled = self.stalls(command);
+                for (path, mut node) in taken {
+                    if stalled {
+                        if let MemoryNode::File(contents) = &mut node {
+                            contents.truncate(contents.len() / 2);
+                        }
+                    } else if moves {
                         self.nodes.remove(&path);
                     }
                     let rest = path.strip_prefix(*from).unwrap_or_default();

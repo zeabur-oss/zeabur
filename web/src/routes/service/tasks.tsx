@@ -245,7 +245,7 @@ function scheduleEdit(
 function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schemas.TaskSchedule }) {
   const t = useT()
   const readOnly = useReadOnly()
-  const { before, value: values, set: setValues } = useEdit(valuesOf(current))
+  const { before, value: values, set: setValues, applied } = useEdit(valuesOf(current))
   const [open, setOpen] = useState(false)
   const shell = current.command != null
   const edit = readOnly ? undefined : scheduleEdit(cronJob, before, values, shell)
@@ -263,6 +263,7 @@ function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schem
             ),
           ],
           scope: { ops: ["editTask"], workload: { kind: "CronJob", name: cronJob } },
+          applied,
         }
       : undefined,
   )

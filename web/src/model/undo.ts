@@ -18,12 +18,20 @@ export interface Pods {
 /** Looks up a workload's pods; `undefined` when the page does not know them. */
 export type PodsOf = (workload: WorkloadRef) => Pods | undefined
 
+type Previewed = { preview?: Pick<Schemas.Preview, "rollouts"> }
+
+/** The replicas `plan` scales `workload` from; `undefined` when it does not say. */
+export const replicasBefore = ({ preview }: Previewed, workload: WorkloadRef) =>
+  preview?.rollouts.find(
+    (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
+  )?.fromReplicas ?? undefined
+
 /** The changes that undo `changes`, or `undefined` when they cannot be taken back as a change of
- * their own: a plan of scale changes, to the pod counts known when it was planned, or of
- * creations, by deleting what `applied` says was created at the version it was created at. */
+ * their own: a plan of scale changes, to the replicas `plan` scales from, or of creations, by
+ * deleting what `applied` says was created at the version it was created at. */
 export function undoOf(
   changes: readonly Change[],
-  podsOf: PodsOf,
+  plan: Previewed,
   applied: readonly Applied[] = [],
 ): Change[] | undefined {
   if (changes.length === 0) return undefined
@@ -38,7 +46,7 @@ export function undoOf(
   }
   const undo: Change[] = []
   for (const change of changes) {
-    const one = undoOne(change, podsOf, applied)
+    const one = undoOne(change, plan, applied)
     if (!one) return undefined
     undo.push(one)
   }
@@ -46,7 +54,7 @@ export function undoOf(
 }
 
 /** The change that undoes one creation or scale. */
-function undoOne(change: Change, podsOf: PodsOf, applied: readonly Applied[]): Change | undefined {
+function undoOne(change: Change, plan: Previewed, applied: readonly Applied[]): Change | undefined {
   if (change.op === "create") {
     const object = change.object
     const created = applied.find(
@@ -57,7 +65,7 @@ function undoOne(change: Change, podsOf: PodsOf, applied: readonly Applied[]): C
       : undefined
   }
   if (change.op !== "scale") return undefined
-  const before = podsOf(change.workload)?.desired
+  const before = replicasBefore(plan, change.workload)
   if (before === undefined || before === change.replicas) return undefined
   return { op: "scale", workload: change.workload, replicas: before }
 }

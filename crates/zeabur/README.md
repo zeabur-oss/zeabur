@@ -32,7 +32,7 @@ Flags, or the environment variable after each:
 | `--logs-service` | `ZEABUR_LOGS_SERVICE` | the log store log history is read from when Zeabur OSS has no Zeabur Proxy, `namespace/name:port` (default: where Zeabur OSS's VictoriaLogs recommendation installs it) |
 | `--namespace` | `ZEABUR_NAMESPACE` | the namespace Zeabur OSS runs in, whose ConfigMap `zeabur-settings` keeps the settings people choose; unset, they cannot be changed |
 | `--terminal-namespace` | `ZEABUR_TERMINAL_NAMESPACE` | the namespace all kubectl terminal (tools) pods go in (default `zeabur-terminals`); give members no rights there |
-| `--terminal-token-file` | `ZEABUR_TERMINAL_TOKEN_FILE` | a file with Zeabur OSS's own service account token, which may use pods in the terminal namespace only; unset, there are no kubectl terminals |
+| `--terminal-token-file` | `ZEABUR_TERMINAL_TOKEN_FILE` | a file with Zeabur OSS's own service account token, which may use pods in the terminal namespace and keep the ConfigMap `zeabur-catalog`; unset, there are no kubectl terminals |
 
 Register Zeabur OSS in Zeabur Identity as a confidential client with the redirect URI
 `<public URL>/auth/callback` and the audience kube-apiserver accepts (`--audience kubernetes`).

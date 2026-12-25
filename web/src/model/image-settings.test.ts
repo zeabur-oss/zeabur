@@ -9,6 +9,7 @@ import {
   registrySecrets,
   splitImage,
   tagStart,
+  typedAfter,
 } from "@/model/image-settings"
 import { pullSecretsOf, pullSecretsYaml } from "@/model/pull-secrets"
 
@@ -74,6 +75,12 @@ test("a new version changes only that container's image", () => {
   expect(imageChanges(workload, address, before, images, kept, [])).toEqual([
     { op: "image", workload, container: "web", image: "ghcr.io/acme/web:2" },
   ])
+})
+
+test("an image typed while another one is applied is still to save", () => {
+  const applied = { web: "ghcr.io/acme/web:2", proxy: "nginx:1.29" }
+  expect(typedAfter({ web: "ghcr.io/acme/web:2" }, applied)).toEqual({})
+  expect(typedAfter({ web: "ghcr.io/acme/web:3" }, applied)).toEqual({ web: "ghcr.io/acme/web:3" })
 })
 
 test("typed logins become Secrets under free names, beside the logins that stay", () => {

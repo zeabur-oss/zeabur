@@ -10,6 +10,7 @@ import { creatableQuery, objectQuery, type ObjectAddress } from "@/api/queries"
 import { useSettled } from "@/components/add/image-port"
 import { TrimmedInput } from "@/components/form-field"
 import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { Problem } from "@/components/problem"
 import { RegistryLoginFields, useRegistrySecrets } from "@/components/registry-login"
 import { useT, type Translate } from "@/i18n"
@@ -23,6 +24,7 @@ import {
   newLogin,
   registryOf,
   splitImage,
+  typedAfter,
   type Images,
   type PullLogin,
 } from "@/model/image-settings"
@@ -61,13 +63,7 @@ function ImageObject({ project, service, address }: Props & { address: ObjectAdd
   const closed = object.data.canEdit?.denied === true || !!object.data.provenance.tool
   return (
     <ReadOnlySettings value={readOnly || closed}>
-      <ImageForm
-        key={JSON.stringify(initial)}
-        project={project}
-        service={service}
-        address={address}
-        initial={initial}
-      />
+      <ImageForm project={project} service={service} address={address} initial={initial} />
     </ReadOnlySettings>
   )
 }
@@ -81,12 +77,11 @@ function ImageForm({
   const t = useT()
   const readOnly = useReadOnly()
   const { containers } = initial
-  const [images, setImages] = useState(() =>
-    Object.fromEntries(containers.map((c) => [c.name, c.image])),
-  )
-  const [logins, setLogins] = useState<PullLogin[]>(() =>
-    initial.secrets.map((secret) => ({ secret })),
-  )
+  // Only the images typed here; the others follow the cluster.
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({})
+  const images = Object.fromEntries(containers.map((c) => [c.name, typed[c.name] ?? c.image]))
+  const pulls = useEdit<readonly PullLogin[]>(initial.secrets.map((secret) => ({ secret })))
+  const logins = pulls.value
   const { names, saved } = useRegistrySecrets(project)
   const workload = { kind: service.kind, name: service.name }
   const changes = readOnly ? [] : imageChanges(workload, address, initial, images, logins, names)
@@ -106,6 +101,10 @@ function ImageForm({
           ],
           blocked: valid ? undefined : t("images.blocked"),
           scope: { ops: ["image"], workload },
+          applied: () => {
+            setTyped((now) => typedAfter(now, images))
+            pulls.applied()
+          },
         }
       : undefined,
   )
@@ -119,7 +118,7 @@ function ImageForm({
           value={images[name] ?? image}
           logins={logins}
           check={!readOnly && (loginsChanged || images[name] !== image)}
-          onChange={(next) => setImages((all) => ({ ...all, [name]: next }))}
+          onChange={(next) => setTyped((now) => ({ ...now, [name]: next }))}
         />
       ))}
       <LoginRow
@@ -127,7 +126,7 @@ function ImageForm({
         value={logins}
         saved={saved}
         server={registryOf(Object.values(images)[0] ?? "")}
-        onChange={setLogins}
+        onChange={pulls.set}
       />
     </>
   )
@@ -171,14 +170,16 @@ function ImageFields({
 }) {
   const t = useT()
   // As typed: an image with its own tag keeps it in this field until the field is left.
-  const [parts, setParts] = useState(() => splitImage(value))
+  const [typing, setTyping] = useState<ReturnType<typeof splitImage>>()
+  const parts =
+    typing && joinImage(typing.name, typing.version) === value ? typing : splitImage(value)
   const { name, version } = parts
   const problem = imageProblem(value)
   const access = useImageAccess(project, value, logins, check && !problem)
   const digest = version.startsWith("sha256:")
   const type = (patch: Partial<typeof parts>) => {
     const next = { ...parts, ...patch }
-    setParts(next)
+    setTyping(next)
     onChange(joinImage(next.name, next.version))
   }
   const named = (label: string) => (container ? `${label} ${container}` : label)
@@ -199,7 +200,7 @@ function ImageFields({
           value={name}
           autoComplete="off"
           spellCheck={false}
-          onBlur={() => setParts(splitImage(value))}
+          onBlur={() => setTyping(undefined)}
           onValue={(next) => type({ name: next })}
         />
       </SettingRow>

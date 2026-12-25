@@ -91,23 +91,22 @@ test("the skeleton that replaces the old page shows at once", async ({ page }) =
   release()
 })
 
-// The bar's 100 ms threshold is a matter of timing, which a busy runner does not keep; what holds
-// by design is that a page whose code and data are already loaded opens without waiting.
-test("a navigation to a page already loaded shows no progress", async ({ page }) => {
+// Whether the bar shows depends on how fast the runner is. What holds by design is that a page
+// whose code and data are already loaded opens without an answer from the server.
+test("a navigation to a page already loaded waits for no request", async ({ page }) => {
   await page.goto("/projects")
   await page.getByRole("link", { name: namespace }).first().click()
   await expect(page.getByRole("heading", { level: 1, name: namespace })).toBeVisible()
   await page.goBack()
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
-  await page.evaluate(() => {
-    window.bars = 0
-    new MutationObserver(() => {
-      if (document.querySelector('[role="progressbar"]')) window.bars++
-    }).observe(document.body, { childList: true, subtree: true })
+  const { until, release } = released()
+  await page.route("**/api/v1/**", async (route) => {
+    await until
+    await route.continue().catch(() => undefined)
   })
   await page.getByRole("link", { name: namespace }).first().click()
-  await expect(page).toHaveURL((url) => url.pathname.startsWith(project))
-  expect(await page.evaluate(() => window.bars)).toBe(0)
+  await expect(page.getByRole("heading", { level: 1, name: namespace })).toBeVisible()
+  release()
 })
 
 test("Save opens the review at once while its code loads", async ({ page }) => {
