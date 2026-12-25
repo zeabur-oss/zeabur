@@ -787,16 +787,16 @@ export const zhCN: Messages = {
   "deletion.dataDeleted": "里面的数据会一起删除",
   "deletion.dataDeletedOf": (s) => `${s}${latinEnd(s)}的数据会一起删除。`,
   "deletion.dataKept": (s) => `${s}${latinEnd(s)}的数据会留在集群。`,
-  "deletion.dataUnknown": (s) => `读不到 ${s} 背后的卷，数据可能会删除。`,
+  "deletion.dataUnknown": (s) => `读不到 ${s} 的设置，数据可能会一起删除。`,
   "deletion.config": "域名、变量和机密变量",
   "deletion.configHint": "域名会无法打开",
   "deletion.backUpFirst": "先备份一次",
   "deletion.backUpVolume": (claim) => `现在备份 ${claim}`,
   "deletion.toolsPods": "你在这里打开的 kubectl 终端",
   "deletion.toolsPodsHint": "会一起关闭",
-  "deletion.clusterBackupAt": (s) =>
-    `这个项目最近一次集群备份在${latinStart(s)}${s}${latinEnd(s)}结束`,
-  "deletion.clusterBackup": "有这个项目的集群备份",
+  "deletion.clusterBackup": "这个项目有集群备份",
+  "deletion.lastAndWhere": (s) =>
+    `最近一次在${latinStart(s)}${s}${latinEnd(s)}结束，由集群管理员在集群的备份页恢复`,
   "deletion.restoreWhere": "由集群管理员在集群的备份页恢复",
   "deletion.s3Stays": "S3 上的备份会留下",
   "deletion.backupsGo": (names, place) =>
@@ -4539,6 +4539,8 @@ export const zhCN: Messages = {
   "db.restored.pointTitle": (name) => `把服务指向 ${name}`,
   "db.restored.keep": (name) => `${name} 不会停止，会继续保留，不需要时请删除。`,
   "db.restored.readers": (name, services) => `${services} 正在读取 ${name}。`,
+  "db.restored.noReaders": (name, here) =>
+    `没有找到使用 ${name} 的服务。如果有，请把它的连接改到 ${here}。`,
   "db.restored.readersUnknown": (name) => `无法得知哪些服务在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就绪后，才能将服务指向此数据库。`,
 

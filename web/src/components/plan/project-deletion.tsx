@@ -103,12 +103,10 @@ function RestoreRow({ project, backups }: { project: string; backups: Schemas.Ba
       const at = lastClusterBackup(data)
       return (
         <GroupRow
-          title={
-            at
-              ? t("deletion.clusterBackupAt", formatDayTime(at, locale))
-              : t("deletion.clusterBackup")
+          title={t("deletion.clusterBackup")}
+          sub={
+            at ? t("deletion.lastAndWhere", formatDayTime(at, locale)) : t("deletion.restoreWhere")
           }
-          sub={t("deletion.restoreWhere")}
         >
           <Link
             to="/cluster/backups"

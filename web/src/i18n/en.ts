@@ -864,15 +864,16 @@ export const en = {
   "deletion.dataDeletedOf": (s: string) => `The data of ${s} is deleted too.`,
   "deletion.dataKept": (s: string) => `The data of ${s} stays in the cluster.`,
   "deletion.dataUnknown": (s: string) =>
-    `Couldn't read the volume behind ${s}. The data may be deleted.`,
+    `Couldn't read the settings of ${s}. The data may be deleted.`,
   "deletion.config": "Domains, variables and secrets",
   "deletion.configHint": "Domains stop opening",
   "deletion.backUpFirst": "Back up first",
   "deletion.backUpVolume": (claim: string) => `Back up ${claim} now`,
   "deletion.toolsPods": "The kubectl terminal you opened here",
   "deletion.toolsPodsHint": "Closes with the project",
-  "deletion.clusterBackupAt": (s: string) => `Last cluster backup of this project ended ${s}`,
-  "deletion.clusterBackup": "There is a cluster backup of this project",
+  "deletion.clusterBackup": "This project has a cluster backup",
+  "deletion.lastAndWhere": (s: string) =>
+    `The last one ended ${s}. A cluster administrator restores it on the cluster's backups page.`,
   "deletion.restoreWhere": "A cluster administrator restores it on the cluster's backups page",
   "deletion.s3Stays": "Backups in S3 stay",
   "deletion.backupsGo": (names: string, place: string) =>
@@ -1880,7 +1881,7 @@ export const en = {
     `${service} no longer has the files in ${path}.`,
   "disk.delete.lastBackup": (at: string) => `Its last backup is from ${at}.`,
   "disk.delete.lastRun": (at: string) =>
-    `Its last backup ended ${at}. Zeabur can't tell whether it can still be restored.`,
+    `Its last backup ended ${at}. Can't tell whether it can still be restored.`,
   "disk.delete.noBackup": "This disk has no backup.",
   "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
@@ -3582,7 +3583,7 @@ export const en = {
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
   "dataBackups.none.data": "This project has no databases or disks",
   "dataBackups.none.why": "Backups cover the data in databases and disks.",
-  "restore.volume.noService": "Zeabur can't tell which service to stop first",
+  "restore.volume.noService": "Can't tell which service to stop first",
   "restore.volume.checkNew": "You check the files on the new disk",
   "volumeRestore.noSnapshot": "No stored backup of this disk was found.",
   "backups.title": "Backups",
@@ -5000,6 +5001,8 @@ export const en = {
   "db.restored.keep": (name: string) =>
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
   "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
+  "db.restored.noReaders": (name: string, here: string) =>
+    `No service that uses ${name} was found. If you have one, change its connection to ${here}.`,
   "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 

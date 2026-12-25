@@ -788,16 +788,16 @@ export const zhTW: Messages = {
   "deletion.dataDeleted": "裡面的資料會一起刪除",
   "deletion.dataDeletedOf": (s) => `${s}${latinEnd(s)}的資料會一起刪除。`,
   "deletion.dataKept": (s) => `${s}${latinEnd(s)}的資料會留在叢集。`,
-  "deletion.dataUnknown": (s) => `讀不到 ${s} 背後的磁碟區，資料可能會刪除。`,
+  "deletion.dataUnknown": (s) => `讀不到 ${s} 的設定，資料可能會一起刪除。`,
   "deletion.config": "網域、變數和機密變數",
   "deletion.configHint": "網域會無法開啟",
   "deletion.backUpFirst": "先備份一次",
   "deletion.backUpVolume": (claim) => `現在備份 ${claim}`,
   "deletion.toolsPods": "你在這裡開啟的 kubectl 終端機",
   "deletion.toolsPodsHint": "會一起關閉",
-  "deletion.clusterBackupAt": (s) =>
-    `這個專案最近一次叢集備份在${latinStart(s)}${s}${latinEnd(s)}結束`,
-  "deletion.clusterBackup": "有這個專案的叢集備份",
+  "deletion.clusterBackup": "這個專案有叢集備份",
+  "deletion.lastAndWhere": (s) =>
+    `最近一次在${latinStart(s)}${s}${latinEnd(s)}結束，由叢集管理員在叢集的備份頁還原`,
   "deletion.restoreWhere": "由叢集管理員在叢集的備份頁還原",
   "deletion.s3Stays": "S3 上的備份會留下",
   "deletion.backupsGo": (names, place) =>
@@ -4556,6 +4556,8 @@ export const zhTW: Messages = {
   "db.restored.pointTitle": (name) => `把服務指向 ${name}`,
   "db.restored.keep": (name) => `${name} 不會停止，會繼續保留，不需要時請刪除。`,
   "db.restored.readers": (name, services) => `${services} 正在讀取 ${name}。`,
+  "db.restored.noReaders": (name, here) =>
+    `沒有找到使用 ${name} 的服務。如果有，請把它的連線改到 ${here}。`,
   "db.restored.readersUnknown": (name) => `無法得知哪些服務在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就緒後，才能將服務指向此資料庫。`,
 
