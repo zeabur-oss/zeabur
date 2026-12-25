@@ -416,6 +416,8 @@ export const zhTW: Messages = {
   "reserve.for": (services) => `保留給 ${services.join("、")}`,
   "reserve.nobody": "已保留，還沒有指定服務",
   "reserve.services": "可以使用的服務",
+  "reserve.selectAll": "全選",
+  "reserve.clearAll": "全部取消",
   "reserve.services.none": "還沒有指定服務，可以從上方搜尋並加入",
   "reserve.here": "正在這台執行",
   "reserve.add": "加入服務",

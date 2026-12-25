@@ -10,7 +10,7 @@ import { PlanDiffs } from "@/components/cluster-plan"
 import { LoadingRows } from "@/components/page"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
-import { Entry, Sheet } from "@/components/section"
+import { Entry, FoldedNames, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import {
   isChanged,
@@ -170,6 +170,7 @@ function Consequences({
     <Sheet>
       <Effect
         warn
+        every
         services={lost}
         title={(n) => t("reserve.lost", n)}
         why={t("reserve.lost.why")}
@@ -215,20 +216,27 @@ function Effect({
   title,
   why,
   warn = false,
+  every = false,
 }: {
   services: Schemas.NodeWorkload[]
   title: (n: number) => string
   why: ReactNode
   warn?: boolean
+  /** Shows every name, for what is gone for good. */
+  every?: boolean
 }) {
   const t = useT()
   if (services.length === 0) return null
   return (
     <Entry health={warn ? "warn" : "idle"} title={title(services.length)}>
       <p className="text-pretty text-secondary">{why}</p>
-      <p className="max-h-40 overflow-y-auto type-meta wrap-anywhere text-secondary" translate="no">
-        {t("common.list", services.map(workloadName))}
-      </p>
+      {every ? (
+        <p className="type-meta wrap-anywhere text-secondary" translate="no">
+          {t("common.list", services.map(workloadName))}
+        </p>
+      ) : (
+        <FoldedNames names={services.map(workloadName)} />
+      )}
     </Entry>
   )
 }
