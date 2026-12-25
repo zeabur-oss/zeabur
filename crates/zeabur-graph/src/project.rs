@@ -222,9 +222,55 @@ fn run_as(spec: &PodSpec) -> Option<RunAs> {
     (run_as != RunAs::default()).then_some(run_as)
 }
 
+/// The capabilities that the `baseline` level lets a container add [pss].
+///
+/// [pss]: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
+const BASELINE_CAPABILITIES: [&str; 13] = [
+    "AUDIT_WRITE",
+    "CHOWN",
+    "DAC_OVERRIDE",
+    "FOWNER",
+    "FSETID",
+    "KILL",
+    "MKNOD",
+    "NET_BIND_SERVICE",
+    "SETFCAP",
+    "SETGID",
+    "SETPCAP",
+    "SETUID",
+    "SYS_CHROOT",
+];
+
+/// Whether the pod can reach the host in a way that the `baseline` level refuses: a namespace or
+/// a path of the host, a privileged container, or a capability beyond `BASELINE_CAPABILITIES`.
+#[must_use]
+pub fn reaches_host(spec: &PodSpec) -> bool {
+    let beyond = |own: &SecurityContext| {
+        own.privileged == Some(true)
+            || own
+                .capabilities
+                .iter()
+                .flat_map(|c| c.add.iter().flatten())
+                .any(|name| !BASELINE_CAPABILITIES.contains(&name.as_str()))
+    };
+    [spec.host_network, spec.host_pid, spec.host_ipc].contains(&Some(true))
+        || spec.volumes.iter().flatten().any(|v| v.host_path.is_some())
+        || spec
+            .init_containers
+            .iter()
+            .flatten()
+            .chain(&spec.containers)
+            .filter_map(|container| container.security_context.as_ref())
+            .any(beyond)
+}
+
 /// The profile whose settings the pod and all its containers have, so that asking for it again
-/// would change nothing: `restricted`, `baseline`, or `None` for a mix of the two.
+/// would change nothing: `restricted`, `baseline`, or `None` for a mix of the two and for a pod
+/// that can reach the host.
 fn security_profile(spec: &PodSpec) -> Option<PodSecurityLevel> {
+    if reaches_host(spec) {
+        return None;
+    }
     let pod = spec.security_context.as_ref();
     let non_root = pod.and_then(|c| c.run_as_non_root) == Some(true);
     let confined = pod
@@ -891,5 +937,31 @@ mod tests {
             Some(PodSecurityLevel::Baseline)
         );
         assert_eq!(profile_with(|spec| spec.security_context = None), None);
+    }
+
+    #[test]
+    fn a_pod_that_can_reach_the_host_has_no_profile() {
+        let profile = |spec: serde_json::Value| {
+            security_profile(&serde_json::from_value::<PodSpec>(spec).unwrap())
+        };
+        let container = |context: serde_json::Value| json!([{"name": "app", "image": "app", "securityContext": context}]);
+        for reaches in [
+            json!({"containers": container(json!({"privileged": true}))}),
+            json!({"containers": container(json!({"capabilities": {"add": ["SYS_ADMIN"]}}))}),
+            json!({"containers": container(json!({})),
+                   "initContainers": container(json!({"privileged": true}))}),
+            json!({"containers": container(json!({})), "hostNetwork": true}),
+            json!({"containers": container(json!({})), "hostPID": true}),
+            json!({"containers": container(json!({})), "hostIPC": true}),
+            json!({"containers": container(json!({})),
+                   "volumes": [{"name": "logs", "hostPath": {"path": "/var/log"}}]}),
+        ] {
+            assert_eq!(profile(reaches.clone()), None, "{reaches}");
+        }
+        assert_eq!(
+            profile(json!({"containers": container(json!({"privileged": false,
+                "capabilities": {"add": ["NET_BIND_SERVICE"]}})), "hostNetwork": false})),
+            Some(PodSecurityLevel::Baseline)
+        );
     }
 }

@@ -18410,11 +18410,21 @@ components:
       required:
       - state
       - lines
+      - nodes
+      - answered
       properties:
+        answered:
+          type: integer
+          description: How many of those agents answered.
+          minimum: 0
         lines:
           type: integer
           format: int64
           description: The lines read since the agents started.
+          minimum: 0
+        nodes:
+          type: integer
+          description: The nodes whose access log an agent has to read.
           minimum: 0
         state:
           $ref: "#/components/schemas/ProtectionState"
@@ -27570,10 +27580,17 @@ components:
       description: What the images of a service hold.
       required:
       - id
+      - unscanned
+      - complete
       - vulnerabilities
       - secrets
       - errors
       properties:
+        complete:
+          type: boolean
+          description: |-
+            Every container has a report and all of them were read. Only then does an empty list mean
+            that nothing was found.
         error:
           oneOf:
           - $ref: "#/components/schemas/Status"
@@ -27600,6 +27617,11 @@ components:
           items:
             $ref: "#/components/schemas/TrivySecret"
           description: The secrets in the images' files, the most serious first.
+        unscanned:
+          type: array
+          items:
+            type: string
+          description: The containers that no report covers, so their vulnerabilities are not known.
         vulnerabilities:
           type: array
           items:
@@ -28825,7 +28847,15 @@ components:
       - more
       - missing
       - outside
+      - groups
       properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectReference"
+          description: |-
+            The bindings there for a group the token is in, when it can do more than its role gives.
+            Those that every cluster has are left out.
         missing:
           type: array
           items:

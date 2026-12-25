@@ -119,6 +119,9 @@ pub(crate) struct TokenPlace {
     /// The bindings there that give it rights and that Zeabur did not make, or that were changed
     /// since.
     pub outside: Vec<ObjectReference>,
+    /// The bindings there for a group the token is in, when it can do more than its role gives.
+    /// Those that every cluster has are left out.
+    pub groups: Vec<ObjectReference>,
 }
 
 /// Where the token can do more or less than its roles say, from kube-apiserver. Only a person who
@@ -190,6 +193,9 @@ pub(crate) async fn get(
     for place in places.iter_mut().filter(|p| p.namespace.is_some()) {
         place.more.retain(|c| !cluster_wide.contains(c));
     }
+    for place in places.iter_mut().filter(|p| p.more.is_empty()) {
+        place.groups.clear();
+    }
     places.retain(|p| !p.more.is_empty() || !p.missing.is_empty() || !p.outside.is_empty());
     Ok(Json(TokenRightsView {
         places,
@@ -203,6 +209,7 @@ struct Found {
     /// Its role there, as the list of tokens shows it.
     role: Option<ProjectRole>,
     outside: Vec<ObjectReference>,
+    groups: Vec<ObjectReference>,
 }
 
 /// A binding of either kind.
@@ -234,6 +241,20 @@ impl<'a> Bound<'a> {
 
     fn name(&self) -> &str {
         self.metadata.name.as_deref().unwrap_or_default()
+    }
+
+    fn reference(&self) -> ObjectReference {
+        ObjectReference::complete(RBAC, self.kind, self.namespace(), self.name())
+    }
+
+    /// Whether kube-apiserver makes this binding in every cluster:
+    /// https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+    fn is_default(&self) -> bool {
+        self.metadata.labels.as_ref().is_some_and(|labels| {
+            labels
+                .get("kubernetes.io/bootstrapping")
+                .is_some_and(|value| value == "rbac-defaults")
+        })
     }
 
     fn namespace(&self) -> Option<&str> {
@@ -283,12 +304,10 @@ impl Account {
             .entry(binding.namespace().map(str::to_owned))
             .or_default();
         if named && !self.is_ours(binding, place.role) {
-            place.outside.push(ObjectReference::complete(
-                RBAC,
-                binding.kind,
-                binding.namespace(),
-                binding.name(),
-            ));
+            place.outside.push(binding.reference());
+        }
+        if grouped && !binding.is_default() {
+            place.groups.push(binding.reference());
         }
     }
 
@@ -338,7 +357,11 @@ impl Account {
         &self,
         cluster: &dyn Cluster,
         namespace: Option<String>,
-        Found { role, outside }: Found,
+        Found {
+            role,
+            outside,
+            groups,
+        }: Found,
     ) -> Result<TokenPlace, ClusterError> {
         let mut answers = Vec::with_capacity(TokenAct::ALL.len());
         for act in TokenAct::ALL {
@@ -359,6 +382,7 @@ impl Account {
             more: differs(true),
             missing: differs(false),
             outside,
+            groups,
         })
     }
 }

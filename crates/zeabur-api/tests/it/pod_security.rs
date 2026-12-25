@@ -66,6 +66,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_service_that_can_reach_the_host_has_no_profile_and_takes_none() {
+        let cluster = cluster("privileged");
+        cluster.update(|s| {
+            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let spec = web.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
+            spec.host_network = Some(true);
+        });
+        let app = app(&cluster);
+        let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(project["services"][0]["name"], "web", "{project}");
+        assert!(project["services"][0].get("podSecurity").is_none());
+
+        let web = json!({"kind": "Deployment", "name": "web"});
+        let change = json!([{"op": "securityProfile", "workload": web, "profile": "baseline"}]);
+        let body = json!({"changes": change});
+        let (status, refused) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    }
+
+    #[tokio::test]
     async fn switching_a_service_writes_only_the_service() {
         let cluster = cluster("restricted");
         let app = app(&cluster);
