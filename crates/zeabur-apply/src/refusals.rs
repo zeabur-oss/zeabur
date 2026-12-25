@@ -5,7 +5,8 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest};
 
-use crate::{admission, redact};
+use crate::admission;
+use crate::redact::SecretValues;
 
 /// The problem for a refused `write` of the object `what`, reading the object again when
 /// kube-apiserver answers `422`.
@@ -17,16 +18,27 @@ use crate::{admission, redact};
 /// (`write_problem`). A `403` or a webhook's `400` from admission becomes `quota-exceeded` or
 /// `policy-denied` ([`crate::admission`]).
 ///
+/// What the refusal is about is read from the answer as it came; each of `values` is hidden in what
+/// the problem quotes of it.
+///
 /// [k8s-patch-handler]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
 pub async fn refused(
     cluster: &dyn Cluster,
     what: &str,
     write: &WriteRequest,
     error: ClusterError,
+    values: &SecretValues,
 ) -> Problem {
     if matches!(write.body, WriteBody::EphemeralContainers(_)) && error.is_not_found() {
         return ephemeral_containers_off(cluster, what, write).await;
     }
+    let answered = match &error {
+        ClusterError::Status(status) => status.message.clone(),
+        ClusterError::Transport(_) | ClusterError::Decode(_) | ClusterError::InvalidName(_) => {
+            String::new()
+        }
+    };
+    let error = values.hidden_in(error, &write.target);
     if let (
         ClusterError::Status(status),
         WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations),
@@ -52,6 +64,8 @@ pub async fn refused(
         &write.target.namespace,
         what,
         write_problem(error, what, write),
+        &answered,
+        values,
     )
     .await
 }
@@ -208,21 +222,6 @@ pub fn refused_field(problem: &Problem) -> Option<String> {
         .first()
         .map(|f| f.field.clone())
         .or_else(|| (problem.kind == Kind::AlreadyExists).then(|| "metadata.name".to_owned()))
-}
-
-/// `problem` without any value a Secret of `writes` holds once written, as written or base64.
-#[must_use]
-pub fn without_values<'w>(
-    problem: Problem,
-    writes: impl Iterator<Item = &'w WriteRequest>,
-) -> Problem {
-    let mut values = Vec::new();
-    for write in writes {
-        if redact::is_secret(&write.target.api_version, &write.target.kind) {
-            redact::written_values(&write.body, &mut values);
-        }
-    }
-    redact::scrubbed(problem, values)
 }
 
 #[cfg(test)]

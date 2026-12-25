@@ -329,7 +329,14 @@ impl Kind {
     /// The kind for a Kubernetes `Status`: its `reason` first, its `code` otherwise.
     #[must_use]
     pub fn from_status(reason: &str, code: u16) -> Self {
-        match reason {
+        Self::from_reason(reason).unwrap_or(Self::from_code(code))
+    }
+
+    /// The kind for one of Kubernetes' own reasons. A webhook may answer any other text as its
+    /// reason.
+    #[must_use]
+    pub fn from_reason(reason: &str) -> Option<Self> {
+        Some(match reason {
             "Unauthorized" => Self::Unauthenticated,
             "Forbidden" => Self::Forbidden,
             "NotFound" | "Gone" => Self::NotFound,
@@ -343,8 +350,8 @@ impl Kind {
             "TooManyRequests" => Self::TooManyRequests,
             "Timeout" | "ServerTimeout" | "ServiceUnavailable" => Self::Unavailable,
             "InternalError" => Self::ClusterError,
-            _ => Self::from_code(code),
-        }
+            _ => return None,
+        })
     }
 
     const fn from_code(code: u16) -> Self {

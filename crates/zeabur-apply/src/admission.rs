@@ -30,6 +30,8 @@ use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::ResourceQuota;
 use zeabur_kube::{Cluster, ClusterExt as _};
 
+use crate::redact::SecretValues;
+
 /// What the quota admission plugin writes before the quota's name.
 const QUOTA_EXCEEDED: &str = "exceeded quota: ";
 
@@ -40,21 +42,23 @@ const WEBHOOK_DENIED: &str = "admission webhook \"";
 const POLICY_DENIED: &str = "ValidatingAdmissionPolicy '";
 
 /// `problem`, a refused write of `what` in `namespace`, as `quota-exceeded` or `policy-denied`
-/// when admission refused it; otherwise unchanged.
+/// when admission refused it; otherwise unchanged. `message` is what kube-apiserver answered, with
+/// the `values` that are hidden in what the problem quotes of it.
 pub async fn refine(
     cluster: &dyn Cluster,
     namespace: &str,
     what: &str,
     problem: Problem,
+    message: &str,
+    values: &SecretValues,
 ) -> Problem {
-    let Some(message) = problem.kubernetes.as_ref().map(|k| k.message.clone()) else {
-        return problem;
-    };
     match problem.kind {
         Kind::BadRequest if message.starts_with(WEBHOOK_DENIED) => {
-            policy_denied(problem, what, &message)
+            policy_denied(problem, what, message, values)
         }
-        Kind::Invalid if message.contains(POLICY_DENIED) => policy_denied(problem, what, &message),
+        Kind::Invalid if message.contains(POLICY_DENIED) => {
+            policy_denied(problem, what, message, values)
+        }
         Kind::Forbidden => {
             let Some(denied) = &problem.denied else {
                 return problem;
@@ -62,11 +66,11 @@ pub async fn refine(
             if !matches!(cluster.review_access(denied).await, Ok(true)) {
                 return problem;
             }
-            match quota_name(&message) {
+            match quota_name(message) {
                 Some(quota) => {
-                    quota_exceeded(cluster, namespace, what, problem, quota, &message).await
+                    quota_exceeded(cluster, namespace, what, problem, quota, message, values).await
                 }
-                None => policy_denied(problem, what, &message),
+                None => policy_denied(problem, what, message, values),
             }
         }
         Kind::BadRequest
@@ -147,15 +151,22 @@ async fn quota_exceeded(
     problem: Problem,
     quota: &str,
     message: &str,
+    values: &SecretValues,
 ) -> Problem {
+    let quotas = cluster.list::<ResourceQuota>(Some(namespace)).await;
+    let found = quotas
+        .iter()
+        .flatten()
+        .find(|q| q.metadata.name.as_deref() == Some(quota));
+    // A name that no quota has is only text of the message.
+    let mut quota = quota.to_owned();
+    if found.is_none() {
+        values.hide(&mut quota);
+    }
+    let quota = quota.as_str();
     let mut why = Message::new("problem.why.quota-exceeded").with("quota", quota);
     let mut evidence = Vec::new();
-    if let Ok(quotas) = cluster.list::<ResourceQuota>(Some(namespace)).await
-        && let Some(found) = quotas
-            .iter()
-            .find(|q| q.metadata.name.as_deref() == Some(quota))
-        && let Some((resource, hard, used)) = exceeded(found, message)
-    {
+    if let Some((resource, hard, used)) = found.and_then(|found| exceeded(found, message)) {
         let field = |part: &str| {
             ObjectReference::complete("v1", "ResourceQuota", Some(namespace), quota)
                 .with_field(format!("status.{part}.{resource}"))
@@ -213,11 +224,16 @@ fn webhook(message: &str) -> Option<&str> {
     rest.split_once('\'').map(|(name, _)| name)
 }
 
-fn policy_denied(problem: Problem, what: &str, message: &str) -> Problem {
-    let words = policy_words(message);
-    let mut why = Message::new("problem.why.policy-denied").with("message", words);
+fn policy_denied(problem: Problem, what: &str, message: &str, values: &SecretValues) -> Problem {
+    let hidden = |text: &str| {
+        let mut text = text.to_owned();
+        values.hide(&mut text);
+        text
+    };
+    let words = hidden(policy_words(message));
+    let mut why = Message::new("problem.why.policy-denied").with("message", &words);
     if let Some(name) = webhook(message) {
-        why = why.with("policy", name);
+        why = why.with("policy", hidden(name));
     }
     let mut refined = problem.refined(Kind::PolicyDenied);
     refined.detail = format!("A policy in the cluster refused the change to {what}: {words}");

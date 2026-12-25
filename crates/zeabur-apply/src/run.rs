@@ -32,6 +32,7 @@ use zeabur_kube::{Cluster, ClusterError, ObjectTarget, WriteBody, WriteRequest, 
 use zeabur_model::PodSecurityLevel;
 use zeabur_model::id::ObjectKey;
 
+use super::redact::SecretValues;
 use super::refusals::{self, refused};
 
 /// Where a write that names its owner has the owner's `uid`.
@@ -371,13 +372,16 @@ pub async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stopped) ->
     let Some(step) = steps.get(index) else {
         return error.into_problem("a write");
     };
-    let mut problem = refused(cluster, &step.shown, &step.request, error).await;
+    let mut values = SecretValues::default();
+    for WriteRequest { target, body, .. } in steps.iter().map(|step| &step.request) {
+        values.add_written(&target.api_version, &target.kind, body);
+    }
+    let mut problem = refused(cluster, &step.shown, &step.request, error, &values).await;
     problem.at = step.change.map(|change| ProblemAt {
         change,
         line: None,
         field: refusals::refused_field(&problem),
     });
-    let mut problem = refusals::without_values(problem, steps.iter().map(|step| &step.request));
     let object = AppliedObject {
         verb: verb.to_owned(),
         ..effect(&step.request, None)

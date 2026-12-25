@@ -10,7 +10,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::settings::{DomainSettings, Settings};
-    use zeabur_core::problem::Status;
+    use zeabur_core::problem::{Status, StatusCause, StatusDetails};
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Service};
     use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
@@ -501,10 +501,10 @@ stringData:
                      \"shared.\": a lowercase RFC 1123 subdomain must consist of lower case \
                      alphanumeric characters, '-' or '.'",
                 )
-                .with_details(zeabur_core::problem::StatusDetails {
+                .with_details(StatusDetails {
                     name: "shared.".to_owned(),
                     kind: "ConfigMap".to_owned(),
-                    ..zeabur_core::problem::StatusDetails::default()
+                    ..StatusDetails::default()
                 }),
             );
         });
@@ -565,6 +565,86 @@ stringData:
         let text = problem.to_string();
         assert!(!text.contains("s3cr3t"), "{text}");
         assert!(!text.contains("czNjcjN0LXQwa2Vu"), "{text}");
+    }
+
+    /// The values of a Secret are hidden in what the cluster said, and nowhere else: a refusal
+    /// keeps its kind, its objects and what was written also when a value is a word of the answer.
+    #[tokio::test]
+    async fn a_refusal_keeps_its_reason_whatever_the_secret_values_are() {
+        for word in [
+            "no",
+            "policy-denied",
+            "Deployment",
+            "apps/v1",
+            "api",
+            "create",
+            "BadRequest",
+            "admission webhook",
+            "denied the request",
+            "hidden",
+        ] {
+            let secret = format!("{SECRET}  WORD: \"{word}\"\n");
+            let request = creates(&[DEPLOYMENT, SERVICE, &secret]);
+            let cluster = cluster();
+            let app = app(&cluster);
+            let (status, planned) = plan(&app, &request).await;
+            assert_eq!(status, StatusCode::OK, "{word}: {planned}");
+            cluster.update(|s| {
+                s.write_refusals.insert(
+                    "Deployment/api".to_owned(),
+                    refuse(
+                        400,
+                        "BadRequest",
+                        "admission webhook \"images.example.com\" denied the request: no image \
+                         for s3cr3t-t0ken",
+                    ),
+                );
+            });
+            let (status, problem) = apply(&app, &request, &planned).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{word}: {problem}");
+            assert_eq!(problem["kind"], "policy-denied", "{word}");
+            assert_eq!(problem["kubernetes"]["reason"], "BadRequest", "{word}");
+            let object = &problem["failed"]["object"];
+            let named = ["verb", "apiVersion", "kind", "name"].map(|key| &object[key]);
+            assert_eq!(named, ["create", "apps/v1", "Deployment", "api"], "{word}");
+            let applied = problem["applied"].as_array().unwrap();
+            let applied: Vec<[&Value; 2]> = applied
+                .iter()
+                .map(|a| ["kind", "name"].map(|key| &a[key]))
+                .collect();
+            assert_eq!(
+                applied,
+                [["Secret", "api-env"], ["Service", "api"]],
+                "{word}"
+            );
+            assert!(!problem.to_string().contains("s3cr3t-t0ken"), "{problem}");
+        }
+    }
+
+    /// A webhook may answer its whole refusal as the reason, and any text as the details.
+    #[tokio::test]
+    async fn a_secret_value_in_any_part_of_the_clusters_answer_is_hidden() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let quoted = || "TOKEN s3cr3t-t0ken".to_owned();
+            let refusal = refuse(422, &quoted(), &quoted()).with_details(StatusDetails {
+                kind: quoted(),
+                name: quoted(),
+                group: quoted(),
+                causes: vec![StatusCause {
+                    field: quoted(),
+                    reason: quoted(),
+                    message: quoted(),
+                }],
+                ..StatusDetails::default()
+            });
+            s.admission_refusals
+                .insert("Secret/api-env".to_owned(), refusal);
+        });
+        let (status, problem) = plan(&app(&cluster), &creates(&[SECRET])).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["kubernetes"]["message"], "TOKEN (hidden)");
+        assert!(!problem.to_string().contains("s3cr3t-t0ken"), "{problem}");
     }
 
     /// Refused after some objects were written, the apply names them and the document refused;
