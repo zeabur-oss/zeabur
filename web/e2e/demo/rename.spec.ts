@@ -54,12 +54,13 @@ test("a name being typed in the settings stays while the database gets another o
 
   // Its own save ends the edit, so the field follows the database again.
   const review = page.getByRole("button", { name: "Review changes" })
+  const apply = page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true })
   await review.click()
-  await save.click()
+  await apply.click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Half typed")
   await field.fill("")
   await review.click()
-  await save.click()
+  await apply.click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("orders")
   await expect(field).toHaveValue("")
 })
