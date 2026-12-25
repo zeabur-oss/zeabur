@@ -62,6 +62,10 @@ pub const ANNOTATION_BUILD_MEMORY: &str = "builder.zeabur.com/build-memory";
 /// Annotation on a project's namespace: the CPU limit of one build, a Kubernetes quantity.
 pub const ANNOTATION_BUILD_CPU: &str = "builder.zeabur.com/build-cpu";
 
+/// Annotation on a project's namespace: the suggestions a person skipped for it, as
+/// `rule/Kind/name`, separated by commas.
+pub const ANNOTATION_SKIPPED_SUGGESTIONS: &str = "zeabur.com/skipped-suggestions";
+
 /// The RBAC verb on a namespace that lets a patch change more than the project's details.
 ///
 /// The chart's admission policy asks for it before a patch changes the labels, which adopting

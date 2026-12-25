@@ -16,6 +16,13 @@ const known: Record<string, Omit<ObjectAddress, "name">> = {
   PersistentVolumeClaim: { group: "", version: "v1", resource: "persistentvolumeclaims" },
   Service: { group: "", version: "v1", resource: "services" },
   Ingress: { group: "networking.k8s.io", version: "v1", resource: "ingresses" },
+  HorizontalPodAutoscaler: {
+    group: "autoscaling",
+    version: "v2",
+    resource: "horizontalpodautoscalers",
+  },
+  PodDisruptionBudget: { group: "policy", version: "v1", resource: "poddisruptionbudgets" },
+  Pod: { group: "", version: "v1", resource: "pods" },
   HTTPRoute: { group: "gateway.networking.k8s.io", version: "v1", resource: "httproutes" },
 }
 
