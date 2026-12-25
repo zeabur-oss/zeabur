@@ -345,16 +345,24 @@ pub fn problems(
     out
 }
 
-/// Sorts `problems` as a person should read them: what stops a service first, then what reaches
-/// the most services.
+/// Sorts `problems` as a person should read them: what stops a service first, what every service
+/// it reaches recovered from last, and what reaches the most services before the others.
 pub fn rank(problems: &mut [ListedProblem]) {
     problems.sort_by(|a, b| {
         a.diagnosis
             .severity
             .cmp(&b.diagnosis.severity)
+            .then_with(|| recovered(a).cmp(&recovered(b)))
             .then_with(|| b.services.len().cmp(&a.services.len()))
             .then_with(|| a.id.cmp(&b.id))
     });
+}
+
+/// Whether every service `problem` reaches runs again.
+fn recovered(problem: &ListedProblem) -> bool {
+    let warn = problem.diagnosis.severity == DiagnosisSeverity::Warn;
+    let runs = |service: &AffectedService| matches!(service.health, Health::Ok | Health::Idle);
+    warn && !problem.services.is_empty() && problem.services.iter().all(runs)
 }
 
 /// The cause's values that name the service itself; the others (an image, a Secret) are shared.
@@ -596,6 +604,7 @@ fn affected(project: &Project, service: &Service) -> AffectedService {
         project: project.namespace.clone(),
         kind: service.workload.kind,
         name: service.workload.name.clone(),
+        health: service.status.health,
         restarts: service
             .pods
             .iter()
@@ -1005,6 +1014,45 @@ mod tests {
         assert_eq!(names(&found[0]), ["web"]);
         assert_eq!(found[0].domains, ["shop.example.test"]);
         assert_eq!(found[1].project.as_deref(), Some("shop"));
+    }
+
+    #[test]
+    fn what_a_healthy_service_recovered_from_comes_after_a_service_that_is_half_down() {
+        let snapshot = shop();
+        let mut project = zeabur_graph::project(&snapshot);
+        let mut half = project.services[0].clone();
+        half.id = "projects/shop/services/deployment/half".to_owned();
+        half.status.health = Health::Warn;
+        half.diagnoses = vec![Diagnosis {
+            severity: DiagnosisSeverity::Warn,
+            ..crash("web", "1", &["half-1"])
+        }];
+        for name in ["a", "b"] {
+            let mut healthy = project.services[0].clone();
+            healthy.id = format!("projects/shop/services/deployment/{name}");
+            healthy.workload.name = name.to_owned();
+            healthy.status.health = Health::Ok;
+            healthy.diagnoses = vec![Diagnosis {
+                severity: DiagnosisSeverity::Warn,
+                ..diagnosis(
+                    DiagnosisKind::OutOfMemory,
+                    Message::new("diagnosis.a"),
+                    Message::new("diagnosis.a"),
+                    &["a-1"],
+                )
+            }];
+            project.services.push(healthy);
+        }
+        project.services.push(half);
+        project.services.remove(0);
+        let kinds: Vec<DiagnosisKind> = ranked(&[], &[], &project, &snapshot)
+            .iter()
+            .map(|p| p.diagnosis.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [DiagnosisKind::CrashLoop, DiagnosisKind::OutOfMemory]
+        );
     }
 
     #[test]
