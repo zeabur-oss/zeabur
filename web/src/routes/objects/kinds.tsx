@@ -78,7 +78,8 @@ function useKinds(project: string, pins: readonly string[]) {
       ...(scanned.isFetching ? [...kinds.keys()] : []),
     ].filter((k) => !kinds.get(k)?.listed),
   )
-  return { base, scanning: scanned.isFetching, kinds, unreadable, loading }
+  const unread = [pinnedRead, scanned].map(unreadWhy).find(Boolean)
+  return { base, scanning: scanned.isFetching, kinds, unreadable, unread, loading }
 }
 
 /** A kind that an answer listed over one it only named. */
@@ -100,7 +101,7 @@ export function KindsPage() {
   const navigate = route.useNavigate()
   const pins = pinnedKinds.useValue()
   const [query, setQuery] = useState(search.q ?? "")
-  const { base, scanning, kinds, unreadable, loading } = useKinds(project, pins)
+  const { base, scanning, kinds, unreadable, unread, loading } = useKinds(project, pins)
   const updated = base.dataUpdatedAt ? new Date(base.dataUpdatedAt).toISOString() : undefined
   const set = (patch: { q?: string; object?: string; generated?: boolean; empty?: boolean }) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: !patch.object })
@@ -140,7 +141,7 @@ export function KindsPage() {
             <ObjectList
               kinds={[...kinds.values()]}
               unreadable={[...unreadable.values()]}
-              unread={reads.map(unreadWhy).find(Boolean)}
+              unread={unread}
               loading={loading}
               pins={pins}
               scanning={scanning}
