@@ -3,8 +3,8 @@ import { rules } from "@/api/rules"
 import { kubeAmount } from "@/lib/amount"
 import { textProblem } from "@/model/rules"
 import { parseQuantity } from "@/lib/amount"
-import { isRefused, loadedValue, unreadError } from "@/lib/status"
-import { healthRank, type Health, type Service } from "@/model/service"
+import { isRefused, listItems, loadedValue, unreadError } from "@/lib/status"
+import { healthRank, serviceTitle, type Health, type Service } from "@/model/service"
 
 export type ProjectIconName = Schemas.ProjectIcon
 
@@ -53,6 +53,10 @@ export const readable = (items: readonly Schemas.ProjectSummary[]) =>
 export const servicesIn = (project: ProjectSummary): Schemas.ServiceSummary[] =>
   loadedValue(project.workloads)?.services ?? []
 
+/** Its public addresses, the main one first; empty when they were not read. */
+export const domainsIn = (project: ProjectSummary): Schemas.ProjectDomain[] =>
+  listItems(loadedValue(project.workloads)?.domains) ?? []
+
 /** How the project is: its worst health, `unread` when nothing in it was read this time, or
  * `partial` when what was read is fine but the rest is not known. */
 export function standing(project: ProjectSummary): Health | "unread" | "partial" | undefined {
@@ -98,45 +102,48 @@ export const namespaceOps = new Set<Schemas.Change["op"]>([
   "createProject",
 ])
 
-/** Whether Builder takes it as a build limit: a Kubernetes quantity above zero (zeabur-model
- * `is_build_quantity`). */
-export function isBuildQuantity(value: string): boolean {
-  return (parseQuantity(value) ?? 0) > 0
-}
-
 export type BuildLimit = "buildMemory" | "buildCpu"
 
-/** The largest node's room, as the namespace says it; the plan checks it again. */
-export function buildCeiling(
-  namespace: Pick<Schemas.ProjectNamespace, "maxBuildMemoryBytes" | "maxBuildCpuMillicores">,
-): { buildMemory?: string; buildCpu?: string } {
-  const { maxBuildMemoryBytes: memory, maxBuildCpuMillicores: cpu } = namespace
-  return {
-    buildMemory:
-      memory == null ? undefined : kubeAmount(Math.floor(memory / 2 ** 20) * 2 ** 20, "bytes"),
-    buildCpu: cpu == null ? undefined : kubeAmount(cpu / 1000, "cpu"),
-  }
+type BuildRoom = Pick<Schemas.ProjectNamespace, "maxBuildMemoryBytes" | "maxBuildCpuMillicores">
+
+const GIB = 2 ** 30
+
+/** A saved build limit in the unit its field has beside it: GiB, or cores. */
+export function buildNumber(kind: BuildLimit, saved: string): string {
+  const amount =
+    kind === "buildMemory"
+      ? (parseQuantity(saved) ?? 0) / GIB
+      : (parseQuantity(saved, -3) ?? 0) / 1000
+  return String(Number(amount.toFixed(3)))
 }
 
-/** What is wrong with a build limit as typed: not a quantity above zero, or more than the
- * largest node has. */
+/** A number of GiB or cores as Kubernetes writes it, to a whole MiB or thousandth of a core. */
+export const buildQuantity = (kind: BuildLimit, typed: string): string =>
+  kind === "buildMemory"
+    ? kubeAmount(Math.round(Number(typed) * 1024) * 2 ** 20, "bytes")
+    : kubeAmount(Number(typed), "cpu")
+
+/** The most one server has to give, in GiB or cores. */
+export function buildMost(kind: BuildLimit, room: BuildRoom): number | undefined {
+  const [amount, unit] =
+    kind === "buildMemory" ? [room.maxBuildMemoryBytes, GIB] : [room.maxBuildCpuMillicores, 1000]
+  return amount == null ? undefined : amount / unit
+}
+
+/** What is wrong with a number of GiB or cores: not above zero once written as Kubernetes keeps
+ * it, or more than the largest server has. The plan checks it again. */
 export function buildLimitProblem(
   kind: BuildLimit,
-  value: string,
-  namespace: Pick<Schemas.ProjectNamespace, "maxBuildMemoryBytes" | "maxBuildCpuMillicores">,
+  typed: string,
+  room: BuildRoom,
 ): "invalid" | "tooLarge" | undefined {
-  const text = value.trim()
-  if (text === "") return undefined
-  if (!isBuildQuantity(text)) return "invalid"
-  if (kind === "buildMemory") {
-    const bytes = parseQuantity(text)
-    const max = namespace.maxBuildMemoryBytes
-    return bytes !== undefined && max != null && bytes > max ? "tooLarge" : undefined
-  }
-  const match = /^\+?(\d+(?:\.\d*)?|\.\d+)(m)?$/.exec(text)
-  const max = namespace.maxBuildCpuMillicores
-  if (!match || max == null) return undefined
-  return Number(match[1]) * (match[2] ? 1 : 1000) > max ? "tooLarge" : undefined
+  if (
+    !/^(\d+\.?\d*|\.\d+)$/.test(typed) ||
+    (parseQuantity(buildQuantity(kind, typed), -3) ?? 0) <= 0
+  )
+    return "invalid"
+  const most = buildMost(kind, room)
+  return most !== undefined && Number(typed) > most ? "tooLarge" : undefined
 }
 
 /** The plan change for the build limits a form holds; an empty field removes its annotation. */
@@ -181,14 +188,10 @@ export function projectNameFrom(title: string, taken: readonly string[]): string
 
 type ProjectSummary = Schemas.ProjectSummary
 
-/** Restarts summed over its services; absent when its workloads were not read. */
-export const restartsIn = (project: ProjectSummary) =>
-  loadedValue(project.workloads)?.services.reduce((sum, service) => sum + service.restarts, 0)
-
-/** Whether its name, display name, namespace or one of `hosts` holds `needle` (lower case). */
-export function matchesProject(project: ProjectSummary, hosts: string[], needle: string): boolean {
+/** Whether its name, display name or one of its domains holds `needle` (lower case). */
+export function matchesProject(project: ProjectSummary, needle: string): boolean {
   if (!needle) return true
-  return [project.name, project.displayName ?? "", ...hosts]
+  return [project.name, project.displayName ?? "", ...domainsIn(project).map((d) => d.host)]
     .join(" ")
     .toLowerCase()
     .includes(needle)
@@ -200,20 +203,66 @@ export function projectRank(project: ProjectSummary) {
   const state = standing(project) ?? "ok"
   return healthRank[state === "unread" || state === "partial" ? "warn" : state]
 }
-const named = (p: ProjectSummary) => p.displayName ?? p.name
 
-/** Failing first, or by name; `descending` turns the order around, ties stay by name. */
+/** What the pods of each project use now, by namespace. */
+export type UseByProject = ReadonlyMap<string, Schemas.Resources>
+
+export type ProjectOrder = "attention" | "changed" | "memory" | "cpu" | "name"
+
+/** Those that need a look first, the newest change, the most used, or by name. A project whose
+ * value is not known comes last, and ties go by name. */
 export function compareProjects(
   a: ProjectSummary,
   b: ProjectSummary,
-  sort: "health" | "name",
-  descending: boolean,
+  order: ProjectOrder,
+  use?: UseByProject,
 ): number {
-  const sign = descending ? -1 : 1
-  if (sort === "health") {
-    return sign * (projectRank(a) - projectRank(b)) || named(a).localeCompare(named(b))
+  const most = (of: (project: ProjectSummary) => number | undefined) =>
+    (of(b) ?? -1) - (of(a) ?? -1)
+  const by = {
+    attention: () => projectRank(a) - projectRank(b),
+    changed: () =>
+      most((p) => {
+        const at = loadedValue(p.workloads)?.changedAt
+        return at ? Date.parse(at) : undefined
+      }),
+    memory: () => most((p) => use?.get(p.name)?.memoryBytes),
+    cpu: () => most((p) => use?.get(p.name)?.cpuMillicores),
+    name: () => 0,
   }
-  return sign * named(a).localeCompare(named(b))
+  return by[order]() || projectTitle(a, a.name).localeCompare(projectTitle(b, b.name))
+}
+
+/** A project's state in a few words: the worst thing in it, how many services have it, and the
+ * service's name when it is one. */
+export type ProjectState =
+  | { word: "deleting" | "unread" | "partial" | "empty" | "running" | "paused"; health: Health }
+  | { word: "failing" | "notReady" | "rolling"; health: Health; count: number; service?: string }
+
+export function projectState(project: ProjectSummary): ProjectState | undefined {
+  if (project.deleting) return { word: "deleting", health: "progress" }
+  const state = standing(project)
+  if (state === "unread" || state === "partial") return { word: state, health: "idle" }
+  const workloads = loadedValue(project.workloads)
+  if (!workloads || !state) return undefined
+  const { health, services } = workloads
+  if (health.services === 0) return { word: "empty", health: "idle" }
+  for (const [word, worst, count] of [
+    ["failing", "fail", health.failing],
+    ["notReady", "warn", health.warning],
+    ["rolling", "progress", health.progressing],
+  ] as const) {
+    if (count === 0) continue
+    // More than one can have it when a database's own workload does: then none is named.
+    const [service, another] = services.filter((s) => s.health === worst)
+    return {
+      word,
+      health: worst,
+      count,
+      service: count === 1 && service && !another ? serviceTitle(service) : undefined,
+    }
+  }
+  return workloads.paused ? { word: "paused", health: "idle" } : { word: "running", health: "ok" }
 }
 
 /** What pausing a whole project does to each service: stopped, still started by its schedule,

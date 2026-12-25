@@ -8,10 +8,10 @@ import type { Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import {
   pausingOf,
-  buildCeiling,
   buildLimitProblem,
   buildLimitsChange,
-  isBuildQuantity,
+  buildNumber,
+  buildQuantity,
   projectMention,
   compareProjects,
   matchesProject,
@@ -21,12 +21,13 @@ import {
   mayAdoptNone,
   otherNamespaces,
   projectRank,
+  projectState,
   readable,
   projectIcons,
   projectNameFrom,
   projectTitle,
-  restartsIn,
   standing,
+  type ProjectOrder,
 } from "@/model/project"
 import type { Health, Service } from "@/model/service"
 import { destinationOf } from "@/model/destination"
@@ -171,35 +172,94 @@ describe("the projects list", () => {
         progressing: 0,
         worst: failing > 0 ? "fail" : "ok",
       },
+      paused: false,
       services,
+      domains: { items: [] },
       errors: [],
     },
     ...extra,
   })
 
-  test("the filter reads the name, the display name, the namespace and the domains", () => {
+  test("the search reads the name, the display name and the domains", () => {
     const shop = summary("shop", 0, [], { displayName: "Storefront" })
-    expect(matchesProject(shop, [], "")).toBe(true)
-    expect(matchesProject(shop, [], "sho")).toBe(true)
-    expect(matchesProject(shop, [], "storefront")).toBe(true)
-    expect(matchesProject(shop, ["shop.example.com"], "example")).toBe(true)
-    expect(matchesProject(shop, [], "blog")).toBe(false)
+    const { workloads } = shop
+    if (!workloads || "error" in workloads) throw new Error("no workloads")
+    const domains = { items: [{ host: "Buy.example.com", url: "https://buy.example.com" }] }
+    const open = { ...shop, workloads: { ...workloads, domains } }
+    expect(matchesProject(shop, "")).toBe(true)
+    expect(matchesProject(shop, "sho")).toBe(true)
+    expect(matchesProject(shop, "storefront")).toBe(true)
+    expect(matchesProject(open, "buy.example")).toBe(true)
+    expect(matchesProject(shop, "blog")).toBe(false)
   })
 
-  test("failing first, or by name either way", () => {
-    const list = [summary("blog", 0), summary("api", 0), summary("shop", 1)]
-    const names = (sort: "health" | "name", desc: boolean) =>
-      list.toSorted((a, b) => compareProjects(a, b, sort, desc)).map((p) => p.name)
-    expect(names("health", false)).toEqual(["shop", "api", "blog"])
-    expect(names("health", true)).toEqual(["api", "blog", "shop"])
-    expect(names("name", false)).toEqual(["api", "blog", "shop"])
-    expect(names("name", true)).toEqual(["shop", "blog", "api"])
+  test("each order puts what it asks for first, and a project without a value last", () => {
+    const at = (project: Schemas.ProjectSummary, changedAt: string) =>
+      ({ ...project, workloads: { ...project.workloads, changedAt } }) as Schemas.ProjectSummary
+    const list = [
+      at(summary("blog", 0), "2026-10-20T08:00:00Z"),
+      summary("api", 0),
+      at(summary("shop", 1), "2026-10-21T08:00:00Z"),
+    ]
+    const use = new Map([
+      ["api", { cpuMillicores: 0, memoryBytes: 300 }],
+      ["blog", { cpuMillicores: 50, memoryBytes: 200 }],
+    ])
+    const names = (order: ProjectOrder) =>
+      list.toSorted((a, b) => compareProjects(a, b, order, use)).map((p) => p.name)
+    expect(names("attention")).toEqual(["shop", "api", "blog"])
+    expect(names("name")).toEqual(["api", "blog", "shop"])
+    expect(names("changed")).toEqual(["shop", "blog", "api"])
+    expect(names("memory")).toEqual(["api", "blog", "shop"])
+    expect(names("cpu")).toEqual(["blog", "api", "shop"])
   })
 
-  test("restarts add up over services, and are unknown without them", () => {
-    const service = (restarts: number) => ({ restarts }) as Schemas.ServiceSummary
-    expect(restartsIn(summary("shop", 0, [service(2), service(3)]))).toBe(5)
-    expect(restartsIn({ ...summary("shop", 0), workloads: { error: answer(503) } })).toBeUndefined()
+  test("the state is the worst thing in the project, by name when it is one service", () => {
+    const service = (name: string, health: Health) => ({ name, health }) as Schemas.ServiceSummary
+    const state = (
+      counts: Partial<Schemas.ProjectHealth>,
+      services: Schemas.ServiceSummary[] = [],
+      worst: Health = "ok",
+      paused = false,
+    ) =>
+      projectState({
+        ...summary("shop", 0),
+        workloads: {
+          health: {
+            services: 2,
+            healthy: 0,
+            failing: 0,
+            warning: 0,
+            progressing: 0,
+            worst,
+            ...counts,
+          },
+          paused,
+          services,
+          domains: { items: [] },
+          errors: [],
+        },
+      })
+    const both = [service("api", "fail"), service("web", "progress")]
+    expect(state({ failing: 1, progressing: 1 }, both, "fail")).toMatchObject({
+      word: "failing",
+      service: "api",
+    })
+    expect(state({ failing: 2 }, both, "fail")).toMatchObject({ word: "failing", count: 2 })
+    expect(state({ failing: 2 }, both, "fail")).not.toHaveProperty("service", "api")
+    expect(state({ progressing: 1 }, both, "progress")).toMatchObject({
+      word: "rolling",
+      service: "web",
+    })
+    // One counts, and two have it: a database's own workload is not the service that fails.
+    expect(state({ failing: 1 }, [service("db", "fail"), service("api", "fail")], "fail")).toEqual({
+      word: "failing",
+      health: "fail",
+      count: 1,
+    })
+    expect(state({}, [], "ok", true)?.word).toBe("paused")
+    expect(state({}, [])?.word).toBe("running")
+    expect(state({ services: 0 })?.word).toBe("empty")
   })
 })
 
@@ -244,23 +304,33 @@ describe("a project named in a sentence", () => {
 })
 
 describe("a project's build limits", () => {
-  test("a limit is a Kubernetes quantity above zero", () => {
-    for (const ok of ["2Gi", "512Mi", "1.5", "500m", "1e3", " 2G "])
-      expect(isBuildQuantity(ok)).toBe(true)
-    for (const bad of ["", "0", "0m", "-1", "2GB", "Gi", "two", "1 Gi", "1e"])
-      expect(isBuildQuantity(bad)).toBe(false)
+  test("a saved limit shows as GiB and cores, and is written as Kubernetes keeps it", () => {
+    expect(["1536Mi", "2Gi", "1G"].map((q) => buildNumber("buildMemory", q))).toEqual([
+      "1.5",
+      "2",
+      "0.931",
+    ])
+    expect(["500m", "2", "1.25"].map((q) => buildNumber("buildCpu", q))).toEqual([
+      "0.5",
+      "2",
+      "1.25",
+    ])
+    expect(["1.5", "2", "0.1"].map((n) => buildQuantity("buildMemory", n))).toEqual([
+      "1536Mi",
+      "2Gi",
+      "102Mi",
+    ])
+    expect(["0.5", "2"].map((n) => buildQuantity("buildCpu", n))).toEqual(["500m", "2"])
   })
 
-  test("a limit above the largest node is refused, one within it or unchecked is not", () => {
+  test("a number is above zero, and at most what the largest server has", () => {
     const node = { maxBuildMemoryBytes: 4 * 2 ** 30, maxBuildCpuMillicores: 2000 }
-    expect(buildLimitProblem("buildMemory", "8Gi", node)).toBe("tooLarge")
-    expect(buildLimitProblem("buildMemory", "4Gi", node)).toBeUndefined()
-    expect(buildLimitProblem("buildCpu", "2500m", node)).toBe("tooLarge")
-    expect(buildLimitProblem("buildCpu", "2", node)).toBeUndefined()
-    expect(buildLimitProblem("buildCpu", "lots", node)).toBe("invalid")
-    expect(buildLimitProblem("buildMemory", "", node)).toBeUndefined()
-    expect(buildLimitProblem("buildMemory", "64Gi", {})).toBeUndefined()
-    expect(buildCeiling(node)).toEqual({ buildMemory: "4Gi", buildCpu: "2" })
+    expect(buildLimitProblem("buildMemory", "8", node)).toBe("tooLarge")
+    expect(buildLimitProblem("buildMemory", "4", node)).toBeUndefined()
+    expect(buildLimitProblem("buildCpu", "2.5", node)).toBe("tooLarge")
+    expect(buildLimitProblem("buildMemory", "64", {})).toBeUndefined()
+    for (const bad of ["0", "-1", "2Gi", "two", ".", "0.0001"])
+      expect(buildLimitProblem("buildMemory", bad, node)).toBe("invalid")
   })
 
   test("an empty field is left out, so its annotation is removed", () => {
@@ -289,7 +359,9 @@ describe("the order of projects", () => {
       ({ name, ...fields }) as Schemas.ProjectSummary
     const read = (worst: Health, errors: Schemas.Status[] = []) => ({
       health: { worst } as Schemas.ProjectHealth,
+      paused: false,
       services: [],
+      domains: { items: [] },
       errors,
     })
     const ranked = [

@@ -6,26 +6,14 @@
 //!   as `<service>.<namespace>.svc` [k8s-dns], so a copy that keeps every value still reaches the
 //!   original's Services. The plan names them, the Secrets to check, the CronJobs that a copy
 //!   pauses, and the routes that come back in a last step.
-//! - **Deleted projects.** A backup of the whole cluster names no namespaces, so `GET
-//!   /api/v1/cluster/backups/{backup}/deleted-projects` reads them from the backup's list. Only the
-//!   archive holds their labels, so Zeabur downloads it only when a listed namespace is gone.
 //!
 //! [k8s-dns]: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#namespaces-of-services
 
-use std::collections::BTreeSet;
-
-use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_modules::velero::cluster::Inventory;
-
-use crate::cluster::backup_download;
-use crate::error::{ApiError, Problems, list_read, read_problem};
-use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Person};
 
 /// What a project restore reports.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -52,67 +40,4 @@ pub(crate) fn routes() -> [ResourceRef; 2] {
         ResourceRef::of::<Ingress>(),
         zeabur_modules::velero::cluster::HTTP_ROUTES.resource(),
     ]
-}
-
-/// The projects a backup holds that no longer exist.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-pub struct DeletedProjects {
-    /// Their names, sorted.
-    pub items: Vec<String>,
-}
-
-/// The projects in `backup` that no longer exist in the cluster: each comes back under its own
-/// name. Read as the person, who must be able to create a `DownloadRequest` in Velero's
-/// namespace.
-#[utoipa::path(get, path = "/api/v1/cluster/backups/{backup}/deleted-projects", tag = "cluster",
-    operation_id = "listDeletedBackupProjects",
-    params(("backup" = String, Path, description = "The backup")),
-    responses((status = 200, body = DeletedProjects),
-              Problems<403>,
-              Problems<404>,
-              Problems<422>,
-              Problems<503>))]
-pub(crate) async fn deleted_projects(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path(backup): Path<String>,
-) -> Result<Json<DeletedProjects>, ApiError> {
-    let cluster = cluster.as_ref();
-    let list = backup_download::resource_list(&state, cluster, &backup).await?;
-    let live: BTreeSet<String> = cluster
-        .namespaces()
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                "the list of namespaces",
-                list_read("", "namespaces", None),
-            )
-        })?
-        .into_iter()
-        .filter_map(|n| n.metadata.name)
-        .collect();
-    let gone: Vec<String> = list
-        .get("v1/Namespace")
-        .into_iter()
-        .flatten()
-        .filter(|n| !is_system_namespace(n) && !live.contains(*n))
-        .cloned()
-        .collect();
-    if gone.is_empty() {
-        return Ok(Json(DeletedProjects { items: Vec::new() }));
-    }
-    let mut items: Vec<String> = backup_download::namespaces(&state, cluster, &backup, gone)
-        .await?
-        .into_iter()
-        .filter(|n| {
-            n.metadata
-                .labels
-                .as_ref()
-                .is_some_and(|l| l.contains_key(LABEL_PROJECT))
-        })
-        .filter_map(|n| n.metadata.name)
-        .collect();
-    items.sort();
-    Ok(Json(DeletedProjects { items }))
 }

@@ -23,6 +23,12 @@ describe("typed confirmation", () => {
     expect(typedName([{ op: "restart", workload: api }])).toBe(undefined)
   })
 
+  test("a rule that the project's settings write again needs no name", () => {
+    const own = (name: string): Change => ({ op: "delete", resource: policies, name })
+    expect(typedName([own("zeabur-project"), own("zeabur-allow-from-blog")])).toBeUndefined()
+    expect(typedName([own("zeabur-project"), own("tools")])).toBe("tools")
+  })
+
   test("each language's prompt has one place for the name, whatever the name is", () => {
     for (const messages of [en, zhTW, zhCN]) {
       for (const name of ["web", "to", "e", "輸入"]) {

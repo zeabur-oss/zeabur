@@ -10,16 +10,16 @@ import { CopyButton } from "@/components/bits"
 import { Notifications } from "@/components/notifications"
 import { LoadingRows } from "@/components/page"
 import { bounded } from "@/components/plan/groups"
-import { FormDrawer } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
 import { SettingsGroup } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"
 import { memberName, projectPeople } from "@/model/members"
-import { mayChange } from "@/model/project"
-import { BuildLimits } from "@/routes/project/build-limits"
+import { buildNumber, mayChange } from "@/model/project"
+import { reachOf } from "@/model/project-reach"
+import { BuildDrawer } from "@/routes/project/build-limits"
 import { ProjectDetails } from "@/routes/project/details"
-import { NetworkSettings } from "@/routes/project/network-settings"
+import { ReachDrawer, reachText } from "@/routes/project/network-settings"
 import { StopProject } from "@/routes/project/stop"
 import { GroupRow } from "@/components/group"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -55,6 +55,8 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
   const t = useT()
   const project = namespace.name
   const readOnly = !mayChange(namespace)
+  // A build that ran out of memory links to the limits themselves.
+  const buildsAsked = useLocation({ select: (l) => l.hash === "builds" })
   if (!namespace.adopted)
     return (
       <SettingsGroup title={t("projectSettings.advanced")}>
@@ -70,7 +72,13 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
       <Notifications project={project} title={t("projectSettings.notify")} />
       <SettingsGroup title={t("projectSettings.advanced")}>
         <ConnectionsRow project={project} />
-        <BuildRow namespace={namespace} />
+        <EditRow
+          title={t("projectSettings.build")}
+          sub={buildText(t, namespace)}
+          asked={buildsAsked}
+        >
+          {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
+        </EditRow>
         <NamespaceRow name={project} />
         {namespace.system ? <ShownRow namespace={namespace} /> : null}
       </SettingsGroup>
@@ -139,88 +147,53 @@ function MembersCard({
 
 function ConnectionsRow({ project }: { project: string }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
   const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy
   if (!reach) return null
-  const allowed = reach.allowedNamespaces.map((a) => a.namespace)
-  const now = !reach.projectPolicy
-    ? t("projectSettings.reachAll")
-    : allowed.length > 0
-      ? t("projectSettings.reachSome", bounded(t, allowed).text)
-      : t("projectSettings.reachNone")
-  const title = t("projectSettings.reach")
   return (
-    <EditRow title={title} sub={now} open={open} onOpen={setOpen}>
-      <NetworkSettings project={project} />
+    <EditRow title={t("projectSettings.reach")} sub={reachText(t, reachOf(reach))}>
+      {(close) => <ReachDrawer project={project} reach={reach} onClose={close} />}
     </EditRow>
   )
 }
 
 function buildText(t: Translate, { buildMemory, buildCpu }: Schemas.ProjectNamespace) {
   const most = [
-    ...(buildMemory ? [t("projectSettings.memoryOf", buildMemory)] : []),
-    ...(buildCpu ? [t("projectSettings.cpuOf", buildCpu)] : []),
+    ...(buildMemory
+      ? [t("projectSettings.memoryOf", buildNumber("buildMemory", buildMemory))]
+      : []),
+    ...(buildCpu ? [t("projectSettings.cpuOf", buildNumber("buildCpu", buildCpu))] : []),
   ]
   return most.length > 0
     ? t("projectSettings.buildAtMost", most)
     : t("projectSettings.buildDefault")
 }
 
-function BuildRow({ namespace }: { namespace: Schemas.ProjectNamespace }) {
-  const t = useT()
-  // A build that ran out of memory links to the limits themselves.
-  const asked = useLocation({ select: (l) => l.hash === "builds" })
-  const [open, setOpen] = useState(asked)
-  return (
-    <EditRow
-      title={t("projectSettings.build")}
-      sub={buildText(t, namespace)}
-      open={open}
-      onOpen={setOpen}
-    >
-      <BuildLimits namespace={namespace} />
-    </EditRow>
-  )
-}
-
 /** A row that says what is set, and the drawer that changes it. */
 function EditRow({
   title,
   sub,
-  open,
-  onOpen,
+  asked = false,
   children,
 }: {
   title: string
   sub: string
-  open: boolean
-  onOpen: (open: boolean) => void
-  children: ReactNode
+  /** Whether the address asks for this row's drawer. */
+  asked?: boolean
+  children: (close: () => void) => ReactNode
 }) {
   const t = useT()
+  const [open, setOpen] = useState(asked)
   return (
     <GroupRow title={title} sub={sub}>
       <Button
         variant="outline"
         size="sm"
         aria-label={t("projectSettings.editOf", title)}
-        onClick={() => onOpen(true)}
+        onClick={() => setOpen(true)}
       >
         {t("projectSettings.edit")}
       </Button>
-      {open ? (
-        <FormDrawer
-          title={title}
-          onClose={() => onOpen(false)}
-          footer={
-            <Button size="sm" variant="outline" onClick={() => onOpen(false)}>
-              {t("common.close")}
-            </Button>
-          }
-        >
-          {children}
-        </FormDrawer>
-      ) : null}
+      {open ? children(() => setOpen(false)) : null}
     </GroupRow>
   )
 }
