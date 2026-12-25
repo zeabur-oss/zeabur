@@ -3328,6 +3328,55 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/restore/again/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The restore of the same backup into this database again, read as the person: only when every
+        restore into it failed. The operator of MongoDB makes the database first and restores into it,
+        so the database is there and may be empty.
+      operationId: planDatabaseRestoreAgain
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`mongodb`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database the backup was restored into
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases/{engine}/{name}/restore/plan":
     post:
       tags:
@@ -14294,6 +14343,15 @@ components:
             Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
             host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
             database's operator are left out.
+    DatabaseRestoreFailure:
+      type: object
+      description: Every restore of the backup into the new database failed.
+      properties:
+        message:
+          type:
+          - string
+          - "null"
+          description: Why the newest one failed, in the operator's words.
     DatabaseRestoreForm:
       type: object
       description: A new database from a backup of another.
@@ -14359,6 +14417,13 @@ components:
           - string
           - "null"
           description: The backup's name.
+        failure:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseRestoreFailure"
+            description: |-
+              Why the backup is not in it, when a restore can be planned again
+              (`…/restore/again/plan`): the database is there, and only its restore failed.
+          - type: "null"
         from:
           type: string
           description: The database the backup is of.

@@ -9,6 +9,9 @@
 //! MariaDB's `root`), so the new database gets a Secret of its own with the same values. The
 //! draft names the Secret and its keys, and the apply reads the values as the person: they never
 //! travel through the browser.
+//!
+//! `POST …/restore/again/plan`, on the new database, restores the same backup into it again after
+//! its restore failed.
 
 use std::collections::BTreeMap;
 
@@ -125,6 +128,41 @@ pub(crate) async fn restore(
         copy_from: None,
     }));
     Ok(Json(Draft::of(changes)))
+}
+
+/// The restore of the same backup into this database again, read as the person: only when every
+/// restore into it failed. The operator of MongoDB makes the database first and restores into it,
+/// so the database is there and may be empty.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/restore/again/plan", tag = "projects",
+    operation_id = "planDatabaseRestoreAgain",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("engine" = String, Path, description = "`mongodb`"),
+           ("name" = String, Path, description = "The database the backup was restored into")),
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
+pub(crate) async fn again(
+    Person(cluster): Person,
+    Path((project, engine, name)): Path<(String, Engine, String)>,
+) -> Result<Json<Draft>, ApiError> {
+    let (database, backups_error) =
+        find_with_backups(cluster.as_ref(), &project, engine, &name).await?;
+    if let Some(status) = backups_error {
+        return Err(unread(status));
+    }
+    let failure = database
+        .restored
+        .and_then(|restored| restored.failure)
+        .ok_or_else(|| {
+            refused(format!(
+                "Database {name} has no failed restore to try again, or another restore into it \
+                 runs or has succeeded."
+            ))
+        })?;
+    Ok(Json(Draft::of(vec![Change::Create {
+        object: failure.again,
+        yaml: None,
+        generate: BTreeMap::new(),
+        copy_from: None,
+    }])))
 }
 
 /// The copy of the Secret `kept` names, for the database `database`.

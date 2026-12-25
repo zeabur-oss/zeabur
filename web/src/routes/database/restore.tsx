@@ -9,7 +9,7 @@ import * as zeabur from "@/api/zeabur"
 import { useStoreNames } from "@/components/add/taken"
 import { useTargets } from "@/components/connect"
 import { GateTip, useGate } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
 import { RestoreForm } from "@/components/restore-form"
 import { HideButton, RestoreRow, RestoreRows, useShownRestores } from "@/components/restore-rows"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
@@ -166,9 +166,14 @@ function CopyRow(props: CopyProps) {
     )
   if (stage === "failed")
     return (
-      <RestoreRow tone="fail" title={t("restore.db.failed", copy.name)} sub={[copy.message]}>
+      <RestoreRow
+        tone="fail"
+        title={t("restore.db.failed", copy.name)}
+        sub={[copy.restored?.failure?.message ?? copy.message]}
+      >
         <HideButton onHide={onHide} />
         <OpenDatabase {...props} />
+        <TryAgain project={props.project} copy={copy} />
       </RestoreRow>
     )
   if (stage !== "restored")
@@ -202,6 +207,30 @@ function OpenDatabase({ project, copy }: CopyProps) {
     >
       {t("restore.db.open")}
     </Button>
+  )
+}
+
+/** Restores the same backup into `copy` again, when only its restore failed. */
+function TryAgain({ project, copy }: { project: string; copy: Database }) {
+  const t = useT()
+  const planner = useDraftPlanner(project)
+  const gate = useGate(project, "changeDatabases")
+  const plan = () =>
+    planner.ask(zeabur.planDatabaseRestoreAgain(project, copy.engine, copy.name), {
+      title: t("db.restore.again", copy.name),
+      notes: [t("db.restore.againReplaces", copy.name)],
+    })
+  return (
+    <>
+      {copy.restored?.failure ? (
+        <GateTip gate={gate}>
+          <Button size="sm" onClick={plan}>
+            {t("common.retry")}
+          </Button>
+        </GateTip>
+      ) : null}
+      {planner.dialog}
+    </>
   )
 }
 
@@ -326,7 +355,20 @@ export function Restored({ project, database }: { project: string; database: Dat
   const all = useQuery(databasesQuery(project)).data?.items ?? []
   const { source } = restoreKin(database, all)
   if (!database.restored) return null
-  const { from, takenAt, stage } = database.restored
+  const { from, takenAt, stage, failure } = database.restored
+  if (failure)
+    return (
+      <Alert variant="destructive" role="note">
+        <ArrowCounterClockwiseIcon aria-hidden="true" />
+        <AlertTitle>{t("restore.db.failed", database.name)}</AlertTitle>
+        <AlertDescription>
+          {failure.message ? <p className="wrap-anywhere">{failure.message}</p> : null}
+          <div className="mt-1.5">
+            <TryAgain project={project} copy={database} />
+          </div>
+        </AlertDescription>
+      </Alert>
+    )
   const unknown = stage === "unknown"
   return (
     <Alert variant="info" role="note">

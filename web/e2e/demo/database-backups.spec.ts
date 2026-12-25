@@ -159,3 +159,50 @@ test("a restored database says who still reads the original only once that is kn
   })
   await expect(partly).toContainText("Can't tell which services use mysql")
 })
+
+test("a failed MongoDB restore says why and is tried again from either database", async ({
+  page,
+}) => {
+  const again = {
+    apiVersion: "psmdb.percona.com/v1",
+    kind: "PerconaServerMongoDBRestore",
+    metadata: { name: "mongo-restored-1022-restore-2" },
+    spec: { clusterName: "mongo-restored-1022", backupSource: { type: "logical" } },
+  }
+  const databases = "**/api/v1/projects/lab/databases"
+  let restored: Schemas.DatabaseRestored = {
+    from: "mongo",
+    stage: "failed",
+    takenAt: "2026-10-22T03:00:41Z",
+    failure: { message: "resync storage: start resync: wait for resync to start" },
+  }
+  await page.route(databases, async (route) => {
+    const answer = (await (await route.fetch()).json()) as Schemas.ProjectDatabases
+    const mongo = answer.items.find((d) => d.name === "mongo")
+    if (mongo) answer.items.push({ ...mongo, name: "mongo-restored-1022", restored })
+    await route.fulfill({ json: answer })
+  })
+  await page.route("**/databases/mongodb/mongo-restored-1022/restore/again/plan", (route) =>
+    route.fulfill({ json: { changes: [{ op: "create", object: again }], notes: [] } }),
+  )
+
+  await page.goto("/projects/lab/databases/mongodb/mongo-restored-1022")
+  const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
+  await expect(note).toContainText("wait for resync to start")
+  await expect(note).not.toContainText("delete it")
+  await expect(note.getByRole("button", { name: "Try again" })).toBeEnabled()
+
+  await page.goto("/projects/lab/databases/mongodb/mongo?tab=backups")
+  const row = page.getByRole("listitem").filter({ hasText: "mongo-restored-1022" })
+  await expect(row).toContainText("wait for resync to start")
+  await row.getByRole("button", { name: "Try again" }).click()
+  const plan = page.getByRole("dialog", {
+    name: "Restore the backup into mongo-restored-1022 again",
+  })
+  await expect(plan).toContainText("may be lost")
+  await expect(plan).toContainText("mongo-restored-1022-restore-2")
+  restored = { from: "mongo", stage: "restoring" }
+  await plan.getByRole("button", { name: "Create" }).click()
+  await expect(row).toContainText("Creating mongo-restored-1022")
+  await expect(row.getByRole("button", { name: "Try again" })).toHaveCount(0)
+})

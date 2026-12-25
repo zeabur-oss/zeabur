@@ -441,6 +441,84 @@ mod tests {
         assert_eq!(secret["stringData"]["MONGODB_BACKUP_PASSWORD"], "p4ss");
     }
 
+    /// A failed restore is made again from the same backup, beside the failed ones; while another
+    /// runs or once one succeeded, nothing is.
+    #[tokio::test]
+    async fn a_failed_mongodb_restore_is_tried_again_under_a_free_name() {
+        let source = json!({"type": "logical", "destination": "s3://b/mongo/2026",
+                            "s3": {"bucket": "b", "credentialsSecret": "mongo-backups-s3"}});
+        let copied = |states: &[&str]| {
+            let database = json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+                "metadata": {"name": "copy", "namespace": "shop",
+                             "annotations": {"zeabur.com/restored-from": "mongo"}},
+                "spec": {"replsets": [{"name": "rs0", "size": 1}]},
+                "status": {"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}}});
+            let restores = states.iter().zip(1..).map(|(state, n)| {
+                let name = if n == 1 {
+                    "copy-restore".to_owned()
+                } else {
+                    format!("copy-restore-{n}")
+                };
+                json!({"apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                       "metadata": {"name": name, "namespace": "shop",
+                                    "creationTimestamp": format!("2026-10-22T03:0{n}:00Z")},
+                       "spec": {"clusterName": "copy", "backupSource": source},
+                       "status": {"state": state, "error": "wait for resync to start"}})
+            });
+            let objects = std::iter::once(database).chain(restores).collect();
+            cluster(&MONGO_KINDS, Value::Array(objects), ("mongo-users", USERS))
+        };
+        let path = "/api/v1/projects/shop/databases/mongodb/copy/restore/again/plan";
+
+        let failed = copied(&["error", "error"]);
+        let (_, databases) = send(
+            &app(&failed),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        let restored = &databases["items"][0]["restored"];
+        assert_eq!(restored["stage"], "failed");
+        assert_eq!(
+            restored["failure"],
+            json!({"message": "wait for resync to start"})
+        );
+        let (status, draft) = send(&app(&failed), "POST", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{draft}");
+        let request = json!({"changes": draft["changes"]});
+        let (status, plan) = send(
+            &app(&failed),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&request),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let write = &plan["objects"][0]["write"];
+        assert_eq!(write["type"], "create", "{plan}");
+        assert_eq!(write["body"]["metadata"]["name"], "copy-restore-3");
+        assert_eq!(
+            write["body"]["spec"],
+            json!({"clusterName": "copy", "backupSource": source})
+        );
+
+        for states in [
+            &["error", "running"][..],
+            &["ready", "error"],
+            &["ready"],
+            &[],
+        ] {
+            let (status, body) = send(&app(&copied(states)), "POST", path, None).await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{states:?}: {body}"
+            );
+        }
+    }
+
     /// A catalogue database owns its workload account, so the copy has its own.
     #[tokio::test]
     async fn mongodb_runs_the_copy_with_an_account_of_its_own() {

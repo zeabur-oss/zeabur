@@ -4386,6 +4386,9 @@ export const zhCN: Messages = {
   "db.restore.instant": (local, utc) =>
     `新数据库的数据停在 ${local}，也就是 UTC ${utc}，之后写入的不会包含。`,
   "db.restore.plan": (from, name) => `把 ${from} 还原为 ${name}`,
+  "db.restore.again": (name) => `再次把备份还原到 ${name}`,
+  "db.restore.againReplaces": (name) =>
+    `备份会替换其中已有的集合，还原失败后写入 ${name} 的数据可能会丢失。`,
   "db.restore.copiedSecret": (from, into) =>
     `备份里的密码和 ${from} 相同，所以新数据库会有自己的机密变量 ${into}，内容和原来的一样。之后删除原来的数据库也不受影响。`,
   "db.restored.check": (name) => `确认你的应用使用 ${name} 时运行正常。`,

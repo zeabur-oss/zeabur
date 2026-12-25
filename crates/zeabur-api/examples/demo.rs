@@ -1360,6 +1360,13 @@ fn state() -> State {
                 "PerconaServerMongoDBBackup",
                 true,
             ),
+            ServedResource::readable(
+                "psmdb.percona.com",
+                "v1",
+                "perconaservermongodbrestores",
+                "PerconaServerMongoDBRestore",
+                true,
+            ),
             ServedResource::readable("builder.zeabur.com", "v1alpha1", "builds", "Build", true),
             ServedResource::readable(
                 "builder.zeabur.com",

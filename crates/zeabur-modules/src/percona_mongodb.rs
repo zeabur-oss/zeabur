@@ -30,11 +30,16 @@
 pub mod crd;
 pub mod writes;
 
+use std::collections::BTreeMap;
+
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use kube::api::TypeMeta;
 #[expect(
     clippy::disallowed_types,
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
+use zeabur_model::kernel::names::LABEL_DATABASE;
 
 use self::crd::{
     BackupSettings, BackupState, ClusterSpec, ClusterState, ConditionStatus, ConditionType, EnvVar,
@@ -43,9 +48,10 @@ use self::crd::{
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
-    self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreStage, State,
-    Store,
+    self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreFailure,
+    RestoreStage, State, Store,
 };
+use crate::merge_patch::Json;
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
@@ -297,10 +303,9 @@ fn app_user(users: &[User], name: &str) -> Option<AppUser> {
 }
 
 /// The backup `cluster` was made from. The operator makes the cluster empty and ready first, then
-/// its `PerconaServerMongoDBRestore` fills it, so the restore says how far it is. Once one
-/// succeeded the cluster is filled; until then the newest try counts. Without one, the apply
-/// stopped before it, it was deleted, or the person may not read it: a cluster that is ready may
-/// be empty.
+/// its `PerconaServerMongoDBRestore` fills it, so the restores say how far it is: filled once one
+/// succeeded, failed when all did. Without one, the apply stopped before it, it was deleted, or
+/// the person may not read it: a cluster that is ready may be empty.
 #[expect(
     clippy::disallowed_types,
     reason = "takes the generic list (`crate::Reading::Objects`)"
@@ -313,26 +318,69 @@ fn restored(
     let mut found = databases::restored(&cluster.metadata, state)?;
     let tries: Vec<_> = restores
         .iter()
-        .filter_map(|r| try_parsed::<PerconaServerMongoDBRestore>(r).ok())
-        .filter(|r| r.spec.cluster_name == cluster.metadata.name)
-        .map(|r| {
-            let state = r.status.and_then(|s| s.state);
-            (r.metadata.creation_timestamp.map(|t| t.0), state)
-        })
+        .filter_map(|r| Some((r, try_parsed::<PerconaServerMongoDBRestore>(r).ok()?)))
+        .filter(|(_, r)| r.spec.cluster_name == cluster.metadata.name)
+        .map(|(object, r)| (object, r.status.unwrap_or_default()))
         .collect();
     if tries
         .iter()
-        .any(|(_, state)| matches!(state, Some(BackupState::Ready)))
+        .any(|(_, status)| status.state == Some(BackupState::Ready))
     {
         return Some(found);
     }
-    found.stage = match tries.iter().max_by_key(|(at, _)| *at) {
-        None if found.stage == RestoreStage::Restored => RestoreStage::Unknown,
-        None => found.stage,
-        Some((_, Some(BackupState::Error | BackupState::Rejected))) => RestoreStage::Failed,
-        Some(_) => RestoreStage::Restoring,
+    let newest = tries
+        .iter()
+        .max_by_key(|(object, _)| object.metadata.creation_timestamp.as_ref().map(|t| t.0));
+    let Some((failed, status)) = newest else {
+        if found.stage == RestoreStage::Restored {
+            found.stage = RestoreStage::Unknown;
+        }
+        return Some(found);
     };
+    let all_failed = tries
+        .iter()
+        .all(|(_, status)| outcome(status.state) == Outcome::Failed);
+    if all_failed {
+        found.stage = RestoreStage::Failed;
+        found.failure = Some(RestoreFailure {
+            message: filled(status.error.as_ref()),
+            again: again(failed, cluster.metadata.name.as_deref()?, restores),
+        });
+    } else {
+        found.stage = RestoreStage::Restoring;
+    }
     Some(found)
+}
+
+/// A restore into `cluster` with the spec of the `failed` one, under a name that none of the
+/// project's `restores` has. The operator never runs a failed restore again.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
+fn again(failed: &DynamicObject, cluster: &str, restores: &[DynamicObject]) -> Json {
+    let first = writes::restore_name(cluster);
+    let mut name = first.clone();
+    let mut number = 1_u32;
+    while restores
+        .iter()
+        .any(|r| r.metadata.name.as_ref() == Some(&name))
+    {
+        number += 1;
+        name = format!("{first}-{number}");
+    }
+    databases::written(&DynamicObject {
+        types: Some(TypeMeta::resource::<PerconaServerMongoDBRestore>()),
+        metadata: ObjectMeta {
+            name: Some(name),
+            labels: Some(BTreeMap::from([(
+                LABEL_DATABASE.to_owned(),
+                cluster.to_owned(),
+            )])),
+            ..ObjectMeta::default()
+        },
+        data: failed.data.clone(),
+    })
 }
 
 /// Whether each replica set has the per-thread caches a MongoDB 8 needs; none for an earlier one.
@@ -529,7 +577,7 @@ mod tests {
             json!({"replsets": [{"name": "rs0", "size": 1}]}),
             Some(json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}})),
         );
-        copy.metadata.annotations = Some(std::collections::BTreeMap::from([(
+        copy.metadata.annotations = Some(BTreeMap::from([(
             "zeabur.com/restored-from".to_owned(),
             "shop".to_owned(),
         )]));
@@ -571,6 +619,66 @@ mod tests {
             stage(&[tried(1, "error"), tried(2, "ready"), tried(3, "error")]),
             RestoreStage::Restored
         );
+    }
+
+    #[test]
+    fn a_failed_restore_says_why_and_can_be_made_again_under_a_free_name() {
+        let mut copy = cluster(
+            json!({"replsets": [{"name": "rs0", "size": 1}]}),
+            Some(json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}})),
+        );
+        copy.metadata.annotations = Some(BTreeMap::from([(
+            "zeabur.com/restored-from".to_owned(),
+            "shop".to_owned(),
+        )]));
+        let restore = |name: &str, hour: u8, state: &str, error: &str| {
+            object(json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                "metadata": {"name": name, "namespace": "shop", "uid": name,
+                             "creationTimestamp": format!("2026-10-01T{hour:02}:00:00Z")},
+                "spec": {"clusterName": "mongo", "backupSource": {
+                    "type": "logical", "destination": format!("s3://b/{name}"),
+                    "s3": {"bucket": "b", "credentialsSecret": "keys"}}},
+                "status": {"state": state, "error": error}
+            }))
+        };
+        let failure = |restores: &[DynamicObject]| {
+            super::database("shop", &copy, &[], restores)
+                .unwrap()
+                .restored
+                .unwrap()
+                .failure
+        };
+        let first = restore("mongo-restore", 1, "error", "no agent");
+        let failed = failure(std::slice::from_ref(&first)).unwrap();
+        assert_eq!(failed.message.as_deref(), Some("no agent"));
+        assert_eq!(
+            failed.again,
+            json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                "metadata": {"name": "mongo-restore-2", "labels": {"zeabur.com/database": "mongo"}},
+                "spec": {"clusterName": "mongo", "backupSource": {
+                    "type": "logical", "destination": "s3://b/mongo-restore",
+                    "s3": {"bucket": "b", "credentialsSecret": "keys"}}}
+            })
+        );
+
+        let second = restore("mongo-restore-2", 2, "rejected", "no bucket");
+        let failed = failure(&[second.clone(), first.clone()]).unwrap();
+        assert_eq!(failed.message.as_deref(), Some("no bucket"));
+        assert_eq!(failed.again["metadata"]["name"], "mongo-restore-3");
+        assert_eq!(
+            failed.again["spec"]["backupSource"]["destination"],
+            "s3://b/mongo-restore-2"
+        );
+
+        for other in ["running", "waiting", "ready"] {
+            for hour in [0, 3] {
+                let other = restore("other", hour, other, "");
+                assert_eq!(failure(&[first.clone(), other, second.clone()]), None);
+            }
+        }
+        assert_eq!(failure(&[]), None);
     }
 
     #[test]

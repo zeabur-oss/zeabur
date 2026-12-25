@@ -4835,6 +4835,9 @@ export const en = {
   "db.restore.instant": (local: string, utc: string) =>
     `The new database holds the data as of ${local}, which is ${utc} UTC, not what was written after it.`,
   "db.restore.plan": (from: string, name: string) => `Restore ${from} into ${name}`,
+  "db.restore.again": (name: string) => `Restore the backup into ${name} again`,
+  "db.restore.againReplaces": (name: string) =>
+    `The backup replaces the collections it holds. Data written to ${name} since the failed restore may be lost.`,
   "db.restore.copiedSecret": (from: string, into: string) =>
     `The backup holds the passwords in ${from}, so the new database gets its own secret ${into} with the same values. It keeps working after the original is deleted.`,
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,

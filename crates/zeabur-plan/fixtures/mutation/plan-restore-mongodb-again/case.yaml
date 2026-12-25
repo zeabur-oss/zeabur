@@ -1,0 +1,6 @@
+description: "A failed MongoDB restore is tried again with a new PerconaServerMongoDBRestore of the same backup; the database stays."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - {"op":"create","object":{"apiVersion":"psmdb.percona.com/v1","kind":"PerconaServerMongoDBRestore","metadata":{"name":"shop-restored-1023-restore-2","labels":{"zeabur.com/database":"shop-restored-1023"}},"spec":{"clusterName":"shop-restored-1023","backupSource":{"type":"logical","destination":"s3://b/shop/2026-10-22T03:00:21Z","s3":{"bucket":"b","prefix":"shop","endpointUrl":"https://s3.example.com","region":"us-east-1","credentialsSecret":"shop-backups-s3"}}}}}

@@ -427,6 +427,9 @@ pub struct RestoreStatus {
     /// Where the restore is, in the same words as a backup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<BackupState>,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Where a backup is. The set may grow.
