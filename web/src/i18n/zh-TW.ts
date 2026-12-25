@@ -8,6 +8,7 @@ import {
   thingZh,
   waitZh,
   weekdayName,
+  readableSize,
 } from "@/i18n/sentence-parts"
 import { serverZhTw } from "@/i18n/server/zh-TW"
 
@@ -5116,6 +5117,10 @@ export const zhTW: Messages = {
     p.name ? `這項要求和 ${p.name} 目前的狀態衝突。` : "這項要求和目前的狀態衝突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你檢查之後又有變更。` : "此物件在你檢查之後又有變更。",
+  "sentence.problem.summary.diskShrinks": (p) =>
+    `磁碟已經是 ${readableSize(p.size)}，不能縮小。請填這個大小，或更大的值。`,
+  "sentence.problem.summary.diskFixed": (p) =>
+    `磁碟是 ${readableSize(p.size)}，儲存類別 ${p.storageClass} 無法擴充。請維持這個大小。`,
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 以上版本的 ${p.crd}，叢集裡的是別的工具裝的 ${p.found}。`,
   "sentence.problem.summary.storedVersionDropped": (p) =>

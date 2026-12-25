@@ -893,13 +893,10 @@ impl Change {
                 name,
                 owned,
                 ..
-            } => {
-                let workload = crate::owned::workload_of(resource, name).is_some();
-                ChangeReads {
-                    made: *owned && !workload,
-                    ..none
-                }
-            }
+            } => ChangeReads {
+                made: *owned && crate::owned::workload_of(resource, name).is_none(),
+                ..none
+            },
             Self::Env { .. }
             | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }

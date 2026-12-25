@@ -248,20 +248,7 @@ pub(crate) async fn project(
         },
         found,
     );
-    if gaps.iter().any(|gap| gap.rule == GapRule::ResourceLimits) {
-        // Without metrics-server the starting values stay, and say that nothing measured them.
-        let used = memory_used(cluster, &project).await;
-        suggest_memory_by_use(&mut gaps, |workload, container| {
-            let service = projection
-                .services
-                .iter()
-                .find(|s| s.workload.kind == workload.kind && s.workload.name == workload.name)?;
-            let pods = service.pods.iter();
-            pods.filter_map(|pod| used.get(&(pod.name.clone(), container.to_owned())))
-                .max()
-                .copied()
-        });
-    }
+    suggest_measured_memory(cluster, &project, &projection, &mut gaps).await;
     unreadable.extend(facts.unreadable);
     let skips = SkippedSuggestions::from_annotations(namespace.annotations.as_ref());
     Ok(Json(GapList {
@@ -271,6 +258,30 @@ pub(crate) async fn project(
             .collect(),
         errors: unreadable,
     }))
+}
+
+/// Gives the memory limits that `gaps` suggest the use of now, read only when one is missing.
+/// Without metrics-server the starting values stay, and say that nothing measured them.
+async fn suggest_measured_memory(
+    cluster: &dyn Cluster,
+    project: &str,
+    projection: &zeabur_model::Project,
+    gaps: &mut [Gap],
+) {
+    if !gaps.iter().any(|gap| gap.rule == GapRule::ResourceLimits) {
+        return;
+    }
+    let used = memory_used(cluster, project).await;
+    suggest_memory_by_use(gaps, |workload, container| {
+        let service = projection
+            .services
+            .iter()
+            .find(|s| s.workload.kind == workload.kind && s.workload.name == workload.name)?;
+        let pods = service.pods.iter();
+        pods.filter_map(|pod| used.get(&(pod.name.clone(), container.to_owned())))
+            .max()
+            .copied()
+    });
 }
 
 /// The memory each container of each pod uses now, in bytes. Empty when nothing measures it.

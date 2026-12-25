@@ -12447,10 +12447,8 @@ components:
         problems:
           type: array
           items:
-            type: string
-          description: |-
-            How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
-            is here.
+            $ref: "#/components/schemas/ReleaseProblem"
+          description: What is wrong with the values. `apply` refuses while one is here.
         release:
           type: string
           description: The release, the key in `values.<component>.releases`.
@@ -25042,6 +25040,24 @@ components:
             The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
             form sets to the same value. A key indexes a list where the value there is one.
           minItems: 1
+    ReleaseProblem:
+      type: object
+      description: Why `apply` refuses a value of a release.
+      required:
+      - at
+      - detail
+      properties:
+        at:
+          type: string
+          description: The dotted path of the value; empty for the values as a whole.
+        detail:
+          type: string
+          description: "`<path>: <what is wrong>`, in English."
+        summary:
+          oneOf:
+          - $ref: "#/components/schemas/Message"
+            description: What is wrong, for a client to word. The refusals of a schema have none.
+          - type: "null"
     ReleaseRef:
       type: object
       description: A release, as an entry names it.
