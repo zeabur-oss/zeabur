@@ -55,6 +55,37 @@ test("security keys only can't be saved before the administrator has one", async
   await expect(save).toBeDisabled()
 })
 
+test("changing the idle time keeps the way to sign in that was set by hand", async ({ page }) => {
+  const saved = await setting<SignInSetting>(page, "sign-in", () => ({ adminSignIn: "passkey" }))
+  await page.goto("/cluster/settings")
+  await expect(row(page, "Sign-in")).toContainText("Passkeys only")
+  await page.getByRole("button", { name: "Edit: How administrators are protected" }).click()
+  const form = page.getByRole("dialog", { name: "How administrators are protected" })
+  await expect(form).toContainText("Set by hand: passkeys only")
+  await form.getByRole("combobox").click()
+  await page.getByRole("option", { name: "15 minutes" }).click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  expect(saved).toEqual([{ teams: "multiple" }])
+})
+
+test("a choice of an older version that is not in effect can be turned on", async ({ page }) => {
+  const saved = await setting<SignInSetting>(page, "sign-in", () => ({
+    adminAal3Unread: true,
+    deviceBoundPasskey: true,
+  }))
+  await page.goto("/cluster/settings")
+  await expect(row(page, "Sign-in")).toContainText("Security keys only is not in effect")
+  await page.getByRole("button", { name: "Edit: How administrators are protected" }).click()
+  const form = page.getByRole("dialog", { name: "How administrators are protected" })
+  const keys = form.getByRole("switch", { name: "Security keys only" })
+  await expect(keys).not.toBeChecked()
+  await keys.click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  expect(saved).toEqual([{ adminAal3: true }])
+})
+
 test("the address for kubectl leaves the DNS records as they are", async ({ page }) => {
   const records = [{ type: "ALIAS", value: "lb.example.org" }]
   const saved = await setting<PublicAddressesSetting>(page, "public-addresses", () => ({ records }))

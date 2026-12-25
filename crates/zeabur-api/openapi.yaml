@@ -7211,6 +7211,14 @@ components:
       enum:
       - domain
       - private
+    AdminSignIn:
+      type: string
+      description: The ways an admin account may sign in, from the weakest to the strictest.
+      enum:
+      - any
+      - two-factor
+      - passkey
+      - device-bound-passkey
     AffectedNode:
       type: object
       description: A node a problem is on.
@@ -25923,7 +25931,9 @@ components:
           type:
           - boolean
           - "null"
-          description: Admin accounts sign in only with a device-bound passkey.
+          description: |-
+            Admin accounts sign in only with a device-bound passkey. `false` gives the default,
+            `two-factor`, and leaves `any` and `passkey` as they are.
         teams:
           oneOf:
           - $ref: "#/components/schemas/Teams"
@@ -25936,7 +25946,9 @@ components:
       required:
       - id
       - teams
+      - adminSignIn
       - adminAal3
+      - adminAal3Unread
       - storedIn
       - canChange
       - deviceBoundPasskey
@@ -25944,7 +25956,17 @@ components:
       properties:
         adminAal3:
           type: boolean
-          description: Admin accounts sign in only with a device-bound passkey.
+          description: |-
+            Admin accounts sign in only with a device-bound passkey: `adminSignIn` is
+            `device-bound-passkey`.
+        adminAal3Unread:
+          type: boolean
+          description: |-
+            The ConfigMap asks for device-bound passkeys only with the older key `admin-aal3`, which
+            Zeabur Identity does not read, so it is not in effect.
+        adminSignIn:
+          $ref: "#/components/schemas/AdminSignIn"
+          description: The ways an admin account may sign in.
         canChange:
           $ref: "#/components/schemas/AccessReview"
           description: >-

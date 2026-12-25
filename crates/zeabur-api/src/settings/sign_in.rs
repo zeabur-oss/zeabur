@@ -3,15 +3,21 @@
 //!
 //! - `teams`: `single` (the default) or `multiple`. With several teams, an idle admin session ends
 //!   after 15 minutes instead of an hour.
-//! - `admin-aal3`: `false` (the default) or `true`. When on, admin accounts sign in only with a
-//!   device-bound passkey, and an idle admin session ends after 15 minutes. NIST SP 800-63B-4
-//!   allows synced passkeys up to AAL2 only ([sp800-63b]). The authenticator reports whether a
-//!   passkey can be synced, and nothing verifies it.
+//! - `admin-sign-in`: `any`, `two-factor` (the default), `passkey` or `device-bound-passkey`. With
+//!   the last, admin accounts sign in only with a device-bound passkey, and an idle admin session
+//!   ends after 15 minutes. NIST SP 800-63B-4 allows synced passkeys up to AAL2 only ([sp800-63b]).
+//!   The authenticator reports whether a passkey can be synced, and nothing verifies it. Zeabur
+//!   writes `two-factor` and `device-bound-passkey`; the other two are set by hand and stay until a
+//!   person turns on device-bound passkeys.
 //!
 //! A value Zeabur Identity does not understand gives the stricter setting, and so it does here.
 //! The ConfigMap is read and written as the person, so RBAC decides who may change it. Turning
-//! on `admin-aal3` is refused unless the person is an admin account with a device-bound
-//! passkey, so that they can still sign in after it.
+//! on device-bound passkeys is refused unless the person is an admin account with one, so that
+//! they can still sign in after it.
+//!
+//! Zeabur Identity does not read the older key `admin-aal3`. Zeabur does not put it into effect
+//! by itself, because that could lock an administrator out: [`SignInSetting::admin_aal3_unread`]
+//! reports it, and the next change of the setting removes it.
 //!
 //! [sp800-63b]: https://pages.nist.gov/800-63-4/sp800-63b.html
 
@@ -22,7 +28,7 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::Cluster;
 use zeabur_model::{AccessReview, ObjectReference};
 
-use super::store::{Stored, can_change_config_map, read_config_map, write_config_map_key};
+use super::store::{Stored, can_change_config_map, read_config_map, write_config_map_keys};
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
@@ -32,7 +38,9 @@ use crate::members::has_device_bound_passkey;
 /// The ConfigMap Zeabur Identity reads its settings from, in its namespace.
 pub const CONFIG_MAP: &str = "zeabur-identity-settings";
 const TEAMS_KEY: &str = "teams";
-const ADMIN_AAL3_KEY: &str = "admin-aal3";
+const ADMIN_SIGN_IN_KEY: &str = "admin-sign-in";
+/// The key before `admin-sign-in`, which Zeabur Identity does not read.
+const OLD_AAL3_KEY: &str = "admin-aal3";
 
 /// How many teams share the cluster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -53,6 +61,20 @@ impl Teams {
     }
 }
 
+/// The ways an admin account may sign in, from the weakest to the strictest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AdminSignIn {
+    /// Every way, a password alone included.
+    Any,
+    /// A passkey, a password with a code, or a provider that asks for a second factor.
+    TwoFactor,
+    /// Any passkey.
+    Passkey,
+    /// Only a passkey that is not synced to other devices.
+    DeviceBoundPasskey,
+}
+
 /// How admin accounts sign in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -61,8 +83,14 @@ pub struct SignInSetting {
     pub id: String,
     /// How many teams share the cluster.
     pub teams: Teams,
-    /// Admin accounts sign in only with a device-bound passkey.
+    /// The ways an admin account may sign in.
+    pub admin_sign_in: AdminSignIn,
+    /// Admin accounts sign in only with a device-bound passkey: `adminSignIn` is
+    /// `device-bound-passkey`.
     pub admin_aal3: bool,
+    /// The ConfigMap asks for device-bound passkeys only with the older key `admin-aal3`, which
+    /// Zeabur Identity does not read, so it is not in effect.
+    pub admin_aal3_unread: bool,
     /// The ConfigMap the settings are kept in.
     pub stored_in: ObjectReference,
     /// Whether the person may change them, as far as their RBAC rules in that namespace tell.
@@ -81,22 +109,52 @@ pub struct SignInChange {
     /// How many teams share the cluster.
     #[serde(default)]
     pub teams: Option<Teams>,
-    /// Admin accounts sign in only with a device-bound passkey.
+    /// Admin accounts sign in only with a device-bound passkey. `false` gives the default,
+    /// `two-factor`, and leaves `any` and `passkey` as they are.
     #[serde(default)]
     pub admin_aal3: Option<bool>,
 }
 
 /// The settings in the ConfigMap. A value that is not understood gives the stricter setting.
-fn parse(stored: &Stored) -> (Teams, bool) {
+fn parse(stored: &Stored) -> (Teams, AdminSignIn) {
     let teams = match stored.get(TEAMS_KEY).map(str::trim) {
         None | Some("single") => Teams::Single,
         Some(_) => Teams::Multiple,
     };
-    let admin_aal3 = !matches!(
-        stored.get(ADMIN_AAL3_KEY).map(str::trim),
-        None | Some("false")
-    );
-    (teams, admin_aal3)
+    let admin_sign_in = match stored.get(ADMIN_SIGN_IN_KEY).map(str::trim) {
+        Some("any") => AdminSignIn::Any,
+        None | Some("two-factor") => AdminSignIn::TwoFactor,
+        Some("passkey") => AdminSignIn::Passkey,
+        Some(_) => AdminSignIn::DeviceBoundPasskey,
+    };
+    (teams, admin_sign_in)
+}
+
+/// Whether only the older key asks for device-bound passkeys.
+fn aal3_unread(stored: &Stored) -> bool {
+    stored.get(ADMIN_SIGN_IN_KEY).is_none()
+        && !matches!(
+            stored.get(OLD_AAL3_KEY).map(str::trim),
+            None | Some("false")
+        )
+}
+
+/// The keys `change` sets, and the older key it removes.
+fn keys(stored: &Stored, change: &SignInChange) -> Vec<(&'static str, Option<&'static str>)> {
+    let mut keys = Vec::new();
+    if let Some(teams) = change.teams {
+        keys.push((TEAMS_KEY, Some(teams.as_str())));
+    }
+    if let Some(on) = change.admin_aal3 {
+        let by_hand = matches!(parse(stored).1, AdminSignIn::Any | AdminSignIn::Passkey);
+        if on {
+            keys.push((ADMIN_SIGN_IN_KEY, Some("device-bound-passkey")));
+        } else if !by_hand {
+            keys.push((ADMIN_SIGN_IN_KEY, Some("two-factor")));
+        }
+        keys.push((OLD_AAL3_KEY, None));
+    }
+    keys
 }
 
 async fn view(cluster: &dyn Cluster, namespace: &str) -> SignInSetting {
@@ -108,11 +166,13 @@ async fn view(cluster: &dyn Cluster, namespace: &str) -> SignInSetting {
         can_change_config_map(cluster, namespace, CONFIG_MAP, stored.object.is_some()),
         has_device_bound_passkey(cluster, namespace, &you)
     );
-    let (teams, admin_aal3) = parse(&stored);
+    let (teams, admin_sign_in) = parse(&stored);
     SignInSetting {
         id: "settings/sign-in".to_owned(),
         teams,
-        admin_aal3,
+        admin_sign_in,
+        admin_aal3: admin_sign_in == AdminSignIn::DeviceBoundPasskey,
+        admin_aal3_unread: aal3_unread(&stored),
         stored_in: ObjectReference::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP),
         can_change,
         device_bound_passkey: device_bound_passkey.unwrap_or(false),
@@ -164,27 +224,19 @@ pub(crate) async fn set(
             return Err(ApiError::from(problem));
         }
     }
-    let writes = [
-        (TEAMS_KEY, change.teams.map(Teams::as_str)),
-        (
-            ADMIN_AAL3_KEY,
-            change
-                .admin_aal3
-                .map(|on| if on { "true" } else { "false" }),
-        ),
-    ];
-    for (key, value) in writes {
-        let Some(value) = value else { continue };
-        let stored = read_config_map(cluster, namespace, CONFIG_MAP).await;
-        write_config_map_key(cluster, namespace, CONFIG_MAP, &stored, key, Some(value)).await?;
-    }
+    let stored = read_config_map(cluster, namespace, CONFIG_MAP).await;
+    let keys = keys(&stored, &change);
+    write_config_map_keys(cluster, namespace, CONFIG_MAP, &stored, &keys).await?;
     crate::used::tell(&state, zeabur_telemetry::Feature::SignInConfigured);
     Ok(Json(view(cluster, namespace).await))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use serde_json::json;
+    use zeabur_identity_core::account;
 
     use super::*;
 
@@ -195,20 +247,119 @@ mod tests {
         }
     }
 
+    /// The ConfigMap data after `change` of `data`.
+    fn after(data: &[(&str, &str)], change: &SignInChange) -> BTreeMap<String, String> {
+        let mut data: BTreeMap<String, String> = data
+            .iter()
+            .map(|&(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+        for (key, value) in keys(&stored(&json!(data)), change) {
+            match value {
+                Some(value) => data.insert(key.to_owned(), value.to_owned()),
+                None => data.remove(key),
+            };
+        }
+        data
+    }
+
+    const fn aal3(on: bool) -> SignInChange {
+        SignInChange {
+            teams: None,
+            admin_aal3: Some(on),
+        }
+    }
+
+    /// Every value, missing or not understood ones included, means here what it means to the
+    /// Zeabur Identity release the chart installs.
     #[test]
-    fn a_missing_setting_is_the_default_and_an_unknown_one_the_stricter() {
-        assert_eq!(parse(&Stored::default()), (Teams::Single, false));
-        assert_eq!(
-            parse(&stored(&json!({"teams": "multiple", "admin-aal3": "true"}))),
-            (Teams::Multiple, true)
-        );
-        assert_eq!(
-            parse(&stored(&json!({"teams": "many", "admin-aal3": "yes"}))),
-            (Teams::Multiple, true)
-        );
-        assert_eq!(
-            parse(&stored(&json!({"teams": "single", "admin-aal3": "false"}))),
-            (Teams::Single, false)
-        );
+    fn zeabur_identity_reads_the_settings_the_same_way() {
+        assert_eq!(CONFIG_MAP, account::SETTINGS_CONFIG_MAP);
+        let values = [
+            None,
+            Some("any"),
+            Some("two-factor"),
+            Some("passkey"),
+            Some("device-bound-passkey"),
+            Some("single"),
+            Some("multiple"),
+            Some(" passkey\n"),
+            Some("yes"),
+        ];
+        for key in [account::TEAMS_KEY, account::ADMIN_SIGN_IN_KEY, OLD_AAL3_KEY] {
+            for value in values {
+                let data: BTreeMap<String, String> = value
+                    .map(|value| (key.to_owned(), value.to_owned()))
+                    .into_iter()
+                    .collect();
+                let (theirs, _) = account::Settings::from_data(&data);
+                let (teams, admin_sign_in) = parse(&stored(&json!(data)));
+                let same_teams = match teams {
+                    Teams::Single => account::Teams::Single,
+                    Teams::Multiple => account::Teams::Multiple,
+                };
+                let same_sign_in = match admin_sign_in {
+                    AdminSignIn::Any => account::AdminSignIn::Any,
+                    AdminSignIn::TwoFactor => account::AdminSignIn::TwoFactor,
+                    AdminSignIn::Passkey => account::AdminSignIn::Passkey,
+                    AdminSignIn::DeviceBoundPasskey => account::AdminSignIn::DeviceBoundPasskey,
+                };
+                assert_eq!(
+                    (theirs.teams, theirs.admin_sign_in),
+                    (same_teams, same_sign_in),
+                    "{key}: {value:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn zeabur_identity_understands_what_a_change_writes() {
+        for (on, wanted) in [
+            (true, account::AdminSignIn::DeviceBoundPasskey),
+            (false, account::AdminSignIn::TwoFactor),
+        ] {
+            for before in [
+                &[][..],
+                &[("admin-aal3", "true")],
+                &[("admin-sign-in", "device-bound-passkey")],
+            ] {
+                let data = after(before, &aal3(on));
+                assert!(!data.contains_key(OLD_AAL3_KEY), "{data:?}");
+                let (settings, bad) = account::Settings::from_data(&data);
+                assert_eq!(settings.admin_sign_in, wanted, "{before:?} {on}");
+                assert_eq!(bad, Vec::<&str>::new());
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_set_by_hand_stays_until_device_bound_passkeys_are_turned_on() {
+        for value in ["any", "passkey"] {
+            let before = [("admin-sign-in", value)];
+            let teams = SignInChange {
+                teams: Some(Teams::Multiple),
+                admin_aal3: None,
+            };
+            assert_eq!(after(&before, &teams)["admin-sign-in"], value);
+            assert_eq!(after(&before, &aal3(false))["admin-sign-in"], value);
+            assert_eq!(
+                after(&before, &aal3(true))["admin-sign-in"],
+                "device-bound-passkey"
+            );
+        }
+    }
+
+    #[test]
+    fn the_older_key_is_reported_and_not_in_effect() {
+        let old = stored(&json!({"admin-aal3": "true"}));
+        assert_eq!(parse(&old).1, AdminSignIn::TwoFactor);
+        assert!(aal3_unread(&old));
+        for data in [
+            json!({}),
+            json!({"admin-aal3": "false"}),
+            json!({"admin-aal3": "true", "admin-sign-in": "passkey"}),
+        ] {
+            assert!(!aal3_unread(&stored(&data)), "{data}");
+        }
     }
 }

@@ -185,6 +185,18 @@ export const AddressKind = {
 } as const
 
 /**
+ * The ways an admin account may sign in, from the weakest to the strictest.
+ */
+export type AdminSignIn = (typeof AdminSignIn)[keyof typeof AdminSignIn]
+
+export const AdminSignIn = {
+  any: "any",
+  "two-factor": "two-factor",
+  passkey: "passkey",
+  "device-bound-passkey": "device-bound-passkey",
+} as const
+
+/**
  * A node a problem is on.
  */
 export type AffectedNode = {
@@ -14179,7 +14191,8 @@ export const Teams = {
  */
 export type SignInChange = {
   /**
-   * Admin accounts sign in only with a device-bound passkey.
+   * Admin accounts sign in only with a device-bound passkey. `false` gives the default,
+   * `two-factor`, and leaves `any` and `passkey` as they are.
    * @nullable
    */
   adminAal3?: boolean | null
@@ -14190,8 +14203,18 @@ export type SignInChange = {
  * How admin accounts sign in.
  */
 export type SignInSetting = {
-  /** Admin accounts sign in only with a device-bound passkey. */
+  /**
+   * Admin accounts sign in only with a device-bound passkey: `adminSignIn` is
+   * `device-bound-passkey`.
+   */
   adminAal3: boolean
+  /**
+   * The ConfigMap asks for device-bound passkeys only with the older key `admin-aal3`, which
+   * Zeabur Identity does not read, so it is not in effect.
+   */
+  adminAal3Unread: boolean
+  /** The ways an admin account may sign in. */
+  adminSignIn: AdminSignIn
   /** Whether the person may change them, as far as their RBAC rules in that namespace tell. */
   canChange: AccessReview
   /**

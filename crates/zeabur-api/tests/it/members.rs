@@ -1042,8 +1042,17 @@ mod tests {
             (&after["teams"], &after["adminAal3"]),
             (&json!("multiple"), &json!(true))
         );
+        assert_eq!(after["adminSignIn"], "device-bound-passkey");
         assert_eq!(after["storedIn"]["name"], "zeabur-identity-settings");
         assert_eq!(after["storedIn"]["namespace"], NS);
+        assert_eq!(writes(&bound).len(), 1, "both settings in one write");
+
+        let (status, off) = call(&bound, "PUT", uri, Some(&json!({"adminAal3": false}))).await;
+        assert_eq!(status, StatusCode::OK, "{off}");
+        assert_eq!(
+            (&off["teams"], &off["adminSignIn"], &off["adminAal3"]),
+            (&json!("multiple"), &json!("two-factor"), &json!(false))
+        );
     }
 
     #[tokio::test]
