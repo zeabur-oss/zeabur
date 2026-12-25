@@ -466,11 +466,13 @@ const storageOps = new Set<Change["op"]>([
   "swapClaim",
 ])
 
-// Copied S3 keys and a new service open into creates: a form that sends one still creates.
+// Copied S3 keys, a new service and a new store open into creates: a form that sends one still
+// creates.
 const opOf = (change: Change): Change["op"] =>
   change.op === "copyS3Keys" ||
   change.op === "createBuiltService" ||
-  change.op === "createImageService"
+  change.op === "createImageService" ||
+  change.op === "createObjectStorage"
     ? "create"
     : change.op
 

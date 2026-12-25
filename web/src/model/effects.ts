@@ -103,4 +103,4 @@ const creations = new Set<Schemas.Change["op"]>([
 
 /** Whether `changes` only create objects, so deleting what they created takes them back. */
 export const onlyCreates = (changes: readonly Schemas.Change[]) =>
-  changes.every(({ op }) => creations.has(op))
+  changes.every((c) => creations.has(c.op) || (c.op === "compose" && !c.managed?.length))

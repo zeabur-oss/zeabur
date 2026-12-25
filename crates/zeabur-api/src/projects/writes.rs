@@ -455,6 +455,21 @@ pub(crate) async fn plan(
     Ok(Json(response))
 }
 
+/// `request` with its imports opened, once what its forms name is known to exist.
+async fn checked(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    catalog: &zeabur_catalog::Catalog,
+    project: &str,
+    request: PlanRequest,
+) -> Result<PlanRequest, ApiError> {
+    let wait_image = &state.settings.terminal.debug_image;
+    let request = super::compose::open(cluster, catalog, project, wait_image, request).await?;
+    templates::check_forms(catalog, &request)?;
+    s3_destinations::check_copies(cluster, &request).await?;
+    Ok(request)
+}
+
 async fn build_plan(
     state: &AppState,
     cluster: Arc<dyn Cluster>,
@@ -476,8 +491,7 @@ async fn build_plan(
         zeabur: state.terminals.as_deref(),
     };
     let catalog = crate::cluster::catalog::current(state).await.templates;
-    templates::check_forms(&catalog, &request)?;
-    s3_destinations::check_copies(cluster.as_ref(), &request).await?;
+    let request = checked(state, cluster.as_ref(), &catalog, project, request).await?;
     let candidate = release_store::prepare(
         cluster.as_ref(),
         &catalog,

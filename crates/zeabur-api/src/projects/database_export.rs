@@ -31,7 +31,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ExecStream, ExitStatus};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ExecStream, ExitStatus, read_error};
 use zeabur_modules::databases::{Database, Engine, Objects, PROVIDERS};
 use zeabur_modules::moco;
 
@@ -40,8 +40,6 @@ use crate::extract::Path;
 use crate::handlers::{AppState, Person};
 use crate::pods::exec::{exec_refusal, exec_right};
 
-/// The most of a failed dump's standard error kept for the problem.
-const MAX_ERROR: usize = 4 * 1024;
 /// The size of each chunk sent.
 const CHUNK: usize = 64 * 1024;
 
@@ -229,21 +227,6 @@ fn exec_problem(error: ClusterError, project: &str, pod: &str) -> ApiError {
     ))
 }
 
-/// Reads all of standard error, keeping the first [`MAX_ERROR`] bytes: the stream must be read
-/// for the output to keep flowing.
-async fn drain(mut error: std::pin::Pin<Box<dyn tokio::io::AsyncRead + Send>>) -> Vec<u8> {
-    let mut kept = Vec::new();
-    let mut buffer = vec![0_u8; 8 * 1024];
-    while let Ok(n) = error.read(&mut buffer).await {
-        if n == 0 {
-            break;
-        }
-        let room = MAX_ERROR.saturating_sub(kept.len());
-        kept.extend_from_slice(buffer.get(..n.min(room)).unwrap_or_default());
-    }
-    kept
-}
-
 /// The database's dump, streamed as it is made.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/databases/{engine}/{name}/export", tag = "projects",
     operation_id = "exportDatabase",
@@ -275,7 +258,7 @@ pub(crate) async fn export(
         let _written = input.write_all(&bytes).await;
     }
     drop(input);
-    let stderr = tokio::spawn(drain(error));
+    let stderr = tokio::spawn(read_error(error));
     let mut first = vec![0_u8; CHUNK];
     let n = output.read(&mut first).await.unwrap_or(0);
     if n == 0 {

@@ -1,6 +1,6 @@
 // English: the source of every message key. The other locales are typed as `Messages`, so a key
 // missing there (or added there only) is a TypeScript error.
-import { didEn, weekdayName, type P } from "@/i18n/sentence-parts"
+import { didEn, weekdayName, readableSize, type P } from "@/i18n/sentence-parts"
 import { core } from "@/i18n/en-core"
 import { fixes } from "@/i18n/en-fixes"
 import { serverEn } from "@/i18n/server/en"
@@ -2893,6 +2893,14 @@ export const en = {
     `Create service ${name} and the build that runs the folder you uploaded.`,
   "confirm.createBuiltServiceGit": (name: string) =>
     `Create service ${name} and the build that runs your repository.`,
+  "confirm.compose": (hosts: string[]) =>
+    hosts.length > 0
+      ? `Create the services in the Compose file. Anyone on the internet can open ${hosts.join(", ")}.`
+      : "Create the services in the Compose file, reachable only from inside the cluster.",
+  "confirm.createObjectStorage": (name: string, buckets: string[]) =>
+    buckets.length > 0
+      ? `Create object storage ${name} with ${plural(buckets.length, "bucket", "buckets")}: ${buckets.join(", ")}.`
+      : `Create object storage ${name}.`,
   "confirm.createImageService": (name: string) => `Create service ${name} from its image.`,
   "confirm.createImageServicePublic": (name: string, host: string) =>
     `Create service ${name} from its image, open to anyone on the internet at ${host}.`,
@@ -5510,6 +5518,10 @@ export const en = {
       : "This conflicts with how things are now.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
+  "sentence.problem.summary.diskShrinks": (p: P) =>
+    `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
+  "sentence.problem.summary.diskFixed": (p: P) =>
+    `The disk is ${readableSize(p.size)}, and the storage class ${p.storageClass} can't make it larger. Keep that size.`,
   "sentence.problem.summary.olderCrd": (p: P) =>
     `${p.component} needs ${p.crd} ${p.needed} or later. The cluster has ${p.found}, installed by another tool.`,
   "sentence.problem.summary.storedVersionDropped": (p: P) =>

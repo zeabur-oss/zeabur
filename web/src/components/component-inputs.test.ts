@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { createElement } from "react"
+import { type ComponentProps, createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
@@ -34,6 +34,11 @@ const release = (patch: Partial<Schemas.ComponentRelease>): Schemas.ComponentRel
   ...patch,
 })
 
+const refusal = (at: string, what: string): Schemas.ReleaseProblem => ({
+  at,
+  detail: `${at}: ${what}`,
+})
+
 const secret = (key: string, required: boolean): Schemas.ComponentSecret => ({
   component: "longhorn",
   key: `keys/${key}`,
@@ -49,6 +54,7 @@ const draw = (
   shown: Schemas.ComponentRelease,
   checked = false,
   secrets: Schemas.ComponentSecret[] = [],
+  values: ComponentProps<typeof MainInputs>["values"] = {},
 ) =>
   renderToStaticMarkup(
     createElement(
@@ -56,7 +62,7 @@ const draw = (
       { client: new QueryClient() },
       createElement(form, {
         fields: { releases: [shown], secrets },
-        values: {},
+        values,
         checked,
         onChange: () => undefined,
       }),
@@ -95,7 +101,10 @@ describe("The form of a release with inputs", () => {
   test("says a refused value once, at its field, and the other problems at the editor", () => {
     const refused = release({
       layer: { csi: { replicas: 0 } },
-      problems: ["csi.replicas: it is below the minimum", "other: is refused"],
+      problems: [
+        refusal("csi.replicas", "it is below the minimum"),
+        refusal("other", "is refused"),
+      ],
     })
     expect(render(refused, true)).toContain("Enter a whole number")
     const other = renderOther(refused, true)
@@ -104,21 +113,36 @@ describe("The form of a release with inputs", () => {
   })
 
   test("knows a problem that only the other settings show", () => {
-    const refused = (problem: string) =>
-      isOtherRefused({ releases: [release({ problems: [problem] })], secrets: [] }, {})
-    expect(refused("other: is refused")).toBe(true)
+    const other = release({ problems: [refusal("other", "is refused")] })
+    expect(isOtherRefused({ releases: [other], secrets: [] }, {})).toBe(true)
     const atField = release({
       layer: { csi: { replicas: 0 } },
-      problems: ["csi.replicas: it is below the minimum"],
+      problems: [refusal("csi.replicas", "it is below the minimum")],
     })
     expect(isOtherRefused({ releases: [atField], secrets: [] }, {})).toBe(false)
+  })
+
+  test("says at its field why the server refuses a value that fits, until the value changes", () => {
+    const held = release({
+      layer: { csi: { replicas: 3 } },
+      problems: [
+        {
+          ...refusal("csi.replicas", "is refused"),
+          summary: { key: "problem.summary.diskShrinks", params: { size: "10Gi" } },
+        },
+      ],
+    })
+    expect(render(held, true)).toContain("The disk is 10 GiB")
+    expect(renderOther(held, true)).not.toContain("10 GiB")
+    const changed = { longhorn: { releases: { longhorn: { csi: { replicas: 4 } } } } }
+    expect(draw(MainInputs, held, true, [], changed)).not.toContain("10 GiB")
   })
 
   test("says at the switch that the editor holds no boolean", () => {
     const html = render(
       release({
         layer: { persistence: { defaultClass: "yes" } },
-        problems: ["persistence.defaultClass: it is not of the type Boolean"],
+        problems: [refusal("persistence.defaultClass", "it is not of the type Boolean")],
       }),
       true,
     )

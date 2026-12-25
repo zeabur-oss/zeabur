@@ -233,6 +233,8 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::Create { .. }
         | Change::CreateBuiltService(_)
         | Change::CreateImageService(_)
+        | Change::Compose(_)
+        | Change::CreateObjectStorage(_)
         | Change::SetBuild(_)
         | Change::CopyS3Keys(_)
         | Change::Unadopt

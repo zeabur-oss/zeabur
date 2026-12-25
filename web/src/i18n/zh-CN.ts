@@ -8,6 +8,7 @@ import {
   thingZh,
   waitZh,
   weekdayName,
+  readableSize,
 } from "@/i18n/sentence-parts"
 import { serverZhCn } from "@/i18n/server/zh-CN"
 
@@ -2604,6 +2605,14 @@ export const zhCN: Messages = {
     `创建机密变量 ${name}，复制 S3 目的地 ${destination} 的密钥。`,
   "confirm.createBuiltServiceUpload": (name) => `创建服务 ${name}，并用你上传的文件夹构建。`,
   "confirm.createBuiltServiceGit": (name) => `创建服务 ${name}，并用你的仓库构建。`,
+  "confirm.compose": (hosts) =>
+    hosts.length > 0
+      ? `创建 Compose 文件里的服务。互联网上的任何人都能打开 ${hosts.join("、")}。`
+      : "创建 Compose 文件里的服务，只有集群内的服务能访问。",
+  "confirm.createObjectStorage": (name, buckets) =>
+    buckets.length > 0
+      ? `创建对象存储 ${name} 和存储桶 ${buckets.join("、")}。`
+      : `创建对象存储 ${name}。`,
   "confirm.createImageService": (name) => `用镜像创建服务 ${name}。`,
   "confirm.createImageServicePublic": (name, host) =>
     `用镜像创建服务 ${name}，并在 ${host} 公开，互联网上的任何人都能访问。`,
@@ -4970,6 +4979,10 @@ export const zhCN: Messages = {
     p.name ? `这项请求与 ${p.name} 当前的状态冲突。` : "这项请求与当前状态冲突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你检查之后又有了改动。` : "此对象在你检查之后又有了改动。",
+  "sentence.problem.summary.diskShrinks": (p) =>
+    `磁盘已经是 ${readableSize(p.size)}，不能缩小。请填这个大小，或更大的值。`,
+  "sentence.problem.summary.diskFixed": (p) =>
+    `磁盘是 ${readableSize(p.size)}，存储类 ${p.storageClass} 无法扩容。请保持这个大小。`,
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 及以上版本的 ${p.crd}，集群里的是其他工具装的 ${p.found}。`,
   "sentence.problem.summary.storedVersionDropped": (p) =>
