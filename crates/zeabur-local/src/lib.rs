@@ -80,6 +80,8 @@ impl Running {
 
     /// Stops the service and waits until its open connections close, for at most 5 seconds.
     ///
+    /// A connection that is still open then ends with its client, or with the process.
+    ///
     /// # Errors
     ///
     /// When the server stopped with an error or its task panicked.
