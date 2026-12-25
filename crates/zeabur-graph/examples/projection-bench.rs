@@ -6,11 +6,16 @@
 //! in `overlap` every Service's selector matches every Deployment, so the relations grow with the
 //! square of the Deployments.
 //!
+//! `--pods` adds what a project that has run for a while holds: ten ReplicaSets and two running
+//! pods for each Deployment, a CronJob with four Jobs for every fifth one, and a ConfigMap of 200
+//! keys that 200 variables of the first Deployment read.
+//!
 //! The snapshot is built before timing; no API request or JSON parsing is timed. `attribution`
 //! times [`zeabur_graph::attribution`], `project` times [`zeabur_graph::project`], which includes
-//! the attribution, and `project + JSON` adds serialising it with `serde_json` to a byte counter.
-//! Each is run once to warm up, then in 15 batches of enough runs to last about
-//! 50 ms; the table gives the median, fastest and slowest batch per run.
+//! the attribution, `place` times [`zeabur_graph::placement::place`], and `project + JSON` adds
+//! serialising it with `serde_json` to a byte counter. Each is run once to warm up, then in 15
+//! batches of enough runs to last about 50 ms; the table gives the median, fastest and slowest
+//! batch per run.
 //!
 //! `JSON MiB` is the length of the project serialised with `serde_json`; the `services`,
 //! `endpoints`, `routes` and `resources` MiB are the lengths of those lists alone.
@@ -18,6 +23,7 @@
 //! ```sh
 //! cargo run --release -p zeabur-graph --example projection-bench               # every case
 //! cargo run --release -p zeabur-graph --example projection-bench -- overlap:400 # one case
+//! cargo run --release -p zeabur-graph --example projection-bench -- --pods one-to-one:50
 //! cargo run --release -p zeabur-graph --example projection-bench -- --json DIR  # also writes
 //!                                                     # each case's project, to compare outputs
 //! ```
@@ -34,9 +40,12 @@
     reason = "a development tool that prints a table; fixed generated input and batch count"
 )]
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use zeabur_graph::{attribution, project, relations};
+use serde_json::json;
+use zeabur_graph::placement::place;
+use zeabur_graph::{Snapshot, attribution, project, relations};
 
 #[path = "../tests/generated/mod.rs"]
 mod generated;
@@ -120,17 +129,84 @@ fn mib(value: &impl serde::Serialize) -> String {
     format!("{size:.1}")
 }
 
+/// Adds what `--pods` promises to a generated `snapshot`, and tells how many objects that is.
+fn add_pods(snapshot: &mut Snapshot) -> Result<usize, serde_json::Error> {
+    let owned = |name: String, api_version: &str, kind: &str, owner: &str| {
+        json!({"name": name, "namespace": "bench", "uid": format!("uid-{name}"),
+            "creationTimestamp": "2026-10-01T10:00:00Z",
+            "ownerReferences": [{"apiVersion": api_version, "kind": kind, "name": owner,
+                "uid": format!("uid-{owner}"), "controller": true}]})
+    };
+    let mut objects = Vec::new();
+    for (i, deployment) in snapshot.deployments.iter_mut().enumerate() {
+        let name = deployment.metadata.name.clone().unwrap_or_default();
+        deployment.metadata.uid = Some(format!("uid-{name}"));
+        for revision in 0..10 {
+            objects.push(json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                "metadata": owned(format!("{name}-{revision}"), "apps/v1", "Deployment", &name)}));
+        }
+        for replica in 0..2 {
+            objects.push(json!({"apiVersion": "v1", "kind": "Pod",
+                "metadata": owned(format!("{name}-9-{replica}"), "apps/v1", "ReplicaSet",
+                    &format!("{name}-9")),
+                "spec": {"containers": [{"name": "app"}]},
+                "status": {"phase": "Running", "startTime": "2026-10-01T10:00:00Z"}}));
+        }
+        if i % 5 == 0 {
+            let cron_job = format!("{name}-cron");
+            objects.push(json!({"apiVersion": "batch/v1", "kind": "CronJob",
+                "metadata": {"name": cron_job, "namespace": "bench",
+                    "uid": format!("uid-{cron_job}")}}));
+            for run in 0..4 {
+                objects.push(json!({"apiVersion": "batch/v1", "kind": "Job",
+                    "metadata": owned(format!("{cron_job}-{run}"), "batch/v1", "CronJob",
+                        &cron_job)}));
+            }
+        }
+    }
+    let keys: Vec<String> = (0..200).map(|i| format!("KEY_{i}")).collect();
+    let fields: BTreeMap<String, BTreeMap<(), ()>> = keys
+        .iter()
+        .map(|key| (format!("f:{key}"), BTreeMap::new()))
+        .collect();
+    objects.push(json!({"apiVersion": "v1", "kind": "ConfigMap",
+        "metadata": {"name": "settings", "namespace": "bench", "managedFields": [
+            {"manager": "zeabur", "operation": "Apply", "time": "2026-10-02T10:00:00Z",
+                "fieldsV1": {"f:data": fields}}]},
+        "data": keys.iter().map(|key| (key.clone(), "x")).collect::<BTreeMap<_, _>>()}));
+    let container = snapshot
+        .deployments
+        .first_mut()
+        .and_then(|deployment| deployment.spec.as_mut()?.template.spec.as_mut())
+        .and_then(|spec| spec.containers.first_mut())
+        .expect("a generated Deployment");
+    container.env =
+        Some(serde_json::from_value(json!(keys.iter().map(|key| json!(
+        {"name": key, "valueFrom": {"configMapKeyRef": {"name": "settings", "key": key}}}
+    )).collect::<Vec<_>>()))?);
+    let added = objects.len();
+    for object in objects {
+        snapshot.insert(object)?;
+    }
+    Ok(added)
+}
+
 fn ms(duration: Duration) -> String {
     format!("{:.2}", duration.as_secs_f64() * 1_000.0)
 }
 
 fn main() {
     let mut json_dir = None;
+    let mut pods = false;
     let mut cases = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--json" {
             json_dir = Some(std::path::PathBuf::from(args.next().expect("--json DIR")));
+            continue;
+        }
+        if arg == "--pods" {
+            pods = true;
             continue;
         }
         let (distribution, size) = arg.split_once(':').expect("CASE is DISTRIBUTION:N");
@@ -143,12 +219,15 @@ fn main() {
         cases = CASES.to_vec();
     }
     println!(
-        "| distribution | deployments | objects | relations | attribution ms (min-max) | project ms (min-max) | project + JSON ms | JSON MiB | services MiB | endpoints MiB | routes MiB | resources MiB |"
+        "| distribution | deployments | objects | relations | attribution ms (min-max) | project ms (min-max) | place ms (min-max) | project + JSON ms | JSON MiB | services MiB | endpoints MiB | routes MiB | resources MiB |"
     );
-    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
     for (distribution, deployments) in cases {
-        let snapshot = snapshot(distribution, deployments).expect("valid objects");
-        let objects = 6 * deployments + 1;
+        let mut snapshot = snapshot(distribution, deployments).expect("valid objects");
+        let mut objects = 6 * deployments + 1;
+        if pods {
+            objects += add_pods(&mut snapshot).expect("valid objects");
+        }
         let relations = relations(&snapshot).len();
         let projected = project(&snapshot);
         let sizes = [
@@ -166,6 +245,7 @@ fn main() {
         drop(projected);
         let [a_median, a_min, a_max] = time(|| attribution(&snapshot));
         let [p_median, p_min, p_max] = time(|| project(&snapshot));
+        let [l_median, l_min, l_max] = time(|| place(&snapshot, &[]));
         let [j_median, _, _] = time(|| {
             let mut counter = Counter::default();
             serde_json::to_writer(&mut counter, &project(&snapshot))
@@ -173,7 +253,7 @@ fn main() {
             counter.0
         });
         println!(
-            "| {} | {deployments} | {objects} | {relations} | {} ({}-{}) | {} ({}-{}) | {} | {} | {} | {} | {} | {} |",
+            "| {} | {deployments} | {objects} | {relations} | {} ({}-{}) | {} ({}-{}) | {} ({}-{}) | {} | {} | {} | {} | {} | {} |",
             distribution.name(),
             ms(a_median),
             ms(a_min),
@@ -181,6 +261,9 @@ fn main() {
             ms(p_median),
             ms(p_min),
             ms(p_max),
+            ms(l_median),
+            ms(l_min),
+            ms(l_max),
             ms(j_median),
             sizes[0],
             sizes[1],
