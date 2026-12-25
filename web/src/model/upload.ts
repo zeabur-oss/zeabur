@@ -4,7 +4,7 @@
 // that was left open can try again; nothing is kept once it is closed.
 import { toast } from "sonner"
 
-import { applyPlan } from "@/api/apply"
+import { applyPlan } from "@/model/apply"
 import { ApiError, localProblem, toProblem, type Problem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { buildsQuery, refresh, projectChanged } from "@/api/queries"
@@ -12,12 +12,13 @@ import { sendSource } from "@/api/source"
 import type { Translate } from "@/i18n"
 import { store } from "@/lib/stores"
 import type { Build } from "@/model/builds"
+import type { Unfinished } from "@/model/effects"
 
 export type UploadStage = "token" | "sending" | "naming"
 
 export type UploadState =
   | { phase: "running"; stage: UploadStage; sent: number; total: number }
-  | { phase: "failed"; stage: UploadStage; problem: Problem }
+  | { phase: "failed"; stage: UploadStage; problem: Problem; unknown?: boolean }
   | { phase: "done" }
 
 interface Entry {
@@ -69,7 +70,7 @@ export async function waitForToken(
 
 async function planAndApply(project: string, changes: Schemas.Change[]) {
   const plan = await zeabur.planProject(project, { changes })
-  await applyPlan(project, changes, plan)
+  return await applyPlan(project, changes, plan)
 }
 
 export interface UploadStart {
@@ -87,10 +88,22 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
   const total = blob.size
   let stage: UploadStage = "token"
   const running = (sent = 0) => change(key, { phase: "running", stage, sent, total }, blob)
+  const readAgain = () => {
+    void refresh(buildsQuery(project))
+    void projectChanged(project)
+  }
+  const failed = ({ end, problem }: Unfinished) => {
+    const unknown = end === "unknown" || !!problem.unknown
+    change(key, { phase: "failed", stage, problem, unknown }, blob)
+    if (unknown) readAgain()
+  }
   const request = asked ?? newRequest()
   try {
     running()
-    if (!asked) await planAndApply(project, [{ op: "uploadToken", build, request }])
+    if (!asked) {
+      const ending = await planAndApply(project, [{ op: "uploadToken", build, request }])
+      if (ending.end !== "done") return failed(ending)
+    }
     const answered = await waitForToken(async () => {
       const found = await zeabur.getProjectBuilds(project)
       return found.builds.find((b) => b.name === build)
@@ -105,10 +118,10 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
     const { digest } = await sendSource(project, build, request, blob, (sent) => running(sent))
     stage = "naming"
     running(total)
-    await planAndApply(project, [{ op: "archiveDigest", build, digest }])
+    const ending = await planAndApply(project, [{ op: "archiveDigest", build, digest }])
+    if (ending.end !== "done") return failed(ending)
     change(key, { phase: "done" })
-    void refresh(buildsQuery(project))
-    void projectChanged(project)
+    readAgain()
     toast.success(t("upload.sent", build))
   } catch (error) {
     change(key, { phase: "failed", stage, problem: toProblem(error) }, blob)

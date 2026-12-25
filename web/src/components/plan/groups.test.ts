@@ -185,6 +185,15 @@ const rollouts = names.map((name, i) => ({
   strategy: "RollingUpdate",
 }))
 
+const paused = preview({
+  rollouts: names.map((name) => ({
+    workload: workload(name),
+    actions: ["scale"],
+    downtime: false,
+    fromReplicas: known[name]?.desired,
+  })),
+})
+
 group("outcomeGroups", () => {
   test("none for no change", () => {
     expect(outcomeGroups(t, [], plan(), pods({}))).toStrictEqual([])
@@ -240,7 +249,7 @@ group("outcomeGroups", () => {
     const groups = outcomeGroups(
       t,
       names.map((name) => ({ op: "scale" as const, workload: workload(name), replicas: 0 })),
-      plan(),
+      plan({ preview: paused }),
       pods(known),
     )
     expect(groups.map((g) => [g.outcome, g.rows.length, g.open])).toStrictEqual([
@@ -356,7 +365,7 @@ group("describe at 1, 5 and 45 changes", () => {
       level: "high",
       reasons: [{ reason: "scaleToZero", workloads: changes.map((c) => c.workload) }],
     }
-    const d = describe(t, { changes }, plan({ risk }), pods(known))
+    const d = describe(t, { changes }, plan({ risk, preview: paused }), pods(known))
     expect(d.action).toBe("action.pauseMany(45)")
     expect(d.risk).toStartWith("common.sentences([risk.scaleToZero(")
     expect(d.cost).toBe("common.sentences([plan.cost.undo])")

@@ -7,6 +7,7 @@ import { someNames } from "@/lib/some-names"
 import { windowText } from "@/model/image-updates"
 import { labelText } from "@/model/reservation"
 import { imageDifference } from "@/model/service"
+import { replicasBefore } from "@/model/undo"
 
 type WorkloadRef = Schemas.WorkloadRef
 
@@ -177,7 +178,7 @@ export const workloadOps: OpsOf<
   | "clusterTools"
 > = {
   restart: {
-    sentence: (t, c, _, plan) => rolling(t, c.workload, plan),
+    sentence: (t, c, plan) => rolling(t, c.workload, plan),
     action: (t, _, changes) =>
       changes.length > 1 ? t("action.restartMany", changes.length) : t("action.restart"),
   },
@@ -190,9 +191,9 @@ export const workloadOps: OpsOf<
     action: (t, c) => t("action.rollback", c.revision),
   },
   scale: {
-    sentence: (t, c, podsOf) => {
+    sentence: (t, c, plan) => {
       if (c.replicas === 0) return t("confirm.scaleZero", c.workload.name)
-      const from = podsOf(c.workload)?.desired
+      const from = plan && replicasBefore(plan, c.workload)
       return from === undefined
         ? t("confirm.scaleTo", c.workload.name, c.replicas)
         : t("confirm.scale", c.workload.name, from, c.replicas)
@@ -200,7 +201,7 @@ export const workloadOps: OpsOf<
     action: (t, c, changes) => scaleAction(t, c.replicas, changes),
   },
   image: {
-    sentence: (t, c, _, plan) =>
+    sentence: (t, c, plan) =>
       imageSentence(
         t,
         c.workload.name,
@@ -243,7 +244,7 @@ export const workloadOps: OpsOf<
     action: (t) => t("action.saveGroup"),
   },
   resources: {
-    sentence: (t, c, _, plan) =>
+    sentence: (t, c, plan) =>
       resourcesSentence(
         t,
         c.workload.name,

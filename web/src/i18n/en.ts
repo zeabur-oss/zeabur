@@ -2473,6 +2473,8 @@ export const en = {
   "plan.replan": "Review again",
   // What an apply that stopped part way had done
   "effects.title": (title: string) => `Not finished: ${title}`,
+  "effects.unknownTitle": (title: string) => `Can't tell if applied: ${title}`,
+  "effects.unknown": "Zeabur didn't respond, so this change may or may not be applied.",
   "effects.list": "What was done",
   "effects.done.create": "Created",
   "effects.done.patch": "Changed",

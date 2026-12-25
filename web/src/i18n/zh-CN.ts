@@ -2248,6 +2248,8 @@ export const zhCN: Messages = {
   "plan.replan": "重新检查",
   // What an apply that stopped part way had done
   "effects.title": (title) => `没有全部完成：${title}`,
+  "effects.unknownTitle": (title) => `不确定是否已应用：${title}`,
+  "effects.unknown": "Zeabur 没有响应，这个更改可能已经应用，也可能还没有。",
   "effects.list": "已经做了什么",
   "effects.done.create": "已创建",
   "effects.done.patch": "已修改",
