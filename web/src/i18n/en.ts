@@ -6550,6 +6550,9 @@ export const en = {
   "sentence.files.mountPoint": (p: P) => `${p.path} is or holds a mount point.`,
   "sentence.files.mountPoint.fix": () =>
     "A mount point can't be moved, copied, renamed or deleted. Work with the files inside it.",
+  "sentence.files.mountUnknown": (p: P) =>
+    `Couldn't tell where the volume at ${p.path} really is, so nothing was deleted or moved.`,
+  "sentence.files.mountUnknown.fix": () => "Look at the folder in the terminal, and do it there.",
   "sentence.files.noTools": (p: P) => `Container ${p.container} has no ${p.command}.`,
   "sentence.files.noTools.fix": () => "Add a debug container to read its volumes.",
   "sentence.files.notFound": (p: P) => `${p.path} isn't there.`,

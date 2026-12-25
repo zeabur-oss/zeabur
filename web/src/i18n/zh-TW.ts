@@ -5946,6 +5946,9 @@ export const zhTW: Messages = {
   "sentence.files.mountPoint": (p) => `${p.path} 是掛載點，或含有掛載點。`,
   "sentence.files.mountPoint.fix": () =>
     "掛載點不能移動、複製、重新命名或刪除，請改為處理裡面的檔案。",
+  "sentence.files.mountUnknown": (p) =>
+    `無法確認掛載在 ${p.path} 的磁碟區實際在哪裡，所以沒有刪除或移動任何東西。`,
+  "sentence.files.mountUnknown.fix": () => "請在終端機確認資料夾的內容，再從那裡處理。",
   "sentence.files.noTools": (p) => `容器 ${p.container} 沒有 ${p.command}。`,
   "sentence.files.noTools.fix": () => "加入除錯容器來讀取磁碟區。",
   "sentence.files.notFound": (p) => `${p.path} 不存在。`,

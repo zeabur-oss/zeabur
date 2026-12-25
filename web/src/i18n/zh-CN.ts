@@ -5924,6 +5924,9 @@ export const zhCN: Messages = {
   "sentence.files.mountPoint": (p) => `${p.path} 是挂载点，或包含挂载点。`,
   "sentence.files.mountPoint.fix": () =>
     "挂载点不能移动、复制、重命名或删除，请改为处理里面的文件。",
+  "sentence.files.mountUnknown": (p) =>
+    `无法确认挂载在 ${p.path} 的卷实际在哪里，所以没有删除或移动任何东西。`,
+  "sentence.files.mountUnknown.fix": () => "请在终端确认文件夹的内容，再从那里处理。",
   "sentence.files.noTools": (p) => `容器 ${p.container} 没有 ${p.command}。`,
   "sentence.files.noTools.fix": () => "加入调试容器来读取卷。",
   "sentence.files.notFound": (p) => `${p.path} 不存在。`,
