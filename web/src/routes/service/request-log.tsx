@@ -116,49 +116,62 @@ export function RequestLog({
 }
 
 function Filters({ search, onSearch }: { search: RequestSearch; onSearch: Change }) {
+  return (
+    <>
+      <TimePicker search={search} onSearch={onSearch} />
+      <SearchText value={search.search ?? ""} onChange={(text) => onSearch({ search: text })} />
+      <DurationPicker search={search} onSearch={onSearch} />
+    </>
+  )
+}
+
+function TimePicker({ search, onSearch }: { search: RequestSearch; onSearch: Change }) {
   const t = useT()
-  const duration = useDuration()
   const time = useRequestTimes()
-  const { from, to } = search
-  const format = from && isRecent(from) ? "minute" : "datedMinute"
-  const times: { value: Range | "point"; label: string }[] = ranges.map((range) => ({
-    value: range,
-    label: t("logs.run.last", t(`usage.rangeLong.${range}`)),
+  const { from, to, range = "1h" } = search
+  const times: { value: Range | "point"; label: string }[] = ranges.map((value) => ({
+    value,
+    label: t("logs.run.last", t(`usage.rangeLong.${value}`)),
   }))
   if (from && to) {
+    const format = isRecent(from) ? "minute" : "datedMinute"
     times.unshift({
       value: "point",
       label: t("requests.between", time(format, from), time(format, to)),
     })
   }
   return (
-    <>
-      <Select
-        size="sm"
-        aria-label={t("requests.time")}
-        value={from && to ? "point" : (search.range ?? "1h")}
-        onValueChange={(value) => {
-          if (value !== "point") onSearch({ range: value, from: undefined, to: undefined })
-        }}
-        items={times}
-      />
-      <SearchText value={search.search ?? ""} onChange={(text) => onSearch({ search: text })} />
-      <Select
-        size="sm"
-        aria-label={t("usage.latency")}
-        value={String(search.slowerThan ?? "any")}
-        onValueChange={(value) =>
-          onSearch({ slowerThan: slowerThan.find((choice) => String(choice) === value) })
-        }
-        items={[
-          { value: "any", label: t("requests.anyDuration") },
-          ...slowerThan.map((choice) => ({
-            value: String(choice),
-            label: t("requests.slowerThan", duration(choice / 1000)),
-          })),
-        ]}
-      />
-    </>
+    <Select
+      size="sm"
+      aria-label={t("requests.time")}
+      value={from && to ? "point" : range}
+      onValueChange={(value) => {
+        if (value !== "point") onSearch({ range: value, from: undefined, to: undefined })
+      }}
+      items={times}
+    />
+  )
+}
+
+function DurationPicker({ search, onSearch }: { search: RequestSearch; onSearch: Change }) {
+  const t = useT()
+  const duration = useDuration()
+  return (
+    <Select
+      size="sm"
+      aria-label={t("usage.latency")}
+      value={String(search.slowerThan ?? "any")}
+      onValueChange={(value) =>
+        onSearch({ slowerThan: slowerThan.find((choice) => String(choice) === value) })
+      }
+      items={[
+        { value: "any", label: t("requests.anyDuration") },
+        ...slowerThan.map((choice) => ({
+          value: String(choice),
+          label: t("requests.slowerThan", duration(choice / 1000)),
+        })),
+      ]}
+    />
   )
 }
 
@@ -173,12 +186,21 @@ function SearchText({
   onChange: (value: string | undefined) => void
 }) {
   const t = useT()
-  const [typed, setTyped] = useState({ from: value, text: value })
-  if (typed.from !== value) setTyped({ from: value, text: value })
+  // `sent` is what this field asked for last: when it arrives, what was typed since stays.
+  const [typed, setTyped] = useState<{ from: string; text: string; sent?: string }>({
+    from: value,
+    text: value,
+  })
+  if (typed.from !== value)
+    setTyped({ from: value, text: typed.sent === value ? typed.text : value })
   const text = typed.text
   useEffect(() => {
-    if (text.trim() === value) return
-    const timer = window.setTimeout(() => onChange(text.trim() || undefined), 300)
+    const next = text.trim()
+    if (next === value) return
+    const timer = window.setTimeout(() => {
+      setTyped((now) => ({ ...now, sent: next }))
+      onChange(next || undefined)
+    }, 300)
     return () => window.clearTimeout(timer)
   })
   return (
@@ -186,8 +208,8 @@ function SearchText({
       type="search"
       size="sm"
       value={text}
-      maxLength={200}
-      onChange={(event) => setTyped({ from: value, text: event.target.value })}
+      maxLength={170}
+      onChange={(event) => setTyped({ ...typed, text: event.target.value })}
       aria-label={t("requests.search")}
       placeholder={t("requests.search")}
       className="min-w-36 flex-1"
@@ -366,17 +388,10 @@ function NoRequests({
   onSearch: Change
 }) {
   const t = useT()
-  const open = useOpenComponent()
   const { data: capabilities } = useQuery(capabilitiesQuery)
   const why = whyNoRequests(search, service, capabilities)
-  const none = search.from
-    ? t("requests.noneThen")
-    : t("requests.none", t(`usage.rangeLong.${search.range ?? "1h"}`))
-  const component = (
-    <Button variant="outline" size="sm" onClick={() => open("traefik")}>
-      {t("usage.viewComponent")}
-    </Button>
-  )
+  const { from, range = "1h" } = search
+  const none = from ? t("requests.noneThen") : t("requests.none", t(`usage.rangeLong.${range}`))
   switch (why) {
     case "no-match":
       return (
@@ -406,24 +421,34 @@ function NoRequests({
     case "outdated":
       return (
         <Message title={none} text={t("requests.outdated")}>
-          {component}
+          <ViewTraefik />
         </Message>
       )
     case "elsewhere":
       return (
         <Message title={t("requests.elsewhere")} text={t("requests.elsewhereWhat")}>
-          {component}
+          <ViewTraefik />
         </Message>
       )
     case "none":
       return (
         <Message
           title={none}
-          text={search.range === "7d" || search.from ? undefined : t("usage.noRequestsWhat")}
+          text={range === "7d" || from ? undefined : t("usage.noRequestsWhat")}
           picture="empty"
         />
       )
   }
+}
+
+function ViewTraefik() {
+  const t = useT()
+  const open = useOpenComponent()
+  return (
+    <Button variant="outline" size="sm" onClick={() => open("traefik")}>
+      {t("usage.viewComponent")}
+    </Button>
+  )
 }
 
 function Unread({

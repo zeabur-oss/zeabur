@@ -102,48 +102,32 @@ function useContainer(source: LogSource, pod: Pod, asked?: string) {
   return { containers, container, setContainer }
 }
 
-function PodLogs({
-  project,
-  source,
-  pod: asked,
-  shown: pod,
-  onPodChange,
-  container: named,
-  previous,
-  onPreviousChange,
-  picker,
-  request,
-}: LogsProps & { shown: Pod }) {
-  const { containers, container, setContainer } = useContainer(source, pod, named)
-  const [run, setRun] = useRun(pod, container, previous, onPreviousChange)
-  const runs = useRuns(!!source.history)
-  const [follow, setFollow] = useState(false)
+/** The logs of a run, or with `request` those around it, with the look chosen for both. */
+function PodLogs({ picker, request, ...props }: LogsProps & { shown: Pod }) {
+  const { source, shown: pod } = props
+  const { containers, container, setContainer } = useContainer(source, pod, props.container)
+  const [run, setRun] = useRun(pod, container, props.previous, props.onPreviousChange)
   const [filter, setFilter] = useState("")
   const [level, setLevel] = useState<Level>("all")
   const [timestamps, setTimestamps] = useState(true)
   const [wrap, setWrap] = useState(true)
   const linesRef = useRef<string[]>(undefined)
-  const shownContainer = containers.length > 1 ? container : undefined
-  const look = { filter, level, onLevel: setLevel, wrap, timestamps, linesRef }
-  const file = request && source.history ? "request" : run
-
-  return (
-    <div className="flex min-h-105 flex-1 flex-col overflow-hidden rounded-xl border border-v2-border bg-card">
+  const frame: Frame = {
+    project: props.project,
+    source,
+    pod,
+    container: containers.length > 1 ? container : undefined,
+    run,
+    onRun: setRun,
+    look: { filter, level, onLevel: setLevel, wrap, timestamps, linesRef },
+    toolbar: ({ whose, time, follow, file }) => (
       <div className="flex flex-wrap items-center gap-2 border-b border-main p-3">
         {picker}
-        {request ? (
-          <EveryReplica />
-        ) : (
-          <Whose source={source} pod={pod} run={run} onPodChange={onPodChange} />
-        )}
+        {whose}
         <ContainerPicker names={containers} chosen={container} onChange={setContainer} />
-        {request ? (
-          <AroundPicker request={request} runs={runs} onLeave={setRun} />
-        ) : (
-          <RunPicker run={run} runs={runs} onChange={setRun} />
-        )}
+        {time}
         <LogFilter value={filter} onChange={setFilter} />
-        {run === "current" && !request ? <FollowToggle on={follow} onChange={setFollow} /> : null}
+        {follow}
         <LogOptionsMenu
           timestamps={timestamps}
           onTimestamps={setTimestamps}
@@ -154,35 +138,101 @@ function PodLogs({
           onShell={source.shell && (() => source.shell?.(pod.name))}
         />
       </div>
+    ),
+  }
+  return (
+    <div className="flex min-h-105 flex-1 flex-col overflow-hidden rounded-xl border border-v2-border bg-card">
       {request && source.history ? (
-        <>
-          <AroundNote request={request} />
-          <History
-            key={request.startedAt}
-            project={project}
-            service={source.history}
-            time={around(request)}
-            during={[Date.parse(request.startedAt), Date.parse(request.endedAt)]}
-            container={shownContainer}
-            {...look}
-          />
-        </>
+        <RequestLogs {...frame} request={request} service={source.history} />
       ) : (
-        <>
-          <Replaced asked={asked} pod={pod} run={run} />
-          <RunLog
-            project={project}
-            source={source}
-            pod={pod.name}
-            container={shownContainer}
-            run={run}
-            follow={follow}
-            onCurrentRun={() => setRun("current")}
-            look={look}
-          />
-        </>
+        <RunLogs {...frame} asked={props.pod} onPodChange={props.onPodChange} />
       )}
     </div>
+  )
+}
+
+interface Frame {
+  project: string
+  source: LogSource
+  pod: Pod
+  /** The container to read, when the replica has several. */
+  container?: string
+  run: Run
+  onRun: (run: Run) => void
+  look: LogLook
+  toolbar: (parts: {
+    whose: ReactNode
+    time: ReactNode
+    follow?: ReactNode
+    file: Run | "request"
+  }) => ReactNode
+}
+
+function RunLogs({
+  project,
+  source,
+  pod,
+  container,
+  run,
+  onRun,
+  look,
+  toolbar,
+  asked,
+  onPodChange,
+}: Frame & { asked?: string; onPodChange: (pod: string) => void }) {
+  const runs = useRuns(!!source.history)
+  const [follow, setFollow] = useState(false)
+  return (
+    <>
+      {toolbar({
+        whose: <Whose source={source} pod={pod} run={run} onPodChange={onPodChange} />,
+        time: <RunPicker run={run} runs={runs} onChange={onRun} />,
+        follow: run === "current" ? <FollowToggle on={follow} onChange={setFollow} /> : null,
+        file: run,
+      })}
+      <Replaced asked={asked} pod={pod} run={run} />
+      <RunLog
+        project={project}
+        source={source}
+        pod={pod.name}
+        container={container}
+        run={run}
+        follow={follow}
+        onCurrentRun={() => onRun("current")}
+        look={look}
+      />
+    </>
+  )
+}
+
+function RequestLogs({
+  project,
+  container,
+  onRun,
+  look,
+  toolbar,
+  request,
+  service,
+}: Frame & { request: AroundRequest; service: Pick<Service, "kind" | "name"> }) {
+  const runs = useRuns(true)
+  return (
+    <>
+      {toolbar({
+        whose: <EveryReplica />,
+        time: <AroundPicker request={request} runs={runs} onLeave={onRun} />,
+        file: "request",
+      })}
+      <AroundNote request={request} />
+      <History
+        key={request.startedAt}
+        project={project}
+        service={service}
+        time={around(request)}
+        during={[Date.parse(request.startedAt), Date.parse(request.endedAt)]}
+        container={container}
+        {...look}
+      />
+    </>
   )
 }
 
