@@ -49,13 +49,15 @@ shared=0
 for f in "$dist"/assets/chart-????????.js; do
   [[ -e "$f" ]] && shared=$((shared + $(brotli_size "assets/${f##*/}")))
 done
-for name in trend-chart lane-chart; do
+# trend-chart also shades spans of time, such as an outage.
+for chart in trend-chart:104448 lane-chart:102400; do
+  name="${chart%%:*}"
   charts=("$dist/assets/$name"-*.js)
   if [[ ! -e "${charts[0]}" ]]; then
     echo "error: no $name chunk in $dist/assets" >&2
     status=1
   else
-    check "$name (lazy)" "$((shared + $(brotli_size "assets/${charts[0]##*/}")))" 102400
+    check "$name (lazy)" "$((shared + $(brotli_size "assets/${charts[0]##*/}")))" "${chart##*:}"
   fi
 done
 exit $status
