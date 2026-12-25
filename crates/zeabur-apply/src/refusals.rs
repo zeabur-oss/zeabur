@@ -177,9 +177,10 @@ fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Probl
 /// [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#determine-the-request-verb
 fn denied(write: &WriteRequest) -> Denied {
     let target = &write.target;
-    let verb = match &write.body {
-        WriteBody::CreateAs { .. } => "patch",
-        body => verb(body),
+    let verb = if matches!(write.body, WriteBody::CreateAs { .. }) {
+        "patch"
+    } else {
+        verb(&write.body)
     };
     let name = (verb != "create").then_some(target.name.as_str());
     let subresource = if matches!(write.body, WriteBody::EphemeralContainers(_)) {

@@ -537,17 +537,17 @@ async fn rules_writes(
     let after = value(&rules_object()?)?;
     Ok(vec![ClusterWrite::new(
         WriteTarget::of(&am::RULES.resource(), namespace, am::RULES_NAME),
-        match &before {
-            None => Write::Create {
+        before.as_ref().map_or_else(
+            || Write::Create {
                 body: after.clone(),
             },
-            Some(before) => Write::Apply {
+            |before| Write::Apply {
                 uid: before.metadata.uid.clone(),
                 body: after.clone(),
                 field_manager: zeabur_plan::FieldManager::Zeabur,
                 take: Vec::new(),
             },
-        },
+        ),
         before.as_ref().map(value).transpose()?.as_ref(),
         Some(&after),
     )])
