@@ -185,7 +185,11 @@ export function yamlLink(project: string, subject: Schemas.ObjectReference) {
   const address = addressOf(subject.kind, subject.name)
   const object = objectPlace(subject)?.object ?? (address && objectKey(address))
   if (!object) return undefined
-  return { to: "/projects/$project/objects" as const, params: { project }, search: { object } }
+  return {
+    to: "/projects/$project/objects" as const,
+    params: { project },
+    search: { object, view: "yaml" as const },
+  }
 }
 
 export const claimObjectLink = (project: string, claim: string) => ({

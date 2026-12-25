@@ -511,7 +511,7 @@ export const serverZhTw = {
   "sentence.diagnosis.unreachable.fix.backendPortMissing": (p: P) =>
     `讓路由指向 ${p.endpoint ?? ""} 有的連接埠，或在 ${p.endpoint ?? ""} 加上連接埠 ${p.port ?? ""}。`,
   "sentence.diagnosis.unreachable.cause.selectsNone": (p: P) =>
-    `私有位址 ${p.endpoint ?? ""} 的 selector（${p.selector ?? ""}）沒有符合任何副本，所以送到這裡的流量沒有副本接收。`,
+    `沒有副本${items(p.selector).length === 1 ? `` : `同時`}帶有標籤 ${words(items(p.selector))}，所以私有位址 ${p.endpoint ?? ""} 沒有連到任何副本。`,
   "sentence.diagnosis.unreachable.why.selectsNone": () =>
     "私有位址只會把流量轉送到標籤符合 selector 的副本。",
   "sentence.diagnosis.unreachable.fix.selectsNone": (p: P) =>

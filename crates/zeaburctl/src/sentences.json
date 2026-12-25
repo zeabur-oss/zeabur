@@ -120,7 +120,7 @@
 "diagnosis.unreachable.cause.ingressClassMissing": [{"text":"Requests to the domain of {route} don't reach {service}: it asks for IngressClass {class}, which the cluster doesn't have."}],
 "diagnosis.unreachable.cause.noGoverning": [{"text":"The replicas of {service} can't find each other by name, because the private address {endpoint} doesn't exist."}],
 "diagnosis.unreachable.cause.noService": [{"text":"Nothing in the cluster can reach {service} yet: it has no private address (Service)."}],
-"diagnosis.unreachable.cause.selectsNone": [{"text":"The private address {endpoint} leads nowhere, because its selector ({selector}) matches no replica."}],
+"diagnosis.unreachable.cause.selectsNone": [{"when":{"selector":","},"text":"The private address {endpoint} leads nowhere, because no replica has the labels {selector}."},{"text":"The private address {endpoint} leads nowhere, because no replica has the label {selector}."}],
 "diagnosis.unreachable.cause.selectsOther": [{"text":"A route to {service} sends to {endpoint}, which sends to other replicas, not {service}'s."}],
 "diagnosis.unreachable.cause.targetPort": [{"when":{"ports":""},"text":"{endpoint} sends to port {targetPort}, which {service}'s containers don't declare."},{"text":"{endpoint} sends to port {targetPort}, which {service}'s containers don't declare (they declare {ports})."}],
 "diagnosis.unreachable.fix.backendPortMissing": [{"text":"Point the route at a port {endpoint} has, or add port {port} to {endpoint}."}],

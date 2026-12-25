@@ -503,7 +503,7 @@ export const serverZhCn = {
   "sentence.diagnosis.unreachable.fix.backendPortMissing": (p: P) =>
     `让路由指向 ${p.endpoint ?? ""} 有的端口，或在 ${p.endpoint ?? ""} 加上端口 ${p.port ?? ""}。`,
   "sentence.diagnosis.unreachable.cause.selectsNone": (p: P) =>
-    `私有地址 ${p.endpoint ?? ""} 的 selector（${p.selector ?? ""}）没有匹配任何副本，所以发到这里的流量没有副本接收。`,
+    `没有副本${items(p.selector).length === 1 ? `` : `同时`}带有标签 ${words(items(p.selector))}，所以私有地址 ${p.endpoint ?? ""} 没有连到任何副本。`,
   "sentence.diagnosis.unreachable.why.selectsNone": () =>
     "私有地址只会把流量转发到标签符合 selector 的副本。",
   "sentence.diagnosis.unreachable.fix.selectsNone": (p: P) =>

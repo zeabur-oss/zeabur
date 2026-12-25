@@ -30,7 +30,7 @@
     },
     "kind": "unreachable",
     "pods": [],
-    "remedy": "setNetworking",
+    "remedy": "editObject",
     "severity": "fail",
     "why": {
       "key": "diagnosis.unreachable.why.selectsNone",

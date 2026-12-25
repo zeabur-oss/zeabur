@@ -169,9 +169,9 @@ impl<'a> Traffic<'a> {
         self.workloads_readable = false;
     }
 
-    /// The selector of the Service with the name of `workload`, as `key=value` pairs, when it
-    /// matches no pod and no pod template of the namespace.
-    fn selects_none(&self, workload: Workload<'_>) -> Option<String> {
+    /// The selector of the Service with the name of `workload`, when it matches no pod and no pod
+    /// template of the namespace.
+    fn selects_none(&self, workload: Workload<'_>) -> Option<&Labels> {
         let (_, object) = self.endpoints.get(workload.name())?;
         let selector = selector_of(object)?;
         // Its own template first: nearly every Service matches there.
@@ -179,7 +179,7 @@ impl<'a> Traffic<'a> {
             .into_iter()
             .chain(self.labels.iter().copied());
         let none = self.workloads_readable && !labels.any(|l| matches(selector, l));
-        none.then(|| written(selector))
+        none.then_some(selector)
     }
 
     /// What sends to `workload` by its name while no Service has that name: Ingress and
@@ -331,8 +331,11 @@ pub(crate) fn matches(selector: &Labels, labels: &Labels) -> bool {
 
 /// `selector` as a reader writes it: `app=api, tier=web`.
 pub(crate) fn written(selector: &Labels) -> String {
-    let pairs: Vec<String> = selector.iter().map(|(k, v)| format!("{k}={v}")).collect();
-    pairs.join(", ")
+    pairs(selector).join(", ")
+}
+
+fn pairs(selector: &Labels) -> Vec<String> {
+    selector.iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
 
 /// The Service that gives the replicas of `workload` their DNS names, when more than one replica
@@ -431,16 +434,16 @@ pub(super) fn unreachable(
     };
 
     let dead = traffic.selects_none(workload).filter(|_| !pods.is_empty());
-    if let Some(selector) = &dead {
+    if let Some(selector) = dead {
         add(
             "selectsNone",
             &[
                 ("endpoint", name.to_owned()),
-                ("selector", selector.clone()),
+                ("selector", pairs(selector).join(",")),
             ],
             vec![
                 ObjectReference::field("Service", name, "spec.selector".to_owned())
-                    .with_value(selector.clone()),
+                    .with_value(written(selector)),
             ],
         );
     }

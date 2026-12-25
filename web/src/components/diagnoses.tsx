@@ -20,7 +20,7 @@ import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
 import type { Copy } from "@/lib/copy"
 import { openShell } from "@/lib/dock"
-import { serviceLink } from "@/lib/place"
+import { serviceLink, yamlLink } from "@/lib/place"
 import { writeBundle } from "@/model/bundle"
 import { originOf } from "@/model/origin"
 import { isTask, type Service } from "@/model/service"
@@ -54,6 +54,7 @@ export interface DiagnosisAction {
     | "diagnosis.action.memory"
     | "diagnosis.action.healthChecks"
     | "diagnosis.action.networking"
+    | "diagnosis.action.networkingTab"
     | "diagnosis.action.events"
     | "diagnosis.action.replicas"
     | "diagnosis.action.reservation"
@@ -65,7 +66,16 @@ export interface DiagnosisAction {
   pod?: string
   /** The domain it is about, whose page opens. */
   domain?: string
+  /** The object to edit, when it is not the service's workload. */
+  object?: Schemas.ObjectReference
 }
+
+/** Where `action` on `service` is done. */
+export const actionLink = (
+  project: string,
+  service: { kind: string; name: string },
+  action: DiagnosisAction,
+) => (action.object && yamlLink(project, action.object)) ?? serviceLink(project, service, action)
 
 /** The step that fixes `d`; without `logs`, the events instead of the logs. */
 export function diagnosisAction(d: Diagnosis, logs = true): DiagnosisAction {
@@ -101,6 +111,11 @@ function actionOf(d: Diagnosis): DiagnosisAction {
   const address = d.cause.params?.address
   if (action.tab === "networking" && typeof address === "string")
     return { ...action, domain: address }
+  // The Kubernetes Service to create has no domain and no YAML yet.
+  if (d.cause.key === "diagnosis.unreachable.cause.noGoverning")
+    return { ...action, label: "diagnosis.action.networkingTab" }
+  if (remedy === "editObject" && d.kind === "unreachable")
+    return { ...action, object: d.evidence.find((e) => e.kind === "Service") }
   return action.tab === "logs" || action.tab === "events" ? { ...action, pod: d.pods[0] } : action
 }
 
@@ -281,7 +296,7 @@ function DiagnosisActions({
       {copyFirst ? copy : null}
       <PlannedFix d={d} project={project} service={service} route={route} />
       {action.tab === here ? null : (
-        <Link {...serviceLink(project, service, action)} className={buttonVariants(quiet)}>
+        <Link {...actionLink(project, service, action)} className={buttonVariants(quiet)}>
           {action.tab === "logs" ? (
             <FileTextIcon aria-hidden="true" data-icon="inline-start" />
           ) : null}
@@ -302,7 +317,8 @@ function DiagnosisActions({
 }
 
 /** Whether the replicas' logs can say more; they know nothing of a build or of the way to them. */
-const aboutReplicas = (d: Diagnosis) => d.remedy !== "setNetworking" && d.remedy !== "readBuild"
+export const aboutReplicas = (d: Diagnosis) =>
+  d.kind !== "unreachable" && d.remedy !== "setNetworking" && d.remedy !== "readBuild"
 
 function CopyDiagnosis({
   d,
@@ -353,7 +369,7 @@ export function NextFix({
   const action = diagnosisAction(d, logs)
   if (action.tab === "logs") return null
   return (
-    <Link {...serviceLink(project, service, action)} className={buttonVariants(nextStep)}>
+    <Link {...actionLink(project, service, action)} className={buttonVariants(nextStep)}>
       {t(action.label)}
     </Link>
   )

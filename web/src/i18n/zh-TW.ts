@@ -2929,6 +2929,7 @@ export const zhTW: Messages = {
   "diagnosis.action.memory": "調整記憶體",
   "diagnosis.action.healthChecks": "調整健康檢查",
   "diagnosis.action.networking": "檢視網域",
+  "diagnosis.action.networkingTab": "檢視網路",
   "diagnosis.action.events": "檢視事件",
   "diagnosis.action.replicas": "調整副本數",
   "diagnosis.action.reservation": "調整保留量",

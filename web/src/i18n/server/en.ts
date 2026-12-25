@@ -544,7 +544,7 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.fix.backendPortMissing": (p: P) =>
     `Point the route at a port ${p.endpoint ?? ""} has, or add port ${p.port ?? ""} to ${p.endpoint ?? ""}.`,
   "sentence.diagnosis.unreachable.cause.selectsNone": (p: P) =>
-    `The private address ${p.endpoint ?? ""} leads nowhere, because its selector (${p.selector ?? ""}) matches no replica.`,
+    `The private address ${p.endpoint ?? ""} leads nowhere, because no replica has the ${items(p.selector).length === 1 ? `label` : `labels`} ${words(items(p.selector))}.`,
   "sentence.diagnosis.unreachable.why.selectsNone": () =>
     "A private address sends to the replicas whose labels match its selector.",
   "sentence.diagnosis.unreachable.fix.selectsNone": (p: P) =>

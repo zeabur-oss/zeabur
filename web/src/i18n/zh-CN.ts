@@ -2921,6 +2921,7 @@ export const zhCN: Messages = {
   "diagnosis.action.memory": "调整内存",
   "diagnosis.action.healthChecks": "调整健康检查",
   "diagnosis.action.networking": "查看域名",
+  "diagnosis.action.networkingTab": "查看网络",
   "diagnosis.action.events": "查看事件",
   "diagnosis.action.replicas": "调整副本数",
   "diagnosis.action.reservation": "调整预留量",

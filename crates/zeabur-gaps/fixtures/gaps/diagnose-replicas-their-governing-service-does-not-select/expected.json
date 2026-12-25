@@ -28,7 +28,7 @@
     },
     "kind": "unreachable",
     "pods": [],
-    "remedy": "setNetworking",
+    "remedy": "editObject",
     "severity": "warn",
     "why": {
       "key": "diagnosis.unreachable.why.governingSelectsOther",

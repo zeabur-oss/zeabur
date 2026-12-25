@@ -3222,6 +3222,7 @@ export const en = {
   "diagnosis.action.memory": "Change memory",
   "diagnosis.action.healthChecks": "Change health checks",
   "diagnosis.action.networking": "View domains",
+  "diagnosis.action.networkingTab": "View networking",
   "diagnosis.action.events": "View events",
   "diagnosis.action.replicas": "Change replicas",
   "diagnosis.action.reservation": "Change reservation",

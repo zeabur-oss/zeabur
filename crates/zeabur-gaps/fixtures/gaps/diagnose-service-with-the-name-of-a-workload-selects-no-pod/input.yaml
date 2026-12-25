@@ -29,7 +29,7 @@ metadata:
   name: api
   namespace: demo
 spec:
-  selector: {app: apii}
+  selector: {app: apii, tier: web}
   ports:
     - port: 80
       targetPort: 8080
