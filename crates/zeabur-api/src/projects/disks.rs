@@ -354,6 +354,10 @@ fn service_disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
     // A StatefulSet's claims are its own, though another's templates have the same names.
     let mut at: BTreeMap<(&str, Vec<String>), usize> = BTreeMap::new();
     for workload in &namespace.workloads {
+        // The CronJob of a run is the user, also of the disk that a finished run mounted.
+        if workload.user.kind == WorkloadKind::Job && workload.owner.is_some() {
+            continue;
+        }
         let top = namespace.top(workload.owner.as_ref());
         if top.is_some_and(|top| database_engine(&top.group, &top.kind).is_some()) {
             continue;

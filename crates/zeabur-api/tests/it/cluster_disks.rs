@@ -248,6 +248,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_runs_of_a_cron_job_are_not_users_of_its_disk() {
+        let cluster = shop(&["now", "before"]);
+        let run = |name: &str, claim: &str, owners: Value| {
+            json!({"apiVersion": "batch/v1", "kind": "Job",
+                "metadata": {"name": name, "namespace": "shop", "ownerReferences": owners},
+                "spec": {"template": template(claim)}})
+        };
+        let nightly = json!([{"apiVersion": "batch/v1", "kind": "CronJob", "name": "nightly",
+            "uid": "nightly", "controller": true}]);
+        add(
+            &cluster,
+            json!({"apiVersion": "batch/v1", "kind": "CronJob",
+                "metadata": {"name": "nightly", "namespace": "shop", "uid": "nightly"},
+                "spec": {"schedule": "0 2 * * *",
+                    "jobTemplate": {"spec": {"template": template("now")}}}}),
+        );
+        add(&cluster, run("nightly-2", "now", nightly.clone()));
+        add(&cluster, run("nightly-1", "before", nightly));
+        add(&cluster, run("import", "now", json!([])));
+        let answer = answer(&cluster).await;
+        assert_eq!(
+            uses(&answer),
+            found(&[("shop", "now", "service"), ("shop", "before", "other")])
+        );
+        let users = rows(&answer)[0]["usedBy"]["users"].as_array().unwrap();
+        let names: Vec<_> = users.iter().map(|u| u["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["import", "nightly"]);
+    }
+
+    #[tokio::test]
     async fn the_claims_of_a_stateful_set_are_one_disk() {
         let cluster = shop(&["data-db-0", "data-db-1", "data-other-0"]);
         add(&cluster, stateful_set("db", "postgres:18", None));

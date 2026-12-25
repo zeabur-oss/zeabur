@@ -818,7 +818,9 @@ export const projectProblemsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
-/** Every disk of the cluster, whose it is and where. */
+/** Every disk of the cluster, whose it is, where and how full. The server reads the whole cluster
+ * for it, so it is read when the page opens and when the person comes back to the tab, not on a
+ * timer. */
 export const clusterDisksQuery = queryOptions({
   queryKey: ["cluster", "disks"],
   queryFn: async ({ signal }) => await zeabur.listClusterDisks({ signal }),
