@@ -2549,7 +2549,7 @@ export const en = {
     "Only this service uses these objects. Zeabur selected the ones it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
   "plan.namedDisks": "Also delete these disks",
   "plan.namedDisksHint":
-    "Their names fit, but this one uses none of them. They may hold the data of an older one with the same name, so none is selected.",
+    "Their names fit, but this one does not use them. They may hold the data of an older one with the same name.",
   "plan.ownedChoiceData": "holds data",
   "plan.alsoRestart": (count: number): string =>
     count === 1 ? "Restart it too" : "Restart them too",
