@@ -118,9 +118,7 @@ test("each engine offers only what its operator can do", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Any time" })).toHaveCount(0)
 })
 
-test("a time behind a possible gap in the log says so, and can still be tried", async ({
-  page,
-}) => {
+test("a time that may not be reachable says so, and can still be tried", async ({ page }) => {
   await page.route("**/api/v1/projects/lab/databases", async (route) => {
     const response = await route.fetch()
     const list = (await response.json()) as Schemas.ProjectDatabases
@@ -144,7 +142,7 @@ test("a time behind a possible gap in the log says so, and can still be tried", 
   await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
   await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
   const form = page.getByRole("dialog", { name: "Restore pg" })
-  const gap = form.getByText("The log may have a gap there")
+  const gap = form.getByText("may not be backed up")
   const start = form.getByRole("button", { name: "Start restore" })
   await form.getByRole("textbox", { name: "Restore to when" }).fill("2026-10-23T12:00:05")
   await expect(gap).toBeVisible()
