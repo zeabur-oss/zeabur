@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test"
+import type { APIRequestContext, Page } from "@playwright/test"
+import { parse } from "yaml"
 
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
@@ -88,4 +89,81 @@ test("a service that is stopped outside its hours says so", async ({ page }) => 
   await page.getByRole("button", { name: /^Remove Every day/ }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Add to changes" }).click()
   await expect(settings).toContainText("The number above then holds at all times")
+})
+
+const RULE = "/api/v1/projects/payments/objects/keda.sh/v1alpha1/scaledobjects/webhooks"
+
+/** The spec of the rule, as the cluster has it now. */
+async function specOf(request: APIRequestContext) {
+  const response = await request.get(RULE)
+  expect(response.ok()).toBe(true)
+  const { yaml } = (await response.json()) as Schemas.ObjectDocument
+  return (parse(yaml) as { spec: Record<string, unknown> }).spec
+}
+
+/** A change of the rule that another admin makes while the page is open. */
+async function changeRule(request: APIRequestContext, spec: Record<string, unknown>) {
+  const project = "/api/v1/projects/payments"
+  const changes: Schemas.Change[] = [
+    {
+      op: "edit",
+      resource: { group: "keda.sh", version: "v1alpha1", resource: "scaledobjects" },
+      name: "webhooks",
+      specOnly: true,
+      yaml: JSON.stringify({ spec }),
+    },
+  ]
+  const planned = await request.post(`${project}/plan`, { data: { changes } })
+  expect(planned.ok()).toBe(true)
+  const { objects } = (await planned.json()) as Schemas.PlanResponse
+  const writes = objects.map(({ target, write }) => ({ target, write }))
+  const applied = await request.post(`${project}/apply`, { data: { changes, writes } })
+  expect(applied.ok()).toBe(true)
+}
+
+async function refresh(page: Page) {
+  await page.getByRole("button", { name: "More", exact: true }).click()
+  await page.getByRole("menuitem", { name: "Refresh" }).click()
+  await page.keyboard.press("Escape")
+}
+
+test("an edit leaves what another admin changed in the meantime", async ({ page }) => {
+  await page.goto("/projects/payments/services/Deployment/webhooks?tab=settings")
+  const settings = settingsOf(page)
+  await settings.getByRole("button", { name: "Edit By time of day" }).click()
+  const drawer = page.getByRole("dialog")
+  await drawer.getByLabel("Most replicas").fill("10")
+  await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(settings).toContainText("Up to 10 replicas")
+  await settings.getByRole("textbox", { name: "Maximum memory" }).fill("512Mi")
+
+  const [hours] = (await specOf(page.request)).triggers as Schemas.ScaleTrigger[]
+  const later = { ...hours, metadata: { ...hours?.metadata, end: "0 20 * * 1-5" } }
+  await changeRule(page.request, {
+    minReplicaCount: 1,
+    pollingInterval: 15,
+    fallback: { failureThreshold: 3, replicas: 2 },
+    triggers: [later, { type: "cpu", metricType: "Utilization", metadata: { value: "70" } }],
+  })
+  const before = await specOf(page.request)
+  await refresh(page)
+  await expect(settings.getByRole("textbox", { name: "Replicas" })).toHaveValue("1")
+
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Apply 2 changes" }).click()
+  await expect
+    .poll(async () => await specOf(page.request))
+    .toEqual({ ...before, maxReplicaCount: 10 })
+})
+
+test("the number of replicas follows the cluster again after an apply", async ({ page }) => {
+  await page.goto("/projects/payments/services/Deployment/webhooks?tab=settings")
+  const replicas = settingsOf(page).getByRole("textbox", { name: "Replicas" })
+  await replicas.fill("3")
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Save YAML" }).click()
+  await expect.poll(async () => await specOf(page.request)).toMatchObject({ minReplicaCount: 3 })
+  await changeRule(page.request, { minReplicaCount: 4 })
+  await refresh(page)
+  await expect(replicas).toHaveValue("4")
 })

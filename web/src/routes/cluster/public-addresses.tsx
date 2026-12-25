@@ -27,11 +27,11 @@ function useSetting() {
   return { setting, unread, editable: setting && !unread && mayChange(setting) }
 }
 
-/** The server keeps both addresses together, so each form sends the other as it is. */
 function useSave() {
   const t = useT()
   return useMutation({
-    mutationFn: async (change: Schemas.PublicAddresses) => await zeabur.setPublicAddresses(change),
+    mutationFn: async (change: Schemas.PublicAddressesChange) =>
+      await zeabur.setPublicAddresses(change),
     onSuccess: (next) => {
       setQueryData(publicAddressesQuery, next)
       void refresh(domainsQuery, true)
@@ -109,7 +109,7 @@ function AddressDrawer({
   return (
     <SaveDrawer
       title={t("clusterSettings.address")}
-      value={records && { records, apiServer: setting.apiServer ?? null }}
+      value={records && { records }}
       save={save}
       note={t("clusterSettings.address.note")}
       onClose={onClose}
@@ -237,7 +237,7 @@ function KubectlDrawer({ setting, onClose }: { setting: Setting; onClose: () => 
   return (
     <SaveDrawer
       title={t("clusterSettings.kubectl")}
-      value={valid ? { records: setting.records ?? [], apiServer: typed || null } : undefined}
+      value={valid ? { apiServer: typed } : undefined}
       save={save}
       onClose={onClose}
     >

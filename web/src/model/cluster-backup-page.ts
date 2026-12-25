@@ -88,6 +88,11 @@ export const rowsOfBackup = (
 /** The backup a restore starts with: the newest one that brings everything back. */
 export const firstPoint = (points: readonly Point[]) => points.find((p) => !p.partial) ?? points[0]
 
+/** The point a restore uses: the chosen one, nothing once that one is gone, or the one it starts
+ * with while none is chosen. */
+export const chosenPoint = (points: readonly Point[], backup: string | undefined) =>
+  backup === undefined ? firstPoint(points) : points.find((p) => p.backup === backup)
+
 export type CauseKind =
   | "location"
   | "serverDown"

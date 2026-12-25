@@ -480,7 +480,8 @@ pub(crate) async fn plan(
         NodeAction::Cordon | NodeAction::Uncordon => {
             unschedulable_patch(&node, request.action == NodeAction::Cordon)
                 .map(|operations| {
-                    ClusterWrite::new(target, Write::Patch { operations }, None, None)
+                    let write = Write::patch(node.metadata.uid.as_deref(), operations);
+                    ClusterWrite::new(target, write, None, None)
                 })
                 .into_iter()
                 .collect()

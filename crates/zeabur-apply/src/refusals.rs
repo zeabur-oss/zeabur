@@ -32,6 +32,19 @@ pub async fn refused(
     if matches!(write.body, WriteBody::EphemeralContainers(_)) && error.is_not_found() {
         return ephemeral_containers_off(cluster, what, write).await;
     }
+    if let (ClusterError::Status(status), Some(uid)) = (&error, crate::uid_in(&write.body))
+        && [409, 422].contains(&status.code)
+        && let Ok(Some(current)) = cluster
+            .find_object(
+                &write.target.resource(),
+                write.target.namespace(),
+                &write.target.name,
+            )
+            .await
+        && current.metadata.uid.as_deref() != Some(uid)
+    {
+        return replaced(what);
+    }
     let answered = match &error {
         ClusterError::Status(status) => status.message.clone(),
         ClusterError::Transport(_) | ClusterError::Decode(_) | ClusterError::InvalidName(_) => {
@@ -113,10 +126,22 @@ fn moved_on(what: &str) -> Problem {
     problem
 }
 
+/// The `409` for an object that was deleted after its plan was made, and made again under the same
+/// name.
+fn replaced(what: &str) -> Problem {
+    let mut problem = Problem::new(
+        Kind::Changed,
+        format!("{what} is another object with the same name as the one in the plan."),
+    );
+    problem.summary = Message::new("problem.summary.replaced").with("name", what);
+    problem
+}
+
 /// The problem for a refused `write` of the object `what`. `answered` is the message of `error` as
 /// it came, before values were hidden in it.
 ///
-/// A create whose name is taken is answered `409 AlreadyExists`: the object is named as existing,
+/// A create whose name is taken is answered `409 AlreadyExists`, or `409 Conflict` when it is sent
+/// as an apply ([`WriteBody::CreateAs`]): the object is named as existing,
 /// whoever made it, since a plan made again would create it again. A plan's other preconditions
 /// failing means the object moved on since the plan: `409 Conflict`, or a `422` that names no
 /// invalid field, which is how a JSON Patch that does not apply is answered [k8s-patch]. Both are
@@ -128,7 +153,7 @@ fn moved_on(what: &str) -> Problem {
 fn write_problem(error: ClusterError, what: &str, write: &WriteRequest, answered: &str) -> Problem {
     if let ClusterError::Status(status) = &error
         && status.code == 409
-        && status.reason == "AlreadyExists"
+        && (status.reason == "AlreadyExists" || matches!(write.body, WriteBody::CreateAs { .. }))
     {
         return Problem {
             kubernetes: Some(status.clone()),
@@ -161,14 +186,19 @@ fn write_problem(error: ClusterError, what: &str, write: &WriteRequest, answered
 }
 
 /// `write` as kube-apiserver's authorizers see it [k8s-authz]: a creation is a `create` of the
-/// collection, which names no object; a JSON Patch or a merge patch is a `patch` of the object, a
-/// deletion a `delete` of it, and a debug container a `patch` of the pod's `ephemeralcontainers`
-/// subresource. A cluster-scoped object (the project's Namespace) names no namespace.
+/// collection, which names no object; a patch or an apply, also one that creates, is a `patch` of
+/// the object, a deletion a `delete` of it, and a debug container a `patch` of the pod's
+/// `ephemeralcontainers` subresource. A cluster-scoped object (the project's Namespace) names no
+/// namespace.
 ///
 /// [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#determine-the-request-verb
 fn denied(write: &WriteRequest) -> Denied {
     let target = &write.target;
-    let verb = verb(&write.body);
+    let verb = if matches!(write.body, WriteBody::CreateAs { .. }) {
+        "patch"
+    } else {
+        verb(&write.body)
+    };
     let name = (verb != "create").then_some(target.name.as_str());
     let subresource = if matches!(write.body, WriteBody::EphemeralContainers(_)) {
         "/ephemeralcontainers"
@@ -184,7 +214,7 @@ fn denied(write: &WriteRequest) -> Denied {
     )
 }
 
-/// The verb kube-apiserver's authorizers check for `body`.
+/// What `body` does to its object.
 #[must_use]
 pub const fn verb(body: &WriteBody) -> &'static str {
     match body {

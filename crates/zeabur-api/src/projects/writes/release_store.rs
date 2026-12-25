@@ -167,12 +167,13 @@ fn indexed(
             .resource_version
             .as_ref()
             .ok_or_else(invalid)?;
-        Write::Patch {
-            operations: vec![
+        Write::patch(
+            held.metadata.uid.as_deref(),
+            vec![
                 json!({"op":"test","path":"/metadata/resourceVersion","value":version}),
                 json!({"op":"replace","path":"/data/index","value":value}),
             ],
-        }
+        )
     } else {
         Write::Create {
             body: json!({"apiVersion":"v1","kind":"ConfigMap",

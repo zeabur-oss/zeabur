@@ -9,6 +9,7 @@ import {
   scalingValid,
   triggerOf,
   type Hours,
+  type Scaling,
 } from "@/model/scaling"
 
 const workload: Schemas.WorkloadRef = { kind: "Deployment", name: "web" }
@@ -83,12 +84,43 @@ describe("changes", () => {
     expect(specOf(change)).toEqual({ maxReplicaCount: 10, triggers: [queue] })
   })
 
+  test("one setting changes only its own field of the rule", () => {
+    const before = rule({ idle: 0, minimum: 2 })
+    const now = scalingOf(before, 2)
+    const later = { ...nine, to: nine.to + 60 }
+    const saved = (edit: Partial<Scaling>) =>
+      specOf(scalingChanges(workload, before, 2, { ...now, ...edit }, [])[0])
+    expect(saved({ maximum: "10" })).toEqual({ maxReplicaCount: 10 })
+    expect(saved({ otherwise: "3" })).toEqual({ minReplicaCount: 3, idleReplicaCount: null })
+    expect(saved({ hours: [later] })).toEqual({ triggers: [triggerOf(later), queue] })
+  })
+
+  test("a maximum that was set above what the hours ask for stays", () => {
+    const before = rule({ maximum: 20, triggers: [triggerOf(nine)] })
+    const now = scalingOf(before, 1)
+    const saved = (edit: Partial<Scaling>) =>
+      specOf(scalingChanges(workload, before, 1, { ...now, ...edit }, [])[0])
+    expect(saved({ otherwise: "2" })).toEqual({ minReplicaCount: 2, idleReplicaCount: null })
+    expect(saved({ hours: [{ ...nine, replicas: "30" }] })).toMatchObject({ maxReplicaCount: 30 })
+  })
+
+  test("a maximum below what the hours ask for stays until they ask for another number", () => {
+    const before = rule({ maximum: 3, triggers: [triggerOf({ ...nine, replicas: "10" })] })
+    const now = scalingOf(before, 1)
+    const saved = (edit: Partial<Scaling>) =>
+      specOf(scalingChanges(workload, before, 1, { ...now, ...edit }, [])[0])
+    expect(saved({})).toBeUndefined()
+    const later = { ...nine, replicas: "10", from: 10 * 60 }
+    expect(saved({ hours: [later] })).not.toHaveProperty("maxReplicaCount")
+    expect(saved({ hours: [{ ...later, replicas: "12" }] })).toMatchObject({ maxReplicaCount: 12 })
+  })
+
   test("the maximum stays at or above the kept minimum of a rule with an idle count", () => {
     const before = rule({ idle: 0, minimum: 5, maximum: 5, triggers: [triggerOf(nine)] })
     const later = { ...scalingOf(before, 0), hours: [{ ...nine, to: nine.to + 60 }] }
-    expect(specOf(scalingChanges(workload, before, 0, later, [])[0])).toMatchObject({
-      maxReplicaCount: 5,
-    })
+    expect(specOf(scalingChanges(workload, before, 0, later, [])[0])).not.toHaveProperty(
+      "maxReplicaCount",
+    )
     const fixed = { ...later, otherwise: "1" }
     expect(specOf(scalingChanges(workload, before, 0, fixed, [])[0])).toMatchObject({
       minReplicaCount: 1,

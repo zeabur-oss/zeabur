@@ -603,6 +603,54 @@ impl State {
         Ok(out)
     }
 
+    /// Gives each object a test put here without a `metadata.uid` one, as every object of a
+    /// cluster has.
+    fn give_uids(&mut self) {
+        fn give(kind: &str, meta: &mut ObjectMeta) {
+            if meta.uid.is_none() {
+                let namespace = meta.namespace.as_deref().unwrap_or_default();
+                let name = meta.name.as_deref().unwrap_or_default();
+                meta.uid = Some(format!("uid-{kind}-{namespace}-{name}"));
+            }
+        }
+        macro_rules! each {
+            ($kind:literal, $items:expr) => {
+                for item in &mut $items {
+                    give($kind, &mut item.metadata);
+                }
+            };
+        }
+        each!("Namespace", self.namespaces);
+        each!("Node", self.nodes);
+        for object in &mut self.dynamic {
+            let kind = object
+                .types
+                .as_ref()
+                .map_or_else(String::new, |t| t.kind.clone());
+            give(&kind, &mut object.metadata);
+        }
+        for objects in self.objects.values_mut() {
+            each!("Deployment", objects.deployments);
+            each!("StatefulSet", objects.stateful_sets);
+            each!("DaemonSet", objects.daemon_sets);
+            each!("Job", objects.jobs);
+            each!("CronJob", objects.cron_jobs);
+            each!("Pod", objects.pods);
+            each!("Service", objects.services);
+            each!("ConfigMap", objects.config_maps);
+            each!("PersistentVolumeClaim", objects.persistent_volume_claims);
+            each!("Ingress", objects.ingresses);
+            each!(
+                "HorizontalPodAutoscaler",
+                objects.horizontal_pod_autoscalers
+            );
+            each!("PodDisruptionBudget", objects.pod_disruption_budgets);
+            for summary in &mut objects.secrets {
+                give("Secret", &mut summary.secret.metadata);
+            }
+        }
+    }
+
     /// Deletes the object `current`.
     ///
     /// Edge: the object is of any kind, as stored.
@@ -832,7 +880,8 @@ impl State {
 impl MemoryCluster {
     /// A cluster holding `state`.
     #[must_use]
-    pub fn new(state: State) -> Self {
+    pub fn new(mut state: State) -> Self {
+        state.give_uids();
         Self {
             state: Arc::new(Mutex::new(state)),
             changed: tokio::sync::watch::Sender::default(),
@@ -843,6 +892,7 @@ impl MemoryCluster {
     pub fn update(&self, change: impl FnOnce(&mut State)) {
         if let Ok(mut state) = self.state.lock() {
             change(&mut state);
+            state.give_uids();
         }
         self.changed.send_replace(());
     }
@@ -1899,15 +1949,13 @@ impl Cluster for MemoryCluster {
                     .and_then(Value::as_str)
                 && Some(wanted) != version.as_deref()
             {
-                return Err(ClusterError::Status(Status::new(
-                    409,
-                    "Conflict",
-                    format!(
-                        "Operation cannot be fulfilled on {} \"{}\": the object has been \
-                         modified; please apply your changes to the latest version and try again",
-                        target.plural, target.name
-                    ),
-                )));
+                return Err(modified(target));
+            }
+            if let WriteBody::MergePatch(body)
+            | WriteBody::Apply(body)
+            | WriteBody::ApplyAs { object: body, .. } = &request.body
+            {
+                check_uid(target, body, current.as_ref())?;
             }
             let taken = match (&request.body, &current) {
                 (WriteBody::Apply(body), Some(current)) => {
@@ -1929,7 +1977,8 @@ impl Cluster for MemoryCluster {
             }
             let mut object = match (&request.body, &current) {
                 (WriteBody::Delete(_), _) => return Err(not_applied()),
-                (WriteBody::Create(_) | WriteBody::CreateAs { .. }, Some(_)) => {
+                (WriteBody::CreateAs { .. }, Some(_)) => return Err(modified(target)),
+                (WriteBody::Create(_), Some(_)) => {
                     return Err(ClusterError::Status(Status::new(
                         409,
                         "AlreadyExists",
@@ -1986,16 +2035,13 @@ impl Cluster for MemoryCluster {
                 field_manager,
                 object: body,
                 ..
-            } = &request.body
-            {
-                own(&mut object, field_manager, "Apply", body);
             }
-            if let WriteBody::CreateAs {
+            | WriteBody::CreateAs {
                 field_manager,
                 object: body,
             } = &request.body
             {
-                own(&mut object, field_manager, "Update", body);
+                own(&mut object, field_manager, "Apply", body);
             }
             if request.dry_run {
                 state.dry_runs += 1;
@@ -2395,6 +2441,58 @@ fn keep_values(state: &mut State, target: &ObjectTarget, object: &Value) {
     state.secret_values.insert(key, values);
 }
 
+/// The refusal of a write that names another `resourceVersion` than the object has.
+fn modified(target: &ObjectTarget) -> ClusterError {
+    ClusterError::Status(Status::new(
+        409,
+        "Conflict",
+        format!(
+            "Operation cannot be fulfilled on {} \"{}\": the object has been modified; please \
+             apply your changes to the latest version and try again",
+            target.plural, target.name
+        ),
+    ))
+}
+
+/// Refuses a `body` that names another uid than `current` has, as kube-apiserver does: `422` as
+/// the uid is immutable, and `409` when there is no object [k8s-validate-meta] [k8s-apply-uid].
+///
+/// [k8s-validate-meta]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apimachinery/pkg/api/validation/objectmeta.go#L254
+/// [k8s-apply-uid]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go#L601-L607
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the object is of any kind"
+)]
+fn check_uid(
+    target: &ObjectTarget,
+    body: &Value,
+    current: Option<&Value>,
+) -> Result<(), ClusterError> {
+    let uid = |object: &Value| {
+        object
+            .pointer("/metadata/uid")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let Some(wanted) = uid(body) else {
+        return Ok(());
+    };
+    match current {
+        None => Err(ClusterError::Status(Status::new(
+            409,
+            "Conflict",
+            format!(
+                "Operation cannot be fulfilled on {} \"{}\": uid mismatch: the provided object \
+                 specified uid {wanted}, and no existing object was found",
+                target.plural, target.name
+            ),
+        ))),
+        Some(current) if uid(current).as_ref() != Some(&wanted) => Err(invalid("metadata.uid")),
+        Some(_) => Ok(()),
+    }
+}
+
 /// `current` after the JSON Patch `operations`, with the next generation when its `spec`
 /// changed; `422` when an operation fails or the result has a field its kind does not know.
 ///
@@ -2470,7 +2568,8 @@ fn owned_elsewhere(current: &Value, body: &Value, manager: &str) -> Vec<OwnedFie
         let Some(owner) = entry.get("manager").and_then(Value::as_str) else {
             continue;
         };
-        if owner == manager {
+        // An `Update` and an `Apply` of one manager are two owners.
+        if owner == manager && entry.get("operation").and_then(Value::as_str) == Some("Apply") {
             continue;
         }
         let mut paths = Vec::new();
