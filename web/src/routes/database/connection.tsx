@@ -8,7 +8,7 @@ import { useT } from "@/i18n"
 import { databaseAddress, type Database } from "@/model/databases"
 import { storeTitle } from "@/model/rename"
 import { Outside } from "@/routes/database/outside"
-import { Group } from "@/routes/service/group"
+import { Group } from "@/components/group"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
 export function ConnectionDrawer({

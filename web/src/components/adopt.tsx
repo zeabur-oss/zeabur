@@ -43,7 +43,15 @@ function useAdopt(namespace: string, adopted: boolean) {
     }
     planner.plan(
       adopted
-        ? { title: t("title.unadopt", namespace), changes: [{ op: "unadopt" }] }
+        ? {
+            title: t("title.unadopt", namespace),
+            changes: [{ op: "unadopt" }],
+            summary: {
+              lines: [t("unadopt.runs")],
+              action: t("projectSettings.removeAction"),
+              rows: [{ title: t("unadopt.others"), hint: t("unadopt.back") }],
+            },
+          }
         : { title: t("title.adopt", namespace), changes: [{ op: "adopt" }] },
     )
   }

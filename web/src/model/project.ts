@@ -4,7 +4,7 @@ import { kubeAmount } from "@/lib/amount"
 import { textProblem } from "@/model/rules"
 import { parseQuantity } from "@/lib/amount"
 import { isRefused, listItems, loadedValue, unreadError } from "@/lib/status"
-import { healthRank, serviceTitle, type Health } from "@/model/service"
+import { healthRank, serviceTitle, type Health, type Service } from "@/model/service"
 
 export type ProjectIconName = Schemas.ProjectIcon
 
@@ -262,30 +262,27 @@ export function projectState(project: ProjectSummary): ProjectState | undefined 
   return workloads.paused ? { word: "paused", health: "idle" } : { word: "running", health: "ok" }
 }
 
-/** The parts of a project's Settings, each named by what it is for. */
-export type ProjectPart =
-  | "project"
-  | "builds"
-  | "connections"
-  | "backups"
-  | "notifications"
-  | "services"
-  | "danger"
-
-/** The parts shown: a project not shown in Zeabur has only its details; the danger zone,
- * last, only where removing or deleting it is possible. */
-export function projectPartsOf(
-  namespace: Pick<Schemas.ProjectNamespace, "adopted" | "system" | "deleting">,
-  has: { network: boolean; backups: boolean },
-): ProjectPart[] {
-  if (!namespace.adopted) return ["project"]
-  return [
-    "project",
-    "builds",
-    ...(has.network ? (["connections"] as const) : []),
-    ...(has.backups ? (["backups"] as const) : []),
-    "notifications",
-    "services",
-    ...(namespace.system || namespace.deleting ? [] : (["danger"] as const)),
-  ]
+/** What pausing a whole project does to each service: stopped, still started by its schedule,
+ * scaled back by the tool that manages it, or not one that can be paused. */
+export function pausingOf(services: readonly Service[]): {
+  pausable: Service[]
+  scheduled: string[]
+  managed: { tool: string; names: string[] }[]
+  others: string[]
+} {
+  const running = services.filter(
+    (s) => (s.kind === "Deployment" || s.kind === "StatefulSet") && (s.replicas?.desired ?? 0) > 0,
+  )
+  const managed = new Map<string, string[]>()
+  for (const { name, provenance } of running)
+    if (provenance.tool)
+      managed.set(provenance.tool, [...(managed.get(provenance.tool) ?? []), name])
+  return {
+    pausable: running.filter((s) => !s.provenance.tool),
+    scheduled: services
+      .filter((s) => s.kind === "CronJob" && !s.schedule?.suspended)
+      .map((s) => s.name),
+    managed: [...managed].map(([tool, names]) => ({ tool, names })),
+    others: services.filter((s) => s.kind === "DaemonSet").map((s) => s.name),
+  }
 }

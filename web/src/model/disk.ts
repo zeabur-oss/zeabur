@@ -42,6 +42,15 @@ export interface Disk {
   place?: DiskPlace
 }
 
+/** Whether the size `claims` ask for is no limit; their class says so while they are not read. */
+export const sharesServer = (
+  claims: readonly ClaimStorage[],
+  storageClass: StorageClass | undefined,
+): boolean =>
+  claims.length > 0
+    ? claims.every((c) => c.ignoresSize ?? storageClass?.ignoresSize ?? false)
+    : (storageClass?.ignoresSize ?? false)
+
 /** The disk behind one mount of `service`. */
 export function diskOf(
   storage: ProjectStorage | undefined,
@@ -53,14 +62,10 @@ export function diskOf(
     claimBehind(service, mount, c.claim),
   )
   const storageClass = classNamed(storage, mount.storageClass)
-  const unlimited =
-    known.length > 0
-      ? known.every((c) => c.ignoresSize ?? storageClass?.ignoresSize ?? false)
-      : (storageClass?.ignoresSize ?? false)
   return {
     claims: known.length > 0 ? known.map((c) => c.claim) : [claimOf(mount)],
     storageClass,
-    unlimited,
+    unlimited: sharesServer(known, storageClass),
     size: mount.size ?? undefined,
     fill,
     place: placeOf(known, storageClass, podServer(service)),
