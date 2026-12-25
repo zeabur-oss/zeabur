@@ -1868,7 +1868,6 @@ export const GapRule = {
   "project-without-network-policy": "project-without-network-policy",
   "retired-ingress-controller": "retired-ingress-controller",
   "service-selector": "service-selector",
-  "stateful-service": "stateful-service",
   "store-open": "store-open",
   "store-policy": "store-policy",
   "volume-without-backup": "volume-without-backup",
@@ -9088,6 +9087,11 @@ export type Draft = {
  * What a drain does to a service. An open set.
  */
 export type DrainEffect =
+  | {
+      /** The `PodDisruptionBudgets`, sorted. */
+      budgets: string[]
+      type: "refused"
+    }
   | {
       /** The PersistentVolumeClaim. */
       claim: string

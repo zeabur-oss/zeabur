@@ -70,10 +70,8 @@ pub enum GapRule {
     ProjectWithoutNetworkPolicy,
     /// An `IngressClass` of a retired controller.
     RetiredIngressController,
-    /// A Service that selects no pod.
+    /// A Service that selects no pod and belongs to no workload.
     ServiceSelector,
-    /// A `StatefulSet` whose governing Service does not exist.
-    StatefulService,
     /// A store from Zeabur Catalog that every pod can query.
     StoreOpen,
     /// A store from Zeabur Catalog whose policy is not the one Zeabur writes.
@@ -103,7 +101,6 @@ impl GapRule {
             Self::ProjectWithoutNetworkPolicy => "project-without-network-policy",
             Self::RetiredIngressController => "retired-ingress-controller",
             Self::ServiceSelector => "service-selector",
-            Self::StatefulService => "stateful-service",
             Self::StoreOpen => "store-open",
             Self::StorePolicy => "store-policy",
             Self::VolumeWithoutBackup => "volume-without-backup",
@@ -126,7 +123,6 @@ impl GapRule {
             | Self::RetiredIngressController => GapGroup::Security,
             Self::DanglingRoute
             | Self::ServiceSelector
-            | Self::StatefulService
             | Self::HpaMetric
             | Self::ClaimLost
             | Self::DegradedVolume
@@ -317,7 +313,6 @@ mod tests {
         let broken = [
             GapRule::DanglingRoute,
             GapRule::ServiceSelector,
-            GapRule::StatefulService,
             GapRule::HpaMetric,
             GapRule::ClaimLost,
             GapRule::DegradedVolume,

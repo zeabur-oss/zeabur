@@ -650,6 +650,8 @@ export const zhCN: Messages = {
   "maint.effect.notChecked": "无法确认其他服务器能不能运行这个服务，迁移后可能无法启动。",
   "maint.effect.held": "这个服务目前不能再少任何副本，迁移时会等其他副本恢复。",
   "maint.effect.heldAlone": "这个服务不能少掉唯一的副本，请先增加副本，否则迁移时会停在这里等待。",
+  "maint.effect.refused": (budgets) =>
+    `同时有多个 PodDisruptionBudget 选中这个服务（${budgets.join("、")}），所以无法迁移。请只保留一个，否则迁移不会完成。`,
   "maint.effect.turns": (n) => `这个服务一次最多只能少 ${n} 个副本，会分批迁移。`,
   "maint.effect.unmanaged": "删除后不会重建。除非在选项中允许删除，否则命令会停在这里。",
   "maint.effect.interrupted": "其他服务器上没有可用的副本，会短暂中断。",
@@ -3057,6 +3059,7 @@ export const zhCN: Messages = {
   "diagnosis.action.memory": "调整内存",
   "diagnosis.action.healthChecks": "调整健康检查",
   "diagnosis.action.networking": "查看域名",
+  "diagnosis.action.networkingTab": "查看网络",
   "diagnosis.action.events": "查看事件",
   "diagnosis.action.replicas": "调整副本数",
   "diagnosis.action.reservation": "调整预留量",
@@ -3116,8 +3119,6 @@ export const zhCN: Messages = {
   "gap.title.service-selector": (who) =>
     `私有地址${latinStart(who)}${who}${latinEnd(who)}没有连到任何副本`,
   "gap.why.service-selector": "标签匹配不到任何副本",
-  "gap.title.stateful-service": (who) => `${who}${latinEnd(who)}的副本找不到彼此`,
-  "gap.why.stateful-service": "副本使用的私有地址不存在",
   "gap.title.store-open": (who) => `${who}${latinEnd(who)}没有规则限制谁可以连接`,
   "gap.why.store-open": "里面存有每个项目的指标或日志",
   "gap.title.store-policy": (who) => `${who}${latinEnd(who)}的连接规则和默认不同`,

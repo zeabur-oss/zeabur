@@ -1,0 +1,44 @@
+[
+  {
+    "cause": {
+      "key": "diagnosis.unreachable.cause.selectsNone",
+      "params": {
+        "endpoint": "queue",
+        "selector": "app=rabbitmq",
+        "service": "queue"
+      }
+    },
+    "evidence": [
+      {
+        "fieldPath": "spec.selector",
+        "kind": "Service",
+        "name": "queue",
+        "value": "app=rabbitmq"
+      }
+    ],
+    "fault": {
+      "fixer": "you",
+      "layer": "configuration"
+    },
+    "fix": {
+      "key": "diagnosis.unreachable.fix.selectsNone",
+      "params": {
+        "endpoint": "queue",
+        "selector": "app=rabbitmq",
+        "service": "queue"
+      }
+    },
+    "kind": "unreachable",
+    "pods": [],
+    "remedy": "editObject",
+    "severity": "fail",
+    "why": {
+      "key": "diagnosis.unreachable.why.selectsNone",
+      "params": {
+        "endpoint": "queue",
+        "selector": "app=rabbitmq",
+        "service": "queue"
+      }
+    }
+  }
+]

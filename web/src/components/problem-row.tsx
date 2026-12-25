@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { Reach } from "@/components/cluster-problem"
-import { diagnosisAction } from "@/components/diagnoses"
+import { actionLink, diagnosisAction } from "@/components/diagnoses"
 import { FixerLine } from "@/components/origin"
 import { Entry } from "@/components/section"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -71,7 +71,7 @@ function ProblemStep({
   const step = diagnosisAction(diagnosis, useLogsReadable(project))
   return (
     <Link
-      {...serviceLink(project, service, step)}
+      {...actionLink(project, service, step)}
       className={buttonVariants({ variant: "outline", size: "sm" })}
     >
       {t(step.label)}

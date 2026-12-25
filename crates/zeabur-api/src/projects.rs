@@ -416,6 +416,16 @@ pub(crate) struct ProjectRead {
     pub(crate) events: Vec<zeabur_gaps::Event>,
 }
 
+/// Whether `unreadable` names the pods or a kind of workload, so some of them are not known.
+pub(crate) fn workloads_unread(unreadable: &[Status]) -> bool {
+    unreadable.iter().any(|u| {
+        matches!(
+            u.resource().split('.').next(),
+            Some("pods" | "deployments" | "statefulsets" | "daemonsets" | "jobs" | "cronjobs")
+        )
+    })
+}
+
 /// What the controllers of the failed Jobs record in `status.conditions`, from the owners
 /// [`owners::read`] found. A controller that is gone, not served or not readable says nothing;
 /// the Job's own conditions still do.
@@ -486,6 +496,7 @@ pub(crate) async fn read(
     let owners = job_owners(&snapshot);
     let namespace = zeabur_gaps::Namespace::new(&snapshot, &events, &http_routes)
         .services_readable(services_readable)
+        .workloads_readable(!workloads_unread(&unreadable))
         .owners(&owners);
     for service in &mut projection.services {
         service.diagnoses = namespace.diagnose(service);

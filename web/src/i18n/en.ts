@@ -695,6 +695,8 @@ export const en = {
     "It cannot lose another replica now. The move waits until its other replicas are back.",
   "maint.effect.heldAlone":
     "It cannot lose its only replica. Add another replica first, or the move waits here.",
+  "maint.effect.refused": (budgets: string[]) =>
+    `It can't be moved, because more than one PodDisruptionBudget selects it (${listEn(budgets)}). Remove all but one, or the move doesn't finish.`,
   "maint.effect.turns": (n: number) =>
     n === 1
       ? "Only 1 of its replicas can stop at a time. The move takes them in turns."
@@ -3370,6 +3372,7 @@ export const en = {
   "diagnosis.action.memory": "Change memory",
   "diagnosis.action.healthChecks": "Change health checks",
   "diagnosis.action.networking": "View domains",
+  "diagnosis.action.networkingTab": "View networking",
   "diagnosis.action.events": "View events",
   "diagnosis.action.replicas": "Change replicas",
   "diagnosis.action.reservation": "Change reservation",
@@ -3441,9 +3444,6 @@ export const en = {
   "gap.title.service-selector": (who: string, _n: number) =>
     `The private address ${who} leads nowhere`,
   "gap.why.service-selector": "Its labels match no replica",
-  "gap.title.stateful-service": (who: string, _n: number) =>
-    `The replicas of ${who} can't find each other`,
-  "gap.why.stateful-service": "The private address they use doesn't exist",
   "gap.title.store-open": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
   "gap.why.store-open": "The metrics or logs of every project are stored there",

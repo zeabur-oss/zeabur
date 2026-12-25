@@ -651,6 +651,8 @@ export const zhTW: Messages = {
   "maint.effect.notChecked": "無法確認其他伺服器能不能執行這個服務，移走後可能無法啟動。",
   "maint.effect.held": "這個服務目前不能再少任何副本，移走時會等其他副本恢復。",
   "maint.effect.heldAlone": "這個服務不能少掉唯一的副本，請先增加副本，否則移走時會停在這裡等待。",
+  "maint.effect.refused": (budgets) =>
+    `同時有多個 PodDisruptionBudget 選到這個服務（${budgets.join("、")}），所以無法移走。請只保留一個，否則副本會一直移不走。`,
   "maint.effect.turns": (n) => `這個服務一次最多只能少 ${n} 個副本，會分批移走。`,
   "maint.effect.unmanaged": "刪除後不會重建。除非在選項中允許刪除，否則指令會停在這裡。",
   "maint.effect.interrupted": "其他伺服器上沒有可用的副本，會短暫中斷。",
@@ -3065,6 +3067,7 @@ export const zhTW: Messages = {
   "diagnosis.action.memory": "調整記憶體",
   "diagnosis.action.healthChecks": "調整健康檢查",
   "diagnosis.action.networking": "檢視網域",
+  "diagnosis.action.networkingTab": "檢視網路",
   "diagnosis.action.events": "檢視事件",
   "diagnosis.action.replicas": "調整副本數",
   "diagnosis.action.reservation": "調整保留量",
@@ -3124,8 +3127,6 @@ export const zhTW: Messages = {
   "gap.title.service-selector": (who) =>
     `私有位址${latinStart(who)}${who}${latinEnd(who)}沒有連到任何副本`,
   "gap.why.service-selector": "標籤對不上任何副本",
-  "gap.title.stateful-service": (who) => `${who}${latinEnd(who)}的副本找不到彼此`,
-  "gap.why.stateful-service": "副本使用的私有位址不存在",
   "gap.title.store-open": (who) => `${who}${latinEnd(who)}沒有規則限制誰可以連線`,
   "gap.why.store-open": "裡面存有每個專案的指標或日誌",
   "gap.title.store-policy": (who) => `${who}${latinEnd(who)}的連線規則和預設不同`,
