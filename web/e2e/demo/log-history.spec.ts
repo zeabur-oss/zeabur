@@ -1,15 +1,13 @@
 import type { Page } from "@playwright/test"
 
-import type { LogHistory, Status } from "../src/api/zeabur.ts"
-import { answer, refuse } from "./api.ts"
-import { comeBack, expect, test } from "./fixtures.ts"
+import type { LogHistory, Status } from "../../src/api/zeabur.ts"
+import { answer, refuse } from "../api.ts"
+import { comeBack, expect, test } from "../fixtures.ts"
 
-// /logs/history is stubbed for each state but the first: local mode runs without
-// Zeabur Proxy. ZEABUR_E2E_NAMESPACE, ZEABUR_E2E_SERVICE and ZEABUR_E2E_POD as in ui.spec.ts.
-const env = (name: string, fallback = "") => process.env[name] ?? fallback
-const namespace = env("ZEABUR_E2E_NAMESPACE")
-const service = env("ZEABUR_E2E_SERVICE", "talker")
-const pod = env("ZEABUR_E2E_POD")
+// /logs/history is stubbed for each state but the first: the demo runs without Zeabur Proxy.
+const namespace = "lab"
+const service = "talker"
+const pod = "talker-7d9c6b5f4-k8m2p"
 const logsPage = `/projects/${encodeURIComponent(namespace)}/services/Deployment/${service}?tab=logs`
 function logHistory(lines: LogHistory["lines"], extra: Partial<LogHistory> = {}): LogHistory {
   return {
@@ -39,10 +37,6 @@ async function openHistory(page: Page) {
   await chooseRun(page, "Last hour")
   return page.getByRole("tabpanel", { name: "Logs" })
 }
-
-test.beforeAll(() => {
-  if (!namespace || !pod) throw new Error("ZEABUR_E2E_NAMESPACE and ZEABUR_E2E_POD are not set")
-})
 
 test("without Zeabur Proxy, history says how it is turned on", async ({ page }) => {
   const logs = await openHistory(page)

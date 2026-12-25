@@ -6,16 +6,15 @@ import type {
   ProjectUsage,
   ServiceMetrics,
   Status,
-} from "../src/api/zeabur.ts"
-import { answer, answerWith } from "./api.ts"
-import { expect, test } from "./fixtures.ts"
+} from "../../src/api/zeabur.ts"
+import { answer, answerWith } from "../api.ts"
+import { expect, test } from "../fixtures.ts"
 
-// /usage, /metrics and /settings/metrics-store are stubbed through ./api.ts, so every state shows on
-// any server. ZEABUR_E2E_NAMESPACE, ZEABUR_E2E_SERVICE and ZEABUR_E2E_POD as in ui.spec.ts.
-const env = (name: string, fallback = "") => process.env[name] ?? fallback
-const namespace = env("ZEABUR_E2E_NAMESPACE")
-const service = env("ZEABUR_E2E_SERVICE", "talker")
-const pod = env("ZEABUR_E2E_POD")
+// /usage, /metrics and /settings/metrics-store are stubbed through ../api.ts, for the states the
+// demo does not reach on its own.
+const namespace = "lab"
+const service = "talker"
+const pod = "talker-7d9c6b5f4-k8m2p"
 const short = pod.split("-").at(-1) ?? pod
 const page_ = `/projects/${encodeURIComponent(namespace)}/services/Deployment/${service}?tab=usage`
 const STORE = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428"
@@ -89,10 +88,6 @@ async function stubUsage(page: Page, body: ProjectUsage) {
 async function stubHistory(page: Page, body: ServiceMetrics) {
   await answer(page, "getServiceMetrics", [namespace, "deployment", service], body)
 }
-
-test.beforeAll(() => {
-  if (!namespace || !pod) throw new Error("ZEABUR_E2E_NAMESPACE and ZEABUR_E2E_POD are not set")
-})
 
 test("the cards show the live total, and a replica without a sample is listed", async ({
   page,

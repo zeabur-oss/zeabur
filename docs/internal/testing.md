@@ -28,18 +28,19 @@ mode, one cluster-admin person):
 | `ui.spec.ts` | the journeys through the pages: reading, writing through a plan, masked values, keyboard use |
 | `layout.spec.ts` | the page's frame and edges: nothing but the sidebar and main scrolls, at a phone and a desktop width, also with 40 services when `ZEABUR_E2E_CROWDED` names such a project (no job sets it yet) |
 | `motion.spec.ts` | the promised motion: the design system's timings, reduced motion, no layout shift on Home, the system's theme from the first frame |
-| `click-feedback.spec.ts` | a click answers before its data or code arrives |
 | `dock.spec.ts` | the terminal dock under every page |
 | `files.spec.ts` | a replica's files, also of an image with no shell |
-| `log-history.spec.ts` | the states of log history, with Zeabur Proxy stubbed (local mode runs without it) |
-| `problems.spec.ts` | the states a test cluster does not reach on its own, stubbed |
-| `usage.spec.ts` | the usage and history pages in every state, stubbed |
 
 In `web/e2e/demo` (the demo server with the scenes, `scripts/e2e-demo.sh`, in the `demo` job of
 every pull request; each test starts a server of its own, so no test sees what another changed):
 
 | File | Why |
 |---|---|
+| `click-feedback.spec.ts` | a click answers before its data or code arrives |
+| `log-history.spec.ts` | the states of log history, with Zeabur Proxy stubbed |
+| `problems.spec.ts`, `usage-states.spec.ts` | states the demo does not reach on its own, stubbed |
+| `terminal-idle.spec.ts` | a terminal the server closed keeps its tab and reopens |
+| `account-card.spec.ts` | long names stay readable and aligned in the account card |
 | `page-states.spec.ts` | states a project seldom has read right on the page: an address of something that does not exist, a database that starts, a copy the browser refuses |
 | `database-backups.spec.ts` | a restore over a volume stays closed until the person confirms that its files go, a list of backups that could not be read never reads as no backup, and each engine offers only what its operator can do |
 | `members.spec.ts` | a person who has not joined is on the page once with the state of their link, a role changes without choosing the project first, a reset names what it removes, and a link not yet copied is not lost by closing |
