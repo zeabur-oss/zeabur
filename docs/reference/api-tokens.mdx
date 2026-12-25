@@ -251,11 +251,11 @@ curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -X PATCH \
 
 ## Renew, change, and delete
 
-Choose **More** → **Renew** next to a token to get a new token with the same name and access. Tokens issued before keep working until they expire.
+Click the token, then **Renew**, to get a new token with the same name and access. Tokens issued before keep working until they expire.
 
-Choose **More** → **Change access** to give the token roles in other projects. The change applies to every token issued for it.
+To change the token's roles, choose them under **Access**, click **Review changes**, then **Save access**. The change applies to every token issued for it.
 
-To stop a token at once, choose **More** → **Delete**. Every token issued for it stops working, and requests get `401 Unauthorized`.
+To stop a token at once, click **Delete token** at the bottom. Every token issued for it stops working, and requests get `401 Unauthorized`.
 
 A token doesn't belong to the person who created it. It keeps working after they leave, until it expires or an admin deletes it.
 
