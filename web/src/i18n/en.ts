@@ -1780,8 +1780,7 @@ export const en = {
   "disk.serverFull": (server: string | undefined, share: string) =>
     `The disk of ${server ?? "its server"} is ${share} full. When no space is left, the app's writes fail.`,
   "disk.place.copiesOn": (servers: string) => `A copy on each of ${servers}`,
-  "disk.place.copies": (n?: number) =>
-    n === undefined ? "A copy on several servers" : `A copy on each of ${n} servers`,
+  "disk.place.copies": (n?: number) => `Set to keep ${n ?? "several"} copies`,
   "disk.place.servers": (servers: string, n: number) =>
     n === 1 ? `Only on ${servers}` : `Each replica's on its own server (${servers})`,
   "disk.place.oneServer": "Only on one server",

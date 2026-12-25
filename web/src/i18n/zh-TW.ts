@@ -1627,7 +1627,7 @@ export const zhTW: Messages = {
   "disk.serverFull": (server, share) =>
     `${server ? `${server} ` : "伺服器"}的磁碟已使用 ${share}，用完後應用程式會無法寫入檔案。`,
   "disk.place.copiesOn": (servers) => `${servers} 各存一份`,
-  "disk.place.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台伺服器各存一份`,
+  "disk.place.copies": (n) => `設定為保留${n === undefined ? "多" : ` ${n} `}份資料`,
   "disk.place.servers": (servers, n) =>
     n === 1 ? `只在 ${servers}` : `每個副本的資料在各自的伺服器（${servers}）`,
   "disk.place.oneServer": "只在一台伺服器",

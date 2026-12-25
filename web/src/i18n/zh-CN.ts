@@ -1624,7 +1624,7 @@ export const zhCN: Messages = {
   "disk.serverFull": (server, share) =>
     `${server ? `${server} ` : "服务器"}的磁盘已使用 ${share}，用完后应用将无法写入文件。`,
   "disk.place.copiesOn": (servers) => `${servers} 各存一份`,
-  "disk.place.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台服务器各存一份`,
+  "disk.place.copies": (n) => `设置为保留${n === undefined ? "多" : ` ${n} `}份数据`,
   "disk.place.servers": (servers, n) =>
     n === 1 ? `只在 ${servers}` : `每个副本的数据在各自的服务器（${servers}）`,
   "disk.place.oneServer": "只在一台服务器",
