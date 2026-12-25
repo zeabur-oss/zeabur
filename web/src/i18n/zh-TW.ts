@@ -1553,7 +1553,7 @@ export const zhTW: Messages = {
   "components.word.installFailed": "安裝失敗",
   "components.word.removeFailed": "移除失敗",
   "components.word.down": "已停止運作",
-  "components.notReady": (kind, name) => `${kind} ${name} 沒有就緒的 Pod`,
+  "components.notReady": (name) => `${name} 沒有就緒的副本`,
   "components.word.incomplete": "安裝未完成",
   "components.word.changed": "有變更要套用",
   "components.word.installing": "正在安裝",

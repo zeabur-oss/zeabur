@@ -39,7 +39,7 @@ test("a component that is down comes first, with the workload to blame and its l
   await page.goto("/cluster/components")
   const first = installed(page).first()
   await expect(first).toContainText("Stopped working")
-  await expect(first).toContainText("Deployment traefik has no ready Pod")
+  await expect(first).toContainText("traefik has no ready replica")
   await first.getByRole("link", { name: "View logs" }).click()
   await expect(page).toHaveURL(/kube-system.*traefik.*logs/)
 })

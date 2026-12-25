@@ -27,9 +27,7 @@ export function LogsLink({ workload }: { workload: Schemas.ObjectReference }) {
 /** The workload that keeps a component from working. */
 export function NotReady({ workload }: { workload: Schemas.ObjectReference }) {
   const t = useT()
-  return (
-    <span className="break-words">{t("components.notReady", workload.kind, workload.name)}</span>
-  )
+  return <span className="break-words">{t("components.notReady", workload.name)}</span>
 }
 
 /** Why an install or a removal stopped, what to check, and the log that says more. */

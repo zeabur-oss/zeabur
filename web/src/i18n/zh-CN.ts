@@ -1550,7 +1550,7 @@ export const zhCN: Messages = {
   "components.word.installFailed": "安装失败",
   "components.word.removeFailed": "移除失败",
   "components.word.down": "已停止运行",
-  "components.notReady": (kind, name) => `${kind} ${name} 没有就绪的 Pod`,
+  "components.notReady": (name) => `${name} 没有就绪的副本`,
   "components.word.incomplete": "安装未完成",
   "components.word.changed": "有更改要应用",
   "components.word.installing": "正在安装",

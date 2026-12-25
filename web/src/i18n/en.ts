@@ -1712,7 +1712,7 @@ export const en = {
   "components.word.installFailed": "Install failed",
   "components.word.removeFailed": "Removal failed",
   "components.word.down": "Stopped working",
-  "components.notReady": (kind: string, name: string) => `${kind} ${name} has no ready Pod`,
+  "components.notReady": (name: string) => `${name} has no ready replica`,
   "components.word.incomplete": "Install not finished",
   "components.word.changed": "Changes to apply",
   "components.word.installing": "Installing",
