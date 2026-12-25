@@ -82,7 +82,7 @@ test("the tokens open for a person who may not read the members", async ({ page 
 
 test("rights given outside Zeabur are told apart in the token's drawer", async ({ page }) => {
   await page.goto("/members/tokens")
-  await page.getByRole("button", { name: "grafana" }).click()
+  await page.getByRole("button", { name: "grafana", exact: true }).click()
   const rights = page
     .getByRole("dialog")
     .getByRole("region", { name: "Rights that differ from the roles" })

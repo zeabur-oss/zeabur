@@ -45,7 +45,7 @@ test("an outage that lasts is the state of the domain", async ({ page }) => {
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("Not reachable")
   await expect(state).toContainText("Responded with 502, down for 13 minutes")
-  await expect(state.getByRole("link", { name: "Open logs" })).toBeVisible()
+  await expect(state.getByRole("link", { name: "View logs" })).toBeVisible()
 })
 
 test("a check starts after one review, then waits for its first result", async ({ page }) => {
