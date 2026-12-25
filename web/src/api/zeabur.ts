@@ -14415,7 +14415,7 @@ export type Timeline = {
 }
 
 /**
- * Something an API token may do, and the one request that stands for it.
+ * Something an API token may do, and the requests of which any one lets it.
  */
 export type TokenAct = (typeof TokenAct)[keyof typeof TokenAct]
 

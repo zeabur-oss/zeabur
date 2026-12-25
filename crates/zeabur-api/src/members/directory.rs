@@ -200,13 +200,12 @@ impl Directory {
             return Ok(None);
         };
         let mut undecoded = users.undecoded;
-        let credentials = match credentials.map_err(|e| (IdentityKind::Credential, e))? {
-            Read::Objects(credentials) => {
-                undecoded.extend(credentials.undecoded);
-                credentials.objects
-            }
-            Read::NotInstalled => Vec::new(),
+        // Without them nobody would seem to have a way to sign in.
+        let Read::Objects(credentials) = credentials.map_err(|e| (IdentityKind::Credential, e))?
+        else {
+            return Ok(None);
         };
+        undecoded.extend(credentials.undecoded);
         let (invitations, invitations_error) = optional(
             invitations,
             namespace,
@@ -217,7 +216,7 @@ impl Directory {
             optional(grants, namespace, IdentityKind::Grant, &mut undecoded);
         Ok(Some(Self {
             users: users.objects,
-            credentials,
+            credentials: credentials.objects,
             invitations,
             grants,
             invitations_error,

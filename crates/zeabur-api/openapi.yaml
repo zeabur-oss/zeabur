@@ -26899,7 +26899,7 @@ components:
           - type: "null"
     TokenAct:
       type: string
-      description: Something an API token may do, and the one request that stands for it.
+      description: Something an API token may do, and the requests of which any one lets it.
       enum:
       - see
       - deploy

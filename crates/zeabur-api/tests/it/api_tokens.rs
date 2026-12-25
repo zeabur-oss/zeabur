@@ -912,6 +912,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_right_to_list_secrets_is_a_right_to_read_them() {
+        let cluster = with_a_viewer_token(vec![]).await;
+        cluster.update(|s| {
+            s.dynamic.push(role(
+                "lists-secrets",
+                &json!([{"apiGroups": [""], "resources": ["secrets"], "verbs": ["list"]}]),
+            ));
+            s.dynamic
+                .push(binding("shop", "by-hand", "lists-secrets", &ci()));
+        });
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["more"], json!(["readSecrets"]), "{body}");
+    }
+
+    /// The list of tokens still shows the role then.
+    #[tokio::test]
+    async fn a_binding_that_no_longer_names_the_token_says_what_is_missing() {
+        let cluster = with_a_viewer_token(vec![]).await;
+        cluster.update(|s| {
+            let binding = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.metadata.namespace.as_deref() == Some("blog"))
+                .unwrap();
+            binding.data["subjects"][0]["name"] = json!("another");
+        });
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["namespace"], "blog", "{body}");
+        assert_eq!(body["places"][0]["missing"], json!(["see"]));
+    }
+
+    #[tokio::test]
     async fn a_role_that_gives_less_than_zeaburs_says_what_is_missing() {
         let cluster = with_a_viewer_token(vec![]).await;
         cluster.update(|s| {
