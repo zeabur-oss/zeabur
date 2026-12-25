@@ -5,7 +5,7 @@ import { FormField } from "@/components/form-field"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
 import { useT } from "@/i18n"
-import { externalOf, openPortChange, portChoices } from "@/model/public-ports"
+import { externalOf, openPortChange, portChoices, portName } from "@/model/public-ports"
 import type { Endpoint, Service } from "@/model/service"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -87,7 +87,7 @@ export default function OpenPortDrawer({
   const review = () => {
     if (!choice || invalid) return
     step.plan({
-      title: t("ports.openTitle", choice.port, service.name),
+      title: t("ports.openTitle", portName(choice.port, choice.protocol), service.name),
       service: workload,
       changes: [openPortChange(workload, choice, external)],
     })

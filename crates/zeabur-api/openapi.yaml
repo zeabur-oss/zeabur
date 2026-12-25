@@ -383,25 +383,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/claims:
-    get:
-      tags:
-      - cluster
-      summary: |-
-        The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
-        all namespaces, else namespace by namespace; what is refused is named in `errors`.
-      operationId: listClusterClaims
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClusterClaimList"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/components/crowdsec/allow:
     post:
       tags:
@@ -622,6 +603,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/ConfigReloadView"
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/disks:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        Every disk of the cluster, read as you. The answer has no rows when you may not list the claims
+        of every namespace, and names in `errors` what else could not be read.
+      operationId: listClusterDisks
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterDisks"
+        "403":
           content:
             application/problem+json:
               schema:
@@ -1140,7 +1140,7 @@ paths:
       - cluster
       summary: |-
         What draining the node would do to each service on it: which one stops, waits or cannot start
-        elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
+        elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
       operationId: previewNodeDrain
       parameters:
       - name: node
@@ -7307,9 +7307,9 @@ paths:
       tags:
       - projects
       summary: |-
-        The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-        `Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-        backups taken. Nothing is written.
+        The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
+        that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
+        uses it. The Secret stays: its password restores the backups taken. Nothing is written.
       operationId: planStopVolumeBackups
       parameters:
       - name: project
@@ -7651,12 +7651,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-    put:
+    patch:
       tags:
       - settings
       summary: |-
-        Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-        records and no address go back to the records the Ingresses' status gives. Writes the settings
+        Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+        out stays. No records go back to those the Ingresses' status gives. Writes the settings
         ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
         Zeabur's namespace.
       operationId: setPublicAddresses
@@ -7664,7 +7664,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PublicAddresses"
+              $ref: "#/components/schemas/PublicAddressesChange"
         required: true
       responses:
         "200":
@@ -7918,8 +7918,12 @@ components:
       - project
       - kind
       - name
+      - health
       - restarts
       properties:
+        health:
+          $ref: "#/components/schemas/Health"
+          description: Its health. One that is `ok` or `idle` had the problem and runs again.
         id:
           type: string
           description: Its id, `projects/<project>/services/<kind>/<name>`.
@@ -8791,6 +8795,13 @@ components:
               The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
               schedule.
           - type: "null"
+        onlyVolume:
+          type:
+          - string
+          - "null"
+          description: |-
+            The one volume it backs up, when it was made for that volume alone: stopping it stops the
+            backups of no other.
         paused:
           type: boolean
           description: The schedule is paused or suspended.
@@ -9025,12 +9036,7 @@ components:
           type: array
           items:
             type: string
-          description: The hostnames a `moveDomains` or `attachDomains` plan moves or brings back.
-        managed:
-          type: array
-          items:
-            type: string
-          description: The routes a `moveDomains` plan leaves, because a tool manages them.
+          description: The hostnames an `attachDomains` plan brings back.
         restore:
           type:
           - string
@@ -9167,31 +9173,11 @@ components:
             - restore
       - type: object
         description: |-
-          Move every route of `from` to `to`: delete each from `from` and create it in `to`. A route
-          that Helm, Argo CD or Flux manages stays.
-        required:
-        - from
-        - to
-        - op
-        properties:
-          from:
-            type: string
-            description: The project the routes leave.
-          op:
-            type: string
-            enum:
-            - moveDomains
-          to:
-            type: string
-            description: The project they move to.
-      - type: object
-        description: |-
-          Restore only the routes of one namespace of a backup into the project `to`. Refused while
+          Restore only the routes of one namespace of a backup, under its own name. Refused while
           another project serves one of their hostnames.
         required:
         - backup
         - namespace
-        - to
         - op
         properties:
           backup:
@@ -9199,14 +9185,11 @@ components:
             description: The backup.
           namespace:
             type: string
-            description: The namespace in the backup.
+            description: The project, in the backup and in the cluster.
           op:
             type: string
             enum:
             - attachDomains
-          to:
-            type: string
-            description: The project the routes go to.
       description: What to plan.
     BasicAuthChange:
       type: object
@@ -11076,7 +11059,8 @@ components:
               With `owned`, for a workload: the objects to delete with it, from those the plan
               offers. When left out, the offered objects Zeabur made for the service, but a
               PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-              plan names it.
+              plan names it. For a MongoDB or an object store: the claims to delete with it, from
+              those that only have the name of one of its data claims.
       - type: object
         description: |-
           Make the namespace a project: add the label `zeabur.com/project: "true"` to the
@@ -11595,8 +11579,8 @@ components:
           - boolean
           - "null"
           description: |-
-            A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
-            person may not list the project's Pods.
+            A Pod that has not finished mounts it, also a Pod that no service runs; absent when none is
+            known to and not every Pod could be read.
         node:
           type:
           - string
@@ -11852,39 +11836,6 @@ components:
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
-    ClusterClaimList:
-      type: object
-      description: The claims of the cluster.
-      required:
-      - id
-      - items
-      - components
-      - partial
-      - errors
-      properties:
-        components:
-          type: array
-          items:
-            type: string
-          description: |-
-            Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
-            catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: What could not be read.
-        id:
-          type: string
-          description: "`cluster/claims`."
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ObjectReference"
-          description: Each claim, by namespace and name.
-        partial:
-          type: boolean
-          description: "The list stopped at 5,000 claims: there are more."
     ClusterCoverage:
       oneOf:
       - type: object
@@ -11934,6 +11885,97 @@ components:
             enum:
             - last
       description: What the cluster's Velero backups do for one project.
+    ClusterDisk:
+      type: object
+      description: One disk.
+      required:
+      - namespace
+      - project
+      - usedBy
+      - claims
+      - storage
+      - usage
+      properties:
+        claims:
+          type: array
+          items:
+            type: string
+          description: "The names of its claims: one, or one for each replica of a StatefulSet."
+        namespace:
+          type: string
+          description: Its namespace.
+        node:
+          type:
+          - string
+          - "null"
+          description: A node one of the replicas that share it runs on.
+        project:
+          type: boolean
+          description: Its namespace is a project. Without `list` on namespaces, each one may be.
+        size:
+          type:
+          - string
+          - "null"
+          description: Its size, a Kubernetes quantity.
+        storage:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimStorage"
+          description: Where the data of each claim that exists is.
+        storageClass:
+          type:
+          - string
+          - "null"
+          description: The class it asks for; absent for the default.
+        title:
+          type:
+          - string
+          - "null"
+          description: |-
+            The project or namespace as people know it; absent for one that holds cluster components:
+            Kubernetes' own and the ones Zeabur's catalogue installs into.
+        usage:
+          type: array
+          items:
+            $ref: "#/components/schemas/VolumeUsage"
+          description: How full each claim is that the metrics store has values for.
+        usedBy:
+          $ref: "#/components/schemas/DiskUse"
+          description: What uses it.
+    ClusterDisks:
+      type: object
+      description: The disks of the cluster.
+      required:
+      - id
+      - disks
+      - classes
+      - partial
+      - errors
+      properties:
+        classes:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageClassView"
+          description: The cluster's `StorageClasses`, the default first.
+        disks:
+          $ref: "#/components/schemas/Listed_ClusterDisk"
+          description: "Each disk, by namespace. Not read: the refusal of `list` on the claims of every namespace."
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The other lists that were refused, or cut at 5,000.
+        id:
+          type: string
+          description: "`cluster/disks`."
+        partial:
+          type: boolean
+          description: "The list of claims stopped at 5,000: there are more."
+        usageError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: "Why how full the disks are was not read: `404` when there is no metrics store."
+          - type: "null"
     ClusterEventList:
       type: object
       description: Events of the whole cluster, the newest `limit` of them.
@@ -14883,6 +14925,90 @@ components:
           format: int64
           description: In use.
           minimum: 0
+    DiskUse:
+      oneOf:
+      - type: object
+        description: Services of a project.
+        required:
+        - users
+        - mountPath
+        - type
+        properties:
+          mountPath:
+            type: string
+            description: The folder the first of them keeps on it.
+          type:
+            type: string
+            enum:
+            - service
+          users:
+            type: array
+            items:
+              $ref: "#/components/schemas/DiskUser"
+            description: The services, by kind and name.
+      - type: object
+        description: A database.
+        required:
+        - name
+        - engine
+        - provider
+        - unmanaged
+        - type
+        properties:
+          engine:
+            $ref: "#/components/schemas/DatabaseEngine"
+            description: Its engine.
+          name:
+            type: string
+            description: Its name.
+          provider:
+            type: string
+            description: The provider (module id).
+          type:
+            type: string
+            enum:
+            - database
+          unmanaged:
+            type: boolean
+            description: Zeabur shows it and cannot create or change it.
+      - type: object
+        description: No service or database that is known.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - other
+      description: What uses a disk.
+    DiskUser:
+      type: object
+      description: A service that uses a disk, with the fields of `Service`.
+      required:
+      - kind
+      - name
+      properties:
+        appName:
+          type:
+          - string
+          - "null"
+          description: The app it says it is.
+        dataStore:
+          oneOf:
+          - $ref: "#/components/schemas/DataStore"
+            description: The kind of data store it is, if it is one.
+          - type: "null"
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show instead.
+        kind:
+          $ref: "#/components/schemas/WorkloadKind"
+          description: Its kind.
+        name:
+          type: string
+          description: Its name.
     DnsRecord:
       type: object
       description: A DNS record a domain should have, for the name the page shows it with.
@@ -15145,8 +15271,9 @@ components:
             description: The PersistentVolume.
       - type: object
         description: |-
-          No other node that takes new pods matches its required node selector or node affinity, or
-          there is no such node.
+          No other node takes it now: each is not ready, takes no new pods, has a taint the pod does
+          not tolerate, or does not match the pod's required node selector or node affinity or that
+          of its volume.
         required:
         - type
         properties:
@@ -15154,6 +15281,17 @@ components:
             type: string
             enum:
             - noOtherNode
+      - type: object
+        description: |-
+          The nodes or the PersistentVolumes were not read, so whether another node takes it is not
+          known.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - notChecked
       - type: object
         description: |-
           Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
@@ -15235,6 +15373,7 @@ components:
       - workload
       - pods
       - effects
+      - scratchPods
       properties:
         effects:
           type: array
@@ -15248,6 +15387,11 @@ components:
           items:
             type: string
           description: Its pods on the node.
+        scratchPods:
+          type: array
+          items:
+            type: string
+          description: Those of `pods` with an `emptyDir` on disk, whose files the drain deletes.
         workload:
           $ref: "#/components/schemas/NodeWorkload"
           description: What the pods run for.
@@ -15299,7 +15443,7 @@ components:
           - $ref: "#/components/schemas/OpenedPort"
             description: |-
               For a `LoadBalancer` Service with the name Zeabur gives a public port
-              (`<service>-public-<port>`): the Service port it opens.
+              (`kernel::names::public_service_name`) and one port: the Service port it opens.
           - type: "null"
         origin:
           $ref: "#/components/schemas/ObjectReference"
@@ -18180,6 +18324,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ClusterDisk:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ClusterDisk"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_GatewayView:
       oneOf:
       - type: object
@@ -18593,11 +18754,21 @@ components:
       required:
       - state
       - lines
+      - nodes
+      - answered
       properties:
+        answered:
+          type: integer
+          description: How many of those agents answered.
+          minimum: 0
         lines:
           type: integer
           format: int64
           description: The lines read since the agents started.
+          minimum: 0
+        nodes:
+          type: integer
+          description: The nodes whose access log an agent has to read.
           minimum: 0
         state:
           $ref: "#/components/schemas/ProtectionState"
@@ -18727,6 +18898,7 @@ components:
       - cordoned
       - warnings
       - leave
+      - errors
       properties:
         action:
           $ref: "#/components/schemas/NodeAction"
@@ -18734,6 +18906,11 @@ components:
         cordoned:
           type: boolean
           description: Whether the node is cordoned now.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The reads that failed, which leave `warnings` incomplete.
         leave:
           type: array
           items:
@@ -18841,6 +19018,28 @@ components:
             items:
               $ref: "#/components/schemas/NodeWorkload"
             description: What they run for.
+      - type: object
+        description: |-
+          The cluster's nodes were not read, so it may be the only one or the last control-plane
+          node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - serversNotChecked
+      - type: object
+        description: >-
+          The pods or the PersistentVolumes were not read, so data may be only on this
+          node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - dataNotChecked
       description: >-
         Why stopping or removing a node may hurt. The plan shows each one; apply goes
         on anyway.
@@ -21145,11 +21344,15 @@ components:
       required:
       - service
       - port
+      - protocol
       properties:
         port:
           type: integer
           format: int32
           description: Its port.
+        protocol:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: The protocol of that port.
         service:
           type: string
           description: The Service.
@@ -21983,7 +22186,7 @@ components:
       - type: object
         description: |-
           Deleting the service also deletes these objects: it made them and nothing else uses
-          them.
+          them, or the person chose them.
         required:
         - target
         - objects
@@ -21996,7 +22199,7 @@ components:
             description: The objects, in the order they are deleted.
           target:
             $ref: "#/components/schemas/ObjectName"
-            description: The deleted workload.
+            description: The deleted workload, database or object store.
           type:
             type: string
             enum:
@@ -22313,6 +22516,7 @@ components:
         required:
         - workload
         - port
+        - protocol
         - health
         - type
         properties:
@@ -22328,6 +22532,9 @@ components:
             type: integer
             format: int32
             description: The port on the internet.
+          protocol:
+            $ref: "#/components/schemas/TransportProtocol"
+            description: Its protocol.
           type:
             type: string
             enum:
@@ -22343,6 +22550,7 @@ components:
         required:
         - workload
         - port
+        - protocol
         - policies
         - type
         properties:
@@ -22355,6 +22563,9 @@ components:
             type: integer
             format: int32
             description: The port.
+          protocol:
+            $ref: "#/components/schemas/TransportProtocol"
+            description: Its protocol.
           type:
             type: string
             enum:
@@ -22562,10 +22773,12 @@ components:
             - create
       - type: object
         description: |-
-          An RFC 6902 JSON Patch whose first operation tests `metadata.generation` (or, for an
-          object without one, `metadata.resourceVersion`), and whose
-          `test` operations check every value it replaces or removes.
+          An RFC 6902 JSON Patch of the object with this `uid`, made with [`Write::patch`]. Its
+          first operation tests `metadata.generation` (or, for an object without one,
+          `metadata.resourceVersion`), and its `test` operations check every value it replaces or
+          removes.
         required:
+        - uid
         - operations
         - type
         properties:
@@ -22578,10 +22791,13 @@ components:
             type: string
             enum:
             - patch
+          uid:
+            type: string
+            description: The `metadata.uid` of the object as read; the apply tests it first.
       - type: object
         description: |-
           An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
-          it tests nothing, so the last write to a key wins.
+          it tests no value, so the last write to a key wins.
         required:
         - body
         - type
@@ -22595,6 +22811,13 @@ components:
             type: string
             enum:
             - mergePatch
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object as read; absent when an earlier write of the plan
+              makes the object.
       - type: object
         description: |-
           A `DELETE`, refused (`409`) unless the object still has this `uid` and, when given,
@@ -22620,9 +22843,9 @@ components:
             description: The object's `metadata.uid`.
       - type: object
         description: |-
-          A server-side apply of the whole object as `field_manager`. A field another manager owns
-          with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless `take`
-          lists it: then the apply is forced, and the apply checks first that every conflict is
+          A server-side apply of an object that exists, as `field_manager`. A field another manager
+          owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
+          `take` lists it: then the apply is forced, and the apply checks first that every conflict is
           listed.
 
           [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
@@ -22645,6 +22868,13 @@ components:
             type: string
             enum:
             - apply
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object as read; absent when an earlier write of the plan
+              makes the object.
       - type: object
         description: |-
           An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
@@ -22899,6 +23129,7 @@ components:
       required:
       - port
       - protocol
+      - transport
       - origin
       properties:
         addresses:
@@ -22934,6 +23165,9 @@ components:
           - string
           - "null"
           description: The target port, a number or a container port name.
+        transport:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: "The transport protocol: the Service port's own `protocol`."
     PortAddress:
       type: object
       description: "Where clients connect to a Service port: a host and a port, an IPv6 host in brackets."
@@ -22964,7 +23198,7 @@ components:
       - loadBalancer
     PortFix:
       type: object
-      description: "The port a container should use instead: the lowest its image declares."
+      description: "The port a container should use instead: the only one its image declares."
       required:
       - container
       - from
@@ -24510,6 +24744,22 @@ components:
           items:
             $ref: "#/components/schemas/DnsRecord"
           description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
+    PublicAddressesChange:
+      type: object
+      description: The addresses to change; the ones left out stay as they are.
+      properties:
+        apiServer:
+          type:
+          - string
+          - "null"
+          description: "kube-apiserver's `https` URL; empty: not known."
+        records:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/DnsRecord"
+          description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
     PublicAddressesSetting:
       allOf:
       - $ref: "#/components/schemas/PublicAddresses"
@@ -24544,6 +24794,7 @@ components:
       - workload
       - service
       - port
+      - protocol
       properties:
         external:
           type:
@@ -24559,6 +24810,9 @@ components:
           type: integer
           format: int32
           description: The Service port.
+        protocol:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: "The protocol of that port: a Service can have the same number on more than one."
         remove:
           type: boolean
           description: "Close the port instead: delete the `LoadBalancer` Service that opened it."
@@ -25324,6 +25578,7 @@ components:
       - lost
       - stillAllowed
       - staying
+      - stuck
       - system
       - zeabur
       properties:
@@ -25357,6 +25612,14 @@ components:
           description: >-
             The services not chosen that may still use the node, because of their own
             tolerations.
+        stuck:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: |-
+            The services that lose the node while a replica on it cannot start on another one: its
+            volume is only here, or no other node takes it now. The write can end that replica, and a
+            service without a replica on another node stops with it. In none of the lists above.
         system:
           type: array
           items:
@@ -27196,13 +27459,18 @@ components:
             - $ref: "#/components/schemas/PodSecurityLevel"
               description: |-
                 The security profile its template has the settings of, `restricted` or `baseline`; absent
-                when it has a mix of the two.
+                when it has a mix of the two, or `reachesHost`.
             - type: "null"
           pods:
             type: array
             items:
               $ref: "#/components/schemas/PodSummary"
             description: Its pods, sorted by name.
+          reachesHost:
+            type: boolean
+            description: |-
+              Its pods can access the node they run on: a host namespace or path, a privileged
+              container, or a capability the `baseline` level refuses.
           role:
             $ref: "#/components/schemas/ServiceRole"
             description: What it does for the project; see [`Service::role_now`].
@@ -27760,10 +28028,17 @@ components:
       description: What the images of a service hold.
       required:
       - id
+      - unscanned
+      - complete
       - vulnerabilities
       - secrets
       - errors
       properties:
+        complete:
+          type: boolean
+          description: |-
+            Every container has a report and all of them were read. Only then does an empty list mean
+            that nothing was found.
         error:
           oneOf:
           - $ref: "#/components/schemas/Status"
@@ -27790,6 +28065,11 @@ components:
           items:
             $ref: "#/components/schemas/TrivySecret"
           description: The secrets in the images' files, the most serious first.
+        unscanned:
+          type: array
+          items:
+            type: string
+          description: The containers that no report covers, so their vulnerabilities are not known.
         vulnerabilities:
           type: array
           items:
@@ -29015,7 +29295,15 @@ components:
       - more
       - missing
       - outside
+      - groups
       properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectReference"
+          description: |-
+            The bindings there for a group the token is in, when it can do more than its role gives.
+            Those that every cluster has are left out.
         missing:
           type: array
           items:
@@ -29146,6 +29434,15 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
+    TransportProtocol:
+      type: string
+      description: >-
+        The transport protocol of a port. A Service can have the same port number once
+        for each.
+      enum:
+      - TCP
+      - UDP
+      - SCTP
     TriggerAuthenticationRef:
       type: object
       description: The `TriggerAuthentication` or `ClusterTriggerAuthentication` of a trigger.
@@ -29947,8 +30244,6 @@ components:
         What a backup holds of one namespace, from Velero's list of the backup's
         objects.
       required:
-      - services
-      - secrets
       - cronJobs
       - routes
       properties:
@@ -29962,16 +30257,6 @@ components:
           items:
             type: string
           description: The routes, `Kind/name`.
-        secrets:
-          type: array
-          items:
-            type: string
-          description: The Secrets.
-        services:
-          type: array
-          items:
-            type: string
-          description: The Services, whose in-cluster addresses name the namespace.
     VeleroFailure:
       type: string
       description: Why a backup did not finish well, in the words the interface explains.

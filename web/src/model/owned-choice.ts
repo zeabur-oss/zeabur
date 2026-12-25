@@ -1,4 +1,5 @@
-// The objects a service's deletion offers to take with it, and the person's choice of them.
+// The objects a deletion offers to take with a service, a database or a store, and the person's
+// choice of them.
 import type { Schemas } from "@/api/client"
 
 type Change = Schemas.Change
@@ -18,20 +19,27 @@ const workloadResources = new Set([
   "batch/jobs",
 ])
 
-/** The change that deletes a workload with what only it uses, if the changes have one. */
-function serviceDeletion(changes: Change[]) {
-  return changes.find(
-    (c): c is Extract<Change, { op: "delete" }> =>
-      c.op === "delete" &&
-      c.owned === true &&
-      workloadResources.has(`${c.resource.group}/${c.resource.resource}`),
-  )
+type Deletion = Extract<Change, { op: "delete" }>
+
+/** The change that deletes a service, a database or a store with what is its own, if the changes
+ * have one. */
+const ownedDeletion = (changes: Change[]) =>
+  changes.find((c): c is Deletion => c.op === "delete" && c.owned === true)
+
+const ofWorkload = ({ resource }: Deletion) =>
+  workloadResources.has(`${resource.group}/${resource.resource}`)
+
+/** Whether the changes delete a service, not a database or a store. */
+export function deletesService(changes: Change[]): boolean {
+  const deletion = ownedDeletion(changes)
+  return deletion !== undefined && ofWorkload(deletion)
 }
 
 const order = [
   "Ingress",
   "HTTPRoute",
   "Service",
+  "Build",
   "ConfigMap",
   "Secret",
   "NetworkPolicy",
@@ -44,18 +52,24 @@ const rank = (o: ObjectName) => {
 }
 
 /** What the plan offers to delete with the service, in a fixed order whatever is selected:
- * what it deletes with it, and what stays only because it was not chosen. */
+ * what it deletes with it, and what stays only because it was not chosen. A database or a store
+ * offers only disks. */
 export function offeredOf(
   changes: Change[],
   plan: { warnings: Warning[] } | undefined,
 ): Offered[] | undefined {
-  const deletion = serviceDeletion(changes)
+  const deletion = ownedDeletion(changes)
   if (!deletion || !plan) return undefined
+  const offers = ({ kind }: ObjectName) => ofWorkload(deletion) || kind === "PersistentVolumeClaim"
   const offered: Offered[] = plan.warnings.flatMap((w): Offered[] => {
     if (w.type === "deletesOwned" && w.target.name === deletion.name)
-      return w.objects.map((object) => ({ object, selected: true }))
+      return w.objects.filter(offers).map((object) => ({ object, selected: true }))
     // A chosen certificate Secret stays while its Ingress does; it is still the person's choice.
-    if (w.type === "stays" && (w.reason === "notSelected" || w.reason === "usedByRoute"))
+    if (
+      w.type === "stays" &&
+      (w.reason === "notSelected" || w.reason === "usedByRoute") &&
+      offers(w.object)
+    )
       return [{ object: w.object, selected: false }]
     return []
   })
@@ -77,9 +91,9 @@ export function asChosen(
   }))
 }
 
-/** The changes with the service's deletion taking exactly `chosen`. */
+/** The changes with the deletion taking exactly `chosen`. */
 export function withChosen(changes: Change[], chosen: ObjectName[]): Change[] {
-  const deletion = serviceDeletion(changes)
+  const deletion = ownedDeletion(changes)
   return changes.map((c) => (c === deletion ? { ...c, with: chosen } : c))
 }
 
@@ -91,9 +105,14 @@ export function toggled(offered: Offered[], object: ObjectName, selected: boolea
   })
 }
 
-/** `warnings` but those `offeredOf` lists: the person chooses those objects in a list instead. */
-export function withoutOffered(warnings: Warning[]): Warning[] {
-  return warnings.filter(
-    (w) => w.type !== "deletesOwned" && !(w.type === "stays" && w.reason === "notSelected"),
-  )
+/** `warnings` without the objects in `offered`: the person chooses those in a list instead. */
+export function withoutOffered(warnings: Warning[], offered: Offered[]): Warning[] {
+  const listed = (object: ObjectName) =>
+    offered.some((o) => o.object.kind === object.kind && o.object.name === object.name)
+  return warnings.flatMap((w): Warning[] => {
+    if (w.type === "stays" && w.reason === "notSelected") return listed(w.object) ? [] : [w]
+    if (w.type !== "deletesOwned") return [w]
+    const objects = w.objects.filter((o) => !listed(o))
+    return objects.length > 0 ? [{ ...w, objects }] : []
+  })
 }

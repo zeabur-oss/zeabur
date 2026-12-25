@@ -1,0 +1,10 @@
+description: "A Secret that has the name of an own certificate, but that Zeabur did not make for the route, stays when the hostname moves to an issuer."
+operation: mutation.plan
+params:
+  issuers: {letsencrypt-dns: dns01}
+  request:
+    changes:
+      - op: certificate
+        route: {kind: Ingress, name: shop}
+        hostname: shop.example.test
+        certificate: {type: issuer, name: letsencrypt-dns}

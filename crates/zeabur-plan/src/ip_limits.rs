@@ -11,9 +11,10 @@
 //!   that selects the pods by the labels of the workload's pod template. It allows the pods of the
 //!   project, cluster DNS in `kube-system` (port 53, UDP and TCP) and the addresses given as
 //!   `ipBlock`. A policy with `Egress` and no other rule blocks everything, so a limit without
-//!   addresses leaves only the project and DNS. The policy is not owned by an object, has no
-//!   finalizer, and `kubectl delete` removes the limit. The project's `zeabur-project` policy is
-//!   not read or written. Only a network plugin that enforces `NetworkPolicy` applies the limit.
+//!   addresses leaves only the project and DNS. The policy is not owned by an object, so the limit
+//!   holds when the workload is made again, and `kubectl delete` removes it. A policy of that name
+//!   that Zeabur did not make is not changed. The project's `zeabur-project` policy is not read or
+//!   written. Only a network plugin that enforces `NetworkPolicy` applies the limit.
 //!
 //! [traefik-ipallow]: https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/ipallowlist/
 //! [k8s-netpol]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
@@ -32,10 +33,11 @@ use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::traefik;
 
 use crate::access::{middleware_resource, owner_of};
-use crate::change::{Change, EgressLimitChange, RouteKind, RouteRef, Target};
+use crate::change::{Change, EgressLimitChange, ObjectName, RouteKind, RouteRef, Target};
 use crate::checks::ResourceRef;
 use crate::json::{add, meta_of, replace, test};
 use crate::objects::MiddlewareSpec;
+use crate::owned::{Owned, made_for};
 use crate::plan::{ErrorKind, PlanError, Planner, error, ingress_target, to_json};
 use crate::route_backend::{Feature, backend, unsupported};
 
@@ -64,17 +66,31 @@ pub fn egress_limit_name(workload: &str) -> String {
     format!("{workload}-egress-limit")
 }
 
-/// The egress policy of workload `workload` as read, which deleting the workload with what it
-/// made also deletes.
-pub(crate) fn owned_policy(planner: &Planner<'_>, workload: &str) -> Option<String> {
+/// Whether Zeabur made the egress policy of `meta`.
+fn is_limit(meta: &ObjectMeta) -> bool {
+    made_for(meta, None, Some((MANAGED_BY, "zeabur")))
+}
+
+/// Adds to `owned` the policy named like the egress limit of workload `workload`, which is
+/// deleted.
+pub(crate) fn offer_policy(
+    planner: &Planner<'_>,
+    workload: &str,
+    owned: &mut Owned,
+) -> Result<(), PlanError> {
     let name = egress_limit_name(workload);
-    planner
-        .input
-        .reads
-        .objects
+    let objects = &planner.input.reads.objects;
+    let Some(policy) = objects
         .iter()
-        .any(|f| f.resource == policy_resource() && f.name == name)
-        .then_some(name)
+        .find(|f| f.resource == policy_resource() && f.name == name)
+    else {
+        return Ok(());
+    };
+    if is_limit(&meta_of(&policy.object)?) {
+        owned.made.insert(ObjectName::of("NetworkPolicy", &name));
+    }
+    owned.offered.push((policy_resource(), name));
+    Ok(())
 }
 
 /// The Traefik `Middleware` a change reads first, if any.
@@ -327,7 +343,18 @@ impl Planner<'_> {
             .find(|f| f.resource == policy_resource() && f.name == name)
             .map(|f| f.object.clone());
         if let Some(object) = &existing {
-            Self::refuse_managed(&meta_of(object)?, "NetworkPolicy", &name)?;
+            let meta = meta_of(object)?;
+            Self::refuse_managed(&meta, "NetworkPolicy", &name)?;
+            if !is_limit(&meta) {
+                return Err(error(
+                    ErrorKind::Conflict,
+                    "not_made_by_zeabur",
+                    format!(
+                        "Zeabur did not make NetworkPolicy {name}, so it does not change it. \
+                         Rename or delete it with kubectl first."
+                    ),
+                ));
+            }
         }
         self.impact.insert(reference.clone());
         if !change.enabled {

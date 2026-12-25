@@ -1,0 +1,5 @@
+{
+  "objects": [
+    {"target": {"kind": "Service", "name": "dns-public-53-udp"}, "write": {"type": "delete"}}
+  ]
+}

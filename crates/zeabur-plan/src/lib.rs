@@ -68,14 +68,14 @@ pub use change::{
 };
 pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequest};
 pub use create::{ServedKind, create_order, created_object, resolve};
-pub use delete::{MONGODB_CLAIMS_FINALIZER, data_claims};
+pub use delete::{DataClaims, MONGODB_CLAIMS_FINALIZER, data_claims};
 pub use draft::{Draft, DraftNote};
 pub use image_service::{
     HostPort, IMAGE_PATTERN, ImageServiceChange, RegistryLogin, ServiceVariable, ServiceVolume,
     WaitFor, image_service_objects,
 };
 pub use ip_limits::egress_limit_name;
-pub use owned::{Owned, owned, workload_of};
+pub use owned::{Owned, made_for, owned, workload_of};
 pub use plan::{
     ClusterInputs, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
     Reads, StorageClassInfo, Words, class_of, plan, plan_left, plan_with,

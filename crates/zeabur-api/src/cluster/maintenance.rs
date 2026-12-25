@@ -14,24 +14,27 @@
 //! (`patch nodes`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume};
+use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume, Pod};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
 use zeabur_model::node_match::HOSTNAME;
 use zeabur_plan::Write;
 
 use super::node_services::NodeWorkload;
-use crate::error::{ApiError, Problems, get_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_of, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
+use crate::views::unread;
 use crate::writes::{self, ClusterWrite, WriteTarget};
 
 pub mod drain;
+pub(super) mod places;
 
 /// What a plan changes on a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -72,6 +75,11 @@ pub enum MaintenanceWarning {
         /// What they run for.
         workloads: Vec<NodeWorkload>,
     },
+    /// The cluster's nodes were not read, so it may be the only one or the last control-plane
+    /// node.
+    ServersNotChecked,
+    /// The pods or the PersistentVolumes were not read, so data may be only on this node.
+    DataNotChecked,
 }
 
 /// A command that takes a removed machine out of the cluster. Without it the kubelet registers
@@ -121,6 +129,8 @@ pub struct MaintenancePlan {
     /// For `remove`, what to run on the machine afterwards; empty when the distribution is not
     /// one Zeabur knows, and for the other actions.
     pub leave: Vec<LeaveCommand>,
+    /// The reads that failed, which leave `warnings` incomplete.
+    pub errors: Vec<Status>,
 }
 
 /// The request of a plan, and its writes.
@@ -225,7 +235,7 @@ fn leave_commands(node: &Node) -> Vec<LeaveCommand> {
 
 /// Why the machine called `name` being off may hurt, from the cluster's nodes.
 fn off_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
-    let mut warnings = removal_warnings(name, nodes, None);
+    let mut warnings = removal_warnings(name, nodes);
     warnings.retain(|w| {
         matches!(
             w,
@@ -287,9 +297,8 @@ struct Left {
     pinned: Vec<NodeWorkload>,
 }
 
-/// Why removing the node called `name` may hurt, from the cluster's nodes and the pods on it
-/// (`None` when the pods cannot be listed).
-fn removal_warnings(name: &str, nodes: &[Node], left: Option<Left>) -> Vec<MaintenanceWarning> {
+/// Why the cluster may miss the node called `name`, from the cluster's nodes.
+fn removal_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
     let others: Vec<&Node> = nodes
         .iter()
         .filter(|n| n.metadata.name.as_deref() != Some(name))
@@ -308,48 +317,72 @@ fn removal_warnings(name: &str, nodes: &[Node], left: Option<Left>) -> Vec<Maint
             warnings.push(MaintenanceWarning::FewControlPlanes { left });
         }
     }
-    if let Some(Left { pods, pinned }) = left {
-        let staying = pods.moving - pods.leaving;
-        if staying > 0 {
-            warnings.push(MaintenanceWarning::PodsLeft { pods: staying });
-        }
-        if !pinned.is_empty() {
-            warnings.push(MaintenanceWarning::LocalVolumes { workloads: pinned });
-        }
-    }
     warnings
 }
 
-/// Reads what [`removal_warnings`] needs; nodes, pods and PersistentVolumes the person may not
-/// list leave their warnings out.
-async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<MaintenanceWarning> {
-    let (nodes, pods) = futures_util::join!(cluster.list::<Node>(None), cluster.node_pods(name));
-    let pods = pods.and_then(|pods| {
+/// Why removing a node may hurt what is `left` on it.
+fn left_warnings(Left { pods, pinned }: Left) -> Vec<MaintenanceWarning> {
+    let staying = pods.moving - pods.leaving;
+    let staying = (staying > 0).then_some(MaintenanceWarning::PodsLeft { pods: staying });
+    let pinned =
+        (!pinned.is_empty()).then_some(MaintenanceWarning::LocalVolumes { workloads: pinned });
+    staying.into_iter().chain(pinned).collect()
+}
+
+/// What `warnings` says of the cluster's nodes, or that they were not read.
+async fn read_nodes(
+    cluster: &dyn Cluster,
+    errors: &mut Vec<Status>,
+    warnings: impl FnOnce(&[Node]) -> Vec<MaintenanceWarning>,
+) -> Vec<MaintenanceWarning> {
+    match cluster.list::<Node>(None).await {
+        Ok(nodes) => warnings(&nodes),
+        Err(error) => {
+            errors.push(unread(list_of::<Node>(None), error));
+            vec![MaintenanceWarning::ServersNotChecked]
+        }
+    }
+}
+
+/// What removing `node`, called `name`, does to its pods and their data. Without the
+/// PersistentVolumes, every pod counts as one that moves.
+async fn read_left(
+    cluster: &dyn Cluster,
+    name: &str,
+    node: &Node,
+    errors: &mut Vec<Status>,
+) -> Vec<MaintenanceWarning> {
+    let pods = cluster.node_pods(name).await.and_then(|pods| {
         pods.iter()
             .map(ClusterPod::of)
             .collect::<Result<Vec<_>, _>>()
     });
-    let nodes = nodes.unwrap_or_default();
-    let left = match pods {
-        Ok(pods) => claimed_volumes(cluster, &pods)
-            .await
-            .ok()
-            .map(|volumes| left_on(name, &nodes, &pods, &volumes)),
-        Err(_) => None,
+    let pods = match pods {
+        Ok(pods) => pods,
+        Err(error) => {
+            errors.push(unread(list_of::<Pod>(None), error));
+            return vec![MaintenanceWarning::DataNotChecked];
+        }
     };
-    removal_warnings(name, &nodes, left)
+    let (volumes, not_checked) = match claimed_volumes(cluster, &pods).await {
+        Ok(volumes) => (volumes, None),
+        Err(error) => {
+            errors.push(unread(list_of::<PersistentVolume>(None), error));
+            (BTreeMap::new(), Some(MaintenanceWarning::DataNotChecked))
+        }
+    };
+    let mut warnings = left_warnings(left_on(name, node, &pods, &volumes));
+    warnings.extend(not_checked);
+    warnings
 }
 
 fn left_on(
     name: &str,
-    nodes: &[Node],
+    node: &Node,
     pods: &[ClusterPod],
     volumes: &BTreeMap<String, PersistentVolume>,
 ) -> Left {
-    let host = nodes
-        .iter()
-        .find(|n| n.metadata.name.as_deref() == Some(name))
-        .map_or_else(|| name.to_owned(), hostname);
+    let host = hostname(node);
     let pinned: BTreeSet<NodeWorkload> = pods
         .iter()
         .filter(|p| p.node_name.as_deref() == Some(name) && movable(p) && !p.terminating)
@@ -357,7 +390,7 @@ fn left_on(
         .map(NodeWorkload::of)
         .collect();
     Left {
-        pods: count_pods(nodes, pods, volumes)
+        pods: count_pods(slice::from_ref(node), pods, volumes)
             .remove(name)
             .unwrap_or_default(),
         pinned: pinned.into_iter().collect(),
@@ -393,9 +426,15 @@ pub(super) async fn find_node(
 }
 
 async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> {
-    find_node(cluster, name)
-        .await?
-        .try_parse::<Node>()
+    typed(find_node(cluster, name).await?)
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the node as kube-apiserver answered it"
+)]
+pub(super) fn typed(node: DynamicObject) -> Result<Node, ApiError> {
+    node.try_parse::<Node>()
         .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem("a node")))
 }
 
@@ -413,14 +452,21 @@ pub(crate) async fn plan(
     Json(request): Json<MaintenanceRequest>,
 ) -> Result<Json<MaintenancePlan>, ApiError> {
     let node = read_node(cluster.as_ref(), &name).await?;
+    let mut errors = Vec::new();
     let (warnings, leave) = match request.action {
-        NodeAction::Remove => (
-            read_removal_warnings(cluster.as_ref(), &name).await,
-            leave_commands(&node),
-        ),
+        NodeAction::Remove => {
+            let cluster = cluster.as_ref();
+            let mut warnings =
+                read_nodes(cluster, &mut errors, |nodes| removal_warnings(&name, nodes)).await;
+            warnings.extend(read_left(cluster, &name, &node, &mut errors).await);
+            (warnings, leave_commands(&node))
+        }
         NodeAction::Cordon => {
-            let nodes = cluster.list::<Node>(None).await.unwrap_or_default();
-            (off_warnings(&name, &nodes), Vec::new())
+            let off = |nodes: &[Node]| off_warnings(&name, nodes);
+            (
+                read_nodes(cluster.as_ref(), &mut errors, off).await,
+                Vec::new(),
+            )
         }
         NodeAction::Uncordon => (Vec::new(), Vec::new()),
     };
@@ -434,7 +480,8 @@ pub(crate) async fn plan(
         NodeAction::Cordon | NodeAction::Uncordon => {
             unschedulable_patch(&node, request.action == NodeAction::Cordon)
                 .map(|operations| {
-                    ClusterWrite::new(target, Write::Patch { operations }, None, None)
+                    let write = Write::patch(node.metadata.uid.as_deref(), operations);
+                    ClusterWrite::new(target, write, None, None)
                 })
                 .into_iter()
                 .collect()
@@ -447,6 +494,7 @@ pub(crate) async fn plan(
         action: request.action,
         warnings,
         leave,
+        errors,
     }))
 }
 
@@ -673,7 +721,7 @@ mod tests {
     #[test]
     fn removing_the_only_node_warns_once() {
         assert_eq!(
-            removal_warnings("vps-1", &[server("vps-1")], None),
+            removal_warnings("vps-1", &[server("vps-1")]),
             [MaintenanceWarning::OnlyNode]
         );
     }
@@ -682,10 +730,10 @@ mod tests {
     fn removing_the_last_server_warns_but_a_worker_does_not() {
         let nodes = [server("vps-1"), node("vps-2")];
         assert_eq!(
-            removal_warnings("vps-1", &nodes, None),
+            removal_warnings("vps-1", &nodes),
             [MaintenanceWarning::LastControlPlane]
         );
-        assert_eq!(removal_warnings("vps-2", &nodes, None), []);
+        assert_eq!(removal_warnings("vps-2", &nodes), []);
     }
 
     #[test]
@@ -776,7 +824,7 @@ mod tests {
     fn removing_a_server_warns_while_fewer_than_three_are_left() {
         let three = [server("vps-1"), server("vps-2"), server("vps-3")];
         assert_eq!(
-            removal_warnings("vps-3", &three, None),
+            removal_warnings("vps-3", &three),
             [MaintenanceWarning::FewControlPlanes { left: 2 }]
         );
         let four = [
@@ -785,12 +833,11 @@ mod tests {
             three[2].clone(),
             server("vps-4"),
         ];
-        assert_eq!(removal_warnings("vps-4", &four, None), []);
+        assert_eq!(removal_warnings("vps-4", &four), []);
     }
 
     #[test]
     fn pods_still_on_the_node_and_on_its_own_volumes_warn() {
-        let nodes = [node("vps-1"), node("vps-2")];
         let db = NodeWorkload {
             namespace: "shop".to_owned(),
             kind: "StatefulSet".to_owned(),
@@ -805,7 +852,7 @@ mod tests {
             pinned: vec![db.clone()],
         };
         assert_eq!(
-            removal_warnings("vps-2", &nodes, Some(left)),
+            left_warnings(left),
             [
                 MaintenanceWarning::PodsLeft { pods: 3 },
                 MaintenanceWarning::LocalVolumes {
@@ -821,7 +868,7 @@ mod tests {
             },
             pinned: Vec::new(),
         };
-        assert_eq!(removal_warnings("vps-2", &nodes, Some(gone)), []);
+        assert_eq!(left_warnings(gone), []);
     }
 
     #[test]

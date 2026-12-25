@@ -137,7 +137,10 @@ mod tests {
         let now = Timestamp::now();
         let (status, answer) = state(&cluster(true, true, 42, &now.to_string())).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        assert_eq!(answer["reading"], json!({"state": "works", "lines": 42}));
+        assert_eq!(
+            answer["reading"],
+            json!({"state": "works", "lines": 42, "nodes": 1, "answered": 1})
+        );
         assert_eq!(answer["blocking"]["state"], "works");
         let blocked = answer["decisions"]["blocked"].as_array().unwrap();
         assert_eq!(blocked.len(), 1, "{answer}");
@@ -156,6 +159,45 @@ mod tests {
             answer["decisions"]["attacks"][0]["at"],
             "2026-12-20T08:00:00Z"
         );
+    }
+
+    #[tokio::test]
+    async fn every_agent_is_asked_and_the_answer_says_how_many_did() {
+        let agents: Vec<_> = (1..=13).map(|n| (n, format!("node-{n}"))).collect();
+        let cluster = cluster(true, true, 1, &Timestamp::now().to_string());
+        let answer = |pod: i32| {
+            let command = format!("crowdsec/agent-{pod} cscli metrics show acquisition -o json");
+            let metrics = json!({"acquisition": {"traefik": {"reads": 1}}});
+            (command, metrics.to_string().into_bytes())
+        };
+        cluster.update(|s| {
+            let mut crowdsec = vec![pod("crowdsec-lapi-1", "lapi", "node-1", true)];
+            crowdsec.extend(
+                agents
+                    .iter()
+                    .map(|(n, node)| pod(&format!("agent-{n}"), "agent", node, true)),
+            );
+            let traefik = agents.iter().map(|(n, node)| {
+                json!({"metadata": {"name": format!("traefik-{n}")},
+                       "spec": {"nodeName": node, "containers": []}})
+            });
+            s.objects
+                .insert("traefik".to_owned(), pods("traefik", traefik.collect()));
+            s.objects
+                .insert("crowdsec".to_owned(), pods("crowdsec", crowdsec));
+            // Every agent but one answers.
+            s.stream_output
+                .extend((1..=13).filter(|n| *n != 9).map(answer));
+        });
+        let some = state(&cluster).await.1;
+        assert_eq!(some["reading"]["state"], "unknown", "{some}");
+        assert_eq!(some["reading"]["answered"], 12);
+        assert_eq!(some["reading"]["nodes"], 13);
+
+        cluster.update(|s| s.stream_output.extend([answer(9)]));
+        let all = state(&cluster).await.1;
+        assert_eq!(all["reading"]["state"], "works", "{all}");
+        assert_eq!(all["reading"]["lines"], 13);
     }
 
     #[tokio::test]

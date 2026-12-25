@@ -37,7 +37,7 @@ use zeabur_builder_api::build::{
 use zeabur_builder_api::common::{SecretKeyRef, SecretRef};
 use zeabur_builder_api::{annotations, labels};
 use zeabur_graph::Workload;
-use zeabur_model::adapters::images;
+use zeabur_model::adapters::{images, label};
 use zeabur_model::{ImageUpdates, PodSecurityLevel, UpdateSetting, WorkloadKind, WorkloadRef};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds, check_upload_request};
@@ -48,9 +48,10 @@ use crate::image_service::{
     opaque_secret, plain_variables, refused,
 };
 use crate::json::{add, pointer, replace, test};
+use crate::owned::Owned;
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
 use crate::project::set_key;
-use crate::rules::{EnvEdit, EnvValueFrom};
+use crate::rules::{EnvEdit, EnvValueFrom, LABEL_SERVICE};
 
 /// The tag the Deployment names until the first build.
 const PENDING_TAG: &str = "pending";
@@ -413,6 +414,28 @@ impl BuildRead {
         spec.into_iter()
             .flat_map(|s| s.init_containers.iter().flatten().chain(&s.containers))
             .any(|c| c.image.as_deref().is_some_and(|i| runs_from(i, repository)))
+    }
+
+    /// Whether a container of `spec`, init containers too, runs its newest image: the same
+    /// repository, and the same digest or tag.
+    fn newest_runs_in(&self, spec: Option<&k8s_openapi::api::core::v1::PodSpec>) -> bool {
+        let latest = self
+            .0
+            .status
+            .as_ref()
+            .and_then(|s| s.latest_image.as_deref());
+        let Some(latest) = latest else {
+            return false;
+        };
+        let digest = |image: &str| image.split_once('@').map(|(_, digest)| digest.to_owned());
+        spec.into_iter()
+            .flat_map(|s| s.init_containers.iter().flatten().chain(&s.containers))
+            .filter_map(|c| c.image.as_deref())
+            .filter(|image| runs_from(image, images::repository(latest)))
+            .any(|image| match (digest(image), digest(latest)) {
+                (Some(have), Some(newest)) => have == newest,
+                _ => images::tag(image).is_some() && images::tag(image) == images::tag(latest),
+            })
     }
 }
 
@@ -1097,6 +1120,51 @@ impl<'a> Planner<'a> {
         Ok(found)
     }
 
+    /// Deletes `Build` `name` and the Secret Zeabur made for its repository credentials, which
+    /// stays while another `Build` reads it.
+    pub(crate) fn delete_build(&mut self, name: &str) -> Result<(), PlanError> {
+        self.delete(&builds(), name, None)?;
+        let secret = credentials_name(name);
+        let read = self.builds_read()?;
+        let reads = |build: &BuildRead| build.credentials() == Some(secret.as_str());
+        let own = read.iter().any(|(n, build)| n == name && reads(build));
+        let shared = read.iter().any(|(n, build)| n != name && reads(build));
+        if own && !shared && self.input.snapshot.secret(&secret).is_some() {
+            self.delete(&secrets(), &secret, None)?;
+        }
+        Ok(())
+    }
+
+    /// Adds to `owned` each `Build` that is `workload`'s: the one Zeabur labelled for it, or one
+    /// whose newest image a container of it runs. One another workload runs stays.
+    pub(crate) fn offer_builds(
+        &self,
+        workload: &WorkloadRef,
+        owned: &mut Owned,
+    ) -> Result<(), PlanError> {
+        let all = zeabur_graph::workloads(self.input.snapshot);
+        let is_this = |w: &Workload<'_>| w.kind() == workload.kind && w.name() == workload.name;
+        let this = all.iter().find(|w| is_this(w)).and_then(|w| w.pod_spec());
+        for (name, build) in self.builds_read()? {
+            let made_for = label(build.0.metadata.labels.as_ref(), LABEL_SERVICE);
+            let made = made_for == Some(workload.name.as_str());
+            if !made && !build.newest_runs_in(this) {
+                continue;
+            }
+            let users: Vec<WorkloadRef> = all
+                .iter()
+                .filter(|w| !is_this(w) && !self.deletes(w.kind().as_str(), w.name()))
+                .filter(|w| build.feeds(w.pod_spec()) || !made && made_for == Some(w.name()))
+                .map(|w| WorkloadRef {
+                    kind: w.kind(),
+                    name: w.name().to_owned(),
+                })
+                .collect();
+            owned.offer(builds(), &build.0.metadata, &name, made, users);
+        }
+        Ok(())
+    }
+
     pub(crate) fn remove_build(&mut self, reference: &WorkloadRef) -> Result<(), PlanError> {
         let name = reference.name.as_str();
         let found = self.built_workload(reference)?;
@@ -1116,16 +1184,7 @@ impl<'a> Planner<'a> {
                 format!("Build {name} names no image to push."),
             ));
         };
-        self.delete(&builds(), name, None)?;
-        let secret = credentials_name(name);
-        if build.credentials() == Some(secret.as_str())
-            && self.input.snapshot.secret(&secret).is_some()
-            && !others
-                .iter()
-                .any(|(_, other)| other.credentials() == Some(secret.as_str()))
-        {
-            self.delete(&secrets(), &secret, None)?;
-        }
+        self.delete_build(name)?;
         let spec = found.pod_spec();
         let latest = build
             .0

@@ -545,12 +545,13 @@ fn patch(
         json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
         json!({"op": "add", "path": path, "value": value}),
     ];
+    let uid = before.metadata.uid.clone();
     let before = (!resource.is_secret())
         .then(|| to_json(before))
         .transpose()?;
     Ok(ClusterWrite::new(
         own(resource, name),
-        Write::Patch { operations },
+        Write::patch(uid.as_deref(), operations),
         before.as_ref(),
         Some(shown),
     ))
@@ -578,6 +579,7 @@ struct Copy {
     namespace: String,
     name: String,
     version: String,
+    uid: Option<String>,
     /// The annotation [`KEYS`].
     keys: Option<String>,
     /// The person may patch Secrets in its namespace.
@@ -616,6 +618,7 @@ async fn copies(cluster: &dyn Cluster, name: &str) -> Result<Option<Vec<Copy>>, 
             writable: writable.get(&namespace).copied().unwrap_or(false),
             keys: meta.annotations.and_then(|mut a| a.remove(KEYS)),
             version: meta.resource_version.unwrap_or_default(),
+            uid: meta.uid,
             namespace,
             name: secret,
         });
@@ -662,15 +665,29 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<ClusterWrite, CopyKept
     .ok();
     Ok(ClusterWrite::new(
         WriteTarget::of(&secrets(), &copy.namespace, &copy.name),
-        Write::Patch {
-            operations: vec![
+        Write::patch(
+            copy.uid.as_deref(),
+            vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion", "value": copy.version}),
                 json!({"op": "add", "path": "/stringData", "value": data}),
             ],
-        },
+        ),
         None,
         shown.as_ref(),
     ))
+}
+
+/// `found` when it is `ours`, else whether another object has the name.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the ConfigMap and Secret as objects"
+)]
+fn split(
+    found: Option<DynamicObject>,
+    ours: impl Fn(&ObjectMeta) -> bool,
+) -> (Option<DynamicObject>, bool) {
+    let another = found.as_ref().is_some_and(|o| !ours(&o.metadata));
+    (found.filter(|_| !another), another)
 }
 
 /// What a plan reads: the namespace, and the destination's ConfigMap and Secret.
@@ -682,6 +699,9 @@ struct Current {
     namespace: Option<DynamicObject>,
     config_map: Option<DynamicObject>,
     secret: Option<DynamicObject>,
+    /// The kind of an object that has the destination's name and is not part of a destination. A
+    /// plan neither changes nor deletes it.
+    taken: Option<&'static str>,
 }
 
 impl Current {
@@ -698,10 +718,22 @@ impl Current {
                     )
                 })
         };
+        let namespace = find(namespaces(), None, NAMESPACE).await?;
+        let found = find(config_maps(), Some(NAMESPACE), name).await?;
+        let (config_map, other_map) = split(found, labelled);
+        let found = find(secrets(), Some(NAMESPACE), name).await?;
+        let (secret, other_secret) = split(found, |meta| {
+            zeabur_plan::made_for(meta, None, Some((LABEL, name)))
+        });
         Ok(Self {
-            namespace: find(namespaces(), None, NAMESPACE).await?,
-            config_map: find(config_maps(), Some(NAMESPACE), name).await?,
-            secret: find(secrets(), Some(NAMESPACE), name).await?,
+            namespace,
+            config_map,
+            secret,
+            taken: if other_map {
+                Some("ConfigMap")
+            } else {
+                other_secret.then_some("Secret")
+            },
         })
     }
 
@@ -713,6 +745,16 @@ impl Current {
     ) -> Result<Vec<ClusterWrite>, ApiError> {
         if let Some(problem) = fields_problem(fields) {
             return Err(invalid(problem));
+        }
+        if let Some(kind) = self.taken {
+            return Err(ApiError::from(Problem::new(
+                Kind::Conflict,
+                format!(
+                    "Namespace {NAMESPACE} has a {kind} named {} that is not part of an S3 \
+                     destination. Choose another name.",
+                    fields.name
+                ),
+            )));
         }
         let keys = match (fields.access_key_id.trim(), fields.secret_access_key.trim()) {
             ("", "") if self.secret.is_some() => None,

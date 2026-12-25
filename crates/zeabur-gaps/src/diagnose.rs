@@ -260,7 +260,13 @@ impl<'a> Namespace<'a> {
             pod_security_refused(&mut found, workload, about);
         }
         let severity = DiagnosisSeverity::of(service.status.health);
-        let mut diagnoses = found.finish(runs, severity);
+        // What its pods hit before is over when the service is healthy. An address that leads
+        // nowhere is not.
+        let of_pods = match service.status.health {
+            Health::Ok | Health::Idle => DiagnosisSeverity::Warn,
+            Health::Fail | Health::Warn | Health::Progress => severity,
+        };
+        let mut diagnoses = found.finish(runs, of_pods);
         let refused = workload.and_then(replica_failure);
         let failing = matches!(service.status.health, Health::Fail | Health::Warn);
         if diagnoses.is_empty() && (failing || refused.is_some()) {
