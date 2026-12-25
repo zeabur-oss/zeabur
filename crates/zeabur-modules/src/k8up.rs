@@ -416,6 +416,8 @@ fn run(
         finished_at: None,
         message: None,
         restore_from: None,
+        location: None,
+        location_unknown: false,
         error: None,
     };
     let backup = match backup {

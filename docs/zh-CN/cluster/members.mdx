@@ -133,7 +133,7 @@ description: 给成员发一个设置链接，让他用通行密钥登录，只�
 
 ## 用 kubectl 完成相同操作
 
-成员是 Zeabur Identity 的 `User`，存放在 `zeabur-identity` Namespace 中。权限通过普通角色绑定授予，名称均为 `zeabur-member-<用户名>`：一个 ClusterRoleBinding 绑定到 `zeabur-member`，让成员能登录并看到节点和项目名称；每个分配的项目再各有一个 RoleBinding，绑定到 `zeabur-project-developer` 或 `zeabur-project-viewer`。Kubernetes 看到的用户名是 `zeabur:<用户名>`。
+成员是 Zeabur Identity 的 `User`，存放在 `zeabur-identity` Namespace 中。权限通过普通角色绑定授予：一个 ClusterRoleBinding `zeabur-member-<用户名>` 绑定到 `zeabur-member`，让成员能登录并看到节点和项目名称；每个分配的项目再各有一个 RoleBinding `zeabur-member-<用户名>:developer` 或 `zeabur-member-<用户名>:viewer`，绑定到 `zeabur-project-developer` 或 `zeabur-project-viewer`。Kubernetes 看到的用户名是 `zeabur:<用户名>`。
 
 下面将 `erin` 设为普通账号，并授予其 `shop` 项目的开发者权限：
 
@@ -170,7 +170,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: zeabur-member-erin
+  name: zeabur-member-erin:developer
   namespace: shop
   labels:
     app.kubernetes.io/managed-by: zeabur

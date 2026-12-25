@@ -2725,6 +2725,19 @@ export type Status = {
 }
 
 /**
+ * Where a backup is stored.
+ */
+export type BackupLocation = {
+  /** The bucket and folder, such as `s3://backups/shop`. */
+  destination: string
+  /**
+   * The S3 endpoint; absent for the default one of the provider.
+   * @nullable
+   */
+  endpoint?: string | null
+}
+
+/**
  * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
  *
  * Every value the API returns carries one, so a client can always show which object to open,
@@ -2833,6 +2846,12 @@ export type BackupRun = {
    * @nullable
    */
   finishedAt?: string | null
+  location?: BackupLocation | null
+  /**
+   * It finished, and nothing records where it is. A restore finds it only when the database
+   * still keeps its backups there.
+   */
+  locationUnknown?: boolean
   /**
    * The provider's message, for a failure.
    * @nullable
@@ -3157,6 +3176,8 @@ export const VerdictState = {
   locationUnavailable: "locationUnavailable",
   noSchedule: "noSchedule",
   paused: "paused",
+  scheduleRefused: "scheduleRefused",
+  missed: "missed",
   waiting: "waiting",
   failed: "failed",
   running: "running",
@@ -3177,8 +3198,19 @@ export type BackupVerdict = {
   /** How it shows. */
   health: Health
   /**
+   * Velero's own words, for `scheduleRefused`.
+   * @nullable
+   */
+  reason?: string | null
+  /**
+   * The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+   * @nullable
+   */
+  schedule?: string | null
+  /**
    * For `failed` and `locationUnavailable`: when the first backup of the current run of
-   * failures started. Absent when none has failed yet.
+   * failures started. Absent when none has failed yet. For `missed`: the first time without a
+   * backup.
    * @nullable
    */
   since?: string | null
@@ -4376,6 +4408,31 @@ export type ClaimStorage = {
 }
 
 /**
+ * A workload that uses a claim, or a pod of no workload.
+ */
+export type ClaimUser = {
+  /** The kind of the workload, or `Pod`. */
+  kind: string
+  /** Its name. */
+  name: string
+  /**
+   * The replicas it is set to run: 0 while its last pods end. Absent for a kind that has none.
+   * @nullable
+   */
+  replicas?: number | null
+}
+
+/**
+ * What uses a claim.
+ */
+export type ClaimUsers = {
+  /** What could not be read: with one, `items` may miss a user. */
+  errors: Status[]
+  /** The workloads and pods that use the claim, or that can start using it on their own. */
+  items: ClaimUser[]
+}
+
+/**
  * Where a workload is listed.
  */
 export type Classification = {
@@ -4776,6 +4833,22 @@ export type ListedVeleroRestore =
     }
 
 /**
+ * Whether an active schedule makes its backups at its times.
+ */
+export type VeleroScheduleTiming =
+  | {
+      type: "onTime"
+    }
+  | {
+      /** The first of them. */
+      since: string
+      type: "missed"
+    }
+  | {
+      type: "unknown"
+    }
+
+/**
  * When backups run and what they take.
  */
 export type VeleroSchedule = {
@@ -4803,7 +4876,7 @@ export type VeleroSchedule = {
    */
   lastBackup?: string | null
   /**
-   * When its newest backup that left a copy in the store finished.
+   * When its newest backup that left nothing out finished.
    * @nullable
    */
   lastSuccess?: string | null
@@ -4827,12 +4900,14 @@ export type VeleroSchedule = {
   object: ObjectReference
   /** No backups run while paused. */
   paused: boolean
+  /** Whether it makes its backups at its times. */
+  timing: VeleroScheduleTiming
   /**
    * How long each backup is kept, as Velero writes it (`168h0m0s`).
    * @nullable
    */
   ttl?: string | null
-  /** Why Velero refused it (`status.validationErrors`). */
+  /** Why Velero refused it (`status.validationErrors`). It then makes no backups. */
   validationErrors: string[]
   /** It is the schedule Zeabur sets up ([`SCHEDULE`]). */
   zeabur: boolean
@@ -5269,17 +5344,11 @@ export type VolumeDeletion = {
   /** The PersistentVolumeClaim. */
   claim: string
   /**
-   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy` when the
-   * person could read it, else the `StorageClass`'s `reclaimPolicy` (`Delete` when it sets
-   * none); absent when neither could be read.
+   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy`; absent
+   * when the person could not read it.
    * @nullable
    */
   reclaimPolicy?: string | null
-  /**
-   * Its `StorageClass`; absent when it names none and no default is known.
-   * @nullable
-   */
-  storageClass?: string | null
   /**
    * Its PersistentVolume; absent while the claim is not bound.
    * @nullable
@@ -5297,6 +5366,8 @@ export type ProjectDeletion = {
   databases: DatabaseDeletion[]
   /** The project's Namespace. */
   namespace: string
+  /** Whether a cluster backup holds the project is not known: one could not be read. */
+  projectBackupUnknown?: boolean
   /** Its services: workloads no other object controls. */
   services: WorkloadRef[]
   /** The namespace of tools pods. */
@@ -7358,6 +7429,7 @@ export type DataLossKind = (typeof DataLossKind)[keyof typeof DataLossKind]
 export const DataLossKind = {
   claimDeleted: "claimDeleted",
   emptyDir: "emptyDir",
+  container: "container",
   claimsOfStatefulSet: "claimsOfStatefulSet",
 } as const
 
@@ -7479,6 +7551,11 @@ export type DatabaseBackupStanding = {
    * @nullable
    */
   anyTimeFrom?: string | null
+  /**
+   * Nothing records where the backups that these times need are. A restore finds them only when
+   * the database still keeps its backups there.
+   */
+  anyTimeLocationUnknown?: boolean
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]
   /**
@@ -7708,6 +7785,7 @@ export const DatabaseRestoreStage = {
   restoring: "restoring",
   restored: "restored",
   failed: "failed",
+  unknown: "unknown",
 } as const
 
 /**
@@ -9401,18 +9479,6 @@ export type ReadinessValues = {
 }
 
 /**
- * A new disk mounted at a directory.
- */
-export type VolumeValues = {
-  /** The container. */
-  container: string
-  /** Where the container sees the disk. */
-  mountPath: string
-  /** The disk's size, a Kubernetes quantity. */
-  size: string
-}
-
-/**
  * How a gap is closed, and what it is closed on.
  *
  * A case that changes a container carries the values its plan sets. They are absent when a person
@@ -9429,12 +9495,6 @@ export type Fix =
   | {
       type: "addReadinessCheck"
       values?: ReadinessValues | null
-      /** The container's workload. */
-      workload: WorkloadRef
-    }
-  | {
-      type: "addVolume"
-      values?: VolumeValues | null
       /** The container's workload. */
       workload: WorkloadRef
     }
@@ -11202,6 +11262,14 @@ export type MemberChange =
       /** Roles in projects; empty for an admin. */
       projects?: ProjectGrant[]
       /** The member. */
+      username: string
+    }
+  | {
+      op: "project"
+      /** The project (its namespace). */
+      project: string
+      role?: ProjectRole | null
+      /** The member, not an admin. */
       username: string
     }
   | {
@@ -14291,9 +14359,12 @@ export type RestoreTarget =
       type: "newClaim"
     }
   | {
+      /**
+       * The replicas to start the claim's service again with. The `Restore` notes them.
+       * @nullable
+       */
+      replicas?: number | null
       type: "claim"
-      /** The workload that mounts the claim. */
-      workload: WorkloadRef
     }
 
 /**
@@ -15890,6 +15961,8 @@ export type DownloadBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type UploadBucketObjectParams = {
@@ -15901,6 +15974,8 @@ export type UploadBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type PreviewBucketObjectParams = {
@@ -15912,6 +15987,8 @@ export type PreviewBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type ListBucketObjectsParams = {
@@ -15923,6 +16000,8 @@ export type ListBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type DeleteBucketObjectsParams = {
@@ -15934,6 +16013,8 @@ export type DeleteBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type CountBucketObjectsParams = {
@@ -15945,6 +16026,8 @@ export type CountBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type ListObjectsParams = {
@@ -18758,8 +18841,8 @@ export const getCopyBucketObjectUrl = (project: ProjectName, store: string, buck
 }
 
 /**
- * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
-with `replace`.
+ * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`
+(`files.exists`), or is replaced with `replace`.
  */
 export const copyBucketObject = async (
   project: ProjectName,
@@ -18820,7 +18903,8 @@ export const getMoveBucketObjectUrl = (project: ProjectName, store: string, buck
 /**
  * It answers when both are done.
  * @summary Moves or renames one object: copies it to the new key, then deletes the old one. An object that
-has the key `to` is a `409`, or is replaced with `replace`.
+has the key `to` is a `409` (`files.exists`), or is replaced with `replace`. One that changes
+during the move stays, and is a `409` (`files.changed`).
  */
 export const moveBucketObject = async (
   project: ProjectName,
@@ -18894,8 +18978,9 @@ export const getUploadBucketObjectUrl = (
 }
 
 /**
- * @summary Uploads an object, replacing one with its key. An object larger than [`PART`] bytes goes to
-the gateway in parts.
+ * An object larger than [`PART`] bytes goes to the gateway in parts.
+ * @summary Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
+`replace=true`.
  */
 export const uploadBucketObject = async (
   project: ProjectName,
@@ -19507,7 +19592,7 @@ export const getDeleteFileUrl = (project: ProjectName, pod: string, params?: Del
 }
 
 /**
- * @summary Deletes a file, or a folder with everything in it.
+ * @summary Deletes a file, or a folder with everything in it. One that is already gone counts as deleted.
  */
 export const deleteFile = async (
   project: ProjectName,
@@ -20554,8 +20639,8 @@ export const getPlanVolumeRestoreUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
-which notes the replicas to start it again with. Nothing is written.
+claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
+Nothing is written.
  */
 export const planVolumeRestore = async (
   project: ProjectName,
@@ -20566,6 +20651,24 @@ export const planVolumeRestore = async (
   return zeaburFetch<Draft>(getPlanVolumeRestoreUrl(project, claim), {
     ...options,
     ...jsonRequestOptions("POST", restoreForm, options?.headers),
+  })
+}
+
+export const getGetVolumeUsersUrl = (project: ProjectName, claim: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/users`
+}
+
+/**
+ * @summary What uses `claim`, read as the person. It can be restored into only when nothing does.
+ */
+export const getVolumeUsers = async (
+  project: ProjectName,
+  claim: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClaimUsers> => {
+  return zeaburFetch<ClaimUsers>(getGetVolumeUsersUrl(project, claim), {
+    ...options,
+    method: "GET",
   })
 }
 

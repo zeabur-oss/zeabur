@@ -282,7 +282,7 @@ impl Account {
         let place = found
             .entry(binding.namespace().map(str::to_owned))
             .or_default();
-        if named && !self.is_ours(binding, place.role) {
+        if named && !self.is_ours(binding) {
             place.outside.push(ObjectReference::complete(
                 RBAC,
                 binding.kind,
@@ -303,9 +303,8 @@ impl Account {
         }
     }
 
-    /// Whether `binding` is one Zeabur makes for the token. `role_there` is the token's role in
-    /// that place.
-    fn is_ours(&self, binding: &Bound<'_>, role_there: Option<ProjectRole>) -> bool {
+    /// Whether `binding` is one Zeabur makes for the token.
+    fn is_ours(&self, binding: &Bound<'_>) -> bool {
         let role = binding.role;
         if role.kind != "ClusterRole" {
             return false;
@@ -313,11 +312,13 @@ impl Account {
         if binding.name() == self.holder.registry_binding_name() {
             return role.name == REGISTRY_ROLE;
         }
-        binding.name() == self.holder.binding_name()
-            && match binding.namespace() {
-                None => role.name == BASELINE_ROLE,
-                Some(_) => role_there.is_some(),
+        match binding.namespace() {
+            None => binding.name() == self.holder.binding_name() && role.name == BASELINE_ROLE,
+            Some(_) => {
+                ProjectRole::of(role).is_some()
+                    && Holder::of(binding.metadata).as_ref() == Some(&self.holder)
             }
+        }
     }
 
     /// Whether kube-apiserver allows any of `requests`.

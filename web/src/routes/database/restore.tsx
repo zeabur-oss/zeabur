@@ -17,6 +17,7 @@ import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime, formatTime } from "@/lib/format"
 import { databaseLink } from "@/lib/place"
 import {
+  placeUnknown,
   pointInTime,
   pointServices,
   recoveryRange,
@@ -67,6 +68,7 @@ export function DatabaseRestore({
       moments={points.map((p) => ({ id: p.backup, at: p.time }))}
       range={recoveryRange(database)}
       start={start}
+      note={(backup) => (placeUnknown(database, backup) ? t("restore.db.placeUnknown") : undefined)}
       newName={{
         label: t("db.restore.name"),
         initial: freeName(restoredName(database.name, new Date()), taken),
@@ -166,6 +168,17 @@ function CopyRow(props: CopyProps) {
   if (stage === "failed")
     return (
       <RestoreRow tone="fail" title={t("restore.db.failed", copy.name)} sub={[copy.message]}>
+        <HideButton onHide={onHide} />
+        <OpenDatabase {...props} />
+      </RestoreRow>
+    )
+  if (stage !== "restored")
+    return (
+      <RestoreRow
+        tone="warn"
+        title={t("restore.db.unknown", copy.name)}
+        sub={[t("restore.db.unknownHint")]}
+      >
         <HideButton onHide={onHide} />
         <OpenDatabase {...props} />
       </RestoreRow>
@@ -334,7 +347,7 @@ function Kin({
     })
   const status = readerStatus(t, here, otherName, changes.length, services)
   const point =
-    here.status.word === "ready" && changes.length > 0 ? (
+    here.status.word === "ready" && here.restored?.stage === "restored" && changes.length > 0 ? (
       <GateTip gate={gate}>
         <Button variant="secondary" size="sm" onClick={plan}>
           {t("db.restored.point")}
@@ -367,7 +380,9 @@ function readerStatus(
   readers: number,
   services: string[],
 ) {
-  if (here.status.word !== "ready") return t("db.restored.waiting", here.name)
+  if (here.restored?.stage === "unknown") return t("restore.db.unknown", here.name)
+  if (here.status.word !== "ready" || here.restored?.stage !== "restored")
+    return t("db.restored.waiting", here.name)
   if (readers === 0) return t("db.restored.noReaders", otherName)
   return t("db.restored.readers", otherName, t("common.list", services))
 }

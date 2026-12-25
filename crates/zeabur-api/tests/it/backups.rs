@@ -14,11 +14,12 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
+    use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
     use crate::common::{app, send};
-    use crate::support::{grant_offered_role, refused_requests};
+    use crate::support::{TestApi, grant_offered_role, refused_requests};
     use crate::velero::run_velero;
 
     const SECRET_KEY: &str = "very-secret-access-key";
@@ -116,7 +117,8 @@ mod tests {
     fn schedule() -> DynamicObject {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "Schedule",
-            "metadata": {"name": "zeabur", "namespace": "velero", "resourceVersion": "8"},
+            "metadata": {"name": "zeabur", "namespace": "velero", "resourceVersion": "8",
+                         "creationTimestamp": Timestamp::now().to_string()},
             "spec": {"schedule": "0 3 * * *",
                      "template": {"includedNamespaces": ["*"], "ttl": "168h0m0s",
                                   "defaultVolumesToFsBackup": true}}
@@ -278,6 +280,61 @@ mod tests {
             assert_eq!(found["verdict"]["state"], state);
             assert_eq!(found["verdict"]["health"], health, "{state}");
             assert_eq!(found["verdict"]["backup"].as_str(), about, "{state}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_old_good_backup_is_not_ok_once_a_schedule_makes_no_more() {
+        let now = || "2026-12-10T12:00:00Z".parse::<Timestamp>().unwrap();
+        let with = |cron: &str, status: Value| {
+            let mut schedule = schedule();
+            schedule.data["spec"]["schedule"] = json!(cron);
+            schedule.data["status"] = status;
+            schedule.metadata.creation_timestamp =
+                serde_json::from_value(json!("2026-12-01T00:00:00Z")).unwrap();
+            schedule
+        };
+        let last = |time: &str| json!({"phase": "Enabled", "lastBackup": time});
+        let refused = json!({"phase": "FailedValidation", "lastBackup": "2026-12-10T03:00:00Z",
+                             "validationErrors": ["invalid schedule: end of range (99)"]});
+        let ok = json!({"state": "ok", "health": "ok", "backup": "b1"});
+        let missed = |since: &str| json!({"state": "missed", "health": "fail", "schedule": "zeabur", "since": since});
+        let mut paused = with("0 3 * * *", last("2026-12-07T03:00:00Z"));
+        paused.data["spec"]["paused"] = json!(true);
+        for (schedule, verdict) in [
+            (with("0 3 * * *", last("2026-12-10T03:00:00Z")), ok.clone()),
+            (with("0 3 * * *", last("2026-12-09T03:00:00Z")), ok.clone()),
+            (
+                with("0 3 * * *", last("2026-12-07T03:00:00Z")),
+                missed("2026-12-08T03:00:00Z"),
+            ),
+            (with("0 */6 * * *", last("2026-12-10T06:00:00Z")), ok),
+            (
+                with("0 */6 * * *", last("2026-12-09T18:00:00Z")),
+                missed("2026-12-10T00:00:00Z"),
+            ),
+            // It never ran, nine days after its creation.
+            (
+                with("0 3 * * *", json!({"phase": "Enabled"})),
+                missed("2026-12-01T03:00:00Z"),
+            ),
+            (
+                with("99 3 * * *", refused),
+                json!({"state": "scheduleRefused", "health": "fail", "schedule": "zeabur",
+                       "reason": "invalid schedule: end of range (99)"}),
+            ),
+            (
+                with("@every 24h", last("2026-12-07T03:00:00Z")),
+                json!({"state": "unknown", "health": "warn", "schedule": "zeabur"}),
+            ),
+            (paused, json!({"state": "paused", "health": "idle"})),
+        ] {
+            let cron = schedule.data["spec"]["schedule"].clone();
+            let cluster = velero(vec![location(), schedule, backup("b1", "Completed")]);
+            let app = TestApi::new(&cluster).with_clock(now).router();
+            let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+            assert_eq!(status, StatusCode::OK, "{found}");
+            assert_eq!(found["verdict"], verdict, "{cron}");
         }
     }
 
@@ -1030,7 +1087,7 @@ mod tests {
             .iter()
             .filter_map(|w| w["target"]["kind"].as_str())
             .collect();
-        assert_eq!(kinds, ["Restore"]);
+        assert_eq!(kinds, ["Namespace", "Restore"]);
         let made = stored(&cluster, "Restore", done["restore"].as_str().unwrap()).unwrap();
         assert_eq!(made["spec"]["includedNamespaces"], json!(["blog"]));
         assert!(
@@ -1038,6 +1095,44 @@ mod tests {
         );
         assert_eq!(made["spec"].get("resourceModifier"), None);
         assert_eq!(made["spec"].get("namespaceMapping"), None);
+    }
+
+    #[tokio::test]
+    async fn a_deleted_project_comes_back_with_its_namespace_unless_one_was_made_meanwhile() {
+        let cluster = with_shop();
+        let _velero = backup_store(&cluster).await;
+        let app = app(&cluster);
+        let request = json!({"op": "restore", "backup": "zeabur-1", "namespace": "blog"});
+        let (status, planned) = plan(&app, &request).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        cluster.update(|s| {
+            s.namespaces
+                .push(namespace("blog", &json!({"team": "other"})));
+        });
+        let (status, refused) = apply(&app, &request, &planned).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(
+            stored(&cluster, "Restore", planned["restore"].as_str().unwrap()),
+            None
+        );
+
+        // Velero leaves a namespace that exists as it is, so the plan brings back its labels.
+        cluster.update(|s| {
+            s.namespaces
+                .retain(|n| n.metadata.name.as_deref() != Some("blog"));
+        });
+        applied(&app, &request).await;
+        let made = cluster
+            .inspect(|s| {
+                s.namespaces
+                    .iter()
+                    .find(|n| n.metadata.name.as_deref() == Some("blog"))
+                    .cloned()
+            })
+            .flatten()
+            .unwrap();
+        let labels = made.metadata.labels.unwrap();
+        assert_eq!(labels["zeabur.com/project"], "true");
     }
 
     #[tokio::test]
@@ -1400,9 +1495,7 @@ mod tests {
     async fn setting_or_resuming_the_schedule_is_sent_and_a_pause_or_refused_apply_is_not() {
         let cluster = velero(vec![location()]);
         let (used, seen) = crate::support::recorder();
-        let app = crate::support::TestApi::new(&cluster)
-            .with_used(used)
-            .router();
+        let app = TestApi::new(&cluster).with_used(used).router();
         applied(
             &app,
             &json!({"op": "schedule", "cron": "0 3 * * *", "keepDays": 7, "namespaces": []}),
@@ -1901,9 +1994,7 @@ mod tests {
         ]);
         let _velero = backup_store(&cluster).await;
         let (used, seen) = crate::support::recorder();
-        let app = crate::support::TestApi::new(&cluster)
-            .with_used(used)
-            .router();
+        let app = TestApi::new(&cluster).with_used(used).router();
         applied(
             &app,
             &json!({"op": "restore", "backup": "zeabur-1", "namespace": "blog"}),

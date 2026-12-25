@@ -26,6 +26,12 @@ export function recoveryRange(database: Database): TimeRange | undefined {
   return { from: new Date(anyTimeFrom), to: new Date(restorableTo) }
 }
 
+/** Whether it is unknown where `backup` is or, without one, the backups a point in time needs. */
+export const placeUnknown = ({ backups }: Database, backup?: string): boolean =>
+  (backup === undefined
+    ? backups.standing.anyTimeLocationUnknown
+    : backups.runs.find((run) => run.name === backup)?.locationUnknown) ?? false
+
 /** A time as RFC 3339 in UTC, to the second. */
 const utcInstant = (time: Date) => time.toISOString().replace(/\.\d{3}Z$/, "Z")
 

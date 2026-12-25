@@ -1,21 +1,22 @@
 // How far each project restore is, and what is left to do after it.
-import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { configMapsQuery, objectsQuery, revealSecret } from "@/api/queries"
-import { useTargets } from "@/components/connect"
+import { revealSecret, withoutOwnedJobs } from "@/api/queries"
+import * as zeabur from "@/api/zeabur"
 import { GateTip, useGate, type Gate } from "@/components/gate"
 import { ListRow } from "@/components/list-row"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
+import { UnreadKinds } from "@/components/refused"
 import { HideButton, RestoreRows, useShownRestores } from "@/components/restore-rows"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { listItems, reasonOf } from "@/lib/status"
 import { takenAt } from "@/model/cluster-backups"
-import { afterRestore, ownSecrets, rewriteChanges } from "@/model/restore-copy"
+import { candidates } from "@/model/connect"
+import { afterRestore, hidesVariables, ownSecrets, rewriteChanges } from "@/model/restore-copy"
 import type { OnPlan } from "@/routes/cluster/backup-plan"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 
@@ -136,15 +137,7 @@ function Left({ restore, gate, onPlan }: { restore: Restore; gate: Gate; onPlan:
   const source = next.rewrite?.source
   return (
     <>
-      {next.rewrite ? (
-        <ListRow
-          tone="idle"
-          title={t("clusterBackups.done.variables", next.rewrite.source)}
-          sub={t("clusterBackups.done.variablesBody")}
-        >
-          <Rewrite source={next.rewrite.source} into={next.rewrite.into} />
-        </ListRow>
-      ) : null}
+      {next.rewrite ? <Rewrite source={next.rewrite.source} into={next.rewrite.into} /> : null}
       {next.rewrite ? (
         <ListRow
           tone="idle"
@@ -180,62 +173,75 @@ function Left({ restore, gate, onPlan }: { restore: Restore; gate: Gate; onPlan:
   )
 }
 
-/** Rewrites the addresses of the original in the copy: a plan of the copy, which reads its
- * Secrets' values only now, because the person asked. */
+/** The changes in the copy `into` that make it name itself instead of `source`, read now, because
+ * the person asked. Throws when a read fails; `unread` is what a read left out. */
+async function readRewrite(source: string, into: string) {
+  const [project, configMaps, secrets] = await Promise.all([
+    zeabur.getProject(into),
+    zeabur.listConfigMaps(into),
+    zeabur.listObjects(into, { kinds: "core/secrets" }),
+  ])
+  const unread = [...project.errors.filter(hidesVariables), ...secrets.errors]
+  if (unread.length > 0) return { unread, changes: [] }
+  const names = ownSecrets(
+    secrets.items.filter((k) => k.resource === "secrets").flatMap((k) => k.items),
+  )
+  const revealed = await Promise.all(
+    names.map(async (name) => ({ name, data: await revealSecret(into, name) })),
+  )
+  const changes = rewriteChanges(
+    source,
+    into,
+    candidates(withoutOwnedJobs(project).services),
+    configMaps.items.map((c) => ({ name: c.origin.name, data: c.data })),
+    revealed,
+  )
+  return { unread, changes }
+}
+
+/** The row that rewrites the addresses of the original in the copy: a plan of the copy. */
 function Rewrite({ source, into }: { source: string; into: string }) {
   const t = useT()
   const planner = usePlanner(into)
   const gate = useGate(into, "changeServices")
-  const targets = useTargets(into)
-  const configMaps = useQuery(configMapsQuery(into)).data
-  const secrets = useQuery(objectsQuery(into, { kinds: ["core/secrets"] })).data
-  const [problem, setProblem] = useState<unknown>(undefined)
+  const [problem, setProblem] = useState<ReactNode>(undefined)
   const [busy, setBusy] = useState(false)
   const plan = async () => {
     setBusy(true)
     setProblem(undefined)
     try {
-      const names = ownSecrets(
-        (secrets?.items ?? []).filter((k) => k.resource === "secrets").flatMap((k) => k.items),
-      )
-      const revealed = await Promise.all(
-        names.map(async (name) => ({ name, data: await revealSecret(into, name) })),
-      )
-      const changes = rewriteChanges(
-        source,
-        into,
-        targets,
-        (configMaps?.items ?? []).map((c) => ({ name: c.origin.name, data: c.data })),
-        revealed,
-      )
-      if (changes.length === 0) {
-        setProblem(t("clusterBackups.rewrite.none", source))
-        return
-      }
-      planner.plan({
-        title: t("clusterBackups.rewrite.title", into),
-        changes,
-        notes: [t("clusterBackups.rewrite.note", source, into)],
-      })
+      const { unread, changes } = await readRewrite(source, into)
+      if (unread.length > 0) setProblem(<UnreadKinds errors={unread} />)
+      else if (changes.length === 0) setProblem(t("clusterBackups.rewrite.none", source))
+      else
+        planner.plan({
+          title: t("clusterBackups.rewrite.title", into),
+          changes,
+          notes: [t("clusterBackups.rewrite.note", source, into)],
+        })
     } catch (failure) {
-      setProblem(failure)
+      setProblem(<Problem error={failure} />)
     } finally {
       setBusy(false)
     }
   }
   return (
-    <>
+    <ListRow
+      tone="idle"
+      title={t("clusterBackups.done.variables", source)}
+      sub={
+        <>
+          {t("clusterBackups.done.variablesBody")}
+          {problem ? <div className="mt-1.5">{problem}</div> : null}
+        </>
+      }
+    >
       <GateTip gate={gate}>
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => void plan()}>
           {t("clusterBackups.rewrite.action")}
         </Button>
       </GateTip>
-      {typeof problem === "string" ? (
-        <p className="basis-full type-meta text-muted-foreground">{problem}</p>
-      ) : problem ? (
-        <Problem error={problem} />
-      ) : null}
       {planner.dialog}
-    </>
+    </ListRow>
   )
 }

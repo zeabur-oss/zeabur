@@ -210,8 +210,8 @@ mod tests {
             held(&cluster, "ci"),
             [
                 "ClusterRoleBinding//zeabur-api-token-ci zeabur-member",
-                "RoleBinding/blog/zeabur-api-token-ci zeabur-project-viewer",
-                "RoleBinding/shop/zeabur-api-token-ci zeabur-project-developer",
+                "RoleBinding/blog/zeabur-api-token-ci:viewer zeabur-project-viewer",
+                "RoleBinding/shop/zeabur-api-token-ci:developer zeabur-project-developer",
                 "ServiceAccount/zeabur-api-tokens/ci ",
             ]
         );
@@ -289,7 +289,7 @@ mod tests {
             held(&cluster, "ci"),
             [
                 "ClusterRoleBinding//zeabur-api-token-ci zeabur-member",
-                "RoleBinding/blog/zeabur-api-token-ci zeabur-project-developer",
+                "RoleBinding/blog/zeabur-api-token-ci:developer zeabur-project-developer",
                 "ServiceAccount/zeabur-api-tokens/ci ",
             ]
         );
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(
             made[made.len() - 3..],
             [
-                "delete RoleBinding/shop/zeabur-api-token-ci",
+                "delete RoleBinding/shop/zeabur-api-token-ci:viewer",
                 "delete ClusterRoleBinding//zeabur-api-token-ci",
                 "delete ServiceAccount/zeabur-api-tokens/ci",
             ]
@@ -453,10 +453,10 @@ mod tests {
             json!({
                 "target": {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
                            "plural": "rolebindings", "namespace": "shop",
-                           "name": "zeabur-api-token-ci"},
+                           "name": "zeabur-api-token-ci:developer"},
                 "write": {"type": "create", "body": {
                     "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
-                    "metadata": {"name": "zeabur-api-token-ci", "namespace": "shop"},
+                    "metadata": {"name": "zeabur-api-token-ci:developer", "namespace": "shop"},
                     "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole",
                                 "name": role},
                     "subjects": [{"kind": "ServiceAccount", "name": subject,
@@ -973,7 +973,7 @@ mod tests {
         let (_, body) = rights(&cluster, "ci").await;
         assert_eq!(
             body["places"][0]["outside"][0]["name"],
-            "zeabur-api-token-ci"
+            "zeabur-api-token-ci:viewer"
         );
     }
 

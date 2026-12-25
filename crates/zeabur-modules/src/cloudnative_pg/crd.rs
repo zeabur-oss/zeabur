@@ -261,6 +261,10 @@ pub struct ScheduledBackupSpec {
 pub struct PluginConfiguration {
     /// The plugin's name.
     pub name: String,
+    /// What the plugin gets for this backup. The Barman Cloud plugin reads none of them; Zeabur
+    /// keeps the location of the backup here (see `writes`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<BTreeMap<String, String>>,
 }
 
 /// `Backup`: one base backup of a `Cluster`.

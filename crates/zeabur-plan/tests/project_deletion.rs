@@ -19,7 +19,7 @@ mod tests {
     use zeabur_plan::{
         BackupDeletion, BackupFate, BackupKind, BackupStore, Change, DeletionInput, HeldBy,
         ObjectName, Plan, PlanError, PlanRequest, ProjectBackup, ProjectDeletion, ProjectObject,
-        ResourceRef, Target, VolumeDeletion, Warning, Write, plan,
+        ResourceRef, Target, Warning, Write, plan,
     };
 
     fn namespace(name: &str, labels: &Value) -> Value {
@@ -81,8 +81,6 @@ mod tests {
         DeletionInput {
             zeabur_namespaces: vec!["zeabur".to_owned(), "zeabur-terminals".to_owned()],
             databases: vec![database("db")],
-            class_reclaim: BTreeMap::from([("local-path".to_owned(), "Delete".to_owned())]),
-            default_class: Some("local-path".to_owned()),
             tools_namespace: "zeabur-terminals".to_owned(),
             tools_pods: vec!["zeabur-tools-alice-1".to_owned()],
             ..DeletionInput::default()
@@ -147,34 +145,10 @@ mod tests {
         );
         assert_eq!(gone.databases[0].name, "db");
         let volume = |claim: &str| gone.volumes.iter().find(|v| v.claim == claim).unwrap();
-        // The volume's own policy wins over its class's; an unbound claim takes the default
-        // class's.
         assert_eq!(volume("cache").reclaim_policy.as_deref(), Some("Retain"));
-        assert_eq!(volume("uploads").reclaim_policy.as_deref(), Some("Delete"));
-        assert_eq!(
-            volume("pending"),
-            &VolumeDeletion {
-                claim: "pending".to_owned(),
-                volume: None,
-                storage_class: Some("local-path".to_owned()),
-                reclaim_policy: Some("Delete".to_owned()),
-            }
-        );
+        // The policy of a volume that was not read is not known, whatever its class says.
+        assert_eq!(volume("uploads").reclaim_policy, None);
         assert_eq!(gone.tools_pods, ["zeabur-tools-alice-1"]);
-    }
-
-    #[test]
-    fn a_volume_whose_policy_cannot_be_read_says_so() {
-        let unread = DeletionInput {
-            class_reclaim: BTreeMap::new(),
-            ..deletion()
-        };
-        let plan = planned(&shop(), &snapshot(), &unread).unwrap();
-        let Some(Warning::DeletesProject(gone)) = plan.warnings.first() else {
-            panic!("{:?}", plan.warnings);
-        };
-        let uploads = gone.volumes.iter().find(|v| v.claim == "uploads").unwrap();
-        assert_eq!(uploads.reclaim_policy, None);
     }
 
     fn gone(plan: &Plan) -> &ProjectDeletion {

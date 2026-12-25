@@ -119,6 +119,8 @@ pub enum DataLossKind {
     ClaimDeleted,
     /// An `emptyDir` volume of pods that are replaced or stop.
     EmptyDir,
+    /// A database's data directory that no volume holds, in containers that are replaced or stop.
+    Container,
     /// Claims a StatefulSet deletes with itself or its removed replicas
     /// (`persistentVolumeClaimRetentionPolicy`).
     ClaimsOfStatefulSet,
@@ -515,13 +517,31 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadErr
                 });
             }
         }
+        // Kubernetes runs one when `replicas` is left out.
+        let scaled_down = object.after.is_some()
+            && replicas(Some(before))?.unwrap_or(1) > replicas(object.after.as_ref())?.unwrap_or(1);
+        if replaced || scaled_down {
+            for container in list_at::<Container>(before, "/spec/template/spec/containers")? {
+                let mounts = container.volume_mounts.iter().flatten();
+                let directory = container.image.as_deref().and_then(|image| {
+                    zeabur_gaps::data_in_container(image, mounts.map(|m| m.mount_path.as_str()))
+                });
+                if let Some(directory) = directory {
+                    out.push(DataLoss {
+                        kind: DataLossKind::Container,
+                        workload: Some(workload.clone()),
+                        claim: None,
+                        volume: None,
+                        mount_paths: vec![directory.to_owned()],
+                    });
+                }
+            }
+        }
         if workload.kind == WorkloadKind::StatefulSet {
             let retention: StatefulSetPersistentVolumeClaimRetentionPolicy =
                 read_at(before, "/spec/persistentVolumeClaimRetentionPolicy")?.unwrap_or_default();
             let policy = |when: &Option<String>| when.as_deref() == Some("Delete");
             let deleted = matches!(object.write, Write::Delete { .. });
-            let scaled_down = replicas(Some(before))? > replicas(object.after.as_ref())?
-                && object.after.is_some();
             if (deleted && policy(&retention.when_deleted))
                 || (scaled_down && policy(&retention.when_scaled))
             {
