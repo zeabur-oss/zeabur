@@ -13,8 +13,8 @@ use super::directory::{
     request, setup_links,
 };
 use super::writes::{
-    RESET_SECONDS, SetupLinkRequest, SetupLinkView, clear, delete, issue, refuse, target,
-    user_object,
+    INVITE_SECONDS, RESET_SECONDS, SetupLinkRequest, SetupLinkView, clear, delete, issue, refuse,
+    target, user_object,
 };
 use super::{USER_PREFIX, access, tokens};
 use crate::error::{ApiError, Problems, list_read, read_problem};
@@ -175,6 +175,7 @@ pub(crate) async fn revoke_invitation(
 }
 
 /// A new setup link for a member: to add a passkey, or (`reset`) to start over after a lost one.
+/// It lasts 7 days for someone who has no way to sign in yet, and 24 hours for anyone else.
 #[utoipa::path(post, path = "/api/v1/members/{username}/setup-links", tag = "members",
     operation_id = "createSetupLink", request_body = SetupLinkRequest,
     params(("username" = String, Path, description = "The member's user name")),
@@ -199,6 +200,12 @@ pub(crate) async fn setup_link(
     let Some(user) = user_object(cluster.as_ref(), namespace, &username).await? else {
         return Err(no_member(&username));
     };
+    // Before a reset removes the ways to sign in.
+    let seconds = if directory.can_sign_in(&username) {
+        RESET_SECONDS
+    } else {
+        INVITE_SECONDS
+    };
     if link.reset {
         if me == format!("{USER_PREFIX}{username}") {
             return Err(refuse(
@@ -215,7 +222,7 @@ pub(crate) async fn setup_link(
         &issuer,
         &user,
         (state.clock)(),
-        RESET_SECONDS,
+        seconds,
     )
     .await?;
     Ok((

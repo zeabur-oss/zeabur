@@ -16593,6 +16593,7 @@ export const getCreateSetupLinkUrl = (username: string) => {
 
 /**
  * @summary A new setup link for a member: to add a passkey, or (`reset`) to start over after a lost one.
+It lasts 7 days for someone who has no way to sign in yet, and 24 hours for anyone else.
  */
 export const createSetupLink = async (
   username: string,

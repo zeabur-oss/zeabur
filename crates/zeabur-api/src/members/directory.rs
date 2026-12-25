@@ -233,6 +233,18 @@ impl Directory {
         self.users.iter().find(|u| u.name() == username)
     }
 
+    /// Whether `username` has a passkey, a password or a linked account. A `Credential` that is
+    /// not understood could be theirs, so it counts.
+    pub(crate) fn can_sign_in(&self, username: &str) -> bool {
+        self.credentials.iter().any(|c| c.spec.user == username)
+            || self.errors.iter().any(|error| {
+                error
+                    .details
+                    .as_ref()
+                    .is_some_and(|d| d.kind == IdentityKind::Credential.kind())
+            })
+    }
+
     /// The person's passkeys: what the last-passkey rule counts.
     pub(crate) fn passkeys_of(&self, username: &str) -> usize {
         self.credentials
