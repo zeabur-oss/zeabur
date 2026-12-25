@@ -27,6 +27,7 @@ const withNamespaceChange = (page: Page) =>
   })
 
 test.beforeEach(({ page }) => ownNodeShells(page))
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }))
 
 test("one press opens a server's terminal, and the page behind it stays", async ({ page }) => {
   await page.goto("/cluster")
@@ -76,7 +77,9 @@ test("a person who does not manage the cluster gets no server terminal", async (
     await route.fulfill({ response, json: { ...(await response.json()), clusterAdmin: false } })
   })
   await page.goto("/projects/shop/services/Deployment/web")
+  const account = page.waitForResponse("**/api/v1/account")
   await openDock(page)
+  await account
   await expect(places(page).getByRole("button", { name: "web" })).toBeVisible()
   await expect(places(page).getByRole("button", { name: "Servers" })).toBeHidden()
 })
@@ -151,4 +154,58 @@ test("asking again while a terminal starts does not start a second one", async (
   release()
   await expect(dock(page)).toContainText("You are root on vps-3.")
   expect(applies).toBe(1)
+})
+
+test("pressing Reopen twice opens one terminal", async ({ page }) => {
+  let end = () => {}
+  await page.routeWebSocket(/\/node-shells\/[^/]+\/terminal/, (socket) => {
+    const server = socket.connectToServer()
+    end = () => {
+      void server.close()
+      void socket.close({ code: 1000 })
+    }
+  })
+  await page.goto("/cluster")
+  await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
+  await expect(dock(page).getByText("Connected", { exact: true })).toBeVisible()
+
+  // The server removes the pod with the session; the demo's does not know that it ended.
+  await page.route("**/api/v1/cluster/node-shells", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), shells: [] } })
+  })
+  end()
+  let applies = 0
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(APPLY, async (route) => {
+    applies += 1
+    await held
+    await route.fallback()
+  })
+  const reopen = dock(page).getByRole("button", { name: "Reopen" })
+  await reopen.click()
+  await expect.poll(() => applies).toBe(1)
+  await expect(reopen).toBeDisabled()
+  await reopen.dispatchEvent("click")
+  await page.unroute("**/api/v1/cluster/node-shells")
+  release()
+  await expect(dock(page).getByText("Connected", { exact: true })).toBeVisible()
+  expect(applies).toBe(1)
+})
+
+test("a terminal whose pod is gone before it ran can be opened again", async ({ page }) => {
+  await page.route("**/api/v1/cluster/node-shells", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), shells: [] } })
+  })
+  await page.goto("/cluster")
+  await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
+  const reopen = dock(page).getByRole("button", { name: "Reopen" })
+  await expect(reopen).toBeVisible()
+  await page.unroute("**/api/v1/cluster/node-shells")
+  await reopen.click()
+  await expect(dock(page)).toContainText("You are root on vps-3.")
 })
