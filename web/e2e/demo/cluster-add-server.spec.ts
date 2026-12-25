@@ -56,7 +56,10 @@ test("a second server that manages a K3s cluster on SQLite needs the move to etc
   await drawer(page).getByRole("radio", { name: "Run services and manage the cluster" }).click()
   await expect(drawer(page)).toContainText("Move the cluster's data to etcd first")
   await expect(drawer(page)).toContainText("node add --role server")
-  await expect(drawer(page)).toContainText("2379")
+  await expect(drawer(page)).toContainText(
+    "Between the servers that manage the cluster: TCP 2379, 2380",
+  )
+  await expect(drawer(page)).toContainText("the new one included: TCP 6443")
 })
 
 test("an agent gets a prompt with the addresses instead", async ({ page }) => {

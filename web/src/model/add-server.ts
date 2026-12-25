@@ -13,6 +13,8 @@ export const joinable = (distribution?: string | null): distribution is Joinable
 export interface JoinPorts {
   toServers: string
   everyNode: string
+  /** Between the servers that manage the cluster, in both directions; only when the new one does. */
+  managers?: string
   /** Never open to the internet: it carries the replicas' traffic without encryption. */
   overlay: string
 }
@@ -23,8 +25,9 @@ export function joinPorts(distribution: Joinable, role: JoinRole): JoinPorts {
     rke2: ["9345, 6443", "2379, 2380, 2381", "10250, 9099"],
   }[distribution]
   return {
-    toServers: `TCP ${role === "server" ? `${toServers}, ${etcd}` : toServers}`,
+    toServers: `TCP ${toServers}`,
     everyNode: `TCP ${everyNode}`,
+    ...(role === "server" && { managers: `TCP ${etcd}` }),
     overlay: "UDP 8472",
   }
 }

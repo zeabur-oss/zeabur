@@ -231,8 +231,13 @@ function Prepare({
         </Line>
         <Line title={t("addServer.ports")}>
           <ul className="flex flex-col gap-1 text-secondary">
-            <li>{t("addServer.ports.toServers", server, ports.toServers)}</li>
+            <li>
+              {ports.managers
+                ? t("addServer.ports.toManagers", ports.toServers)
+                : t("addServer.ports.toServers", server, ports.toServers)}
+            </li>
             <li>{t("addServer.ports.everyNode", `${ports.everyNode}, ${ports.overlay}`)}</li>
+            {ports.managers ? <li>{t("addServer.ports.managers", ports.managers)}</li> : null}
             <li>{t("addServer.ports.overlay", ports.overlay)}</li>
           </ul>
         </Line>
