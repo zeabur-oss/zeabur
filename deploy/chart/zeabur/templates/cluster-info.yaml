@@ -1,7 +1,7 @@
 # Where Zeabur is, in a ConfigMap in kube-public, as kubeadm's cluster-info publishes the API
-# server's address. Every signed-in person may read this one ConfigMap. registry lets zeaburctl up
-# push to the registry through a port-forward. url and issuer are for older zeaburctl releases,
-# which sent a Zeabur Identity token to Zeabur.
+# server's address. Every signed-in person may read this one ConfigMap. Its
+# app.kubernetes.io/version label says which zeaburctl fits; registry lets zeaburctl up push to the
+# registry through a port-forward.
 # https://kubernetes.io/docs/reference/setup-tools/kubeadm/implementation-details/#generate-the-cluster-info-configmap
 apiVersion: v1
 kind: ConfigMap
@@ -10,12 +10,10 @@ metadata:
   namespace: kube-public
   labels:
     {{- include "zeabur.labels" . | nindent 4 }}
+{{- with .Values.builds.registry }}
 data:
-  url: {{ include "zeabur.publicUrl" . | quote }}
-  issuer: {{ include "zeabur.issuerUrl" . | quote }}
-  {{- with .Values.builds.registry }}
   registry: {{ . | quote }}
-  {{- end }}
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

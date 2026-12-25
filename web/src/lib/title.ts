@@ -28,7 +28,6 @@ const own: Partial<Record<Place["route"], Parts>> = {
   "/cluster/github-app/continue": (t) => cluster(t, t("cluster.github")),
   "/cluster/settings": (t) => cluster(t, t("cluster.settings")),
   "/settings": (t) => [t("shell.settings")],
-  "/account": (t) => [t("shell.account")],
   "/members": (t) => [t("shell.members")],
   "/members/tokens": (t) => [t("apiTokens.title"), t("shell.members")],
 }

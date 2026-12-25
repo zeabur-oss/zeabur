@@ -5,7 +5,6 @@ import {
 } from "@zeabur-oss/design-system/components/page-transition"
 
 import { RouteError, RoutePending } from "@/components/route-states"
-import { route as account } from "@/routes/account.route"
 import { route as clusterBackups } from "@/routes/cluster/backups.route"
 import { route as clusterDisks } from "@/routes/cluster/disks.route"
 import { route as clusterEvents } from "@/routes/cluster/events.route"
@@ -15,7 +14,6 @@ import {
   route as gitHubApp,
 } from "@/routes/cluster/github-app.route"
 import { route as cluster } from "@/routes/cluster/layout.route"
-import { route as clusterNotifications } from "@/routes/cluster/notifications.route"
 import { route as clusterOverview } from "@/routes/cluster/page.route"
 import { route as clusterServer } from "@/routes/cluster/server.route"
 import { route as clusterSettings } from "@/routes/cluster/settings.route"
@@ -82,9 +80,8 @@ import { route as settings } from "@/routes/settings.route"
 //                                              events|settings (Overview when absent), and
 //                                              Settings' YAML view (?mode=yaml)
 //   /projects/$project/object-storage/$name    one object store: ?tab=files|logs|events|settings, Files with ?bucket= and ?prefix=
-//   /settings                                  personal preferences: language and theme
-//   /account                                   your account: who you are, your role in each
-//                                              project, a link to manage how you sign in
+//   /settings                                  you: language and theme, who you are, your role in
+//                                              each project, a link to manage how you sign in
 //   /members                                   everyone Zeabur Identity signs in: invite, setup
 //                                              links, reset, remove
 //   /members/tokens                            the API tokens of scripts and CI: create, renew,
@@ -100,7 +97,6 @@ export const router = createRouter({
       clusterEvents,
       clusterDisks,
       clusterBackups,
-      clusterNotifications,
       clusterServer,
       clusterSettings,
       components,
@@ -122,7 +118,6 @@ export const router = createRouter({
     database,
     objectStorage,
     settings,
-    account,
     members,
     apiTokens,
     problem,

@@ -374,77 +374,49 @@ mod tests {
     async fn a_component_location_must_be_handed_off_before_backups_edits_it() {
         let request = json!({"op": "location", "bucket": "other", "endpoint": "https://s3.example.com",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
-        let legacy =
-            r#"{"bucket":"backups","s3Url":"https://s3.example.com","region":"us-east-1"}"#;
-        let file = zeabur_catalog::api::fixture().unwrap();
-        let migrated = zeabur_catalog::migrate::layer(
-            &file.components["velero"],
-            "velero",
-            legacy,
-            serde_json::Map::new(),
-        );
-        let config = |values: Value| {
+        let config = |locations: Value| {
             object(json!({
                 "apiVersion":"helm.cattle.io/v1", "kind":"HelmChartConfig",
                 "metadata":{"name":"velero","namespace":"kube-system"},
-                "spec":{"values":values}
+                "spec":{"values":{"configuration":{"backupStorageLocation":locations}}}
             }))
         };
-        let explicit = json!({"configuration":{"backupStorageLocation":[{"name":"default","bucket":"backups"}]}});
-        for owner in [
-            config(explicit),
-            config(Value::Object(migrated)),
-            object(json!({"apiVersion":"helm.cattle.io/v1","kind":"HelmChart",
-                "metadata":{"name":"velero","namespace":"kube-system","annotations":{"catalog.zeabur.com/inputs":legacy}},
-                "spec":{"targetNamespace":"velero"}})),
-        ] {
-            let cluster = velero(vec![location(), schedule()]);
-            let app = app(&cluster);
-            let (status, planned) = plan(&app, &request).await;
-            assert_eq!(status, StatusCode::OK, "{planned}");
-            cluster.update(|s| {
-                s.served.extend([
-                    ServedResource::readable(
-                        "helm.cattle.io",
-                        "v1",
-                        "helmcharts",
-                        "HelmChart",
-                        true,
-                    ),
-                    ServedResource::readable(
-                        "helm.cattle.io",
-                        "v1",
-                        "helmchartconfigs",
-                        "HelmChartConfig",
-                        true,
-                    ),
-                ]);
-                s.dynamic.push(owner);
-            });
-            let (status, problem) = plan(&app, &request).await;
-            assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-            assert!(
-                problem
-                    .to_string()
-                    .contains("configuration.backupStorageLocation")
-            );
-            let (status, problem) = apply(&app, &request, &planned).await;
-            assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-            assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
-            cluster.update(|s| {
-                s.dynamic.pop();
-                s.dynamic.push(config(
-                    json!({"configuration":{"backupStorageLocation":[]}}),
-                ));
-            });
-            applied(&app, &request).await;
-            let stored = stored(&cluster, "BackupStorageLocation", "default").unwrap();
-            assert_eq!(stored["spec"]["objectStorage"]["bucket"], "other");
-            assert_eq!(
-                stored["spec"]["credential"],
-                json!({"name":"zeabur-backup-credentials","key":"cloud"})
-            );
-        }
+        let cluster = velero(vec![location(), schedule()]);
+        let app = app(&cluster);
+        let (status, planned) = plan(&app, &request).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "helm.cattle.io",
+                "v1",
+                "helmchartconfigs",
+                "HelmChartConfig",
+                true,
+            ));
+            s.dynamic
+                .push(config(json!([{"name":"default","bucket":"backups"}])));
+        });
+        let (status, problem) = plan(&app, &request).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem
+                .to_string()
+                .contains("configuration.backupStorageLocation")
+        );
+        let (status, problem) = apply(&app, &request, &planned).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+        cluster.update(|s| {
+            s.dynamic.pop();
+            s.dynamic.push(config(json!([])));
+        });
+        applied(&app, &request).await;
+        let stored = stored(&cluster, "BackupStorageLocation", "default").unwrap();
+        assert_eq!(stored["spec"]["objectStorage"]["bucket"], "other");
+        assert_eq!(
+            stored["spec"]["credential"],
+            json!({"name":"zeabur-backup-credentials","key":"cloud"})
+        );
     }
 
     #[tokio::test]

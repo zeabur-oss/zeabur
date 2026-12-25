@@ -299,7 +299,7 @@ function problemsOfTheEditor(release: Schemas.ComponentRelease, values: Values) 
 const inputNames = (release: Schemas.ComponentRelease) =>
   Object.keys(release.schema.properties ?? {}).join(", ")
 
-/** The label and description in `locale`, else in English. A catalog before v0.7.20 has no label. */
+/** The label and description in `locale`, else in English. */
 function secretWords(secret: Schemas.ComponentSecret, locale: string) {
   const local = secret.locales?.[locale]
   return {

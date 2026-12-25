@@ -35,7 +35,6 @@ use utoipa::ToSchema;
 use zeabur_catalog_engine::objects::CHART_NAMESPACE;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
-use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -1942,9 +1941,9 @@ async fn compute(
     Ok(computed)
 }
 
-/// The catalog's Velero component can render just one location, named default. Both
-/// explicit settings and migrated inputs live in the same layer. An empty list hands
-/// the retained location to Backups. Recheck on apply before writing even the keys.
+/// The catalog's Velero component can render just one location, named default, from the person's
+/// layer. An empty list hands the retained location to Backups. Recheck on apply before writing
+/// even the keys.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -1984,22 +1983,7 @@ async fn check_location_owner(
                 l.get("name").and_then(Value::as_str).unwrap_or(v::LOCATION) == v::LOCATION
             })
         });
-    let chart = cluster
-        .find::<HelmChart>(namespace, name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                "HelmChart velero",
-                get_read("helm.cattle.io", "helmcharts", namespace, name),
-            )
-        })?;
-    let legacy = chart
-        .as_ref()
-        .and_then(|c| c.metadata.annotations.as_ref())
-        .and_then(|a| a.get(zeabur_catalog::migrate::INPUTS))
-        .is_some_and(|inputs| zeabur_catalog::migrate::has_velero_location(inputs));
-    if configured || legacy {
+    if configured {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
             "The Velero component manages the default backup location. Change the destination in its settings, or set configuration.backupStorageLocation to [] there, wait for Helm to finish, then try again in Backups.",

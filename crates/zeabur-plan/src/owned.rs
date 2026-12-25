@@ -22,12 +22,11 @@
 //!   labelled `templates.zeabur.com/template`, and the `<route>-tls` certificate Secret of such a
 //!   route. The label is in the object, so YAML exported from Zeabur and applied again with
 //!   `kubectl` or a GitOps tool keeps it. `app.kubernetes.io/name` alone does not count: other
-//!   tools and hand-written YAML write it too. An older object Zeabur made before it wrote
-//!   `zeabur.com/service`, and a route named `<service>-<host>` without the label, are offered but
-//!   not chosen by default, as is any other offered object: the graph cannot see an app that reads
-//!   it through the Kubernetes API. A PersistentVolumeClaim, which holds data, is never chosen by
-//!   default. A delete change can name the objects to take (`with`); an offered object not chosen
-//!   stays, named with [`KeptReason::NotSelected`].
+//!   tools and hand-written YAML write it too. An object without `zeabur.com/service`, such as a
+//!   route named `<service>-<host>`, is offered but not chosen by default: the graph cannot see an
+//!   app that reads it through the Kubernetes API. A PersistentVolumeClaim, which holds data, is
+//!   never chosen by default. A delete change can name the objects to take (`with`); an offered
+//!   object not chosen stays, named with [`KeptReason::NotSelected`].
 
 use std::collections::BTreeSet;
 

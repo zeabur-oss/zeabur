@@ -1,6 +1,6 @@
 //! A template's README as a small tree the web shows with its own components.
 //!
-//! Each catalog release from v0.6.3 on holds `templates/<id>/README.md`, `README.zh-TW.md` and
+//! Zeabur Catalog holds `templates/<id>/README.md`, `README.zh-TW.md` and
 //! `README.zh-CN.md`, and lists the languages in the template file's `readmes`. [`parse`] reads
 //! CommonMark into [`Block`]s and keeps only headings, paragraphs, lists, code blocks, inline
 //! code, emphasis, strong text, http and https links and line breaks. Raw HTML and images are

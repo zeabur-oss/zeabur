@@ -22,7 +22,6 @@ pub mod install;
 pub mod installed;
 mod kube_version;
 pub mod measured;
-pub mod migrate;
 pub mod readme;
 pub mod templates;
 pub mod versions;

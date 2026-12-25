@@ -388,15 +388,6 @@ mod tests {
         assert_ne!(other.name(), first.id.name());
         assert!(Revision::decode(&bytes, &other, 1, &checksum(&bytes)).is_err());
     }
-    /// An index an earlier version left waiting for an answer no longer blocks an upgrade.
-    #[test]
-    fn an_index_left_unfinished_reads_as_its_active_revision() {
-        let index: Index = serde_json::from_value(
-            json!({"active": 1, "latest": 2, "pending": "digest-2", "history": {"1": "digest-1"}}),
-        )
-        .unwrap();
-        assert_eq!((index.active, index.history.len()), (1, 1));
-    }
     #[test]
     fn rollback_requires_the_same_inventory_and_creates_a_new_revision() {
         let saved = Revision::new(identity(), 1, base("1"), Overlay::new(), None).unwrap();

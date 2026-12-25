@@ -287,7 +287,7 @@ impl Catalog {
     }
 
     /// The README of the template `id` of `snapshot` in `wanted`, else in English, with the
-    /// language it is in; `None` when the release has neither, as releases before v0.6.3.
+    /// language it is in; `None` when it has neither.
     /// Each one is read once per catalog release.
     ///
     /// # Errors

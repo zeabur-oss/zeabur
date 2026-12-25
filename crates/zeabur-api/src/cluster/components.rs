@@ -45,10 +45,9 @@
 //! [ssa]. The apply of the layer is forced: when the person saves a value at a key that `kubectl`
 //! set, the person's value replaces it. kube-apiserver tracks each key of `spec.values`, so a key
 //! that the person removes from the layer goes, and the other keys of its map stay. A key that
-//! `kubectl` also set stays. The layer is written only when the plan changes it: a given layer, a
-//! generated value, or the move of the old `catalog.zeabur.com/inputs` annotation
-//! ([`zeabur_catalog::migrate`]). Secret keys go into Secrets written before the release. A later
-//! plan reads both back, so an upgrade keeps them, and a generated value is never made again. A
+//! `kubectl` also set stays. The layer is written only when the plan changes it: a given layer or
+//! a generated value. Secret keys go into Secrets written before the release. A later plan reads
+//! both back, so an upgrade keeps them, and a generated value is never made again. A
 //! removal deletes the layer's `HelmChartConfig` and leaves the Secrets. A `HelmChart`,
 //! `HelmChartConfig` or Secret that holds other content than the plan's is written again. Zeabur
 //! refuses to write the layer when the cluster's `HelmChartConfig` has no `spec.values`:
@@ -84,7 +83,7 @@ use zeabur_catalog::cluster::{PersonCluster, request, resource_ref, target, to_z
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{InlineRelease, Release};
 use zeabur_catalog::templates::{InputLocale, TemplateInput};
-use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
+use zeabur_catalog::{InstallSource, Installation, zeabur};
 use zeabur_catalog_engine as engine;
 use zeabur_catalog_engine::apply::{ApplyError, ObjectWritten as EngineWritten, apply_next};
 use zeabur_catalog_engine::cluster::{
@@ -602,7 +601,7 @@ pub struct ComponentSecret {
     pub key: String,
     /// What it is, in English, from the catalog.
     pub description: String,
-    /// A short name for the field, in English. A catalog before v0.7.20 has none.
+    /// A short name for the field, in English, when the catalog has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The label and description in other languages.
@@ -1098,7 +1097,7 @@ impl World {
             &self.facts,
             &self.labels,
             &self.extra,
-            &moved,
+            &|_, _, _, _| None,
             self.now,
         );
         let action = match request.action {
@@ -1173,19 +1172,6 @@ impl World {
         }
         Ok(Planned { view, plan })
     }
-}
-
-/// Moves the values an earlier Zeabur kept in the `catalog.zeabur.com/inputs` annotation of a
-/// `HelmChart` into the person's layer ([`migrate`]).
-#[expect(clippy::disallowed_types, reason = "chart values of any chart's shape")]
-fn moved(
-    file: &ComponentFile,
-    release: &str,
-    chart: &ObjectMeta,
-    layer: &Map<String, Value>,
-) -> Option<Map<String, Value>> {
-    let annotation = chart.annotations.as_ref()?.get(migrate::INPUTS)?;
-    Some(migrate::layer(file, release, annotation, layer.clone()))
 }
 
 /// The fields other managers own with other values at the places that the pending steps of
