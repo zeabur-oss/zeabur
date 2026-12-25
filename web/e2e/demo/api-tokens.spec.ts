@@ -1,4 +1,14 @@
+import type { Page } from "@playwright/test"
+
+import type { MembersView } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
+
+/** The token as the server has it; undefined when there is none. */
+async function stored(page: Page, name: string) {
+  const { apiTokens } = (await (await page.request.get("/api/v1/members")).json()) as MembersView
+  if ("error" in apiTokens) throw new Error(JSON.stringify(apiTokens.error))
+  return apiTokens.items.find((token) => token.name === name)
+}
 
 test.beforeEach(async ({ page }) => {
   // The demo's time: later, every token in it has expired.
@@ -59,6 +69,23 @@ test("taking a project from a token says what its programs lose", async ({ page 
   await page.getByRole("option", { name: "No access" }).click()
   await token.getByRole("button", { name: "Review changes" }).click()
   await expect(token).toContainText("backup-bot loses access to billing now")
+  await token.getByRole("button", { name: "Save access" }).click()
+  await expect(token).toHaveCount(0)
+  expect((await stored(page, "backup-bot"))?.projects).toEqual([])
+})
+
+test("a deleted token is gone", async ({ page }) => {
+  await page.getByRole("button", { name: "backup-bot" }).click()
+  await page
+    .getByRole("dialog", { name: "backup-bot" })
+    .getByRole("button", { name: "Delete token" })
+    .click()
+  await page
+    .getByRole("dialog", { name: "Delete backup-bot" })
+    .getByRole("button", { name: "Delete token" })
+    .click()
+  await expect(page.getByRole("main").getByRole("button", { name: "backup-bot" })).toHaveCount(0)
+  expect(await stored(page, "backup-bot")).toBeUndefined()
 })
 
 test("the tokens open for a person who may not read the members", async ({ page }) => {

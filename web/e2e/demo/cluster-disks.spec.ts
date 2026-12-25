@@ -1,3 +1,4 @@
+import type { ClusterClaimList } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
 
 test("from a full server's warning, its disks are one click away", async ({ page }) => {
@@ -9,7 +10,7 @@ test("from a full server's warning, its disks are one click away", async ({ page
   await expect(table.getByRole("row", { name: /redis/ })).toHaveCount(0)
 })
 
-test("every disk is in one table, and one nothing uses can be deleted", async ({ page }) => {
+test("every disk is in one table, and one nothing uses is deleted", async ({ page }) => {
   await page.goto("/cluster/disks")
   const main = page.getByRole("main")
   const table = main.getByRole("table")
@@ -30,7 +31,14 @@ test("every disk is in one table, and one nothing uses can be deleted", async ({
   const confirm = page.getByRole("dialog", { name: "Delete old-uploads" })
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeDisabled()
   await confirm.getByRole("checkbox").check()
-  await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeEnabled()
+  await confirm.getByRole("button", { name: "Delete disk" }).click()
+  await expect(table.getByRole("row", { name: /old-uploads/ })).toHaveCount(0)
+  const { items } = (await (
+    await page.request.get("/api/v1/cluster/claims")
+  ).json()) as ClusterClaimList
+  const shop = items.filter((claim) => claim.namespace === "shop").map((claim) => claim.name)
+  expect(shop).toContain("data-redis-0")
+  expect(shop).not.toContain("old-uploads")
 })
 
 test("a list that misses disks says so", async ({ page }) => {
