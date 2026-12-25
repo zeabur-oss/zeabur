@@ -1014,9 +1014,8 @@ pub fn opened_without(input: Input<'_>, name: &str) -> Opened {
     }
 }
 
-/// The policies that keep every connection from the internet off service `id`; `None` when no
-/// policy isolates it for ingress, one may admit such a connection, or `id` is not a service of
-/// `input`.
+/// The policies that keep every connection from the internet off the pods with `labels`; `None`
+/// when no policy isolates them for ingress, or one may admit such a connection.
 ///
 /// A connection to a `LoadBalancer` port comes from outside the cluster's pods or, through k3s
 /// `ServiceLB`, from a pod in `kube-system` [k3s-servicelb]. So a rule admits it when it has no
@@ -1025,8 +1024,7 @@ pub fn opened_without(input: Input<'_>, name: &str) -> Opened {
 ///
 /// [k3s-servicelb]: https://docs.k3s.io/networking/networking-services#how-the-service-lb-works
 #[must_use]
-pub fn blocks_internet(input: Input<'_>, id: &str) -> Option<Vec<String>> {
-    let workload = input.workloads.iter().find(|w| w.id == id)?;
+pub fn blocks_internet(input: Input<'_>, labels: &BTreeMap<String, String>) -> Option<Vec<String>> {
     let policies = policies(input.policies);
     let kube_system = Pod {
         namespace: "kube-system",
@@ -1036,7 +1034,7 @@ pub fn blocks_internet(input: Input<'_>, id: &str) -> Option<Vec<String>> {
     };
     let isolating: Vec<&NetworkPolicy> = policies
         .iter()
-        .filter(|p| types(p).0 && selects(p, &workload.labels))
+        .filter(|p| types(p).0 && selects(p, labels))
         .collect();
     if isolating.is_empty() {
         return None;
@@ -1279,7 +1277,7 @@ fn cuts(
         (
             "published",
             open.iter().any(|w| {
-                exposed.published.contains(&w.id) && blocks_internet(applied, &w.id).is_some()
+                exposed.published.contains(&w.id) && blocks_internet(applied, &w.labels).is_some()
             }),
         ),
         (
@@ -1500,7 +1498,7 @@ mod tests {
                     connections: &[],
                     namespaces: &[],
                 },
-                &workloads[0].id,
+                &workloads[0].labels,
             )
         };
         let isolated = [object(serde_json::to_value(isolate.object).unwrap())];
@@ -1652,11 +1650,11 @@ mod tests {
         let workloads = [workload("db", "db")];
         let applied = [project_policy("shop")];
         assert_eq!(
-            blocks_internet(input(&workloads, &applied, &[]), &workloads[0].id),
+            blocks_internet(input(&workloads, &applied, &[]), &workloads[0].labels),
             None
         );
         let isolated = [deny("deny-db", &json!({"matchLabels": {"app": "db"}}))];
-        assert!(blocks_internet(input(&workloads, &isolated, &[]), &workloads[0].id).is_some());
+        assert!(blocks_internet(input(&workloads, &isolated, &[]), &workloads[0].labels).is_some());
     }
 
     #[test]

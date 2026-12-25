@@ -123,6 +123,21 @@ pub struct OpenedPort {
     pub service: String,
     /// Its port.
     pub port: i32,
+    /// The addresses it admits, when it names some; absent when it admits any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<PortSources>,
+}
+
+/// The addresses a public port names in `spec.loadBalancerSourceRanges`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PortSources {
+    /// The CIDR ranges.
+    pub ranges: Vec<String>,
+    /// Whether kube-proxy keeps every other address out. `false` when one may get in: through a
+    /// node port, an address kube-proxy does not check, or an IP family without a range.
+    pub enforced: bool,
 }
 
 /// An Ingress or a Gateway API `HTTPRoute` routing to workloads' Services: how they are reached

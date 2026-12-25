@@ -42,6 +42,7 @@ use zeabur_kube::DynamicObject;
 
 use self::crd::{MongoDBCommunity, MongoDBCommunitySpec, Phase};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State};
+use crate::internet::{Internet, NotOffered};
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
@@ -226,6 +227,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
             password_key: "password".to_owned(),
             options: Some(options),
         },
+        internet: Internet::refused(NotOffered::Unmanaged),
         app: user,
         backups: Backups::default(),
         backup_abilities: None,

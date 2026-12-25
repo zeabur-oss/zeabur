@@ -2323,6 +2323,8 @@ export const zhTW: Messages = {
   "confirm.publicPort": (port, name) => `把 ${name} 的連接埠 ${port} 開放到網際網路。`,
   "confirm.publicPortExternal": (port, name, external) =>
     `把 ${name} 的連接埠 ${port} 開放到網際網路，外部連接埠是 ${external}。`,
+  "confirm.publicPortLimited": (port, name, list) =>
+    `只有 ${list} 能從網際網路連線到 ${name}，連接埠是 ${port}。`,
   "confirm.publicPortOff": (port, name) =>
     `關閉 ${name} 的連接埠 ${port}，叢集外的用戶端將無法再連線。`,
   "confirm.envImportOff": (kind, name, service) =>
@@ -4419,6 +4421,23 @@ export const zhTW: Messages = {
     `此專案中已有其他服務開放連接埠 ${p.port}。`,
   "sentence.problem.publicPort.fix.portTaken": () =>
     "請先在該服務關閉此連接埠，或改為開放其他連接埠。",
+  "sentence.problem.summary.publicPort.otherFamily": (p) =>
+    `這裡的對外位址是 ${p.families}，填寫另一種版本的 IP 不會有作用。`,
+  "sentence.problem.publicPort.fix.otherFamily": () => "移除另一種版本的 IP。",
+  "sentence.problem.summary.publicPort.rangesIgnored": () =>
+    "這個叢集可能會讓其他 IP 連線，所以沒有開放連接埠。",
+  "sentence.problem.publicPort.fix.rangesIgnored": () =>
+    "在雲端供應商的防火牆限制 IP，這裡的清單留空。",
+  "sentence.problem.summary.publicPort.anyAddress": (p) => `${p.range} 會讓任何 IP 連線。`,
+  "sentence.problem.publicPort.fix.anyAddress": () => "移除這個範圍。要允許任何 IP，請把清單留空。",
+  "sentence.problem.summary.internet.notItsPort": (p) =>
+    `${p.name} 不是用這個連接埠連線。請重新整理頁面，再試一次。`,
+  "sentence.problem.summary.internet.noPassword": (p) => `${p.name} 沒有密碼，不能開放到網際網路。`,
+  "sentence.problem.summary.internet.severalMembers": (p) =>
+    `${p.name} 有多個副本，不能開放到網際網路。`,
+  "sentence.problem.summary.internet.unmanaged": (p) => `${p.name} 由其他工具管理，請在那裡開放。`,
+  "sentence.problem.summary.internet.unread": (p) =>
+    `無法讀取 ${p.name} 的設定，不能開放到網際網路。`,
   "sentence.problem.summary.publicPort.notPublic": (p) => `連接埠 ${p.port} 沒有對網際網路開放。`,
   "sentence.problem.publicPort.fix.notPublic": () => "請重新整理頁面，此連接埠可能已經關閉。",
   "sentence.problem.summary.bad-request": () => "此請求無效。",
@@ -4952,6 +4971,42 @@ export const zhTW: Messages = {
   "domainPages.default.gatewayTimeout": (project) => `${project} 回應逾時`,
   "domainPages.default.later": "我們很快就回來。",
   "domainPages.default.retry": "請過幾分鐘再試一次。",
+  "internet.title": "從網際網路連線",
+  "internet.address": "對外位址",
+  "internet.closed": "沒有開放",
+  "internet.closedNote": "目前只有叢集內的服務，以及透過 kubectl 的電腦能連線。",
+  "internet.open": "開放連線",
+  "internet.edit": "編輯",
+  "internet.formTitle": (name) => `從網際網路連線到 ${name}`,
+  "internet.closeTitle": (name) => `關閉 ${name} 的對外連線`,
+  "internet.anyone": "任何人都能嘗試連線",
+  "internet.only.password": "只有密碼保護資料。",
+  "internet.only.accessKey": "只有存取金鑰保護檔案。",
+  "internet.suggestLimit": "建議只允許固定的 IP。",
+  "internet.noLimit": "這個叢集不一定擋得住其他 IP，要限制 IP 請用雲端供應商的防火牆。",
+  "internet.plain": "連線沒有加密",
+  "internet.plainNote": "連線沒有加密，資料在傳輸途中可能被別人看到。",
+  "internet.plainRisk": "資料在傳輸途中可能被別人看到。",
+  "internet.external": "對外連接埠",
+  "internet.ranges": "允許的 IP",
+  "internet.rangesHint": "每行一個，例如 198.51.100.7 或 198.51.100.0/24。留空表示任何 IP。",
+  "internet.allowed": "允許連線",
+  "internet.anyIp": "任何 IP",
+  "internet.notEnforced": "其他 IP 也可能連得進來。",
+  "internet.close": "關閉對外連線",
+  "internet.closeNote": "叢集內的服務不受影響。",
+  "internet.nodePort": (port) =>
+    `負載平衡器還沒有分配位址。在那之前，請連到伺服器的連接埠 ${port}，防火牆也要允許這個連接埠。`,
+  "internet.waiting": "正在等待負載平衡器分配位址。",
+  "internet.waitingLimited":
+    "正在等待負載平衡器分配位址，在那之前無法連線。叢集沒有負載平衡器時，只能允許任何 IP。",
+  "internet.refused.password": "請先設定密碼。沒有密碼時開放，任何人都能讀取和修改資料。",
+  "internet.refused.accessKey": "請先新增存取金鑰。沒有金鑰時開放，任何人都能讀取和修改檔案。",
+  "internet.refused.severalMembers": "有多個副本時不能開放，因為同一個位址不一定會連到主要副本。",
+  "internet.unprotected.password":
+    "沒有密碼，任何人都能讀取和修改資料。請設定密碼，或關閉對外連線。",
+  "internet.unprotected.accessKey":
+    "沒有存取金鑰，任何人都能讀取和修改檔案。請新增金鑰，或關閉對外連線。",
   "ports.about": "叢集外的用戶端不經網域，直接連到連接埠。適合不走 HTTP 的服務，例如資料庫。",
   "ports.open": "開放連接埠",
   "ports.waiting": (port) => `連接埠 ${port} 正在等待負載平衡器分配位址。`,
@@ -5024,6 +5079,7 @@ export const zhTW: Messages = {
   "warn.permanentRedirect": (host) =>
     `瀏覽器會記住永久轉址。即使之後取消，造訪過 ${host} 的訪客在清除快取前，仍會轉到原本設定的目的地。`,
   "warn.publicDatabase": (name) => `${name} 是資料庫：面對網際網路，只剩資料庫自己的密碼保護資料。`,
+  "warn.publicStore": (name) => `面對網際網路，只有存取金鑰保護 ${name} 的檔案。`,
   "warn.publicPortBlocked": (port, policies) =>
     `連接埠 ${port} 不會有回應：連線規則 ${policies} 不允許來自網際網路的連線。請在此規則中加入一條 ingress 規則，允許連接埠 ${port} 的 ipBlock 0.0.0.0/0。`,
   "warn.publicPort": (port) =>

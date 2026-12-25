@@ -2585,6 +2585,8 @@ export const en = {
     `Open port ${port} of ${name} to the internet.`,
   "confirm.publicPortExternal": (port: number, name: string, external: number) =>
     `Open port ${port} of ${name} to the internet through external port ${external}.`,
+  "confirm.publicPortLimited": (port: number, name: string, list: string) =>
+    `Only ${list} can connect to ${name} from the internet, on port ${port}.`,
   "confirm.publicPortOff": (port: number, name: string) =>
     `Close port ${port} of ${name}. Clients outside the cluster can no longer connect to it.`,
   "confirm.envImportOff": (kind: string, name: string, service: string) =>
@@ -4878,6 +4880,27 @@ export const en = {
     `Another service in this project already has port ${p.port} open.`,
   "sentence.problem.publicPort.fix.portTaken": () =>
     "Close the port there first, or open a different one.",
+  "sentence.problem.summary.publicPort.otherFamily": (p: P) =>
+    `Outside addresses here are ${p.families}, so an address of another IP version has no effect.`,
+  "sentence.problem.publicPort.fix.otherFamily": () => "Remove the addresses of the other version.",
+  "sentence.problem.summary.publicPort.rangesIgnored": () =>
+    "This cluster may let other IP addresses in, so the port wasn't opened.",
+  "sentence.problem.publicPort.fix.rangesIgnored": () =>
+    "Limit the addresses in your cloud provider's firewall, and leave the list here empty.",
+  "sentence.problem.summary.publicPort.anyAddress": (p: P) =>
+    `${p.range} lets every IP address connect.`,
+  "sentence.problem.publicPort.fix.anyAddress": () =>
+    "Remove it. To allow any IP address, leave the list empty.",
+  "sentence.problem.summary.internet.notItsPort": (p: P) =>
+    `${p.name} isn't reached at this port. Reload the page and try again.`,
+  "sentence.problem.summary.internet.noPassword": (p: P) =>
+    `${p.name} has no password, so it can't be opened to the internet.`,
+  "sentence.problem.summary.internet.severalMembers": (p: P) =>
+    `${p.name} has several replicas, so it can't be opened to the internet.`,
+  "sentence.problem.summary.internet.unmanaged": (p: P) =>
+    `Another tool manages ${p.name}. Open it there.`,
+  "sentence.problem.summary.internet.unread": (p: P) =>
+    `The settings of ${p.name} can't be read, so it can't be opened to the internet.`,
   "sentence.problem.summary.publicPort.notPublic": (p: P) =>
     `Port ${p.port} isn't open to the internet.`,
   "sentence.problem.publicPort.fix.notPublic": () => "Reload the page: it may already be closed.",
@@ -5458,6 +5481,47 @@ export const en = {
   "domainPages.default.gatewayTimeout": (project: string) => `${project} took too long to respond`,
   "domainPages.default.later": "We'll be back soon.",
   "domainPages.default.retry": "Try again in a few minutes.",
+  "internet.title": "From the internet",
+  "internet.address": "Internet address",
+  "internet.closed": "Not open",
+  "internet.closedNote": "Only services in the cluster and computers with kubectl can connect.",
+  "internet.open": "Open to the internet",
+  "internet.edit": "Edit",
+  "internet.formTitle": (name: string) => `Connect to ${name} from the internet`,
+  "internet.closeTitle": (name: string) => `Close ${name} to the internet`,
+  "internet.anyone": "Anyone can try to connect",
+  "internet.only.password": "Only the password protects the data.",
+  "internet.only.accessKey": "Only the access keys protect the files.",
+  "internet.suggestLimit": " Allow only fixed IP addresses if you can.",
+  "internet.noLimit":
+    " This cluster can't reliably limit IP addresses; use your cloud provider's firewall for that.",
+  "internet.plain": "The connection isn't encrypted",
+  "internet.plainNote": "The connection isn't encrypted, so others on the way may read the data.",
+  "internet.plainRisk": "Others on the way may read the data.",
+  "internet.external": "External port",
+  "internet.ranges": "Allowed IP addresses",
+  "internet.rangesHint":
+    "One per line, such as 198.51.100.7 or 198.51.100.0/24. Leave empty for any IP address.",
+  "internet.allowed": "Who can connect",
+  "internet.anyIp": "Any IP address",
+  "internet.notEnforced": "Other IP addresses may get in too.",
+  "internet.close": "Close to the internet",
+  "internet.closeNote": "Services in the cluster stay connected.",
+  "internet.nodePort": (port: number) =>
+    `The load balancer hasn't given an address. Until it does, connect to port ${port} of the servers, which their firewall must allow.`,
+  "internet.waiting": "Waiting for an address from the load balancer.",
+  "internet.waitingLimited":
+    "Waiting for an address from the load balancer; nobody can connect until then. A cluster without a load balancer works only with any IP address allowed.",
+  "internet.refused.password":
+    "Set a password first: without one, anyone could read and change the data.",
+  "internet.refused.accessKey":
+    "Create an access key first: without one, anyone could read and change the files.",
+  "internet.refused.severalMembers":
+    "Not available with several replicas: one address may not lead to the primary.",
+  "internet.unprotected.password":
+    "There's no password, so anyone can read and change the data. Set a password or close it.",
+  "internet.unprotected.accessKey":
+    "There's no access key, so anyone can read and change the files. Create one or close it.",
   "ports.about":
     "Clients outside the cluster connect straight to a port, without a domain. For services that don't speak HTTP, such as a database.",
   "ports.open": "Open a port",
@@ -5539,6 +5603,8 @@ export const en = {
     `Browsers remember a permanent redirect: if you remove it later, earlier visitors of ${host} still go to the old target until they clear their cache.`,
   "warn.publicDatabase": (name: string) =>
     `${name} is a database: its own password is all that protects its data from the internet.`,
+  "warn.publicStore": (name: string) =>
+    `Only the access keys of ${name} protect its files from the internet.`,
   "warn.publicPortBlocked": (port: number, policies: string) =>
     `Port ${port} will not answer: connection rule ${policies} lets nothing from the internet in. Add an ingress rule with ipBlock 0.0.0.0/0 on port ${port} to it.`,
   "warn.publicPort": (port: number) =>

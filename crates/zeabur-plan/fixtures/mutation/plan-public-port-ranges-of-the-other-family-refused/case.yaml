@@ -1,0 +1,11 @@
+description: "kube-proxy ignores IPv6 ranges on an IPv4 Service and would let everyone in."
+operation: mutation.plan
+params:
+  sourceRanges: true
+  request:
+    changes:
+      - op: publicPort
+        root: {resource: {group: postgresql.cnpg.io, version: v1, resource: clusters}, name: pg}
+        service: pg-rw
+        port: 5432
+        sourceRanges: ["2001:db8::/32"]

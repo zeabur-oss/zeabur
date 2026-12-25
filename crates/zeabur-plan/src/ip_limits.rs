@@ -111,7 +111,7 @@ pub(crate) fn policy_read(change: &Change) -> Option<(ResourceRef, String)> {
 
 /// Each address of `given` as an IP address or a CIDR range, lower case, once. With `ranges`, an
 /// address alone becomes a range of one address, as `ipBlock` asks.
-fn checked(given: &[String], ranges: bool) -> Result<Vec<String>, PlanError> {
+pub(crate) fn checked(given: &[String], ranges: bool) -> Result<Vec<String>, PlanError> {
     let mut out: Vec<String> = Vec::new();
     for entry in given {
         let entry = entry.trim().to_ascii_lowercase();

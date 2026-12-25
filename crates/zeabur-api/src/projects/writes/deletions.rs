@@ -8,7 +8,7 @@ use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeSpec;
 use zeabur_model::WorkloadRef;
 use zeabur_plan::json::read_at;
-use zeabur_plan::{Change, Fetched, PlanRequest, Write};
+use zeabur_plan::{Change, Fetched, PlanRequest, PortOwner, Write};
 
 use super::ReviewedWrite;
 use crate::error::ApiError;
@@ -330,19 +330,42 @@ pub(super) async fn public_ports_blocked(
     Ok(opened
         .into_iter()
         .filter_map(|public| {
-            let id = zeabur_model::id::service(
-                &snapshot.namespace,
-                public.workload.kind,
-                &public.workload.name,
-            );
-            let policies = zeabur_modules::network_policy::blocks_internet(facts.input(), &id)?;
+            let labels = match &public.owner {
+                PortOwner::Workload { workload } => {
+                    let id = zeabur_model::id::service(
+                        &snapshot.namespace,
+                        workload.kind,
+                        &workload.name,
+                    );
+                    &facts.workloads.iter().find(|w| w.id == id)?.labels
+                }
+                PortOwner::Root { .. } => pod_labels(snapshot, &public.service)?,
+            };
+            let policies = zeabur_modules::network_policy::blocks_internet(facts.input(), labels)?;
             Some(zeabur_plan::Warning::PublicPortBlocked {
-                workload: public.workload.clone(),
+                owner: public.owner.clone(),
                 port: public.port,
                 policies,
             })
         })
         .collect())
+}
+
+/// The labels of a pod that Service `name` selects; `None` when it selects none now.
+fn pod_labels<'s>(
+    snapshot: &'s zeabur_graph::Snapshot,
+    name: &str,
+) -> Option<&'s BTreeMap<String, String>> {
+    let service = snapshot
+        .services
+        .iter()
+        .find(|s| s.metadata.name.as_deref() == Some(name))?;
+    let selector = service.spec.as_ref()?.selector.as_ref()?;
+    snapshot
+        .pods
+        .iter()
+        .filter_map(|pod| pod.metadata.labels.as_ref())
+        .find(|labels| selector.iter().all(|(k, v)| labels.get(k) == Some(v)))
 }
 
 #[cfg(test)]

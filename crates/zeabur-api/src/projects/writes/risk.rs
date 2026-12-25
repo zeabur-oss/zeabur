@@ -182,7 +182,9 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
             high(RiskReason::IsolatesProject)
         }
         Change::EgressLimit(limit) if limit.enabled => high(RiskReason::Isolates),
-        Change::PublicPort(port) if !port.remove => high(RiskReason::OpensPort),
+        Change::PublicPort(port) if !port.remove && port.source_ranges.is_empty() => {
+            high(RiskReason::OpensPort)
+        }
         Change::Rollback { .. } => high(RiskReason::Rollback),
         Change::ExpandVolume { .. }
         | Change::EditMount { .. }
@@ -454,6 +456,11 @@ mod tests {
             [RiskReason::OpensPort]
         );
         assert_eq!(weigh(&[port(true)], &[]).level, RiskLevel::Normal);
+        let limited = change(
+            json!({"op": "publicPort", "workload": workload(), "service": "api",
+            "port": 5432, "sourceRanges": ["198.51.100.7"]}),
+        );
+        assert_eq!(weigh(&[limited], &[]).level, RiskLevel::Normal);
         let egress = |enabled: bool| {
             change(
                 json!({"op": "egressLimit", "workload": workload(), "enabled": enabled,

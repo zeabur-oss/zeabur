@@ -58,6 +58,9 @@ pub struct Replset {
     pub name: Option<String>,
     /// How many members it has.
     pub size: i64,
+    /// Settings added to `mongod.conf`, as YAML.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configuration: Option<String>,
     /// Where each member's data lives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_spec: Option<VolumeSpec>,

@@ -1,10 +1,12 @@
 // Everything a service or a person needs to connect to a database.
 import { CopyButton } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
+import { InternetAccess } from "@/routes/store/internet-access"
 import { FactValue, OverviewFact } from "@/components/overview-card"
 import { Mono } from "@/components/reveal"
 import { useT } from "@/i18n"
-import type { Database } from "@/model/databases"
+import { databaseAddress, type Database } from "@/model/databases"
+import { storeTitle } from "@/model/rename"
 import { Outside } from "@/routes/database/outside"
 import { Group } from "@/routes/service/group"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
@@ -20,8 +22,9 @@ export function ConnectionDrawer({
   database: Database
   /** Unset while only its Secret names it. */
   username?: string
-  /** With the password once the person asked for it. */
-  uri: string
+  /** The connection string, with the password once the person asked for it; `at` replaces where
+   * it connects to. */
+  uri: (at?: { host: string; port: number; options?: string }) => string
   onClose: () => void
 }) {
   const t = useT()
@@ -46,7 +49,7 @@ export function ConnectionDrawer({
               value={name}
               instead={database.engine === "mysql" ? t("db.noDatabase") : undefined}
             />
-            <Detail label={t("db.uri")} value={uri} />
+            <Detail label={t("db.uri")} value={uri()} />
           </dl>
         </Group>
         <Group id="db-services" title={t("db.connect")}>
@@ -55,6 +58,15 @@ export function ConnectionDrawer({
           </div>
         </Group>
         <Outside project={project} database={database} />
+        <InternetAccess
+          project={project}
+          root={databaseAddress(database)}
+          title={storeTitle(database)}
+          inside={c}
+          internet={database.internet}
+          secret="password"
+          uri={{ label: t("db.uri"), of: (address, options) => uri({ ...address, options }) }}
+        />
       </div>
     </Drawer>
   )

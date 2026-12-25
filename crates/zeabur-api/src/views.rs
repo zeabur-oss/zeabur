@@ -90,6 +90,9 @@ pub struct Cluster {
     /// The distribution, when the version names one: `k3s`, `rke2` or `kubesolo`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub distribution: Option<String>,
+    /// Whether a public port can be limited to the IP addresses a person names. `false` where the
+    /// load balancer may ignore them.
+    pub limits_port_sources: bool,
     /// How a new service's public URL is made.
     pub domains: crate::settings::DomainSettings,
     /// Where a service deployed from Git keeps its images.

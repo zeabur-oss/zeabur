@@ -41,6 +41,7 @@ use zeabur_model::{Health, Provenance, ServiceStatus, Status as ApiStatus};
 
 use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
 use crate::databases::{self, Connection, State};
+use crate::internet::{Internet, NotOffered};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 #[expect(
@@ -244,6 +245,8 @@ pub struct ObjectStorage {
     /// store has an access key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connection: Option<Connection>,
+    /// Whether its S3 endpoint can be opened to the internet.
+    pub internet: Internet,
     /// The access key services use; absent when the store has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access_key: Option<AccessKey>,
@@ -881,6 +884,12 @@ pub fn object_storage(
     } else {
         None
     };
+    // Without an access key, the gateway lets everyone in.
+    let internet = connection
+        .as_ref()
+        .map_or(Internet::refused(NotOffered::NoPassword), |connection| {
+            Internet::offered(connection, None, false)
+        });
     let message = (state != State::Ready)
         .then(|| ready_message(&listed))
         .flatten();
@@ -905,6 +914,7 @@ pub fn object_storage(
         storage_class,
         iam: objects,
         connection,
+        internet,
         access_key: key.map(|key| key.shown),
         keys: keys_of(&name, &credentials, &located, &gaps.shown),
         buckets: rows,
@@ -949,6 +959,7 @@ impl ObjectStorage {
             storage_class: None,
             iam: Vec::new(),
             connection: None,
+            internet: Internet::refused(NotOffered::Unread),
             access_key: None,
             keys: Vec::new(),
             buckets: Vec::new(),

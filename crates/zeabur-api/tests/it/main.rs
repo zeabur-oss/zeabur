@@ -41,6 +41,7 @@ mod git_inspect;
 mod github_app;
 mod head;
 mod images;
+mod internet;
 mod log_history;
 mod maintenance;
 mod members;

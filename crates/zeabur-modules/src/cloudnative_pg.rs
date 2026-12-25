@@ -43,6 +43,8 @@
 //! the time as `recoveryTarget.targetTime` in RFC 3339, and CloudNativePG picks the newest backup
 //! that ended before it [cnpg-recovery].
 //!
+//! [pg-hba]: https://www.postgresql.org/docs/18/auth-pg-hba-conf.html
+//! [cnpg-tls]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.31.0/docs/src/ssl_connections.md
 //! [cnpg-api]: https://cloudnative-pg.io/docs/devel/cloudnative-pg.v1
 //! [cnpg-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/backup_types.go
 //! [cnpg-cluster-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/api/v1/cluster_types.go
@@ -78,6 +80,7 @@ use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
 };
+use crate::internet::{Internet, NotOffered};
 use crate::{Module, Read, filled, try_parsed};
 
 /// The `apiVersion` of CloudNativePG's kinds, named in a gap.
@@ -413,6 +416,21 @@ pub fn store_name(cluster: &str) -> String {
     format!("{cluster}-backups")
 }
 
+/// Whether a rule of the `Cluster` may let someone in without a password. A word `trust` anywhere
+/// in a rule counts, also where it names a database or a user, and so does a file of rules the rule
+/// includes [pg-hba].
+fn trusts_someone(spec: &ClusterSpec) -> bool {
+    let trusts = |word: &str| {
+        let word = word.trim_matches('"');
+        word == "trust" || word.starts_with("include")
+    };
+    spec.postgresql.as_ref().is_some_and(|p| {
+        p.pg_hba
+            .iter()
+            .any(|rule| rule.split_whitespace().any(trusts))
+    })
+}
+
 /// Only the Secret CloudNativePG makes has `uri` and the other keys a service reads.
 fn app_user(name: &str, own: Option<&str>, username: &str, database: &str) -> Option<AppUser> {
     own.is_none().then(|| AppUser {
@@ -569,6 +587,23 @@ pub fn database(
         &mut backup_errors,
     );
     let archive_failure = archive_failure(conditions, store.as_ref());
+    let connection = Connection {
+        host: format!("{service}.{namespace}.svc"),
+        port: 5432,
+        database: Some(application.database),
+        username: Some(application.username),
+        secret_name: own_secret.unwrap_or_else(|| format!("{name}-app")),
+        username_key: Some("username".to_owned()),
+        password_key: "password".to_owned(),
+        options: None,
+    };
+    let internet = if trusts_someone(spec) {
+        Internet::refused(NotOffered::NoPassword)
+    } else {
+        // The operator gives every server a certificate of its own [cnpg-tls], and libpq's
+        // `require` refuses an unencrypted connection.
+        Internet::offered(&connection, Some("sslmode=require"), true)
+    };
     Ok(Database {
         display_name: databases::display_name(&object.metadata),
         provenance: zeabur_graph::provenance(&object.metadata),
@@ -603,16 +638,8 @@ pub fn database(
         storage_class: storage.and_then(|s| filled(s.storage_class.as_ref())),
         claims: Vec::new(),
         resources: spec.resources.clone(),
-        connection: Connection {
-            host: format!("{service}.{namespace}.svc"),
-            port: 5432,
-            database: Some(application.database),
-            username: Some(application.username),
-            secret_name: own_secret.unwrap_or_else(|| format!("{name}-app")),
-            username_key: Some("username".to_owned()),
-            password_key: "password".to_owned(),
-            options: None,
-        },
+        connection,
+        internet,
         app,
         backups: Backups {
             ready: backup_errors.is_empty()

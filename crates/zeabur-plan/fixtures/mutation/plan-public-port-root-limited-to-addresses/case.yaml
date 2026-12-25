@@ -1,0 +1,11 @@
+description: "With addresses, the Service has no node port, where the list would not hold, and keeps to one IP family."
+operation: mutation.plan
+params:
+  sourceRanges: true
+  request:
+    changes:
+      - op: publicPort
+        root: {resource: {group: postgresql.cnpg.io, version: v1, resource: clusters}, name: pg}
+        service: pg-rw
+        port: 5432
+        sourceRanges: ["198.51.100.7", "203.0.113.0/24"]

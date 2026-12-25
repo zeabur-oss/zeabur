@@ -140,6 +140,9 @@ pub struct ClusterInputs<'a> {
     /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
     /// `None` when the nodes could not be read.
     pub node_capacity: Option<NodeCapacity>,
+    /// Whether the cluster keeps every address outside `loadBalancerSourceRanges` out of a public
+    /// port.
+    pub source_ranges: bool,
 }
 
 impl Default for ClusterInputs<'_> {
@@ -152,6 +155,7 @@ impl Default for ClusterInputs<'_> {
             kinds: &[],
             platform_namespaces: false,
             node_capacity: None,
+            source_ranges: false,
         }
     }
 }

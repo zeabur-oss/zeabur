@@ -107,7 +107,7 @@ function accessTab(change: Change, service?: WorkloadRef): [WorkloadRef | undefi
     case "redirect":
       return [service, "networking"]
     case "publicPort":
-      return [change.workload, "networking"]
+      return ["workload" in change ? change.workload : undefined, "networking"]
     default:
       return [undefined, "networking"]
   }

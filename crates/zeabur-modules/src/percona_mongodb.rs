@@ -24,6 +24,9 @@
 //!
 //! [psmdb-cr]: https://docs.percona.com/percona-operator-for-mongodb/operator.html
 //! [psmdb-expose]: https://docs.percona.com/percona-operator-for-mongodb/expose.html
+//! [psmdb-auth]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.24.0/pkg/psmdb/container.go
+//! [mongo-transition]: https://www.mongodb.com/docs/manual/reference/configuration-options/#mongodb-setting-security.transitionToAuth
+//! [mongo-direct]: https://github.com/mongodb/specifications/blob/master/source/uri-options/uri-options.md
 //! [psmdb-users]: https://docs.percona.com/percona-operator-for-mongodb/users.html
 //! [psmdb-backups]: https://docs.percona.com/percona-operator-for-mongodb/backups.html
 
@@ -38,13 +41,15 @@ use zeabur_kube::DynamicObject;
 
 use self::crd::{
     BackupSettings, BackupState, ClusterState, ConditionStatus, ConditionType,
-    PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, Storage, User,
+    PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, Replset,
+    Storage, User,
 };
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, Backups, Connection, Database, Engine, RestoreStage, State, Store,
 };
+use crate::internet::{Internet, NotOffered};
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
@@ -276,6 +281,19 @@ fn backups_of(
     }
 }
 
+/// Whether the replica set's own `mongod.conf` may turn passwords off: the operator then starts
+/// `mongod` without `--auth` [psmdb-auth]. A setting other than `enabled` counts, and so does
+/// `transitionToAuth`, under which `mongod` checks no rights [mongo-transition].
+fn lets_anyone_in(replset: &Replset) -> bool {
+    replset.configuration.as_ref().is_some_and(|conf| {
+        conf.lines().any(|line| {
+            let line = line.split('#').next().unwrap_or_default();
+            line.contains("transitionToAuth")
+                || (line.contains("authorization") && !line.contains("enabled"))
+        })
+    })
+}
+
 /// The first user of `spec.users`. Without `passwordSecretRef` the operator keeps its password in
 /// `<cluster>-custom-user-secret` under the user's name, letters and digits only
 /// (`pkg/controller/perconaservermongodb/custom_users.go`, `pkg/psmdb/secret/secret.go`, v1.23.1).
@@ -383,6 +401,25 @@ pub fn database(
         .and_then(|r| r.volume_spec.as_ref())
         .and_then(|v| v.persistent_volume_claim.as_ref());
     let backups = backups_of(namespace, cluster, &parsed, &name, backups);
+    let connection = Connection {
+        host: format!("{name}-{rs}.{namespace}.svc"),
+        port: 27017,
+        database: Some("admin".to_owned()),
+        username: None,
+        secret_name: secret,
+        username_key: Some("MONGODB_DATABASE_ADMIN_USER".to_owned()),
+        password_key: "MONGODB_DATABASE_ADMIN_PASSWORD".to_owned(),
+        options: Some(format!("replicaSet={rs}")),
+    };
+    let internet = if replset.is_some_and(lets_anyone_in) {
+        Internet::refused(NotOffered::NoPassword)
+    } else if members == 1 {
+        // Without it, a client leaves the address it was given for the member's name in the
+        // cluster [mongo-direct].
+        Internet::offered(&connection, Some("directConnection=true"), false)
+    } else {
+        Internet::refused(NotOffered::SeveralMembers)
+    };
     Ok(Database {
         display_name: databases::display_name(&cluster.metadata),
         provenance: zeabur_graph::provenance(&cluster.metadata),
@@ -419,16 +456,8 @@ pub fn database(
         storage_class: claim.and_then(|c| c.storage_class_name.clone()),
         claims: Vec::new(),
         resources: replset.and_then(|r| r.resources.clone()),
-        connection: Connection {
-            host: format!("{name}-{rs}.{namespace}.svc"),
-            port: 27017,
-            database: Some("admin".to_owned()),
-            username: None,
-            secret_name: secret,
-            username_key: Some("MONGODB_DATABASE_ADMIN_USER".to_owned()),
-            password_key: "MONGODB_DATABASE_ADMIN_PASSWORD".to_owned(),
-            options: Some(format!("replicaSet={rs}")),
-        },
+        connection,
+        internet,
         app: app_user(&spec.users, &name),
         backups,
         backup_abilities: None,

@@ -6,8 +6,8 @@
 //!
 //! Before it restarts a database (`RestartRoot`), the plan checks that its operator restarts on
 //! the restart annotation (`zeabur_modules::databases::DatabaseProvider::restart`). Before it
-//! names one (`SetRootDisplayName`), it checks that Zeabur shows the object as a database or an
-//! object store.
+//! names one (`SetRootDisplayName`) or opens one to the internet (`PublicPort`), it checks that
+//! Zeabur shows the object as a database or an object store.
 
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, DynamicObject};
@@ -16,7 +16,7 @@ use zeabur_modules::databases::{DatabaseProvider, MADE, PROVIDERS};
 use zeabur_modules::seaweedfs::SEAWEEDS;
 use zeabur_plan::json::meta_of;
 use zeabur_plan::made::{DATABASE_LABEL, MadeReads};
-use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
+use zeabur_plan::{Change, Fetched, PlanRequest, PortOwner, PublicPortChange, ResourceRef};
 
 use crate::error::ApiError;
 
@@ -107,7 +107,7 @@ fn fetched(read: &Read, resource: &ResourceRef, object: DynamicObject) -> Option
 }
 
 /// Refuses to restart an object whose operator does not restart on the restart annotation, and to
-/// name one that is neither a database nor an object store.
+/// name or open one that is neither a database nor an object store.
 pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError> {
     for (at, change) in request.changes.iter().enumerate() {
         let refusal = if let Change::RestartRoot { resource, name } = change
@@ -125,6 +125,16 @@ pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError
                 "Zeabur shows no display name for {} {name}: it is neither a database nor an \
                  object store.",
                 resource.resource
+            )
+        } else if let Change::PublicPort(PublicPortChange {
+            owner: PortOwner::Root { root },
+            ..
+        }) = change
+            && !titled(&root.resource)
+        {
+            format!(
+                "Zeabur opens no port of {} {}: it is neither a database nor an object store.",
+                root.resource.resource, root.name
             )
         } else {
             continue;

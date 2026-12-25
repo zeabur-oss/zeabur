@@ -8,6 +8,7 @@ import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, CopyButton, More } from "@/components/bits"
+import { OutsideAddressFact } from "@/routes/store/internet-access"
 import { DiagnosisDrawer, diagnosisKey, NextFix } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
 import {
@@ -278,6 +279,7 @@ function Connection({
           {linked ? <More onClick={() => onOpen(true)}>{t("overview.connection")}</More> : null}
         </FactValue>
       </OverviewFact>
+      <OutsideAddressFact project={project} inside={c} />
       <OverviewFact label={t("db.password")}>
         <FactValue>
           <RevealValue value={password} reveal={revealed} />
@@ -289,7 +291,9 @@ function Connection({
           project={project}
           database={database}
           username={username}
-          uri={connectionUri({ ...database, connection: { ...c, username } }, password)}
+          uri={(at) =>
+            connectionUri({ ...database, connection: { ...c, username, ...at } }, password)
+          }
           onClose={() => onOpen(false)}
         />
       ) : null}

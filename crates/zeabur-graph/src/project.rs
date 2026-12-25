@@ -18,9 +18,9 @@ use zeabur_model::http_route::{
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
-    OpenedPort, PageServer, PodSecurityLevel, ProbeHandler, ProbeSummary, Probes, Project,
-    Provenance, Resource, ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls,
-    RunAs, Service, ServiceRole, WorkloadRef, WorkloadSelector,
+    OpenedPort, PageServer, PodSecurityLevel, PortSources, ProbeHandler, ProbeSummary, Probes,
+    Project, Provenance, Resource, ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule,
+    RouteTls, RunAs, Service, ServiceRole, WorkloadRef, WorkloadSelector,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -69,11 +69,14 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
         .map(|workload| service(snapshot, &attribution, &index, workload, conventions))
         .collect();
     let owned = |owners: Option<&Attribution>| owners.is_some_and(|a| !a.owners.is_empty());
-    let endpoints = snapshot
-        .services
-        .iter()
-        .filter(|o| owned(attribution.of::<KubeService>(name_of(&o.metadata))))
-        .map(endpoint);
+    // A public port is listed whoever its pods belong to: an operator runs a database's pods
+    // without a workload.
+    let endpoints = snapshot.services.iter().filter_map(|o| {
+        let found = endpoint(o);
+        let listed =
+            found.opens.is_some() || owned(attribution.of::<KubeService>(name_of(&o.metadata)));
+        listed.then_some(found)
+    });
     let mut maintained: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (owner, hosts) in snapshot.ingresses.iter().filter_map(crate::maintenance_of) {
         maintained.entry(owner).or_default().extend(hosts);
@@ -257,6 +260,7 @@ pub fn endpoint(object: &KubeService) -> Endpoint {
         .map(|(service, port)| OpenedPort {
             service: service.to_owned(),
             port,
+            sources: port_sources(object),
         });
     Endpoint {
         name: name.to_owned(),
@@ -270,6 +274,47 @@ pub fn endpoint(object: &KubeService) -> Endpoint {
         provenance: provenance(&object.metadata),
         origin: ObjectReference::object("Service", name),
     }
+}
+
+/// The addresses a `LoadBalancer` Service admits, `None` for any.
+///
+/// kube-proxy checks the ranges only on the addresses of the load balancer whose `ipMode` is
+/// `VIP`, never on a node port or an external IP, and reads only the ranges of the Service's own
+/// IP family: a family without one admits everyone [kube-proxy-sources].
+///
+/// [kube-proxy-sources]: https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/proxy/iptables/proxier.go
+fn port_sources(object: &KubeService) -> Option<PortSources> {
+    let spec = object.spec.as_ref()?;
+    let ranges = spec
+        .load_balancer_source_ranges
+        .clone()
+        .filter(|ranges| !ranges.is_empty())?;
+    let node_port = spec
+        .ports
+        .iter()
+        .flatten()
+        .any(|port| port.node_port.is_some_and(|p| p != 0));
+    let external = spec.external_ips.iter().flatten().next().is_some();
+    let checked = object
+        .status
+        .iter()
+        .filter_map(|status| status.load_balancer.as_ref())
+        .flat_map(|balancer| balancer.ingress.iter().flatten())
+        .all(|ingress| {
+            ingress.ip.is_some() && ingress.ip_mode.as_deref().is_none_or(|mode| mode == "VIP")
+        });
+    let families = spec.ip_families.as_deref().unwrap_or_default();
+    let covered = !families.is_empty()
+        && families.iter().all(|family| {
+            ranges
+                .iter()
+                .any(|range| range.contains(':') == (family == "IPv6"))
+        });
+    let any = ranges.iter().any(|range| range.trim().ends_with("/0"));
+    Some(PortSources {
+        ranges,
+        enforced: !node_port && !external && checked && covered && !any,
+    })
 }
 
 /// An Ingress as a route, with every one of its rules. It reads the Ingress alone, so one route

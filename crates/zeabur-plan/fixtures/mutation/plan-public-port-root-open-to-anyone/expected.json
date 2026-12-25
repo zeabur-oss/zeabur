@@ -1,0 +1,61 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Service",
+        "name": "pg-rw-public-5432"
+      },
+      "write": {
+        "type": "create",
+        "body": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "pg-rw-public-5432",
+            "namespace": "demo",
+            "ownerReferences": [
+              {
+                "apiVersion": "postgresql.cnpg.io/v1",
+                "kind": "Cluster",
+                "name": "pg",
+                "uid": "6f0c2f1e-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          "spec": {
+            "type": "LoadBalancer",
+            "allocateLoadBalancerNodePorts": true,
+            "selector": {
+              "cnpg.io/cluster": "pg",
+              "cnpg.io/instanceRole": "primary"
+            },
+            "ports": [
+              {
+                "name": "postgres",
+                "port": 5432,
+                "targetPort": 5432,
+                "protocol": "TCP"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "impact": [],
+  "warnings": [
+    {
+      "type": "publicPort",
+      "root": {
+        "resource": {
+          "group": "postgresql.cnpg.io",
+          "version": "v1",
+          "resource": "clusters"
+        },
+        "name": "pg"
+      },
+      "port": 5432,
+      "health": "fail"
+    }
+  ]
+}

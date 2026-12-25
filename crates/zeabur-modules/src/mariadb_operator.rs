@@ -20,6 +20,7 @@
 //! [mdb-backup].
 //!
 //! [mdb-api]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/api_reference.md
+//! [mdb-tls]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.2/docs/tls.md
 //! [mdb-backup]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/logical_backup.md
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
@@ -39,6 +40,7 @@ use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
 use crate::backups::{Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
+use crate::internet::{Internet, NotOffered};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 /// The `apiVersion` of mariadb-operator's kinds, named in a gap.
@@ -266,6 +268,27 @@ fn connection(namespace: &str, name: &str, spec: &MariaDbSpec) -> (Connection, O
     (connection, app)
 }
 
+/// Whether the server can be opened to the internet (see [`crate::internet`]).
+fn internet(spec: &MariaDbSpec, connection: &Connection, members: i64) -> Internet {
+    // Under it the server checks no password; option files take `-` and `_` alike.
+    let skips_passwords = spec
+        .my_cnf
+        .as_ref()
+        .is_some_and(|conf| conf.replace('-', "_").contains("skip_grant_tables"));
+    if skips_passwords
+        || spec.root_empty_password == Some(true)
+        || spec.password_secret_key_ref.is_none()
+    {
+        Internet::refused(NotOffered::NoPassword)
+    } else if members == 1 {
+        // The server refuses an unencrypted client only then [mdb-tls].
+        let encrypted = spec.tls.as_ref().and_then(|t| t.required) == Some(true);
+        Internet::offered(connection, None, encrypted)
+    } else {
+        Internet::refused(NotOffered::SeveralMembers)
+    }
+}
+
 /// One `MariaDB` as a database, with its `Backup`s and the newest twenty backup Jobs.
 ///
 /// The `MariaDB` also stays as read for [`Database::object`], so an edit starts from every field
@@ -325,6 +348,7 @@ pub fn database(
     let status = server.status.as_ref();
     let condition = status.and_then(|s| s.conditions.iter().find(|c| c.kind == "Ready"));
     let (connection, app) = connection(namespace, &name, spec);
+    let internet = internet(spec, &connection, members);
     let image = filled(spec.image.as_ref());
     Ok(Database {
         display_name: databases::display_name(&object.metadata),
@@ -372,6 +396,7 @@ pub fn database(
         claims: Vec::new(),
         resources: spec.resources.clone(),
         connection,
+        internet,
         app,
         backups: backups_of(namespace, &name, state, &readable, &owners, &jobs, errors),
         backup_abilities: None,

@@ -1,0 +1,13 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: pg, namespace: demo, uid: 6f0c2f1e-0000-4000-8000-000000000001}
+spec: {instances: 1, storage: {size: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: pg-rw, namespace: demo}
+spec:
+  type: ClusterIP
+  ipFamilies: [IPv4]
+  selector: {cnpg.io/cluster: pg, cnpg.io/instanceRole: primary}
+  ports: [{name: postgres, port: 5432, targetPort: 5432, protocol: TCP}]

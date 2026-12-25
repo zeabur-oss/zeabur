@@ -128,6 +128,20 @@ pub(crate) fn distribution(version: &str) -> Option<String> {
     }
 }
 
+/// Whether a public port of this cluster can be limited to the IP addresses a person names
+/// (`loadBalancerSourceRanges`).
+///
+/// It is where the load balancer the distribution brings reaches the pods only past a check of
+/// the list: `ServiceLB` on k3s and RKE2 [klipper-lb], and the node address `KubeSolo` gives the
+/// Service, which kube-proxy checks. Another cluster's load balancer is not known to keep to it
+/// [k8s-source-ranges].
+///
+/// [klipper-lb]: https://github.com/k3s-io/klipper-lb/blob/v0.4.18/entry
+/// [k8s-source-ranges]: https://kubernetes.io/docs/reference/kubernetes-api/service-resources/service-v1/#ServiceSpec
+pub(crate) fn limits_port_sources(version: &str) -> bool {
+    distribution(version).is_some()
+}
+
 /// A forbidden answer told as the rule to ask for, naming the refused `read`; other problems as
 /// they are.
 fn refused(error: ClusterError, what: &str, rule: &str, read: Denied) -> ApiError {
@@ -184,6 +198,7 @@ pub(crate) async fn get(
         name: named.name,
         name_source: named.source,
         distribution: distribution(&version),
+        limits_port_sources: limits_port_sources(&version),
         kubernetes_version: version,
         domains: crate::settings::DomainSettings {
             suffixes: suffixes

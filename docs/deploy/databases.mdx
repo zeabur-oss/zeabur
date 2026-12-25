@@ -190,6 +190,28 @@ kubectl -n shop get secret orders-app -o go-template='{{.data.password | base64d
 
 The first command forwards a local port to the database through kube-apiserver. Leave it running, and press Ctrl-C to stop. The second prints the password. The page also shows the connection string on `127.0.0.1`. Nothing in the cluster changes. You need `create pods/portforward` in the project and permission to read its secrets, which Developers have. See [Connect from your computer or CI](./from-outside.mdx) to sign in from your computer and open the database in psql or DBeaver.
 
+## Connect from the internet
+
+A database is closed to the internet until you open it. Open one when a client that can't use kubectl has to connect, such as an app on another host or a reporting tool.
+
+1. On the database's **Overview**, select **See connection details**. Under **From the internet**, select **Open to the internet**.
+2. Check **External port**. Clients connect to this number.
+3. In **Allowed IP addresses**, enter the addresses that may connect, one per line, such as `198.51.100.7` or `198.51.100.0/24`. If you leave it empty, anyone can try to connect, and only the password protects the data.
+4. Select **Open to the internet**, check the change, and apply it.
+
+The page then lists a connection string, the IP address, and the port. If the server has a firewall, allow the external port there too. **Edit** changes the port and the allowed addresses. **Close** ends access from the internet, and services in the cluster stay connected.
+
+**Allowed IP addresses** appears on K3s, RKE2, and KubeSolo, where Zeabur OSS can tell that the cluster turns other addresses away. On other clusters, limit the addresses in your cloud provider's firewall. If the page says **Other IP addresses may get in too**, the list doesn't protect the database, so use the firewall as well.
+
+You can't open a database that:
+
+- accepts connections without a password.
+- runs MongoDB or MariaDB with more than one replica, because its address doesn't always lead to the primary.
+
+PostgreSQL connections are encrypted, and the connection string requires it. MariaDB connections are encrypted only when the database requires TLS. For MongoDB, MySQL, and Dragonfly the form warns that the connection isn't encrypted, so others on the way may read the data.
+
+To do the same with kubectl, see [Expose a port to the internet](../configure/networking.mdx#expose-a-port-to-the-internet).
+
 ## Verify the result
 
 The database is ready to use when its page shows **Ready** and **Overview** lists a private address and port. After setting up backups, you have a restorable backup only when the first record in **Backups** shows success.

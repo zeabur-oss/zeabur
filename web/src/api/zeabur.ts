@@ -981,9 +981,44 @@ export type EnvImportChange = {
 }
 
 /**
+ * A namespaced resource, as a request path names it.
+ */
+export type ResourceRef = {
+  /** The API group; empty for the core group. */
+  group?: string
+  /** The resource (plural). */
+  resource: string
+  /** The version. */
+  version: string
+}
+
+/**
+ * The object an operator runs a database or object store as.
+ */
+export type RootRef = {
+  /** Its name. */
+  name: string
+  /** Its resource. */
+  resource: ResourceRef
+}
+
+/**
+ * Whose port a [`PublicPortChange`] opens.
+ */
+export type PortOwner =
+  | {
+      /** The workload. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The operator's object. */
+      root: RootRef
+    }
+
+/**
  * A [`Change::PublicPort`].
  */
-export type PublicPortChange = {
+export type PublicPortChange = PortOwner & {
   /**
    * The port on the internet: the `port` of the `LoadBalancer` Service. Without it, the
    * Service port. A close ignores it.
@@ -996,22 +1031,13 @@ export type PublicPortChange = {
   port: number
   /** Close the port instead: delete the `LoadBalancer` Service that opened it. */
   remove?: boolean
-  /** The workload's Service that has the port. */
+  /** Its Service that has the port. */
   service: string
-  /** The workload. */
-  workload: WorkloadRef
-}
-
-/**
- * A namespaced resource, as a request path names it.
- */
-export type ResourceRef = {
-  /** The API group; empty for the core group. */
-  group?: string
-  /** The resource (plural). */
-  resource: string
-  /** The version. */
-  version: string
+  /**
+   * The IP addresses and CIDR ranges that may connect (`loadBalancerSourceRanges`); empty for
+   * any. Refused where the cluster may ignore it.
+   */
+  sourceRanges?: string[]
 }
 
 /**
@@ -4076,6 +4102,11 @@ export type Cluster = {
   /** kube-apiserver's version (`gitVersion`, such as `v1.36.5+k3s1`). */
   kubernetesVersion: string
   /**
+   * Whether a public port can be limited to the IP addresses a person names. `false` where the
+   * load balancer may ignore them.
+   */
+  limitsPortSources: boolean
+  /**
    * What to call the cluster, never kube-apiserver's address (see
    * `crate::settings::cluster_name`).
    */
@@ -5139,25 +5170,23 @@ export type PlanWarning =
       hostname: string
       type: "permanentRedirect"
     }
-  | {
+  | (PortOwner & {
+      type: "publicPort"
+    } & {
       dataStore?: DataStore | null
       /** `fail` for a data store, `warn` for any other service. */
       health: Health
       /** The port on the internet. */
       port: number
-      type: "publicPort"
-      /** The workload. */
-      workload: WorkloadRef
-    }
-  | {
+    })
+  | (PortOwner & {
+      type: "publicPortBlocked"
+    } & {
       /** The policies that isolate its pods, by name. */
       policies: string[]
       /** The port. */
       port: number
-      type: "publicPortBlocked"
-      /** The workload. */
-      workload: WorkloadRef
-    }
+    })
   | {
       /** Its hostnames without HTTPS. */
       hostnames: string[]
@@ -7053,6 +7082,54 @@ export type DatabaseConnection = {
 }
 
 /**
+ * The Service port to open, and how a client outside connects to it.
+ */
+export type InternetOpening = {
+  /**
+   * A client that uses the connection string is encrypted, or refused. When `false`, the data
+   * may cross the internet readable.
+   */
+  encrypted: boolean
+  /**
+   * The options of a connection string from outside, in place of the ones inside.
+   * @nullable
+   */
+  options?: string | null
+  /**
+   * Its port.
+   * @minimum 0
+   */
+  port: number
+  /** The Service. */
+  service: string
+}
+
+/**
+ * Why it cannot be opened to the internet.
+ */
+export type InternetNotOffered = (typeof InternetNotOffered)[keyof typeof InternetNotOffered]
+
+export const InternetNotOffered = {
+  noPassword: "noPassword",
+  severalMembers: "severalMembers",
+  unmanaged: "unmanaged",
+  unread: "unread",
+} as const
+
+/**
+ * Whether it can be opened to the internet.
+ */
+export type InternetAccess =
+  | (InternetOpening & {
+      type: "offered"
+    })
+  | {
+      /** Why not. */
+      reason: InternetNotOffered
+      type: "refused"
+    }
+
+/**
  * What a failing pod's reason means for a person. An open set.
  */
 export type PodCause = (typeof PodCause)[keyof typeof PodCause]
@@ -7260,6 +7337,8 @@ export type Database = {
    * @nullable
    */
   image?: string | null
+  /** Whether it can be opened to the internet. */
+  internet: InternetAccess
   /** The object's kind. */
   kind: string
   /** Members asked for. */
@@ -8256,6 +8335,19 @@ export type DrainPreview = {
 }
 
 /**
+ * The addresses a public port names in `spec.loadBalancerSourceRanges`.
+ */
+export type PortSources = {
+  /**
+   * Whether kube-proxy keeps every other address out. `false` when one may get in: through a
+   * node port, an address kube-proxy does not check, or an IP family without a range.
+   */
+  enforced: boolean
+  /** The CIDR ranges. */
+  ranges: string[]
+}
+
+/**
  * The Service port that a public port opens.
  */
 export type OpenedPort = {
@@ -8263,6 +8355,7 @@ export type OpenedPort = {
   port: number
   /** The Service. */
   service: string
+  sources?: PortSources | null
 }
 
 /**
@@ -12849,6 +12942,8 @@ export type SeaweedObjectStorage = {
    * @nullable
    */
   image?: string | null
+  /** Whether its S3 endpoint can be opened to the internet. */
+  internet: InternetAccess
   /** Every access key of the store, the one services use too, by name. */
   keys: SeaweedAccessKey[]
   /** Pods asked for, over the master, volume servers, filer and S3 gateway. */

@@ -526,7 +526,9 @@ function generatedNote(t: Translate, plan: Schemas.PlanResponse) {
 
 /** A database open to the internet is worse than the other high risks. */
 function alertVariant(warnings: Schemas.PlanWarning[]): "destructive" | "warn" {
-  return warnings.some((w) => w.type === "publicPort" && w.dataStore) ? "destructive" : "warn"
+  return warnings.some((w) => w.type === "publicPort" && w.health === "fail")
+    ? "destructive"
+    : "warn"
 }
 
 /** What to know before applying: Zeabur's warnings, then Kubernetes's. */
@@ -938,6 +940,18 @@ function routeWarning(
   }
 }
 
+function publicPortWarning(
+  t: Translate,
+  warning: Extract<Schemas.PlanWarning, { type: "publicPort" }>,
+): string {
+  if ("workload" in warning)
+    return warning.dataStore
+      ? t("warn.publicDatabase", warning.workload.name)
+      : t("warn.publicPort", warning.port)
+  const { name, resource } = warning.root
+  return t(resource.resource === "seaweeds" ? "warn.publicStore" : "warn.publicDatabase", name)
+}
+
 function accessWarning(
   t: Translate,
   warning: Extract<
@@ -967,9 +981,7 @@ function accessWarning(
     case "passwordOverHttp":
       return t("warn.passwordOverHttp", t("common.list", warning.hostnames))
     case "publicPort":
-      return warning.dataStore
-        ? t("warn.publicDatabase", warning.workload.name)
-        : t("warn.publicPort", warning.port)
+      return publicPortWarning(t, warning)
     case "publicPortBlocked":
       return t("warn.publicPortBlocked", warning.port, t("common.list", warning.policies))
     default:

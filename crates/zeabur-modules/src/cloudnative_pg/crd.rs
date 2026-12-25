@@ -146,6 +146,9 @@ pub struct Postgresql {
     /// The `postgresql.conf` settings.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parameters: BTreeMap<String, String>,
+    /// The `pg_hba.conf` rules before the operator's own.
+    #[serde(rename = "pg_hba", default, skip_serializing_if = "Vec::is_empty")]
+    pub pg_hba: Vec<String>,
 }
 
 /// Each instance's data volume.

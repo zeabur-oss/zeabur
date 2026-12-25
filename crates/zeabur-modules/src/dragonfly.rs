@@ -27,6 +27,7 @@ use zeabur_kube::DynamicObject;
 
 use self::crd::{Dragonfly, Phase};
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State};
+use crate::internet::{Internet, NotOffered};
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
@@ -100,6 +101,21 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         .and_then(|r| r.get("storage"))
         .and_then(databases::quantity);
     let storage_class = claim.and_then(|c| filled(c.storage_class_name.as_ref()));
+    let connection = Connection {
+        host: format!("{name}.{namespace}.svc"),
+        port: 6379,
+        database: None,
+        username: None,
+        secret_name: password.0.clone().unwrap_or_default(),
+        username_key: None,
+        password_key: password.1.clone(),
+        options: None,
+    };
+    let internet = if password.0.is_some() {
+        Internet::offered(&connection, None, false)
+    } else {
+        Internet::refused(NotOffered::NoPassword)
+    };
     Ok(Database {
         display_name: databases::display_name(&store.metadata),
         provenance: zeabur_graph::provenance(&store.metadata),
@@ -132,16 +148,8 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         storage_class,
         claims: Vec::new(),
         resources: spec.resources.clone(),
-        connection: Connection {
-            host: format!("{name}.{namespace}.svc"),
-            port: 6379,
-            database: None,
-            username: None,
-            secret_name: password.0.clone().unwrap_or_default(),
-            username_key: None,
-            password_key: password.1.clone(),
-            options: None,
-        },
+        connection,
+        internet,
         app: password.0.map(|secret| AppUser {
             username: "default".to_owned(),
             database: None,

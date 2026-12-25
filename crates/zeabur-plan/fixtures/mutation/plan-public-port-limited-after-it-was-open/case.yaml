@@ -1,0 +1,11 @@
+description: "Limiting an open port frees its node port, so nobody gets around the list."
+operation: mutation.plan
+params:
+  sourceRanges: true
+  request:
+    changes:
+      - op: publicPort
+        root: {resource: {group: postgresql.cnpg.io, version: v1, resource: clusters}, name: pg}
+        service: pg-rw
+        port: 5432
+        sourceRanges: ["198.51.100.7"]

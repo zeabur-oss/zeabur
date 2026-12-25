@@ -1048,9 +1048,10 @@ pub struct NameValue {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct PublicPortChange {
-    /// The workload.
-    pub workload: WorkloadRef,
-    /// The workload's Service that has the port.
+    /// Whose port it is.
+    #[serde(flatten)]
+    pub owner: PortOwner,
+    /// Its Service that has the port.
     pub service: String,
     /// The Service port.
     pub port: i32,
@@ -1059,9 +1060,51 @@ pub struct PublicPortChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 65535))]
     pub external: Option<i32>,
+    /// The IP addresses and CIDR ranges that may connect (`loadBalancerSourceRanges`); empty for
+    /// any. Refused where the cluster may ignore it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_ranges: Vec<String>,
     /// Close the port instead: delete the `LoadBalancer` Service that opened it.
     #[serde(default)]
     pub remove: bool,
+}
+
+/// Whose port a [`PublicPortChange`] opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(untagged)]
+pub enum PortOwner {
+    /// A workload.
+    Workload {
+        /// The workload.
+        workload: WorkloadRef,
+    },
+    /// A database or object store that an operator runs.
+    Root {
+        /// The operator's object.
+        root: RootRef,
+    },
+}
+
+impl PortOwner {
+    /// Its name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Workload { workload } => &workload.name,
+            Self::Root { root } => &root.name,
+        }
+    }
+}
+
+/// The object an operator runs a database or object store as.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RootRef {
+    /// Its resource.
+    pub resource: ResourceRef,
+    /// Its name.
+    pub name: String,
 }
 
 /// A [`Change::BasicAuth`].
@@ -2205,14 +2248,17 @@ pub enum Warning {
         hostname: String,
     },
     /// Anyone on the internet can connect to the port: no password of Zeabur's stands in front
-    /// of it. For a data store, its own password is all that protects the data.
+    /// of it. For a data store, its own password is all that protects the data. Left out when the
+    /// port admits only the addresses the person named.
     #[serde(rename_all = "camelCase")]
     PublicPort {
-        /// The workload.
-        workload: WorkloadRef,
+        /// Whose port it is.
+        #[serde(flatten)]
+        owner: PortOwner,
         /// The port on the internet.
         port: i32,
-        /// What kind of data store the workload is, when it is one.
+        /// What kind of data store the workload is, when it is one; absent for the object of an
+        /// operator.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         data_store: Option<zeabur_model::DataStore>,
         /// `fail` for a data store, `warn` for any other service.
@@ -2223,8 +2269,9 @@ pub enum Warning {
     /// project's policies).
     #[serde(rename_all = "camelCase")]
     PublicPortBlocked {
-        /// The workload.
-        workload: WorkloadRef,
+        /// Whose port it is.
+        #[serde(flatten)]
+        owner: PortOwner,
         /// The port.
         port: i32,
         /// The policies that isolate its pods, by name.

@@ -76,11 +76,17 @@ If there are no name conflicts and you haven't renamed any variables, the defaul
 
 If the application already has variables with the same names, the form flags the conflicts or suggests prefixing the variable names with the object storage's name. Match **Variables added** to the settings the application actually uses. Adding variables updates the service's replicas.
 
-To configure the connection manually, copy **Endpoint**, **Region**, and **Access key ID** from **Connections**. If you have permission, click **Reveal** next to **Secret access key**. The endpoint uses cluster DNS, so computers outside the cluster can't use this address directly.
+To configure the connection manually, copy **Endpoint**, **Region**, and **Access key ID** from **Connections**. If you have permission, click **Reveal** next to **Secret access key**. The endpoint uses cluster DNS, so computers outside the cluster can't use it. [Connect from the internet](#connect-from-the-internet) gives them an address of their own.
 
 <Callout type="warn">
 These keys can read and write every bucket in this object storage. `S3_BUCKET` only sets the application's default bucket; it doesn't change the permissions. Don't include these keys in browser frontend code or give them to untrusted clients. For a tool that needs only some buckets, use [a key limited to some buckets](#keys-limited-to-some-buckets).
 </Callout>
+
+## Connect from the internet
+
+Object storage is closed to the internet until you open it. On **Overview**, select **Open to the internet** under **From the internet**, enter the **Allowed IP addresses**, check the change, and apply it. The page then lists an endpoint clients outside the cluster can use. **Close** ends access from the internet.
+
+The endpoint is HTTP without encryption, so others on the way may read the files. Object storage without access keys can't be opened. Which clusters can limit IP addresses, and the firewall to set, are the same as for [a database](./databases.mdx#connect-from-the-internet).
 
 ## Keys limited to some buckets
 
@@ -394,7 +400,7 @@ Delete buckets first, then the account, and finally Seaweed. This is the same or
 | The secret access key can't be shown | Confirm that you have permission to read secrets in the project. |
 | **Connect to a service** has no services to select | Create an application in the same project first. Confirm that you can modify it and that it isn't managed by another tool. |
 | **Connect to a service** isn't available for existing object storage | This action requires a recognizable application key. Configure the application manually using the actual endpoint and keys first. |
-| The S3 client can't reach the endpoint | Confirm that the client is inside the cluster and uses the endpoint and region shown on the page. Check the keys and bucket name. |
+| The S3 client can't reach the endpoint | Inside the cluster, use the endpoint and region under **Connections**. Outside it, use the endpoint under **From the internet**. Check the keys and bucket name. |
 
 ## Delete object storage
 

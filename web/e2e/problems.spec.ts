@@ -226,6 +226,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
           },
         ],
         iam: [],
+        internet: { type: "refused", reason: "noPassword" },
         keys: [],
         members: 1,
         object: {

@@ -220,6 +220,7 @@ export const database = (over: Partial<Schemas.Database> = {}): Schemas.Database
   claims: [],
   connection: { host: "pg-rw.shop.svc", passwordKey: "password", port: 5432, secretName: "pg-app" },
   engine: "postgresql",
+  internet: { type: "offered", service: "pg-rw", port: 5432, encrypted: true },
   kind: "Cluster",
   members: 1,
   name: "pg",

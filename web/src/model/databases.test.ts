@@ -88,6 +88,7 @@ const postgres: Database = {
     usernameKey: "username",
     passwordKey: "password",
   },
+  internet: { type: "offered", service: "pg-rw", port: 5432, encrypted: true },
   backups: { schedules: [], runs: [], ready: false, standing: { state: "off" } },
   object: {
     apiVersion: "postgresql.cnpg.io/v1",

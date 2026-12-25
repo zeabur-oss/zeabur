@@ -1856,7 +1856,8 @@ mod tests {
         assert_eq!(
             about,
             json!({"name": "k3d-zeabur", "nameSource": "kubeconfig",
-                   "kubernetesVersion": "v1.36.5+k3s1", "distribution": "k3s", "domains": {}, "builds": {},
+                   "kubernetesVersion": "v1.36.5+k3s1", "distribution": "k3s",
+                   "limitsPortSources": true, "domains": {}, "builds": {},
                    "can": {"changeNodes": {"allowed": true}, "deleteNodes": {"allowed": true}, "changeBackups": {"allowed": true}}})
         );
 

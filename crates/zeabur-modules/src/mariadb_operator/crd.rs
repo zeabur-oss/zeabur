@@ -59,6 +59,15 @@ pub struct MariaDbSpec {
     /// The Secret key with `root`'s password.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_password_secret_key_ref: Option<SecretKeySelector>,
+    /// Whether `root` signs in without a password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_empty_password: Option<bool>,
+    /// Settings added to `my.cnf`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub my_cnf: Option<String>,
+    /// TLS to the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<ServerTls>,
     /// Each member's data volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage: Option<Storage>,
@@ -67,6 +76,14 @@ pub struct MariaDbSpec {
     /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<StoredResources>,
+}
+
+/// TLS to the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct ServerTls {
+    /// Whether it refuses clients without TLS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
 }
 
 /// Primary and replica setup.

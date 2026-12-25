@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 interface Schema {
   properties?: Record<string, Schema>
   oneOf?: Schema[]
+  allOf?: Schema[]
   enum?: unknown[]
   maxLength?: number
   minLength?: number
@@ -44,7 +45,8 @@ function tag(variant: Schema): string | undefined {
 
 const rules: Record<string, object> = {}
 function collect(prefix: string, schema: Schema) {
-  for (const [name, property] of Object.entries(schema.properties ?? {})) {
+  const parts = [schema, ...(schema.allOf ?? [])]
+  for (const [name, property] of parts.flatMap((part) => Object.entries(part.properties ?? {}))) {
     const found = rule(property)
     if (found) rules[`${prefix}.${name}`] = found
   }

@@ -21,6 +21,7 @@ import { ConnectServices } from "@/components/connect"
 import { CopyText } from "@/components/copy-text"
 import { FormField, NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
+import { InternetAccess, OutsideAddressFact } from "@/routes/store/internet-access"
 import { ObjectStorageState } from "@/components/object-storage"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { useDraftPlanner, usePlanner, usePlanStep } from "@/components/plan/planner"
@@ -42,6 +43,7 @@ import {
   keyProblem,
   revokeKey,
   scopedKeys,
+  storeAddress,
   storeEvents,
   type AccessKey,
   type Bucket,
@@ -52,6 +54,7 @@ import type { Event } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
 import { BucketFilesTab } from "@/routes/object-storage/files"
 import { ObjectStorageSettings, storeRenaming } from "@/routes/object-storage/settings"
+import { storeTitle } from "@/model/rename"
 import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
 import { Since } from "@/routes/service/status-card"
 import { dbWord } from "@/model/databases"
@@ -275,6 +278,9 @@ function Overview({
               {t("db.membersReady", store.ready, store.members)}
             </FactValue>
           </OverviewFact>
+          {store.connection ? (
+            <OutsideAddressFact project={project} inside={store.connection} />
+          ) : null}
           <OverviewFact label={t("db.fact.storage")}>
             <FactValue>{store.storage ? amount(store.storage, "bytes") : "—"}</FactValue>
           </OverviewFact>
@@ -287,6 +293,17 @@ function Overview({
       <Unusable errors={store.errors} />
       <Warnings events={events} onEvents={onEvents} />
       <Connection project={project} store={store} />
+      {store.connection ? (
+        <InternetAccess
+          project={project}
+          root={storeAddress(store)}
+          title={storeTitle(store)}
+          inside={store.connection}
+          internet={store.internet}
+          secret="accessKey"
+          uri={{ label: t("s3.endpoint"), of: ({ host, port }) => `http://${host}:${port}` }}
+        />
+      ) : null}
       <Buckets project={project} store={store} onFiles={onFiles} />
       <Keys project={project} store={store} />
     </div>

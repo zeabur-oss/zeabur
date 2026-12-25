@@ -51,6 +51,7 @@ use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
+use crate::internet::Internet;
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 /// The `apiVersion` of MOCO's kinds, named in a gap.
@@ -402,6 +403,17 @@ pub fn database(
         secret_name: format!("moco-{name}"),
         password_key: WRITABLE_KEY.to_owned(),
     });
+    let connection = Connection {
+        host: format!("moco-{name}-primary.{namespace}.svc"),
+        port: 3306,
+        database: app.database.clone(),
+        username: Some(app.username.clone()),
+        secret_name: app.secret_name.clone(),
+        username_key: None,
+        password_key: app.password_key.clone(),
+        options: None,
+    };
+    let internet = Internet::offered(&connection, None, false);
     Ok(Database {
         display_name: databases::display_name(&object.metadata),
         provenance: zeabur_graph::provenance(&object.metadata),
@@ -444,16 +456,8 @@ pub fn database(
         storage_class: claim.and_then(|c| filled(c.storage_class_name.as_ref())),
         claims: Vec::new(),
         resources: mysqld.and_then(|c| c.resources.clone()),
-        connection: Connection {
-            host: format!("moco-{name}-primary.{namespace}.svc"),
-            port: 3306,
-            database: app.database.clone(),
-            username: Some(app.username.clone()),
-            secret_name: app.secret_name.clone(),
-            username_key: None,
-            password_key: app.password_key.clone(),
-            options: None,
-        },
+        connection,
+        internet,
         app: Some(app),
         backups: backups_of(
             namespace,

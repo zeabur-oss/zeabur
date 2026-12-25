@@ -383,6 +383,8 @@ struct PlanParams {
     now: String,
     #[serde(default)]
     reloader: Option<bool>,
+    #[serde(default)]
+    source_ranges: bool,
     /// The Gateway objects of every namespace.
     #[serde(default)]
     gateways: Listed<Vec<Value>>,
@@ -562,6 +564,7 @@ impl FixtureOp for Plan {
                     kinds: &kinds,
                     platform_namespaces: false,
                     node_capacity: None,
+                    source_ranges: params.source_ranges,
                 },
                 settings: PlanSettings {
                     cluster_issuer: params.cluster_issuer.as_deref(),

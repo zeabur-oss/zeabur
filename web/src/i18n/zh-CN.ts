@@ -2316,6 +2316,8 @@ export const zhCN: Messages = {
   "confirm.publicPort": (port, name) => `把 ${name} 的端口 ${port} 开放到互联网。`,
   "confirm.publicPortExternal": (port, name, external) =>
     `把 ${name} 的端口 ${port} 开放到互联网，外部端口为 ${external}。`,
+  "confirm.publicPortLimited": (port, name, list) =>
+    `只有 ${list} 能从互联网连接到 ${name}，端口为 ${port}。`,
   "confirm.publicPortOff": (port, name) =>
     `关闭 ${name} 的端口 ${port}，集群外的客户端将无法再连接。`,
   "confirm.envImportOff": (kind, name, service) =>
@@ -4401,6 +4403,23 @@ export const zhCN: Messages = {
   "sentence.problem.summary.publicPort.portTaken": (p) =>
     `此项目中已有其他服务开放端口 ${p.port}。`,
   "sentence.problem.publicPort.fix.portTaken": () => "请先在该服务关闭此端口，或改为开放其他端口。",
+  "sentence.problem.summary.publicPort.otherFamily": (p) =>
+    `这里的外部地址是 ${p.families}，填写另一种版本的 IP 不会起作用。`,
+  "sentence.problem.publicPort.fix.otherFamily": () => "移除另一种版本的 IP。",
+  "sentence.problem.summary.publicPort.rangesIgnored": () =>
+    "这个集群可能会让其他 IP 连接，所以没有开放端口。",
+  "sentence.problem.publicPort.fix.rangesIgnored": () =>
+    "在云服务商的防火墙中限制 IP，这里的列表留空。",
+  "sentence.problem.summary.publicPort.anyAddress": (p) => `${p.range} 会让任何 IP 连接。`,
+  "sentence.problem.publicPort.fix.anyAddress": () => "移除这个范围。要允许任何 IP，请把列表留空。",
+  "sentence.problem.summary.internet.notItsPort": (p) =>
+    `${p.name} 不是用这个端口连接。请刷新页面，再试一次。`,
+  "sentence.problem.summary.internet.noPassword": (p) => `${p.name} 没有密码，不能开放到互联网。`,
+  "sentence.problem.summary.internet.severalMembers": (p) =>
+    `${p.name} 有多个副本，不能开放到互联网。`,
+  "sentence.problem.summary.internet.unmanaged": (p) => `${p.name} 由其他工具管理，请在那里开放。`,
+  "sentence.problem.summary.internet.unread": (p) =>
+    `无法读取 ${p.name} 的配置，不能开放到互联网。`,
   "sentence.problem.summary.publicPort.notPublic": (p) => `端口 ${p.port} 没有对互联网开放。`,
   "sentence.problem.publicPort.fix.notPublic": () => "请刷新页面，此端口可能已经关闭。",
   "sentence.problem.summary.bad-request": () => "此请求无效。",
@@ -4931,6 +4950,42 @@ export const zhCN: Messages = {
   "domainPages.default.gatewayTimeout": (project) => `${project} 响应超时`,
   "domainPages.default.later": "我们很快回来。",
   "domainPages.default.retry": "请过几分钟再试。",
+  "internet.title": "从互联网连接",
+  "internet.address": "外部地址",
+  "internet.closed": "没有开放",
+  "internet.closedNote": "目前只有集群内的服务，以及通过 kubectl 的电脑能连接。",
+  "internet.open": "开放连接",
+  "internet.edit": "编辑",
+  "internet.formTitle": (name) => `从互联网连接到 ${name}`,
+  "internet.closeTitle": (name) => `关闭 ${name} 的外部连接`,
+  "internet.anyone": "任何人都能尝试连接",
+  "internet.only.password": "只有密码保护数据。",
+  "internet.only.accessKey": "只有访问密钥保护文件。",
+  "internet.suggestLimit": "建议只允许固定的 IP。",
+  "internet.noLimit": "这个集群不一定挡得住其他 IP，要限制 IP 请用云服务商的防火墙。",
+  "internet.plain": "连接没有加密",
+  "internet.plainNote": "连接没有加密，数据在传输途中可能被别人看到。",
+  "internet.plainRisk": "数据在传输途中可能被别人看到。",
+  "internet.external": "外部端口",
+  "internet.ranges": "允许的 IP",
+  "internet.rangesHint": "每行一个，例如 198.51.100.7 或 198.51.100.0/24。留空表示任何 IP。",
+  "internet.allowed": "允许连接",
+  "internet.anyIp": "任何 IP",
+  "internet.notEnforced": "其他 IP 也可能连得进来。",
+  "internet.close": "关闭外部连接",
+  "internet.closeNote": "集群内的服务不受影响。",
+  "internet.nodePort": (port) =>
+    `负载均衡器还没有分配地址。在那之前，请连接到服务器的端口 ${port}，防火墙也要允许这个端口。`,
+  "internet.waiting": "正在等待负载均衡器分配地址。",
+  "internet.waitingLimited":
+    "正在等待负载均衡器分配地址，在那之前无法连接。集群没有负载均衡器时，只能允许任何 IP。",
+  "internet.refused.password": "请先设置密码。没有密码时开放，任何人都能读取和修改数据。",
+  "internet.refused.accessKey": "请先添加访问密钥。没有密钥时开放，任何人都能读取和修改文件。",
+  "internet.refused.severalMembers": "有多个副本时不能开放，因为同一个地址不一定会连接到主副本。",
+  "internet.unprotected.password":
+    "没有密码，任何人都能读取和修改数据。请设置密码，或关闭外部连接。",
+  "internet.unprotected.accessKey":
+    "没有访问密钥，任何人都能读取和修改文件。请添加密钥，或关闭外部连接。",
   "ports.about": "集群外的客户端不经域名，直接连到端口。适合不走 HTTP 的服务，例如数据库。",
   "ports.open": "开放端口",
   "ports.waiting": (port) => `端口 ${port} 正在等待负载均衡器分配地址。`,
@@ -5003,6 +5058,7 @@ export const zhCN: Messages = {
   "warn.permanentRedirect": (host) =>
     `浏览器会记住永久重定向。即使之后取消，访问过 ${host} 的访客在清除缓存前，仍会转到原先设置的目标。`,
   "warn.publicDatabase": (name) => `${name} 是数据库：面对互联网，只剩数据库自己的密码保护数据。`,
+  "warn.publicStore": (name) => `面对互联网，只有访问密钥保护 ${name} 的文件。`,
   "warn.publicPortBlocked": (port, policies) =>
     `端口 ${port} 不会有响应：连接规则 ${policies} 不允许来自互联网的连接。请在此规则中加入一条 ingress 规则，允许端口 ${port} 的 ipBlock 0.0.0.0/0。`,
   "warn.publicPort": (port) =>

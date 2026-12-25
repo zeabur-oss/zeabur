@@ -1,0 +1,64 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Service",
+        "name": "pg-rw-public-5432"
+      },
+      "write": {
+        "type": "patch",
+        "operations": [
+          {
+            "op": "test",
+            "path": "/metadata/resourceVersion",
+            "value": "41"
+          },
+          {
+            "op": "test",
+            "path": "/spec/ports",
+            "value": [
+              {
+                "name": "postgres",
+                "port": 5432,
+                "targetPort": 5432,
+                "protocol": "TCP",
+                "nodePort": 31432
+              }
+            ]
+          },
+          {
+            "op": "replace",
+            "path": "/spec/ports",
+            "value": [
+              {
+                "name": "postgres",
+                "port": 5432,
+                "targetPort": 5432,
+                "protocol": "TCP"
+              }
+            ]
+          },
+          {
+            "op": "test",
+            "path": "/spec/allocateLoadBalancerNodePorts",
+            "value": true
+          },
+          {
+            "op": "replace",
+            "path": "/spec/allocateLoadBalancerNodePorts",
+            "value": false
+          },
+          {
+            "op": "add",
+            "path": "/spec/loadBalancerSourceRanges",
+            "value": [
+              "198.51.100.7/32"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "impact": [],
+  "warnings": []
+}

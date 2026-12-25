@@ -9,8 +9,8 @@
 mod tests {
     use serde_json::{from_value, json};
     use zeabur_graph::{
-        OtherObject, Snapshot, attribution, env_from, project, relations, with_http_routes,
-        workloads,
+        OtherObject, Snapshot, attribution, endpoint, env_from, project, relations,
+        with_http_routes, workloads,
     };
     use zeabur_model::{
         DataStore, LocalObjectRef, Ownership, PageServer, RelationKind, WorkloadKind, WorkloadRef,
@@ -389,6 +389,74 @@ mod tests {
                 RelationKind::Owner
             ]
         );
+    }
+
+    #[test]
+    fn a_public_port_of_pods_without_a_workload_is_listed_and_their_other_services_are_not() {
+        let service = |name: &str, kind: &str| {
+            from_value(json!({"metadata": {"name": name, "namespace": "demo"},
+                "spec": {"type": kind, "selector": {"cnpg.io/cluster": "pg"},
+                         "ports": [{"port": 5432}]}}))
+            .unwrap()
+        };
+        let snapshot = Snapshot {
+            namespace: "demo".to_owned(),
+            services: vec![
+                service("pg-rw", "ClusterIP"),
+                service("pg-rw-public-5432", "LoadBalancer"),
+            ],
+            ..Snapshot::default()
+        };
+        let names: Vec<String> = project(&snapshot)
+            .endpoints
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, ["pg-rw-public-5432"]);
+    }
+
+    /// Only the addresses of the load balancer that kube-proxy answers are checked against the
+    /// ranges, and only for the IP families that have one.
+    #[test]
+    fn a_ports_addresses_are_enforced_only_where_no_other_way_in_is_left() {
+        let limited = json!({"spec": {"type": "LoadBalancer", "ipFamilies": ["IPv4"],
+            "loadBalancerSourceRanges": ["198.51.100.7/32"], "ports": [{"port": 5432}]},
+            "status": {"loadBalancer": {"ingress": [{"ip": "203.0.113.5", "ipMode": "VIP"}]}}});
+        let enforced = |pointer: &str, value: serde_json::Value| {
+            let mut object = limited.clone();
+            object["metadata"] = json!({"name": "db-public-5432"});
+            *object.pointer_mut(pointer).unwrap() = value;
+            endpoint(&from_value(object).unwrap())
+                .opens
+                .unwrap()
+                .sources
+                .map(|s| s.enforced)
+        };
+        let ranges = "/spec/loadBalancerSourceRanges";
+        assert_eq!(enforced(ranges, json!(["198.51.100.0/24"])), Some(true));
+        assert_eq!(enforced(ranges, json!([])), None);
+        assert_eq!(enforced(ranges, json!(["2001:db8::/32"])), Some(false));
+        assert_eq!(
+            enforced(ranges, json!(["198.51.100.7/32", "0.0.0.0/0"])),
+            Some(false)
+        );
+        assert_eq!(
+            enforced("/spec/ipFamilies", json!(["IPv4", "IPv6"])),
+            Some(false)
+        );
+        assert_eq!(
+            enforced("/spec/ports", json!([{"port": 5432, "nodePort": 31017}])),
+            Some(false)
+        );
+        for ingress in [
+            json!([{"hostname": "lb.example.com"}]),
+            json!([{"ip": "203.0.113.5", "ipMode": "Proxy"}]),
+        ] {
+            assert_eq!(
+                enforced("/status/loadBalancer/ingress", ingress),
+                Some(false)
+            );
+        }
     }
 
     #[test]

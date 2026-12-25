@@ -1,10 +1,10 @@
-//! What a plan reads before it edits an object as YAML, deletes it or restarts it: the object
-//! itself. The same for the Zeabur Builder `Build` it builds again, changes the options of, or
-//! tells of Keel. A plan that sets or removes a service's `Build` reads every `Build` of the
+//! What a plan reads before it edits an object as YAML, deletes it, restarts it or opens it: the
+//! object itself. The same for the Zeabur Builder `Build` it builds again, changes the options of,
+//! or tells of Keel. A plan that sets or removes a service's `Build` reads every `Build` of the
 //! project: whether the service has one, and which others read its credentials or make its images.
 
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
-use zeabur_plan::{Change, Fetched, PlanRequest};
+use zeabur_plan::{Change, Fetched, PlanRequest, PortOwner};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
@@ -47,6 +47,12 @@ pub(super) async fn edited_objects(
             | Change::SetRootDisplayName { resource, name, .. } = change
             {
                 (resource, name)
+            } else if let Change::PublicPort(zeabur_plan::PublicPortChange {
+                owner: PortOwner::Root { root },
+                ..
+            }) = change
+            {
+                (&root.resource, &root.name)
             } else {
                 continue;
             };

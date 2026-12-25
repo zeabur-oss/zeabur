@@ -10496,6 +10496,7 @@ components:
       - name
       - nameSource
       - kubernetesVersion
+      - limitsPortSources
       - domains
       - builds
       - can
@@ -10517,6 +10518,11 @@ components:
         kubernetesVersion:
           type: string
           description: kube-apiserver's version (`gitVersion`, such as `v1.36.5+k3s1`).
+        limitsPortSources:
+          type: boolean
+          description: |-
+            Whether a public port can be limited to the IP addresses a person names. `false` where the
+            load balancer may ignore them.
         name:
           type: string
           description: |-
@@ -12336,6 +12342,7 @@ components:
       - ready
       - claims
       - connection
+      - internet
       - backups
       - object
       - pods
@@ -12417,6 +12424,9 @@ components:
           - string
           - "null"
           description: The server image.
+        internet:
+          $ref: "#/components/schemas/InternetAccess"
+          description: Whether it can be opened to the internet.
         kind:
           type: string
           description: The object's kind.
@@ -16088,6 +16098,68 @@ components:
           - string
           - "null"
           description: The installed chart version, when it can be read.
+    InternetAccess:
+      oneOf:
+      - allOf:
+        - $ref: "#/components/schemas/InternetOpening"
+          description: It can, with a public port of this Service port.
+        - type: object
+          required:
+          - type
+          properties:
+            type:
+              type: string
+              enum:
+              - offered
+        description: It can, with a public port of this Service port.
+      - type: object
+        description: It cannot.
+        required:
+        - reason
+        - type
+        properties:
+          reason:
+            $ref: "#/components/schemas/InternetNotOffered"
+            description: Why not.
+          type:
+            type: string
+            enum:
+            - refused
+      description: Whether it can be opened to the internet.
+    InternetNotOffered:
+      type: string
+      description: Why it cannot be opened to the internet.
+      enum:
+      - noPassword
+      - severalMembers
+      - unmanaged
+      - unread
+    InternetOpening:
+      type: object
+      description: The Service port to open, and how a client outside connects to it.
+      required:
+      - service
+      - port
+      - encrypted
+      properties:
+        encrypted:
+          type: boolean
+          description: |-
+            A client that uses the connection string is encrypted, or refused. When `false`, the data
+            may cross the internet readable.
+        options:
+          type:
+          - string
+          - "null"
+          description: The options of a connection string from outside, in place of the ones inside.
+        port:
+          type: integer
+          format: int32
+          description: Its port.
+          minimum: 0
+        service:
+          type: string
+          description: The Service.
     InvitationView:
       type: object
       description: |-
@@ -19330,6 +19402,11 @@ components:
         service:
           type: string
           description: The Service.
+        sources:
+          oneOf:
+          - $ref: "#/components/schemas/PortSources"
+            description: The addresses it admits, when it names some; absent when it admits any.
+          - type: "null"
     OtherResource:
       type: object
       description: An object that belongs to no service, database or volume.
@@ -20431,62 +20508,77 @@ components:
             type: string
             enum:
             - permanentRedirect
-      - type: object
+      - allOf:
+        - $ref: "#/components/schemas/PortOwner"
+          description: Whose port it is.
+        - type: object
+          required:
+          - port
+          - health
+          properties:
+            dataStore:
+              oneOf:
+              - $ref: "#/components/schemas/DataStore"
+                description: |-
+                  What kind of data store the workload is, when it is one; absent for the object of an
+                  operator.
+              - type: "null"
+            health:
+              $ref: "#/components/schemas/Health"
+              description: "`fail` for a data store, `warn` for any other service."
+            port:
+              type: integer
+              format: int32
+              description: The port on the internet.
+        - type: object
+          description: |-
+            Anyone on the internet can connect to the port: no password of Zeabur's stands in front
+            of it. For a data store, its own password is all that protects the data. Left out when the
+            port admits only the addresses the person named.
+          required:
+          - type
+          properties:
+            type:
+              type: string
+              enum:
+              - publicPort
         description: |-
           Anyone on the internet can connect to the port: no password of Zeabur's stands in front
-          of it. For a data store, its own password is all that protects the data.
-        required:
-        - workload
-        - port
-        - health
-        - type
-        properties:
-          dataStore:
-            oneOf:
-            - $ref: "#/components/schemas/DataStore"
-              description: What kind of data store the workload is, when it is one.
-            - type: "null"
-          health:
-            $ref: "#/components/schemas/Health"
-            description: "`fail` for a data store, `warn` for any other service."
-          port:
-            type: integer
-            format: int32
-            description: The port on the internet.
-          type:
-            type: string
-            enum:
-            - publicPort
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The workload.
-      - type: object
+          of it. For a data store, its own password is all that protects the data. Left out when the
+          port admits only the addresses the person named.
+      - allOf:
+        - $ref: "#/components/schemas/PortOwner"
+          description: Whose port it is.
+        - type: object
+          required:
+          - port
+          - policies
+          properties:
+            policies:
+              type: array
+              items:
+                type: string
+              description: The policies that isolate its pods, by name.
+            port:
+              type: integer
+              format: int32
+              description: The port.
+        - type: object
+          description: |-
+            A NetworkPolicy isolates the workload's pods and admits nothing from the internet, so the
+            new public port does not answer until a policy admits it (added by the API, which reads the
+            project's policies).
+          required:
+          - type
+          properties:
+            type:
+              type: string
+              enum:
+              - publicPortBlocked
         description: |-
           A NetworkPolicy isolates the workload's pods and admits nothing from the internet, so the
           new public port does not answer until a policy admits it (added by the API, which reads the
           project's policies).
-        required:
-        - workload
-        - port
-        - policies
-        - type
-        properties:
-          policies:
-            type: array
-            items:
-              type: string
-            description: The policies that isolate its pods, by name.
-          port:
-            type: integer
-            format: int32
-            description: The port.
-          type:
-            type: string
-            enum:
-            - publicPortBlocked
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The workload.
       - type: object
         description: |-
           The Ingress serves these hostnames over plain HTTP, so the password crosses the network
@@ -21101,6 +21193,25 @@ components:
           format: int32
           description: The port its image declares.
           minimum: 0
+    PortOwner:
+      oneOf:
+      - type: object
+        description: A workload.
+        required:
+        - workload
+        properties:
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The workload.
+      - type: object
+        description: A database or object store that an operator runs.
+        required:
+        - root
+        properties:
+          root:
+            $ref: "#/components/schemas/RootRef"
+            description: The operator's object.
+      description: Whose port a [`PublicPortChange`] opens.
     PortProtocol:
       type: string
       description: The application protocol a Service port speaks.
@@ -21110,6 +21221,23 @@ components:
       - gRPC
       - TCP
       - UDP
+    PortSources:
+      type: object
+      description: The addresses a public port names in `spec.loadBalancerSourceRanges`.
+      required:
+      - ranges
+      - enforced
+      properties:
+        enforced:
+          type: boolean
+          description: |-
+            Whether kube-proxy keeps every other address out. `false` when one may get in: through a
+            node port, an address kube-proxy does not check, or an IP family without a range.
+        ranges:
+          type: array
+          items:
+            type: string
+          description: The CIDR ranges.
     PresetList:
       type: object
       description: The ready-made policies for one service.
@@ -22608,36 +22736,42 @@ components:
             - type: "null"
       description: The addresses people reach the cluster on.
     PublicPortChange:
-      type: object
+      allOf:
+      - $ref: "#/components/schemas/PortOwner"
+        description: Whose port it is.
+      - type: object
+        required:
+        - service
+        - port
+        properties:
+          external:
+            type:
+            - integer
+            - "null"
+            format: int32
+            description: |-
+              The port on the internet: the `port` of the `LoadBalancer` Service. Without it, the
+              Service port. A close ignores it.
+            maximum: 65535
+            minimum: 1
+          port:
+            type: integer
+            format: int32
+            description: The Service port.
+          remove:
+            type: boolean
+            description: "Close the port instead: delete the `LoadBalancer` Service that opened it."
+          service:
+            type: string
+            description: Its Service that has the port.
+          sourceRanges:
+            type: array
+            items:
+              type: string
+            description: |-
+              The IP addresses and CIDR ranges that may connect (`loadBalancerSourceRanges`); empty for
+              any. Refused where the cluster may ignore it.
       description: A [`Change::PublicPort`].
-      required:
-      - workload
-      - service
-      - port
-      properties:
-        external:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: |-
-            The port on the internet: the `port` of the `LoadBalancer` Service. Without it, the
-            Service port. A close ignores it.
-          maximum: 65535
-          minimum: 1
-        port:
-          type: integer
-          format: int32
-          description: The Service port.
-        remove:
-          type: boolean
-          description: "Close the port instead: delete the `LoadBalancer` Service that opened it."
-        service:
-          type: string
-          description: The workload's Service that has the port.
-        workload:
-          $ref: "#/components/schemas/WorkloadRef"
-          description: The workload.
     Random:
       type: object
       description: "A random value: `bytes` random bytes, then encoded."
@@ -23676,6 +23810,19 @@ components:
       - stuck
       - paused
       - waitsForDeletion
+    RootRef:
+      type: object
+      description: The object an operator runs a database or object store as.
+      required:
+      - resource
+      - name
+      properties:
+        name:
+          type: string
+          description: Its name.
+        resource:
+          $ref: "#/components/schemas/ResourceRef"
+          description: Its resource.
     Route:
       type: object
       description: |-
@@ -24410,6 +24557,7 @@ components:
       - members
       - ready
       - iam
+      - internet
       - keys
       - buckets
       - object
@@ -24465,6 +24613,9 @@ components:
           - string
           - "null"
           description: The `SeaweedFS` image.
+        internet:
+          $ref: "#/components/schemas/InternetAccess"
+          description: Whether its S3 endpoint can be opened to the internet.
         keys:
           type: array
           items:

@@ -1,0 +1,10 @@
+description: "Opening a database that an operator runs copies the selector of its Service, so it follows the primary, is owned by the database, and warns that anyone can connect."
+operation: mutation.plan
+params:
+  sourceRanges: true
+  request:
+    changes:
+      - op: publicPort
+        root: {resource: {group: postgresql.cnpg.io, version: v1, resource: clusters}, name: pg}
+        service: pg-rw
+        port: 5432

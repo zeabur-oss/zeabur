@@ -25,6 +25,7 @@ pub mod database_standing;
 pub mod databases;
 pub mod dragonfly;
 pub mod falco;
+pub mod internet;
 pub mod k8up;
 pub mod keda;
 pub mod longhorn;

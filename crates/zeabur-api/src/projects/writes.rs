@@ -31,6 +31,7 @@ pub(crate) mod certificates;
 mod creations;
 mod deletions;
 mod edits;
+mod internet;
 mod made;
 mod namespace;
 mod pods;
@@ -264,6 +265,8 @@ async fn compute_changes(
     let routes = objects.http_routes.clone();
     let (snapshot, unreadable) = snapshot(objects, read_at);
     refuse_unread_users(request, &unreadable)?;
+    internet::refuse_unprotected(cluster, project, request, &snapshot, read_at).await?;
+    let source_ranges = internet::source_ranges(cluster, request).await?;
     let kinds = served_kinds(cluster, request).await?;
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     let wanted = ChangeReads::of(&request.changes);
@@ -314,6 +317,7 @@ async fn compute_changes(
                 kinds: &kinds,
                 platform_namespaces: false,
                 node_capacity: None,
+                source_ranges,
             },
             settings: PlanSettings {
                 cluster_issuer,

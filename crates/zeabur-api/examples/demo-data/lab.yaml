@@ -726,6 +726,76 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: pg-rw
+  namespace: lab
+spec:
+  ipFamilies: [IPv4]
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector: {cnpg.io/cluster: pg, cnpg.io/instanceRole: primary}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: files-s3
+  namespace: lab
+spec:
+  ipFamilies: [IPv4]
+  ports:
+    - port: 8333
+      targetPort: 8333
+  selector: {app.kubernetes.io/component: s3, app.kubernetes.io/instance: files}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: files-s3-public-8333
+  namespace: lab
+spec:
+  type: LoadBalancer
+  allocateLoadBalancerNodePorts: false
+  loadBalancerSourceRanges: [198.51.100.7/32]
+  ipFamilies: [IPv4]
+  ports:
+    - port: 8333
+      targetPort: 8333
+  selector: {app.kubernetes.io/component: s3, app.kubernetes.io/instance: files}
+status:
+  loadBalancer:
+    ingress:
+      - ip: 203.0.113.10
+        ipMode: VIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-rs0
+  namespace: lab
+spec:
+  ipFamilies: [IPv4]
+  ports:
+    - port: 27017
+      targetPort: 27017
+  selector: {app.kubernetes.io/instance: mongo, app.kubernetes.io/replset: rs0}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-rs0-public-27017
+  namespace: lab
+spec:
+  type: LoadBalancer
+  ipFamilies: [IPv4]
+  ports:
+    - port: 27017
+      nodePort: 31017
+      targetPort: 27017
+  selector: {app.kubernetes.io/instance: mongo, app.kubernetes.io/replset: rs0}
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: hello
   namespace: lab
 spec:

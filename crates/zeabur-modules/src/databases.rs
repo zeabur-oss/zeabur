@@ -34,6 +34,7 @@ use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::database_standing::{Abilities, Standing};
+use crate::internet::{Internet, NotOffered};
 use crate::{Module, Read};
 
 #[expect(
@@ -588,6 +589,8 @@ pub struct Database {
     pub resources: Option<StoredJson>,
     /// Where and as whom to connect.
     pub connection: Connection,
+    /// Whether it can be opened to the internet.
+    pub internet: Internet,
     /// The user a service connects as; absent when the database has none (a MongoDB without
     /// `spec.users`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -684,6 +687,7 @@ impl Database {
                 password_key: String::new(),
                 options: None,
             },
+            internet: Internet::refused(NotOffered::Unread),
             app: None,
             backups: Backups::default(),
             backup_abilities: None,
