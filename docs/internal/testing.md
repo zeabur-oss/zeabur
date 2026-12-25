@@ -42,7 +42,7 @@ every pull request; each test starts a server of its own, so no test sees what a
 | `terminal-idle.spec.ts` | a terminal the server closed keeps its tab and reopens |
 | `account-card.spec.ts` | long names stay readable and aligned in the account card |
 | `page-states.spec.ts` | states a project seldom has read right on the page: an address of something that does not exist, a database that starts, a copy the browser refuses |
-| `database-backups.spec.ts` | a restore over a volume stays closed until the person confirms that its files go, a list of backups that could not be read never reads as no backup, and each engine offers only what its operator can do |
+| `database-backups.spec.ts` | a restore over a volume waits until nothing uses it and the person confirms that its files go, a copy whose restore is not confirmed offers no move, a list of backups that could not be read never reads as no backup, and each engine offers only what its operator can do |
 | `after-apply.spec.ts` | an edit made while an apply runs stays, a change whose answer was lost is said to be unknown until a new plan tells, and a folder goes up when its plan is confirmed after the person left the form |
 | `account.spec.ts` | a member reads what they can do in each project, a right that could not be read never reads as no access, and one way to sign in is named with the step to add another |
 | `api-tokens.spec.ts` | an expired token is renewed from its row and its kubeconfig takes the address, a token needs a project and is not lost by closing before a copy, a change of access says what its programs lose, rights given outside Zeabur are told apart, and the tab opens for a person who may not read the members |

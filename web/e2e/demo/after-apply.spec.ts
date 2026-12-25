@@ -53,6 +53,31 @@ test("an edit made while the changes before it are applied stays", async ({ page
   await expect(next).not.toContainText("replicas")
 })
 
+test("an image typed while another one is applied is planned from the one that runs", async ({
+  page,
+}) => {
+  const { opened, open } = gate()
+  await page.route(applies, async (route) => {
+    await opened
+    await route.continue()
+  })
+  await page.goto(settings)
+  const version = page.getByRole("textbox", { name: "Version" })
+  await version.fill("9.0.1")
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Deploy/ })
+    .click()
+  await version.fill("9.0.2")
+  open()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
+
+  await expect(version).toHaveValue("9.0.2")
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await expect(page.getByRole("dialog")).toContainText(/9\.0\.1.*9\.0\.2/s)
+})
+
 test("a change whose answer was lost is said to be unknown until a new plan tells", async ({
   page,
 }) => {

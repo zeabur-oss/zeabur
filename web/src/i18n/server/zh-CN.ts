@@ -547,9 +547,9 @@ export const serverZhCn = {
   "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
     `${p.service ?? ""} 直接运行 ${p.software ?? ""}，没有 operator 管理，磁盘也没有定时备份。${p.operator ?? ""} 运行的是 Dragonfly，可以把快照存到磁盘、运行多个副本，并在故障时自动切换。Redis 客户端可以直接连接。新数据库是空的，请把需要的数据复制过去。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，请在 ${p.tool} 的配置里修改。` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
-    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径不在任何卷上，每次替换副本，数据都会丢失。`,
+    `${p.container ?? ""} 的 ${p.software ?? ""} 数据在 ${p.path ?? ""}，没有存在磁盘上。替换副本时数据会丢失，添加磁盘也会替换副本。请先导出数据，在 ${p.path ?? ""} 添加磁盘，再导入数据。`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径没有会保留数据的卷，每次替换副本，数据都会丢失。此服务创建后就无法再添加卷。请先导出数据、删除服务，再重新创建并把卷挂载到 ${p.path ?? ""}。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
-    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此卷会随副本一起删除，每次替换副本，数据都会丢失。`,
+    `${p.container ?? ""} 的 ${p.software ?? ""} 数据在 ${p.path ?? ""}，只存在临时卷。替换副本时数据会丢失，换成磁盘也会替换副本。请先导出数据，把 ${p.path ?? ""} 换成磁盘，再导入数据。`,
 }

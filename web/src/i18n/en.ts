@@ -3222,7 +3222,6 @@ export const en = {
   "gap.createDatabase": "Create a database",
   "fix.resources": (container: string) => `Set CPU and memory for ${container}`,
   "fix.readiness": (container: string) => `Add a traffic check to ${container}`,
-  "fix.addVolume": (container: string, path: string) => `Keep ${path} of ${container} on a volume`,
   "fix.isolateProject": (project: string) => `Isolate the services of ${project}`,
   "fix.warnRestricted": (project: string) => `Add the warn label to ${project}`,
   "gap.unreadable": "Some checks need rights you don't have.",
@@ -4570,7 +4569,20 @@ export const en = {
   "restore.db.done": (name: string) => `${name} is restored. Check its data`,
   "restore.volume.fixed": "This service always uses its own disk and can't switch to a new one",
   "restore.volume.cannotStop": "This kind of service can't be stopped for a restore",
-  "restore.volume.stop": (service: string) => `${service} stops and can't be used meanwhile`,
+  "restore.volume.stop": (service: string) => `${service} stays stopped until you start it`,
+  "restore.volume.checkingUse": "Checking whether the disk is in use",
+  "restore.volume.inUse": (name: string) => `${name} uses this disk. Stop it before you restore.`,
+  "restore.volume.stopTitle": (name: string) => `Stop ${name}`,
+  "restore.volume.stopping": (name: string) =>
+    `${name} is stopping. You can restore once it has stopped.`,
+  "restore.volume.inUseByOther": (name: string) =>
+    `${name} is using this disk. You can restore once it no longer does.`,
+  "restore.volume.useUnread":
+    "Couldn't check whether the disk is in use, so you can't restore to it now.",
+  "restore.volume.startAfter": (service: string) =>
+    `${service} is stopped. Start it when the restore is done`,
+  "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
+  "restore.db.unknownHint": "It may be empty. Check its data before you use it",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}`,
   "restore.volume.checkStart": (service: string) => `You check the files, then start ${service}`,
@@ -6374,6 +6386,8 @@ export const en = {
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
+  "preview.loss.container": (name: string, paths: string) =>
+    `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
   "preview.loss.statefulSet": (name: string, claim: string) =>
     `${name} deletes the disks it made from ${claim}, with their data.`,
   "preview.removals": "Settings this removes",
