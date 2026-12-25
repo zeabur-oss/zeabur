@@ -9,6 +9,24 @@ export interface SourceFile {
   link?: string
 }
 
+/** A file or folder that can't be read, or an ignore file that isn't UTF-8 text. */
+export class UnreadableError extends Error {
+  readonly path: string
+  readonly kind: "entry" | "ignoreFile"
+
+  constructor(path: string, kind: "entry" | "ignoreFile") {
+    super(path)
+    this.path = path
+    this.kind = kind
+  }
+}
+
+/** What `reading` gives, or an error that names `path`. */
+export const named = <T>(path: string, reading: Promise<T>): Promise<T> =>
+  reading.catch(() => {
+    throw new UnreadableError(path, "entry")
+  })
+
 /** Files of the folder named by the first path segment, without that segment. */
 export function withoutRoot(files: SourceFile[]): SourceFile[] {
   const roots = new Set(files.map((f) => f.path.split("/")[0]))
@@ -32,16 +50,15 @@ const fileOf = (entry: FileSystemFileEntry) =>
   new Promise<File>((resolve, reject) => entry.file(resolve, reject))
 
 async function walk(entry: Entry, out: SourceFile[]): Promise<void> {
+  const path = entry.fullPath.replace(/^\/+/, "")
   if (entry.isFile) {
-    out.push({
-      path: entry.fullPath.replace(/^\/+/, ""),
-      data: await fileOf(entry as FileSystemFileEntry),
-    })
+    out.push({ path, data: await named(path, fileOf(entry as FileSystemFileEntry)) })
     return
   }
   const reader = (entry as FileSystemDirectoryEntry).createReader()
   // A reader gives at most 100 entries per call, until one call gives none.
-  for (let batch = await readBatch(reader); batch.length > 0; batch = await readBatch(reader))
+  const next = () => named(path, readBatch(reader))
+  for (let batch = await next(); batch.length > 0; batch = await next())
     for (const child of batch) await walk(child, out)
 }
 

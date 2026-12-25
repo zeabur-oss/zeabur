@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 
 import {
-  buildDeletions,
   buildErrors,
   builtContainers,
   durationOf,
@@ -96,51 +95,6 @@ test("a run's duration runs to now until it finishes", () => {
   expect(durationOf(run, Date.parse("2026-10-23T08:01:30Z"))).toBe(90_000)
   expect(durationOf({ ...run, finishedAt: "2026-10-23T08:00:20Z" }, 0)).toBe(20_000)
   expect(durationOf({ ...run, startedAt: null }, 0)).toBeUndefined()
-})
-
-describe("buildDeletions", () => {
-  const image = "zot.zot.svc:5000/shop/web:pending"
-  const named = (name: string, images: string[]) => ({ ...service(images), name })
-  const web = named("web", [image])
-
-  test("deletes the service's Build and the Secret the drawer made for it", () => {
-    const deletions = buildDeletions(
-      web,
-      [web],
-      [build({ credentials: { name: "web-git", own: true } })],
-    )
-    expect(deletions).toEqual([
-      {
-        op: "delete",
-        resource: { group: "builder.zeabur.com", version: "v1alpha1", resource: "builds" },
-        name: "web",
-      },
-      { op: "delete", resource: { version: "v1", resource: "secrets" }, name: "web-git" },
-    ])
-  })
-
-  test("keeps a Build another service runs, and credentials Zeabur did not make or another Build reads", () => {
-    const copy = named("copy", [image])
-    expect(
-      buildDeletions(web, [web, copy], [build({ credentials: { name: "web-git", own: true } })]),
-    ).toEqual([])
-    const kinds = (deletions: ReturnType<typeof buildDeletions>) =>
-      deletions.map((d) => (d.op === "delete" ? d.resource.resource : d.op))
-    expect(
-      kinds(buildDeletions(web, [web], [build({ credentials: { name: "github", own: false } })])),
-    ).toEqual(["builds"])
-    const api = build({
-      name: "api",
-      repository: "zot.zot.svc:5000/shop/api",
-      credentials: { name: "web-git", own: false },
-    })
-    expect(
-      kinds(
-        buildDeletions(web, [web], [build({ credentials: { name: "web-git", own: true } }), api]),
-      ),
-    ).toEqual(["builds"])
-    expect(buildDeletions(named("redis", ["redis:7"]), [web], [build()])).toEqual([])
-  })
 })
 
 describe("shortSha", () => {

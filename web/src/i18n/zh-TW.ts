@@ -2528,7 +2528,7 @@ export const zhTW: Messages = {
   "confirm.imageUpdates": (service, policy, when) =>
     `${service} 會自動更新到${imageTakeZhTW[policy]}，${when ? `${when}檢查` : "每小時檢查一次"}。每次更新都會重新啟動服務。`,
   "confirm.renameDomain": (from) => `連到 ${from} 的連結會失效。`,
-  "confirm.removeDomain": (host) => `傳送到 ${host} 的請求不會再進入此專案。`,
+  "confirm.removeDomain": (host, route) => `傳送到 ${host} 的請求不會再經過路由 ${route}。`,
   "confirm.rollback": (revision) =>
     `修訂版本 ${revision} 之後對映像檔、變數、資源等設定的變更都會撤銷。`,
   "confirm.notRolledBack": "回滾不會改動設定檔和機密變數的內容。",
@@ -3412,6 +3412,8 @@ export const zhTW: Messages = {
   "clusterBackups.table.searched": (n, total) =>
     `只在最新的 ${n} 份備份裡尋找已刪除的專案，共 ${total} 份。`,
   "clusterBackups.table.empty": "還沒有專案。",
+  "clusterBackups.form.backupGone": "這份備份已經不在了，請選擇另一份。",
+  "clusterBackups.form.chooseBackup": "選擇備份",
   "clusterBackups.form.noProjects": "這份備份裡沒有可以還原的專案。",
   "clusterBackups.form.aProject": "專案",
   "clusterBackups.form.create": (into, source) => `建立新專案 ${into}，${source} 照常運作`,
@@ -3920,6 +3922,9 @@ export const zhTW: Messages = {
     `資料夾打包後超過 256 MiB。請在 .gitignore 排除最大的幾項：${largest}。`,
   "upload.problem.unpacked": (largest) =>
     `檔案加起來超過 1 GiB。請在 .gitignore 排除最大的幾項：${largest}。`,
+  "upload.problem.ignoreFile": (path) =>
+    `無法讀取 ${path}。請確認檔案可以開啟，並以 UTF-8 編碼儲存，再重新選擇資料夾。`,
+  "upload.problem.unreadable": (path) => `無法讀取 ${path}。請確認有開啟的權限，再重新選擇資料夾。`,
   "upload.problem.archiveInvalid": "無法讀取此壓縮檔。",
   "upload.problem.archiveLink": "此壓縮檔中有連結指向資料夾以外的位置。",
   "upload.problem.archivePacked": "壓縮檔超過 256 MiB。",
@@ -4965,6 +4970,8 @@ export const zhTW: Messages = {
     p.name ? `這項要求和 ${p.name} 目前的狀態衝突。` : "這項要求和目前的狀態衝突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你檢查之後又有變更。` : "此物件在你檢查之後又有變更。",
+  "sentence.problem.summary.replaced": (p) =>
+    `${p.name} 是另一個同名的物件，你檢查的那個已經不在了。`,
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。請填這個大小，或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
@@ -5999,6 +6006,9 @@ export const zhTW: Messages = {
   "files.outOfReach": "無法讀取這裡的檔案",
   "files.uploadsOver": "上傳結束",
   "files.uploadsDone": (n, folder) => `已上傳 ${n} 個檔案到 ${folder}`,
+  "bucketFiles.gone": (bucket) => `儲存貯體 ${bucket} 已經不在了`,
+  "bucketFiles.goneText": "請選擇另一個儲存貯體來查看檔案。",
+  "bucketFiles.choose": "選擇儲存貯體",
   "bucketFiles.buckets": "儲存貯體",
   "files.stoppedContainer": (c) => `容器 ${c} 未執行`,
   "files.replica": "副本",
@@ -6021,6 +6031,12 @@ export const zhTW: Messages = {
   "files.note.claim": (name) => `來自磁碟 ${name}，更換副本後，這裡的檔案仍會保留`,
   "files.note.configMap": (name) => `來自設定檔 ${name}，所有副本共用這些檔案`,
   "files.note.secret": (name) => `來自機密變數 ${name}，所有副本共用這些檔案`,
+  "files.gone": "這個副本已經不在了",
+  "files.goneBody": "請選擇另一個副本來查看檔案。",
+  "files.goneContainer": "這個容器已經不在了",
+  "files.goneContainerBody": "請選擇另一個容器來查看檔案。",
+  "files.chooseReplica": "選擇副本",
+  "files.chooseContainer": "選擇容器",
   "files.notRunningTitle": "沒有正在執行的副本",
   "files.notRunningBody":
     "檔案需由正在執行的副本讀取。請啟動一個副本，或等待部署完成，磁碟區中的檔案會保留。",

@@ -99,19 +99,38 @@ export const projectPlanQuery = (project: string, ask: Schemas.ProjectPlanReques
     ...reviewOnce,
   })
 
-const POLL = 5_000
+export const POLL = 5_000
+
+/** What moves for longer, such as a replica that never starts, is read at `SLOW_POLL`. */
+const MOVES_FAST_FOR = 10 * 60_000
+const SLOW_POLL = 30_000
+
+type Asked = { state: { error: unknown } }
+
+/** Since when each query's answers say that something moves. */
+const movingSince = new WeakMap<Asked, number>()
+
+function paceOf(query: Asked, fast: number) {
+  const since = movingSince.get(query) ?? Date.now()
+  movingSince.set(query, since)
+  return Date.now() - since < MOVES_FAST_FOR ? fast : SLOW_POLL
+}
 
 /**
  * When to read what a project's page shows again on its own: soon while it `moves`, and while the
  * last read got no answer, in full or in part (`errors`). A refusal is an answer. Else the page
  * waits for a change of the project (`ProjectUpdates`).
  */
-export const soon = (
-  { error }: { error: unknown },
+export function soon(
+  query: Asked,
   moves = false,
   errors: Schemas.Status[] = [],
-): number | false =>
-  moves || isUnreachable(error) || errors.some((e) => e.code >= 500) ? POLL : false
+  fast = POLL,
+): number | false {
+  if (!moves) movingSince.delete(query)
+  if (isUnreachable(query.state.error) || errors.some((e) => e.code >= 500)) return POLL
+  return moves && paceOf(query, fast)
+}
 
 export interface PollOptions {
   poll?: boolean
@@ -191,6 +210,7 @@ const followers = [
   "timeline",
   "trace",
   "usage",
+  "volume-restores",
 ]
 const stores = ["databases", "object-storage"]
 
@@ -218,8 +238,7 @@ export const eventsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "events"],
     queryFn: async ({ signal }) => await zeabur.listProjectEvents(project, undefined, { signal }),
-    refetchInterval: ({ state }) => soon(state),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) => soon(query),
   })
 
 /** Encoded length of the objects in one request, so its address stays below the 8 KiB many proxies accept. */
@@ -270,8 +289,12 @@ export const volumeRestoresQuery = (project: string, claim: string) =>
   queryOptions({
     queryKey: ["project", project, "volume-restores", claim],
     queryFn: async ({ signal }) => await zeabur.getVolumeRestores(project, claim, { signal }),
-    refetchInterval: POLL,
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) =>
+      soon(
+        query,
+        query.state.data?.restores.some((restore) => restore.outcome === "running"),
+        query.state.data?.errors,
+      ),
   })
 
 /** Read only while the form of a restore over the disk is open. */
@@ -281,7 +304,6 @@ export const volumeUsersQuery = (project: string, claim: string) =>
     queryFn: async ({ signal }) => await zeabur.getVolumeUsers(project, claim, { signal }),
     staleTime: 0,
     refetchInterval: POLL,
-    refetchIntervalInBackground: false,
   })
 
 export const debugQuery = (project: string, pod: string, container: string | undefined) =>
@@ -329,7 +351,6 @@ export const nodesQuery = queryOptions({
   queryKey: ["cluster", "nodes"],
   queryFn: async ({ signal }) => await zeabur.listNodes({ signal }),
   refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
   // Home and Cluster wait on these reads while they are pending; a refused read retried on every
   // mount would unmount the section that mounted it, again and again. The poll still retries.
   retryOnMount: false,
@@ -354,7 +375,6 @@ export const clusterUsageQuery = queryOptions({
   queryKey: ["cluster", "usage"],
   queryFn: async ({ signal }) => await zeabur.getClusterUsage({ signal }),
   refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
   retryOnMount: false,
 })
 
@@ -362,7 +382,6 @@ export const clusterHealthQuery = queryOptions({
   queryKey: ["cluster", "health"],
   queryFn: async ({ signal }) => await zeabur.getClusterHealth({ signal }),
   refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
   retryOnMount: false,
 })
 
@@ -442,7 +461,6 @@ export const componentHealthQuery = queryOptions({
   queryKey: ["cluster", "component-health"],
   queryFn: async ({ signal }) => await zeabur.listComponentHealth({ signal }),
   refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
 })
 
 /** What a component installs or removes, step by step. A form asks for it once. */
@@ -523,7 +541,6 @@ export const clusterBackupsQuery = queryOptions({
   queryKey: ["cluster", "backups"],
   queryFn: async ({ signal }) => await zeabur.getClusterBackups({ signal }),
   refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
   retryOnMount: false,
 })
 
@@ -532,7 +549,6 @@ export const backupProjectsQuery = queryOptions({
   queryKey: ["cluster", "backups", "projects"],
   queryFn: async ({ signal }) => await zeabur.listClusterBackupProjects({ signal }),
   refetchInterval: 60_000,
-  refetchIntervalInBackground: false,
 })
 
 export const clusterBackupsPlanQuery = (request: Schemas.BackupsPlanRequest) =>
@@ -610,7 +626,6 @@ export const notificationsQuery = (project?: string) =>
         ? await zeabur.getProjectNotifications(project, { signal })
         : await zeabur.getClusterNotifications({ signal }),
     refetchInterval: CLUSTER_POLL,
-    refetchIntervalInBackground: false,
     retryOnMount: false,
   })
 
@@ -737,7 +752,6 @@ export const objectQuery = (
       ),
     staleTime: 0,
     refetchInterval: poll ? POLL : false,
-    refetchIntervalInBackground: false,
   })
 
 /** `kind` is the object's kind (`Deployment`), as events name what they are about. */
@@ -763,8 +777,12 @@ export const traceQuery = (project: string, kind: string, name: string) =>
       await zeabur.traceService(project, kind.toLowerCase(), name, { signal }),
     // A new domain works once its DNS record and its certificate are there; no object tells.
     refetchInterval: (query) =>
-      query.state.data?.routes.some((r) => r.status !== "ok") ? 15_000 : soon(query.state),
-    refetchIntervalInBackground: false,
+      soon(
+        query,
+        query.state.data?.routes.some((r) => r.status !== "ok"),
+        [],
+        15_000,
+      ),
   })
 
 /** What is known of a failure whose cause is not. */
@@ -773,8 +791,7 @@ export const serviceFailureQuery = (project: string, kind: string, name: string)
     queryKey: ["project", project, "failure", kind, name],
     queryFn: async ({ signal }) =>
       await zeabur.getServiceFailure(project, kind.toLowerCase(), name, { signal }),
-    refetchInterval: POLL,
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) => soon(query, true),
   })
 
 /** How far the current rollout has come; polled while it moves. */
@@ -784,20 +801,22 @@ export const rolloutQuery = (project: string, kind: string, name: string) =>
     queryFn: async ({ signal }) =>
       await zeabur.getServiceRollout(project, kind.toLowerCase(), name, { signal }),
     refetchInterval: (query) =>
-      query.state.data?.status === "progressing" || query.state.data?.status === "waitsForDeletion"
-        ? 2_000
-        : soon(query.state),
-    refetchIntervalInBackground: false,
+      soon(
+        query,
+        query.state.data?.status === "progressing" ||
+          query.state.data?.status === "waitsForDeletion",
+        [],
+        2_000,
+      ),
   })
 
-/** A CronJob's runs, newest first; polled faster while one runs. */
+/** A CronJob's runs, newest first; polled faster while one runs. Else only the schedule starts one. */
 export const taskRunsQuery = (project: string, name: string) =>
   queryOptions({
     queryKey: ["project", project, "runs", name],
     queryFn: async ({ signal }) => await zeabur.listTaskRuns(project, "cronjob", name, { signal }),
     refetchInterval: (query) =>
-      query.state.data?.runs.some((r) => r.status === "running") ? 3_000 : POLL,
-    refetchIntervalInBackground: false,
+      query.state.data?.runs.some((r) => r.status === "running") ? 3_000 : SLOW_POLL,
   })
 
 export const serviceTimelineQuery = (project: string, kind: string, name: string) =>
@@ -805,16 +824,14 @@ export const serviceTimelineQuery = (project: string, kind: string, name: string
     queryKey: ["project", project, "timeline", kind, name],
     queryFn: async ({ signal }) =>
       await zeabur.getServiceTimeline(project, kind.toLowerCase(), name, { signal }),
-    refetchInterval: ({ state }) => soon(state),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) => soon(query),
   })
 
 export const projectTimelineQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "timeline"],
     queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, undefined, { signal }),
-    refetchInterval: ({ state }) => soon(state),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) => soon(query),
   })
 
 /** What people and tools changed in the project, or in one workload of it ("Deployment/web"). */
@@ -823,8 +840,7 @@ export const projectChangesQuery = (project: string, workload?: string) =>
     queryKey: ["project", project, "timeline", "changes", workload],
     queryFn: async ({ signal }) =>
       await zeabur.getProjectTimeline(project, { changes: true, workload }, { signal }),
-    refetchInterval: ({ state }) => soon(state),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) => soon(query),
   })
 
 /** A service's problems, trace, events and previous logs as one text, read when it is copied. */
@@ -841,8 +857,7 @@ export const projectProblemsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "problems"],
     queryFn: async ({ signal }) => await zeabur.listProjectProblems(project, { signal }),
-    refetchInterval: ({ state }) => soon(state, false, state.data?.errors),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) => soon(query, false, query.state.data?.errors),
   })
 
 /** Which namespaces have disks: every claim of the cluster, by name. */
@@ -875,8 +890,7 @@ export const buildsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "builds"],
     queryFn: async ({ signal }) => await zeabur.getProjectBuilds(project, { signal }),
-    refetchInterval: ({ state }) => soon(state, state.data?.building),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) => soon(query, query.state.data?.building),
   })
 
 /** `phase` is in the key, so a run that finishes between two polls reads its final phases once. */
@@ -884,19 +898,17 @@ export const buildPhasesQuery = (project: string, run: string, phase: string | n
   queryOptions({
     queryKey: ["project", project, "builds", run, "phases", phase],
     queryFn: async ({ signal }) => await zeabur.getBuildRunPhases(project, run, { signal }),
-    refetchIntervalInBackground: false,
   })
 
 export const backupsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "backups"],
     queryFn: async ({ signal }) => await zeabur.getProjectBackups(project, { signal }),
-    refetchInterval: ({ state }) =>
+    refetchInterval: (query) =>
       soon(
-        state,
-        state.data?.coverage.some((c) => c.points.some((run) => run.outcome === "running")),
+        query,
+        query.state.data?.coverage.some((c) => c.points.some((run) => run.outcome === "running")),
       ),
-    refetchIntervalInBackground: false,
   })
 
 const SCAN_POLL_MS = 120_000
@@ -909,7 +921,6 @@ export const serviceVulnerabilitiesQuery = (project: string, kind: string, name:
       await zeabur.getServiceVulnerabilities(project, kind, name, { signal }),
     staleTime: 60_000,
     refetchInterval: SCAN_POLL_MS,
-    refetchIntervalInBackground: false,
   })
 
 export const clusterVulnerabilitiesQuery = queryOptions({
@@ -917,30 +928,27 @@ export const clusterVulnerabilitiesQuery = queryOptions({
   queryFn: async ({ signal }) => await zeabur.getClusterVulnerabilities({ signal }),
   staleTime: 60_000,
   refetchInterval: SCAN_POLL_MS,
-  refetchIntervalInBackground: false,
 })
 
 export const projectAlertsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "alerts"],
     queryFn: async ({ signal }) => await zeabur.getProjectAlerts(project, { signal }),
-    refetchInterval: ({ state }) => soon(state),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) => soon(query),
   })
 
 export const clusterAlertsQuery = queryOptions({
   queryKey: ["cluster", "alerts"],
   queryFn: async ({ signal }) => await zeabur.getClusterAlerts({ signal }),
   refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
 })
 
 export const databasesQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "databases"],
     queryFn: async ({ signal }) => await zeabur.getProjectDatabases(project, { signal }),
-    refetchInterval: ({ state }) => soon(state, starting(state.data?.items), state.data?.errors),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) =>
+      soon(query, starting(query.state.data?.items), query.state.data?.errors),
   })
 
 /** The services that read one database. */
@@ -976,7 +984,6 @@ export const usageQuery = (project: string) =>
     queryKey: ["project", project, "usage"],
     queryFn: async ({ signal }) => await zeabur.getProjectUsage(project, { signal }),
     refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
   })
 
 /** What the Vertical Pod Autoscaler's recommender suggests for the project's services. */
@@ -987,7 +994,6 @@ export const uptimeQuery = (project: string, url: string[]) =>
     // One check a minute.
     staleTime: 60_000,
     refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
   })
 
 /** What the regular check of one URL measured over a range. */
@@ -998,7 +1004,6 @@ export const uptimeHistoryQuery = (project: string, url: string, range: "24h" | 
       await zeabur.getDomainUptimeHistory(project, { url, range }, { signal }),
     staleTime: 60_000,
     refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
   })
 
@@ -1017,7 +1022,6 @@ export const recommendationsQuery = (project: string) =>
     // The recommender writes its first suggestion a while after an autoscaler is created.
     refetchInterval: (query) =>
       query.state.data?.measured.some((m) => m.containers.length === 0) ? 60_000 : false,
-    refetchIntervalInBackground: false,
   })
 
 /** How KEDA scales the project's services. */
@@ -1028,7 +1032,6 @@ export const scalingQuery = (project: string) =>
     staleTime: 60_000,
     // KEDA answers a new rule after a moment, and a rule becomes active on its own.
     refetchInterval: (query) => (query.state.data?.items.length ? 60_000 : false),
-    refetchIntervalInBackground: false,
   })
 
 /** The StorageClasses a new volume can use, and what each claim of the project is on. */
@@ -1045,7 +1048,6 @@ export const volumesQuery = (project: string) =>
     queryKey: ["project", project, "volumes"],
     queryFn: async ({ signal }) => await zeabur.getVolumeUsage(project, { signal }),
     refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
   })
 
 export const historyQuery = (
@@ -1060,7 +1062,6 @@ export const historyQuery = (
       await zeabur.getServiceMetrics(project, kind.toLowerCase(), name, { range }, { signal }),
     staleTime: range === "1h" ? 10_000 : 5 * 60_000,
     refetchInterval: range === "1h" ? 30_000 : 5 * 60_000,
-    refetchIntervalInBackground: false,
   })
 
 export const requestsQuery = (
@@ -1075,7 +1076,6 @@ export const requestsQuery = (
       await zeabur.getServiceRequests(project, kind.toLowerCase(), name, { range }, { signal }),
     staleTime: range === "1h" ? 10_000 : 5 * 60_000,
     refetchInterval: range === "1h" ? 30_000 : false,
-    refetchIntervalInBackground: false,
   })
 
 /** The requests Traefik sent to a service, one by one. Read again only when asked, so the list does
@@ -1193,6 +1193,6 @@ export const objectStorageQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "object-storage"],
     queryFn: async ({ signal }) => await zeabur.getProjectObjectStorage(project, { signal }),
-    refetchInterval: ({ state }) => soon(state, starting(state.data?.items), state.data?.errors),
-    refetchIntervalInBackground: false,
+    refetchInterval: (query) =>
+      soon(query, starting(query.state.data?.items), query.state.data?.errors),
   })

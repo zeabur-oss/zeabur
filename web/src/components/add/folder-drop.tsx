@@ -11,6 +11,7 @@ import {
   filesOfInput,
   archiveKindOf,
   archiveOfDrop,
+  UnreadableError,
   type ArchiveKind,
   type SourceFile,
 } from "@/lib/pack/source"
@@ -47,6 +48,14 @@ export function useFolder() {
   const [state, setState] = useState<FolderState>({ phase: "empty" })
   const [choose] = useState(turns)
   const fail = (error: unknown): FolderState => {
+    if (error instanceof UnreadableError)
+      return {
+        phase: "failed",
+        message: t(
+          error.kind === "ignoreFile" ? "upload.problem.ignoreFile" : "upload.problem.unreadable",
+          error.path,
+        ),
+      }
     const largest = (error as { largest?: { name: string; bytes: number }[] }).largest
     const reason = (error as { reason?: string }).reason
     const limit = (error as { limit?: string }).limit

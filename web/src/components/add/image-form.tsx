@@ -106,6 +106,7 @@ function useReadImage(
   return {
     inspection,
     reading,
+    typedPort,
     portValue: shownPort(typedPort, inspection),
     setTypedPort,
     // Asked beside the name when the image does not say it.
@@ -119,7 +120,7 @@ function useImageFields(project: string, start: string) {
   const { options, domains, taken } = place
   const [form, setForm] = useState<ImageService>(newImageService)
   const [parts, setImage] = useState(() => splitImage(start))
-  const [extras, more] = useTyped(newExtras(newDiskSize(place.storage)))
+  const [extras, more, typedExtras] = useTyped(newExtras(newDiskSize(place.storage)))
   const [typedName, setName] = useState<string>()
   const [typedHost, setHost] = useState<string>()
   const set = (patch: Partial<ImageService>) => setForm((f) => ({ ...f, ...patch }))
@@ -129,7 +130,7 @@ function useImageFields(project: string, start: string) {
   const login = options.secrets ? extras.login : undefined
   const pull = pullWith(login)
   const read = useReadImage(project, { image, ...pull }, options.port)
-  const { security, picked, choose } = useImageSecurity(read.inspection)
+  const { security, picked, chosen, choose } = useImageSecurity(read.inspection)
   const env = parseEnv(extras.env)
   const volume = options.volume && extras.volume
   const service: ImageService = {
@@ -161,6 +162,8 @@ function useImageFields(project: string, start: string) {
     ...read,
     badEnv: env.bad,
     volume,
+    // The image as one: leaving its field moves a tag to the version.
+    typed: [image, form, typedExtras, typedName, typedHost, read.typedPort, chosen],
     profile: { value: security, picked, onChange: choose },
   }
 }
@@ -226,7 +229,7 @@ export function ImageForm({ project, start }: { project: string; start: string }
           ? { ...deployment, refusal: deployment.refusal ?? toProblem(edit.error) }
           : deployment
       }
-      reading={fields.reading}
+      read={{ pending: fields.reading, typed: fields.typed }}
       action={t("action.deploy")}
       made={[
         { name, detail: t("deploy.fromImage") },
@@ -508,5 +511,5 @@ function useImageSecurity(inspection: { user?: string | null } | undefined) {
       security === "restricted"
         ? t("security.picked.restricted", user)
         : t("security.picked.baseline")
-  return { security, picked, choose }
+  return { security, picked, chosen, choose }
 }
