@@ -14,7 +14,7 @@ Zeabur 开源版显示的内容来自集群中的 Kubernetes 对象：用 kubect
 | `zeaburctl ui` | 本机 `127.0.0.1` 上的网页 | 启动时选择的 kubeconfig context |
 | 集群内的 `zeabur` | 通过 Ingress 或 HTTPRoute 公开的 Zeabur 开源版网址 | Zeabur Identity 向用户签发的令牌。管理员账号的令牌带有 `admins` 组 |
 
-`zeabur` 同时提供 `/api` 下的 API 和网页界面。读写项目和集群都使用登录用户的令牌。Chart 创建的 ServiceAccount 只用来打开 kubectl 终端的副本，以及保存上次读到的 Zeabur Catalog 内容，见[安全性](./security.mdx#登录与凭证)。
+`zeabur` 同时提供 `/api` 下的 API 和网页界面。读写项目和集群都使用登录用户的令牌。Chart 创建的 ServiceAccount 只用来管理 kubectl 终端的副本，以及保存上次读到的 Zeabur Catalog 内容，见[安全性](./security.mdx#登录与凭证)。
 
 Zeabur Identity 负责登录、通行密钥和短期令牌。Zeabur 开源版是 Zeabur Identity 的 OAuth client，保存 client secret。kube-apiserver 必须配置信任 Zeabur Identity 的 issuer，才会接受这些令牌。各项目分别负责什么，见[总览](https://oss.zeabur.com/zh-CN/docs/overview/)。
 
