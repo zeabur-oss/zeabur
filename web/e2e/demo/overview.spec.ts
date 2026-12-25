@@ -299,6 +299,26 @@ test("a database's settings lead to its objects, and ask before edits are lost",
   await expect(main.getByRole("link", { name: /\bCluster\b/ }).first()).toBeVisible()
 })
 
+test("a database's settings keep an edit behind another tab, and not on another database", async ({
+  page,
+}) => {
+  await page.goto("/projects/shop/databases/postgresql/orders?tab=settings")
+  const main = page.getByRole("main")
+  const name = main.getByRole("textbox", { name: "Display name" })
+  await name.fill("Order book")
+  await main.getByRole("tab", { name: "Overview" }).click()
+  await expect(name).toBeHidden()
+  await main.getByRole("tab", { name: "Settings" }).click()
+  await expect(name).toHaveValue("Order book")
+
+  await main.getByRole("tab", { name: "Overview" }).click()
+  await page.getByRole("link", { name: "sessions" }).first().click()
+  await page.getByRole("dialog").getByRole("button", { name: "Discard and leave" }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "sessions" })).toBeVisible()
+  await main.getByRole("tab", { name: "Settings" }).click()
+  await expect(name).toHaveValue("")
+})
+
 interface Listed {
   services: {
     kind: string

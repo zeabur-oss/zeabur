@@ -82,6 +82,7 @@ export function ObjectStoragePage() {
     )
   return (
     <Body
+      key={store.name}
       project={project}
       store={store}
       updatedAt={query.dataUpdatedAt}
@@ -113,6 +114,7 @@ function Body({
     id,
     icon: tabIcons[id],
     label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
+    keepMounted: page.keepMounted(id),
     render,
   })
   const planDelete = () =>

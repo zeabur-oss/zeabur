@@ -1,7 +1,7 @@
 // The page of something an operator runs, a database or object storage, with a service's tabs.
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import CodeIcon from "~icons/ph/code"
 import CopyIcon from "~icons/ph/copy"
@@ -160,13 +160,18 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   const leave = useNavigate()
   const go = useNavigate()
   const logs = useLogsReadable(project)
+  const tab = asked !== undefined && all.includes(asked) ? asked : ("overview" as Tab)
+  const [opened, setOpened] = useState(tab === "settings")
+  if (tab === "settings" && !opened) setOpened(true)
   return {
     setTab: (next: Tab) => void go({ to: ".", search: tabSearch(next), hash: "" }),
     setPod: (pod?: string) => void go({ to: ".", search: podSearch(pod), replace: true }),
     setPrevious: (previous?: boolean) =>
       void go({ to: ".", search: previousSearch(previous), replace: true }),
     logsOf: (pod: string) => void go({ to: ".", search: { tab: "logs", pod }, hash: "" }),
-    tab: asked !== undefined && all.includes(asked) ? asked : ("overview" as Tab),
+    tab,
+    /** Settings keeps its edits while another tab is shown. */
+    keepMounted: (id: Tab) => id === "settings" && opened,
     /** Without the right to read logs, the Logs tab holds the events alone. */
     logsLabel: logs ? ("tab.logs" as const) : ("tab.events" as const),
     openEvents: () =>

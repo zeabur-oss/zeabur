@@ -100,6 +100,7 @@ export function DatabasePage() {
   const operator = query.data.operators.find((o) => o.module === database.provider)
   return (
     <Body
+      key={`${engine}/${name}`}
       project={project}
       database={database}
       operator={operator?.component ?? undefined}
@@ -153,6 +154,7 @@ function Body({
     id,
     icon: tabIcons[id],
     label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
+    keepMounted: page.keepMounted(id),
     when: tabs.includes(id),
     render,
   })
