@@ -62,7 +62,6 @@ describe("how an apply ended", () => {
     ["the answer of one write is lost", "stopped", refusal({ unknown: written("web") })],
     ["a tool owns the object", "refused", refusal({ kind: "managed", managedBy: "Helm" })],
     ["a name is taken", "refused", refusal({ kind: "already-exists" })],
-    ["the plan expired", "refused", refusal({ kind: "plan-expired", status: 410 })],
     [
       "the cluster fails at a write",
       "refused",

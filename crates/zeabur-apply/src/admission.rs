@@ -81,7 +81,6 @@ pub async fn refine(
         | Kind::Expired
         | Kind::Changed
         | Kind::Managed
-        | Kind::PlanExpired
         | Kind::SystemNamespace
         | Kind::Refused
         | Kind::Invalid
