@@ -5491,8 +5491,8 @@ export const en = {
   "scaling.atOtherTimes": (replicas: string) =>
     replicas === "1" ? "1 replica runs at other times" : `${replicas} replicas run at other times`,
   "scaling.stoppedOtherwise": "The service is stopped at other times",
-  "scaling.outside": "At times without hours below",
-  "scaling.zeroOutside": "The service stops at times without hours below",
+  "scaling.outside": "The number outside the hours below",
+  "scaling.zeroOutside": "The service stops outside the hours below",
   "scaling.fewest": "The fewest replicas",
   "scaling.zeroIdle": "The service stops while it has no work",
   "scaling.askInstall": "An administrator has to install KEDA first",

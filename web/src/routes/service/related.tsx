@@ -127,25 +127,28 @@ export function RelatedServices({
       >
         <DirectionIcon className="size-3.5 shrink-0 text-tertiary" aria-hidden="true" />
         <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
-          {other ? (
-            <Link
-              {...serviceLink(project, other)}
-              className="flex min-w-0 items-center gap-1.5 self-start rounded font-medium hover:underline"
-              translate="no"
-            >
-              <ServiceIcon service={other} size="sm" />
-              <span className="truncate">{other.name}</span>
-            </Link>
-          ) : (
-            <span className="type-mono wrap-anywhere" translate="no">
-              {id}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+            {other ? (
+              <Link
+                {...serviceLink(project, other)}
+                className="flex min-w-0 items-center gap-1.5 rounded font-medium hover:underline"
+                translate="no"
+              >
+                <ServiceIcon service={other} size="sm" />
+                <span className="truncate">{other.name}</span>
+              </Link>
+            ) : (
+              <span className="type-mono wrap-anywhere" translate="no">
+                {id}
+              </span>
+            )}
+            <span className="type-meta text-secondary">
+              {t(direction === "out" ? "connections.to" : "connections.from")}
             </span>
-          )}
-          <span className="type-meta wrap-anywhere text-secondary">
-            {t(direction === "out" ? "connections.to" : "connections.from")}
-            {t("common.sep")}
-            {edgeText(edge, t)}
-            {edge.inferred ? `${t("common.sep")}${t("edge.inferred")}` : null}
+          </span>
+          <span className="flex flex-wrap gap-x-3 type-meta text-secondary">
+            <span className="wrap-anywhere">{edgeText(edge, t)}</span>
+            {edge.inferred ? <span>{t("edge.inferred")}</span> : null}
           </span>
         </div>
         {reader ? (

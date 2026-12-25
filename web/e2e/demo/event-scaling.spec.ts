@@ -23,7 +23,7 @@ test("the number of replicas is one field, and the hours are under it", async ({
   await expect(settings).toContainText("Up to 8 replicas when rabbitmq asks for more")
 
   await replicas.fill("0")
-  await expect(settings).toContainText("The service stops at times without hours below")
+  await expect(settings).toContainText("The service stops outside the hours below")
   await replicas.fill("3")
 
   await settings.getByRole("button", { name: "Edit By time of day" }).click()
