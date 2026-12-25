@@ -16,6 +16,7 @@ import {
   canUseLabels,
   changedChoice,
   concludes,
+  isDataUnknown,
   isEmpty,
   isPlain,
   isSettled,
@@ -76,7 +77,15 @@ export function ServersRow({
   if (servers.length < 2 && isPlain(now)) return null
   const form = serversForm(chosen ?? now)
   return (
-    <SettingRow label={label} hint={conclusionText(t, concludes(data, form), form).title}>
+    <SettingRow
+      label={label}
+      hint={
+        <>
+          {conclusionText(t, concludes(data, form), form).title}
+          {isDataUnknown(data) ? <span className="block">{t("runsOn.data.unknown")}</span> : null}
+        </>
+      }
+    >
       {readOnly ? null : (
         <SettingButton label={`${t("common.edit")} ${label}`} onClick={() => setOpen(true)}>
           {t("common.edit")}
@@ -121,7 +130,7 @@ function ServersFields({
       {isEmpty(form) ? (
         <Missing tried={tried}>{t(byLabel ? "runsOn.emptyLabels" : "runsOn.emptyServers")}</Missing>
       ) : (
-        <Concluded conclusion={concludes(now, form)} form={form} />
+        <Concluded now={now} form={form} />
       )}
       <section aria-label={title} className="flex min-w-0 flex-col gap-3">
         <h3 className="text-sm font-medium text-main">{title}</h3>
@@ -236,16 +245,19 @@ function usually(t: Translate, { type, names, included }: Conclusion, list: stri
   return t(included ? "runsOn.any.with" : "runsOn.any.without", list)
 }
 
-function Concluded({ conclusion, form }: { conclusion: Conclusion; form: ServersForm }) {
+function Concluded({ now, form }: Omit<FieldsProps, "onChange">) {
   const t = useT()
+  const conclusion = concludes(now, form)
+  const unknown = isDataUnknown(now)
   const { title, why } = conclusionText(t, conclusion, form)
   const { type, names, stuck } = conclusion
-  const risky = stuck || type === "data" || (type === "only" && names.length === 1)
+  const risky = stuck || unknown || type === "data" || (type === "only" && names.length === 1)
   return (
     <div aria-live="polite">
       <Sheet>
         <Entry health={risky ? "warn" : "ok"} title={title}>
           <p className="text-pretty text-secondary">{why}</p>
+          {unknown ? <p className="text-secondary">{t("runsOn.data.unknown")}</p> : null}
         </Entry>
       </Sheet>
     </div>

@@ -691,6 +691,7 @@ export const zhTW: Messages = {
   "projects.hidden": (n) => `你沒有權限檢視另外 ${n} 個專案。`,
   "projects.notRead": "無法讀取",
   "projects.partlyRead": "部分內容無法讀取",
+  "projects.domainsNotRead": "無法讀取網域",
   "projects.filterOther": "篩選 Namespace",
   "projects.noOtherMatch": (query) => `沒有符合「${query}」的 Namespace。`,
   "projects.noneDenied": "請管理員新增專案，或授予你現有專案的存取權。",
@@ -2407,6 +2408,8 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取節點：建置上限沒有和最大的節點比對。",
+  "warn.networkPolicyUnknown":
+    "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 讀取設定檔或機密變數：回滾不會改動這些內容。`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -5167,6 +5170,7 @@ export const zhTW: Messages = {
   "runsOn.prefer.why": "不能用時，改到其他有空間的伺服器",
   "runsOn.data": (server) => `只能在 ${server} 執行`,
   "runsOn.data.why": (server) => `資料只存在 ${server} 的磁碟`,
+  "runsOn.data.unknown": "無法讀取資料在哪台伺服器",
   "runsOn.unmatched": "目前沒有符合的伺服器",
   "runsOn.unmatched.wait": "新的副本無法啟動，要等到有符合的伺服器",
   "runsOn.unmatched.other": "會先使用其他有空間的伺服器",

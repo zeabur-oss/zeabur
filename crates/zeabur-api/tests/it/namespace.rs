@@ -849,4 +849,46 @@ mod tests {
         );
         assert_eq!(problem["failed"]["object"]["verb"], "patch", "{problem}");
     }
+
+    #[tokio::test]
+    async fn a_new_project_says_that_its_network_policy_could_not_be_planned() {
+        let policy = |body: &Value| body.to_string().contains("networkpolicies");
+        let changes = json!([{"op": "createProject", "displayName": "My app"}]);
+        for broken in [false, true] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                s.namespaces.push(namespace(
+                    "observability",
+                    &json!({"zeabur.com/platform": "true"}),
+                ));
+            });
+            let request = json!({"changes": changes});
+            let path = "/api/v1/projects/my-app/plan";
+            let (_, plan) = send(&app(&cluster), "POST", path, Some(&request)).await;
+            assert!(policy(&plan), "{plan}");
+            assert_eq!(plan["warnings"], json!([]), "{plan}");
+
+            cluster.update(|s| {
+                if broken {
+                    s.broken.insert("list namespaces".to_owned());
+                } else {
+                    // A Developer reads their own namespaces, not the list of all.
+                    s.granted_reads = Some(["get namespaces".to_owned()].into());
+                }
+            });
+            let (_, plan) = send(&app(&cluster), "POST", path, Some(&request)).await;
+            assert!(!policy(&plan), "{plan}");
+            assert_eq!(
+                plan["warnings"],
+                json!([{"type": "networkPolicyUnknown"}]),
+                "{plan}"
+            );
+            let (status, applied) = plan_and_apply(&app(&cluster), "my-app", changes.clone()).await;
+            assert_eq!(
+                status,
+                StatusCode::OK,
+                "the project is still made: {applied}"
+            );
+        }
+    }
 }

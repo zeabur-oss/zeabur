@@ -858,6 +858,15 @@ function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
   return { text: warningSentence(t, warning), names: cut ? all : undefined }
 }
 
+type UnreadWarning = Extract<
+  Schemas.PlanWarning,
+  { type: "nodeCapacityUnknown" | "networkPolicyUnknown" }
+>
+
+/** Part of the plan was not decided, because what decides it could not be read. */
+const isUnread = (warning: Schemas.PlanWarning): warning is UnreadWarning =>
+  warning.type === "nodeCapacityUnknown" || warning.type === "networkPolicyUnknown"
+
 function warningText(
   t: Translate,
   warning: Exclude<
@@ -866,6 +875,7 @@ function warningText(
   >,
 ): Said {
   if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
+  if (isUnread(warning)) return { text: t(`warn.${warning.type}`), health: "warn" }
   switch (warning.type) {
     case "deletesDependents":
       return namedText(
@@ -891,8 +901,6 @@ function warningText(
         warning.rights.map((r) => `${r.verb} ${r.group ? `${r.resource}.${r.group}` : r.resource}`),
         (list) => t("warn.rightsMissing", list),
       )
-    case "nodeCapacityUnknown":
-      return { text: t("warn.nodeCapacityUnknown"), health: "warn" }
     default:
       return { text: warningSentence(t, warning), health: healthOf(warning) }
   }
@@ -949,7 +957,7 @@ function warningSentence(
         | "recreated"
         | "deletesProject"
         | "removesFinalizers"
-        | "nodeCapacityUnknown"
+        | UnreadWarning["type"]
     }
   >,
 ): string {

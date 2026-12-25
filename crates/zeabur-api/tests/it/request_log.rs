@@ -284,4 +284,27 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
         assert!(proxy.asked.lock().unwrap().is_empty());
     }
+
+    /// Without the project's Services, nobody knows which requests are the workload's.
+    #[tokio::test]
+    async fn requests_are_not_known_when_the_projects_services_did_not_read() {
+        for (broken, code) in [(false, 403), (true, 503)] {
+            let memory = cluster();
+            memory.update(|s| {
+                if broken {
+                    s.broken.insert("list services".to_owned());
+                } else {
+                    s.forbidden_in_namespaces.insert("services".to_owned());
+                }
+            });
+            let app = TestApi::new(&memory)
+                .signed_in(TOKEN)
+                .with_clock(now)
+                .with_zeabur_proxy(Arc::new(Member::default()))
+                .router();
+            let body = get(&app, PATH).await;
+            assert_eq!(body["requests"]["error"]["code"], code, "{body}");
+            assert!(body["counts"].is_null(), "{body}");
+        }
+    }
 }

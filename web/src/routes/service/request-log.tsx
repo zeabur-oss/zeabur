@@ -507,7 +507,7 @@ function Unread({
       title={t("logs.historyUnavailable")}
       text={
         <span className="font-mono break-words" translate="no">
-          {log.source.service}: {error.message}
+          {error.details ? error.message : `${log.source.service}: ${error.message}`}
         </span>
       }
     >
