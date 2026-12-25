@@ -51,8 +51,9 @@ function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): C
 
 /** What happens to the data of the volumes: one sentence when all of it is deleted, else which is
  * deleted, kept or not known. */
-function volumesText(t: Translate, volumes: Schemas.VolumeDeletion[]): string {
+function volumesText(t: Translate, volumes: Schemas.VolumeDeletion[]): string | undefined {
   const fates = volumeFates(volumes)
+  if (fates.length === 0) return undefined
   if (fates.every(({ fate }) => fate === "deleted")) return t("deletion.dataDeleted")
   return fates
     .map(({ fate, claims }) => t(FATE_TEXT[fate], bounded(t, claims).text))
@@ -192,7 +193,7 @@ export function ProjectDeletion({
   // A database's own volumes are backed up with it, and have no row in `backups`.
   const covered = deletion.volumes.filter(
     (v) =>
-      dataFate(v) !== "kept" &&
+      ["deleted", "unknown"].includes(dataFate(v) ?? "") &&
       (!backups ||
         backups.coverage.some((c) => c.target.kind === "volume" && c.target.name === v.claim)),
   )

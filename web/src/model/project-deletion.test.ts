@@ -14,16 +14,17 @@ const now = Date.parse("2026-10-26T12:00:00Z")
 
 describe("project deletion", () => {
   test("a volume's data follows its reclaim policy, and an unread policy is not guessed", () => {
-    expect(dataFate({ claim: "data", reclaimPolicy: "Delete" })).toBe("deleted")
+    expect(dataFate({ claim: "data", reclaimPolicy: "Delete", volume: "pv-1" })).toBe("deleted")
     expect(dataFate({ claim: "data", reclaimPolicy: "Retain", volume: "pv-1" })).toBe("kept")
-    expect(dataFate({ claim: "data" })).toBe("unknown")
+    expect(dataFate({ claim: "data", volume: "pv-1" })).toBe("unknown")
   })
 
-  test("volumes with different fates are all named", () => {
+  test("volumes with different fates are all named, but for one that never held data", () => {
     const volumes = [
-      { claim: "uploads", reclaimPolicy: "Retain" },
-      { claim: "data", reclaimPolicy: "Delete" },
-      { claim: "old" },
+      { claim: "uploads", reclaimPolicy: "Retain", volume: "pv-1" },
+      { claim: "data", reclaimPolicy: "Delete", volume: "pv-2" },
+      { claim: "old", volume: "pv-3" },
+      { claim: "never-used" },
     ]
     expect(volumeFates(volumes)).toEqual([
       { fate: "deleted", claims: ["data"] },
