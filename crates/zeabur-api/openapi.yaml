@@ -7185,8 +7185,8 @@ paths:
       - projects
       summary: |-
         The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-        a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-        labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+        a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
+        claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
       operationId: planVolumeBackups
       parameters:
       - name: project

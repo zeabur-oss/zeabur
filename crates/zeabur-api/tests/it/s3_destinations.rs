@@ -243,6 +243,42 @@ mod tests {
         assert_eq!(backups["keysFrom"], json!({"db-backups-s3": "r2"}));
     }
 
+    /// Stopped backups leave their Secret, whose password opens the backups taken.
+    #[tokio::test]
+    async fn backups_set_up_again_keep_the_password_of_the_earlier_ones() {
+        let destination = json!({"type": "destination", "name": "r2"});
+        let typed = json!({"type": "typed", "accessKey": "id", "secretKey": "key"});
+        for keys in [
+            [&destination, &destination],
+            [&destination, &typed],
+            [&typed, &destination],
+            [&typed, &typed],
+        ] {
+            let cluster = cluster();
+            let app = app(&cluster);
+            register(&app).await;
+            let mut passwords = Vec::new();
+            for keys in keys {
+                let form = json!({"endpoint": "https://s3.test/", "bucket": "backups", "path": "",
+                    "region": "eu", "keys": keys,
+                    "time": {"weekly": false, "day": 0, "minute": 180},
+                    "keepDays": 7, "keepLast": 3, "keepWeekly": 4, "as": {"type": "root"}});
+                let url = "/api/v1/projects/shop/volumes/data/backups/plan";
+                let (status, draft) = send(&app, "POST", url, Some(&form)).await;
+                assert_eq!(status, StatusCode::OK, "{draft}");
+                let secret = json!({"changes": [draft["changes"][0]]});
+                applied(&app, "/api/v1/projects/shop", &secret).await;
+                let stored = cluster
+                    .inspect(|s| s.secret_values["shop/data-backup"].clone())
+                    .unwrap();
+                let id: &[u8] = if keys == &typed { b"id" } else { b"AKIA1" };
+                assert_eq!(stored["AWS_ACCESS_KEY_ID"], id);
+                passwords.push(stored["RESTIC_PASSWORD"].clone());
+            }
+            assert_eq!(passwords[0], passwords[1], "{keys:?}");
+        }
+    }
+
     #[tokio::test]
     async fn copying_into_a_secret_that_exists_replaces_its_keys_and_keeps_the_rest() {
         let cluster = cluster();

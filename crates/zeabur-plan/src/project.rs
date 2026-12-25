@@ -150,7 +150,7 @@ impl Planner<'_> {
 
     fn adopted(&self, index: usize) -> Result<bool, ReadError> {
         let conventions = self.conventions;
-        Ok(meta_of(&self.current(index))?
+        Ok(meta_of(self.current(index))?
             .labels
             .is_some_and(|l| l.contains_key(&*conventions.project_label)))
     }
@@ -252,7 +252,7 @@ impl Planner<'_> {
             ));
         }
         let operations = set_key(
-            &self.current(index),
+            self.current(index),
             "labels",
             &conventions.project_label,
             ADOPTED,
@@ -297,7 +297,7 @@ impl Planner<'_> {
         display_name: Option<&str>,
     ) -> Result<(), PlanError> {
         let index = self.root(resource, name)?;
-        Self::refuse_managed(&meta_of(&self.current(index))?, &resource.resource, name)?;
+        Self::refuse_managed(&meta_of(self.current(index))?, &resource.resource, name)?;
         self.display_name(index, name, display_name)
     }
 
@@ -390,7 +390,7 @@ impl Planner<'_> {
             ));
         }
         let operations = set_key(
-            &current,
+            current,
             "labels",
             PodSecurityLevel::WARN,
             PodSecurityLevel::Restricted.as_str(),
@@ -538,7 +538,7 @@ impl Planner<'_> {
                 (Some(before), Some(value)) => {
                     vec![test(&path, before), replace(&path, json!(value))]
                 }
-                (None, Some(value)) => set_key(&current, "annotations", key, value),
+                (None, Some(value)) => set_key(current, "annotations", key, value),
             };
             self.patch(index, operations)?;
             changed = true;

@@ -35,6 +35,7 @@ use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
     IngressServiceBackend, IngressSpec, IngressTLS, ServiceBackendPort,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use zeabur_model::adapters::error_pages::{
     MAINTENANCE_PORT, PAGE_SERVER_LABEL, PAGES_PORT, PageServer, is_page_server, page_server,
@@ -197,17 +198,17 @@ impl Planner<'_> {
     /// The project's page server: the one Service labelled [`PAGE_SERVER_LABEL`], in the project
     /// or among the objects this plan creates.
     pub(crate) fn page_server(&self) -> Result<PageServer, PlanError> {
-        let requested = self
+        let requested: Vec<Service> = self
             .requested
             .iter()
-            .filter_map(|o| serde_json::from_value::<Service>(o.clone()).ok());
-        let labelled: Vec<Service> = self
+            .filter_map(|o| Service::deserialize(o).ok())
+            .collect();
+        let labelled: Vec<&Service> = self
             .input
             .snapshot
             .services
             .iter()
-            .cloned()
-            .chain(requested)
+            .chain(&requested)
             .filter(|s| is_page_server(&s.metadata))
             .collect();
         match labelled.as_slice() {
@@ -247,7 +248,7 @@ impl Planner<'_> {
         let ingress = route.name.as_str();
         let name = traefik::error_pages_name(ingress);
         let index = self.working(ingress_target(ingress), object);
-        let meta = meta_of(&self.current(index))?;
+        let meta = meta_of(self.current(index))?;
         let listed = traefik::middlewares(&meta).contains(&name);
         let middleware = self.fetched_middleware(&name);
         if !enabled {
@@ -380,7 +381,7 @@ impl Planner<'_> {
             PRIORITY.to_owned(),
             (self.host_priority(hostname) + 1).to_string(),
         );
-        let source: Ingress = serde_json::from_value(object.clone()).unwrap_or_default();
+        let source: Ingress = crate::route::read_ingress(object)?;
         let source = source.spec.unwrap_or_default();
         let tls = source
             .tls

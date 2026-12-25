@@ -786,12 +786,17 @@ impl Cluster for UserClient {
             }
             let fields =
                 format!("spec.nodeName={node},status.phase!=Succeeded,status.phase!=Failed");
-            let (pods, _) = wide::paged::<Pod>(
+            let (pods, _) = wide::paged(
                 self.kube(),
                 "/api/v1/pods",
                 Some(&fields),
                 usize::MAX,
                 self.deadline,
+                |mut pod: Pod| {
+                    // As in `list_pods`.
+                    pod.metadata.managed_fields = None;
+                    pod
+                },
             )
             .await?;
             Ok(pods)

@@ -880,7 +880,7 @@ impl<'a> Planner<'a> {
 
     fn restart_root(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
         let index = self.root(resource, name)?;
-        let operations = restarted_at(&self.current(index), &["metadata"], self.input.now);
+        let operations = restarted_at(self.current(index), &["metadata"], self.input.now);
         self.patch(index, operations)
     }
 
@@ -962,10 +962,8 @@ impl<'a> Planner<'a> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub(crate) fn current(&self, index: usize) -> Value {
-        self.objects
-            .get(index)
-            .map_or(Value::Null, |w| w.current.clone())
+    pub(crate) fn current(&self, index: usize) -> &Value {
+        self.objects.get(index).map_or(&Value::Null, |w| &w.current)
     }
 
     /// Applies `operations` to object `index` now, so later edits see their effect.
@@ -1018,7 +1016,7 @@ impl<'a> Planner<'a> {
         let index = self.working(target, object);
         let mut metadata: Vec<&str> = reference.kind.pod_template_path().to_vec();
         metadata.push("metadata");
-        let operations = restarted_at(&self.current(index), &metadata, &now);
+        let operations = restarted_at(self.current(index), &metadata, &now);
         self.patch(index, operations)
     }
 

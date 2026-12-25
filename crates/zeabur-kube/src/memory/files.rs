@@ -31,6 +31,8 @@ pub struct MemoryFiles {
     pub working_dir: Option<String>,
     /// The owner and permission bits of a file (`"999:999 600"`), by path; `0:0 644` when absent.
     pub rights: BTreeMap<String, (String, String)>,
+    /// The commands the image does not have.
+    pub missing: Vec<String>,
 }
 
 const MODIFIED: i64 = 1_760_000_000;
@@ -133,11 +135,22 @@ impl MemoryFiles {
         })
     }
 
+    /// `path` with the links in the folder it is in resolved, but not its own; `None` when that
+    /// folder does not exist.
+    fn entry(&self, path: &str) -> Option<String> {
+        let path = FilePath::parse(path)?;
+        let (Some(folder), Some(name)) = (path.parent(), path.name()) else {
+            return Some(path.as_str().to_owned());
+        };
+        let folder = FilePath::parse(&self.resolve(folder.as_str())?)?;
+        Some(folder.join(name)?.as_str().to_owned())
+    }
+
     fn stat(&self, path: &str, follow: bool) -> Option<(u32, usize)> {
         let path = if follow {
             self.resolve(path)?
         } else {
-            path.to_owned()
+            self.entry(path)?
         };
         Some(match self.node(&path)? {
             MemoryNode::File(data) => (0o100_644, data.len()),
@@ -188,6 +201,10 @@ impl MemoryFiles {
         let args: Vec<&str> = command.iter().map(String::as_str).collect();
         let fail = |message: String| (ExitStatus::Exited(1), Vec::new(), message.into_bytes());
         let ok = |out: Vec<u8>| (ExitStatus::Exited(0), out, Vec::new());
+        let has = |program: &str| !self.missing.iter().any(|m| m == program);
+        if !args.first().is_some_and(|program| has(program)) {
+            return (ExitStatus::CommandNotFound, Vec::new(), Vec::new());
+        }
         match args.as_slice() {
             ["tar", "--help"] => ok(b"Usage: tar\n".to_vec()),
             ["find", start, "-mindepth", "1", "-maxdepth", "1", "-print0"] => {
@@ -206,6 +223,33 @@ impl MemoryFiles {
                     Some(_) => fail(format!("find: '{start}': Not a directory")),
                     None => fail(format!("find: '{start}': No such file or directory")),
                 }
+            }
+            [
+                "find",
+                paths @ ..,
+                "-maxdepth",
+                "0",
+                "-print0",
+                "-exec",
+                "readlink",
+                "-f",
+                "--",
+                "{}",
+                ";",
+            ] => {
+                let mut out = String::new();
+                for path in paths {
+                    if self.stat(path, false).is_none() {
+                        continue;
+                    }
+                    out.push_str(path);
+                    out.push('\0');
+                    if let Some(real) = self.resolve(path).filter(|_| has("readlink")) {
+                        out.push_str(&real);
+                        out.push('\n');
+                    }
+                }
+                ok(out.into_bytes())
             }
             [
                 "find",
@@ -336,20 +380,22 @@ impl MemoryFiles {
                 ok(out)
             }
             ["tar", "-x", "-m", "-o", "-f", "-", "-C", folder] => {
-                if !self.writable(folder) {
-                    return fail(format!("tar: {folder}: Read-only file system"));
-                }
-                if self.node(folder) != Some(&MemoryNode::Directory) {
+                let real = self.resolve(folder);
+                let Some(real) = real.filter(|r| self.node(r) == Some(&MemoryNode::Directory))
+                else {
                     return fail(format!(
                         "tar: can't change directory to '{folder}': No such file or directory"
                     ));
+                };
+                if !self.writable(&real) {
+                    return fail(format!("tar: {folder}: Read-only file system"));
                 }
                 match files::read_archive(&mut &*input).now_or_never() {
                     Some(Ok((name, data))) => {
-                        let path = if *folder == "/" {
+                        let path = if real == "/" {
                             format!("/{name}")
                         } else {
-                            format!("{folder}/{name}")
+                            format!("{real}/{name}")
                         };
                         if self.node(&path) == Some(&MemoryNode::Directory) {
                             return fail(format!("tar: can't open '{name}': Is a directory"));
@@ -362,17 +408,19 @@ impl MemoryFiles {
                 }
             }
             ["mkdir", "--", path] => {
-                if !self.writable(path) {
-                    fail(format!(
-                        "mkdir: can't create directory '{path}': Read-only file system"
-                    ))
-                } else if self.node(path).is_some() {
-                    fail(format!(
-                        "mkdir: can't create directory '{path}': File exists"
-                    ))
-                } else {
-                    self.nodes.insert((*path).to_owned(), MemoryNode::Directory);
-                    ok(Vec::new())
+                let cannot = format!("mkdir: can't create directory '{path}'");
+                match self.entry(path) {
+                    None => fail(format!("{cannot}: No such file or directory")),
+                    Some(real) if !self.writable(&real) => {
+                        fail(format!("{cannot}: Read-only file system"))
+                    }
+                    Some(real) if self.node(&real).is_some() => {
+                        fail(format!("{cannot}: File exists"))
+                    }
+                    Some(real) => {
+                        self.nodes.insert(real, MemoryNode::Directory);
+                        ok(Vec::new())
+                    }
                 }
             }
             ["chown", owner, "--", path] => {
@@ -423,11 +471,13 @@ impl MemoryFiles {
                 ok(Vec::new())
             }
             ["rm", "-r", "-f", "--", path] => {
-                if !self.writable(path) {
+                let Some(real) = self.entry(path) else {
+                    return ok(Vec::new());
+                };
+                if !self.writable(&real) {
                     return fail(format!("rm: can't remove '{path}': Read-only file system"));
                 }
-                self.nodes
-                    .retain(|p, _| p.as_str() != *path && !below(p, path));
+                self.nodes.retain(|p, _| *p != real && !below(p, &real));
                 ok(Vec::new())
             }
             _ => (ExitStatus::CommandNotFound, Vec::new(), Vec::new()),

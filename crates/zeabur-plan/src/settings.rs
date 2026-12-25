@@ -375,7 +375,7 @@ impl<'a> Planner<'a> {
                     continue;
                 }
                 let operations = before.map_or_else(
-                    || set_key(&current, map, key, value),
+                    || set_key(current, map, key, value),
                     |before| vec![test(&path, before), replace(&path, json!(value))],
                 );
                 self.patch(index, operations)?;
@@ -434,7 +434,7 @@ impl<'a> Planner<'a> {
             (Some(before), Some(target)) => {
                 vec![test(&path, before), replace(&path, json!(target))]
             }
-            (None, Some(target)) => set_key(&current, "labels", &key, target),
+            (None, Some(target)) => set_key(current, "labels", &key, target),
             (Some(before), None) => vec![test(&path, before), remove(&path)],
             (None, None) => vec![],
         };
@@ -479,15 +479,13 @@ impl<'a> Planner<'a> {
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let working = self.current(index);
         let mounts: Vec<VolumeMount> =
-            list_at(&working, &format!("{container_pointer}/volumeMounts"))?;
+            list_at(working, &format!("{container_pointer}/volumeMounts"))?;
         let paths: Vec<&str> = mounts.iter().map(|m| m.mount_path.as_str()).collect();
         validate_storage(volume, &paths).map_err(|r| bad(r, "The volume is not valid."))?;
-        let volume_in_use = list_at::<Volume>(
-            &working,
-            &format!("{}/volumes", spec_of(&container_pointer)),
-        )?
-        .iter()
-        .any(|v| v.name == volume.name);
+        let volume_in_use =
+            list_at::<Volume>(working, &format!("{}/volumes", spec_of(&container_pointer)))?
+                .iter()
+                .any(|v| v.name == volume.name);
         if volume_in_use {
             return Err(error(
                 ErrorKind::Conflict,
@@ -580,7 +578,7 @@ impl<'a> Planner<'a> {
             },
         );
         self.patch(index, operations)?;
-        let replicas = read_at::<i64>(&current, "/spec/replicas")?.unwrap_or(1);
+        let replicas = read_at::<i64>(self.current(index), "/spec/replicas")?.unwrap_or(1);
         if found.kind() == WorkloadKind::DaemonSet || replicas > 1 {
             let workload = reference.clone();
             match access_mode {
@@ -617,7 +615,7 @@ impl<'a> Planner<'a> {
         let target = Self::container(found, reference, container)?;
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let mounts: Vec<VolumeMount> = list_at(
-            &self.current(index),
+            self.current(index),
             &format!("{container_pointer}/volumeMounts"),
         )?;
         let Some(at) = mounts.iter().position(|m| m.mount_path == mount_path) else {
@@ -687,7 +685,7 @@ impl<'a> Planner<'a> {
             .collect();
         let volumes_pointer = pointer(&tokens);
         let current = self.current(index);
-        let volumes = read_at::<Vec<Volume>>(&current, &volumes_pointer)?.unwrap_or_default();
+        let volumes = read_at::<Vec<Volume>>(current, &volumes_pointer)?.unwrap_or_default();
         let mounting: Vec<usize> = volumes
             .iter()
             .enumerate()
@@ -716,7 +714,7 @@ impl<'a> Planner<'a> {
             operations.push(replace(&entry, json!(to)));
         }
         if found.kind() == WorkloadKind::Deployment
-            && read_at::<String>(&current, "/spec/strategy/type")?.as_deref() != Some("Recreate")
+            && read_at::<String>(current, "/spec/strategy/type")?.as_deref() != Some("Recreate")
         {
             if let Some(strategy) = current.pointer("/spec/strategy") {
                 operations.push(test("/spec/strategy", strategy.clone()));
@@ -739,7 +737,7 @@ impl<'a> Planner<'a> {
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let working = self.current(index);
         let mounts: Vec<VolumeMount> =
-            list_at(&working, &format!("{container_pointer}/volumeMounts"))?;
+            list_at(working, &format!("{container_pointer}/volumeMounts"))?;
         let Some(at) = mounts.iter().position(|m| m.mount_path == mount_path) else {
             return Err(error(
                 ErrorKind::NotFound,
@@ -749,7 +747,7 @@ impl<'a> Planner<'a> {
         };
         let name = mounts.get(at).map_or_default(|m| m.name.clone());
         let spec_pointer = spec_of(&container_pointer);
-        let volumes: Vec<Volume> = list_at(&working, &format!("{spec_pointer}/volumes"))?;
+        let volumes: Vec<Volume> = list_at(working, &format!("{spec_pointer}/volumes"))?;
         let Some(volume_at) = volumes.iter().position(|v| v.name == name) else {
             return Err(error(
                 ErrorKind::Invalid,
@@ -766,7 +764,7 @@ impl<'a> Planner<'a> {
         ];
         let mut mounted_elsewhere = false;
         for list in ["containers", "initContainers"] {
-            let containers = list_at::<Container>(&working, &format!("{spec_pointer}/{list}"))?;
+            let containers = list_at::<Container>(working, &format!("{spec_pointer}/{list}"))?;
             mounted_elsewhere |= containers.iter().enumerate().any(|(position, c)| {
                 let this = list == "containers" && position == target.position;
                 c.volume_mounts
@@ -1102,7 +1100,7 @@ impl<'a> Planner<'a> {
         if let Some(metadata) = wanted.get_mut("metadata").and_then(Value::as_object_mut) {
             metadata.insert("namespace".to_owned(), json!(namespace));
         }
-        let mut operations = edit_operations(&self.current(index), &wanted);
+        let mut operations = edit_operations(self.current(index), &wanted);
         if keys == Some(DataKind::Secret) {
             as_string_data(&mut operations);
         }
