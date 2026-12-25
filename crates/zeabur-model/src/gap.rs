@@ -1,12 +1,13 @@
 //! What a project is missing, with the guidance each finding rests on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
-use k8s_openapi::api::networking::v1::NetworkPolicy;
 use serde::{Deserialize, Serialize};
 
 use crate::attribution::WorkloadRef;
 use crate::diagnosis::Message;
+use crate::kernel::names::ANNOTATION_SKIPPED_SUGGESTIONS;
 use crate::source::ObjectReference;
 
 /// How much a gap matters.
@@ -21,6 +22,124 @@ pub enum Severity {
     Advice,
 }
 
+/// What a person avoids by acting on a gap, or that it already happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum GapGroup {
+    /// Something does not work now: a problem, not a suggestion.
+    Broken,
+    /// Data can be lost.
+    DataLoss,
+    /// More can reach or do something than it needs to.
+    Security,
+}
+
+/// The rule a gap comes from. It is in the API by its name in kebab case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum GapRule {
+    /// A `NetworkPolicy` that blocks a connection between two services.
+    BlockedConnection,
+    /// A claim whose volume is gone.
+    ClaimLost,
+    /// A route whose traffic arrives nowhere.
+    DanglingRoute,
+    /// A database that no backup schedule covers.
+    DatabaseWithoutBackup,
+    /// A Longhorn volume that works with fewer healthy copies than it asks for.
+    DegradedVolume,
+    /// A `NetworkPolicy` that blocks DNS.
+    DnsEgress,
+    /// A database whose data is on no persistent volume.
+    EphemeralData,
+    /// A Longhorn volume without a usable copy, which nothing can mount.
+    FaultedVolume,
+    /// An autoscaler that cannot read its metric.
+    HpaMetric,
+    /// A project in a cluster that ignores `NetworkPolicies`.
+    NetworkPolicyNotEnforced,
+    /// A service that every pod of the cluster can reach.
+    NoNetworkPolicy,
+    /// A Deployment whose rollout stays paused.
+    PausedRollout,
+    /// A project's namespace without the Pod Security `warn` label.
+    PodSecurityWarn,
+    /// A project's namespace without Zeabur's `NetworkPolicy`.
+    ProjectWithoutNetworkPolicy,
+    /// An `IngressClass` of a retired controller.
+    RetiredIngressController,
+    /// A Service that selects no pod.
+    ServiceSelector,
+    /// A `StatefulSet` whose governing Service does not exist.
+    StatefulService,
+    /// A store from Zeabur Catalog that every pod can query.
+    StoreOpen,
+    /// A claim that no backup schedule covers.
+    VolumeWithoutBackup,
+}
+
+impl GapRule {
+    /// The name in the API.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BlockedConnection => "blocked-connection",
+            Self::ClaimLost => "claim-lost",
+            Self::DanglingRoute => "dangling-route",
+            Self::DatabaseWithoutBackup => "database-without-backup",
+            Self::DegradedVolume => "degraded-volume",
+            Self::DnsEgress => "dns-egress",
+            Self::EphemeralData => "ephemeral-data",
+            Self::FaultedVolume => "faulted-volume",
+            Self::HpaMetric => "hpa-metric",
+            Self::NetworkPolicyNotEnforced => "network-policy-not-enforced",
+            Self::NoNetworkPolicy => "no-network-policy",
+            Self::PausedRollout => "paused-rollout",
+            Self::PodSecurityWarn => "pod-security-warn",
+            Self::ProjectWithoutNetworkPolicy => "project-without-network-policy",
+            Self::RetiredIngressController => "retired-ingress-controller",
+            Self::ServiceSelector => "service-selector",
+            Self::StatefulService => "stateful-service",
+            Self::StoreOpen => "store-open",
+            Self::VolumeWithoutBackup => "volume-without-backup",
+        }
+    }
+
+    /// What acting on its findings avoids.
+    #[must_use]
+    pub const fn group(self) -> GapGroup {
+        match self {
+            Self::EphemeralData | Self::DatabaseWithoutBackup | Self::VolumeWithoutBackup => {
+                GapGroup::DataLoss
+            }
+            Self::NoNetworkPolicy
+            | Self::ProjectWithoutNetworkPolicy
+            | Self::PodSecurityWarn
+            | Self::NetworkPolicyNotEnforced
+            | Self::StoreOpen
+            | Self::RetiredIngressController => GapGroup::Security,
+            Self::DanglingRoute
+            | Self::ServiceSelector
+            | Self::StatefulService
+            | Self::HpaMetric
+            | Self::ClaimLost
+            | Self::DegradedVolume
+            | Self::FaultedVolume
+            | Self::PausedRollout
+            | Self::DnsEgress
+            | Self::BlockedConnection => GapGroup::Broken,
+        }
+    }
+}
+
+impl fmt::Display for GapRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// A public source a rule rests on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -32,30 +151,13 @@ pub struct Citation {
     pub url: String,
 }
 
-/// How a gap is closed, and what it is closed on.
-///
-/// A case that changes a container carries the values its plan sets. They are absent when a person
-/// must choose them on the workload's page.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Where a gap is closed, and on which object. It holds no value that a person would have to
+/// check: the form that it opens asks for those.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fix {
-    /// Set a container's CPU and memory.
-    SetResources {
-        /// The container's workload.
-        workload: WorkloadRef,
-        /// What the plan sets.
-        values: ResourceValues,
-    },
-    /// Add a readiness check to a container.
-    AddReadinessCheck {
-        /// The container's workload.
-        workload: WorkloadRef,
-        /// What the plan sets.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        values: Option<ReadinessValues>,
-    },
-    /// Create a NetworkPolicy that lets one service reach another.
+    /// Let one service reach another, where the connection rules of `workload` are.
     AllowConnection {
         /// The id of the service that connects.
         from: String,
@@ -63,29 +165,15 @@ pub enum Fix {
         to: String,
         /// The workload the policy selects, on the side that blocks the connection.
         workload: WorkloadRef,
-        /// The policy to create.
-        #[cfg_attr(feature = "openapi", schema(value_type = crate::object_schema::KubeObject))]
-        policy: Box<NetworkPolicy>,
     },
-    /// Create the NetworkPolicies the project lacks.
-    CreatePolicies {
-        /// The policies to create.
-        #[cfg_attr(feature = "openapi", schema(value_type = Vec<crate::object_schema::KubeObject>))]
-        policies: Vec<NetworkPolicy>,
-    },
+    /// Choose who can connect to the project, in its settings.
+    LimitConnections,
     /// Set the Pod Security `warn` label on the project's Namespace.
     WarnRestricted,
     /// Create the NetworkPolicy of a store from Zeabur Catalog.
     FenceStore {
         /// The store, by the name of its policy.
         store: String,
-    },
-    /// Create a database that an operator runs, for the data of one that no operator runs.
-    CreateDatabase {
-        /// The engine, as the create form names it.
-        engine: String,
-        /// The component of Zeabur Catalog that runs it.
-        component: String,
     },
     /// Schedule backups of a database.
     BackUpDatabase {
@@ -115,11 +203,6 @@ pub enum Fix {
         /// The component's id.
         component: String,
     },
-    /// Replace an Ingress with an `HTTPRoute`.
-    MoveToHttpRoute {
-        /// The Ingress.
-        ingress: String,
-    },
     /// Change where a route leads.
     EditRoute {
         /// `Ingress` or `HTTPRoute`.
@@ -133,39 +216,13 @@ pub enum Fix {
     Manual,
 }
 
-/// Starting values for the CPU and memory requests and limits that a container does not set.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ResourceValues {
-    /// The container.
-    pub container: String,
-    /// Requests, by resource (`cpu`, `memory`).
-    pub requests: BTreeMap<String, String>,
-    /// Limits, the same way.
-    pub limits: BTreeMap<String, String>,
-}
-
-/// A TCP readiness check on the port the Service sends traffic to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ReadinessValues {
-    /// The container.
-    pub container: String,
-    /// The port.
-    pub port: i32,
-    /// Seconds between checks.
-    pub period_seconds: i32,
-}
-
 /// One finding of a rule.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Gap {
-    /// The rule's stable id, such as `resource-limits`.
-    pub rule: String,
+    /// The rule that found it.
+    pub rule: GapRule,
     /// How much it matters.
     pub severity: Severity,
     /// The object, or field of it, the finding is about.
@@ -179,4 +236,104 @@ pub struct Gap {
     pub fix: Fix,
     /// The guidance the rule rests on.
     pub citations: Vec<Citation>,
+}
+
+impl Gap {
+    /// What a person skips the rule for: the service, else the object, as `Kind/name`.
+    #[must_use]
+    pub fn about(&self) -> String {
+        // A service's id ends in its kind and its name.
+        let service = self.service.as_deref().and_then(|id| {
+            let mut parts = id.rsplit('/');
+            let (name, kind) = (parts.next()?, crate::WorkloadKind::parse(parts.next()?)?);
+            Some(format!("{}/{name}", kind.as_str()))
+        });
+        service.unwrap_or_else(|| format!("{}/{}", self.subject.kind, self.subject.name))
+    }
+}
+
+/// The suggestions of a project that a person skipped, as the project's Namespace keeps them. Each
+/// is one rule for one service or object, so a new service with the same gap is listed again.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SkippedSuggestions(BTreeSet<String>);
+
+impl SkippedSuggestions {
+    /// What the Namespace's annotations hold. Text that is not `rule/Kind/name` is left out, and
+    /// the next change of the annotation removes it.
+    #[must_use]
+    pub fn from_annotations(annotations: Option<&BTreeMap<String, String>>) -> Self {
+        let kept = annotations.and_then(|a| a.get(ANNOTATION_SKIPPED_SUGGESTIONS));
+        Self(
+            kept.into_iter()
+                .flat_map(|entries| entries.split(','))
+                .map(str::trim)
+                .filter(|entry| entry.split('/').filter(|part| !part.is_empty()).count() == 3)
+                .map(str::to_owned)
+                .collect(),
+        )
+    }
+
+    /// The annotation's value; `None` when nothing is skipped.
+    #[must_use]
+    pub fn annotation(&self) -> Option<String> {
+        (!self.0.is_empty()).then(|| {
+            self.0
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+    }
+
+    /// Skips `rule` for `about` ([`Gap::about`]), or lists it again.
+    pub fn set(&mut self, rule: GapRule, about: &str, skipped: bool) {
+        let entry = format!("{rule}/{about}");
+        if skipped {
+            self.0.insert(entry);
+        } else {
+            self.0.remove(&entry);
+        }
+    }
+
+    /// Whether `gap` is skipped. What is broken never is.
+    #[must_use]
+    pub fn contains(&self, gap: &Gap) -> bool {
+        gap.rule.group() != GapGroup::Broken
+            && self.0.contains(&format!("{}/{}", gap.rule, gap.about()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What does not work now is a problem on the project's page. The rest is a suggestion.
+    #[test]
+    fn a_rule_that_finds_what_is_broken_now_is_no_suggestion() {
+        let broken = [
+            GapRule::DanglingRoute,
+            GapRule::ServiceSelector,
+            GapRule::StatefulService,
+            GapRule::HpaMetric,
+            GapRule::ClaimLost,
+            GapRule::DegradedVolume,
+            GapRule::FaultedVolume,
+            GapRule::PausedRollout,
+            GapRule::DnsEgress,
+            GapRule::BlockedConnection,
+        ];
+        let suggestions = [
+            (GapRule::EphemeralData, GapGroup::DataLoss),
+            (GapRule::VolumeWithoutBackup, GapGroup::DataLoss),
+            (GapRule::ProjectWithoutNetworkPolicy, GapGroup::Security),
+            (GapRule::PodSecurityWarn, GapGroup::Security),
+            (GapRule::NetworkPolicyNotEnforced, GapGroup::Security),
+        ];
+        for rule in broken {
+            assert_eq!(rule.group(), GapGroup::Broken, "{rule}");
+        }
+        for (rule, group) in suggestions {
+            assert_eq!(rule.group(), group, "{rule}");
+        }
+    }
 }

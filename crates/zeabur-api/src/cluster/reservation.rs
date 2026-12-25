@@ -668,7 +668,7 @@ async fn edit(cluster: &dyn Cluster, edits: Vec<Edit>) -> Result<Vec<Edited>, Ap
             let write = guarded_edit(&object, &after).map(|operations| {
                 ClusterWrite::new(
                     WriteTarget::of(&edit.resource, namespace, name),
-                    Write::Patch { operations },
+                    Write::patch(read.metadata.uid.as_deref(), operations),
                     Some(&object),
                     Some(&after),
                 )
@@ -812,11 +812,7 @@ fn tolerating(pod: &Pod, taint: &NodeTaint) -> ClusterWrite {
     } else {
         json!({"op": "add", "path": "/spec/tolerations", "value": [toleration]})
     };
-    let uid = pod.metadata.uid.clone().unwrap_or_default();
-    let operations: Vec<Value> = vec![
-        json!({"op": "test", "path": "/metadata/uid", "value": uid}),
-        add,
-    ];
+    let operations: Vec<Value> = vec![add];
     let before = json!(pod);
     let after = zeabur_plan::json::apply_patch(&before, &operations).ok();
     let meta = &pod.metadata;
@@ -826,7 +822,7 @@ fn tolerating(pod: &Pod, taint: &NodeTaint) -> ClusterWrite {
             meta.namespace.as_deref().unwrap_or_default(),
             meta.name.as_deref().unwrap_or_default(),
         ),
-        Write::Patch { operations },
+        Write::patch(meta.uid.as_deref(), operations),
         Some(&before),
         after.as_ref(),
     )
@@ -843,7 +839,7 @@ fn node_write(name: &str, node: &DynamicObject, taints: &[NodeTaint]) -> Option<
     let after = zeabur_plan::json::apply_patch(&before, &operations).ok();
     Some(ClusterWrite::new(
         super::maintenance::node_target(name),
-        Write::Patch { operations },
+        Write::patch(node.metadata.uid.as_deref(), operations),
         Some(&before),
         after.as_ref(),
     ))
@@ -879,6 +875,6 @@ pub(crate) async fn apply(
     Json(apply): Json<ReservationApply>,
 ) -> Result<axum::http::StatusCode, ApiError> {
     writes::in_scope(&apply.writes, |w| out_of_scope(&name, w))?;
-    writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    writes::apply(&state, &cluster, apply.writes).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }

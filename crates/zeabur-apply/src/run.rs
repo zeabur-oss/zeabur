@@ -15,8 +15,10 @@
 //! An apply is not one transaction: kube-apiserver has none across objects. [`run`] answers the
 //! effects kube-apiserver confirmed, in order, and when it stops, the step it stopped at and
 //! whether that write may have been made. It takes nothing back and repeats nothing.
+//! [`run_to_end()`] does so in a task of its own, so a browser that closes stops no apply halfway.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use json_patch::PatchOperation;
 use kube::api::ObjectMeta;
@@ -59,18 +61,58 @@ pub struct Stopped {
     pub step: usize,
     /// Whether it was the step's dry run.
     pub dry_run: bool,
-    /// What the write was, once sent.
-    pub verb: &'static str,
+    /// What was sent, which can differ from the step's: see the `default` ServiceAccount.
+    pub sent: WriteBody,
     /// Why.
     pub error: ClusterError,
 }
 
 impl Stopped {
-    /// Whether the write may have been made: it was sent, and its answer was lost.
+    /// Whether the write may have been made: it was sent, and its answer was lost, or is that of
+    /// a gateway, or of kube-apiserver when it stopped waiting for the write.
     #[must_use]
-    pub const fn uncertain(&self) -> bool {
-        !self.dry_run && self.error.is_lost()
+    pub fn uncertain(&self) -> bool {
+        !self.dry_run
+            && (self.error.is_lost()
+                || self
+                    .error
+                    .code()
+                    .is_some_and(|code| [502, 504].contains(&code)))
     }
+}
+
+/// Does `writes` in a task of its own, which goes on when the caller is dropped, as a request is
+/// whose browser closes.
+///
+/// # Errors
+///
+/// Those of `writes`; `500` when the task did not end.
+pub async fn to_end<T, E>(
+    writes: impl Future<Output = Result<T, E>> + Send + 'static,
+) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: From<Box<Problem>> + Send + 'static,
+{
+    tokio::spawn(writes).await.unwrap_or_else(|error| {
+        Err(E::from(Box::new(Problem::new(
+            Kind::Internal,
+            format!("Zeabur stopped during the writes, so some may be made: {error}."),
+        ))))
+    })
+}
+
+/// [`run()`] as [`to_end`] does it.
+///
+/// # Errors
+///
+/// As [`run()`] and [`to_end`].
+pub async fn run_to_end(
+    cluster: &Arc<dyn Cluster>,
+    steps: Vec<Step>,
+) -> Result<Vec<AppliedObject>, Box<Problem>> {
+    let cluster = Arc::clone(cluster);
+    to_end(async move { run(cluster.as_ref(), &steps).await }).await
 }
 
 /// Carries out `steps` in order and returns what kube-apiserver confirmed.
@@ -84,6 +126,7 @@ pub async fn run(
     steps: &[Step],
 ) -> Result<Vec<AppliedObject>, Box<Problem>> {
     let owners = owners(steps)?;
+    all_name_uids(steps)?;
     match execute(cluster, steps, &owners).await {
         Ok(applied) => Ok(applied),
         Err(stopped) => Err(Box::new(problem(cluster, steps, *stopped).await)),
@@ -112,7 +155,7 @@ async fn execute(
                         applied,
                         step: index,
                         dry_run: true,
-                        verb: refusals::verb(&request.body),
+                        sent: request.body,
                         error: ClusterError::Decode(format!(
                             "kube-apiserver gave the owner of {} no uid",
                             step.shown
@@ -127,15 +170,25 @@ async fn execute(
                 if dry_run && !*first {
                     continue;
                 }
-                match write_once(cluster, request, dry_run).await {
-                    Ok(_) if dry_run => {}
-                    Ok(written) => applied.push(effect(request, Some(written))),
+                if let Some(uid) = made(&applied, &request.target) {
+                    name_uid(&mut request.body, uid);
+                }
+                let result = match write_once(cluster, request, dry_run).await {
+                    Ok(_) if dry_run => Ok(()),
+                    Ok(written) => {
+                        applied.push(effect(request, Some(written)));
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                };
+                match result {
+                    Ok(()) => {}
                     Err(error) => {
                         return Err(Box::new(Stopped {
                             applied,
                             step: *index,
                             dry_run,
-                            verb: refusals::verb(&request.body),
+                            sent: request.body.clone(),
                             error,
                         }));
                     }
@@ -145,6 +198,54 @@ async fn execute(
         start = end;
     }
     Ok(applied)
+}
+
+/// The uid of the object an earlier step of the apply made at `target`.
+fn made<'a>(applied: &'a [AppliedObject], target: &ObjectTarget) -> Option<&'a str> {
+    applied
+        .iter()
+        .rev()
+        .find(|made| {
+            made.api_version == target.api_version
+                && made.kind == target.kind
+                && made.namespace.as_deref() == target.namespace()
+                && made.name == target.name
+        })?
+        .uid
+        .as_deref()
+}
+
+/// Makes a merge patch or an apply that names no uid one of the object with `uid`.
+fn name_uid(body: &mut WriteBody, uid: &str) {
+    if crate::uid_in(body).is_none()
+        && let WriteBody::MergePatch(object)
+        | WriteBody::Apply(object)
+        | WriteBody::ApplyAs { object, .. } = body
+    {
+        *object = crate::with_uid(object, Some(uid));
+    }
+}
+
+/// Refuses a merge patch or an apply that names no uid, unless an earlier step makes its object.
+fn all_name_uids(steps: &[Step]) -> Result<(), Box<Problem>> {
+    let mut before = BTreeSet::new();
+    for step in steps {
+        let named = !matches!(
+            step.request.body,
+            WriteBody::MergePatch(_) | WriteBody::Apply(_) | WriteBody::ApplyAs { .. }
+        ) || crate::uid_in(&step.request.body).is_some();
+        if !named && !before.contains(&key(&step.request.target)) {
+            return Err(Box::new(Problem::new(
+                Kind::BadRequest,
+                format!(
+                    "The write of {} names no uid, and no earlier write makes it.",
+                    step.shown
+                ),
+            )));
+        }
+        before.insert(key(&step.request.target));
+    }
+    Ok(())
 }
 
 /// The step that makes the owner each step names, for those whose `uid` the executor fills in.
@@ -365,23 +466,25 @@ pub async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stopped) ->
         applied,
         step: index,
         dry_run,
-        verb,
+        sent,
         error,
     } = stopped;
     let Some(step) = steps.get(index) else {
         return error.into_problem("a write");
     };
-    let mut problem = refused(cluster, &step.shown, &step.request, error).await;
+    let sent = WriteRequest {
+        target: step.request.target.clone(),
+        body: sent,
+        dry_run,
+    };
+    let mut problem = refused(cluster, &step.shown, &sent, error).await;
     problem.at = step.change.map(|change| ProblemAt {
         change,
         line: None,
         field: refusals::refused_field(&problem),
     });
     let mut problem = refusals::without_values(problem, steps.iter().map(|step| &step.request));
-    let object = AppliedObject {
-        verb: verb.to_owned(),
-        ..effect(&step.request, None)
-    };
+    let object = effect(&sent, None);
     if uncertain {
         problem.detail = format!(
             "The answer to the write of {} was lost, so it may or may not be written. {}",
@@ -414,6 +517,7 @@ mod tests {
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{Preconditions, ResourceRef};
+    use zeabur_plan::{FieldManager, Write};
 
     use super::*;
 
@@ -487,6 +591,43 @@ mod tests {
             ]
         );
         assert_ne!(applied[1].uid, existing[0].uid);
+    }
+
+    /// The object was deleted and made again under its name after the review.
+    #[tokio::test]
+    async fn no_write_reaches_another_object_of_the_same_name() {
+        let labels = json!({"apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"namespace": "shop", "name": "web", "labels": {"a": "b"}}});
+        let uid = Some("reviewed".to_owned());
+        let patch = json!({"op": "add", "path": "/metadata/labels", "value": {"a": "b"}});
+        for write in [
+            Write::patch(uid.as_deref(), vec![patch]),
+            Write::MergePatch {
+                uid: uid.clone(),
+                body: json!({"metadata": {"labels": {"a": "b"}}}),
+            },
+            Write::Apply {
+                uid: uid.clone(),
+                body: labels,
+                field_manager: FieldManager::Catalog,
+                take: vec!["metadata.labels.a".to_owned()],
+            },
+            Write::Delete {
+                uid,
+                resource_version: None,
+            },
+        ] {
+            let cluster = MemoryCluster::default();
+            let object = create(&ResourceRef::of::<ConfigMap>(), "shop", "web");
+            let target = object.request.target.clone();
+            run(&cluster, &[object]).await.unwrap();
+            let refused = run(&cluster, &[step(crate::request(&target, &write))])
+                .await
+                .unwrap_err();
+            assert_eq!(refused.kind, Kind::Changed, "{write:?}: {refused:?}");
+            assert_eq!(refused.summary.key, "problem.summary.replaced", "{write:?}");
+            assert_eq!(written(&cluster), ["shop/web"], "{write:?}");
+        }
     }
 
     #[tokio::test]
@@ -581,6 +722,16 @@ mod tests {
         for (error, dry_run, unknown) in [
             (ClusterError::Transport("reset".to_owned()), false, true),
             (ClusterError::Decode("not JSON".to_owned()), false, true),
+            (
+                ClusterError::Status(Status::new(502, "", "Bad Gateway")),
+                false,
+                true,
+            ),
+            (
+                ClusterError::Status(Status::new(504, "Timeout", "no answer in time")),
+                false,
+                true,
+            ),
             (ClusterError::Transport("reset".to_owned()), true, false),
             (ClusterError::Decode("not JSON".to_owned()), true, false),
             (
@@ -588,12 +739,22 @@ mod tests {
                 false,
                 false,
             ),
+            (
+                ClusterError::Status(Status::new(502, "", "Bad Gateway")),
+                false,
+                true,
+            ),
+            (
+                ClusterError::Status(Status::new(504, "Timeout", "no answer in time")),
+                false,
+                true,
+            ),
         ] {
             let stopped = Stopped {
                 applied: Vec::new(),
                 step: 0,
                 dry_run,
-                verb: "create",
+                sent: steps[0].request.body.clone(),
                 error,
             };
             let problem = problem(&cluster, &steps, stopped).await;

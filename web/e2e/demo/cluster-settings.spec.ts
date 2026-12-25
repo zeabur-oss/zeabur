@@ -90,7 +90,7 @@ test("the address for kubectl leaves the DNS records as they are", async ({ page
   await form.getByRole("textbox").fill("https://k8s.example.org:6443")
   await form.getByRole("button", { name: "Save changes" }).click()
   await expect(form).toBeHidden()
-  expect(saved).toEqual([{ records, apiServer: "https://k8s.example.org:6443" }])
+  expect(saved).toEqual([{ apiServer: "https://k8s.example.org:6443" }])
 })
 
 test("a setting that can't be read says so, and offers no form", async ({ page }) => {

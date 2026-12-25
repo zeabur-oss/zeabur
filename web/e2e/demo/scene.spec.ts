@@ -6,8 +6,7 @@ import { expect, test } from "../fixtures"
 test("a worker that exits at start needs attention", async ({ page }) => {
   await page.goto("/projects/crashloop")
   const attention = page.getByRole("region", { name: "Needs attention" })
-  const worker = attention.getByRole("listitem").filter({ hasText: "worker" })
-  await expect(worker).toContainText("keeps crashing")
+  const worker = attention.getByRole("listitem").filter({ hasText: "worker keeps crashing" })
   await expect(worker.getByRole("link", { name: "View logs" })).toBeVisible()
   await expect(attention.getByRole("link", { name: "web", exact: true })).toHaveCount(0)
 })

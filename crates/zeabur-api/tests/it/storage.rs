@@ -133,14 +133,14 @@ mod tests {
         });
     }
 
-    async fn degraded_volume_gaps(cluster: &MemoryCluster) -> (Vec<Value>, Value) {
+    async fn volume_gaps(cluster: &MemoryCluster) -> (Vec<Value>, Value) {
         let (status, body) = send(&app(cluster), "GET", "/api/v1/projects/shop/gaps", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let gaps = body["items"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|g| g["rule"] == "degraded-volume")
+            .filter(|g| g["fix"]["type"] == "seeVolumeHealth")
             .cloned()
             .collect();
         (gaps, body["errors"].clone())
@@ -312,14 +312,34 @@ mod tests {
     async fn a_degraded_volume_is_a_gap_on_the_service_that_mounts_it() {
         let cluster = cluster();
         uses_files(&cluster);
-        let (gaps, _) = degraded_volume_gaps(&cluster).await;
+        let (gaps, _) = volume_gaps(&cluster).await;
         let [gap] = gaps.as_slice() else {
             panic!("one gap for the one service that mounts the degraded volume: {gaps:?}");
         };
+        assert_eq!(gap["rule"], "degraded-volume");
         assert_eq!(gap["severity"], "advice");
         assert_eq!(gap["subject"]["name"], "files");
-        assert_eq!(gap["fix"]["type"], "seeVolumeHealth");
         assert_eq!(gap["fix"]["workload"]["name"], "web");
+    }
+
+    #[tokio::test]
+    async fn a_volume_that_nothing_can_mount_is_a_problem_of_its_own() {
+        let cluster = cluster();
+        uses_files(&cluster);
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                if object.metadata.name.as_deref() == Some("pvc-replicated") {
+                    object.data["status"]["robustness"] = json!("faulted");
+                }
+            }
+        });
+        let (gaps, _) = volume_gaps(&cluster).await;
+        let [gap] = gaps.as_slice() else {
+            panic!("one gap for the one service that mounts the volume: {gaps:?}");
+        };
+        assert_eq!(gap["rule"], "faulted-volume");
+        assert_eq!(gap["group"], "broken");
+        assert_eq!(gap["severity"], "warning");
     }
 
     #[tokio::test]
@@ -329,7 +349,7 @@ mod tests {
         cluster.update(|s| {
             s.forbidden_namespaces.insert("longhorn-system".to_owned());
         });
-        let (gaps, errors) = degraded_volume_gaps(&cluster).await;
+        let (gaps, errors) = volume_gaps(&cluster).await;
         assert_eq!(gaps, Vec::<Value>::new());
         assert!(
             !errors.to_string().contains("longhorn"),
