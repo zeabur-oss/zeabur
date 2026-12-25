@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { useState } from "react"
 
+import { isUnread } from "@/api/client"
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import type { DeployedTemplate } from "@/api/zeabur"
 import { CreateHead } from "@/components/add/create-form"
@@ -37,7 +38,7 @@ function Template() {
   const t = useT()
   const templates = useQuery(templatesQuery)
   const choices = useAddChoices(project)
-  if (templates.isError)
+  if (isUnread(templates))
     return (
       <>
         <CreateHead project={project} title={id} />

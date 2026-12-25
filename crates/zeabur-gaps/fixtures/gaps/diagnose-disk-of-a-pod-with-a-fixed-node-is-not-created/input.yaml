@@ -1,0 +1,121 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  uid: deployment-db
+  namespace: demo
+  generation: 1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      nodeName: node-1
+      containers:
+        - name: db
+          image: example/db:2.0
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+status:
+  observedGeneration: 1
+  replicas: 1
+  updatedReplicas: 1
+  unavailableReplicas: 1
+  conditions:
+    - type: Progressing
+      status: "False"
+      reason: ProgressDeadlineExceeded
+      message: ReplicaSet "db-5c6d7" has timed out progressing.
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: db-5c6d7
+  namespace: demo
+  uid: replicaset-db-5c6d7
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: db
+      uid: deployment-db
+      controller: true
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: db-5c6d7-1
+  namespace: demo
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: db-5c6d7
+      uid: replicaset-db-5c6d7
+      controller: true
+  labels:
+    app: db
+spec:
+  nodeName: node-1
+  containers:
+    - name: db
+      image: example/db:2.0
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: data
+status:
+  phase: Pending
+  conditions:
+    - type: Ready
+      status: "False"
+  containerStatuses:
+    - name: db
+      image: example/db:2.0
+      imageID: ""
+      ready: false
+      restartCount: 0
+      state:
+        waiting:
+          reason: ContainerCreating
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  namespace: demo
+spec:
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+status:
+  phase: Pending
+---
+apiVersion: events.k8s.io/v1
+kind: Event
+metadata:
+  name: db-5c6d7-1.mount
+  namespace: demo
+eventTime: null
+reportingController: kubelet
+reportingInstance: node-1
+action: Mounting
+type: Warning
+reason: FailedMount
+note: 'Unable to attach or mount volumes: unmounted volumes=[data], unattached volumes=[data], failed to process volumes=[data]: error processing PVC demo/data: PVC is not bound'
+regarding:
+  kind: Pod
+  name: db-5c6d7-1
+  namespace: demo
+deprecatedLastTimestamp: "2026-10-15T11:58:00Z"

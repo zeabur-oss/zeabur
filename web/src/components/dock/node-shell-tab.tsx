@@ -8,6 +8,7 @@ import {
   type NodeShell,
   type NodeShells,
 } from "@/api/node-shells"
+import { isUnread } from "@/api/client"
 import { nodesQuery } from "@/api/queries"
 import { EndedBar, Session } from "@/components/dock/session"
 import { NodeShellDialog } from "@/components/node-shell"
@@ -120,7 +121,7 @@ function ShellInPod(props: ShellInPodProps) {
   }, [running])
 
   if (list.data && (entered || running)) return <Entered {...props} shells={list.data} />
-  if (list.isError) return <Problem error={list.error} />
+  if (isUnread(list)) return <Problem error={list.error} />
   const over = shell ? shell.phase === "ended" : read
   return over ? props.ended : <Starting node={props.node} shell={shell} />
 }

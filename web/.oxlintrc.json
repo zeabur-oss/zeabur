@@ -3,6 +3,7 @@
   "jsPlugins": [
     "@shadcn/lint",
     "@zeabur-oss/design-system/lint",
+    "./lint/no-late-error.js",
     "./lint/no-unsound-cast.js",
     "./lint/ui-style.js"
   ],
@@ -16,6 +17,7 @@
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
     "casts/no-unsound-cast": "error",
+    "reads/no-late-error": "error",
     "ui/no-banned-class": "error",
     "ui/no-kube-heading": "error",
     "ui/no-middle-dot": "error",

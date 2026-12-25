@@ -8,7 +8,7 @@ import { CopyButton } from "@/components/bits"
 import { GateTip, useGate, type Gate } from "@/components/gate"
 import type { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
-import { addressRows, isOutside, outside, type AddressRow } from "@/model/port-addresses"
+import { addressRows, isOutside, reachableOutside, type AddressRow } from "@/model/port-addresses"
 import { isOpened, portName } from "@/model/public-ports"
 import type { Endpoint, OpenedPort, Service } from "@/model/service"
 import { Group, GroupAction, GroupRow } from "@/components/group"
@@ -41,8 +41,8 @@ export function ServiceAddresses({
   const [opening, setOpening] = useState(false)
   // A Service that only opens a port of another one adds no private address of its own.
   const inside = endpoints.filter((e) => !e.opens)
-  const open = endpoints.filter(outside)
-  const openable = endpoints.filter((e) => !outside(e) && e.clusterIP !== "None")
+  const open = endpoints.filter(reachableOutside)
+  const openable = endpoints.filter((e) => !reachableOutside(e) && e.clusterIP !== "None")
   const workload = { kind: service.kind, name: service.name }
   const managed = !!service.provenance.tool
   const close = ({ service: from, port, protocol }: OpenedPort) =>

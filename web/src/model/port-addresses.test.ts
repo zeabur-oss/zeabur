@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { addressRows, hasNodePort, outside } from "@/model/port-addresses"
+import { addressRows, hasNodePort, reachableOutside } from "@/model/port-addresses"
 import type { Endpoint } from "@/model/service"
 
 type Port = Endpoint["ports"][number]
@@ -21,7 +21,7 @@ describe("a Service by its Kubernetes type", () => {
   ])("%p is open to the internet: %p", (fields, out) => {
     const p = port({ addresses: [...inCluster], nodePort: out ? 30080 : undefined })
     const e = service(fields as Partial<Endpoint>, p)
-    expect(outside(e)).toBe(out)
+    expect(reachableOutside(e)).toBe(out)
   })
 })
 

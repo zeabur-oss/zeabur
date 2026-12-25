@@ -10,14 +10,14 @@ import InfoIcon from "~icons/ph/info"
 import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
+import { isUnread } from "@/api/client"
 import { objectStorageQuery } from "@/api/queries"
 import { ObjectStorageState } from "@/components/object-storage"
 import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RefusedKinds } from "@/components/refused"
+import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
-import { isRefused } from "@/lib/status"
 import { deleteObjectStorage, storeEvents, type ObjectStorage } from "@/model/object-storage"
 import { useProjectEvents } from "@/routes/project/data"
 import { StoreConnection } from "@/routes/object-storage/connection"
@@ -56,7 +56,7 @@ export function ObjectStoragePage() {
   const t = useT()
   const { project, name } = route.useParams()
   const query = useQuery(objectStorageQuery(project))
-  if (query.error)
+  if (isUnread(query))
     return (
       <Column>
         <Problem error={query.error} what={t("s3.title")} />
@@ -64,36 +64,29 @@ export function ObjectStoragePage() {
     )
   if (!query.data) return null
   const store = query.data.items.find((s) => s.name === name)
+  const { error, errors } = query.data
+  const unread = error && !errors.length ? [error] : errors
   if (!store)
     return (
       <Column>
-        {isRefused(query.data.error) ? (
-          <RefusedKinds errors={query.data.errors} />
+        {unread.length > 0 ? (
+          <UnreadKinds errors={unread} />
         ) : (
           <MissingIn project={project} title={t("s3.notFound")} />
         )}
       </Column>
     )
-  return (
-    <Body
-      project={project}
-      store={store}
-      updatedAt={query.dataUpdatedAt}
-      failed={query.isRefetchError}
-    />
-  )
+  return <Body project={project} store={store} updatedAt={query.dataUpdatedAt} />
 }
 
 function Body({
   project,
   store,
   updatedAt,
-  failed,
 }: {
   project: string
   store: ObjectStorage
   updatedAt: number
-  failed: boolean
 }) {
   const t = useT()
   const search = route.useSearch()
@@ -121,8 +114,6 @@ function Body({
       renaming={storeRenaming(store)}
       state={<ObjectStorageState store={store} size="md" />}
       kind={kind}
-      updatedAt={updatedAt}
-      failed={failed}
       tab={tab}
       tabs={[
         entry("overview", () => (

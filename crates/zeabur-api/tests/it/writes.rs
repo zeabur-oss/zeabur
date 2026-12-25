@@ -5,10 +5,13 @@
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use std::time::Duration;
 
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
+    use tokio::sync::Semaphore;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -2129,5 +2132,73 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert_eq!(problem["kind"], "already-exists");
         assert_eq!(problem["failed"]["object"]["name"], "first");
+    }
+    /// Given an apply that is at its second write when the browser closes, then the request ends
+    /// and the second and the third write are still made.
+    #[tokio::test]
+    async fn an_apply_goes_on_when_its_request_ends() {
+        let cluster = cluster();
+        let gate = Arc::new(Semaphore::new(0));
+        let recorded = zeabur_kube::recording::Recording::new(cluster.clone())
+            .holding_writes_of("second", &gate);
+        let app = app(&recorded);
+        let changes: Vec<Value> = ["first", "second", "third"]
+            .iter()
+            .map(|name| {
+                json!({"op": "create", "object": {"apiVersion": "v1", "kind": "ConfigMap",
+                    "metadata": {"name": name}}})
+            })
+            .collect();
+        let request = json!({"changes": changes});
+        let planned = plan(&app, &request).await;
+        let body = apply_body(&request["changes"], &planned);
+        let request =
+            tokio::spawn(async move { post(app, "/api/v1/projects/shop/apply", &body).await });
+        let written = async |count| {
+            while cluster.inspect(|s| s.writes.len()).unwrap() < count {
+                tokio::task::yield_now().await;
+            }
+        };
+        let patience = Duration::from_secs(10);
+        tokio::time::timeout(patience, written(1)).await.unwrap();
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        gate.add_permits(1);
+        tokio::time::timeout(patience, written(3))
+            .await
+            .expect("the writes after the request ended are made");
+    }
+
+    /// A `ValidatingAdmissionPolicy` without a `reason` answers `422`, as an invalid object does,
+    /// and names the object; a webhook that sets that code names nothing.
+    #[tokio::test]
+    async fn a_policys_422_to_a_patch_is_a_policys_refusal() {
+        let policy = "deployments.apps \"web\" is forbidden: ValidatingAdmissionPolicy \
+                      'names.example.com' with binding 'names' denied request: use a plain name";
+        let webhook =
+            "admission webhook \"names.example.com\" denied the request: use a plain name";
+        let answer = |message| zeabur_core::problem::Status::new(422, "Invalid", message);
+        let named = zeabur_core::problem::StatusDetails {
+            name: "web".to_owned(),
+            ..zeabur_core::problem::StatusDetails::default()
+        };
+        for refusal in [answer(policy).with_details(named), answer(webhook)] {
+            let cluster = cluster();
+            let app = app(&cluster);
+            let request = json!({"changes": [rename("web", "Shop")]});
+            let planned = plan(&app, &request).await;
+            cluster.update(|s| {
+                s.admission_refusals
+                    .insert("Deployment/web".to_owned(), refusal);
+            });
+            let body = apply_body(&request["changes"], &planned);
+            let (_, problem) = post(app, "/api/v1/projects/shop/apply", &body).await;
+            assert_eq!(problem["kind"], "policy-denied", "{problem}");
+            assert_eq!(
+                problem["why"],
+                json!({"key": "problem.why.policy-denied",
+                    "params": {"message": "use a plain name", "policy": "names.example.com"}})
+            );
+        }
     }
 }

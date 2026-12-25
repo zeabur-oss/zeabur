@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kube::api::TypeMeta;
-pub use run::{Step, Stopped, effect, problem, run};
+pub use run::{Step, Stopped, effect, problem, run, run_to_end, to_end};
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,
@@ -520,9 +520,9 @@ pub fn refuse_fill(target: &WriteTarget, reason: &str) -> Box<Problem> {
 ///
 /// # Errors
 ///
-/// What [`run()`] stops at.
+/// What [`run_to_end()`] stops at.
 pub async fn carry_out(
-    cluster: &dyn Cluster,
+    cluster: &Arc<dyn Cluster>,
     writes: &[ClusterWrite],
 ) -> Result<Vec<AppliedObject>, Box<Problem>> {
     let steps: Vec<Step> = writes
@@ -534,7 +534,7 @@ pub async fn carry_out(
             owned: matches!(w.fill, Some(Fill::OwnerUid)),
         })
         .collect();
-    run(cluster, &steps).await
+    run_to_end(cluster, steps).await
 }
 
 #[cfg(test)]

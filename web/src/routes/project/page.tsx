@@ -166,11 +166,7 @@ function Header({
           }
           actions={
             <span className="flex flex-wrap items-center gap-3">
-              <Freshness
-                project={project}
-                updatedAt={document.dataUpdatedAt}
-                failed={document.isRefetchError}
-              />
+              <Freshness project={project} updatedAt={document.dataUpdatedAt} />
               {view ? (
                 <Segmented
                   label={t("project.view")}
@@ -261,7 +257,11 @@ function ListView({
     <PageColumn gap="lg" className="mb-12">
       <NeedsAttention project={project} data={data} unreadable={unreadable} />
       <section aria-labelledby="project-services" className="flex flex-col gap-3">
-        <SectionHeader id="project-services" title={t("project.services")} />
+        <SectionHeader
+          id="project-services"
+          title={t("project.services")}
+          count={data.services.length + databases.length}
+        />
         <RefusedKinds errors={refused} />
         <ServicesTable
           key={entry}

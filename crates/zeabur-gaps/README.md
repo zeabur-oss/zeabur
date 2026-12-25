@@ -39,28 +39,22 @@ facts about the cluster (`ClusterTraits`). `BUILTIN` holds the rules Zeabur OSS 
 module finds its gaps from its own reads and passes them to `evaluate`, which sorts them with the
 rest, so this crate never depends on a module.
 
-| Rule | Finds | Cites |
-|---|---|---|
-| `resource-limits` | a container without CPU and memory requests or a memory limit | Kubernetes resource management, Pod quality of service classes |
-| `health-checks` | a long-running container behind a Service without a readiness probe | Kubernetes container probes |
-| `ephemeral-data` | an official database image (postgres, mysql, mariadb, mongo, redis, valkey, rabbitmq) whose data directory is on no persistent volume | Kubernetes volumes and persistent volumes, each image's Dockerfile |
-| `ingress-to-httproute` | an Ingress of a retired controller | Kubernetes Ingress, the ingress-nginx retirement notice, Gateway API's migration guide |
+A rule is about something that a person loses or that does not work. A setting that is only missing
+is on the page of that setting, and what `diagnose` says about a service is not said here again. A
+fix names where the gap is closed and holds no value.
 
-### Operational checks
+| Rule | Finds |
+|---|---|
+| `ephemeral-data` | an official database image whose data directory is on no persistent volume |
+| `dangling-route` | an Ingress or HTTPRoute without its Service, port, Gateway or parent, or that its Gateway refuses |
+| `service-selector` | a Service whose selector matches no workload of the project |
+| `stateful-service` | a StatefulSet with more than one replica without its governing Service |
+| `hpa-metric` | an autoscaler that cannot read what it scales by |
+| `paused-rollout` | a paused Deployment with a change that is not rolled out |
+| `claim-lost` | a claim whose volume is gone |
 
-The rules in `src/operations/` use the same snapshot as projection. They check HPA
-requests, metric failures, replica caps and competing autoscalers, disruption budgets
-that allow no evictions or overlap, unmatched Service selectors, Ingress backends and
-ports, StatefulSet governing Services, ConfigMap environment and subPath updates,
-single-writer rollouts, delayed binding with nodeName, short CronJob deadlines, paused
-rollouts, named probe ports and lost claims. See `tests/operations.rs` for paired examples.
-
-Missing-object checks depend on read access. A missing Pod alone does not prove a
-selector is wrong. A matching template still counts at zero replicas. `StorageClass`
-binding mode is requested only for pending claims with a node-pinned workload.
-The NetworkPolicy module checks the standard DNS path separately. A blocked path
-does not prove a custom resolver is unreachable. Multi-attach errors come from
-event evidence in `diagnose`, independently of rollout advice.
+Each rule names its sources in `citations`. Missing-object checks depend on read access. A missing
+Pod alone does not prove a selector wrong: a matching template still counts at zero replicas.
 
 ## Words
 

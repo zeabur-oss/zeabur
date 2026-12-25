@@ -52,9 +52,17 @@ export const gap = (over: Partial<Schemas.Gap> = {}): Schemas.Gap => ({
   citations: [],
   fix: { type: "manual" },
   message: { key: "gap" },
-  rule: "r",
+  rule: "ephemeral-data",
   severity: "warning",
   subject: origin("Deployment", "web"),
+  ...over,
+})
+
+export const listedGap = (over: Partial<Schemas.ListedGap> = {}): Schemas.ListedGap => ({
+  ...gap(over),
+  about: "Deployment/web",
+  group: "dataLoss",
+  skipped: false,
   ...over,
 })
 

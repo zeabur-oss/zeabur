@@ -3,7 +3,7 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router"
 import FolderIcon from "~icons/ph/folder-simple"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 
-import { isStatus, toProblem } from "@/api/client"
+import { isStatus, toProblem, isUnread } from "@/api/client"
 import { projectsQuery } from "@/api/queries"
 import { EmptyPage } from "@/components/empty-page"
 import { NewProjectButton } from "@/components/new-project"
@@ -58,7 +58,7 @@ export function ProjectsPage() {
       />
       {projects.isPending ? (
         <Skeleton variant="card" className="h-50" />
-      ) : projects.isError ? (
+      ) : isUnread(projects) ? (
         isStatus(projects.error, 403) ? (
           <EmptyPage
             icon={LockSimpleIcon}

@@ -88,7 +88,8 @@ pub struct ServiceRequestLog {
     /// Its end.
     pub end: Timestamp,
     /// The requests, the last to end first. Not read: `404` when there is no log store, a refusal
-    /// when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+    /// when the person may not read it (as in `GET …/logs/history`), else what did not answer; or
+    /// why the project's Services, which tell whose requests they are, could not be read.
     pub requests: Listed<ServiceRequest>,
     /// How many match the search and the duration, whatever `status` and `limit` are. Absent when
     /// the requests were not read.
@@ -331,6 +332,11 @@ pub(crate) async fn list(
         limit: params.limit,
         truncated: false,
     };
+    if let Some(unread) = document.document.unread("services") {
+        answer.requests = Listed::Error(unread.clone());
+        answer.counts = None;
+        return Ok(Json(answer));
+    }
     // Without a Kubernetes Service, no request can reach it through Traefik.
     if service.endpoint_names.is_empty() {
         return Ok(Json(answer));
