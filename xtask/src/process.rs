@@ -30,6 +30,9 @@ pub(crate) struct Cmd {
 
 impl Cmd {
     /// `program`, stopped with an error once it has run for `limit`.
+    ///
+    /// Only `program` itself is stopped, not what it started: to stop those too it needs a process
+    /// group of its own, which Ctrl-C in the terminal does not reach.
     pub(crate) fn new(program: impl AsRef<OsStr>, limit: Duration) -> Self {
         let mut command = Command::new(program);
         command.stdin(Stdio::null());
