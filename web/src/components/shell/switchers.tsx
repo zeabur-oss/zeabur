@@ -62,7 +62,11 @@ export function ProjectSwitcher({ current }: { current: string }) {
       </PopoverTrigger>
       <PopoverContent className="w-64">
         <PickerInput value={filter} onChange={setFilter} label={t("shell.findProject")} />
-        {projects.isPending ? <LoadingRows label={t("common.loading")} /> : null}
+        {projects.isPending ? (
+          <div className="py-2">
+            <LoadingRows label={t("common.loading")} />
+          </div>
+        ) : null}
         <ul className="flex max-h-72 flex-col overflow-y-auto py-1">
           {items.map((p) => (
             <li key={p.name}>
