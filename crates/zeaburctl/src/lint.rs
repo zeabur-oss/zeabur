@@ -36,8 +36,8 @@ const CLUSTER: &str = "cluster";
 /// Options of `zeaburctl lint`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct LintArgs {
-    /// The namespace to read (default: every namespace you can read, without those that
-    /// Kubernetes keeps for itself).
+    /// The namespace to read (default: every namespace you can read, without those of
+    /// system components).
     #[arg(short, long)]
     namespace: Option<String>,
     /// The kubeconfig context to use (default: the current one).
@@ -306,7 +306,8 @@ async fn lint(api: &InProcess, namespace: Option<&str>) -> Result<Report, Failur
     Ok(report)
 }
 
-/// The namespaces to read when the person names none.
+/// The namespaces to read when the person names none: the projects, and the others that do not
+/// hold the cluster's own components.
 async fn readable(api: &InProcess) -> Result<Vec<String>, Failure> {
     let list: ProjectList = api.get("/api/v1/projects").await.map_err(|problem| {
         if problem.kind == Kind::Forbidden {
@@ -320,7 +321,7 @@ async fn readable(api: &InProcess) -> Result<Vec<String>, Failure> {
     Ok(list
         .items
         .into_iter()
-        .filter(|item| !item.system)
+        .filter(|item| item.adopted || !item.system)
         .map(|item| item.name)
         .collect())
 }
@@ -417,6 +418,23 @@ mod tests {
             "{}",
             report.text()
         );
+    }
+
+    #[tokio::test]
+    async fn the_namespaces_of_components_are_left_out_unless_one_is_a_project() {
+        let cluster = cluster();
+        let component = |name: &str, project: bool| {
+            let mut labels = json!({"zeabur.com/platform": "true"});
+            if project {
+                labels["zeabur.com/project"] = json!("true");
+            }
+            from_value(json!({"metadata": {"name": name, "labels": labels}})).unwrap()
+        };
+        cluster.update(|s| {
+            s.namespaces
+                .extend([component("observability", false), component("tools", true)]);
+        });
+        assert_eq!(readable(&api(&cluster)).await.unwrap(), ["tools", "shop"]);
     }
 
     #[tokio::test]

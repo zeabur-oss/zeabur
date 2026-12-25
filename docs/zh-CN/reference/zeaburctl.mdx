@@ -139,7 +139,7 @@ zeaburctl lint --namespace shop --context production --output json
 
 | 选项 | 默认值和用途 |
 |---|---|
-| `-n`、`--namespace <name>` | 你能读取的所有 Namespace，不包括 Kubernetes 自用的，例如 `kube-system`。没有权限列出 Namespace 时，需要指定一个 |
+| `-n`、`--namespace <name>` | 你能读取的所有 Namespace，但不包括系统组件的，也就是 Kubernetes、Zeabur 开源版和它安装的组件。没有权限列出 Namespace 时，需要指定一个 |
 | `--context <name>` | kubeconfig 的当前 context |
 | `--output <format>` | `text`（默认）或 `json` |
 

@@ -139,7 +139,7 @@ zeaburctl lint --namespace shop --context production --output json
 
 | Option | Default and purpose |
 |---|---|
-| `-n`, `--namespace <name>` | Every namespace you can read, except the ones Kubernetes keeps for itself, such as `kube-system`. Without the right to list namespaces, name one |
+| `-n`, `--namespace <name>` | Every namespace you can read, except the ones of system components: Kubernetes, Zeabur OSS and the components it installs. Without the right to list namespaces, name one |
 | `--context <name>` | The current context in kubeconfig |
 | `--output <format>` | `text` (default) or `json` |
 

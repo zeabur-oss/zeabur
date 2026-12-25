@@ -82,3 +82,13 @@ test("a namespace without services says so once, with the way to add it", async 
   await expect(main).not.toContainText("These services are not in Zeabur yet")
   await expect(main.getByRole("button", { name: "Add to Zeabur" })).toBeVisible()
 })
+
+test("the command palette creates nothing in a namespace that is not a project", async ({
+  page,
+}) => {
+  await page.goto("/projects/intranet")
+  await expect(page.getByRole("main")).toContainText("These services are not in Zeabur yet")
+  await page.getByRole("button", { name: /Search/ }).click()
+  await expect(page.getByRole("option", { name: /intranet.*Not added/ })).toBeVisible()
+  await expect(page.getByRole("option", { name: /Create in intranet/ })).toHaveCount(0)
+})

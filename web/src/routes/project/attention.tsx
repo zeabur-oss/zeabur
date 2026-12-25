@@ -134,13 +134,17 @@ function useProblems(project: string) {
   }
 }
 
+/** The improvements, for what a person manages here. */
+function useSuggestions(project: string) {
+  const gaps = useQuery(projectGapsQuery(project)).data
+  const outside = useOutside(project)
+  return !outside && gaps?.items.length ? gaps : undefined
+}
+
 function Attention({ project, data, className, backups }: Props & { backups: BackupLine[] }) {
   const t = useT()
   const { problems, services, unchecked } = useProblems(project)
-  const gaps = useQuery(projectGapsQuery(project)).data
-  // Improvements are for what a person manages here.
-  const outside = useOutside(project)
-  const suggestions = !outside && gaps?.items.length ? gaps : undefined
+  const suggestions = useSuggestions(project)
   if (problems.length === 0 && backups.length === 0 && !unchecked && !suggestions) return null
   const section = (
     <Section id="project-problems" title={t("attention.title")}>
