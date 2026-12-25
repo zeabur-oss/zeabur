@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, type UseInfiniteQueryResult } from "@tanstack/react-query"
 import { useDeferredValue } from "react"
 
-import { unreadWhy } from "@/api/client"
+import { unreadWhy, shownData } from "@/api/client"
 import { nothingFound, type Listed } from "@/api/file-pages"
 import { nameOf } from "@/api/paths"
 import { idOf } from "@/components/files/entries"
@@ -40,7 +40,7 @@ export function useEntries(source: FileSource, folder: string, { find, made, dra
     ...(source.find && text ? source.find(folder, text) : nothingFound),
     enabled: source.find !== undefined && text !== "",
   })
-  const pages = list.data?.pages ?? []
+  const pages = shownData(list)?.pages ?? []
   const read = pages.flatMap((page) => page.items)
   const known = new Set(read.map(idOf))
   const total = pages.at(-1)?.total
@@ -52,7 +52,7 @@ export function useEntries(source: FileSource, folder: string, { find, made, dra
   if (source.find)
     return {
       list,
-      entries: below.data?.items ?? [],
+      entries: shownData(below)?.items ?? [],
       pending: below.isPending,
       error: unreadWhy(below),
       searching: true,

@@ -5,7 +5,7 @@ import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import RocketLaunchIcon from "~icons/ph/rocket-launch"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
-import { unreadWhy, isUnread, toProblem } from "@/api/client"
+import { isUnread, shownData, toProblem, unreadWhy } from "@/api/client"
 import { buildsQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { CopyField } from "@/components/copy-field"
@@ -43,7 +43,7 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
 export function useServiceBuilds(project: string, service: Service) {
   const query = useQuery(buildsQuery(project))
-  const { data } = query
+  const data = shownData(query)
   const built = data ? builtContainers(service, data.builds) : []
   const errors = buildErrors(data)
   const runs = listItems(data?.runs) ?? []

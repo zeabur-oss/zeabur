@@ -3,7 +3,7 @@ import { QueryObserver } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import { ApiError, isUnread, localProblem, unreadWhy, type Problem } from "@/api/client"
+import { ApiError, isUnread, localProblem, unreadWhy, type Problem, shownData } from "@/api/client"
 import { queryClient } from "@/api/queries"
 import { refetchStale, useStaleSince } from "@/api/stale"
 
@@ -66,7 +66,7 @@ describe("a read that fails", () => {
     const after = await shown(() => "web", fails(error))
     expect(isUnread(after)).toBe(false)
     expect(unreadWhy(after)).toBeNull()
-    expect(after.data).toBe("web")
+    expect(shownData(after)).toBe("web")
     expect(staleSince()).toBe(after.dataUpdatedAt)
   })
 
@@ -76,6 +76,7 @@ describe("a read that fails", () => {
   ])("with the server's %s, also after the first success", async (_, denial) => {
     const after = await shown(() => "web", fails(denial))
     expect(isUnread(after)).toBe(true)
+    expect(shownData(after)).toBeUndefined()
     expect(staleSince()).toBe(0)
   })
 })

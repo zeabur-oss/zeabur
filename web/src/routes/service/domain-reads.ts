@@ -1,7 +1,7 @@
 // What a domain's settings are now. The drawers that change them load on their own.
 import { useQuery } from "@tanstack/react-query"
 
-import { unreadWhy, isUnread, type Schemas } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas, shownData } from "@/api/client"
 import { configMapsQuery, objectQuery, projectQuery } from "@/api/queries"
 import { useDraft } from "@/components/plan/draft"
 import { useT, type Translate } from "@/i18n"
@@ -37,7 +37,7 @@ export function useRedirect(project: string, route: Schemas.Route | undefined, h
   })
   if (!redirect) return undefined
   if (said) return { ...said, error: undefined }
-  return { ...redirectOf(current.data?.yaml), error: unreadWhy(current) ?? undefined }
+  return { ...redirectOf(shownData(current)?.yaml), error: unreadWhy(current) ?? undefined }
 }
 
 /** An HTTPRoute's redirect is a filter of the route, which the document already has. */

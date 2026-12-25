@@ -1,7 +1,7 @@
 // What a ConfigMap or Secret holds, for its editor and for the files made of it.
 import { useQuery } from "@tanstack/react-query"
 
-import { unreadWhy } from "@/api/client"
+import { unreadWhy, shownData } from "@/api/client"
 import { configMapsQuery, objectQuery, projectQuery } from "@/api/queries"
 import { addressOf } from "@/lib/objects"
 import { decodeSecretValue } from "@/lib/secret-data"
@@ -42,8 +42,10 @@ export function useDataObject(
     enabled: enabled && secret,
   })
   const read = secret ? object : configMaps
-  const configMap = configMaps.data?.items.find((c) => c.origin.name === name)
-  const { text, binary } = secretKeys(secret ? (object.data?.secretData ?? undefined) : undefined)
+  const configMap = shownData(configMaps)?.items.find((c) => c.origin.name === name)
+  const { text, binary } = secretKeys(
+    secret ? (shownData(object)?.secretData ?? undefined) : undefined,
+  )
   const resource = document.data?.resources.find((r) => r.kind === kind && r.name === name)
   return {
     /** The keys whose values are text. */

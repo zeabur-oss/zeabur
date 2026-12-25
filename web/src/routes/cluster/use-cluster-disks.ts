@@ -2,7 +2,7 @@
 // then read as its project's disks page reads it.
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query"
 
-import { unreadWhy, isUnread, type Schemas } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas, shownData } from "@/api/client"
 import {
   clusterClaimsQuery,
   databasesQuery,
@@ -36,12 +36,12 @@ type View = Pick<
 const noProject: View = { data: undefined, error: null, isLoadingError: false, isPending: false }
 
 function readProject(view: View) {
-  const { data, isPending } = view
+  const data = shownData(view)
   return {
     whole: data ?? nothing,
     data: data ? withoutDatabases(data) : nothing,
     unreadable: data?.errors ?? [],
-    pending: isPending,
+    pending: view.isPending,
     failed: isUnread(view),
     error: unreadWhy(view),
   }

@@ -136,6 +136,14 @@ export const isDenial = (error: unknown): boolean =>
   (error.status === 403 || error.status === 404) &&
   error.problem.type !== "about:blank"
 
+/** What a read has to show: also what it read before a later read failed, but nothing once the
+ * server says that the object is gone or that the person may not see it. */
+export const shownData = <
+  Q extends { isLoadingError: boolean; error: Error | null; data?: unknown },
+>(
+  query: Q,
+): Q["data"] | undefined => (isUnread(query) ? undefined : query.data)
+
 /** Why a read has nothing to show; `null` once it has. */
 export const unreadWhy = <Q extends { isLoadingError: boolean; error: Error | null }>(query: Q) =>
   isUnread(query) ? query.error : null

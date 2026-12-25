@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import FolderIcon from "~icons/ph/folder-simple"
 
-import { isStatus, type Schemas, isUnread } from "@/api/client"
+import { isStatus, type Schemas, isUnread, shownData } from "@/api/client"
 import { clusterProblemsQuery, nodesQuery, projectsQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { useVerdicts } from "@/components/browser-check"
@@ -118,7 +118,7 @@ function Servers() {
         <Problem error={nodes.error} />
       </Section>
     )
-  return <HomeServers nodes={nodes.data?.items ?? []} />
+  return <HomeServers nodes={shownData(nodes)?.items ?? []} />
 }
 
 /** Whether the page still waits for its first complete read. The problems stand above the projects,

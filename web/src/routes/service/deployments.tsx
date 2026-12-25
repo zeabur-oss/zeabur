@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import { unreadWhy, type Schemas } from "@/api/client"
+import { unreadWhy, type Schemas, shownData } from "@/api/client"
 import { EmptyLine } from "@/components/empty-page"
 import { Ago } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
@@ -51,10 +51,10 @@ export function DeploymentsTab({
 
   if (releases.isPending || timeline.isPending)
     return <LoadingRows label={t("common.loading")} rows={4} />
-  const items = releases.data?.items ?? []
+  const items = shownData(releases)?.items ?? []
   const { runs } = builds
   const { now, earlier } = historyOf(
-    releasesOf(items, timeline.data?.items),
+    releasesOf(items, shownData(timeline)?.items),
     buildsOf(service, builds.data?.builds),
     runs,
   )
