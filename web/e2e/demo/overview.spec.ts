@@ -83,10 +83,10 @@ test("the evidence of a cause opens beside the page", async ({ page }) => {
   await expect(drawer.getByRole("button", { name: "Terminal" })).toBeVisible()
 })
 
-test("wherever the diagnosis can be copied, the page says that logs come with it", async ({
+test("wherever the diagnosis is copied, the page then says that logs came with it", async ({
   page,
 }) => {
-  const note = "Logs are copied as they are"
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
   await page.route(
     "**/api/v1/projects/shop",
     change<Schemas.ProjectDocument>((body) => {
@@ -97,15 +97,26 @@ test("wherever the diagnosis can be copied, the page says that logs come with it
         }
     }),
   )
-  await page.goto(service("worker"))
-  await expect(status(page).getByRole("button", { name: "Copy diagnosis" })).toBeVisible()
-  await expect(status(page)).toContainText(note)
-  await status(page).getByRole("button", { name: "Why and what to do" }).click()
+  const copied = page.getByText(/^Diagnosis copied\. Logs are copied as they are/)
   const drawer = page.getByRole("dialog", { name: "worker keeps crashing and restarting." })
-  await expect(drawer).toContainText(note)
-  await page.keyboard.press("Escape")
-  await page.locator("main header").first().getByRole("button", { name: "More" }).click()
-  await expect(page.getByRole("menuitem", { name: /^Copy diagnosis/ })).toContainText(note)
+  const more = page.locator("main header").first().getByRole("button", { name: "More" })
+
+  await page.goto(service("worker"))
+  await status(page).getByRole("button", { name: "Copy diagnosis" }).click()
+  await expect(copied).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    "## Previous run logs",
+  )
+
+  await page.goto(service("worker"))
+  await status(page).getByRole("button", { name: "Why and what to do" }).click()
+  await drawer.getByRole("button", { name: "Copy diagnosis" }).click()
+  await expect(copied).toBeVisible()
+
+  await page.goto(service("worker"))
+  await more.click()
+  await page.getByRole("menuitem", { name: "Copy diagnosis" }).click()
+  await expect(copied).toBeVisible()
 })
 
 test("a failure without a known cause shows the change before it and offers to undo it", async ({

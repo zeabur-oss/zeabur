@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ComponentProps, ReactNode } from "react"
+import { toast } from "sonner"
 import FileTextIcon from "~icons/ph/file-text"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
@@ -15,6 +16,7 @@ import { RouteChecks } from "@/components/route-trace"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
+import type { Copy } from "@/lib/copy"
 import { openShell } from "@/lib/dock"
 import { serviceLink } from "@/lib/place"
 import { writeBundle } from "@/model/bundle"
@@ -148,6 +150,20 @@ function diagnosisText(
     ...d.evidence.map((e) => `${t("diagnosis.evidence")}: ${e.kind} ${e.name}`),
     ...(d.lastSeenAt ? [`${t("diagnosis.lastSeen")}: ${d.lastSeenAt}`] : []),
   ].join("\n")
+}
+
+/** The whole diagnosis of `service`, its logs included. Between the copy and the paste is when the
+ * person can still act on what it holds, so the page says it then. */
+export async function diagnosisCopy(
+  t: Translate,
+  project: string,
+  service: Pick<Service, "kind" | "name">,
+): Promise<Copy> {
+  const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
+  return {
+    text: writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence)),
+    onCopied: () => toast.success(t("diagnosis.copied"), { duration: 10_000 }),
+  }
 }
 
 export const diagnosisKey = (d: Diagnosis) =>
@@ -286,7 +302,6 @@ function DiagnosisActions({
 /** Whether the replicas' logs can say more; they know nothing of a build or of the way to them. */
 const aboutReplicas = (d: Diagnosis) => d.remedy !== "setNetworking" && d.remedy !== "readBuild"
 
-/** Copies the diagnosis, in a row that wraps: what is in the text goes under the row's buttons. */
 function CopyDiagnosis({
   d,
   service,
@@ -299,25 +314,17 @@ function CopyDiagnosis({
   const t = useT()
   const write = useSentence()
   return (
-    <>
-      <CopyText
-        {...look}
-        value={async () => {
-          try {
-            const bundle = await queryClient.query(
-              evidenceQuery(project, service.kind, service.name),
-            )
-            return writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence))
-          } catch {
-            return diagnosisText(t, write, d, service, project)
-          }
-        }}
-        label={t("diagnosis.copy")}
-      />
-      <span className="order-last w-32 min-w-full type-meta text-muted-foreground">
-        {t("diagnosis.copyNote")}
-      </span>
-    </>
+    <CopyText
+      {...look}
+      value={async () => {
+        try {
+          return await diagnosisCopy(t, project, service)
+        } catch {
+          return diagnosisText(t, write, d, service, project)
+        }
+      }}
+      label={t("diagnosis.copy")}
+    />
   )
 }
 
