@@ -18,6 +18,7 @@ import TrashIcon from "~icons/ph/trash"
 import UploadIcon from "~icons/ph/upload-simple"
 
 import type { Listed } from "@/api/file-pages"
+import { topmost } from "@/components/files/entries"
 import { keys, type Item } from "@/components/files/menus"
 import type { FileAction, FileSource } from "@/components/files/source"
 import type { Writes } from "@/components/files/use-writes"
@@ -125,7 +126,7 @@ export function useItems({
       copy: having("copy", () => onClip({ how: "copy", entries })),
       rename: only && having("move", () => onRename(only)),
       download: downloading(source, entries),
-      remove: having("delete", () => onDelete(entries)),
+      remove: having("delete", () => onDelete(topmost(entries))),
     }
   }
 

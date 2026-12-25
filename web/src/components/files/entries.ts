@@ -46,12 +46,19 @@ export function badName(name: string): "slash" | "reserved" | undefined {
   return name === "." || name === ".." || name.includes("\0") ? "reserved" : undefined
 }
 
+/** Without what is inside another of them, which goes where its folder goes. */
+export const topmost = (entries: readonly Listed[]) =>
+  entries.filter((e) => !entries.some((f) => f !== e && f.folder && within(e.path, f.path)))
+
 /** The entries that can go to `folder`: not into themselves, nor, for a move, to where they are. */
 export const goingTo = (
   entries: readonly Listed[],
   folder: string,
   { moving }: { moving: boolean },
-) => entries.filter((e) => !within(folder, e.path) && !(moving && e.path === join(folder, e.name)))
+) =>
+  topmost(entries).filter(
+    (e) => !within(folder, e.path) && !(moving && e.path === join(folder, e.name)),
+  )
 
 /** The editor ends every line with `\n`; a file written with `\r\n` keeps its own ends. */
 export const toLineFeeds = (text: string) => text.replaceAll("\r\n", "\n")

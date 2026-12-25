@@ -65,6 +65,13 @@ test("a folder does not go into itself, and a move to the same folder is none", 
   expect(goingTo([folder, file], "/app", { moving: false })).toEqual([folder, file])
 })
 
+test("what is inside a chosen folder goes with it", () => {
+  const folder = entry("/app/src", { folder: true })
+  const inside = entry("/app/src/lib/a.ts")
+  const beside = entry("/app/src.txt")
+  expect(goingTo([folder, inside, beside], "/tmp", { moving: true })).toEqual([folder, beside])
+})
+
 test("an edited file keeps its line ends", () => {
   const original = "a\r\nb\r\n"
   const typed = `${toLineFeeds(original)}c\n`
