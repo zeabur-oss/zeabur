@@ -282,6 +282,8 @@ function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): st
       return t("maint.effect.localVolume", effect.claim, node)
     case "noOtherNode":
       return t("maint.effect.noOtherNode")
+    case "refused":
+      return t("maint.effect.refused", effect.budgets)
     case "held":
       if (effect.disruptionsAllowed > 0) return t("maint.effect.turns", effect.disruptionsAllowed)
       return t(effect.onlyHere ? "maint.effect.heldAlone" : "maint.effect.held")

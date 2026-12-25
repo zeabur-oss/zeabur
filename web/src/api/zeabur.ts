@@ -8908,6 +8908,11 @@ export type Draft = {
  */
 export type DrainEffect =
   | {
+      /** The `PodDisruptionBudgets`, sorted. */
+      budgets: string[]
+      type: "refused"
+    }
+  | {
       /** The PersistentVolumeClaim. */
       claim: string
       type: "localVolume"

@@ -15074,6 +15074,23 @@ components:
       oneOf:
       - type: object
         description: |-
+          More than one `PodDisruptionBudget` selects a pod. The eviction API answers `500` for it
+          whatever they allow, so the drain does not finish until only one selects it.
+        required:
+        - budgets
+        - type
+        properties:
+          budgets:
+            type: array
+            items:
+              type: string
+            description: The `PodDisruptionBudgets`, sorted.
+          type:
+            type: string
+            enum:
+            - refused
+      - type: object
+        description: |-
           A claim is bound to a PersistentVolume whose node affinity names only this node: the pod
           does not start until the node takes pods again.
         required:

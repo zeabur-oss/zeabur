@@ -641,6 +641,8 @@ export const zhCN: Messages = {
   "maint.effect.noOtherNode": "其他服务器都没有它要求的标签，要等到有符合的服务器才会启动。",
   "maint.effect.held": "这个服务目前不能再少任何副本，迁移时会等其他副本恢复。",
   "maint.effect.heldAlone": "这个服务不能少掉唯一的副本，请先增加副本，否则迁移时会停在这里等待。",
+  "maint.effect.refused": (budgets) =>
+    `同时有多个 PodDisruptionBudget 选中这个服务（${budgets.join("、")}），所以无法迁移。请只保留一个，否则迁移不会完成。`,
   "maint.effect.turns": (n) => `这个服务一次最多只能少 ${n} 个副本，会分批迁移。`,
   "maint.effect.unmanaged": "删除后不会重建。除非在选项中允许删除，否则命令会停在这里。",
   "maint.effect.interrupted": "其他服务器上没有可用的副本，会短暂中断。",
