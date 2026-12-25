@@ -22,14 +22,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::isolation::{PLATFORM_LABEL, PROJECT_POLICY, STORE_FENCES};
+use zeabur_core::isolation::{
+    PLATFORM_LABEL, PROJECT_POLICY, STORE_FENCES, StoreFence, store_policy,
+};
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
     ProjectPolicy, cluster_gaps, evaluate, pod_security_warn, policies_not_enforced,
 };
-use zeabur_kube::k8s_openapi::api::networking::v1::IngressClass;
+use zeabur_kube::k8s_openapi::api::networking::v1::{IngressClass, NetworkPolicy};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::{Gap, GapGroup, GapRule, SkippedSuggestions};
@@ -442,23 +444,54 @@ async fn namespace_facts(
     Ok((facts, every))
 }
 
-/// The stores from Zeabur Catalog that are installed without their policy, when Zeabur runs in
-/// the cluster (its pods are what the policy admits). A store is installed when its Service is
-/// there; a refused read is added to `unreadable` and gives none.
+/// Whether the policy of `fence` says what Zeabur, in the namespace `zeabur`, writes; also when it
+/// was deleted since it was listed. A refused read is the error, where there is one to show.
+async fn has_zeaburs_policy(
+    cluster: &dyn Cluster,
+    fence: &StoreFence,
+    zeabur: &str,
+) -> Result<bool, Option<Status>> {
+    let policies = ResourceRef::of::<NetworkPolicy>();
+    let found = cluster
+        .find_object(&policies, Some(fence.namespace), fence.policy)
+        .await
+        .map_err(|error| {
+            let read = policies.listed_in(Some(fence.namespace));
+            error.into_unreadable(read).ok().map(Into::into)
+        })?;
+    let spec = found
+        .map(|found| zeabur_modules::try_parsed::<NetworkPolicy>(&found))
+        .transpose()
+        .map_err(|error| Some(error.status()))?
+        .map(|policy| policy.spec);
+    Ok(spec.is_none_or(|spec| spec == store_policy(fence, zeabur).spec))
+}
+
+/// The stores from Zeabur Catalog that are installed without the policy Zeabur writes, when Zeabur
+/// runs in the cluster (its pods are what the policy admits). A store is installed when its
+/// Service is there; a refused read is added to `unreadable` and gives none.
 async fn open_stores(
     cluster: &dyn Cluster,
     state: &AppState,
     policies: Option<&BTreeSet<String>>,
     unreadable: &mut Vec<Status>,
 ) -> Vec<OpenStore> {
-    let (Some(_), Some(policies)) = (&state.settings.namespace, policies) else {
+    let (Some(zeabur), Some(policies)) = (&state.settings.namespace, policies) else {
         return Vec::new();
     };
     let services = ResourceRef::new("", "v1", "services", "Service");
     let mut open = Vec::new();
     for fence in STORE_FENCES {
-        if policies.contains(&format!("{}/{}", fence.namespace, fence.policy)) {
-            continue;
+        let other_policy = policies.contains(&format!("{}/{}", fence.namespace, fence.policy));
+        if other_policy {
+            match has_zeaburs_policy(cluster, &fence, zeabur).await {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(refusal) => {
+                    unreadable.extend(refusal);
+                    continue;
+                }
+            }
         }
         match cluster
             .list_metadata(&services, Some(fence.namespace))
@@ -470,7 +503,10 @@ async fn open_stores(
                     .iter()
                     .any(|meta| meta.name.as_deref() == Some(fence.service))
                 {
-                    open.push(OpenStore { fence });
+                    open.push(OpenStore {
+                        fence,
+                        other_policy,
+                    });
                 }
             }
             Err(error) => {
@@ -487,7 +523,7 @@ async fn open_stores(
 
 /// What the cluster itself is missing, apart from any project: an IngressClass served by a
 /// retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
-/// Catalog that every pod can query.
+/// Catalog that every pod can query or whose NetworkPolicy is not the one Zeabur writes.
 #[utoipa::path(get, path = "/api/v1/cluster/gaps", tag = "cluster",
     operation_id = "listClusterGaps",
     responses((status = 200, body = GapList), Problems<403>))]

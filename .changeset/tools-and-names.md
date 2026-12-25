@@ -15,3 +15,7 @@ A message about an image registry or a download names an address by its scheme, 
 Each hostname has a redirect of its own, also when two hostnames differ only in a dot and a dash, such as `a.b.example.com` and `a-b.example.com`. Redirects that you have keep working.
 
 Each namespace that you let into a project has a policy of its own, also when its name is long.
+
+The Cluster page says when the NetworkPolicy of the metrics or log store differs from the default, and leaves it as it is.
+
+The install guide says how to run only the step that failed again when cert-manager didn't install.

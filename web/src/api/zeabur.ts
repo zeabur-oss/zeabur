@@ -1855,6 +1855,7 @@ export const GapRule = {
   "service-selector": "service-selector",
   "stateful-service": "stateful-service",
   "store-open": "store-open",
+  "store-policy": "store-policy",
   "volume-without-backup": "volume-without-backup",
 } as const
 
@@ -16781,7 +16782,7 @@ export const getListClusterGapsUrl = () => {
 /**
  * @summary What the cluster itself is missing, apart from any project: an IngressClass served by a
 retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
-Catalog that every pod can query.
+Catalog that every pod can query or whose NetworkPolicy is not the one Zeabur writes.
  */
 export const listClusterGaps = async (
   options?: Parameters<typeof zeaburFetch>[1],

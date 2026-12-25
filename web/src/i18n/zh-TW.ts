@@ -2987,6 +2987,8 @@ export const zhTW: Messages = {
   "gap.why.stateful-service": "副本使用的內部位址不存在",
   "gap.title.store-open": (who) => `${who}${latinEnd(who)}沒有規則限制誰可以連線`,
   "gap.why.store-open": "裡面存有每個專案的指標或日誌",
+  "gap.title.store-policy": (who) => `${who}${latinEnd(who)}的連線規則和預設不同`,
+  "gap.why.store-policy": "請確認誰可以連線，裡面存有每個專案的指標或日誌",
   "gap.title.volume-without-backup": (who) => `${who}${latinEnd(who)}沒有備份`,
   "gap.why.volume-without-backup": "磁碟損壞或誤刪資料時無法還原",
   "gap.nodeWarnings": (n) => `檢視 ${n} 個警告`,
