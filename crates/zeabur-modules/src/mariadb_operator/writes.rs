@@ -11,7 +11,7 @@ use super::crd::{
 };
 use crate::database_backups::{Names, Target};
 use crate::databases::Store;
-use crate::merge_patch::{Json, Object, SizeEdit, spec_of};
+use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
 /// The label of a catalogue template's Pods.
 const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
@@ -170,6 +170,7 @@ pub fn backup(database: &str, object: &Json, store: Option<&Store>, name: &str) 
 
 /// The fields of a `MariaDB`'s spec Zeabur edits; the others stay as they are.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ClusterEdit {
     /// Its image, including the digest if pinned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -186,6 +187,32 @@ pub struct ClusterEdit {
     /// Each member's volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage: Option<SizeEdit>,
+    /// The ServiceAccount its Pods run as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_account_name: Option<String>,
+    /// Where `root`'s password is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_password_secret_key_ref: Option<PasswordEdit>,
+    /// Where the app user's password is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_secret_key_ref: Option<PasswordEdit>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// Where a password is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasswordEdit {
+    /// The Secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Whether the operator makes the password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate: Option<bool>,
     /// The other fields.
     #[serde(flatten)]
     pub rest: Object,
@@ -200,6 +227,53 @@ pub struct ReplicationEdit {
     /// The other fields.
     #[serde(flatten)]
     pub rest: Object,
+}
+
+/// `spec.bootstrapFrom` of a copy.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BootstrapFrom {
+    backup_ref: MariaDbRef,
+    target_recovery_time: String,
+}
+
+/// The spec of the copy that starts from the `Backup` `backup` as it was at `point`.
+///
+/// The dump holds the original's `root` password, which the copy reads from the Secret `root`; the
+/// app user's is in `app`.
+///
+/// # Errors
+///
+/// When a field does not serialize.
+pub fn restore(
+    spec: &mut ClusterEdit,
+    (root, app): (String, String),
+    backup: &str,
+    point: &str,
+) -> Result<(), serde_json::Error> {
+    spec.rest.remove("suspend");
+    if let Some(password) = &mut spec.root_password_secret_key_ref {
+        password.name = Some(root);
+        password.generate = Some(false);
+    }
+    if let Some(password) = &mut spec.password_secret_key_ref {
+        *password = PasswordEdit {
+            name: Some(app),
+            key: Some("password".to_owned()),
+            generate: Some(false),
+            rest: Object::new(),
+        };
+    }
+    set(
+        &mut spec.rest,
+        "bootstrapFrom",
+        &BootstrapFrom {
+            backup_ref: MariaDbRef {
+                name: backup.to_owned(),
+            },
+            target_recovery_time: point.to_owned(),
+        },
+    )
 }
 
 /// The database with `members`, replicating when more than one, `resources` when given, and

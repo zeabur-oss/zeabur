@@ -223,7 +223,6 @@ export const database = (over: Partial<Schemas.Database> = {}): Schemas.Database
   kind: "Cluster",
   members: 1,
   name: "pg",
-  object: {},
   origin: origin("Cluster", over.name ?? "pg"),
   pods: [],
   provider: "cloudnative-pg",

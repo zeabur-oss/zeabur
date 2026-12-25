@@ -152,6 +152,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         backups: Backups::default(),
         backup_abilities: None,
         created_at: store.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        per_thread_caches: None,
         object: databases::written(store),
         pods: Vec::new(),
         restored: databases::restored(&store.metadata, state),

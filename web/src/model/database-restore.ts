@@ -1,26 +1,13 @@
-// Restoring a backup into a new database, and moving services between the two. The new database
-// copies the original's spec and starts from the backup; the original is not changed. The
-// `zeabur.com/restored-*` annotations tie the two together for the pages.
+// The points a database can be restored to, and moving services between it and its copy. The
+// server plans the copy.
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { databaseOfEnv, type Target } from "@/model/connect"
-import {
-  APP_DATABASE,
-  APP_SECRET,
-  backupEngine,
-  jobAccount,
-  MOCO_JOB_RESOURCES,
-  madeFor,
-  passwordSecret,
-  perThreadCaches,
-  splitDestination,
-  type Database,
-} from "@/model/databases"
+import type { Database } from "@/model/databases"
 import type { TimeRange } from "@/model/restore-form"
 
 type Change = Schemas.Change
 type EnvEdit = Schemas.EnvEdit
-type Manifest = Record<string, unknown>
 
 /** A backup a new database can start from. */
 export interface RestorePoint {
@@ -28,8 +15,6 @@ export interface RestorePoint {
   backup: string
   /** When the backup started, if known: writes after it may not be in it. */
   time?: string
-  /** What the operator restores: CloudNativePG's backup ID, Percona's destination, a time. */
-  from?: string
   /** A point in time to recover to, RFC 3339 in UTC, instead of a backup (CloudNativePG). */
   target?: string
 }
@@ -67,11 +52,7 @@ export function restorePoints(database: Database): RestorePoint[] {
   if (!database.backups.standing.restorableTo) return []
   return database.backups.runs
     .filter((r) => r.outcome === "succeeded" && r.restoreFrom)
-    .map((r) => ({
-      backup: r.name,
-      time: r.startedAt ?? undefined,
-      from: r.restoreFrom ?? undefined,
-    }))
+    .map((r) => ({ backup: r.name, time: r.startedAt ?? undefined }))
 }
 
 /** `<name>-restored-<MMDD>`, the original's name cut to fit `max`. */
@@ -82,242 +63,6 @@ export function restoredName(
 ): string {
   const suffix = `-restored-${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`
   return `${name.slice(0, max - suffix.length).replace(/-+$/, "")}${suffix}`
-}
-
-const PLUGIN = "barman-cloud.cloudnative-pg.io"
-type Spec = Manifest
-type Store = NonNullable<Database["backups"]["store"]>
-
-const create = (body: Schemas.KubeObject): Change => ({ op: "create", object: { ...body } })
-
-/** What one engine adds to the copy: it edits `spec` in place and returns the writes. */
-interface Restoring {
-  source: Database
-  point: RestorePoint
-  name: string
-  project: string
-  spec: Spec
-  store?: Store
-  /** The copy's object, once `spec` is set. */
-  object: Schemas.KubeObject
-  /** A new Secret with a password Zeabur makes at apply, key `password`. */
-  secret: (name: string) => Change
-  /** The values of the original's Secret that `keptSecret` names, for the copy's own. */
-  copied?: Record<string, string>
-}
-
-const secretOf = (name: string, data: Record<string, string>): Change =>
-  create({ apiVersion: "v1", kind: "Secret", metadata: { name }, type: "Opaque", stringData: data })
-
-/** The original's Secret whose passwords the backup holds, and the suffix of the copy's own:
- * MongoDB's system users, MySQL's app user, MariaDB's root. The copy gets a Secret of its own with
- * the same values, so it still starts when the original and its Secrets are deleted. */
-export function keptSecret(source: Database): { name: string; suffix: string } | undefined {
-  const object = source.object as { metadata?: Manifest; spec?: Manifest } | undefined
-  const spec = object?.spec ?? {}
-  if (source.engine === "mongodb") {
-    const users = (spec.secrets as { users?: string } | undefined)?.users
-    return { name: users ?? "percona-server-mongodb-users", suffix: "secrets" }
-  }
-  if (source.engine === "mysql") {
-    const app = (object?.metadata?.annotations as Record<string, string> | undefined)?.[APP_SECRET]
-    return app ? { name: app, suffix: "app" } : undefined
-  }
-  if (source.engine === "mariadb") {
-    const root = (spec.rootPasswordSecretKeyRef as { name?: string } | undefined)?.name
-    return root ? { name: root, suffix: "root" } : undefined
-  }
-  return undefined
-}
-
-/** A database made from the catalog owns its workload account, so the copy needs its own once the
- * original is deleted. `runners` name the account; a custom one stays. */
-function ownAccount(runners: Manifest[], source: string, copy: string): Change[] {
-  const owned = runners.filter((r) => r.serviceAccountName === `${source}-workload`)
-  if (owned.length === 0) return []
-  for (const runner of owned) runner.serviceAccountName = `${copy}-workload`
-  return [
-    create({
-      apiVersion: "v1",
-      kind: "ServiceAccount",
-      metadata: { name: `${copy}-workload` },
-      automountServiceAccountToken: false,
-    }),
-  ]
-}
-
-/** Where the original archives: its object store and the server name its backups are under,
- * its own name unless set. */
-function archiveOf(spec: Spec, source: Database, store?: Store) {
-  const plugins = Array.isArray(spec.plugins) ? (spec.plugins as Manifest[]) : []
-  const parameters = (plugins.find((p) => p.name === PLUGIN)?.parameters ?? {}) as Manifest
-  return {
-    barmanObjectName: parameters.barmanObjectName ?? store?.name,
-    serverName: parameters.serverName ?? source.name,
-  }
-}
-
-const recoveryTarget = (point: RestorePoint) =>
-  point.target ? { targetTime: point.target } : { backupID: point.from, targetImmediate: true }
-
-function restorePostgresql({ source, point, spec, store, object }: Restoring): Change[] {
-  const archive = archiveOf(spec, source, store)
-  delete spec.plugins
-  spec.bootstrap = {
-    recovery: {
-      source: source.name,
-      database: source.app?.database ?? source.connection.database ?? "app",
-      owner: source.app?.username ?? "app",
-      recoveryTarget: recoveryTarget(point),
-    },
-  }
-  spec.externalClusters = [{ name: source.name, plugin: { name: PLUGIN, parameters: archive } }]
-  return [create(object)]
-}
-
-/** Where the original's backups go, as Percona's restore reads them. */
-function backupS3(backup: Manifest, store?: Store) {
-  const storages = (backup.storages as Record<string, Manifest> | undefined) ?? {}
-  return storages[store?.name ?? "backups"]?.s3
-}
-
-// A logical dump holds the system users, so the copy's users Secret has the original's values.
-// Percona runs a restore through the backup agent, so the copy has backups on even when the
-// original has them off, without scheduled tasks.
-function restoreMongodb({ source, point, name, spec, store, object, copied }: Restoring): Change[] {
-  const backup = (spec.backup as Manifest | undefined) ?? {}
-  const s3 = backupS3(backup, store)
-  spec.backup = { ...backup, enabled: true, tasks: [] }
-  const users = copied ? `${name}-secrets` : keptSecret(source)?.name
-  spec.secrets = { ...(spec.secrets as Manifest | undefined), users }
-  perThreadCaches(spec, source.version)
-  const own = copied ? [secretOf(`${name}-secrets`, copied)] : []
-  own.push(...ownAccount((spec.replsets as Manifest[] | undefined) ?? [], source.name, name))
-  return [
-    ...own,
-    create(object),
-    create({
-      apiVersion: "psmdb.percona.com/v1",
-      kind: "PerconaServerMongoDBRestore",
-      metadata: { name: `${name}-restore` },
-      spec: { clusterName: name, backupSource: { type: "logical", destination: point.from, s3 } },
-    }),
-  ]
-}
-
-function restoreMysql({ source, point, name, project, spec, store, object, copied }: Restoring) {
-  delete spec.backupPolicyName
-  delete spec.offline
-  const { bucket } = splitDestination(store?.destination)
-  const endpoint = store?.endpoint ? { endpointURL: store.endpoint } : {}
-  const storageClass = source.storageClass ? { storageClassName: source.storageClass } : {}
-  const account = `${name}-restore`
-  spec.restore = {
-    sourceName: source.name,
-    sourceNamespace: project,
-    restorePoint: point.from,
-    jobConfig: {
-      serviceAccountName: account,
-      bucketConfig: { bucketName: bucket, ...endpoint, usePathStyle: true },
-      envFrom: [{ secretRef: { name: store?.secretName ?? `${source.name}-backups-s3` } }],
-      ...MOCO_JOB_RESOURCES,
-      workVolume: {
-        ephemeral: {
-          volumeClaimTemplate: {
-            spec: {
-              accessModes: ["ReadWriteOnce"],
-              ...storageClass,
-              resources: { requests: { storage: source.storage ?? "10Gi" } },
-            },
-          },
-        },
-      },
-    },
-  }
-  if (!copied) return [jobAccount(account), create(object)]
-  object.metadata.annotations = { ...object.metadata.annotations, [APP_SECRET]: `${name}-app` }
-  return [jobAccount(account), secretOf(`${name}-app`, copied), create(object)]
-}
-
-// The dump holds the original's root password: the copy's root Secret has the same values.
-function restoreMariadb({ source, point, name, spec, store, object, secret, copied }: Restoring) {
-  delete spec.suspend
-  const root = (spec.rootPasswordSecretKeyRef as Manifest | undefined) ?? {}
-  const kept = copied ? [secretOf(`${name}-root`, copied)] : []
-  kept.push(...ownAccount([spec], source.name, name))
-  if (copied) spec.rootPasswordSecretKeyRef = { ...root, name: `${name}-root`, generate: false }
-  spec.bootstrapFrom = {
-    backupRef: { name: store?.name },
-    ...(point.from ? { targetRecoveryTime: point.from } : {}),
-  }
-  if (!spec.passwordSecretKeyRef) return [...kept, create(object)]
-  spec.passwordSecretKeyRef = { name: `${name}-app`, key: "password", generate: false }
-  return [...kept, secret(`${name}-app`), create(object)]
-}
-
-const RESTORE = {
-  postgresql: restorePostgresql,
-  mongodb: restoreMongodb,
-  mysql: restoreMysql,
-  mariadb: restoreMariadb,
-}
-
-/** The copy's metadata: its name, the original's finalizers, and where it came from. MOCO's
- * app user is in the dump, so the copy names a Secret with the same password. */
-function copyMetadata(
-  original: Manifest | undefined,
-  source: string,
-  point: RestorePoint,
-  name: string,
-) {
-  const annotations = (original?.annotations as Record<string, string> | undefined) ?? {}
-  const kept = Object.entries(annotations).filter(
-    ([key]) => key === APP_DATABASE || key === APP_SECRET,
-  )
-  return {
-    name,
-    ...(original?.finalizers ? { finalizers: original.finalizers } : {}),
-    annotations: {
-      ...Object.fromEntries(kept),
-      "zeabur.com/restored-from": source,
-      "zeabur.com/restored-backup": point.backup,
-      ...(point.time ? { "zeabur.com/restored-time": point.time } : {}),
-    },
-  }
-}
-
-/** The writes that make `name` from `point` of `source`: a copy of its object that starts from
- * the backup, Percona's restore, a password of its own where Zeabur keeps one, and a copy of the
- * Secret `keptSecret` names when its values (`copied`) are given. */
-export function restoreChanges(
-  source: Database,
-  point: RestorePoint,
-  name: string,
-  project: string,
-  copied?: Record<string, string>,
-): Change[] {
-  const original = source.object as Manifest & { metadata?: Manifest; spec?: Manifest }
-  const spec = structuredClone(original.spec ?? {})
-  const object = {
-    apiVersion: source.apiVersion,
-    kind: source.kind,
-    metadata: copyMetadata(original.metadata, source.name, point, name),
-    spec,
-  }
-  return madeFor(
-    name,
-    RESTORE[backupEngine(source)]({
-      source,
-      point,
-      name,
-      project,
-      spec,
-      store: source.backups.store ?? undefined,
-      object,
-      secret: passwordSecret,
-      copied,
-    }),
-  )
 }
 
 /** The database `database` was restored from, and the ones restored from it. */

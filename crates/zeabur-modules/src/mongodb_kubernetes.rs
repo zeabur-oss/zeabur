@@ -171,11 +171,10 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         .as_ref()
         .and_then(|s| s.tls)
         .is_some_and(|t| t.enabled);
-    let options = if tls {
-        format!("replicaSet={name}&tls=true")
-    } else {
-        format!("replicaSet={name}")
-    };
+    let mut options = format!("replicaSet={name}");
+    if tls {
+        options.push_str("&tls=true");
+    }
     Ok(Database {
         display_name: databases::display_name(&cluster.metadata),
         provenance: zeabur_graph::provenance(&cluster.metadata),
@@ -231,6 +230,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         backups: Backups::default(),
         backup_abilities: None,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        per_thread_caches: None,
         object: databases::written(cluster),
         pods: Vec::new(),
         restored: None,

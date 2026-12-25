@@ -306,6 +306,7 @@ macro_rules! handlers {
             projects::database_changes::update,
             projects::database_changes::automatic_updates,
             projects::database_changes::per_thread_caches,
+            projects::database_restores::restore,
             projects::object_storage_changes::create_bucket,
             projects::object_storage_changes::delete_bucket,
             projects::object_storage_changes::storage,

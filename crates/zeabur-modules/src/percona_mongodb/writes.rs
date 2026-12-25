@@ -3,7 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::crd::{BackupSpec, PerconaServerMongoDBBackup, Retention, S3, Storage, Task};
+use super::crd::{
+    BackupSource, BackupSpec, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, RestoreSpec,
+    Retention, S3, Storage, Task,
+};
 use crate::database_backups::{Names, Target};
 use crate::merge_patch::{ClaimEdit, Json, Object, object, patched, spec_of};
 
@@ -30,6 +33,9 @@ pub struct ClusterEdit {
     /// Which releases the operator moves the cluster to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upgrade_options: Option<UpgradeOptionsEdit>,
+    /// The Secrets the operator reads and writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<SecretsEdit>,
     /// Whether the operator grows the volumes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enable_volume_expansion: Option<bool>,
@@ -56,6 +62,17 @@ pub struct UpgradeOptionsEdit {
     pub rest: Object,
 }
 
+/// The Secrets of a cluster.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretsEdit {
+    /// The system users and their passwords.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub users: Option<String>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
 /// A replica set's fields Zeabur edits.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +86,9 @@ pub struct ReplsetEdit {
     /// Each member's volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_spec: Option<VolumeSpecEdit>,
+    /// The ServiceAccount its Pods run as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_account_name: Option<String>,
     /// The variables of `mongod`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<Vec<EnvEdit>>,
@@ -293,6 +313,55 @@ pub fn without_backups(spec: &mut ClusterEdit) {
     spec.backup.get_or_insert_default().enabled = Some(false);
 }
 
+/// A backup storage as the cluster has it.
+#[derive(Deserialize)]
+struct StoredStorage {
+    s3: Option<Json>,
+}
+
+/// The spec of the copy `name` that starts from a backup, whose users are in the Secret `users`,
+/// and the restore of the backup at `destination` in the storage `store` into it.
+///
+/// A logical dump holds the system users, so `users` has the original's values. The operator runs
+/// a restore through the backup agents, so the copy has them on even when the original has not,
+/// without scheduled tasks.
+///
+/// # Errors
+///
+/// When the original's storage does not read.
+pub fn restore(
+    spec: &mut ClusterEdit,
+    name: &str,
+    users: String,
+    version: Option<&str>,
+    store: Option<&str>,
+    destination: &str,
+) -> Result<PerconaServerMongoDBRestore, serde_json::Error> {
+    let backup = spec.backup.get_or_insert_default();
+    let s3 = backup
+        .storages
+        .as_ref()
+        .and_then(|s| s.get(store.unwrap_or(STORAGE)))
+        .map(StoredStorage::deserialize)
+        .transpose()?
+        .and_then(|s| s.s3);
+    backup.enabled = Some(true);
+    backup.tasks = Some(Vec::new());
+    spec.secrets.get_or_insert_default().users = Some(users);
+    per_thread_caches(spec, version);
+    Ok(PerconaServerMongoDBRestore::new(
+        &format!("{name}-restore"),
+        RestoreSpec {
+            cluster_name: Some(name.to_owned()),
+            backup_source: Some(BackupSource {
+                type_: Some("logical".to_owned()),
+                destination: Some(destination.to_owned()),
+                s3,
+            }),
+        },
+    ))
+}
+
 /// The first replica set with `members`, `resources` when given, and volumes of `storage`.
 ///
 /// A volume grows only with `enableVolumeExpansion`, and fewer than three members needs
@@ -380,7 +449,7 @@ const RSEQ: &str = "glibc.pthread.rseq=";
 const PER_THREAD: &str = "glibc.pthread.rseq=1";
 
 /// MongoDB 8 or later, from a version label (`8.0`), a version (`8.0.32-14`) or an image.
-fn mongo_8_or_later(version: &str) -> bool {
+pub(super) fn mongo_8_or_later(version: &str) -> bool {
     version
         .split(':')
         .find_map(|part| {
@@ -392,10 +461,15 @@ fn mongo_8_or_later(version: &str) -> bool {
         .is_some_and(|major| major >= 8)
 }
 
+/// The variable `name` with `value` gives `mongod` per-thread caches.
+pub(super) fn sets_per_thread_caches(name: &str, value: &str) -> bool {
+    name == TUNABLES && value.split(':').any(|t| t == PER_THREAD)
+}
+
 fn has_per_thread_caches(replset: &ReplsetEdit) -> bool {
     replset.env.iter().flatten().any(|e| {
-        e.name.as_deref() == Some(TUNABLES)
-            && matches!(&e.value, Some(Json::String(v)) if v.split(':').any(|t| t == PER_THREAD))
+        matches!((&e.name, &e.value), (Some(name), Some(Json::String(value)))
+            if sets_per_thread_caches(name, value))
     })
 }
 
