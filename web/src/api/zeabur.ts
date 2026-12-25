@@ -5967,6 +5967,17 @@ export type ReleaseInput = {
 }
 
 /**
+ * Why `apply` refuses a value of a release.
+ */
+export type ReleaseProblem = {
+  /** The dotted path of the value; empty for the values as a whole. */
+  at: string
+  /** `<path>: <what is wrong>`, in English. */
+  detail: string
+  summary?: Message | null
+}
+
+/**
  * The schema of each value, by name.
  */
 export type ValuesSchemaProperties = { [key: string]: { [key: string]: unknown } }
@@ -6014,11 +6025,8 @@ export type ComponentRelease = {
    * generates.
    */
   layer: ComponentReleaseLayer
-  /**
-   * How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
-   * is here.
-   */
-  problems: string[]
+  /** What is wrong with the values. `apply` refuses while one is here. */
+  problems: ReleaseProblem[]
   /** The release, the key in `values.<component>.releases`. */
   release: string
   /**

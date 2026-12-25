@@ -125,6 +125,7 @@ use zeabur_modules::try_parsed;
 
 use super::catalog::Catalog;
 use super::node_shells::require_admin;
+use super::store_disks;
 use crate::conflicts::conflicts;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -573,11 +574,23 @@ pub struct ComponentRelease {
     pub layer: Map<String, ChartValue>,
     /// The dotted paths of the values this plan generates.
     pub generated: Vec<String>,
-    /// How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
-    /// is here.
-    pub problems: Vec<String>,
+    /// What is wrong with the values. `apply` refuses while one is here.
+    pub problems: Vec<ReleaseProblem>,
     /// The plan writes the layer.
     pub write: bool,
+}
+
+/// Why `apply` refuses a value of a release.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseProblem {
+    /// The dotted path of the value; empty for the values as a whole.
+    pub at: String,
+    /// `<path>: <what is wrong>`, in English.
+    pub detail: String,
+    /// What is wrong, for a client to word. The refusals of a schema have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Message>,
 }
 
 /// An input of a release, and where a form reads and writes its value.
@@ -800,6 +813,11 @@ pub(crate) async fn apply(
     let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
     if let Some(missing) = &plan.missing {
         return Err(refusal(missing));
+    }
+    if let Some((release, problem)) =
+        (view.releases.iter()).find_map(|r| Some((r.release.as_str(), r.problems.first()?)))
+    {
+        return Err(refused_value(release, problem));
     }
     let Some(step) = view.next_step().filter(|step| step.id == reviewed.id) else {
         return Ok(Json(ComponentApplied {
@@ -1142,6 +1160,16 @@ impl World {
         if action == Action::Install {
             warnings.extend(restarts(cluster, &plan).await?);
         }
+        let mut releases: Vec<_> = plan.settings.iter().map(release_view).collect();
+        if action == Action::Install {
+            for (component, release, problem) in store_disks::refused(cluster, &plan).await? {
+                if let Some(shown) =
+                    (releases.iter_mut()).find(|r| r.component == component && r.release == release)
+                {
+                    shown.problems.push(problem);
+                }
+            }
+        }
         let mut view = ComponentPlan {
             action: request.action,
             catalog_version: self.snapshot.index.catalog.version.clone(),
@@ -1154,7 +1182,7 @@ impl World {
                 .collect(),
             checks: plan.checks.iter().map(check_view).collect(),
             warnings,
-            releases: plan.settings.iter().map(release_view).collect(),
+            releases,
             secrets: plan.secrets.iter().map(secret_view).collect(),
             leftovers: plan.leftovers.clone(),
             done: plan.done,
@@ -1165,6 +1193,7 @@ impl World {
         view.next = (view.steps.iter())
             .find(|step| step.state != StepState::Ready)
             .filter(|step| step.state == StepState::Pending && !plan.held && plan.missing.is_none())
+            .filter(|_| view.releases.iter().all(|r| r.problems.is_empty()))
             .map(|step| step.id.clone());
         for (step, shown) in plan.steps.iter().zip(&mut view.steps) {
             if matches!(step.progress, Progress::Failed(_)) {
@@ -1630,7 +1659,13 @@ fn release_view(r: &ReleaseSettings) -> ComponentRelease {
         catalog: r.catalog.clone(),
         layer: r.layer.clone(),
         generated: r.generated.clone(),
-        problems: r.problems.iter().map(ToString::to_string).collect(),
+        problems: (r.problems.iter())
+            .map(|p| ReleaseProblem {
+                at: p.at.clone(),
+                detail: p.to_string(),
+                summary: None,
+            })
+            .collect(),
         write: r.write,
     }
 }
@@ -1900,6 +1935,24 @@ fn needed(needing: &str, id: &str) -> ApiError {
     ApiError::from(problem)
 }
 
+fn correct_values(release: &str) -> (String, Message) {
+    (
+        format!("Correct the values of {release}, then review the plan again."),
+        Message::new("problem.invalid.fix.componentValue").with("input", release),
+    )
+}
+
+/// The `422` for a value that Zeabur refuses though the release's schema takes it.
+fn refused_value(release: &str, refused: &ReleaseProblem) -> ApiError {
+    let mut problem = Problem::new(Kind::Invalid, refused.detail.clone());
+    if let Some(summary) = &refused.summary {
+        problem.summary = summary.clone();
+    }
+    let (fix, key) = correct_values(release);
+    problem.fix_for_occasion(fix, key);
+    ApiError::from(problem)
+}
+
 /// A refusal of the engine, with what to do about it in place of the kind's "correct the
 /// fields".
 fn refusal(refusal: &Refusal) -> ApiError {
@@ -1914,10 +1967,7 @@ fn refusal(refusal: &Refusal) -> ApiError {
             format!("Fill in {input}, then review the plan again."),
             Message::new("problem.invalid.fix.componentValue").with("input", input),
         ),
-        Refusal::Invalid { release, .. } => (
-            format!("Correct the values of {release}, then review the plan again."),
-            Message::new("problem.invalid.fix.componentValue").with("input", release),
-        ),
+        Refusal::Invalid { release, .. } => correct_values(release),
         Refusal::Unknown(_) | Refusal::NotHere { .. } | Refusal::NoProvider(_) => (
             "Choose a component the catalog offers on this cluster.".to_owned(),
             Message::new("problem.invalid.fix.componentElsewhere"),

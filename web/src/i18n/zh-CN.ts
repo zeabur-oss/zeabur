@@ -8,6 +8,7 @@ import {
   thingZh,
   waitZh,
   weekdayName,
+  readableSize,
 } from "@/i18n/sentence-parts"
 import { serverZhCn } from "@/i18n/server/zh-CN"
 
@@ -4831,6 +4832,10 @@ export const zhCN: Messages = {
     p.name ? `这项请求与 ${p.name} 当前的状态冲突。` : "这项请求与当前状态冲突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你检查之后又有了改动。` : "此对象在你检查之后又有了改动。",
+  "sentence.problem.summary.diskShrinks": (p) =>
+    `磁盘已经是 ${readableSize(p.size)}，不能缩小。请填这个大小，或更大的值。`,
+  "sentence.problem.summary.diskFixed": (p) =>
+    `磁盘是 ${readableSize(p.size)}，存储类 ${p.storageClass} 无法扩容。请保持这个大小。`,
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 及以上版本的 ${p.crd}，集群里的是其他工具装的 ${p.found}。`,
   "sentence.problem.summary.storedVersionDropped": (p) =>
