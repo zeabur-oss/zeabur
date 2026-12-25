@@ -5,6 +5,7 @@ import {
   draftable,
   dropChanges,
   editCount,
+  leftAfter,
   mergeChanges,
   partOf,
   stagedDomains,
@@ -115,5 +116,24 @@ describe("draft", () => {
     expect(merged).toEqual([
       { op: "errorPageHtml", maintenance: "<p>a</p>", badGateway: "<p>b</p>" },
     ])
+  })
+})
+
+describe("what is left of the staged changes after an apply", () => {
+  const scale = (replicas: number): Change => ({ op: "scale", workload, replicas })
+  const add = (hostname: string): Change => ({ op: "addDomain", workload, hostname })
+
+  test.each([
+    ["what was applied goes", [scale(3)], [scale(3)], []],
+    ["another edit stays", [scale(3), add("a.example.com")], [scale(3)], [add("a.example.com")]],
+    ["the same edit with a new value stays", [scale(5)], [scale(3)], [scale(5)]],
+    [
+      "of a service's variables, the new and the changed stay",
+      [env(["A", "1"], ["B", "3"], ["C", "4"])],
+      [env(["A", "1"], ["B", "2"])],
+      [env(["B", "3"], ["C", "4"])],
+    ],
+  ])("%s", (_, staged, applied, left) => {
+    expect(leftAfter(staged, applied)).toEqual(left)
   })
 })

@@ -20,9 +20,9 @@ import { claimBehind, type VolumeFill } from "@/model/volume-use"
 type ClaimStorage = Schemas.ClaimStorage
 
 export type DiskPlace =
-  /** Several servers each keep a copy; `servers` when they are known and the same for all of it.
-   * `spread` is on how many servers the copies of the worst part are, when known, and `across`
-   * is every server with a copy of a part. */
+  /** Set to keep several copies; `servers` when they are known and the same for all of it.
+   * `spread` is on how many servers the copies of the worst part are; absent when only the storage
+   * class was read. `across` is every server with a copy of a part. */
   | {
       kind: "copies"
       wanted?: number
@@ -135,7 +135,8 @@ function copiesPlace(
 /** Whether the data can still be used when one server fails; `undefined` when it is not known. */
 export function survivesOne(place: DiskPlace | undefined): boolean | undefined {
   if (!place || place.kind === "anywhere") return undefined
-  return place.kind === "copies" ? (place.spread ?? place.wanted ?? 2) > 1 : false
+  if (place.kind !== "copies") return false
+  return place.spread === undefined ? undefined : place.spread > 1
 }
 
 /** Whether a part of the data is on `server`, as far as is known. */

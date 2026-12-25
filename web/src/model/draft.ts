@@ -139,6 +139,29 @@ export const editCount = (changes: readonly Change[]) =>
     return n + (c.op === "env" || c.op === "data" ? c.changes.length : 1)
   }, 0)
 
+const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** What is left of `now` once the changes `applied` had: what was staged or changed since. */
+export function leftAfter(now: readonly Change[], applied: readonly Change[]): Change[] {
+  const less = (change: Change, before: Change): Change[] => {
+    if (equal(change, before)) return []
+    if (change.op === "env" && before.op === "env") {
+      const changes = change.changes.filter((e) => !before.changes.some((b) => equal(e, b)))
+      return changes.length > 0 ? [{ ...change, changes }] : []
+    }
+    if (change.op === "data" && before.op === "data") {
+      const changes = change.changes.filter((e) => !before.changes.some((b) => equal(e, b)))
+      return changes.length > 0 ? [{ ...change, changes }] : []
+    }
+    return [change]
+  }
+  return now.flatMap((change) => {
+    const key = keyOf(change)
+    const before = applied.find((c) => (key === undefined ? equal(c, change) : keyOf(c) === key))
+    return before ? less(change, before) : [change]
+  })
+}
+
 /** The staged changes less those `dropped` stands for. */
 export function dropChanges(staged: readonly Change[], dropped: readonly Change[]): Change[] {
   const keys = new Set(dropped.map(keyOf).filter((k) => k !== undefined))

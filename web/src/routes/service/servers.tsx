@@ -36,6 +36,7 @@ function Held({
           part: "compute",
           said: [t("runsOn.title")],
           scope: { ops: ["servers"], workload },
+          applied: () => setHeld((now) => (now === held ? undefined : now)),
         }
       : undefined,
   )

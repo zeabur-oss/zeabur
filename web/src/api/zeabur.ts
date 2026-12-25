@@ -2713,6 +2713,19 @@ export type Status = {
 }
 
 /**
+ * Where a backup is stored.
+ */
+export type BackupLocation = {
+  /** The bucket and folder, such as `s3://backups/shop`. */
+  destination: string
+  /**
+   * The S3 endpoint; absent for the default one of the provider.
+   * @nullable
+   */
+  endpoint?: string | null
+}
+
+/**
  * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
  *
  * Every value the API returns carries one, so a client can always show which object to open,
@@ -2821,6 +2834,12 @@ export type BackupRun = {
    * @nullable
    */
   finishedAt?: string | null
+  location?: BackupLocation | null
+  /**
+   * It finished, and nothing records where it is. A restore finds it only when the database
+   * still keeps its backups there.
+   */
+  locationUnknown?: boolean
   /**
    * The provider's message, for a failure.
    * @nullable
@@ -2878,11 +2897,11 @@ export type BackupCoverage = {
    */
   points: BackupRun[]
   /**
-   * When the newest backup that can restore it on its own ended: for a claim, a succeeded
-   * K8up backup in the storage its K8up schedule names now, its own one or the one that selects
-   * its label; for the
-   * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
-   * standing says it.
+   * The newest time it can be restored to on its own: for a claim, when its newest K8up
+   * snapshot was taken, in the storage its K8up schedule names now, its own one or the one that
+   * selects its label; for the namespace, when its newest succeeded Velero backup ended. Absent
+   * without one, and for a database, whose standing says it. When `state` is `unknown`, there
+   * may be one that could not be read.
    * @nullable
    */
   restorableTo?: string | null
@@ -3145,6 +3164,8 @@ export const VerdictState = {
   locationUnavailable: "locationUnavailable",
   noSchedule: "noSchedule",
   paused: "paused",
+  scheduleRefused: "scheduleRefused",
+  missed: "missed",
   waiting: "waiting",
   failed: "failed",
   running: "running",
@@ -3165,8 +3186,19 @@ export type BackupVerdict = {
   /** How it shows. */
   health: Health
   /**
+   * Velero's own words, for `scheduleRefused`.
+   * @nullable
+   */
+  reason?: string | null
+  /**
+   * The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+   * @nullable
+   */
+  schedule?: string | null
+  /**
    * For `failed` and `locationUnavailable`: when the first backup of the current run of
-   * failures started. Absent when none has failed yet.
+   * failures started. Absent when none has failed yet. For `missed`: the first time without a
+   * backup.
    * @nullable
    */
   since?: string | null
@@ -4789,6 +4821,22 @@ export type ListedVeleroRestore =
     }
 
 /**
+ * Whether an active schedule makes its backups at its times.
+ */
+export type VeleroScheduleTiming =
+  | {
+      type: "onTime"
+    }
+  | {
+      /** The first of them. */
+      since: string
+      type: "missed"
+    }
+  | {
+      type: "unknown"
+    }
+
+/**
  * When backups run and what they take.
  */
 export type VeleroSchedule = {
@@ -4816,7 +4864,7 @@ export type VeleroSchedule = {
    */
   lastBackup?: string | null
   /**
-   * When its newest backup that left a copy in the store finished.
+   * When its newest backup that left nothing out finished.
    * @nullable
    */
   lastSuccess?: string | null
@@ -4840,12 +4888,14 @@ export type VeleroSchedule = {
   object: ObjectReference
   /** No backups run while paused. */
   paused: boolean
+  /** Whether it makes its backups at its times. */
+  timing: VeleroScheduleTiming
   /**
    * How long each backup is kept, as Velero writes it (`168h0m0s`).
    * @nullable
    */
   ttl?: string | null
-  /** Why Velero refused it (`status.validationErrors`). */
+  /** Why Velero refused it (`status.validationErrors`). It then makes no backups. */
   validationErrors: string[]
   /** It is the schedule Zeabur sets up ([`SCHEDULE`]). */
   zeabur: boolean
@@ -5282,17 +5332,11 @@ export type VolumeDeletion = {
   /** The PersistentVolumeClaim. */
   claim: string
   /**
-   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy` when the
-   * person could read it, else the `StorageClass`'s `reclaimPolicy` (`Delete` when it sets
-   * none); absent when neither could be read.
+   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy`; absent
+   * when the person could not read it.
    * @nullable
    */
   reclaimPolicy?: string | null
-  /**
-   * Its `StorageClass`; absent when it names none and no default is known.
-   * @nullable
-   */
-  storageClass?: string | null
   /**
    * Its PersistentVolume; absent while the claim is not bound.
    * @nullable
@@ -5310,6 +5354,8 @@ export type ProjectDeletion = {
   databases: DatabaseDeletion[]
   /** The project's Namespace. */
   namespace: string
+  /** Whether a cluster backup holds the project is not known: one could not be read. */
+  projectBackupUnknown?: boolean
   /** Its services: workloads no other object controls. */
   services: WorkloadRef[]
   /** The namespace of tools pods. */
@@ -7493,6 +7539,11 @@ export type DatabaseBackupStanding = {
    * @nullable
    */
   anyTimeFrom?: string | null
+  /**
+   * Nothing records where the backups that these times need are. A restore finds them only when
+   * the database still keeps its backups there.
+   */
+  anyTimeLocationUnknown?: boolean
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]
   /**
@@ -7972,6 +8023,20 @@ export type DatabaseOperator = {
    * restore or export them.
    */
   unmanaged?: boolean
+}
+
+/**
+ * The services that read a database.
+ */
+export type DatabaseReaders = {
+  /** The kinds of workload that could not be read: `items` may miss some of them. */
+  errors: Status[]
+  /**
+   * Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
+   * host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
+   * database's operator are left out.
+   */
+  items: WorkloadRef[]
 }
 
 /**
@@ -15898,6 +15963,8 @@ export type DownloadBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type UploadBucketObjectParams = {
@@ -15909,6 +15976,8 @@ export type UploadBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type PreviewBucketObjectParams = {
@@ -15920,6 +15989,8 @@ export type PreviewBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type ListBucketObjectsParams = {
@@ -15931,6 +16002,8 @@ export type ListBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type DeleteBucketObjectsParams = {
@@ -15942,6 +16015,8 @@ export type DeleteBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type CountBucketObjectsParams = {
@@ -15953,6 +16028,8 @@ export type CountBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type ListObjectsParams = {
@@ -18276,6 +18353,25 @@ export const planPerThreadCaches = async (
   })
 }
 
+export const getGetDatabaseReadersUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/readers`
+}
+
+/**
+ * @summary The services that read a database, read as the person.
+ */
+export const getDatabaseReaders = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DatabaseReaders> => {
+  return zeaburFetch<DatabaseReaders>(getGetDatabaseReadersUrl(project, engine, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getPlanDatabaseRestoreUrl = (project: ProjectName, engine: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/restore/plan`
 }
@@ -18766,8 +18862,8 @@ export const getCopyBucketObjectUrl = (project: ProjectName, store: string, buck
 }
 
 /**
- * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
-with `replace`.
+ * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`
+(`files.exists`), or is replaced with `replace`.
  */
 export const copyBucketObject = async (
   project: ProjectName,
@@ -18828,7 +18924,8 @@ export const getMoveBucketObjectUrl = (project: ProjectName, store: string, buck
 /**
  * It answers when both are done.
  * @summary Moves or renames one object: copies it to the new key, then deletes the old one. An object that
-has the key `to` is a `409`, or is replaced with `replace`.
+has the key `to` is a `409` (`files.exists`), or is replaced with `replace`. One that changes
+during the move stays, and is a `409` (`files.changed`).
  */
 export const moveBucketObject = async (
   project: ProjectName,
@@ -18902,8 +18999,9 @@ export const getUploadBucketObjectUrl = (
 }
 
 /**
- * @summary Uploads an object, replacing one with its key. An object larger than [`PART`] bytes goes to
-the gateway in parts.
+ * An object larger than [`PART`] bytes goes to the gateway in parts.
+ * @summary Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
+`replace=true`.
  */
 export const uploadBucketObject = async (
   project: ProjectName,
@@ -19515,7 +19613,7 @@ export const getDeleteFileUrl = (project: ProjectName, pod: string, params?: Del
 }
 
 /**
- * @summary Deletes a file, or a folder with everything in it.
+ * @summary Deletes a file, or a folder with everything in it. One that is already gone counts as deleted.
  */
 export const deleteFile = async (
   project: ProjectName,
