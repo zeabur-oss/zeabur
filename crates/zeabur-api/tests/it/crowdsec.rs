@@ -2,6 +2,8 @@
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -194,6 +196,22 @@ mod tests {
         let (status, answer) = state(&cluster).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(answer["denied"]["resource"], "pods/exec", "{answer}");
+    }
+
+    #[tokio::test]
+    async fn a_command_that_fails_with_a_long_error_is_answered_with_it() {
+        let cluster = cluster(true, true, 1, &Timestamp::now().to_string());
+        cluster.update(|s| {
+            let error = b"level=fatal msg=\"unable to open database file\"\n".repeat(4000);
+            s.stream_error.insert(DECISIONS.to_owned(), error);
+        });
+        let (_, answer) = tokio::time::timeout(Duration::from_secs(5), state(&cluster))
+            .await
+            .expect("the exec stream hangs");
+        assert!(
+            answer.to_string().contains("unable to open database file"),
+            "{answer}"
+        );
     }
 
     #[tokio::test]

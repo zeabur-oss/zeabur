@@ -193,7 +193,7 @@ async fn tried(
 ) -> Result<Option<PlannedObject>, ApiError> {
     let request = WriteRequest {
         dry_run: true,
-        ..crate::writes::request(&t, &write)
+        ..zeabur_apply::request(&t, &write)
     };
     let answer = match cluster.write(&request).await {
         Ok(written) => written.object.ok_or_else(invalid)?,

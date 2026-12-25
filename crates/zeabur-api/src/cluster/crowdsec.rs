@@ -19,7 +19,7 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::{Cluster, ClusterExt as _, ExecStream, ExitStatus};
+use zeabur_kube::{Cluster, ClusterExt as _, ExecStream, ExitStatus, read_error};
 use zeabur_modules::Read;
 
 use crate::error::{ApiError, Problems, get_read, list_of, read_problem};
@@ -41,7 +41,6 @@ const MAX_AGENTS: usize = 12;
 const AT_ONCE: usize = 4;
 /// CrowdSec sends each alert with its log lines, up to some tens of KiB.
 const MAX_OUTPUT: u64 = 16 * 1024 * 1024;
-const MAX_ERROR: u64 = 4 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// The bouncer whose pulls count, by the name it gives in its `User-Agent`. The others, such as a
 /// firewall's, block nobody at Traefik.
@@ -298,10 +297,9 @@ async fn cscli(
                 ))
             })?;
         drop(input);
-        let (mut out, mut words) = (Vec::new(), Vec::new());
-        let (mut output, mut error) = (output.take(MAX_OUTPUT), error.take(MAX_ERROR));
-        let (read, _words) =
-            tokio::join!(output.read_to_end(&mut out), error.read_to_end(&mut words));
+        let mut out = Vec::new();
+        let mut output = output.take(MAX_OUTPUT);
+        let (read, words) = tokio::join!(output.read_to_end(&mut out), read_error(error));
         read.map_err(|e| failed(&e.to_string()))?;
         match exit.await {
             ExitStatus::Exited(0) => Ok(out),

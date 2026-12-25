@@ -15,6 +15,8 @@ if [[ $# -gt 0 && "$1" != -- ]]; then out="$1" && shift; fi
 if [[ "${1:-}" == -- ]]; then shift; fi
 # The demo server and the browser both take this as the time now, so dates are the same on every run.
 export ZEABUR_DEMO_NOW="${ZEABUR_DEMO_NOW:-2026-10-26T09:00:00Z}"
+# Playwright runs in scripts/shots, so a relative path would point elsewhere there.
+if [[ -n "${ZEABUR_SITE:-}" ]]; then ZEABUR_SITE="$(realpath "$ZEABUR_SITE")"; fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

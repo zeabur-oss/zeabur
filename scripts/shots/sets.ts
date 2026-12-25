@@ -57,14 +57,14 @@ export const sets: Record<string, Set> = {
     themes: ["light", "dark"],
     apps: ["desktop"],
   },
-  // The plate of the README cover. It goes into design-system's covers/zeabur, which renders the
-  // cover: scripts/docs-shots.sh cover <design-system>/covers/zeabur
+  // The cover of the README files, with the fonts and the logo of the website (cover.ts).
   cover: {
-    file: "{id}-{theme}.avif",
+    out: "docs/images",
+    file: "{id}-{locale}-{theme}.avif",
     scale: 2,
-    budget: 150,
+    budget: 100,
     clean: false,
-    locales: ["en"],
+    locales: ["en", "zh-TW", "zh-CN"],
     themes: ["light", "dark"],
     apps: ["zeabur"],
   },

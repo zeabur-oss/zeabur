@@ -41,7 +41,7 @@ const POLICY_DENIED: &str = "ValidatingAdmissionPolicy '";
 
 /// `problem`, a refused write of `what` in `namespace`, as `quota-exceeded` or `policy-denied`
 /// when admission refused it; otherwise unchanged.
-pub(crate) async fn refine(
+pub async fn refine(
     cluster: &dyn Cluster,
     namespace: &str,
     what: &str,
