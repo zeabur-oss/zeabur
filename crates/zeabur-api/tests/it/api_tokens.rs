@@ -817,7 +817,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_tokens_rights_are_what_the_cluster_allows_with_the_bindings_made_by_hand() {
+    async fn a_token_given_more_by_hand_says_what_and_with_which_binding() {
         let cluster = with_a_viewer_token(vec![
             binding("shop", "by-hand", "reads-secrets", &ci()),
             // Another namespace's account of the same name.
@@ -843,8 +843,7 @@ mod tests {
         assert_eq!(
             body,
             json!({"notChecked": 0, "places": [
-                {"namespace": "blog", "can": ["see"], "outside": []},
-                {"namespace": "shop", "can": ["readSecrets"], "outside": [
+                {"namespace": "shop", "more": ["readSecrets"], "missing": [], "outside": [
                     {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
                      "namespace": "shop", "name": "by-hand"}]},
             ]})
@@ -860,7 +859,7 @@ mod tests {
         assert_eq!(places.len(), 1, "{body}");
         assert!(places[0].get("namespace").is_none());
         assert_eq!(places[0]["outside"][0]["name"], "too-much");
-        let can = places[0]["can"].as_array().unwrap();
+        let can = places[0]["more"].as_array().unwrap();
         assert!(can.contains(&json!("giveRights")), "{body}");
     }
 
@@ -874,8 +873,58 @@ mod tests {
         )])
         .await;
         let (_, body) = rights(&cluster, "ci").await;
-        assert_eq!(body["places"][1]["namespace"], "shop", "{body}");
-        assert_eq!(body["places"][1]["can"], json!(["readSecrets"]));
+        assert_eq!(body["places"][0]["namespace"], "shop", "{body}");
+        assert_eq!(body["places"][0]["more"], json!(["readSecrets"]));
+        assert_eq!(body["places"][0]["outside"], json!([]));
+    }
+
+    /// The chart's `ClusterRole` for a project role, with the rules Kubernetes gathers for it.
+    fn chart_role(name: &str) -> DynamicObject {
+        use std::collections::BTreeMap;
+        let rules: BTreeMap<String, Vec<Value>> = serde_saphyr::from_str(include_str!(
+            "../../../../deploy/chart/zeabur/files/member-roles.yaml"
+        ))
+        .unwrap();
+        let sets: BTreeMap<String, Vec<String>> = serde_saphyr::from_str(include_str!(
+            "../../../../deploy/chart/zeabur/files/member-role-sets.yaml"
+        ))
+        .unwrap();
+        let gathered: Vec<&Value> = sets[name].iter().flat_map(|set| &rules[set]).collect();
+        role(name, &json!(gathered))
+    }
+
+    #[tokio::test]
+    async fn a_token_with_the_charts_roles_differs_in_nothing() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            s.dynamic.extend([
+                chart_role("zeabur-project-viewer"),
+                chart_role("zeabur-project-developer"),
+            ]);
+        });
+        let projects = json!([{"project": "blog", "role": "viewer"},
+                              {"project": "shop", "role": "developer"}]);
+        let (status, applied, _) = change(&cluster, create("ci", &projects, 86_400)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let (status, body) = rights(&cluster, "ci").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body, json!({"places": [], "notChecked": 0}));
+    }
+
+    #[tokio::test]
+    async fn a_role_that_gives_less_than_zeaburs_says_what_is_missing() {
+        let cluster = with_a_viewer_token(vec![]).await;
+        cluster.update(|s| {
+            let role = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.metadata.name.as_deref() == Some("zeabur-project-viewer"))
+                .unwrap();
+            role.data["rules"] = json!([]);
+        });
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["namespace"], "blog", "{body}");
+        assert_eq!(body["places"][0]["missing"], json!(["see"]));
     }
 
     #[tokio::test]

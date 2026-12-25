@@ -1,7 +1,7 @@
-//! What an API token can do, as kube-apiserver answers it: one `SubjectAccessReview` per
-//! [`TokenAct`] in each place a binding names the token's ServiceAccount
-//! [k8s-authz]. The bindings say only where to ask and which of them Zeabur did not make, so a
-//! role changed by hand is answered as it is now.
+//! Where an API token can do more or less than its roles in Zeabur say. kube-apiserver answers
+//! what it can do: one `SubjectAccessReview` per [`TokenAct`] in each place a binding names the
+//! token's ServiceAccount [k8s-authz]. The bindings say only where to ask, which role Zeabur
+//! gave there and which of them Zeabur did not make.
 //!
 //! [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access
 
@@ -74,34 +74,52 @@ impl TokenAct {
         };
         Denied::new(verb, group, resource, namespace, None)
     }
+
+    /// What the chart's `ClusterRole` for `role` gives.
+    const fn of_role(role: Option<ProjectRole>) -> &'static [Self] {
+        match role {
+            None => &[],
+            Some(ProjectRole::Viewer) => &[Self::See],
+            Some(ProjectRole::Developer) => &[
+                Self::See,
+                Self::Deploy,
+                Self::ReadLogs,
+                Self::ReadSecrets,
+                Self::RunCommands,
+            ],
+        }
+    }
 }
 
-/// What an API token can do now.
+/// Where an API token's rights differ from its roles in Zeabur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TokenRightsView {
-    /// Where it can do something: the whole cluster first, then each namespace by name.
+    /// The places with a difference: the whole cluster first, then each namespace by name.
     pub places: Vec<TokenPlace>,
     /// How many more namespaces have a binding for it and were not asked about.
     pub not_checked: usize,
 }
 
-/// What an API token can do in one place.
+/// How an API token's rights in one place differ from its role there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TokenPlace {
     /// The namespace; absent for the whole cluster.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
-    /// What it can do there. A namespace leaves out what it can do in the whole cluster.
-    pub can: Vec<TokenAct>,
+    /// What it can do there that its role does not give. A namespace leaves out what it can do in
+    /// the whole cluster.
+    pub more: Vec<TokenAct>,
+    /// What its role gives and it cannot do.
+    pub missing: Vec<TokenAct>,
     /// The bindings there that give it rights and that Zeabur did not make, or that were changed
     /// since.
     pub outside: Vec<ObjectReference>,
 }
 
-/// What the token can do, from kube-apiserver. Only a person who may create a
-/// `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
+/// Where the token can do more or less than its roles say, from kube-apiserver. Only a person who
+/// may create a `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
 #[utoipa::path(get, path = "/api/v1/members/tokens/{name}/rights", tag = "members",
     operation_id = "getTokenRights",
     params(("name" = String, Path, description = "The token's name")),
@@ -130,7 +148,7 @@ pub(crate) async fn get(
     let namespaced = namespaced.map_err(|e| refused(e, ResourceRef::of::<RoleBinding>()))?;
 
     let token = Account::new(&name);
-    let mut found = BTreeMap::<Option<String>, Vec<ObjectReference>>::from([(None, Vec::new())]);
+    let mut found = BTreeMap::<Option<String>, Found>::from([(None, Found::default())]);
     for binding in &everywhere {
         let binding = Bound::cluster(binding);
         token.note(&mut found, &binding);
@@ -141,7 +159,7 @@ pub(crate) async fn get(
     let not_checked = found.len().saturating_sub(MOST_PLACES + 1);
     let mut places: Vec<TokenPlace> = futures_util::stream::iter(found)
         .take(MOST_PLACES + 1)
-        .map(|(namespace, outside)| token.place(cluster, namespace, outside))
+        .map(|(namespace, found)| token.place(cluster, namespace, found))
         .buffered(CONCURRENCY)
         .try_collect()
         .await
@@ -161,15 +179,22 @@ pub(crate) async fn get(
     let cluster_wide = places
         .first()
         .filter(|p| p.namespace.is_none())
-        .map_or_default(|p| p.can.clone());
+        .map_or_default(|p| p.more.clone());
     for place in places.iter_mut().filter(|p| p.namespace.is_some()) {
-        place.can.retain(|c| !cluster_wide.contains(c));
+        place.more.retain(|c| !cluster_wide.contains(c));
     }
-    places.retain(|p| !p.can.is_empty() || !p.outside.is_empty());
+    places.retain(|p| !p.more.is_empty() || !p.missing.is_empty() || !p.outside.is_empty());
     Ok(Json(TokenRightsView {
         places,
         not_checked,
     }))
+}
+
+/// What the bindings of one place say about the token.
+#[derive(Default)]
+struct Found {
+    role: Option<ProjectRole>,
+    outside: Vec<ObjectReference>,
 }
 
 /// A binding of either kind.
@@ -232,13 +257,9 @@ impl Account {
         }
     }
 
-    /// Adds the place of `binding` to `found` when it is for this account, and the binding when
-    /// it names the account and Zeabur did not make it.
-    fn note(
-        &self,
-        found: &mut BTreeMap<Option<String>, Vec<ObjectReference>>,
-        binding: &Bound<'_>,
-    ) {
+    /// Adds the place of `binding` to `found` when it is for this account, and the binding or its
+    /// role when it names the account.
+    fn note(&self, found: &mut BTreeMap<Option<String>, Found>, binding: &Bound<'_>) {
         let named = binding
             .subjects
             .iter()
@@ -253,8 +274,12 @@ impl Account {
         let place = found
             .entry(binding.namespace().map(str::to_owned))
             .or_default();
-        if named && !self.is_ours(binding) {
-            place.push(ObjectReference::complete(
+        if named && self.is_ours(binding) {
+            place.role = place
+                .role
+                .or(ProjectRole::of_cluster_role(&binding.role.name));
+        } else if named {
+            place.outside.push(ObjectReference::complete(
                 RBAC,
                 binding.kind,
                 binding.namespace(),
@@ -294,23 +319,28 @@ impl Account {
         &self,
         cluster: &dyn Cluster,
         namespace: Option<String>,
-        outside: Vec<ObjectReference>,
+        Found { role, outside }: Found,
     ) -> Result<TokenPlace, ClusterError> {
-        let requests = TokenAct::ALL.map(|c| (c, c.request(namespace.as_deref())));
+        let requests = TokenAct::ALL.map(|act| act.request(namespace.as_deref()));
         let answers = futures_util::future::try_join_all(
             requests
                 .iter()
-                .map(|(_, request)| cluster.review_access_of(&self.identity, request)),
+                .map(|request| cluster.review_access_of(&self.identity, request)),
         )
         .await?;
-        let can = requests
-            .iter()
-            .zip(answers)
-            .filter_map(|((act, _), allowed)| allowed.then_some(*act))
-            .collect();
+        let given = TokenAct::of_role(role);
+        let differs = |can: bool| {
+            TokenAct::ALL
+                .into_iter()
+                .zip(&answers)
+                .filter(|(act, allowed)| **allowed == can && given.contains(act) != can)
+                .map(|(act, _)| act)
+                .collect()
+        };
         Ok(TokenPlace {
             namespace,
-            can,
+            more: differs(true),
+            missing: differs(false),
             outside,
         })
     }

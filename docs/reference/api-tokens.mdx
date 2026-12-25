@@ -122,7 +122,7 @@ A token can't:
 - Change nodes, cluster components, or cluster backups.
 - Read or change anything in `zeabur-api-tokens`, so it can't request more tokens.
 
-Click a token to see **What it can do now**. Zeabur OSS asks Kubernetes, so rights given with `kubectl` or Helm are there too, with the name of the binding that gives them. Only admins see this.
+If a token can do more or less than its roles say, for example because someone gave it rights with `kubectl` or Helm, you see that when you click it, with the name of the binding. Zeabur OSS asks Kubernetes for this. Only admins see it.
 
 ### Never give CI an admin kubeconfig
 

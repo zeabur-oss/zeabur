@@ -14429,11 +14429,16 @@ export const TokenAct = {
 } as const
 
 /**
- * What an API token can do in one place.
+ * How an API token's rights in one place differ from its role there.
  */
 export type TokenPlace = {
-  /** What it can do there. A namespace leaves out what it can do in the whole cluster. */
-  can: TokenAct[]
+  /** What its role gives and it cannot do. */
+  missing: TokenAct[]
+  /**
+   * What it can do there that its role does not give. A namespace leaves out what it can do in
+   * the whole cluster.
+   */
+  more: TokenAct[]
   /**
    * The namespace; absent for the whole cluster.
    * @nullable
@@ -14447,7 +14452,7 @@ export type TokenPlace = {
 }
 
 /**
- * What an API token can do now.
+ * Where an API token's rights differ from its roles in Zeabur.
  */
 export type TokenRightsView = {
   /**
@@ -14455,7 +14460,7 @@ export type TokenRightsView = {
    * @minimum 0
    */
   notChecked: number
-  /** Where it can do something: the whole cluster first, then each namespace by name. */
+  /** The places with a difference: the whole cluster first, then each namespace by name. */
   places: TokenPlace[]
 }
 
@@ -16694,8 +16699,8 @@ export const getGetTokenRightsUrl = (name: string) => {
 }
 
 /**
- * @summary What the token can do, from kube-apiserver. Only a person who may create a
-`SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
+ * @summary Where the token can do more or less than its roles say, from kube-apiserver. Only a person who
+may create a `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
  */
 export const getTokenRights = async (
   name: string,

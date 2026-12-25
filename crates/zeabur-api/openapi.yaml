@@ -2101,8 +2101,8 @@ paths:
       tags:
       - members
       summary: |-
-        What the token can do, from kube-apiserver. Only a person who may create a
-        `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
+        Where the token can do more or less than its roles say, from kube-apiserver. Only a person who
+        may create a `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
       operationId: getTokenRights
       parameters:
       - name: name
@@ -26909,18 +26909,24 @@ components:
       - giveRights
     TokenPlace:
       type: object
-      description: What an API token can do in one place.
+      description: How an API token's rights in one place differ from its role there.
       required:
-      - can
+      - more
+      - missing
       - outside
       properties:
-        can:
+        missing:
           type: array
           items:
             $ref: "#/components/schemas/TokenAct"
-          description: >-
-            What it can do there. A namespace leaves out what it can do in the whole
-            cluster.
+          description: What its role gives and it cannot do.
+        more:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenAct"
+          description: |-
+            What it can do there that its role does not give. A namespace leaves out what it can do in
+            the whole cluster.
         namespace:
           type:
           - string
@@ -26935,7 +26941,7 @@ components:
             since.
     TokenRightsView:
       type: object
-      description: What an API token can do now.
+      description: Where an API token's rights differ from its roles in Zeabur.
       required:
       - places
       - notChecked
@@ -26948,7 +26954,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TokenPlace"
-          description: "Where it can do something: the whole cluster first, then each namespace by name."
+          description: "The places with a difference: the whole cluster first, then each namespace by name."
     Tool:
       type: string
       description: A deployment tool that would revert a direct edit on its next sync or upgrade.

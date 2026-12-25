@@ -5,12 +5,19 @@ import { ProjectPicker, type Chosen } from "@/components/members/access"
 import { FormField } from "@/components/form-field"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
-import { formatAgo, formatTime } from "@/lib/format"
+import { formatAgo, formatDate, formatTime } from "@/lib/format"
 import { expired, LIFETIMES, type ApiToken } from "@/model/api-tokens"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 /** When a token ends, or ended; nothing when kube-apiserver's answer was not recorded. */
-export function TokenExpiry({ token: { expiresAt } }: { token: ApiToken }) {
+export function TokenExpiry({
+  token: { expiresAt },
+  short,
+}: {
+  token: ApiToken
+  /** Only the date, with the time on hover. */
+  short?: boolean
+}) {
   const { t, locale } = useI18n()
   if (!expiresAt) return <span>—</span>
   const late = expired(expiresAt, Date.now())
@@ -21,7 +28,9 @@ export function TokenExpiry({ token: { expiresAt } }: { token: ApiToken }) {
         <StatusDot health={late ? "warn" : "ok"} />
       </span>
       <time dateTime={expiresAt} title={exact}>
-        {late ? t("apiTokens.expired", exact) : t("members.expires", formatAgo(expiresAt, locale))}
+        {late
+          ? t("apiTokens.expired", short ? formatDate(expiresAt, locale) : exact)
+          : t("members.expires", formatAgo(expiresAt, locale))}
       </time>
     </span>
   )

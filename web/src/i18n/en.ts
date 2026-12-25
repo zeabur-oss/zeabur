@@ -2160,23 +2160,28 @@ export const en = {
   "apiTokens.shown.copyAddress": "Copy address",
   "apiTokens.shown.addressHint":
     "Zeabur doesn't know this cluster's public address. Enter the one the program connects to.",
+  "apiTokens.shown.addressNeeded":
+    "Enter the address first. The kubeconfig doesn't work without it.",
   "apiTokens.shown.addressProblem": "Enter an https address, such as https://203.0.113.10:6443.",
   "apiTokens.shown.notRecorded": "Couldn't save the expiry, so the list won't show it.",
   "apiTokens.shown.kubeconfig": "kubeconfig",
   "apiTokens.shown.ca": "CA certificate",
   "apiTokens.docs": "Use the token with kubectl or curl",
-  "tokenRights.title": "What it can do now",
-  "tokenRights.cluster": "The whole cluster",
-  "tokenRights.nothing": "Nothing in any project.",
-  "tokenRights.can": (acts: string[]) => `Can ${new Intl.ListFormat("en").format(acts)}`,
+  "tokenRights.title": "Rights that differ from the roles",
+  "tokenRights.cluster": "the whole cluster",
   "tokenRights.see": "see services and their status",
   "tokenRights.deploy": "deploy and change services",
   "tokenRights.readLogs": "read logs",
   "tokenRights.readSecrets": "read secret values",
   "tokenRights.runCommands": "run commands in containers",
   "tokenRights.giveRights": "give rights to others",
-  "tokenRights.other": "Has other rights here.",
-  "tokenRights.outside": (bindings: string) => `Given outside Zeabur: ${bindings}`,
+  "tokenRights.more.outside": (acts: string[], where: string) =>
+    `Can also ${new Intl.ListFormat("en").format(acts)} in ${where}, given outside Zeabur.`,
+  "tokenRights.more.changed": (acts: string[], where: string) =>
+    `Can also ${new Intl.ListFormat("en").format(acts)} in ${where}, which its roles in Zeabur don't give.`,
+  "tokenRights.missing": (acts: string[], where: string) =>
+    `Can't ${new Intl.ListFormat("en", { type: "disjunction" }).format(acts)} in ${where}, although its role gives that.`,
+  "tokenRights.other": (where: string) => `Has other rights in ${where}, given outside Zeabur.`,
   "tokenRights.notChecked": (n: number) =>
     `${plural(n, "more project was", "more projects were")} not checked.`,
   "projectSettings.name": "Name",

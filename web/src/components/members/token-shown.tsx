@@ -1,5 +1,5 @@
 // A token just issued, in the form the person will use it: a kubeconfig, or the parts of a request.
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode, type Ref } from "react"
 import DownloadSimpleIcon from "~icons/ph/download-simple"
 
 import { Command, Segmented } from "@/components/bits"
@@ -37,7 +37,14 @@ function Shown({ issued, onCopied }: { issued: IssuedToken; onCopied: () => void
   const { locale } = useI18n()
   const [way, setWay] = useState<Way>("kubeconfig")
   const [typed, setTyped] = useState("")
+  const [asked, setAsked] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
   const known = serverOf(issued.kubeconfig)
+  const incomplete = !known && !validAddress(typed)
+  const askAddress = () => {
+    setAsked(true)
+    field.current?.focus()
+  }
   return (
     <div className="flex flex-col gap-5 text-sm">
       <div className="flex flex-col gap-1">
@@ -60,11 +67,12 @@ function Shown({ issued, onCopied }: { issued: IssuedToken; onCopied: () => void
           ]}
         />
       </div>
-      {known ? null : <Address value={typed} onValue={setTyped} />}
+      {known ? null : <Address ref={field} value={typed} onValue={setTyped} needed={asked} />}
       {way === "kubeconfig" ? (
         <KubeconfigShown
           name={issued.name}
           kubeconfig={known || !typed ? issued.kubeconfig : withServer(issued.kubeconfig, typed)}
+          onIncomplete={incomplete ? askAddress : undefined}
           onCopied={onCopied}
         />
       ) : (
@@ -76,15 +84,28 @@ function Shown({ issued, onCopied }: { issued: IssuedToken; onCopied: () => void
 }
 
 /** Asks for the address, which Zeabur knows only when an administrator has set it. */
-function Address({ value, onValue }: { value: string; onValue: (value: string) => void }) {
+function Address({
+  ref,
+  value,
+  onValue,
+  needed,
+}: {
+  ref: Ref<HTMLInputElement>
+  value: string
+  onValue: (value: string) => void
+  /** Whether a kubeconfig without it was asked for. */
+  needed: boolean
+}) {
   const t = useT()
+  const problem = value ? "addressProblem" : needed ? "addressNeeded" : undefined
   return (
     <FormField
       label={t("apiTokens.shown.address")}
       hint={t("apiTokens.shown.addressHint")}
-      errors={value && !validAddress(value) ? [t("apiTokens.shown.addressProblem")] : []}
+      errors={problem && !validAddress(value) ? [t(`apiTokens.shown.${problem}`)] : []}
     >
       <TrimmedInput
+        ref={ref}
         size="sm"
         mono
         value={value}
@@ -100,10 +121,13 @@ function Address({ value, onValue }: { value: string; onValue: (value: string) =
 function KubeconfigShown({
   name,
   kubeconfig,
+  onIncomplete,
   onCopied,
 }: {
   name: string
   kubeconfig: string
+  /** Runs in place of a copy or a download while the kubeconfig has no address. */
+  onIncomplete?: () => void
   onCopied: () => void
 }) {
   const t = useT()
@@ -121,16 +145,19 @@ function KubeconfigShown({
         {kubeconfig}
       </pre>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => void copy(kubeconfig, onCopied)}>
+        <Button size="sm" onClick={onIncomplete ?? (() => void copy(kubeconfig, onCopied))}>
           {t(copied ? "common.copied" : "apiTokens.shown.copyKubeconfig")}
         </Button>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => {
-            saveText(`${name}.yaml`, kubeconfig)
-            onCopied()
-          }}
+          onClick={
+            onIncomplete ??
+            (() => {
+              saveText(`${name}.yaml`, kubeconfig)
+              onCopied()
+            })
+          }
         >
           <DownloadSimpleIcon aria-hidden="true" data-icon="inline-start" />
           {t("apiTokens.shown.download")}

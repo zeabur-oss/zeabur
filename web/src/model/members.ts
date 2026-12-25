@@ -20,6 +20,10 @@ export function sortMembers(members: readonly Member[]): Member[] {
   return members.toSorted((a, b) => rank(a) - rank(b) || a.username.localeCompare(b.username))
 }
 
+/** The member who asks; nothing when the members could not be read. */
+export const yourself = (members?: Pick<Schemas.MembersView, "items">): Member | undefined =>
+  listItems(members?.items)?.find((member) => member.you)
+
 /** Who can open `project`, sorted as the members list is: admins, and members with a role in it. */
 export function projectPeople(
   members: readonly Member[],

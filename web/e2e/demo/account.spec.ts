@@ -50,9 +50,12 @@ test("a person with one way to sign in is told so, with the step to add another"
   await account(page, {})
   const response = await page.request.get("/api/v1/members")
   const body = (await response.json()) as Schemas.MembersView
-  const items = body.items.map((m) => (m.you ? { ...m, passkeys: m.passkeys.slice(0, 1) } : m))
+  if (!("items" in body.items)) throw new Error("the demo's members are readable")
+  const items = body.items.items.map((m) =>
+    m.you ? { ...m, passkeys: m.passkeys.slice(0, 1) } : m,
+  )
   await page.route("**/api/v1/members", (route) =>
-    route.fulfill({ response, json: { ...body, items } }),
+    route.fulfill({ response, json: { ...body, items: { items } } }),
   )
   await page.goto("/settings")
   const you = page.getByRole("region", { name: "Account" })

@@ -34,7 +34,7 @@ export function TokenRow({
         />
       }
       rights={rights}
-      state={<TokenExpiry token={token} />}
+      state={<TokenExpiry token={token} short />}
       action={
         manage && expired(token.expiresAt, Date.now()) ? (
           <Button

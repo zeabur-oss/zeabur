@@ -20,7 +20,7 @@ import {
   projectName,
   type ProjectAccess,
 } from "@/model/account"
-import { signInMethods, type Member } from "@/model/members"
+import { signInMethods, yourself, type Member } from "@/model/members"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import {
@@ -94,7 +94,7 @@ function You({ account }: { account: Account }) {
 function SignIn({ url }: { url?: string | null }) {
   const t = useT()
   const members = useQuery(membersQuery)
-  const ways = useWays()(members.data?.items.find((member) => member.you))
+  const ways = useWays()(yourself(members.data))
   if (!url && ways.length === 0) return null
   const only = ways.length === 1
   return (

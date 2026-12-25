@@ -118,13 +118,13 @@ export function TokenDrawer({
           manage={manage}
           onRenew={() => setReview("renew")}
         />
+        <TokenRights name={token.name} />
         <Access
           token={token}
           editable={projectRoles && manage.open}
           chosen={chosen}
           onChosen={setChosen}
         />
-        <TokenRights name={token.name} />
         <Delete name={token.name} manage={manage} onDeleted={onClose} />
       </div>
     </StepDrawer>

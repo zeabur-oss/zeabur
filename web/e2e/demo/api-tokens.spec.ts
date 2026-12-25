@@ -17,9 +17,11 @@ test("an expired token is renewed from its row, and its kubeconfig takes the add
   await token.getByRole("button", { name: "Renew" }).click()
 
   const shown = page.getByRole("dialog", { name: "Token for grafana" })
-  await shown
-    .getByRole("textbox", { name: "Kubernetes API address" })
-    .fill("https://k8s.example:6443")
+  const address = shown.getByRole("textbox", { name: "Kubernetes API address" })
+  await shown.getByRole("button", { name: "Copy kubeconfig" }).click()
+  await expect(shown).toContainText("Enter the address first")
+  await expect(address).toBeFocused()
+  await address.fill("https://k8s.example:6443")
   await expect(shown.getByLabel("kubeconfig")).toContainText("https://k8s.example:6443")
   const saved = page.waitForEvent("download")
   await shown.getByRole("button", { name: "Download file" }).click()
@@ -81,11 +83,11 @@ test("the tokens open for a person who may not read the members", async ({ page 
 test("rights given outside Zeabur are told apart in the token's drawer", async ({ page }) => {
   await page.goto("/members/tokens")
   await page.getByRole("button", { name: "grafana" }).click()
-  const rights = page.getByRole("dialog").getByRole("region", { name: "What it can do now" })
-  const payments = rights.getByRole("listitem").filter({ hasText: "payments" })
-  await expect(payments).toContainText("Can read secret values")
-  await expect(payments).toContainText("Given outside Zeabur: RoleBinding grafana-secrets")
-  await expect(rights.getByRole("listitem").filter({ hasText: "shop" })).not.toContainText(
-    "outside",
-  )
+  const rights = page
+    .getByRole("dialog")
+    .getByRole("region", { name: "Rights that differ from the roles" })
+  // Its other projects agree with their roles, so nothing is said about them.
+  await expect(rights.getByRole("listitem")).toHaveText([
+    "Can also read secret values in payments, given outside Zeabur.RoleBinding grafana-secrets",
+  ])
 })

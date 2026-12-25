@@ -27,15 +27,17 @@ export function sortTokens(tokens: readonly ApiToken[]): ApiToken[] {
 
 export type TokenPlace = Schemas.TokenPlace
 
-/** The places of a token's rights as they are shown: those where it can do the same are one line,
- * and one with a binding made outside Zeabur is a line of its own. */
+/** The places as they are shown: those with the same difference are one line, and one with a
+ * binding made outside Zeabur is a line of its own. */
 export function rightsLines(
   places: readonly TokenPlace[],
 ): { names: string[]; place: TokenPlace }[] {
   const lines = new Map<string, { names: string[]; place: TokenPlace }>()
   for (const place of places) {
     const own = place.outside.length > 0 || !place.namespace
-    const key = own ? `own ${place.namespace ?? ""}` : place.can.join(" ")
+    const key = own
+      ? `own ${place.namespace ?? ""}`
+      : `${place.more.join(" ")}/${place.missing.join(" ")}`
     const line = lines.get(key) ?? { names: [], place }
     if (place.namespace) line.names.push(place.namespace)
     lines.set(key, line)

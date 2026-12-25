@@ -30,15 +30,16 @@ describe("expiry", () => {
   })
 })
 
-describe("what a token can do", () => {
-  it("is one line for projects with the same rights, and one for each given outside", () => {
+describe("where a token differs from its roles", () => {
+  it("is one line for projects with the same difference, and one for each given outside", () => {
     const place = (
       namespace: string | undefined,
-      can: TokenPlace["can"],
+      more: TokenPlace["more"],
       outside: string[] = [],
     ) => ({
       namespace,
-      can,
+      more,
+      missing: [],
       outside: outside.map((name) => ({ kind: "RoleBinding", name })),
     })
     const lines = rightsLines([
