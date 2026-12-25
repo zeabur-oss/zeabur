@@ -25,16 +25,17 @@ import { inParts, isLongList } from "@/model/lists"
 import { overviewOf } from "@/model/overview"
 import { uptimeState } from "@/model/uptime"
 import { endpointsOf, hostUrl, publicRoutesOf, type Network, type Service } from "@/model/service"
-import { Group, GroupAction, GroupRow } from "@/routes/service/group"
+import { Group, GroupAction, GroupRow } from "@/components/group"
 import { HostDialog } from "@/routes/service/domain-form"
 import { AddedDomain, DomainRow } from "@/routes/service/domain-row"
 import { Managed } from "@/routes/service/managed"
+import { useDomainProblems } from "@/routes/service/standing"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 type Route = Schemas.RouteTraceView
 
-/** What the address waits for in the service, by the rule Overview uses. */
-const waitingOf = (service: Service, route: Route) =>
+/** What each address waits for in the service, by the rule Overview uses. */
+const waitingOf = (service: Service, routes: Route[]) =>
   overviewOf(
     {
       diagnoses: service.diagnoses,
@@ -42,9 +43,9 @@ const waitingOf = (service: Service, route: Route) =>
       replicas: service.replicas,
     },
     undefined,
-    [route],
+    routes,
     [],
-  ).waiting.get(route.address)
+  ).waiting
 
 /** The domain whose DNS block is open: the one the person chose, else the first without a
  * record. */
@@ -91,6 +92,8 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
   const [checked, setChecked] = useState<string>()
   const trace = useQuery({ ...traceQuery(project, service.kind, service.name), enabled: on })
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
+  const waiting = waitingOf(service, routes)
+  const { ofDomains, unreached } = useDomainProblems(trace, waiting)
   const uptimeOf = useUptime(project, entries)
   const open = openOf(chosen, entries, routes)
   const check = async (host: string) => {
@@ -110,7 +113,9 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
       const route = traceOf(routes, { host, ingress })
       return {
         route,
-        waiting: route && waitingOf(service, route),
+        waiting: route && waiting.get(route.address),
+        problem: route && ofDomains.get(route.address),
+        unreached: route !== undefined && unreached.has(route.address),
         uptime: host === undefined ? undefined : uptimeOf(host),
         loading: trace.isPending,
         checked: host !== undefined && checked === host,

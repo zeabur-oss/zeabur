@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 import {
+  cleanDomain,
   dnsSetup,
   domainEntries,
   filterDomains,
+  generatedDomain,
+  isDomain,
   isSslip,
   needsDns,
   plainFirst,
   recordsFor,
+  recordType,
   traceOf,
   wildcardFor,
 } from "@/model/domains"
@@ -193,4 +197,59 @@ test("a domain with a broken path shows that path, whichever Service is checked 
   expect(of(checked("web", "ok"), checked("docs", "failed", { ingress: "docs" }))).toBe("web")
   expect(of(checked("web", "failed", { step: "ready" }), checked("api", "failed"))).toBe("api")
   expect(of()).toBeUndefined()
+})
+
+describe("the domain of new services", () => {
+  const records = [{ type: "A", value: "203.0.113.10" }]
+  const suffix = (name: string, more: Partial<Schemas.SuffixCheck> = {}): Schemas.SuffixCheck => ({
+    name,
+    probe: `probe.${name}`,
+    dns: "pointsHere",
+    ...more,
+  })
+
+  test("a typed domain is kept without its wildcard and closing dot", () => {
+    expect(cleanDomain(" *.Apps.Example.com. ")).toBe("apps.example.com")
+  })
+
+  test("a single word or a path is not a domain", () => {
+    expect(isDomain("apps.example.com")).toBe(true)
+    expect(isDomain("localhost")).toBe(false)
+    expect(isDomain("example.com/apps")).toBe(false)
+  })
+
+  test("the generated name in use wins, with its new address after the server moved", () => {
+    const old = suffix("198-51-100-7.sslip.io", {
+      sslip: "198.51.100.7",
+      movedTo: "203-0-113-10.sslip.io",
+    })
+    expect(generatedDomain({ suffixes: [old], default: [], records })).toBe("203-0-113-10.sslip.io")
+  })
+
+  test("without one in use it is the install's, or made from the cluster's address", () => {
+    const suffixes = [suffix("apps.example.com")]
+    expect(generatedDomain({ suffixes, default: ["192-0-2-1.sslip.io"], records })).toBe(
+      "192-0-2-1.sslip.io",
+    )
+    expect(generatedDomain({ suffixes, default: ["apps.example.com"], records })).toBe(
+      "203-0-113-10.sslip.io",
+    )
+  })
+
+  test("a cluster behind a name has no generated address", () => {
+    const behindName = [{ type: "CNAME", value: "lb.example.com" }]
+    expect(generatedDomain({ suffixes: [], default: [], records: behindName })).toBeUndefined()
+  })
+})
+
+describe("the record type of a public address", () => {
+  test("follows the address", () => {
+    expect(recordType("", "203.0.113.10")).toBe("A")
+    expect(recordType("A", "2001:db8::1")).toBe("AAAA")
+    expect(recordType("A", "lb.example.com")).toBe("CNAME")
+  })
+
+  test("a type written by hand stays", () => {
+    expect(recordType("ALIAS", "lb.example.com")).toBe("ALIAS")
+  })
 })

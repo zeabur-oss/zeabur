@@ -130,7 +130,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 加上 `--reset-then-reuse-values`，Helm 會先套用新版 chart 的預設值（包含映像檔），再套回你設定過的值。改用 `--reuse-values` 時，Helm 連舊版 chart 的預設值也一起保留，映像檔就停在舊版。
 
-可以用逗號列出多個應用程式網域，預設用第一個。之後也能在**叢集** → **設定**的**網域**區塊修改，那裡會檢查 DNS 紀錄並列出要新增的紀錄，做法見[設定 DNS 紀錄](../configure/dns.mdx)。用自己的網域又留空 `domains.suffixes` 時，要手填完整網域。新服務的憑證由 `domains.clusterIssuer` 指定的 ClusterIssuer 核發，預設是 `letsencrypt`。
+可以用逗號列出多個應用程式網域，預設用第一個。之後也能在**叢集** → **設定** → **新服務的網址**修改，那裡會檢查 DNS 紀錄並列出要新增的紀錄，做法見[設定 DNS 紀錄](../configure/dns.mdx)。用自己的網域又留空 `domains.suffixes` 時，要手填完整網域。新服務的憑證由 `domains.clusterIssuer` 指定的 ClusterIssuer 核發，預設是 `letsencrypt`。
 
 ## 遇到問題
 

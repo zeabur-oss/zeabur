@@ -28,8 +28,8 @@ use zeabur_model::table::Table;
 
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, ExecRequest,
-    ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    Answer, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads,
+    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, RawList, SecretSummary, ServicePort, TerminalSize, Unreadable,
     WriteRequest, Written,
 };
@@ -799,6 +799,10 @@ impl Cluster for UserClient {
         Box::pin(async move {
             wide::cluster_workloads(self.kube(), resource, limit, self.deadline).await
         })
+    }
+
+    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
+        Box::pin(async move { wide::cluster_claims(self.kube(), limit, self.deadline).await })
     }
 
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {

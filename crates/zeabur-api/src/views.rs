@@ -29,7 +29,7 @@ use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{
-    AccessReview, Health, Loaded, ObjectReference, Project, ProjectDetails, ProjectHealth,
+    AccessReview, Health, Listed, Loaded, ObjectReference, Project, ProjectDetails, ProjectHealth,
     ResourceList, WorkloadKind,
 };
 
@@ -248,11 +248,33 @@ pub struct LeaderLease {
 pub struct ProjectWorkloads {
     /// How many of its services and databases are healthy, rolling out, warning or failing.
     pub health: ProjectHealth,
+    /// Nothing in it is meant to run: every service is scaled to zero,
+    /// every task suspended and every database paused.
+    #[serde(default)]
+    pub paused: bool,
     /// Its services with their health: sorted by kind, then name, as in the project document.
     pub services: Vec<ServiceSummary>,
+    /// The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
+    /// labels, then the shortest. A wildcard is not listed.
+    pub domains: Listed<ProjectDomain>,
+    /// When a person or a tool last changed one of its services, as its timeline says; when it was
+    /// created, if none did later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<Timestamp>,
     /// What `health` does not count, because it could not be read: a kind of workload, the
     /// pods, the builds or the databases.
     pub errors: Vec<Status>,
+}
+
+/// A host that serves a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDomain {
+    /// The host.
+    pub host: String,
+    /// Its address: `http` only when an Ingress serves it without TLS. For an `HTTPRoute` the
+    /// Gateway's listener decides, so it is `https`.
+    pub url: String,
 }
 
 /// A project in the list.

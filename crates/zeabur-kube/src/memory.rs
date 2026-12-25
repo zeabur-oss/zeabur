@@ -36,10 +36,10 @@ pub use files::{MemoryFiles, MemoryNode};
 
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, ExecRequest,
-    ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary,
-    ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods,
+    ClusterWorkloads, ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken,
+    LogLines, LogOptions, NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList,
+    SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
 };
 
 /// What the in-memory cluster holds.
@@ -1467,6 +1467,28 @@ impl Cluster for MemoryCluster {
                 workloads,
                 truncated,
             }))
+        })
+    }
+
+    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
+        Box::pin(async move {
+            let mut claims: Vec<ClaimName> = self
+                .wide("persistentvolumeclaims")?
+                .objects
+                .iter()
+                .flat_map(|(namespace, objects)| {
+                    objects
+                        .persistent_volume_claims
+                        .iter()
+                        .map(|claim| ClaimName {
+                            namespace: namespace.clone(),
+                            name: claim.metadata.name.clone().unwrap_or_default(),
+                        })
+                })
+                .collect();
+            let truncated = claims.len() > limit;
+            claims.truncate(limit);
+            Ok(ClusterClaims { claims, truncated })
         })
     }
 

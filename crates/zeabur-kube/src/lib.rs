@@ -73,9 +73,9 @@ pub use kube::api::DynamicObject;
 pub use logs::unavailable_log;
 pub use objects::{AccessRule, AccessRules, ResourceRef, ServedResource};
 pub use port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterExt, ClusterPod, ClusterPods,
-    ClusterWorkload, ClusterWorkloads, ContainerResources, ExecRequest, ExecSession, ExecStream,
-    ExitStatus, FIELD_MANAGER, GatewayRef, Identity, IssuedToken, LogLines, LogOptions,
+    Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterExt, ClusterPod,
+    ClusterPods, ClusterWorkload, ClusterWorkloads, ContainerResources, ExecRequest, ExecSession,
+    ExecStream, ExitStatus, FIELD_MANAGER, GatewayRef, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, ObjectTarget, PodWorkload, Preconditions, RawList, Resize,
     SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
 };

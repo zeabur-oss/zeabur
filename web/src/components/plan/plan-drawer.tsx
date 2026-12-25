@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import type { PlanStepState } from "@/components/plan/planner"
+import { GateTip, type Gate } from "@/components/gate"
 import { useT } from "@/i18n"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
@@ -89,6 +90,7 @@ export function ReviewFooter({
   disabled,
   note,
   label,
+  gate,
 }: {
   onCancel: () => void
   onReview: () => void
@@ -96,17 +98,22 @@ export function ReviewFooter({
   note?: ReactNode
   /** The review button's words, when not "Review changes". */
   label?: ReactNode
+  /** Why the person may not send the changes, when they may not. */
+  gate?: Gate
 }) {
   const t = useT()
+  const review = (
+    <Button size="sm" disabled={disabled} onClick={onReview}>
+      {label ?? t("edit.review")}
+    </Button>
+  )
   return (
     <div className="flex items-center justify-end gap-2">
       {note ? <span className="mr-auto type-meta text-muted-foreground">{note}</span> : null}
       <Button variant="ghost" size="sm" onClick={onCancel}>
         {t("edit.cancel")}
       </Button>
-      <Button size="sm" disabled={disabled} onClick={onReview}>
-        {label ?? t("edit.review")}
-      </Button>
+      {gate ? <GateTip gate={gate}>{review}</GateTip> : review}
     </div>
   )
 }

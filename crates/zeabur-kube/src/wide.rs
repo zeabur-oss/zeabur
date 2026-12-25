@@ -1,4 +1,4 @@
-//! Cluster-wide reads for the cluster overview: nodes, every pod (slim) and every event.
+//! Cluster-wide reads for the cluster pages: nodes, every pod (slim), claim and event.
 //!
 //! # Pods are read in pages and decoded slim
 //!
@@ -28,8 +28,8 @@ use zeabur_model::tolerations::toleration_lists;
 
 use crate::objects::{ResourceRef, absent_or_not_installed};
 use crate::port::{
-    ClusterError, ClusterEvents, ClusterPod, ClusterPods, ClusterWorkload, ClusterWorkloads,
-    ContainerResources, PodWorkload,
+    ClaimName, ClusterClaims, ClusterError, ClusterEvents, ClusterPod, ClusterPods,
+    ClusterWorkload, ClusterWorkloads, ContainerResources, PodWorkload,
 };
 
 /// The annotation the kubelet puts on a static pod's mirror pod.
@@ -382,6 +382,34 @@ pub(crate) async fn cluster_workloads(
         })),
         Err(error) => absent_or_not_installed(client, resource, error).await,
     }
+}
+
+pub(crate) async fn cluster_claims(
+    client: &kube::Client,
+    limit: usize,
+    deadline: std::time::Duration,
+) -> Result<ClusterClaims, ClusterError> {
+    // Only the names are kept; the rest of each claim is skipped by the decoder.
+    #[derive(Deserialize)]
+    struct Claim {
+        metadata: RawMeta,
+    }
+    let (claims, truncated) = paged::<Claim>(
+        client,
+        "/api/v1/persistentvolumeclaims",
+        None,
+        limit,
+        deadline,
+    )
+    .await?;
+    let claims = claims
+        .into_iter()
+        .map(|claim| ClaimName {
+            namespace: claim.metadata.namespace,
+            name: claim.metadata.name,
+        })
+        .collect();
+    Ok(ClusterClaims { claims, truncated })
 }
 
 pub(crate) async fn cluster_events(

@@ -7,9 +7,9 @@ import TrashIcon from "~icons/ph/trash"
 import type { Schemas } from "@/api/client"
 import { scalingQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
+import { FactValue, OverviewFact } from "@/components/overview-card"
 import { useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
-import { Fact } from "@/components/section"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { clock, clockMinute } from "@/lib/backup-time"
@@ -342,10 +342,12 @@ export function ScalingFact({ project, service }: { project: string; service: Se
   if (!rule) return null
   const stopped = service.replicas?.desired === 0 && rule.state === "idle"
   return (
-    <Fact label={t("form.replicas")}>
-      {stopped
-        ? t("scaling.stopped")
-        : t("scaling.range", String(lowest(rule)), String(rule.maximum))}
-    </Fact>
+    <OverviewFact label={t("form.replicas")}>
+      <FactValue>
+        {stopped
+          ? t("scaling.stopped")
+          : t("scaling.range", String(lowest(rule)), String(rule.maximum))}
+      </FactValue>
+    </OverviewFact>
   )
 }

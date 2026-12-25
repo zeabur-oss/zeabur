@@ -127,6 +127,7 @@ pub(crate) async fn read(
         operators,
         mut items,
         errors: unreadable,
+        ..
     } = read_found(cluster, catalogue, project, |_| true)
         .await
         .map_err(failed)?;
@@ -158,6 +159,8 @@ pub(crate) async fn read(
 pub(crate) struct Found {
     pub operators: Vec<DatabaseOperator>,
     pub items: Vec<Database>,
+    /// When a person or a tool last changed one of them.
+    pub changed_at: Option<Timestamp>,
     pub errors: Vec<Status>,
 }
 
@@ -210,6 +213,11 @@ pub(crate) async fn read_found(
         with_errors.push((*read, error));
     }
 
+    let changed_at = found
+        .iter()
+        .flat_map(|(_, clusters)| clusters.iter().flatten())
+        .filter_map(|c| zeabur_timeline::last_change(&c.metadata))
+        .max();
     let mut items = Vec::new();
     let mut operators = Vec::new();
     for (provider, clusters) in found {
@@ -243,6 +251,7 @@ pub(crate) async fn read_found(
     Ok(Found {
         operators,
         items,
+        changed_at,
         errors: unreadable,
     })
 }
