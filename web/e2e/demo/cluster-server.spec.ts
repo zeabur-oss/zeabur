@@ -35,7 +35,7 @@ test("a move names what is only on the server, and deletes scratch space only wh
   await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
   await expect(drawer).toContainText("data-db-0 is only on vps-3.")
   await expect(drawer).toContainText("allows no replica to stop now")
-  await expect(drawer).toContainText("analytics/collector")
+  await expect(drawer).toContainText("other services")
   await expect(drawer).not.toContainText(/DaemonSet|PodDisruptionBudget/)
   const command = drawer.getByText("kubectl drain vps-3")
   await expect(command).not.toContainText(/--force|--delete-emptydir-data/)
@@ -81,22 +81,22 @@ test("a server in maintenance names what is left on it and what waits for a serv
   const workload = { namespace: "shop", kind: "StatefulSet", name: "db" }
   const message = "0/3 nodes are available: 1 node(s) were unschedulable."
   await page.route("**/api/v1/cluster/nodes", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
     const response = await route.fetch()
     const body = await response.json()
     for (const node of body.items) if (node.name === "vps-3") node.cordoned = true
     await route.fulfill({ response, json: body })
   })
   await page.route("**/api/v1/cluster/nodes/vps-3/drain", async (route) => {
-    const response = await route.fetch()
-    const waiting = [{ workload, pod: "db-0", message }]
+    const service = { workload, pods: ["db-0"], localDisks: [], emptyDir: false, budgets: [] }
+    const waiting = [{ workload, pod: "db-1", message }]
     await route.fulfill({
-      response,
-      json: { ...(await response.json()), waiting, waitingPartial: true },
+      json: { services: [service], waiting, waitingPartial: true, errors: [] },
     })
   })
   await page.goto("/cluster/servers/vps-3")
   const main = page.getByRole("main")
-  await expect(main).toContainText("services still have replicas here")
+  await expect(main).toContainText("1 service still has replicas here")
   await expect(main).toContainText(message)
   await expect(main).toContainText("more may wait for a server")
 })
@@ -162,7 +162,7 @@ test("reserving a server says what stops, and sends the changes shown", async ({
   await entry(/stop for a short time/)
     .getByRole("button", { name: /more$/ })
     .click()
-  await expect(entry(/stop for a short time/)).toContainText("shop/data-db-0")
+  await expect(entry(/stop for a short time/)).toContainText("shop/db")
   await expect(entry(/moves out now/)).toContainText("analytics/alerts")
   await expect(entry(/removed for good/)).toContainText("lab/debug-toolbox")
   await expect(entry(/System parts/)).toContainText("kube-system/metrics-server")
@@ -186,7 +186,7 @@ test("a service that starts nowhere else is named before the server is reserved"
   await page.getByRole("button", { name: "Review changes" }).click()
   const review = page.getByRole("dialog", { name: "Changes to vps-3" })
   const stuck = review.getByText(/can't move to other servers/).locator("..")
-  await expect(stuck).toContainText("shop/data-db-0")
+  await expect(stuck).toContainText("shop/db")
   const apply = review.getByRole("button", { name: "Apply" })
   await expect(apply).toBeDisabled()
   await review.getByRole("checkbox", { name: /may not start again/ }).click()

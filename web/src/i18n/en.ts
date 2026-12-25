@@ -685,7 +685,7 @@ export const en = {
   "maint.fact.budgets": (budgets: string[]) =>
     `Its disruption ${budgets.length === 1 ? "budget" : "budgets"} ${listEn(budgets)} ${budgets.length === 1 ? "allows" : "allow"} no replica to stop now.`,
   "maint.fact.unmanaged":
-    "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
+    "Nothing starts it again after the move. The command moves nothing until you allow the deletion in the options.",
   "maint.scratch": (n: number) =>
     n === 1 ? "1 service has scratch space here" : `${n} services have scratch space here`,
   "maint.scratch.why":

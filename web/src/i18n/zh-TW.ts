@@ -644,7 +644,7 @@ export const zhTW: Messages = {
   "maint.fact.localDisks": (disks, node) => `磁碟 ${listZh("zh-TW", disks)} 只在 ${node} 上。`,
   "maint.fact.budgets": (budgets) =>
     `中斷預算 ${listZh("zh-TW", budgets)} 目前不允許任何副本停止。`,
-  "maint.fact.unmanaged": "刪除後不會重建。除非在選項中允許刪除，否則指令會停在這裡。",
+  "maint.fact.unmanaged": "刪除後不會重建。在選項中允許刪除前，指令不會移走任何副本。",
   "maint.scratch": (n) => `${n} 個服務在這裡有暫存空間`,
   "maint.scratch.why":
     "移走副本時會刪除裡面的檔案。允許刪除前，指令不會移走任何副本。磁碟上的檔案會保留。",

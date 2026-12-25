@@ -643,7 +643,7 @@ export const zhCN: Messages = {
   "maint.fact.localDisks": (disks, node) => `磁盘 ${listZh("zh-CN", disks)} 只在 ${node} 上。`,
   "maint.fact.budgets": (budgets) =>
     `中断预算 ${listZh("zh-CN", budgets)} 目前不允许任何副本停止。`,
-  "maint.fact.unmanaged": "删除后不会重建。除非在选项中允许删除，否则命令会停在这里。",
+  "maint.fact.unmanaged": "删除后不会重建。在选项中允许删除前，命令不会迁移任何副本。",
   "maint.scratch": (n) => `${n} 个服务在这里有临时空间`,
   "maint.scratch.why":
     "迁移副本时会删除里面的文件。允许删除前，命令不会迁移任何副本。磁盘上的文件会保留。",
