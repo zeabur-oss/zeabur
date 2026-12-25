@@ -110,7 +110,6 @@ export const en = {
   "problem.title.expired": "What was asked for has expired",
   "problem.title.changed": "It changed after you reviewed it",
   "problem.title.managed": "Another tool manages it",
-  "problem.title.plan-expired": "These changes expired",
   "problem.title.system-namespace": "This name is reserved",
   "problem.title.invalid": "The cluster rejected the change",
   "problem.title.refused": "Zeabur cannot make this change",
@@ -153,8 +152,6 @@ export const en = {
     "Zeabur writes a change only onto the version you reviewed. When someone or something (a deploy tool, an autoscaler) changed the object after that, nothing is written, so no one's change is lost.",
   "problemPage.rule.managed":
     "Another tool (Helm, Argo CD, Flux) owns this object and puts its own version back at its next sync or upgrade. A change made here would be undone, so Zeabur refuses it.",
-  "problemPage.rule.plan-expired":
-    "Zeabur writes the changes exactly as you reviewed them. They expire after a few minutes, so what is applied still matches the cluster.",
   "problemPage.rule.system-namespace":
     "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components, and Zeabur keeps its own namespaces such as zeabur-s3-destinations. They cannot become projects.",
   "problemPage.rule.invalid":
@@ -5607,7 +5604,6 @@ export const en = {
   "sentence.problem.summary.expired": () => "What was asked for has expired.",
   "sentence.problem.summary.managed": (p: P) =>
     p.name ? `Another tool manages ${p.name}.` : "Another tool manages this.",
-  "sentence.problem.summary.plan-expired": () => "These changes expired.",
   "sentence.problem.summary.system-namespace": (p: P) =>
     `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur.`,
   "sentence.problem.summary.invalid": (p: P) =>

@@ -17959,7 +17959,6 @@ components:
       - expired
       - changed
       - managed
-      - plan-expired
       - system-namespace
       - invalid
       - refused

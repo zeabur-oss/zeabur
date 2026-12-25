@@ -8260,7 +8260,6 @@ export const Kind = {
   expired: "expired",
   changed: "changed",
   managed: "managed",
-  "plan-expired": "plan-expired",
   "system-namespace": "system-namespace",
   invalid: "invalid",
   refused: "refused",

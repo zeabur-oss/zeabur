@@ -139,7 +139,8 @@ pub struct State {
     /// [`State::namespaces`], as kube-apiserver's `NamespaceLifecycle` admission does. Off by
     /// default: many fixtures hold objects in namespaces they do not list.
     pub namespace_lifecycle: bool,
-    /// Objects whose writes are refused with `403 Forbidden`, as `kind/name`.
+    /// Objects whose writes are refused with `403 Forbidden`, as `kind/name`, or as
+    /// `patch kind/name` for those that change one that exists.
     pub forbidden_writes: BTreeSet<String>,
     /// Objects whose writes, dry runs included, admission refuses after the person's rights
     /// allowed them, as `kind/name`, with kube-apiserver's answer: a quota's `403` or a
@@ -1825,7 +1826,13 @@ impl Cluster for MemoryCluster {
                 return Err(forbidden("namespaces"));
             }
             let what = format!("{}/{}", target.kind, target.name);
-            if state.forbidden_writes.contains(&what) {
+            let patches = !matches!(
+                request.body,
+                WriteBody::Create(_) | WriteBody::CreateAs { .. } | WriteBody::Delete(_)
+            );
+            if state.forbidden_writes.contains(&what)
+                || (patches && state.forbidden_writes.contains(&format!("patch {what}")))
+            {
                 return Err(forbidden(&what));
             }
             if let Some(refusal) = state.target_admission_refusals.get(target) {
