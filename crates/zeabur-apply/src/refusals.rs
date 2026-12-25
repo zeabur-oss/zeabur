@@ -360,7 +360,7 @@ mod tests {
             target: ResourceRef::of::<Namespace>().target("", "shop"),
             ..patch()
         };
-        let denied = super::write_problem(forbidden(), WEB, &namespace)
+        let denied = super::write_problem(forbidden(), WEB, &namespace, "")
             .denied
             .unwrap();
         assert_eq!(
