@@ -193,7 +193,7 @@ test("a failed MongoDB restore says why and is tried again from either database"
   await expect(note.getByRole("button", { name: "Try again" })).toBeEnabled()
 
   await page.goto("/projects/lab/databases/mongodb/mongo?tab=backups")
-  const row = page.getByRole("listitem").filter({ hasText: "mongo-restored-1022" })
+  const row = page.getByRole("region", { name: "Restore" }).getByRole("listitem")
   await expect(row).toContainText("wait for resync to start")
   await row.getByRole("button", { name: "Try again" }).click()
   const plan = page.getByRole("dialog", {
