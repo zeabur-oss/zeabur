@@ -228,4 +228,81 @@ mod tests {
         let (status, body) = send(&app(&cluster), "GET", WEB, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     }
+
+    /// `db` keeps one disk for each replica and has no pod now. Its disk is the claim `files`.
+    fn with_database(cluster: &MemoryCluster) {
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.persistent_volume_claims[0].metadata.name = Some("data-db-0".to_owned());
+            shop.stateful_sets.push(read(json!({
+                "metadata": {"name": "db", "namespace": "shop", "uid": "s"},
+                "spec": {"replicas": 0, "serviceName": "db",
+                    "selector": {"matchLabels": {"app": "db"}},
+                    "template": {"metadata": {"labels": {"app": "db"}},
+                        "spec": {"containers": [{"name": "db", "image": "x"}]}},
+                    "volumeClaimTemplates": [{"metadata": {"name": "data"}, "spec": {}}]}
+            })));
+        });
+    }
+
+    const DB: &str = "/api/v1/projects/shop/servers/statefulsets.apps/db";
+
+    #[tokio::test]
+    async fn the_disks_of_a_stopped_stateful_set_keep_it_on_their_server() {
+        let cluster = cluster(&json!({}));
+        with_database(&cluster);
+        let (status, body) = send(&app(&cluster), "GET", DB, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["dataOn"], "vps-1", "{body}");
+    }
+
+    /// A Developer lists the pods of their projects, not those of every namespace.
+    #[tokio::test]
+    async fn who_may_not_list_every_pod_still_reads_where_the_service_runs_and_has_its_data() {
+        let mounts = json!({"volumes": [{"name": "files",
+                                         "persistentVolumeClaim": {"claimName": "files"}}]});
+        let cluster = cluster(&mounts);
+        cluster.update(|s| {
+            s.forbidden_resources.insert("pods".to_owned());
+        });
+        let body = servers(&cluster).await;
+        assert_eq!(body["dataOn"], "vps-1", "{body}");
+        assert_eq!(body["servers"][0]["here"], true, "{body}");
+        assert_eq!(body["errors"], json!([]), "{body}");
+
+        with_database(&cluster);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods".to_owned());
+        });
+        let (_, body) = send(&app(&cluster), "GET", DB, None).await;
+        assert_eq!(body["dataOn"], "vps-1", "{body}");
+        assert_eq!(body["errors"][0]["details"]["kind"], "pods", "{body}");
+    }
+
+    #[tokio::test]
+    async fn where_the_data_is_says_that_it_is_not_known() {
+        let mounts = json!({"volumes": [{"name": "files",
+                                         "persistentVolumeClaim": {"claimName": "files"}}]});
+        for (verb, resource) in [
+            ("list", "persistentvolumeclaims"),
+            ("get", "persistentvolumes"),
+        ] {
+            for (broken, code) in [(false, 403), (true, 503)] {
+                let cluster = cluster(&mounts);
+                cluster.update(|s| {
+                    if broken {
+                        s.broken.insert(format!("{verb} {resource}"));
+                    } else {
+                        s.forbidden_in_namespaces.insert(resource.to_owned());
+                        s.forbidden_resources.insert(resource.to_owned());
+                    }
+                });
+                let body = servers(&cluster).await;
+                assert_eq!(body.get("dataOn"), None, "{body}");
+                let error = &body["errors"][0];
+                assert_eq!(error["details"]["kind"], resource, "{body}");
+                assert_eq!(error["code"], code, "{body}");
+            }
+        }
+    }
 }

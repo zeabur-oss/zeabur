@@ -690,6 +690,7 @@ export const zhCN: Messages = {
   "projects.hidden": (n) => `你没有权限查看另外 ${n} 个项目。`,
   "projects.notRead": "无法读取",
   "projects.partlyRead": "部分内容无法读取",
+  "projects.domainsNotRead": "无法读取域名",
   "projects.filterOther": "筛选 Namespace",
   "projects.noOtherMatch": (query) => `没有匹配“${query}”的 Namespace。`,
   "projects.noneDenied": "请管理员新建项目，或授予你已有项目的访问权限。",
@@ -978,7 +979,6 @@ export const zhCN: Messages = {
     "每次构建都会请模型重写 Dockerfile，并消耗 token。关闭时沿用已保存的 Dockerfile。",
   "builds.deploy": "部署最新版",
   "builds.incomplete": "构建记录不完整，服务状态可能未反映最新的构建结果。",
-  "builds.stale": "无法更新构建记录，当前显示上次成功读取的数据。",
   "builds.rebuild": "重新构建",
   "builds.word.waitingUpload": "等待上传",
   "builds.waitingUpload": (service) => `上传文件夹或压缩包后，${service} 就会开始构建。`,
@@ -2405,6 +2405,8 @@ export const zhCN: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取节点：构建上限没有和最大的节点比对。",
+  "warn.networkPolicyUnknown":
+    "无法读取 Namespace，所以这个项目不会有网络隔离，其他项目可以连接它的服务。",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 读取配置文件或机密变量：回滚不会改动这些内容。`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -2768,7 +2770,8 @@ export const zhCN: Messages = {
   "form.probePath": "路径",
   "form.probePort": "端口",
   "form.probeCommand": "命令",
-  "form.probeCommandMissing": "输入要运行的命令。",
+  "form.probeCommand.missing": "输入要运行的命令。",
+  "form.probeCommand.unclosed": "少了一个引号。",
   "form.probePeriod": "间隔（秒）",
   "form.probeFailures": "失败次数",
   "form.probePreset": (port: string) => `HTTP，端口 ${port}`,
@@ -5167,6 +5170,7 @@ export const zhCN: Messages = {
   "runsOn.prefer.why": "不能用时，改到其他有空间的服务器",
   "runsOn.data": (server) => `只能在 ${server} 运行`,
   "runsOn.data.why": (server) => `数据只存在 ${server} 的磁盘上`,
+  "runsOn.data.unknown": "无法读取数据在哪台服务器",
   "runsOn.unmatched": "目前没有符合的服务器",
   "runsOn.unmatched.wait": "新的副本无法启动，要等到有符合的服务器",
   "runsOn.unmatched.other": "会先使用其他有空间的服务器",

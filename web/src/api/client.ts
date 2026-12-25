@@ -121,3 +121,29 @@ export function toProblem(error: unknown): Problem {
 export function isStatus(error: unknown, status: number): boolean {
   return error instanceof ApiError && error.status === status
 }
+
+/** Whether a read has nothing to show: it never worked, or the server says that the object is
+ * gone or that the person may not see it. A read that fails later in another way keeps its data,
+ * and `StaleNotice` says so for the whole page. */
+export const isUnread = <Q extends { isLoadingError: boolean; error: Error | null }>(
+  query: Q,
+): query is Extract<Q, { isLoadingError: true }> => query.isLoadingError || isDenial(query.error)
+
+/** The server's own 403 or 404: an answer, not a failed read. One without its problem comes from a
+ * proxy while Zeabur restarts. */
+export const isDenial = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  (error.status === 403 || error.status === 404) &&
+  error.problem.type !== "about:blank"
+
+/** What a read has to show: also what it read before a later read failed, but nothing once the
+ * server says that the object is gone or that the person may not see it. */
+export const shownData = <
+  Q extends { isLoadingError: boolean; error: Error | null; data?: unknown },
+>(
+  query: Q,
+): Q["data"] | undefined => (isUnread(query) ? undefined : query.data)
+
+/** Why a read has nothing to show; `null` once it has. */
+export const unreadWhy = <Q extends { isLoadingError: boolean; error: Error | null }>(query: Q) =>
+  isUnread(query) ? query.error : null

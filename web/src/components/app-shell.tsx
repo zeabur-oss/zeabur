@@ -7,6 +7,7 @@ import XIcon from "~icons/ph/x"
 import { AddedOnly } from "@/components/shell/added-only"
 import { GatedPage } from "@/components/shell/admin-only"
 import { RouteProgress } from "@/components/shell/route-progress"
+import { StaleNotice } from "@/components/freshness"
 import { PlanFallback } from "@/components/plan/fallback"
 import { CopyRefused } from "@/components/copy-refused"
 import { ComponentInstalls } from "@/components/component-installs"
@@ -66,6 +67,7 @@ export function AppShell() {
           <FramePanel>
             <RouteProgress />
             <PhoneBar />
+            <StaleNotice />
             <main
               ref={content}
               id="content"

@@ -4,7 +4,7 @@ import { getRouteApi } from "@tanstack/react-router"
 import { useState } from "react"
 import ArrowUpRightIcon from "~icons/ph/arrow-up-right"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { CopyButton, More } from "@/components/bits"
 import { FactValue, LineButton, OverviewFact } from "@/components/overview-card"
 import { routeUrl, useAddressState } from "@/components/route-trace"
@@ -50,7 +50,7 @@ export function Domains({
         </FactValue>
       </OverviewFact>
     ) : null
-  if (trace.isError)
+  if (isUnread(trace))
     return (
       <OverviewFact label={label}>
         <LineButton onClick={() => standing.onTab("networking")}>

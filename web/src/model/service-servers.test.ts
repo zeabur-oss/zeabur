@@ -31,6 +31,7 @@ const servers = [
 const now = (more: Partial<Schemas.ServiceServers> = {}): Schemas.ServiceServers => ({
   id: "projects/shop/servers/deployments.apps/web",
   resource: { group: "apps", version: "v1", resource: "deployments" },
+  errors: [],
   everywhere: false,
   servers,
   ...more,

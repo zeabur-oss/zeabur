@@ -186,4 +186,46 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(taken(&seen), [Feature::TraceViewed]);
     }
+
+    /// The text goes to someone, or to an AI agent, who cannot see that a read failed.
+    #[tokio::test]
+    async fn what_did_not_read_is_never_told_as_nothing() {
+        let unread = [
+            ("replicasets.apps", "No change is on record."),
+            ("secrets", "No change is on record."),
+            ("events.events.k8s.io", "None kept"),
+            ("pods", "No container restarted."),
+            ("services", "No domain or private address."),
+        ];
+        for (resource, nothing) in unread {
+            for broken in [false, true] {
+                let cluster = cluster();
+                cluster.update(|s| {
+                    if broken {
+                        s.broken.insert(format!("list {resource}"));
+                    } else {
+                        s.forbidden_in_namespaces.insert(resource.to_owned());
+                    }
+                });
+                let path = "/api/v1/projects/shop/services/deployment/web/evidence";
+                let (status, body) = send(&app(&cluster), "GET", path, None).await;
+                if status == StatusCode::SERVICE_UNAVAILABLE {
+                    // Without its history there is no text at all, only the reason.
+                    assert_eq!(resource, "replicasets.apps", "{body}");
+                    continue;
+                }
+                assert_eq!(status, StatusCode::OK, "{body}");
+                let text = body["markdown"].as_str().unwrap();
+                assert!(
+                    !text.contains(nothing),
+                    "{resource}: {nothing:?} in:\n{text}"
+                );
+                let plural = resource.split('.').next().unwrap();
+                assert!(
+                    text.contains(&format!("Not known: could not read `{plural}`")),
+                    "{resource} is not named in:\n{text}"
+                );
+            }
+        }
+    }
 }

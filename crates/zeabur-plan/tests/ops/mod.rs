@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::api::core::v1::Probe;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, from_value, json, to_value};
@@ -177,7 +178,7 @@ impl FixtureOp for ProbeConfig {
             .filter_map(|p| p["containerPort"].as_i64())
             .filter_map(|p| i32::try_from(p).ok())
             .collect();
-        outcome(probe_config(&params.probe.0, &ports))
+        outcome(probe_config(&params.probe.0, Probe::default(), &ports))
     }
 }
 
@@ -560,7 +561,7 @@ impl FixtureOp for Plan {
                     storage_classes: storage_classes.as_deref(),
                     reloader: params.reloader,
                     kinds: &kinds,
-                    platform_namespaces: false,
+                    platform_namespaces: Some(false),
                     node_capacity: None,
                     servers: None,
                 },
