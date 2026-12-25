@@ -10,7 +10,7 @@ use zeabur_model::Listed;
 
 use super::directory::{
     AlwaysShown, Directory, IdentityKind, MembersView, Named, SetupLinks, can_manage, is_passkey,
-    request, setup_links,
+    read_error, request, setup_links,
 };
 use super::writes::{
     RESET_SECONDS, SetupLinkRequest, SetupLinkView, clear, delete, issue, refuse, target,
@@ -58,7 +58,8 @@ pub(crate) async fn directory(
     namespace: &str,
 ) -> Result<Directory, ApiError> {
     Directory::load(cluster, namespace)
-        .await?
+        .await
+        .map_err(|(kind, error)| read_error(error, namespace, kind))?
         .ok_or_else(|| not_installed(namespace))
 }
 
@@ -134,10 +135,18 @@ pub(crate) async fn list(
         can_manage_tokens: can_tokens,
         project_roles: identity.project_roles,
     };
-    let Some(mut directory) = directory? else {
-        let mut view = shown.without_identity();
-        view.errors.extend(refused);
-        return Ok(Json(view));
+    let mut directory = match directory {
+        Ok(Some(directory)) => directory,
+        Ok(None) => {
+            let mut view = shown.without_identity();
+            view.errors.extend(refused);
+            return Ok(Json(view));
+        }
+        // API tokens are read apart from the members, so they are still in the answer.
+        Err((kind, error)) => {
+            let request = list_read(super::GROUP, kind.plural(), Some(namespace));
+            return Ok(Json(shown.without_members(unread(request, error))));
+        }
     };
     directory.projects = projects;
     directory.errors.extend(refused);

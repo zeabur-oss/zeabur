@@ -21,6 +21,7 @@ import { route as clusterServer } from "@/routes/cluster/server.route"
 import { route as clusterSettings } from "@/routes/cluster/settings.route"
 import { route as database } from "@/routes/database/page.route"
 import { route as home } from "@/routes/home.route"
+import { route as apiTokens } from "@/routes/api-tokens.route"
 import { route as members } from "@/routes/members.route"
 import { route as objectStorage } from "@/routes/object-storage/page.route"
 import { route as problem } from "@/routes/problem.route"
@@ -84,6 +85,8 @@ import { route as settings } from "@/routes/settings.route"
 //                                              project, a link to manage how you sign in
 //   /members                                   everyone Zeabur Identity signs in: invite, setup
 //                                              links, reset, remove
+//   /members/tokens                            the API tokens of scripts and CI: create, renew,
+//                                              access, delete
 //   /problems/$kind                            what one kind of problem means, and what to do
 //
 
@@ -118,6 +121,7 @@ export const router = createRouter({
     settings,
     account,
     members,
+    apiTokens,
     problem,
   ]),
   defaultPreload: "intent",

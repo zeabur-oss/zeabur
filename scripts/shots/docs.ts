@@ -114,18 +114,17 @@ test("members-list", async ({ page, shot }) => {
   await shot({ clip: "main" })
 })
 // API tokens (docs/zh-TW/reference/api-tokens.mdx).
-const tokens = 'main section[aria-labelledby="api-tokens"]'
 const dialog = '[data-slot="dialog-content"]'
 const footerButton = `${dialog} > div:last-child button:last-child`
 test("api-tokens-list", async ({ page, shot }) => {
-  await page.goto("/members", { waitUntil: "networkidle" })
-  await expect(page.locator(`${tokens} ul > li`).first()).toBeVisible()
-  await shot({ clip: tokens })
+  await page.goto("/members/tokens", { waitUntil: "networkidle" })
+  await expect(page.locator("main section li").first()).toBeVisible()
+  await shot({ clip: "main" })
 })
 test.describe(() => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/members", { waitUntil: "networkidle" })
-    await page.locator(`${tokens} [data-slot="section-header"] button`).click()
+    await page.goto("/members/tokens", { waitUntil: "networkidle" })
+    await page.locator('[data-slot="page-header"] [data-slot="button"]').click()
     await page.locator(`${dialog} input`).first().fill("deploy-shop")
     await page.locator(`${dialog} input[type="search"]`).fill("shop")
     await page.locator(`${dialog} ul [data-slot="select-trigger"]`).first().click()
@@ -139,7 +138,7 @@ test.describe(() => {
   test("api-token-shown", async ({ page, shot }) => {
     await page.locator(footerButton).click()
     await page.locator(footerButton).click()
-    await expect(page.locator(`${dialog} h3`).first()).toBeVisible()
+    await expect(page.locator(`${dialog} pre`)).toBeVisible()
     await shot({ clip: dialog })
   })
 })

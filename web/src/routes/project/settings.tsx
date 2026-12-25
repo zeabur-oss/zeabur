@@ -16,6 +16,7 @@ import { Problem } from "@/components/problem"
 import { SettingsGroup } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"
+import { listItems, unreadError } from "@/lib/status"
 import { memberName, projectPeople } from "@/model/members"
 import { buildNumber, mayChange } from "@/model/project"
 import { reachOf } from "@/model/project-reach"
@@ -116,9 +117,12 @@ function ReadOnlyNote({ namespace }: { namespace: Schemas.ProjectNamespace }) {
 function Members({ project }: { project: string }) {
   const t = useT()
   const { data, isError } = useQuery(membersQuery)
-  if (isError) return <MembersCard title={t("projectSettings.membersUnread")} />
+  if (isError || (data && unreadError(data.items)))
+    return <MembersCard title={t("projectSettings.membersUnread")} />
   if (!data?.installed) return null
-  const people = projectPeople(data.items, project).map(({ member }) => memberName(member))
+  const people = projectPeople(listItems(data.items) ?? [], project).map(({ member }) =>
+    memberName(member),
+  )
   return (
     <MembersCard
       title={t("projectSettings.members", people.length)}

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import WarningFillIcon from "~icons/ph/warning-fill"
 import XIcon from "~icons/ph/x"
 
@@ -96,6 +96,41 @@ export function StepDrawer({
       <div hidden={step !== undefined}>{children}</div>
     </Drawer>
   )
+}
+
+/** The end of a step that shows something this one time. Closing before it was copied asks first,
+ * and only the button closes it then. */
+export function useCopyFirst(notCopied: string, onDone: () => void) {
+  const t = useT()
+  const [copied, setCopied] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const done = () => {
+    setCopied(false)
+    setAsking(false)
+    onDone()
+  }
+  const unsaved = asking && !copied
+  const onClose = () => (copied ? done() : setAsking(true))
+  return {
+    onCopied: () => setCopied(true),
+    onClose,
+    footer: (
+      <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        {unsaved ? (
+          <p role="alert" className="mr-auto type-meta text-warn-strong">
+            {notCopied}
+          </p>
+        ) : null}
+        <Button
+          size="sm"
+          variant={copied ? "default" : "outline"}
+          onClick={unsaved ? done : onClose}
+        >
+          {t(unsaved ? "link.closeAnyway" : "link.done")}
+        </Button>
+      </div>
+    ),
+  }
 }
 
 /** What will be lost, first, in the plan's warning callout. */

@@ -19,6 +19,7 @@
     { "file": "src/routes/cluster/page.tsx", "exports": ["ClusterPage"] },
     { "file": "src/routes/database/page.tsx", "exports": ["DatabasePage"] },
     { "file": "src/routes/home.tsx", "exports": ["HomePage"] },
+    { "file": "src/routes/api-tokens.tsx", "exports": ["ApiTokensPage"] },
     { "file": "src/routes/members.tsx", "exports": ["MembersPage"] },
     { "file": "src/routes/object-storage/page.tsx", "exports": ["ObjectStoragePage"] },
     { "file": "src/routes/problem.tsx", "exports": ["ProblemPage"] },

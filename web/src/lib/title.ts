@@ -29,6 +29,7 @@ const own: Partial<Record<Place["route"], Parts>> = {
   "/settings": (t) => [t("shell.settings")],
   "/account": (t) => [t("shell.account")],
   "/members": (t) => [t("shell.members")],
+  "/members/tokens": (t) => [t("apiTokens.title"), t("shell.members")],
 }
 
 /** The words that name the page, most specific first. */

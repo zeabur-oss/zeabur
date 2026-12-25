@@ -189,27 +189,24 @@ impl Directory {
     pub(crate) async fn load(
         cluster: &dyn Cluster,
         namespace: &str,
-    ) -> Result<Option<Self>, ApiError> {
+    ) -> Result<Option<Self>, (IdentityKind, ClusterError)> {
         let (users, credentials, invitations, grants) = futures_util::join!(
             read::<User>(cluster, namespace, IdentityKind::User),
             read::<Credential>(cluster, namespace, IdentityKind::Credential),
             read::<Invitation>(cluster, namespace, IdentityKind::Invitation),
             read::<Grant>(cluster, namespace, IdentityKind::Grant),
         );
-        let Read::Objects(users) =
-            users.map_err(|e| read_error(e, namespace, IdentityKind::User))?
-        else {
+        let Read::Objects(users) = users.map_err(|e| (IdentityKind::User, e))? else {
             return Ok(None);
         };
         let mut undecoded = users.undecoded;
-        let credentials =
-            match credentials.map_err(|e| read_error(e, namespace, IdentityKind::Credential))? {
-                Read::Objects(credentials) => {
-                    undecoded.extend(credentials.undecoded);
-                    credentials.objects
-                }
-                Read::NotInstalled => Vec::new(),
-            };
+        let credentials = match credentials.map_err(|e| (IdentityKind::Credential, e))? {
+            Read::Objects(credentials) => {
+                undecoded.extend(credentials.undecoded);
+                credentials.objects
+            }
+            Read::NotInstalled => Vec::new(),
+        };
         let (invitations, invitations_error) = optional(
             invitations,
             namespace,
@@ -406,7 +403,7 @@ impl Directory {
         invitations.sort_by(|a, b| a.expires_at.cmp(&b.expires_at).then(a.name.cmp(&b.name)));
         Ok(MembersView {
             installed: true,
-            items,
+            items: Listed::Items(items),
             invitations: self
                 .invitations_error
                 .clone()
@@ -434,7 +431,7 @@ impl AlwaysShown {
         MembersView {
             id: "members".to_owned(),
             installed: false,
-            items: Vec::new(),
+            items: Listed::Items(Vec::new()),
             invitations: Listed::Items(Vec::new()),
             setup_links: self.setup_links,
             can_manage: self.can_manage,
@@ -444,6 +441,16 @@ impl AlwaysShown {
             api_tokens: self.api_tokens,
             can_manage_tokens: self.can_manage_tokens,
             errors: Vec::new(),
+        }
+    }
+
+    /// The answer when the members could not be read: `error` is why.
+    pub(crate) fn without_members(self, error: Status) -> MembersView {
+        MembersView {
+            installed: true,
+            items: Listed::Error(error.clone()),
+            invitations: Listed::Error(error),
+            ..self.without_identity()
         }
     }
 }
@@ -699,7 +706,7 @@ pub struct MembersView {
     /// Whether Zeabur Identity is installed; when not, everything else is empty.
     pub installed: bool,
     /// Members, by user name.
-    pub items: Vec<MemberView>,
+    pub items: Listed<MemberView>,
     /// Pending invitations, soonest to expire first.
     pub invitations: Listed<InvitationView>,
     /// Whether setup links can be made and redeemed.
@@ -806,7 +813,7 @@ mod tests {
                 shown(),
             )
             .unwrap();
-        let ada = &view.items[0];
+        let ada = &view.items.items().unwrap()[0];
         assert_eq!(ada.username, "ada");
         assert!(ada.you);
         assert_eq!(ada.role, MemberRole::Admin);
@@ -818,7 +825,7 @@ mod tests {
             ada.last_sign_in_at,
             Some("2026-10-20T08:00:00Z".parse().unwrap())
         );
-        let bob = &view.items[1];
+        let bob = &view.items.items().unwrap()[1];
         assert!(!bob.you);
         assert_eq!(bob.role, MemberRole::Member);
         assert_eq!(bob.passkeys.len(), 0);
@@ -879,7 +886,13 @@ mod tests {
                 shown(),
             )
             .unwrap();
-        let cy = view.items.iter().find(|m| m.username == "cy").unwrap();
+        let cy = view
+            .items
+            .items()
+            .unwrap()
+            .iter()
+            .find(|m| m.username == "cy")
+            .unwrap();
         let password = cy.password.as_ref().unwrap();
         assert!(password.second_factor);
         assert!(cy.passkeys.is_empty() && cy.linked.is_empty());
@@ -890,6 +903,8 @@ mod tests {
         // Ada and Bob have no password.
         assert!(
             view.items
+                .items()
+                .unwrap()
                 .iter()
                 .filter(|m| m.username != "cy")
                 .all(|m| m.password.is_none())

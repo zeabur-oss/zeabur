@@ -16877,6 +16877,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_MemberView:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/MemberView"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_NamespaceUse:
       oneOf:
       - type: object
@@ -17876,9 +17893,7 @@ components:
           $ref: "#/components/schemas/Listed_InvitationView"
           description: Pending invitations, soonest to expire first.
         items:
-          type: array
-          items:
-            $ref: "#/components/schemas/MemberView"
+          $ref: "#/components/schemas/Listed_MemberView"
           description: Members, by user name.
         projectRoles:
           type: boolean

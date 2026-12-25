@@ -64,7 +64,7 @@ export function Sidebar() {
     to: "/members",
     icon: UsersThreeIcon,
     label: t("shell.members"),
-    active: route === "/members",
+    active: route.startsWith("/members"),
   }
   const admin: Item[] = []
   if (mayCluster) admin.push(cluster)
