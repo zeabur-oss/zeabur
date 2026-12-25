@@ -7,10 +7,11 @@ import { clusterQuery, creatableQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import * as zeabur from "@/api/zeabur"
 import { useCheck, type Check } from "@/components/add/check"
-import { CreateForm, madeDomain, FoldedFields, PublicFields } from "@/components/add/create-form"
+import { CreateForm, madeDomain, PublicFields } from "@/components/add/create-form"
 import { LinkButton } from "@/components/add/deploy-layout"
 import { useTakenNames } from "@/components/add/taken"
 import { AmountInput } from "@/components/amount-input"
+import { FoldedFields } from "@/components/folded-fields"
 import { FormField, NameField, TrimmedInput } from "@/components/form-field"
 import { parseQuantity } from "@/lib/amount"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
@@ -33,7 +34,7 @@ import {
   imageProblem,
   nameFromImage,
   newImageService,
-  parseEnv,
+  envVariables,
   servedPortProblem,
   rightsOf,
   serviceNameProblem,
@@ -131,7 +132,7 @@ function useImageFields(project: string, start: string) {
   const pull = pullWith(login)
   const read = useReadImage(project, { image, ...pull }, options.port)
   const { security, picked, chosen, choose } = useImageSecurity(read.inspection)
-  const env = parseEnv(extras.env)
+  const env = envVariables(extras.env)
   const volume = options.volume && extras.volume
   const service: ImageService = {
     ...form,

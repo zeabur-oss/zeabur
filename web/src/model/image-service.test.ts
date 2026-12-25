@@ -11,7 +11,7 @@ import {
   imageProblem,
   nameFromImage,
   newImageService,
-  parseEnv,
+  envVariables,
   portProblem,
   servedPortProblem,
   rightsOf,
@@ -79,13 +79,20 @@ describe("names", () => {
 
 describe("variables", () => {
   test("are read from .env lines, quotes and export dropped, the last one kept", () => {
-    expect(parseEnv('# c\nexport A=1\nB="two words"\nA=3\nnot a line\n1X=2')).toEqual({
+    expect(envVariables('# c\nexport A=1\nB="two words"\nA=3\nnot a line\n1X=2')).toEqual({
       variables: [
         { name: "B", value: "two words" },
         { name: "A", value: "3" },
       ],
       bad: [5, 6],
     })
+  })
+
+  test("a comment after a value is not part of it, and a quoted value may span lines", () => {
+    expect(envVariables('A=true # note\nKEY="one\ntwo"').variables).toEqual([
+      { name: "A", value: "true" },
+      { name: "KEY", value: "one\ntwo" },
+    ])
   })
 })
 

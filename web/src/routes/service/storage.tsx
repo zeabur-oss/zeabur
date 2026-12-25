@@ -27,7 +27,7 @@ import {
   type VolumeProblem,
   type VolumeRow,
 } from "@/model/volume-edit"
-import { claimMounts, measuredBy, type MissingReason } from "@/model/volume-use"
+import { claimMounts, type MissingReason } from "@/model/volume-use"
 import { DiskEdit, DiskView } from "@/routes/service/disk-drawer"
 import { NewDiskDrawer } from "@/routes/service/new-disk"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -114,7 +114,7 @@ export function StorageRows({ project, service }: { project: string; service: Se
   const volumes = useVolumeFills(
     project,
     service,
-    mounts.map(({ mount }) => measuredBy(mount)),
+    mounts.map(({ mount }) => mount),
   )
   const containers = service.containers.filter((c) => !c.init)
   const multi = containers.length > 1
@@ -128,7 +128,7 @@ export function StorageRows({ project, service }: { project: string; service: Se
   const disks = rows.map(({ mount, row }) => ({
     mount,
     row,
-    disk: diskOf(storage, service, mount, volumes.fill(measuredBy(mount))),
+    disk: diskOf(storage, service, mount, volumes.fill(mount)),
   }))
   const unmeasured = disks.some(({ disk }) => !disk.fill && !disk.unlimited)
   return (

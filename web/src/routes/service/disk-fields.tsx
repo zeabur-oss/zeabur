@@ -1,14 +1,9 @@
 import type { ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
+import { FoldedFields } from "@/components/folded-fields"
 import { FormField } from "@/components/form-field"
 import { useT } from "@/i18n"
 import type { VolumeProblem, VolumeRow } from "@/model/volume-edit"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { Input } from "@zeabur-oss/design-system/components/input"
 
 export type SetRow = (patch: Partial<VolumeRow>) => void
@@ -52,17 +47,17 @@ export function DiskPathField({
   )
 }
 
-export function Advanced({ children }: { children: ReactNode }) {
+export function Advanced({
+  refused = false,
+  children,
+}: {
+  refused?: boolean
+  children: ReactNode
+}) {
   const t = useT()
   return (
-    <Collapsible>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("form.advanced")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="flex flex-col gap-4 pt-2">{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
+    <FoldedFields label={t("form.advanced")} refused={refused} className="gap-4 pt-2">
+      {children}
+    </FoldedFields>
   )
 }

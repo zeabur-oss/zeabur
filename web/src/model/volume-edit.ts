@@ -38,6 +38,7 @@ export type VolumeProblem =
   | "badName"
   | "nameTaken"
   | "badClaimName"
+  | "noClass"
 
 export function rowState(row: VolumeRow): RowState {
   if (!row.was) return "added"

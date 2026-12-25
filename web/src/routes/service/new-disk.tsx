@@ -16,7 +16,7 @@ import { newDiskSize, StorageClassField } from "@/components/storage-class"
 import { useT } from "@/i18n"
 import { newDiskClass } from "@/model/disk"
 import type { Service } from "@/model/service"
-import { chosenClass, classNamed, type ProjectStorage } from "@/model/storage"
+import { chosenClass, classNamed, lacksClass, type ProjectStorage } from "@/model/storage"
 import {
   changesOf,
   claimNameOf,
@@ -76,8 +76,9 @@ function useNewDisk({ project, service, storage, containers, problemOf, onClose 
   const [tried, setTried] = useState(false)
   const { deploy, ...deployment } = useDeploy(project, onClose)
   const blank = row.mountPath.trim() === ""
-  const wrong = blank ? "badPath" : problemOf(row)
-  const problem = blank && !tried ? undefined : wrong
+  const noClass = lacksClass(storage, row.storageClass) ? "noClass" : undefined
+  const wrong = blank ? "badPath" : (problemOf(row) ?? noClass)
+  const problem = (blank || wrong === noClass) && !tried ? undefined : wrong
   const add = () => {
     setTried(true)
     if (deployment.deploying || wrong) return
@@ -129,7 +130,7 @@ export function NewDiskDrawer(props: NewDiskProps) {
           </FormField>
         )}
         <Effects project={project} service={service} row={row} unlimited={unlimited} />
-        <Advanced>
+        <Advanced refused={problem === "noClass"}>
           <Details
             row={row}
             storage={storage}
@@ -199,6 +200,7 @@ function Details({
         storage={storage}
         value={row.storageClass}
         onChange={(name) => set({ storageClass: chosenClass(storage, name) })}
+        errors={errors("noClass")}
       />
       <FormField
         label={t("form.claimName")}

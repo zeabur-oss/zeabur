@@ -1563,6 +1563,7 @@ export const zhCN: Messages = {
   "storage.problem.badName": "只能用小写字母、数字和 -。",
   "storage.problem.nameTaken": "另一个新磁盘已使用此名称。",
   "storage.problem.badClaimName": "只能用小写字母、数字、- 和 .，最多 253 个字符。",
+  "storage.problem.noClass": "请选择一个，否则磁盘会一直等待创建。",
   "storage.class": "存储类",
   "storage.kind.local": "本地磁盘",
   "storage.kind.replicated": "多副本磁盘",
@@ -1579,6 +1580,8 @@ export const zhCN: Messages = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} 会自行将数据复制到其他副本，所以适合使用本地磁盘。`,
   "storage.choosing": "选择存储类",
+  "storage.choose": "选择存储类",
+  "storage.noDefault": "集群没有默认的存储类。",
   "storage.onDefault": "新磁盘会放在集群的默认存储类上。",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
