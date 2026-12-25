@@ -7,7 +7,7 @@
       "scripts/shots"
     ],
     "catalog": {
-      "@base-ui/react": "1.9.0",
+      "@base-ui/react": "1.10.0",
       "@iconify-json/ph": "1.2.2",
       "@playwright/test": "1.64.1",
       "@shadcn/lint": "0.2.5",
