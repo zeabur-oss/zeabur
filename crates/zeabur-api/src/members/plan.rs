@@ -167,7 +167,7 @@ impl Computed {
     }
 
     /// The project bindings that take `current` to `wanted`, and the binding in the build
-    /// registry's namespace while `wanted` holds a Developer role, deletions first.
+    /// registry's namespace while `wanted` holds a Developer role.
     fn bindings(
         &mut self,
         holder: &Holder,
@@ -175,50 +175,65 @@ impl Computed {
         wanted: &[ProjectGrant],
         registry: Option<&Registry>,
     ) {
-        let name = holder.binding_name();
-        let (deletes, creates): (Vec<Step>, Vec<Step>) = access::steps(holder, current, wanted)
-            .into_iter()
-            .partition(|step| matches!(step, Step::Delete(_)));
+        let steps = access::steps(holder, current, wanted);
+        self.steps(holder, steps, access::reaches_registry(wanted), registry);
+    }
+
+    /// Makes `steps`, with the binding in the build registry's namespace while the holder
+    /// `reaches` it. Creates come first, so a refused one leaves the holder what they had.
+    fn steps(
+        &mut self,
+        holder: &Holder,
+        steps: Vec<Step>,
+        reaches: bool,
+        registry: Option<&Registry>,
+    ) {
+        let role_bindings = ResourceRef::of::<RoleBinding>();
+        let mut unwanted = Vec::new();
+        for step in steps {
+            match step {
+                Step::Create(grant) => self.create(
+                    WriteTarget::of(
+                        &role_bindings,
+                        &grant.project,
+                        &holder.project_binding_name(grant.role),
+                    ),
+                    plain(access::role_binding(&grant.project, holder, grant.role)),
+                ),
+                Step::Delete(binding) => unwanted.push(binding),
+            }
+        }
         let registry = registry.map(|registry| {
-            let target = WriteTarget::of(
-                &ResourceRef::of::<RoleBinding>(),
-                &registry.namespace,
-                &holder.registry_binding_name(),
-            );
+            let name = holder.registry_binding_name();
+            let target = WriteTarget::of(&role_bindings, &registry.namespace, &name);
             (registry, target)
         });
         if let Some((registry, target)) = &registry
-            && let Some(held) = &registry.held
-            && !access::reaches_registry(wanted)
-        {
-            self.delete(target.clone(), held.metadata.uid.clone(), Some(plain(held)));
-        }
-        for step in deletes.into_iter().chain(creates) {
-            match step {
-                Step::Delete(binding) => {
-                    let before = binding
-                        .role
-                        .map(|role| plain(access::role_binding(&binding.project, holder, role)));
-                    self.delete(
-                        WriteTarget::of(&ResourceRef::of::<RoleBinding>(), &binding.project, &name),
-                        binding.uid,
-                        before,
-                    );
-                }
-                Step::Create(grant) => self.create(
-                    WriteTarget::of(&ResourceRef::of::<RoleBinding>(), &grant.project, &name),
-                    plain(access::role_binding(&grant.project, holder, grant.role)),
-                ),
-            }
-        }
-        if let Some((registry, target)) = registry
             && registry.held.is_none()
-            && access::reaches_registry(wanted)
+            && reaches
         {
             self.create(
-                target,
+                target.clone(),
                 plain(access::registry_binding(&registry.namespace, holder)),
             );
+        }
+        for binding in unwanted {
+            let before = binding.role.map(|role| {
+                let mut before = access::role_binding(&binding.project, holder, role);
+                before.metadata.name = Some(binding.name.clone());
+                plain(before)
+            });
+            self.delete(
+                WriteTarget::of(&role_bindings, &binding.project, &binding.name),
+                binding.uid,
+                before,
+            );
+        }
+        if let Some((registry, target)) = registry
+            && let Some(held) = &registry.held
+            && !reaches
+        {
+            self.delete(target, held.metadata.uid.clone(), Some(plain(held)));
         }
     }
 
@@ -378,6 +393,11 @@ async fn compute(
             let projects = wanted_projects(*admin, projects, identity.project_roles)?;
             access_change(identity, cluster, registry, username, *admin, &projects).await
         }
+        MemberChange::Project {
+            username,
+            project,
+            role,
+        } => project_change(identity, cluster, registry, username, project, *role).await,
         MemberChange::Remove { username } => remove(identity, cluster, registry, username).await,
         MemberChange::CreateToken {
             name,
@@ -662,6 +682,47 @@ async fn access_change(
     Ok(computed)
 }
 
+/// The writes that give `username` `role` in `project`, or no role there. The member's other
+/// projects are read only for the build registry.
+async fn project_change(
+    identity: &IdentitySettings,
+    cluster: &dyn Cluster,
+    registry: Option<&str>,
+    username: &str,
+    project: &str,
+    role: Option<ProjectRole>,
+) -> Result<Computed, ApiError> {
+    let Some(user) = user_object(cluster, &identity.namespace, username).await? else {
+        return Err(no_member(username));
+    };
+    let grant = role.map(|role| ProjectGrant {
+        project: project.to_owned(),
+        role,
+    });
+    let admin = admin_patch(&user, true).is_none();
+    let wanted = wanted_projects(admin, grant.as_slice(), identity.project_roles)?;
+    let holder = Holder::member(username);
+    let (here, elsewhere): (Vec<Binding>, Vec<Binding>) = access::bindings_for(cluster, &holder)
+        .await?
+        .into_iter()
+        .partition(|binding| binding.project == project);
+    let held = baseline_of(cluster, &holder).await?;
+    let registry = registry_of(cluster, &holder, registry).await?;
+    let reaches = access::reaches_registry(&wanted)
+        || access::reaches_registry(&access::grants_of(&elsewhere, &holder));
+    let mut computed = Computed::default();
+    if !wanted.is_empty() {
+        computed.baseline(&holder, held.as_ref());
+    }
+    computed.steps(
+        &holder,
+        access::steps(&holder, &here, &wanted),
+        reaches,
+        registry.as_ref(),
+    );
+    Ok(computed)
+}
+
 async fn remove(
     identity: &IdentitySettings,
     cluster: &dyn Cluster,
@@ -725,6 +786,7 @@ fn username_of(change: &MemberChange) -> &str {
     match change {
         MemberChange::Invite { username, .. }
         | MemberChange::Access { username, .. }
+        | MemberChange::Project { username, .. }
         | MemberChange::Remove { username } => username.trim(),
         MemberChange::CreateToken { name, .. }
         | MemberChange::TokenAccess { name, .. }
@@ -736,9 +798,10 @@ fn username_of(change: &MemberChange) -> &str {
 /// Whose bindings a change writes.
 fn holder_of(change: &MemberChange) -> Holder {
     match change {
-        MemberChange::Invite { .. } | MemberChange::Access { .. } | MemberChange::Remove { .. } => {
-            Holder::member(username_of(change))
-        }
+        MemberChange::Invite { .. }
+        | MemberChange::Access { .. }
+        | MemberChange::Project { .. }
+        | MemberChange::Remove { .. } => Holder::member(username_of(change)),
         MemberChange::CreateToken { .. }
         | MemberChange::TokenAccess { .. }
         | MemberChange::RenewToken { .. }
@@ -800,7 +863,8 @@ fn out_of_scope(
                                 matches!(write.write, Write::Patch { .. })
                             }
                             MemberChange::Remove { .. } => deletes,
-                            MemberChange::CreateToken { .. }
+                            MemberChange::Project { .. }
+                            | MemberChange::CreateToken { .. }
                             | MemberChange::TokenAccess { .. }
                             | MemberChange::RenewToken { .. }
                             | MemberChange::DeleteToken { .. } => false,
@@ -819,14 +883,15 @@ fn out_of_scope(
         target.name == holder.binding_name()
             && (deletes || binds_alone(write, &holder, &[access::BASELINE_ROLE]))
     } else if target.is(RBAC_GROUP, "rolebindings") {
-        let roles: &[&str] = if target.name == holder.binding_name() {
-            &ProjectRole::ALL.map(ProjectRole::cluster_role)
-        } else if target.name == holder.registry_binding_name() {
-            &[access::REGISTRY_ROLE]
-        } else {
-            &[]
-        };
-        !roles.is_empty() && (deletes || binds_alone(write, &holder, roles))
+        // A deletion may name a binding of any name: `present` reads whose it is.
+        target.name == holder.registry_binding_name()
+            && (deletes || binds_alone(write, &holder, &[access::REGISTRY_ROLE]))
+            || in_project(change, &target.namespace)
+                && (deletes
+                    || ProjectRole::ALL.into_iter().any(|role| {
+                        target.name == holder.project_binding_name(role)
+                            && binds_alone(write, &holder, &[role.cluster_role()])
+                    }))
     } else if is_token_request(write) {
         target.namespace == api_token::NAMESPACE
             && target.name == name
@@ -845,11 +910,17 @@ fn out_of_scope(
                 MemberChange::DeleteToken { .. } => deletes,
                 MemberChange::Invite { .. }
                 | MemberChange::Access { .. }
+                | MemberChange::Project { .. }
                 | MemberChange::Remove { .. }
                 | MemberChange::TokenAccess { .. } => false,
             }
     };
     (!fits).then_some("a member plan does not make that write")
+}
+
+/// Whether `change` may write project bindings in `namespace`.
+fn in_project(change: &MemberChange, namespace: &str) -> bool {
+    !matches!(change, MemberChange::Project { project, .. } if project != namespace)
 }
 
 /// Whether `write` creates a binding that gives `holder`, and no one else, one of `roles`.
@@ -900,9 +971,9 @@ fn tests_only(write: &ClusterWrite) -> bool {
         if operations.iter().all(|op| op["op"] == "test"))
 }
 
-/// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey or
-/// grant is refused when the object, read now as the person, belongs to another member than
-/// `username`.
+/// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey,
+/// grant or role binding is refused when the object, read now as the person, belongs to another
+/// than `holder`.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -911,6 +982,7 @@ fn tests_only(write: &ClusterWrite) -> bool {
 async fn present(
     cluster: &dyn Cluster,
     username: &str,
+    holder: &Holder,
     writes: Vec<ClusterWrite>,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
     let mut kept = Vec::new();
@@ -951,9 +1023,12 @@ async fn present(
                 target.plural.as_str(),
                 "invitations" | "credentials" | "grants"
             );
-        if member_owned
-            && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username)
-        {
+        let another = (member_owned
+            && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username))
+            || (target.is(RBAC_GROUP, "rolebindings")
+                && target.name != holder.registry_binding_name()
+                && Holder::of(&found.metadata).as_ref() != Some(holder));
+        if another {
             return Err(ApiError::from(Problem::new(
                 Kind::BadRequest,
                 format!(
@@ -1003,10 +1078,11 @@ pub(crate) async fn apply(
         | MemberChange::DeleteToken { name } => api_token_account(cluster, name).await?,
         MemberChange::Invite { .. }
         | MemberChange::Access { .. }
+        | MemberChange::Project { .. }
         | MemberChange::Remove { .. }
         | MemberChange::CreateToken { .. } => {}
     }
-    let writes = present(cluster, username_of(&change), writes).await?;
+    let writes = present(cluster, username_of(&change), &holder_of(&change), writes).await?;
     let applied = crate::writes::carry_out(cluster, &writes).await?;
     let invited = writes.iter().any(|w| {
         w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })
@@ -1151,6 +1227,7 @@ mod tests {
     fn binding(project: &str, role: ProjectRole) -> Binding {
         Binding {
             holder: Holder::member("bob"),
+            name: "zeabur-member-bob".to_owned(),
             project: project.to_owned(),
             role: Some(role),
             uid: Some(format!("uid-{project}")),
@@ -1184,7 +1261,7 @@ mod tests {
     }
 
     #[test]
-    fn a_role_change_deletes_before_it_creates_and_pins_what_it_deletes() {
+    fn a_role_change_creates_before_it_deletes_and_pins_what_it_deletes() {
         let mut computed = Computed::default();
         computed.baseline(&Holder::member("bob"), None);
         computed.bindings(
@@ -1203,24 +1280,24 @@ mod tests {
             listed(&computed),
             [
                 "create ClusterRoleBinding//zeabur-member-bob",
+                "create RoleBinding/shop/zeabur-member-bob:developer",
                 "delete RoleBinding/shop/zeabur-member-bob",
-                "create RoleBinding/shop/zeabur-member-bob",
             ]
         );
         let writes = &computed.writes;
         assert!(
-            matches!(&writes[1].write, Write::Delete { uid, .. } if uid.as_deref() == Some("uid-shop")),
+            matches!(&writes[2].write, Write::Delete { uid, .. } if uid.as_deref() == Some("uid-shop")),
             "a binding replaced is deleted only while it is the one read"
         );
         assert!(
-            writes[1]
+            writes[2]
                 .before_yaml
                 .as_deref()
                 .unwrap()
                 .contains("zeabur-project-viewer")
         );
         assert!(
-            writes[2]
+            writes[1]
                 .after_yaml
                 .as_deref()
                 .unwrap()
@@ -1237,7 +1314,7 @@ mod tests {
     }
 
     /// A Developer anywhere may forward a port to the build registry, with a binding in its
-    /// namespace only; a holder who is no longer a Developer loses it before anything is created.
+    /// namespace only; a holder who is no longer a Developer loses it.
     #[test]
     fn a_developer_gets_a_binding_in_the_registry_namespace_and_loses_it_with_the_role() {
         let bob = Holder::member("bob");
@@ -1269,7 +1346,7 @@ mod tests {
         );
         let ops = listed(&computed);
         assert_eq!(
-            ops.first().map(String::as_str),
+            ops.last().map(String::as_str),
             Some("delete RoleBinding/zot/zeabur-registry-zeabur-member-bob")
         );
         assert!(

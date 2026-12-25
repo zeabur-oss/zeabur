@@ -4,7 +4,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import type { Schemas } from "@/api/client"
-import { createSetupLink, membersQuery, type SetupLink } from "@/api/members"
+import { createSetupLink, membersQuery, refreshMembers, type SetupLink } from "@/api/members"
 import { Ago } from "@/components/bits"
 import { gateOf, GateTip, type Gate } from "@/components/gate"
 import {
@@ -74,6 +74,11 @@ export function PersonDrawer({
     },
     onClose,
   )
+  // The review says what the member loses, so it needs their access as it is now.
+  const review = () => {
+    refreshMembers()
+    setReviewing(true)
+  }
   // A change of rights not yet saved is still there once the link is copied.
   const shown = useLinkShown(link, name, () => setLink(undefined))
   return (
@@ -86,7 +91,7 @@ export function PersonDrawer({
       onClose={onClose}
       footer={
         accessChanged(member, wanted.admin, wanted.chosen) ? (
-          <ReviewFooter onCancel={onClose} onReview={() => setReviewing(true)} />
+          <ReviewFooter onCancel={onClose} onReview={review} />
         ) : undefined
       }
     >
