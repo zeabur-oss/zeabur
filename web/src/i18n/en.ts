@@ -227,8 +227,7 @@ export const en = {
 
   "home.title": "Home",
   "home.status": "Status",
-  "home.nodesReady": (ready: number, total: number) => `${ready}/${total} servers ready`,
-  "home.allProjects": "All projects",
+  "home.allProjects": (n: number) => `All ${plural(n, "project", "projects")}`,
   "home.warningsHour": "Warnings, 1 h",
   "home.noEventsPermission": "You cannot list the cluster's events.",
   "home.noServices": "No services yet",
@@ -536,8 +535,6 @@ export const en = {
   "unreachable.retrying": "Trying again…",
   "unreachable.every": "Zeabur tries again every 15 seconds.",
   "cluster.noProjects": "No projects yet",
-  "cluster.noProjectsBody":
-    "A project is a Kubernetes namespace shown in Zeabur. Create one on the Projects page, or use an existing namespace below.",
   "cluster.openProjects": "Open projects",
   "cluster.nodes": "Servers",
   "cluster.serverCount": (n: number) => plural(n, "server", "servers"),
@@ -593,12 +590,8 @@ export const en = {
   "node.draining.why": "Their services start them again on other servers.",
   "node.draining.fix": "If they stop moving, select Move replicas in the server's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
-  "cluster.requestedOf": (requested: string, allocatable: string) =>
-    `${requested} of ${allocatable} reserved`,
-  "cluster.allocatable": (allocatable: string) => `${allocatable} allocatable`,
   "cluster.used": (used: string) => `${used} used`,
   "cluster.limits": (limits: string) => `${limits} maximum`,
-  "cluster.podsOf": (placed: string, room: string) => `${placed} of ${room} replicas`,
   "cluster.pods": "Replicas",
   "cluster.skewMixed": "Supported, though its minor version differs from the control plane's.",
   "cluster.skewUnsupported":
@@ -742,9 +735,8 @@ export const en = {
   // Projects
   "projects.title": "Projects",
   "projects.adopted": "Project",
-  "projects.namespaceOnly": "Namespace",
-  "projects.other": "Other namespaces",
-  "projects.noOther": "Every namespace is a project.",
+  "projects.other": "Other services in the cluster",
+  "projects.noOther": "No other services here, only system components.",
   "projects.hidden": (n: number) =>
     `You do not have permission to view ${plural(n, "more project", "more projects")}.`,
   "projects.notRead": "Could not read",
@@ -752,8 +744,7 @@ export const en = {
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
-  "projects.noneBody":
-    "A project is a Kubernetes namespace shown in Zeabur. Create one, or use an existing namespace below.",
+  "projects.noneBody": "Create your first project.",
   "projects.new": "New project",
   "projects.newBody":
     "A project keeps related services and databases together. After you create it, you can add services.",
@@ -774,8 +765,7 @@ export const en = {
   "projects.problem.taken": "This name is in use. Choose another one.",
   "projects.problem.noClusterName": "Enter a name in Latin letters, such as online-shop.",
   "projects.planNew": (name: string) => `Create project ${name}`,
-  "projects.rowMenu": (name: string) => `More for ${name}`,
-  "projects.showSystem": "Show system namespaces",
+  "projects.showSystem": "Show system components",
   "projects.forbiddenTitle": "You cannot list projects",
   "projects.view": "View",
   "projects.viewGrid": "Cards",
@@ -806,8 +796,16 @@ export const en = {
   "projects.order.memory": "Most memory",
   "projects.order.cpu": "Most CPU",
   "projects.order.name": "Name",
-  "projects.otherAbout":
-    "Not projects in Zeabur yet. Turning one into a project does not change what runs in it.",
+  "projects.otherAbout": "Not in Zeabur yet, but you can open them to see their state and logs.",
+  "projects.notAdded": "Not added",
+  "outside.title": "These services are not in Zeabur yet",
+  "outside.body":
+    "Once added, they show on Home, and you can create services here and change the project's settings. What runs now stays as it is.",
+  "outside.system": "System components",
+  "outside.systemBody": "The cluster or Zeabur needs them to work.",
+  "outside.empty": "No services here",
+  "outside.emptyBody": "Add it to Zeabur, and you can create services here.",
+  "home.otherServices": "View services already in the cluster",
   "projects.columnName": "Name",
   "projects.filter": "Search projects or domains",
   "projects.noMatch": (query: string) => `No projects match “${query}”.`,
@@ -2175,7 +2173,7 @@ export const en = {
   "project.entry.objects": "Objects",
   // A project's namespace
   "project.entry.settings": "Settings",
-  "action.adopt": "Use this namespace",
+  "action.adopt": "Add to Zeabur",
   "action.unadopt": "Stop showing as a project",
   "action.deleteProject": "Delete project",
   "action.forceDeleteProject": "Force delete project",
@@ -2185,7 +2183,7 @@ export const en = {
   "action.addLabel": "Add label",
   "action.saveGroup": "Save groups",
   "action.saveBuildLimits": "Save build limits",
-  "title.adopt": (ns: string) => `Use the existing namespace ${ns}`,
+  "title.adopt": (ns: string) => `Add ${ns} to Zeabur`,
   "title.unadopt": (ns: string) => `Remove ${ns} from Zeabur`,
   "title.deleteProject": (ns: string) => `Delete project ${ns}`,
   "title.forceDeleteProject": (ns: string) => `Force delete project ${ns}`,
@@ -2334,8 +2332,6 @@ export const en = {
   "projectSettings.namespaceHint": "Needed for kubectl. It can't be changed.",
   "projectSettings.stop": "Stop using the project",
   "projectSettings.shown": "Shown as a project",
-  "projectSettings.shownNo":
-    "No. Showing it as a project only adds Zeabur's project label; nothing else changes.",
   "projectSettings.buildTooLarge": (max: string) => `The largest server only has ${max}`,
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
@@ -3170,6 +3166,7 @@ export const en = {
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",
   "gap.openSettings": "Open settings",
+  "gap.createDatabase": "Create a database",
   "fix.resources": (container: string) => `Set CPU and memory for ${container}`,
   "fix.readiness": (container: string) => `Add a traffic check to ${container}`,
   "fix.addVolume": (container: string, path: string) => `Keep ${path} of ${container} on a volume`,
@@ -5976,12 +5973,19 @@ export const en = {
     `Updated ${count}${unit === "minute" ? "m" : unit === "hour" ? "h" : "d"} ago`,
   "freshness.refresh": "Refresh",
   "home.state.fine": (services: number, projects: number) =>
-    `All ${services} services in ${plural(projects, "project", "projects")} are running.`,
-  "home.state.problems": (n: number) =>
-    n === 1 ? "1 problem needs attention." : `${n} problems need attention.`,
+    services === 1
+      ? "Your service is running."
+      : `All ${services} services in ${plural(projects, "project", "projects")} are running.`,
+  "home.state.problems": (problems: number, others: number) => {
+    const affected =
+      problems === 1 ? "1 problem affects services" : `${problems} problems affect services`
+    if (others === 0) return `${affected}.`
+    if (problems === 0)
+      return others === 1 ? "1 thing needs attention." : `${others} things need attention.`
+    return `${affected}, and ${others} other ${others === 1 ? "thing needs" : "things need"} attention.`
+  },
   "home.state.rolling": (n: number) =>
     n === 1 ? "1 service is rolling out." : `${n} services are rolling out.`,
-  "home.state.node": (text: string) => `${text}.`,
   "home.state.unchecked": (n: number) =>
     n === 1 ? "1 project could not be fully checked." : `${n} projects could not be fully checked.`,
   "home.state.empty": "No projects yet.",
@@ -5990,15 +5994,25 @@ export const en = {
       ? "1 project could not be fully checked, so a problem may be missing here."
       : `${n} projects could not be fully checked, so a problem may be missing here.`,
   "problems.unchecked": "Zeabur couldn't check everything, so a problem may be missing here.",
+  "home.recent": "Recent projects",
+  "home.firstProject": "Create your first project",
+  "home.firstProject.body":
+    "A project holds the services that belong together, such as a website and its database.",
+  "home.openBackups": "View backups",
+  "home.openMembers": "View members",
+  "home.openTokens": "View API tokens",
+  "home.lockedOut": (n: number, name: string) =>
+    n === 1 ? `${name} can't sign in.` : `${n} members can't sign in.`,
+  "home.lockedOut.fix":
+    "There is no sign-in method and no valid invitation. Send a new invitation.",
+  "home.expiredTokens": (n: number, name: string) =>
+    n === 1 ? `The API token ${name} has expired.` : `${n} API tokens have expired.`,
+  "home.expiredTokens.fix":
+    "Requests that use it are refused. Replace a token you still need, and delete one you don't.",
   "home.lastKnown": "Last known",
-  "home.adoptTitle": "Existing namespaces",
   "home.affects": "Affects",
   "home.openCluster": "View cluster",
   "home.inProgress": "In progress",
-  "home.clusterNotices": (n: number) =>
-    n === 1
-      ? "1 cluster notice, nothing down because of it."
-      : `${n} cluster notices, nothing down because of them.`,
   "origin.component": "Caused by a cluster component",
   "origin.component.hint":
     "A component the cluster runs for every project causes it, such as the ingress controller or cluster DNS.",

@@ -8,3 +8,11 @@ import { namespaceQuery } from "@/api/queries"
 export function useProjectSummary(name: string): Schemas.ProjectNamespace | undefined {
   return useQuery(namespaceQuery(name)).data
 }
+
+export type OutsideNamespace = Pick<Schemas.ProjectNamespace, "name" | "system">
+
+/** The namespace when it is not a project. */
+export function useOutside(name: string | undefined): OutsideNamespace | undefined {
+  const { data } = useQuery({ ...namespaceQuery(name ?? ""), enabled: Boolean(name) })
+  return data && !data.adopted ? data : undefined
+}

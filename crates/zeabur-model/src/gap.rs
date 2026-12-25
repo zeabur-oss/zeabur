@@ -88,6 +88,13 @@ pub enum Fix {
         /// The store, by the name of its policy.
         store: String,
     },
+    /// Create a database that an operator runs, for the data of one that no operator runs.
+    CreateDatabase {
+        /// The engine, as the create form names it.
+        engine: String,
+        /// The component of Zeabur Catalog that runs it.
+        component: String,
+    },
     /// Schedule backups of a database.
     BackUpDatabase {
         /// The database's `Cluster`.

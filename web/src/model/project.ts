@@ -68,21 +68,9 @@ export function standing(project: ProjectSummary): Health | "unread" | "partial"
   return health.worst === "ok" && errors.length > 0 ? "partial" : health.worst
 }
 
-/** The namespaces that are not projects, without the ones kube-apiserver refuses to adopt. */
-export function otherNamespaces(
-  items: readonly Schemas.ProjectSummary[],
-  showSystem: boolean,
-): { name: string; icon?: ProjectIconName | null; adoptable: boolean }[] {
-  return items
-    .filter((p) => !p.adopted && !p.canAdopt?.denied && (showSystem || !p.system))
-    .map((p) => ({ name: p.name, icon: p.icon, adoptable: !p.system }))
-}
-
-/** Every namespace that is not a project, if there is one, is refused to adopt. */
-export function mayAdoptNone(items: readonly Schemas.ProjectSummary[]) {
-  const others = items.filter((p) => !p.adopted && !p.system)
-  return others.length > 0 && others.every((p) => p.canAdopt?.denied === true)
-}
+/** The namespaces that are not projects, without the ones the person may not read. */
+export const otherNamespaces = (items: readonly Schemas.ProjectSummary[], showSystem: boolean) =>
+  items.filter((p) => !p.adopted && !p.canRead?.denied && (showSystem || !p.system))
 
 /** `unknown` offers it: the plan's dry run decides. */
 export const mayChange = (namespace: Pick<Schemas.ProjectNamespace, "canChange">) =>

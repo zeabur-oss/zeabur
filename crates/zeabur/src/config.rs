@@ -323,16 +323,9 @@ fn domains(args: &Args) -> Result<zeabur_api::settings::DomainSettings, String> 
     let mut domains = zeabur_api::settings::DomainSettings::default();
     domains.suffixes = zeabur_api::settings::domains::parse_suffixes(&args.domain_suffixes)
         .map_err(|e| format!("--domain-suffixes: {e}"))?;
-    let issuer = args.cluster_issuer.trim();
-    if !issuer.is_empty() {
-        if !zeabur_core::dns::is_dns_subdomain(issuer) {
-            return Err(format!(
-                "--cluster-issuer: {:?} is not a ClusterIssuer's name",
-                args.cluster_issuer
-            ));
-        }
-        domains.cluster_issuer = Some(issuer.to_owned());
-    }
+    domains.cluster_issuer =
+        zeabur_api::settings::domains::parse_cluster_issuer(&args.cluster_issuer)
+            .map_err(|e| format!("--cluster-issuer: {e}"))?;
     Ok(domains)
 }
 

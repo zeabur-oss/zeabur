@@ -76,8 +76,12 @@ type FixLink =
   | ReturnType<typeof serviceLink>
   | ReturnType<typeof databaseLink>
   | { to: "/cluster/backups" }
+  | { to: "/projects/$project/create/$what"; params: { project: string; what: string } }
 
-type FixForm = { link: FixLink; label: "gap.setUpBackups" | "gap.openSettings" }
+type FixForm = {
+  link: FixLink
+  label: "gap.setUpBackups" | "gap.openSettings" | "gap.createDatabase"
+}
 
 /** The form that asks for what a fix needs and ends in a plan. */
 export function fixLink({ fix }: Gap, project: Project): FixForm | undefined {
@@ -105,6 +109,14 @@ export function fixLink({ fix }: Gap, project: Project): FixForm | undefined {
       }
     case "backUpVolume":
       return page(fix.workload, "storage", "gap.setUpBackups")
+    case "createDatabase":
+      return {
+        link: {
+          to: "/projects/$project/create/$what",
+          params: { project: project.namespace, what: fix.engine },
+        },
+        label: "gap.createDatabase",
+      }
     case "backUpCluster":
       return { link: { to: "/cluster/backups" }, label: "gap.setUpBackups" }
     default:

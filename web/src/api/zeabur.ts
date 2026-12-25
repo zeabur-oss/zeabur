@@ -13142,7 +13142,7 @@ export type ProjectSummary = ProjectDetails & {
    * it only adds the label.
    */
   adopted: boolean
-  canAdopt?: AccessReview | null
+  canRead?: AccessReview | null
   /** Its namespace is being deleted (`Terminating`). */
   deleting?: boolean
   /** `projects/<name>`. */
@@ -13152,8 +13152,8 @@ export type ProjectSummary = ProjectDetails & {
   /** The namespace. */
   origin: ObjectReference
   /**
-   * The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
-   * adopted.
+   * It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+   * platform component's (label `zeabur.com/platform`).
    */
   system: boolean
   workloads?: LoadedProjectWorkloads | null
@@ -13229,7 +13229,10 @@ export type ProjectNamespace = ProjectDetails &
      * @nullable
      */
     readOnly?: boolean | null
-    /** Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted. */
+    /**
+     * It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+     * platform component's (label `zeabur.com/platform`).
+     */
     system: boolean
   }
 

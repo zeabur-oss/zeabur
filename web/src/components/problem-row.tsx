@@ -36,7 +36,7 @@ export function ServiceProblem({ problem, title }: { problem: ListedProblem; tit
           </Link>
         )
       }
-      action={<ProblemSteps diagnosis={problem.diagnosis} service={first} />}
+      action={<ProblemStep diagnosis={problem.diagnosis} service={first} />}
     >
       <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 type-meta text-secondary">
         <Link
@@ -58,8 +58,8 @@ export function ServiceProblem({ problem, title }: { problem: ListedProblem; tit
   )
 }
 
-/** The step that fixes it, and the logs beside it when that step is not the logs. */
-function ProblemSteps({
+/** The step that fixes it. */
+function ProblemStep({
   diagnosis,
   service,
 }: {
@@ -68,26 +68,13 @@ function ProblemSteps({
 }) {
   const t = useT()
   const { project } = service
-  const logs = useLogsReadable(project)
-  const step = diagnosisAction(diagnosis, logs)
-  const pod = step.pod ?? diagnosis.pods[0]
+  const step = diagnosisAction(diagnosis, useLogsReadable(project))
   return (
-    <>
-      {logs && step.tab !== "logs" ? (
-        <Link
-          {...serviceLink(project, service, { tab: "logs", pod })}
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
-          aria-label={t("attention.logsOf", pod ?? service.name)}
-        >
-          {t("tab.logs")}
-        </Link>
-      ) : null}
-      <Link
-        {...serviceLink(project, service, { tab: step.tab, pod: step.pod })}
-        className={buttonVariants({ variant: "outline", size: "sm" })}
-      >
-        {t(step.label)}
-      </Link>
-    </>
+    <Link
+      {...serviceLink(project, service, { tab: step.tab, pod: step.pod })}
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+    >
+      {t(step.label)}
+    </Link>
   )
 }
