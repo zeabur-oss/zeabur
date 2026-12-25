@@ -107,7 +107,7 @@ function ProjectBody({
   return (
     <>
       <Header project={project} data={data} unreadable={unreadable} view={view} />
-      {outside && !empty ? (
+      {outside && view ? (
         <PageColumn className="mb-4">
           <OutsideNotice namespace={outside} />
         </PageColumn>

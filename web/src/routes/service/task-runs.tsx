@@ -301,6 +301,19 @@ function PauseButton({
   )
 }
 
+/** What the task's overlap rule does with the runs that are going. */
+function overlapOf(service: Service, runs: Reading<Schemas.TaskRuns>) {
+  const rule = service.schedule?.concurrency
+  const going = runs.state === "known" ? runs.data.runs.filter((r) => r.status === "running") : []
+  return {
+    going,
+    skipped: rule === "forbid" && going.length > 0,
+    stops: rule === "replace" && going.length > 0,
+    waits: rule !== "allow" && runs.state === "loading",
+    unread: rule !== "allow" && runs.state === "failed",
+  }
+}
+
 /** Run now, as the task's overlap rule lets it: not while a run is going when it skips, and
  * saying which runs stop when it replaces. */
 function RunNowButton({
@@ -315,16 +328,11 @@ function RunNowButton({
   planner: Planner
 }) {
   const t = useT()
-  const concurrency = service.schedule?.concurrency
-  const going = runs.state === "known" ? runs.data.runs.filter((r) => r.status === "running") : []
-  const skipped = concurrency === "forbid" && going.length > 0
-  const stops = concurrency === "replace" && going.length > 0
-  const matters = concurrency !== "allow"
-  const unread = matters && runs.state === "failed"
+  const { going, skipped, stops, waits, unread } = overlapOf(service, runs)
   const button = (
     <Button
       variant="secondary"
-      disabled={!gate.open || skipped || (matters && runs.state === "loading")}
+      disabled={!gate.open || skipped || waits}
       onClick={() =>
         planner.plan({
           title: t("tasks.runTitle", service.name),
