@@ -324,6 +324,7 @@ fn fix(read: &ProjectRead, service: &Service, trace: &RouteTrace) -> Option<Plan
             },
             name: endpoint.clone(),
             yaml: serde_json::to_string_pretty(&object).ok()?,
+            base: None,
             spec_only: false,
         }],
     })

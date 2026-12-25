@@ -862,3 +862,20 @@ group("a deleted claim's data", () => {
     )
   })
 })
+
+test("what several YAML edits put at risk is said once, above the lines", () => {
+  const edit = (name: string): Schemas.Change => ({
+    op: "edit",
+    resource: { group: "", version: "v1", resource: "configmaps" },
+    name,
+    yaml: "",
+  })
+  const { risk, lines } = describe(
+    t,
+    { changes: [edit("shop-config"), edit("web-config")] },
+    plan({ risk: { level: "high", reasons: [{ reason: "yamlEdit" }] } }),
+    pods({}),
+  )
+  expect(risk).toContain("confirm.yamlAsIs")
+  expect(lines).not.toContain("confirm.yamlAsIs")
+})

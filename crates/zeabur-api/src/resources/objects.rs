@@ -510,16 +510,14 @@ pub(crate) async fn get(
         .await
         .map_err(|e| ApiError::from(e.into_problem("the cluster's APIs")))?;
     let Some(found) = served.iter().find(|s| {
-        s.group == group
-            && s.version == version
-            && (s.resource == resource || s.kind == resource)
-            && s.namespaced
+        s.group == group && (s.resource == resource || s.kind == resource) && s.namespaced
     }) else {
         return Err(not_found(&project, &format!("{resource} named {name}")));
     };
     let resource = found.resource.clone();
     let what = format!("{resource} named {name}");
-    let reference = found.as_ref();
+    // Discovery names one version of each kind; a link may name another that the cluster serves.
+    let reference = ResourceRef::new(&group, &version, &resource, &found.kind);
     let (object, (can_edit, can_delete)) = futures_util::join!(
         cluster.get_object(&reference, Some(&project), &name),
         may_change(cluster.as_ref(), &reference, &project, &name),

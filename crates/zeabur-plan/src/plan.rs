@@ -686,9 +686,10 @@ impl<'a> Planner<'a> {
                 resource,
                 name,
                 yaml,
+                base,
                 spec_only,
             } => {
-                let target = self.edit(resource, name, yaml, *spec_only)?;
+                let target = self.edit(resource, name, yaml, base.as_deref(), *spec_only)?;
                 self.made_by.push((target, index));
                 Ok(())
             }
@@ -1310,6 +1311,7 @@ mod class_tests {
             resource,
             name: "web".to_owned(),
             yaml: String::new(),
+            base: None,
             spec_only: false,
         };
         assert!(edit(resource("", "secrets")).reads().config_reload);

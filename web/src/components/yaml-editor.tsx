@@ -69,7 +69,6 @@ const theme = EditorView.theme({
     color: "var(--foreground)",
     fontSize: "0.75rem",
   },
-  "&.cm-focused": { outline: "2px solid var(--ring)", outlineOffset: "1px" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.25rem" },
   ".cm-content": { caretColor: "var(--foreground)", padding: "0.75rem 0" },
   ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "transparent" },
@@ -150,6 +149,7 @@ const theme = EditorView.theme({
 
 const framed = EditorView.theme({
   "&": { borderRadius: "0.75rem", border: "1px solid var(--border)" },
+  "&.cm-focused": { outline: "2px solid var(--ring)", outlineOffset: "1px" },
 })
 
 // A page edits a whole object; a form field one value; a card has a frame and a header of its own.

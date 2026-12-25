@@ -189,6 +189,7 @@ pub(crate) async fn storage(
         resource: resource(read.resource),
         name: store,
         yaml,
+        base: None,
         spec_only: true,
     }])))
 }

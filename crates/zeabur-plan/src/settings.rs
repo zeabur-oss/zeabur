@@ -54,7 +54,7 @@ use crate::checks::{
     reconcile_identity, resource_allowed, validate_mount_path, validate_resources,
     validate_storage,
 };
-use crate::edit::edit_operations;
+use crate::edit::{edit_operations, rebased};
 use crate::json::{add, list_at, pointer, read_at, remove, replace, test};
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, error, to_json, workload_json, workload_target,
@@ -965,15 +965,11 @@ impl<'a> Planner<'a> {
         resource: &ResourceRef,
         name: &str,
         yaml: &str,
+        base: Option<&str>,
         spec_only: bool,
     ) -> Result<Target, PlanError> {
-        let edited: Value = serde_saphyr::from_str(yaml).map_err(|e| {
-            error(
-                ErrorKind::BadRequest,
-                "invalid_yaml",
-                format!("Unable to read the YAML: {e}"),
-            )
-        })?;
+        let edited = object_of(yaml)?;
+        let base = base.map(object_of).transpose()?;
         // kube-apiserver folds `stringData` into `data` and never stores it, so it has no
         // counterpart in the object as read to compare with, nor an owner to check.
         if edited.get("stringData").is_some() {
@@ -1062,6 +1058,19 @@ impl<'a> Planner<'a> {
         if keys == Some(DataKind::Secret) {
             self.with_secret_values(name, &mut object)?;
         }
+        let edited = match base {
+            Some(base) => rebased(&base, &edited, &object).map_err(|field| PlanError {
+                field: Some(field.clone()),
+                ..error(
+                    ErrorKind::Conflict,
+                    "changed_since",
+                    format!(
+                        "{field} of {kind} {name} was changed by someone else after this edit began. Open the object again to edit it as it is now."
+                    ),
+                )
+            })?,
+            None => edited,
+        };
         let target = Target {
             api_version: resource.api_version(),
             kind: kind.clone(),
@@ -1124,6 +1133,21 @@ impl<'a> Planner<'a> {
         }
         Ok(target)
     }
+}
+
+/// The object that a person wrote as YAML.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+fn object_of(yaml: &str) -> Result<Value, PlanError> {
+    serde_saphyr::from_str(yaml).map_err(|e| {
+        error(
+            ErrorKind::BadRequest,
+            "invalid_yaml",
+            format!("Unable to read the YAML: {e}"),
+        )
+    })
 }
 
 /// A Secret edit's `data` values as one `add` of `/stringData`, in the first operation that sets

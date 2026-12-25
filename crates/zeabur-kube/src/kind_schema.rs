@@ -24,6 +24,9 @@ const LIMIT: usize = 32 * 1024 * 1024;
 /// Where the schemas of a document refer to each other.
 const COMPONENTS: &str = "#/components/schemas/";
 
+/// How the names of the schemas of Kubernetes itself begin.
+const BUILT_IN: [&str; 2] = ["io.k8s.api.", "io.k8s.apimachinery."];
+
 /// The documents of a cluster, by path (`api/v1`, `apis/apps/v1`).
 #[derive(Debug, Deserialize)]
 struct Index {
@@ -78,6 +81,10 @@ pub struct Schema {
     /// The format of a string or number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
+    /// What kube-apiserver sets when the field is left out.
+    #[expect(clippy::disallowed_types, reason = "a value is of the field's type")]
+    #[serde(default, skip_serializing)]
+    pub default: Option<serde_json::Value>,
     /// Whether `null` is a value too, as OpenAPI 3.0 writes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nullable: bool,
@@ -87,7 +94,7 @@ pub struct Schema {
     #[expect(clippy::disallowed_types, reason = "a value is of the field's type")]
     #[serde(rename = "enum", default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<serde_json::Value>,
-    /// The fields that must be there.
+    /// The fields that a person must write.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required: Vec<String>,
     /// The fields.
@@ -168,6 +175,16 @@ impl Schema {
             .chain(&mut self.one_of)
     }
 
+    /// Leaves out of `required` the fields that kube-apiserver fills in before it checks them.
+    fn require_only_unset(&mut self) {
+        let properties = &self.properties;
+        self.required
+            .retain(|name| properties.get(name).is_none_or(|p| p.default.is_none()));
+        for child in self.children_mut() {
+            child.require_only_unset();
+        }
+    }
+
     /// Points every reference to a component at `$defs`, and adds its name to `names`.
     fn refer_to_defs(&mut self, names: &mut Vec<String>) {
         if let Some(name) = self
@@ -189,6 +206,14 @@ impl Document {
     /// The schema of `kind`, with the schemas it refers to; `None` when the document has none.
     pub(crate) fn kind(mut self, kind: &GroupVersionKind) -> Option<KindSchema> {
         let schemas = &mut self.components.schemas;
+        // The default of a built-in kind's field is Go's zero value, also where the field is
+        // required.
+        for (_, schema) in schemas
+            .iter_mut()
+            .filter(|(name, _)| !BUILT_IN.iter().any(|prefix| name.starts_with(prefix)))
+        {
+            schema.require_only_unset();
+        }
         let mut root = schemas
             .values()
             .find(|schema| schema.kinds.contains(kind))?
@@ -259,7 +284,7 @@ mod tests {
                 "com.example.v1.Widget": {
                     "description": "Widget is an example.",
                     "type": "object",
-                    "required": ["spec"],
+                    "required": ["kind", "spec"],
                     "properties": {
                         "kind": {"type": "string"},
                         "spec": {"default": {}, "description": "What it does.",
@@ -298,7 +323,7 @@ mod tests {
             json!({
                 "description": "Widget is an example.",
                 "type": "object",
-                "required": ["spec"],
+                "required": ["kind"],
                 "properties": {
                     "kind": {"type": "string"},
                     "spec": {"description": "What it does.",

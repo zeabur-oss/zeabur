@@ -126,6 +126,68 @@ fn kept(current: &Value, edited: &Value) -> Value {
     wanted
 }
 
+/// `edited`, which a person made from `base`, with what changed between `base` and `current`.
+///
+/// # Errors
+///
+/// The path of a field that both changed, each to another value. A list is one field.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+pub(crate) fn rebased(base: &Value, edited: &Value, current: &Value) -> Result<Value, String> {
+    let merged = merged(
+        Some(&editable(base)),
+        Some(&editable(edited)),
+        Some(&editable(current)),
+        "",
+    )?;
+    Ok(merged.unwrap_or_default())
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+fn merged(
+    base: Option<&Value>,
+    edited: Option<&Value>,
+    current: Option<&Value>,
+    path: &str,
+) -> Result<Option<Value>, String> {
+    if edited == current || base == current {
+        return Ok(edited.cloned());
+    }
+    if base == edited {
+        return Ok(current.cloned());
+    }
+    let (Some(Value::Object(ours)), Some(Value::Object(theirs))) = (edited, current) else {
+        return Err(path.to_owned());
+    };
+    let before = base.and_then(Value::as_object);
+    let mut out = Map::new();
+    for key in ours.keys().chain(theirs.keys()) {
+        if out.contains_key(key) {
+            continue;
+        }
+        let inner = if path.is_empty() {
+            key.clone()
+        } else {
+            format!("{path}.{key}")
+        };
+        let value = merged(
+            before.and_then(|fields| fields.get(key)),
+            ours.get(key),
+            theirs.get(key),
+            &inner,
+        )?;
+        if let Some(value) = value {
+            out.insert(key.clone(), value);
+        }
+    }
+    Ok(Some(Value::Object(out)))
+}
+
 /// The operations that turn `current`, the object as read, into `edited`, the object as the
 /// person wrote it: one group per change, after a `test` of the metadata field it is the first
 /// to change.
@@ -271,6 +333,33 @@ mod tests {
                 prop_assert!(!paths.iter().any(|p| p == &entry || p.starts_with(&format!("{entry}/"))), "{} in {:?}", entry, paths);
             }
         }
+    }
+
+    #[test]
+    fn an_edit_keeps_what_changed_since_it_began() {
+        let base = json!({"spec": {"replicas": 2, "paused": false}, "metadata": {"name": "api"}});
+        let edited = json!({"spec": {"replicas": 2, "paused": true}, "metadata": {"name": "api"}});
+        let current = json!({"spec": {"replicas": 5, "paused": false, "strategy": {"type": "Recreate"}},
+            "metadata": {"name": "api", "labels": {"tier": "web"}}});
+
+        assert_eq!(
+            rebased(&base, &edited, &current),
+            Ok(
+                json!({"spec": {"replicas": 5, "paused": true, "strategy": {"type": "Recreate"}},
+                "metadata": {"name": "api", "labels": {"tier": "web"}}})
+            )
+        );
+    }
+
+    #[test]
+    fn an_edit_of_a_field_that_changed_since_is_refused() {
+        let of = |replicas: u8| json!({"spec": {"replicas": replicas}});
+
+        assert_eq!(
+            rebased(&of(2), &of(3), &of(5)),
+            Err("spec.replicas".to_owned())
+        );
+        assert_eq!(rebased(&of(2), &of(5), &of(5)), Ok(of(5)));
     }
 
     #[test]

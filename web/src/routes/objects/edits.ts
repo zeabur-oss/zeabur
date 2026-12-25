@@ -14,6 +14,7 @@ import {
   refusedLine,
   remaining,
   withEdit,
+  withoutWritten,
   type ObjectEdit,
   type Edits,
 } from "@/model/object-edits"
@@ -67,7 +68,12 @@ export function useObjectEdits(project: string) {
     setSettled({})
     setReviewed([])
   }
-  const planner = usePlanner(project, clear, true, {
+  const written = () => {
+    setEdits((held) => withoutWritten(held, reviewed))
+    setSettled((held) => withoutWritten(held, reviewed))
+    setReviewed([])
+  }
+  const planner = usePlanner(project, written, true, {
     where: (at) => {
       const edit = reviewed[at.change]
       return edit ? t("yaml.at", label(edit.ref), refusedLine(edit.text, at)) : ""

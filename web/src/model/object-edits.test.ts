@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test"
 
-import { errorIn, refusedLine, remaining, withEdit, type ObjectEdit } from "@/model/object-edits"
+import {
+  changesOf,
+  errorIn,
+  refusedLine,
+  remaining,
+  withEdit,
+  withoutWritten,
+  type ObjectEdit,
+} from "@/model/object-edits"
 
 const edit = (name: string, text: string): ObjectEdit => ({
   key: name,
@@ -19,7 +27,28 @@ test("an object typed back to what it was is no change", () => {
 
 test("an apply refused part way leaves the edits it did not write", () => {
   const edits = withEdit(withEdit({}, edit("one", "a: 2\n")), edit("two", "a: 2\n"))
-  expect(Object.keys(remaining(edits, [{ kind: "ConfigMap", name: "one" }]))).toEqual(["two"])
+  const written = { apiVersion: "v1", kind: "ConfigMap", name: "one" }
+  expect(Object.keys(remaining(edits, [written]))).toEqual(["two"])
+  expect(remaining(edits, [{ ...written, apiVersion: "example.com/v1" }])).toEqual(edits)
+})
+
+test("what a person types while an apply runs stays, and starts from what was written", () => {
+  const written = [edit("one", "a: 2\n"), edit("two", "a: 2\n")]
+  const edits = withEdit(withEdit({}, edit("one", "a: 2\n")), edit("two", "a: 3\n"))
+  const left = Object.values(withoutWritten(edits, written))
+  expect(left).toEqual([{ ...edit("two", "a: 3\n"), base: "a: 2\n" }])
+})
+
+test("an edit is sent with what it began from", () => {
+  expect(changesOf([edit("one", "a: 2\n")])).toEqual([
+    {
+      op: "edit",
+      resource: { group: "", version: "v1", resource: "configmaps" },
+      name: "one",
+      yaml: "a: 2\n",
+      base: "a: 1\n",
+    },
+  ])
 })
 
 test("a refusal is shown at its line, or at the field it names", () => {

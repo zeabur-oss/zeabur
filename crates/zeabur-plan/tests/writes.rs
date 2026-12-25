@@ -272,6 +272,7 @@ mod tests {
                 resource: w.resource(),
                 name: "app".to_owned(),
                 yaml: edited.to_string(),
+                base: None,
                 spec_only: false,
             }
         };
@@ -424,6 +425,7 @@ mod tests {
                         },
                         name: "credentials".to_owned(),
                         yaml: edited.to_string(),
+                        base: None,
                         spec_only: false,
                     },
                 )
@@ -448,6 +450,7 @@ mod tests {
                         },
                         name: "settings".to_owned(),
                         yaml: edited.to_string(),
+                        base: None,
                         spec_only: false,
                     },
                 )

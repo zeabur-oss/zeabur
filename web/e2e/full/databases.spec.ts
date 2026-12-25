@@ -202,7 +202,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         .getByRole("link", { name: new RegExp(`\\b${db.kind}\\b`) })
         .first()
         .click()
-      const yaml = developer.getByRole("textbox", { name: `YAML of ${db.name}` })
+      const yaml = developer.getByRole("textbox", { name: `YAML of ${db.kind}/${db.name}` })
       await expect(yaml).toContainText(`kind: ${db.kind}`)
       await developer.goto(databasePage(db.path, db.name))
     })

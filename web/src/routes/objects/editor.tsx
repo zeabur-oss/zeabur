@@ -108,7 +108,7 @@ export function ObjectEditor(shown: Shown) {
               known={known}
               placed={placed}
               object={object.data}
-              editable={gates.edit.open && isEditable(object.data, placed, address)}
+              editable={gates.edit.open && isEditable(object.data, placed)}
               gate={gates.edit}
               onEditor={onEditor}
             />
@@ -121,11 +121,8 @@ export function ObjectEditor(shown: Shown) {
 }
 
 /** A tool or a controller would write the object back. */
-const isEditable = (
-  { provenance }: Schemas.ObjectDocument,
-  placed: Placed | undefined,
-  { resource }: ObjectAddress,
-) => !provenance.tool && !placed?.madeBy && !readOnlyResources.has(resource)
+const isEditable = ({ provenance, resource }: Schemas.ObjectDocument, placed: Placed | undefined) =>
+  !provenance.tool && !placed?.madeBy && !readOnlyResources.has(resource)
 
 function Header({
   shown: { project, address, placement, root },
@@ -303,7 +300,8 @@ function Yaml({
   const marks = useMemo(() => marksOf(t, problems, refused), [t, problems, refused])
   const editOf = (text: string): ObjectEdit => ({
     key: objectKey,
-    address,
+    // The link may name the kind.
+    address: { ...address, resource: object.resource },
     apiVersion,
     ref,
     base,

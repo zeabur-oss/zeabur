@@ -403,6 +403,11 @@ pub enum Change {
         name: String,
         /// The edited object, YAML (JSON is YAML too).
         yaml: String,
+        /// The object as it was read when the edit began. What changed since stays, and the plan
+        /// is refused (`changed_since`) where that is a field the edit changes too. Without it,
+        /// the copy replaces the object as it is now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
         /// Take only `spec` from the copy, merged into the object's spec as a JSON merge patch
         /// (RFC 7386: a null removes a field), and keep the rest of the object, its metadata too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]

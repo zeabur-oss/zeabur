@@ -188,10 +188,11 @@ export function describe(
             : t("confirm.alsoAffects", names),
       ),
     )
+  const risk = riskOf(t, plan.risk, ask, named)
   return {
     consequence: consequenceOf(t, plan.risk, ask),
-    risk: riskOf(t, plan.risk, ask, named),
-    lines,
+    risk,
+    lines: [...new Set(lines)].filter((line) => !risk?.includes(line)),
     more,
     action: actionOf(t, ask, plan.risk),
     said,
