@@ -30,7 +30,7 @@
 //! [docker-valkey]: https://github.com/valkey-io/valkey-container
 //! [docker-rabbitmq]: https://github.com/docker-library/rabbitmq
 
-use zeabur_graph::OwnerGraph;
+use zeabur_graph::{OwnerGraph, created_by_claim_template};
 use zeabur_model::{
     Citation, Container, Fix, FixKind, FixValues, Gap, Message, MountCategory, Project,
     ResourceKind, Service, Severity, WorkloadKind, WorkloadRef, starting,
@@ -341,7 +341,7 @@ fn claims_at<'a>(
         .map(|r| r.name.as_str())
         .filter(|name| {
             mounted.iter().any(|claim| {
-                name == claim || name.starts_with(&format!("{claim}-{}-", workload.name))
+                name == claim || created_by_claim_template(name, claim, &workload.name)
             })
         })
         .collect()
@@ -496,6 +496,23 @@ mod tests {
         assert_eq!(
             store[0].message.key,
             "gap.databaseWithoutOperator.dragonfly"
+        );
+    }
+
+    #[test]
+    fn another_disk_of_the_database_with_a_backup_does_not_count_for_its_data() {
+        let mut project = on_a_volume("postgres:17", &serde_json::json!({}));
+        let mut cache = project
+            .resources
+            .iter()
+            .find(|r| r.name == "data-db-0")
+            .unwrap()
+            .clone();
+        cache.name = "data-db-cache".to_owned();
+        project.resources.push(cache);
+        assert_eq!(
+            databases_without_operator(&project, &["data-db-0"]).len(),
+            1
         );
     }
 

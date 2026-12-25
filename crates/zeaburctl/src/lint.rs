@@ -17,6 +17,7 @@ use futures_util::StreamExt as _;
 use serde::Serialize;
 use zeabur_api::gaps::GapList;
 use zeabur_api::views::{ProjectDocument, ProjectList};
+use zeabur_core::dns::is_dns_label;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_model::{Diagnosis, DiagnosisSeverity, Gap, Severity};
 
@@ -174,7 +175,7 @@ impl Report {
     /// The most serious findings first, [`MAX_FINDINGS`] at most.
     fn bound(&mut self) {
         self.findings.sort_by_key(|f| f.level);
-        self.omitted = self.findings.len().saturating_sub(MAX_FINDINGS);
+        self.omitted += self.findings.len().saturating_sub(MAX_FINDINGS);
         self.findings.truncate(MAX_FINDINGS);
     }
 
@@ -262,12 +263,17 @@ pub(crate) async fn run(args: &LintArgs, format: Format) -> Result<ExitCode, Fai
 async fn lint(api: &InProcess, namespace: Option<&str>) -> Result<Report, Failure> {
     let mut report = Report::default();
     let namespaces = if let Some(name) = namespace {
+        if !is_dns_label(name) {
+            return Err(Failure::failed(format!(
+                "{name:?} is not the name of a namespace."
+            )));
+        }
         vec![name.to_owned()]
     } else {
         readable(api).await?
     };
-    let cluster = api.get("/api/v1/cluster/gaps");
-    let each = futures_util::stream::iter(namespaces)
+    report.gaps(None, api.get("/api/v1/cluster/gaps").await);
+    let mut each = futures_util::stream::iter(namespaces)
         .map(async |name| {
             let (document, gaps) = (
                 format!("/api/v1/projects/{name}"),
@@ -276,27 +282,27 @@ async fn lint(api: &InProcess, namespace: Option<&str>) -> Result<Report, Failur
             let read = tokio::join!(api.get(&document), api.get(&gaps));
             (name, read)
         })
-        .buffered(NAMESPACE_READS)
-        .collect::<Vec<_>>();
-    let (cluster, each) = tokio::join!(cluster, each);
-    for (name, (document, gaps)) in each {
+        .buffered(NAMESPACE_READS);
+    // Each document is dropped before the next ones are read: a cluster can have many large ones.
+    while let Some((name, (document, gaps))) = each.next().await {
         // The person named this one, so there is nothing to report without it.
-        if namespace.is_some() {
+        if namespace.is_some()
+            && let Err(problem) = &gaps
+        {
             // The lists of a namespace that does not exist are empty; the gaps read it by name.
-            if matches!(&gaps, Err(problem) if problem.kind == Kind::NotFound) {
+            if problem.kind == Kind::NotFound {
                 return Err(Failure::failed(format!(
                     "The cluster has no namespace {name}."
                 )));
             }
-            if let Err(problem) = &document {
+            if document.is_err() {
                 return Err(examine_failure(problem));
             }
         }
         report.diagnoses(&name, document);
         report.gaps(Some(&name), gaps);
+        report.bound();
     }
-    report.gaps(None, cluster);
-    report.bound();
     Ok(report)
 }
 
@@ -474,6 +480,30 @@ mod tests {
         assert_eq!(failure.kind, failure::Kind::NeedsInput, "{failure:?}");
         let failure = lint(&api(&cluster), Some("shop")).await.unwrap_err();
         assert_eq!(failure.kind, failure::Kind::CannotCheck, "{failure:?}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_list_of_claims_keeps_the_other_findings() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("persistentvolumeclaims".to_owned());
+        });
+        let report = lint(&api(&cluster), Some("shop")).await.unwrap();
+        assert_ne!(rules(&report), [""; 0], "{report:#?}");
+        assert!(
+            report
+                .skipped
+                .iter()
+                .any(|s| s.refused && s.reason.contains("persistentvolumeclaims")),
+            "{report:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_name_that_no_namespace_can_have_is_refused_before_a_read() {
+        let failure = lint(&api(&cluster()), Some("shop?a=b")).await.unwrap_err();
+        assert_eq!(failure.kind, failure::Kind::Failed, "{failure:?}");
     }
 
     #[tokio::test]

@@ -156,7 +156,7 @@ The JSON output has these fields:
 | `3` | The command can't connect to the cluster, or a read failed |
 | `4` | You can't list namespaces, and named none |
 
-A failing service takes precedence over warnings, which take precedence over reads that failed. Reads that the cluster forbids are in `skipped` and don't affect the exit code.
+A failing service takes precedence over warnings, which take precedence over reads that failed. Reads that the cluster forbids are in `skipped` and don't affect the exit code, unless you name a namespace and can read nothing in it: then it is `3`.
 
 ## `up`
 

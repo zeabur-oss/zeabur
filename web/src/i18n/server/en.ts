@@ -601,9 +601,9 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `Make ${p.endpoint ?? ""}'s selector match ${p.service ?? ""}'s labels, or point the route at ${p.service ?? ""}'s own private address.`,
   "sentence.gap.databaseWithoutOperator.s3": (p: P) =>
-    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} gives a database S3 backups, replicas and automatic failover. The new database starts empty, so export the data and import it there.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
+    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} supports S3 backups, and failover between replicas. The new database starts empty, so export the data and import it there.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
   "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
-    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} runs Dragonfly with snapshots on a disk, replicas and automatic failover. Redis clients can connect to it. The new database starts empty, so copy over the data you need.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
+    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} runs Dragonfly, with snapshots on a disk and failover between replicas if you turn them on. Redis clients can connect to it. The new database starts empty, so copy over the data you need.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which is on no volume; it's lost whenever the replica is replaced.`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>
