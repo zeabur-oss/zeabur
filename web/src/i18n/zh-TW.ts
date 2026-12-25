@@ -1548,7 +1548,7 @@ export const zhTW: Messages = {
   "disk.option.copiesHint": (n) =>
     `一台故障時仍可使用。寫入較慢，占用${n === undefined ? "數倍" : ` ${n} 倍`}空間`,
   "disk.option.copiesAgain": (n) =>
-    `每個副本的資料再多存幾份。寫入較慢，占用${n === undefined ? "數倍" : ` ${n} 倍`}空間`,
+    `每個副本的資料各存${n === undefined ? "多份" : ` ${n} 份`}。寫入較慢，占用${n === undefined ? "數倍" : ` ${n} 倍`}空間`,
   "disk.option.one": "只存在一台伺服器",
   "disk.option.oneHint": "讀寫最快，只占一份空間。那台伺服器故障時無法使用",
   "disk.option.each": "每個副本只存在自己的伺服器",
@@ -5615,6 +5615,7 @@ export const zhTW: Messages = {
   "files.takenNames": (names, more) =>
     more > 0 ? `${names.join("、")}，還有 ${more} 個` : names.join("、"),
   "files.replaceForever": "取代後，原本的內容無法還原。",
+  "files.replaceFolder": "要取代資料夾，請先刪除原本的資料夾。",
   "files.skip": "略過",
   "files.keepBoth": "保留兩者",
   "files.replace": "取代",
@@ -5673,8 +5674,8 @@ export const zhTW: Messages = {
   "files.refusedRbac":
     "檔案透過 pods/exec 讀寫，和終端機需要的權限相同。叢集管理員可以只在此專案中授予：",
   "files.roleLabel": "Role 與 RoleBinding",
-  "files.noToolsTitle": "此映像檔沒有 tar",
-  "files.noToolsBody": "檔案的讀寫和 kubectl cp 一樣透過 tar，而 distroless 映像檔不含 tar。",
+  "files.noToolsTitle": "無法顯示這個映像檔的檔案",
+  "files.noToolsBody": "映像檔裡沒有用來讀寫檔案的 tar。",
   "files.addDebugBody":
     "可以在此副本加入除錯容器（busybox）來讀取副本的磁碟區，但無法讀取映像檔本身的檔案。除錯容器會保留到副本替換為止。",
   "files.addDebug": "加入除錯容器",
