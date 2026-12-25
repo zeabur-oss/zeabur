@@ -21,5 +21,10 @@ export function useCopied() {
     setCopied(true)
     window.setTimeout(() => setCopied(false), 1500)
   }
-  return { copied, copy: (text: string) => copyText(text, mark) }
+  const copy = (text: string, onCopied?: () => void) =>
+    copyText(text, () => {
+      mark()
+      onCopied?.()
+    })
+  return { copied, copy }
 }

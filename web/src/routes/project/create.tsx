@@ -6,27 +6,20 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
-import CheckIcon from "~icons/ph/check"
 import PlusIcon from "~icons/ph/plus"
-import WarningFillIcon from "~icons/ph/warning-fill"
-import XIcon from "~icons/ph/x"
 
-import type { Problem as ProblemBody, Schemas } from "@/api/client"
+import type { Schemas } from "@/api/client"
 import { creatableQuery } from "@/api/queries"
 import { Hint } from "@/components/bits"
 import { usePlanner } from "@/components/plan/planner"
-import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import type { LineMark, YamlEditorHandle } from "@/components/yaml-editor"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { check, creates, documentsOf, lineOf, type Found, type YamlDocument } from "@/model/create"
-import { cleanupOf } from "@/model/undo"
 import { dropHandoff, handedOff } from "@/lib/adding"
 import { appended, offered, templateOf } from "@/model/templates"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Dialog, DialogContent, DialogTitle } from "@zeabur-oss/design-system/components/dialog"
 import {
   Menu,
   MenuContent,
@@ -92,9 +85,6 @@ export function CreatePage() {
   const editor = useRef<YamlEditorHandle | undefined>(undefined)
   const jump = (line: number) => editor.current?.jump(line)
   const [reviewed, setReviewed] = useState<string | undefined>(undefined)
-  const [partial, setPartial] = useState<
-    { problem: ProblemBody; targets: Schemas.PlanTarget[] } | undefined
-  >(undefined)
   const toObjects = () => void navigate({ to: "/projects/$project/objects", params: { project } })
   const lineAt = (at: Schemas.ProblemAt) => {
     const doc = docs[at.change]
@@ -103,7 +93,6 @@ export function CreatePage() {
   }
   const planner = usePlanner(project, toObjects, true, {
     where: (at) => whereOf(t, at, lineAt(at)),
-    onPartial: (problem, targets) => setPartial({ problem, targets }),
   })
   const refusedAt = reviewed === text ? planner.refusal?.at : undefined
   const refusedLine = refusedAt ? lineAt(refusedAt) : undefined
@@ -189,21 +178,6 @@ export function CreatePage() {
         </div>
       </PageColumn>
       {planner.dialog}
-      {partial ? (
-        <Partial
-          problem={partial.problem}
-          targets={partial.targets}
-          ordered={docs}
-          onKeep={() => {
-            setPartial(undefined)
-            toObjects()
-          }}
-          onDelete={(changes) => {
-            setPartial(undefined)
-            planner.plan({ title: t("create.cleanupTitle", changes.length), changes })
-          }}
-        />
-      ) : null}
     </div>
   )
 }
@@ -328,95 +302,5 @@ function Order({
         })}
       </ol>
     </aside>
-  )
-}
-
-/** A create refused part way: what was created, what was refused, what was not tried. */
-function Partial({
-  targets,
-  problem,
-  ordered,
-  onKeep,
-  onDelete,
-}: {
-  problem: ProblemBody
-  targets: Schemas.PlanTarget[]
-  ordered: YamlDocument[]
-  onKeep: () => void
-  onDelete: (changes: Schemas.Change[]) => void
-}) {
-  const t = useT()
-  const applied = problem.applied ?? []
-  const refused = problem.at?.change
-  const created = (d: YamlDocument) => applied.some((a) => a.kind === d.kind && a.name === d.name)
-  const deletes = cleanupOf(applied, targets)
-  return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onKeep())}>
-      <DialogContent variant="wide" aria-describedby={undefined}>
-        <div className="flex items-center gap-2 border-b px-5 py-3">
-          <div className="min-w-0 flex-1 truncate">
-            <DialogTitle>{t("create.partialTitle", applied.length, ordered.length)}</DialogTitle>
-          </div>
-          <Button variant="ghost" size="icon-sm" aria-label={t("common.close")} onClick={onKeep}>
-            <XIcon aria-hidden="true" />
-          </Button>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
-          <Alert variant="warn" role="note">
-            <WarningFillIcon aria-hidden="true" />
-            <AlertDescription>{t("create.noTransaction")}</AlertDescription>
-          </Alert>
-          <ol className="flex flex-col rounded-xl border bg-card">
-            {ordered.map((d) => {
-              const mark = created(d) ? "ok" : d.index === refused ? "fail" : "idle"
-              return (
-                <li
-                  key={d.index}
-                  className="flex items-center gap-3 border-b px-4 py-2 text-sm last:border-b-0"
-                >
-                  {mark === "ok" ? (
-                    <CheckIcon aria-hidden="true" className="size-4 text-ok" />
-                  ) : mark === "fail" ? (
-                    <XIcon aria-hidden="true" className="size-4 text-fail" />
-                  ) : (
-                    <span className="flex size-4 items-center justify-center" aria-hidden="true">
-                      <StatusDot health="idle" />
-                    </span>
-                  )}
-                  <span className="w-40 shrink-0" translate="no">
-                    {d.kind}
-                  </span>
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1 truncate font-mono text-xs",
-                      mark === "idle" && "text-muted-foreground",
-                    )}
-                    translate="no"
-                  >
-                    {d.name}
-                  </span>
-                  {mark === "idle" ? (
-                    <span className="type-meta text-muted-foreground">
-                      {t("create.notAttempted")}
-                    </span>
-                  ) : null}
-                </li>
-              )
-            })}
-          </ol>
-          <Problem problem={problem} />
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3">
-          <Button variant="ghost" size="sm" onClick={onKeep}>
-            {t("create.keep")}
-          </Button>
-          {deletes.length > 0 ? (
-            <Button variant="destructive" size="sm" onClick={() => onDelete(deletes)}>
-              {t("create.deleteCreated", deletes.length)}
-            </Button>
-          ) : null}
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }

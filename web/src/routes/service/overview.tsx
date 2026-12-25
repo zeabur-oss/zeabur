@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import ArrowLeftIcon from "~icons/ph/arrow-left"
-import ArrowRightIcon from "~icons/ph/arrow-right"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
@@ -15,16 +13,13 @@ import {
   OverviewFact,
   OverviewFacts,
 } from "@/components/overview-card"
-import { ServiceIcon } from "@/components/service-icon"
 import { SignInFacts } from "@/components/sign-in"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
-import { serviceLink } from "@/lib/place"
 import { alertsFor, folded } from "@/model/alerts"
-import { isDomainEdge, neighboursOf, otherEnd, type Edge } from "@/model/connections"
-import { edgeText } from "@/model/evidence"
+import type { Edge } from "@/model/connections"
 import { wentBack } from "@/model/recent"
 import { hasUsage, templateAmounts } from "@/model/usage"
 import { ownerChain, ownerName, type Owner } from "@/model/owners"
@@ -44,6 +39,7 @@ import { Group } from "@/components/group"
 import { ScalingFact } from "@/routes/service/event-scaling"
 import { LogTail } from "@/routes/service/log-tail"
 import { useRecentHistory } from "@/routes/service/recent-history"
+import { RelatedFacts } from "@/routes/service/related"
 import { useReleaseWords } from "@/routes/service/release-words"
 import { ServiceHistory, UsageFacts } from "@/routes/service/service-history"
 import { useStanding } from "@/routes/service/standing"
@@ -53,7 +49,7 @@ import { VulnerabilityFact } from "@/routes/service/vulnerabilities"
 
 type OnTab = (place: ServicePlace, pod?: string) => void
 
-/** How the service stands and is reached, what happened to it lately, and what it works with. */
+/** How the service stands and is reached, what happened to it lately. */
 export function OverviewTab({
   project,
   service,
@@ -72,11 +68,7 @@ export function OverviewTab({
   onTab: OnTab
 }) {
   const runsOn = hasUsage(service)
-  const { rollout, trace, said, problems, ofDomains, unreached } = useStanding(
-    project,
-    service,
-    events,
-  )
+  const { rollout, trace, said, problems, ofDomains } = useStanding(project, service, events)
   const task = isTask(service.kind)
   const recent = useRecentHistory(
     project,
@@ -94,7 +86,6 @@ export function OverviewTab({
           rollout={rollout}
           routes={trace.data?.routes ?? []}
           problems={problems}
-          domainTrouble={ofDomains.size + unreached.size > 0}
           onTab={onTab}
         />
         <OverviewFacts>
@@ -119,6 +110,7 @@ export function OverviewTab({
             />
           ) : null}
           <ScalingFact project={project} service={service} />
+          <RelatedFacts project={project} service={service} services={services} edges={edges} />
           <SignInFacts project={project} service={service} />
           <VulnerabilityFact project={project} service={service} />
           <CreatedBy project={project} service={service} />
@@ -132,7 +124,6 @@ export function OverviewTab({
         <RecentRuns project={project} service={service} onAll={() => onTab("deployments")} />
       ) : null}
       <Alerts project={project} service={service} />
-      <Related project={project} service={service} services={services} edges={edges} />
     </div>
   )
 }
@@ -283,61 +274,6 @@ function Alerts({ project, service }: { project: string; service: Service }) {
         <AlertList alerts={alerts} limit={ALERTS_SHOWN} />
         <RecentNote />
       </div>
-    </Group>
-  )
-}
-
-function Related({
-  project,
-  service,
-  services,
-  edges,
-}: {
-  project: string
-  service: Service
-  services: Service[]
-  edges: Edge[]
-}) {
-  const t = useT()
-  const between = edges.filter((e) => !isDomainEdge(e))
-  const { upstream, downstream } = neighboursOf(between, service)
-  if (upstream.length + downstream.length === 0) return null
-  const row = (edge: Edge, direction: "out" | "in") => {
-    const { id: otherId, service: other } = otherEnd(edge, direction, services)
-    const DirectionIcon = direction === "out" ? ArrowRightIcon : ArrowLeftIcon
-    return (
-      <div key={edge.id} className="flex items-center gap-2.5 min-h-12 px-4 py-2.5 text-sm">
-        <DirectionIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        {other ? (
-          <Link
-            {...serviceLink(project, other)}
-            className="flex shrink-0 items-center gap-2 font-medium hover:underline"
-            translate="no"
-          >
-            <ServiceIcon service={other} size="sm" />
-            {other.name}
-          </Link>
-        ) : (
-          <span className="shrink-0 font-mono text-xs" translate="no">
-            {otherId}
-          </span>
-        )}
-        <span
-          className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-          title={edgeText(edge, t)}
-        >
-          {edgeText(edge, t)}
-        </span>
-        {edge.inferred ? (
-          <span className="shrink-0 type-meta text-muted-foreground">{t("edge.inferred")}</span>
-        ) : null}
-      </div>
-    )
-  }
-  return (
-    <Group id="related" title={t("connections.title")}>
-      {downstream.map((e) => row(e, "out"))}
-      {upstream.map((e) => row(e, "in"))}
     </Group>
   )
 }

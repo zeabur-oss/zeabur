@@ -7,6 +7,7 @@ import {
   backupCron,
   backupTimeOf,
   clockMinute,
+  clocksChange,
   DEFAULT_TIME,
   shiftTime,
   timeWords,
@@ -49,6 +50,13 @@ describe("backup times", () => {
     expect(timeWords(t, DEFAULT_TIME, taipei)).toBe("Every day at 11:00 (03:00 UTC)")
     expect(timeWords(t, DEFAULT_TIME, 0)).toBe("Every day at 03:00 (UTC)")
     expect(timeWords(translator(zhTW), sunday, taipei)).toBe("每週一 01:00（UTC 週日 17:00）")
+  })
+
+  test("clocks change where January and July have different offsets", () => {
+    const now = new Date(2026, 11, 25)
+    const summer = (date?: Date) => (date?.getMonth() === 6 ? newYork + 60 : newYork)
+    expect(clocksChange(now, summer)).toBe(true)
+    expect(clocksChange(now, () => taipei)).toBe(false)
   })
 
   test("a time input's value is minutes past midnight", () => {

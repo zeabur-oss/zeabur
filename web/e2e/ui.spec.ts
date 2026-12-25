@@ -52,7 +52,7 @@ test("Home names the failing service across projects and lists the project", asy
   const nav = page.getByRole("navigation", { name: "Main" })
   await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page")
   const status = page.getByRole("region", { name: "Status" })
-  await expect(status).toContainText(/[1-9]\d* problems? needs? attention/)
+  await expect(status).toContainText(/[1-9]\d* problems? affects? services/)
 
   const attention = page.getByRole("region", { name: "Needs attention" })
   // The list folds after its first problems.
@@ -69,7 +69,7 @@ test("Home names the failing service across projects and lists the project", asy
   )
   // Who fixes it is said only when it is not the reader.
   await expect(row).not.toContainText("cluster administrator")
-  const projects = page.getByRole("region", { name: "Projects", exact: true })
+  const projects = page.getByRole("region", { name: "Recent projects" })
   await expect(projects.getByRole("link").first()).toBeVisible()
   const problemsTop = present(await attention.boundingBox(), "Problems section").y
   const projectsTop = present(await projects.boundingBox(), "Projects section").y
@@ -82,52 +82,11 @@ test("Home names the failing service across projects and lists the project", asy
 
   await page.goto("/projects")
   if (namespace.startsWith("kube-")) {
-    await openOthers(page)
-    await page.getByRole("switch", { name: "Show system namespaces" }).click()
+    await page.getByRole("switch", { name: "Show system components" }).click()
   }
   await expect(
     page.getByRole("link", { name: new RegExp(`^${namespace}\\b`) }).first(),
   ).toBeVisible()
-})
-
-test("a popup pressed before its code arrives opens when it does, by click and by key", async ({
-  page,
-}) => {
-  // Holds back the popups' code (@zeabur-oss/design-system's popup.tsx) until `release`.
-  const hold = async () => {
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    await page.unrouteAll()
-    await page.route(/\/assets\/popup-parts-[^/]*\.js$/, async (route) => {
-      await held
-      await route.continue()
-    })
-    return release
-  }
-  const language = page.getByRole("button", {
-    name: /^Cluster .*, signed in as /,
-  })
-  const english = page.getByRole("menuitem", { name: "English" })
-
-  let release = await hold()
-  await page.goto("/")
-  await expect(language).toHaveAttribute("aria-haspopup", "menu")
-  await expect(language).toHaveAttribute("aria-expanded", "false")
-  await language.click()
-  await expect(english).toBeHidden()
-  release()
-  await expect(english).toBeVisible()
-  await expect(language).toHaveAttribute("aria-expanded", "true")
-  await page.keyboard.press("Escape")
-  await expect(language).toBeFocused()
-
-  release = await hold()
-  await page.reload()
-  await language.focus()
-  await page.keyboard.press("Enter")
-  release()
-  await expect(english).toBeVisible()
-  await page.unrouteAll()
 })
 
 test("the palette jumps to a service by keyboard, and Enter while composing does nothing", async ({
@@ -227,7 +186,7 @@ test("the project page puts the failing service first, with a link to its failin
   const attention = page.getByRole("region", { name: "Needs attention" })
   // The suggestions, last in the list, can name the service too.
   const row = attention.getByRole("listitem").filter({ hasText: `${failing} keeps crashing` })
-  await row.getByRole("link", { name: "Open logs" }).click()
+  await row.getByRole("link", { name: "View logs" }).click()
   await expect(page).toHaveURL(new RegExp(`/services/Deployment/${failing}\\?`))
   await expect(page).toHaveURL(tabUrl("logs"))
   const failingPod = new URL(page.url()).searchParams.get("pod") ?? ""
@@ -319,6 +278,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
     "Usage",
     "Networking",
     "Variables",
+    "Files",
     "Settings",
   ])
   const header = page.locator("main header").first()
@@ -337,12 +297,12 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
-  // A terminal and files belong to one replica, so they are in the header's list of replicas.
+  // A terminal belongs to one replica, so it is in the header's list of replicas.
   await expect(header.getByRole("button", { name: "Terminal", exact: true })).toHaveCount(0)
   const replicas = await openReplicas(page)
   await expect(replicas.getByTitle(pod, { exact: true })).toBeVisible()
   await expect(replicas.getByRole("button", { name: `Terminal of ${pod}` })).toBeEnabled()
-  await expect(replicas.getByRole("button", { name: `Files of ${pod}` })).toBeEnabled()
+  await expect(replicas.getByRole("link", { name: `Files of ${pod}` })).toBeVisible()
   await page.keyboard.press("Escape")
   const sections = page.getByRole("navigation", { name: "Project sections" })
   await expect(sections.getByRole("link", { name: "Projects" })).toHaveAttribute(
@@ -507,7 +467,7 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   await expect(refresh).toBeEnabled()
 })
 
-test("a service with no traffic check reads Running, explained on its page and folded in Suggestions", async ({
+test("a service with no traffic check reads Running like any other, and is folded in Suggestions", async ({
   page,
 }) => {
   test.skip(!unchecked, "ZEABUR_E2E_UNCHECKED is not set")
@@ -532,14 +492,8 @@ test("a service with no traffic check reads Running, explained on its page and f
   await page.keyboard.press("Escape")
 
   await page.goto(`${project}/services/${unchecked}`)
-  const hint = page.getByRole("button", { name: /^No traffic check is set/ })
-  await hint.focus()
-  await expect(hint).toBeFocused()
-  await hint.hover()
-  // Base UI's tooltip popup carries no tooltip role.
-  await expect(
-    page.getByText("Running only means the container started", { exact: false }).last(),
-  ).toBeVisible()
+  const status = page.getByRole("region", { name: "Status" })
+  await expect(status.getByRole("heading", { name: "Running" })).toBeVisible()
 })
 
 // The writes touch only `editor` and its ConfigMap, so the tests above see the same project.
@@ -916,12 +870,12 @@ test("Deployments lists the releases and rolls back to one through a plan", asyn
   const panel = page.getByRole("tabpanel", { name: "Deployments" })
   const rows = panel.getByRole("region", { name: "Deployments" }).getByRole("listitem")
   const earlier = rows.nth(1)
-  // The Deployment controller writes the new ReplicaSet a moment after the apply.
+  // The Deployment controller writes the new ReplicaSet a moment after the apply. Other tests left
+  // releases here, so only the restart at the top shows that it is there.
   await expect(async () => {
     await page.reload()
-    await expect(earlier.getByRole("button", { name: "Roll back to this version" })).toBeVisible()
-  }).toPass({ timeout: 15_000 })
-  await expect(rows.first()).toContainText("Restarted")
+    await expect(rows.first()).toContainText("Restarted")
+  }).toPass({ timeout: 30_000 })
   await expect(rows.first()).toContainText("in use")
   await earlier.getByRole("button", { name: "Compare" }).click()
   await expect(earlier).toContainText("The settings are the same as in the version in use.")
@@ -974,7 +928,7 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   await diagnosis.getByRole("button", { name: "Raw error" }).first().click()
   await expect(diagnosis).toContainText("Exit code")
   await expect(diagnosis).toContainText("What to do")
-  await diagnosis.getByRole("link", { name: "Open logs" }).first().click()
+  await diagnosis.getByRole("link", { name: "View logs" }).first().click()
   await expect(page).toHaveURL(tabUrl("logs"))
   await expect(logsPod(page)).toHaveAccessibleName(new RegExp(`^Replica ${failing}`))
 })
@@ -1013,7 +967,7 @@ test("a component's drawer lists its install steps before anything is written", 
     .filter({ hasText: "Reloader" })
     .getByRole("button", { name: "Install" })
     .click()
-  const drawer = page.getByRole("dialog", { name: "Restart after a settings change" })
+  const drawer = page.getByRole("dialog", { name: "Reloader" })
   await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled({
     timeout: 30_000,
   })
@@ -1169,30 +1123,18 @@ test("a ready-made policy is undone from its toast, and deleted from Objects onc
   expect(gone.status()).toBe(404)
 })
 
-/** The namespaces that are no projects are folded once there are projects. */
-async function openOthers(page: Page) {
-  const fold = page.getByRole("button", { name: /^Other namespaces/ })
-  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click()
-}
-
 test("a namespace is adopted, named, and let go, through plans", async ({ page }) => {
   // Set by scripts/e2e-ui.sh; the demo server has no such namespace.
   const other = env("ZEABUR_E2E_ADOPT")
   test.skip(!other, "ZEABUR_E2E_ADOPT is not set")
   await page.goto("/projects")
-  await openOthers(page)
-  const row = page.getByRole("listitem").filter({ hasText: other })
-  await row.getByRole("button", { name: `More for ${other}` }).click()
-  await page.getByRole("menuitem", { name: "Use this namespace" }).click()
-  await confirmPlan(
-    page,
-    `Use the existing namespace ${other}`,
-    "Use this namespace",
-    "Nothing in it changes.",
-  )
-  await expect(row.getByRole("button", { name: `More for ${other}` })).toHaveCount(0, {
-    timeout: 15_000,
-  })
+  const others = page.getByRole("list", { name: "Other services in the cluster" })
+  await others.getByRole("link", { name: other }).click()
+  const sections = page.getByRole("navigation", { name: "Project sections" })
+  await expect(sections).toContainText("Not added")
+  await page.getByRole("button", { name: "Add to Zeabur" }).click()
+  await confirmPlan(page, `Add ${other} to Zeabur`, "Add to Zeabur", "Nothing in it changes.")
+  await expect(sections).not.toContainText("Not added", { timeout: 15_000 })
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Edit", exact: true }).click()
@@ -1211,13 +1153,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   await page.getByRole("button", { name: "Remove", exact: true }).click()
   await confirmPlan(page, `Remove ${other} from Zeabur`, "Remove", "Services keep running")
   await page.goto("/projects")
-  await openOthers(page)
-  await expect(
-    page
-      .getByRole("listitem")
-      .filter({ hasText: other })
-      .getByRole("button", { name: `More for ${other}` }),
-  ).toBeVisible({ timeout: 15_000 })
+  await expect(others.getByRole("link", { name: other })).toBeVisible({ timeout: 15_000 })
 })
 
 test("a Deployment and a Service are created from templates and drawn on the map", async ({

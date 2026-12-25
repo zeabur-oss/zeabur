@@ -196,7 +196,7 @@ KUBECONFIG="$token_config" kubectl -n "$project" port-forward svc/token-web 1808
 connect=$!
 answered=
 for _ in $(seq 30); do
-  if curl -fsS http://127.0.0.1:18080/ 2>/dev/null | rg -q '^Hostname: token-web-'; then answered=1; break; fi
+  if curl --max-time 10 -fsS http://127.0.0.1:18080/ 2>/dev/null | rg -q '^Hostname: token-web-'; then answered=1; break; fi
   sleep 1
 done
 kill "$connect"
@@ -221,13 +221,13 @@ YAML
   wait_for "$project" kubectl -n "$project" wait --for=create deployment/token-up --timeout=60s
   wait_for "$project" kubectl -n "$project" rollout status deployment/token-up --timeout=900s
   kubectl -n "$project" delete deployment/token-up service/token-up builds.builder.zeabur.com/token-up \
-    --ignore-not-found --wait >/dev/null
+    --ignore-not-found --timeout=180s >/dev/null
   # A deploy from Git with the token's kubeconfig only, as docs/deploy/kubectl.mdx teaches.
   "$root/scripts/e2e-git.sh" "$project" "$token_config"
 fi
-kubectl -n "$project" delete deployment/token-probe secret/token-probe deployment/token-web service/token-web --wait >/dev/null
-kubectl delete rolebindings,clusterrolebindings -A -l "zeabur.com/api-token=$token_name" --wait >/dev/null
-kubectl -n zeabur-api-tokens delete serviceaccount "$token_name" --wait >/dev/null
+kubectl -n "$project" delete deployment/token-probe secret/token-probe deployment/token-web service/token-web --timeout=180s >/dev/null
+kubectl delete rolebindings,clusterrolebindings -A -l "zeabur.com/api-token=$token_name" --timeout=60s >/dev/null
+kubectl -n zeabur-api-tokens delete serviceaccount "$token_name" --timeout=60s >/dev/null
 rm -f "$token_config"
 echo "API token: Developer work and zeaburctl in its project, refused elsewhere"
 
@@ -298,7 +298,7 @@ wait_for "$namespace" helm uninstall zeabur -n "$namespace" --wait --timeout=180
 wait_for "$namespace" kubectl delete namespace "$namespace" --wait --timeout=180s
 wait_for zeabur-terminals kubectl wait --for=delete namespace/zeabur-terminals --timeout=180s
 wait_for zeabur-api-tokens kubectl wait --for=delete namespace/zeabur-api-tokens --timeout=180s
-kubectl delete rolebindings,clusterrolebindings -A -l app.kubernetes.io/managed-by=zeabur,zeabur.com/member --wait
+kubectl delete rolebindings,clusterrolebindings -A -l app.kubernetes.io/managed-by=zeabur,zeabur.com/member --timeout=60s
 # The chart keeps the S3 destinations' namespace on purpose; the project's name is the person's.
 wait_for zeabur-s3-destinations kubectl delete namespace zeabur-s3-destinations --wait --timeout=180s
 kubectl annotate namespace "$project" zeabur.com/display-name-

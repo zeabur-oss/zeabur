@@ -23,16 +23,20 @@
   --grid-template-columns-server-meters: auto minmax(0, 1fr) auto;
   --grid-template-columns-server-list: minmax(0, 1.4fr) minmax(0, 1.4fr) repeat(3, minmax(0, 1fr))
     4rem;
+  --grid-template-columns-home-server: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 5fr) minmax(0, 5fr);
   --grid-template-columns-server-services: minmax(0, 2fr) minmax(0, 2fr) 5rem 5rem;
   --grid-template-columns-server-services-narrow: minmax(0, 1fr) auto;
-  --grid-template-columns-component: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr) 5rem 7.5rem;
+  --grid-template-columns-component: minmax(0, 5fr) minmax(0, 3fr) 5rem 7.5rem;
   --grid-template-columns-project: minmax(0, 5fr) minmax(0, 4fr) 6rem 6rem 7rem;
   --grid-template-columns-project-plain: minmax(0, 5fr) minmax(0, 4fr) 7rem;
   --grid-template-columns-project-phone: minmax(0, 1fr) 4.75rem 3.75rem;
+  --grid-template-columns-other: minmax(0, 1fr) 6rem 6rem 1.25rem;
+  --grid-template-columns-other-phone: minmax(0, 1fr) 4.5rem 4.5rem 1rem;
+  --grid-template-columns-other-plain: minmax(0, 1fr) 1.25rem;
   --grid-template-columns-usage: 11rem minmax(0, 1fr) 5.5rem 3rem 1.25rem;
   --grid-template-columns-usage-phone: minmax(0, 1fr) auto 3rem 1.25rem;
   --grid-template-columns-member: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 2fr) 8rem 4.5rem;
-  --grid-template-columns-person: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 4fr) 3rem;
+  --grid-template-columns-person: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 4fr) 5rem;
   --grid-template-columns-member-phone: minmax(0, 1fr) auto auto;
   --grid-template-columns-invitation-phone: minmax(0, 1fr) auto;
   --grid-template-columns-record: 4rem minmax(0, 1fr) minmax(0, 1fr);
@@ -40,9 +44,13 @@
   --grid-template-columns-dns-record: 7rem minmax(0, 1fr) minmax(0, 1fr);
   --grid-template-columns-drain: minmax(0, 10rem) minmax(0, 1fr);
   --grid-template-columns-evicted: minmax(0, 1fr) auto;
+  --grid-template-columns-request: 0.875rem 4rem 3rem 3.5rem minmax(0, 1fr) 5.5rem;
+  --grid-template-columns-request-dated: 0.875rem 7rem 3rem 3.5rem minmax(0, 1fr) 5.5rem;
+  --grid-template-columns-request-facts: repeat(auto-fill, minmax(10.5rem, 1fr));
   --translate-tooltip: calc(100% + 0.5rem);
   --height-palette: min(60vh, 420px);
   --height-frame: max(60vh, 420px);
+  --grid-template-columns-tiles: repeat(auto-fill, minmax(7rem, 1fr));
   /* A sticky table head's rule, which a collapsed border would leave behind. */
   --shadow-rule: inset 0 -1px 0 var(--color-border);
   --animate-route-progress: route-progress 1.2s ease-in-out infinite;
@@ -61,6 +69,10 @@
    only an unlayered rule overrides its offset. */
 .focus-inset:focus-visible {
   outline-offset: -2px;
+}
+/* The chosen row shows where the keyboard is. */
+[role="grid"][aria-activedescendant]:focus-visible {
+  outline: none;
 }
 /* A hit area of at least 24 by 24 CSS px (WCAG 2.5.8) around a smaller control, centred on it, so
    the layout does not move. */

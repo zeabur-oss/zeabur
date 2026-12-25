@@ -7,6 +7,7 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_api::members::access::{Holder, ProjectRole, baseline_binding, role_binding};
     use zeabur_api::settings::IdentitySettings;
+    use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
     use zeabur_plan::FILLED_AT_APPLY;
@@ -242,19 +243,31 @@ mod tests {
         let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["installed"], true);
-        let names: Vec<_> = body["items"]
+        let names: Vec<_> = body["items"]["items"]
             .as_array()
             .unwrap()
             .iter()
             .map(|m| m["username"].clone())
             .collect();
         assert_eq!(names, [json!("ada"), json!("bob")]);
-        assert_eq!(body["items"][0]["role"], "admin");
-        assert_eq!(body["items"][0]["you"], true);
-        assert_eq!(body["items"][0]["passkeys"].as_array().unwrap().len(), 1);
-        assert_eq!(body["items"][0]["linked"], json!([]));
-        assert_eq!(body["items"][1]["passkeys"].as_array().unwrap().len(), 2);
-        assert_eq!(body["items"][1]["sessions"], 1);
+        assert_eq!(body["items"]["items"][0]["role"], "admin");
+        assert_eq!(body["items"]["items"][0]["you"], true);
+        assert_eq!(
+            body["items"]["items"][0]["passkeys"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(body["items"]["items"][0]["linked"], json!([]));
+        assert_eq!(
+            body["items"]["items"][1]["passkeys"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(body["items"]["items"][1]["sessions"], 1);
         assert_eq!(body["invitations"]["items"][0]["name"], "inv-bob");
         assert_eq!(body["setupLinks"]["issuer"], "https://id.example.com");
     }
@@ -268,16 +281,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_person_who_may_not_read_users_is_refused_with_the_rule() {
-        let cluster = signed_in("zeabur:bob");
-        cluster.update(|s| {
-            s.forbidden_in_namespaces
-                .insert("users.identity.zeabur.com".to_owned());
-        });
-        let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        assert_eq!(body["denied"]["resource"], "users");
-        assert_eq!(body["denied"]["group"], "identity.zeabur.com");
+    async fn a_person_who_may_not_read_the_members_is_told_the_rule_and_still_gets_the_tokens() {
+        for resource in ["users", "credentials"] {
+            let cluster = signed_in("zeabur:bob");
+            cluster.update(|s| {
+                s.forbidden_in_namespaces
+                    .insert(format!("{resource}.identity.zeabur.com"));
+            });
+            let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["installed"], true, "{body}");
+            for list in ["items", "invitations"] {
+                let error = &body[list]["error"];
+                assert_eq!(error["code"], 403, "{body}");
+                assert_eq!(error["denied"]["resource"], resource, "{body}");
+                assert_eq!(error["denied"]["group"], "identity.zeabur.com", "{body}");
+            }
+            assert_eq!(body["apiTokens"]["items"], json!([]), "{body}");
+        }
     }
 
     #[tokio::test]
@@ -331,6 +352,52 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(body["summary"]["key"], "members.resetSelf");
         assert_eq!(body["fixKey"]["key"], "members.resetSelf.fix");
+    }
+
+    /// The hours a new link for bob lasts.
+    async fn hours_of_a_link(cluster: &MemoryCluster, reset: bool) -> i64 {
+        let uri = "/api/v1/members/bob/setup-links";
+        let before = Timestamp::now();
+        let (status, body) = call(cluster, "POST", uri, Some(&json!({"reset": reset}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let expires: Timestamp = body["expiresAt"].as_str().unwrap().parse().unwrap();
+        expires.duration_since(before).as_hours()
+    }
+
+    /// Bob's `Credential`s, changed by `change`; one it answers `false` for is removed.
+    fn change_credentials(cluster: &MemoryCluster, change: fn(&mut DynamicObject) -> bool) {
+        cluster.update(|s| {
+            s.dynamic
+                .retain_mut(|o| o.data["spec"]["user"] != "bob" || !is_credential(o) || change(o));
+        });
+    }
+
+    fn is_credential(object: &DynamicObject) -> bool {
+        object
+            .types
+            .as_ref()
+            .is_some_and(|t| t.kind == "Credential")
+    }
+
+    #[tokio::test]
+    async fn a_link_lasts_a_day_for_someone_who_can_sign_in_and_seven_days_for_anyone_else() {
+        for reset in [false, true] {
+            assert_eq!(hours_of_a_link(&signed_in("zeabur:ada"), reset).await, 24);
+
+            let never_joined = signed_in("zeabur:ada");
+            change_credentials(&never_joined, |_| false);
+            assert_eq!(hours_of_a_link(&never_joined, reset).await, 7 * 24);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_credential_that_is_not_understood_does_not_lengthen_a_link() {
+        let cluster = signed_in("zeabur:ada");
+        change_credentials(&cluster, |credential| {
+            credential.data["spec"] = json!({"user": "bob", "future": {}});
+            true
+        });
+        assert_eq!(hours_of_a_link(&cluster, false).await, 24);
     }
 
     /// The names of `username`'s invitations that exist.
@@ -453,9 +520,9 @@ mod tests {
         assert_eq!(body["projectRoles"], true);
         assert_eq!(body["assignableRoles"], json!(["developer", "viewer"]));
         assert_eq!(body["defaultRole"], "developer");
-        assert_eq!(body["items"][0].get("projects"), None);
+        assert_eq!(body["items"]["items"][0].get("projects"), None);
         assert_eq!(
-            body["items"][1]["projects"],
+            body["items"]["items"][1]["projects"],
             json!([{"project": "blog", "role": "developer"}, {"project": "shop", "role": "viewer"}])
         );
         cluster.update(|s| {
@@ -464,7 +531,7 @@ mod tests {
         });
         let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["items"][1].get("projects"), None);
+        assert_eq!(body["items"]["items"][1].get("projects"), None);
         assert_eq!(body["errors"][0]["details"]["kind"], "rolebindings");
     }
 

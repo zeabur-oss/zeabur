@@ -34,6 +34,10 @@ pub const LABEL_SERVICE: &str = "zeabur.com/service";
 /// Label on every object made for a database, with the database's name.
 pub const LABEL_DATABASE: &str = "zeabur.com/database";
 
+/// Label on every object made for an object store, with the store's name. It is not
+/// [`LABEL_DATABASE`]: a store and a database of one project may have the same name.
+pub const LABEL_OBJECT_STORAGE: &str = "zeabur.com/object-storage";
+
 /// The longest database name: short enough for every name the operators derive from it
 /// (`<name>-rs0-0`, `<name>-backups`, `moco-backup-<name>`).
 pub const DATABASE_NAME_MAX: usize = 30;
@@ -75,6 +79,11 @@ pub const NODE_SHELL_NAMESPACE: &str = "zeabur-node-shell";
 /// who could run a pod there could run it as a token.
 pub const API_TOKENS_NAMESPACE: &str = "zeabur-api-tokens";
 
+/// The namespace of the cluster's S3 destinations, with their keys in Secrets.
+///
+/// It is never a project: a member with a role in it could read the keys of every destination.
+pub const S3_DESTINATIONS_NAMESPACE: &str = "zeabur-s3-destinations";
+
 /// What a namespace kept for cluster administrators holds, such as `"node shells"`; `None` for any
 /// other namespace. Such a namespace is never a project.
 #[must_use]
@@ -82,6 +91,7 @@ pub fn admin_only_namespace(namespace: &str) -> Option<&'static str> {
     match namespace {
         NODE_SHELL_NAMESPACE => Some("node shells"),
         API_TOKENS_NAMESPACE => Some("API tokens"),
+        S3_DESTINATIONS_NAMESPACE => Some("the keys of S3 destinations"),
         _ => None,
     }
 }
@@ -178,6 +188,13 @@ impl Default for Conventions {
 #[must_use]
 pub fn is_system_namespace(namespace: &str) -> bool {
     namespace.starts_with("kube-")
+}
+
+/// Whether `namespace` can never be a project: one of Kubernetes ([`is_system_namespace`]), or one
+/// Zeabur keeps for cluster administrators ([`admin_only_namespace`]).
+#[must_use]
+pub fn never_a_project(namespace: &str) -> bool {
+    is_system_namespace(namespace) || admin_only_namespace(namespace).is_some()
 }
 
 /// The name of the `LoadBalancer` Service that opens port `port` of Service `service` to the

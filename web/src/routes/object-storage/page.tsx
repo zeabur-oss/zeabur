@@ -1,7 +1,7 @@
 // One object store the SeaweedFS Operator runs, with a service's tabs: how it is, where to
 // connect and its buckets, its pods' logs, events, and the operator's object as YAML.
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi } from "@tanstack/react-router"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import FolderIcon from "~icons/ph/folder"
 import FolderOpenIcon from "~icons/ph/folder-open"
@@ -30,16 +30,19 @@ import { RefusedKinds, Unusable } from "@/components/refused"
 import { StatusPill } from "@/components/status"
 import { Mono, useReveal } from "@/components/reveal"
 import { CardRow, CardRows, CardSection, RevealRow, Warnings } from "@/components/store-detail"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import type { Icon } from "@/lib/icon"
+import { objectKey } from "@/lib/objects"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
   bucketProblem,
   connectable,
   createKey,
   deleteObjectStorage,
+  keyAddress,
   keyGrants,
   keyProblem,
+  revokedOutside,
   revokeKey,
   scopedKeys,
   storeEvents,
@@ -50,7 +53,7 @@ import {
 } from "@/model/object-storage"
 import type { Event } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
-import { BucketFilesTab } from "@/routes/object-storage/files"
+import { BucketFilesTab, type BucketAt } from "@/routes/object-storage/files"
 import { ObjectStorageSettings, storeRenaming } from "@/routes/object-storage/settings"
 import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
 import { Since } from "@/routes/service/status-card"
@@ -145,8 +148,7 @@ function Body({
   const t = useT()
   const search = route.useSearch()
   const navigate = route.useNavigate()
-  const openFiles = (bucket: string, prefix?: string) =>
-    void navigate({ search: { tab: "files", bucket, prefix }, hash: "" })
+  const openFiles = (at: BucketAt) => void navigate({ search: { tab: "files", ...at }, hash: "" })
   const page = useStorePage(project, search.tab, objectStorageTabs)
   const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
   const kind = useStoreKind(`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`, store)
@@ -176,7 +178,7 @@ function Body({
             events={events}
             onLogs={() => setTab("logs")}
             onEvents={() => setTab("events")}
-            onFiles={openFiles}
+            onFiles={(bucket) => openFiles({ bucket })}
           />
         )),
         entry("files", () => (
@@ -185,6 +187,7 @@ function Body({
             store={store}
             bucket={search.bucket}
             prefix={search.prefix}
+            file={search.file}
             onOpen={openFiles}
             onOverview={() => setTab("overview")}
           />
@@ -492,16 +495,16 @@ function NewBucketDrawer({
   )
 }
 
-/** The store's endpoint with a key's Secret; none until the gateway's address is known. */
+/** The store's endpoint with a key's Secret; none until the gateway's address is known, or when
+ * the Secret is in another namespace. */
 function keyConnection(store: ObjectStorage, key: AccessKey): ObjectStorage["connection"] {
-  return (
-    store.connection && {
-      ...store.connection,
-      secretName: key.secret,
-      usernameKey: key.idField,
-      passwordKey: key.secretField,
-    }
-  )
+  if (!store.connection || !key.secret) return undefined
+  return {
+    ...store.connection,
+    secretName: key.secret,
+    usernameKey: key.idField,
+    passwordKey: key.secretField,
+  }
 }
 
 function Keys({ project, store }: { project: string; store: ObjectStorage }) {
@@ -510,12 +513,19 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
   const planner = usePlanner(project)
   const [adding, setAdding] = useState(false)
   const keys = scopedKeys(store)
-  const revoke = (key: AccessKey) =>
+  const revoke = (key: AccessKey, revocation: Revocable) => {
+    const { name } = key
+    const others = revokedOutside(key)
     planner.plan({
-      title: t("s3.revokeKey", key.name),
-      changes: revokeKey(key),
-      notes: [t("s3.revokeNote")],
+      title: t("s3.revokeKey", name),
+      changes: revokeKey(revocation),
+      summary: {
+        lines: [t("s3.revokeNote", name)],
+        action: t("s3.revoke"),
+        rows: others.length > 0 ? [{ title: t("s3.revokeOthers", t("common.list", others)) }] : [],
+      },
     })
+  }
   return (
     <CardSection
       id="s3-keys"
@@ -539,7 +549,7 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
               project={project}
               store={store}
               accessKey={key}
-              onRevoke={() => revoke(key)}
+              onRevoke={revoke}
             />
           ))}
         </ul>
@@ -552,6 +562,8 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
   )
 }
 
+type Revocable = Extract<AccessKey["revocation"], { type: "deletes" }>
+
 function KeyRow({
   project,
   store,
@@ -561,10 +573,11 @@ function KeyRow({
   project: string
   store: ObjectStorage
   accessKey: AccessKey
-  onRevoke: () => void
+  onRevoke: (key: AccessKey, revocation: Revocable) => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const { name, revocation } = accessKey
   const connection = keyConnection(store, accessKey)
   return (
     <li className="flex min-w-0 flex-col gap-2 py-2 pr-2 pl-4">
@@ -572,13 +585,9 @@ function KeyRow({
         <KeyIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate type-mono" translate="no">
-            {accessKey.name}
+            {name}
           </span>
-          {accessKey.managed ? (
-            <KeyAccess grants={keyGrants(accessKey)} />
-          ) : (
-            <span className="type-meta text-muted-foreground">{t("s3.keyOutside")}</span>
-          )}
+          <KeyAccess project={project} accessKey={accessKey} />
         </div>
         <KeyPhase phase={accessKey.phase} />
         {connection ? (
@@ -586,8 +595,12 @@ function KeyRow({
             {t(open ? "s3.keyHide" : "s3.keyShow")}
           </Button>
         ) : null}
-        {accessKey.managed ? (
-          <RevokeKey project={project} name={accessKey.name} onRevoke={onRevoke} />
+        {revocation.type === "deletes" ? (
+          <RevokeKey
+            project={project}
+            name={name}
+            onRevoke={() => onRevoke(accessKey, revocation)}
+          />
         ) : null}
       </div>
       {open && connection ? (
@@ -595,6 +608,19 @@ function KeyRow({
       ) : null}
     </li>
   )
+}
+
+/** Why a key cannot be revoked here; none when it can. */
+function keptWords(t: Translate, revocation: AccessKey["revocation"]): string | undefined {
+  switch (revocation.type) {
+    case "deletes":
+      return undefined
+    case "shared":
+      return t("s3.keyShared", revocation.by)
+    case "retained":
+    case "unread":
+      return t(`s3.key.${revocation.type}`)
+  }
 }
 
 function KeyPhase({ phase }: { phase: AccessKey["phase"] }) {
@@ -707,22 +733,53 @@ function NewKeyDrawer({
   )
 }
 
-/** The buckets a key reaches and its access on each. */
-function KeyAccess({ grants }: { grants: Record<string, BucketAccess> | undefined }) {
+/** What the page says of a key's access when it cannot list it: an access Zeabur does not work out
+ * is set in the key's YAML. */
+function accessNote(access: AccessKey["access"]) {
+  if (access?.type === "applying") return "s3.keyApplying"
+  return access ? "s3.keyCustom" : undefined
+}
+
+/** A key's access, why it cannot be revoked here, and the way to its YAML when that is where
+ * either is set. */
+function KeyAccess({ project, accessKey }: { project: string; accessKey: AccessKey }) {
   const t = useT()
-  const entries = grants ? Object.entries(grants) : []
-  if (!grants || entries.length === 0)
-    return (
-      <span className="type-meta text-muted-foreground">
-        {t(grants ? "s3.keyNoBuckets" : "s3.keyCustom")}
-      </span>
-    )
+  const { access, name, revocation } = accessKey
+  const grants = access?.type === "policy" ? keyGrants(access.statements) : undefined
+  const note = grants ? undefined : accessNote(access)
+  const notes = [note && t(note), keptWords(t, revocation)].filter((words) => words !== undefined)
+  const inYaml = note === "s3.keyCustom" || revocation.type === "retained"
+  return (
+    <>
+      {grants ? <Grants grants={grants} /> : null}
+      {notes.map((words) => (
+        <span key={words} className="type-meta text-muted-foreground">
+          {words}
+        </span>
+      ))}
+      {inYaml ? (
+        <Link
+          to="/projects/$project/objects"
+          params={{ project }}
+          search={{ object: objectKey(keyAddress(name)), view: "yaml" }}
+          className="self-start type-meta text-muted-foreground underline underline-offset-2 hover:text-main"
+        >
+          {t("s3.keyYaml")}
+        </Link>
+      ) : null}
+    </>
+  )
+}
+
+/** The buckets a key reaches and its access on each. */
+function Grants({ grants }: { grants: Record<string, BucketAccess> }) {
+  const t = useT()
   return (
     <span className="flex flex-wrap gap-1">
-      {entries.map(([bucket, access]) => (
+      {Object.entries(grants).map(([bucket, granted]) => (
         <Badge key={bucket} variant="outline">
           <span translate="no">{bucket}</span>
-          <span className="text-muted-foreground">{t(`s3.keyAccess.${access}`)}</span>
+          <span className="text-muted-foreground">{t(`s3.keyAccess.${granted}`)}</span>
         </Badge>
       ))}
     </span>

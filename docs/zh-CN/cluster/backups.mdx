@@ -5,7 +5,7 @@ description: 配置 Velero 的 S3 存放位置与定时，确认备份结果，�
 
 打开**集群** → **备份**。第一行写着备份是否在运行，以及下一步要做什么。**项目**表列出每个项目最新可以还原到什么时候、哪些数据没有备份，以及**还原**。已删除但还有备份的项目也在表里。
 
-集群备份由 Velero 执行，把选定 Namespace 的 Kubernetes 对象和卷里的文件存到 S3 兼容存储。PostgreSQL、MongoDB 这类数据库有自己的备份，在各数据库的**备份**标签页配置，见[部署数据库](../deploy/databases.mdx)。只想备份单个服务的卷，可以用 [K8up 卷备份](../configure/volumes.mdx)。
+集群备份由 Velero 执行，把选定 Namespace 的 Kubernetes 对象存到 S3 兼容存储。从 Zeabur Catalog 安装的 Velero 不会复制卷里的文件。PostgreSQL、MongoDB 这类数据库有自己的备份，在各数据库的**备份**标签页配置，见[部署数据库](../deploy/databases.mdx)。只想备份单个服务的卷，可以用 [K8up 卷备份](../configure/volumes.mdx)。
 
 **设置**下方的**各种数据的备份方式**列出哪类数据由什么备份：
 
@@ -60,12 +60,12 @@ Velero 通过 Velero Namespace 中的 Secret `zeabur-backup-ca` 信任所选目�
 
 ## 配置定时并运行一次备份
 
-1. 在**设置**点击**设置计划**，或在**定时**那一行点击**编辑**。选择**每天**或**每周**、每周备份的**星期**、**时间**和**保留天数**。星期和时间按浏览器的时区选择，下方会写出换算后的 UTC 时间。Zeabur 开源版保存的是 UTC 时间，不会随夏令时调整。新定时默认每天 03:00（UTC）、保留 7 天。保留天数可填 1 到 365。
+1. 在**设置**点击**设置计划**，或在**定时**那一行点击**编辑**。选择**每天**或**每周**、每周备份的**星期**、**时间**和**保留天数**。星期和时间按浏览器的时区选择，下方会写出换算后的 UTC 时间。Zeabur 开源版保存的是 UTC 时间，不会随夏令时调整。新定时默认每天凌晨 2 点（你的时区）、保留 7 天。保留天数可填 1 到 365。
 2. 在**范围**选择**整个集群**，或选择**选定的项目**并至少勾选一个项目。**整个集群**也包括之后新增的项目和 Namespace。
 
    ![定时表单，每天 03:00（UTC）、保留 7 天、范围是整个集群](../images/shots/backup-schedule-form.avif)
 
-3. 点击**检查变更**，确认执行时间和范围后应用。Zeabur 开源版会创建或修改名为 `zeabur` 的 Velero Schedule，并开启卷文件备份。
+3. 点击**检查变更**，确认执行时间和范围后应用。Zeabur 开源版会创建或修改名为 `zeabur` 的 Velero Schedule。集群里有 Velero 的 node agent 时，才会一并开启卷文件备份。
 4. 点击**定时**那一行的**立即备份**，检查后应用。这次备份按刚配置的范围和保留天数执行，不用等定时。
 5. 在**记录**找到这条，等它从备份中变成已备份。菜单里的**查看详情**列出条目数和保留到哪一天。
 
@@ -210,12 +210,7 @@ kubectl -n blog-restored patch cronjob <名称> -p '{"spec":{"suspend":false}}'
 
 ## 备份的加密
 
-Velero 把 Kubernetes 对象原样放进备份，Secret 也在里面，值只是任何人都能解码的 base64。从 Zeabur Catalog 安装 Velero 时，会在 `velero` Namespace 生成两把随机密钥：
-
-| Secret 与字段 | 用途 |
-|---|---|
-| `velero-repo-credentials` 的 `repository-password` | Kopia 在上传前用这个密码加密卷里的文件。 |
-| `velero-backup-key` 的 `key`（32 个字符） | 存放位置配置 `customerKeyEncryptionSecret: velero-backup-key/key`，存储服务用这把密钥加密每个对象，包括对象清单和 Secret（SSE-C）。 |
+Velero 把 Kubernetes 对象原样放进备份，Secret 也在里面，值只是任何人都能解码的 base64。从 Zeabur Catalog 安装 Velero 时，会在 `velero` Namespace 生成一把 32 个字符的随机密钥，放在 Secret `velero-backup-key` 的 `key`。存放位置配置 `customerKeyEncryptionSecret: velero-backup-key/key`，存储服务用这把密钥加密每个对象，包括对象清单和 Secret（SSE-C）。
 
 在**集群** → **备份**新增存放位置时，Zeabur 开源版也会配置 `customerKeyEncryptionSecret`。`velero-backup-key` 不存在就创建一把，已经有的不会更换。已有的存放位置保持原样，之前没有用密钥的备份仍然读得到。
 
@@ -224,14 +219,18 @@ SSE-C 每次请求都把密钥交给存储服务，由存储服务加密后再�
 ### 把密钥另存到集群外
 
 <Callout type="warn">
-这两把密钥也在自己加密的备份里。集群坏掉后少了密钥，谁都读不了备份。安装 Velero 后，先存一份到密码管理工具或外部机密库。
+这把密钥也在自己加密的备份里。集群坏掉后少了密钥，谁都读不了备份。安装 Velero 后，先存一份到密码管理工具或外部机密库。
 </Callout>
 
 ```sh
-kubectl -n velero get secret velero-repo-credentials velero-backup-key -o yaml > velero-keys.yaml
+kubectl -n velero get secret velero-backup-key -o yaml > velero-keys.yaml
 ```
 
-还原到新集群时，先创建这两个 Secret，再安装 Velero，指向同一个存储桶。
+还原到新集群时，先创建这个 Secret，再安装 Velero，指向同一个存储桶。
+
+### 用 Velero 复制卷里的文件
+
+从 Zeabur Catalog 安装的 Velero 没有 node agent，所以不会复制卷里的文件。自己加上 node agent 后，Kopia 用 Secret `velero-repo-credentials` 的 `repository-password` 加密文件。这个 Secret 不存在时，Velero 会用公开的默认密码 `static-passw0rd` 创建。第一次备份前，先用自己的密码创建这个 Secret，并和 `velero-backup-key` 一起另存到集群外。
 
 ### 确认存储服务真的要求密钥
 
@@ -239,11 +238,11 @@ kubectl -n velero get secret velero-repo-credentials velero-backup-key -o yaml >
 
 ### 之前就安装了 Velero
 
-如果 Velero 不是从 Zeabur Catalog 安装的，集群里可能没有 `velero-repo-credentials`。这时 Velero 会自己用公开的默认密码 `static-passw0rd` 创建这个 Secret，而 Kopia 存储库会一直沿用创建时的密码。这种集群要把存放位置的**文件夹**换成新的，让 Kopia 用新密码创建存储库。加入 SSE-C 之前的备份没有加密，到期删除后就不留明文。
+Kopia 存储库会一直沿用创建时的密码。如果当时用的是 `static-passw0rd`，先更换 `velero-repo-credentials` 里的密码，再把存放位置的**文件夹**换成新的，让 Kopia 用新密码创建存储库。加入 SSE-C 之前的备份没有加密，到期删除后就不留明文。
 
 ### 其他备份
 
-[卷备份](../configure/volumes.mdx)使用 restic，上传前用 Zeabur 开源版生成的 `<claim>-backup` Secret 里的 `RESTIC_PASSWORD`（24 个随机字符）加密。CloudNativePG 的数据库备份只压缩、不加密，存储桶里读得到数据行（没有 Secret 的值）。数据库备份要放在有服务器端加密的存储桶，访问密钥只给集群使用。
+[卷备份](../configure/volumes.mdx)使用 restic，上传前用 Zeabur 开源版生成的 `<claim>-backup` Secret 里的 `RESTIC_PASSWORD`（随机字符）加密。CloudNativePG 的数据库备份只压缩、不加密，存储桶里读得到数据行（没有 Secret 的值）。数据库备份要放在有服务器端加密的存储桶，访问密钥只给集群使用。
 
 ## 常见失败
 
@@ -253,7 +252,7 @@ kubectl -n velero get secret velero-repo-credentials velero-backup-key -o yaml >
 - **还原**无法使用：你不能在 Velero 的 Namespace 创建 Restore。还原时 Velero 用自己的权限写入对象，所以只有管理员能还原，见[权限](../reference/permissions.mdx)。请管理员用管理员账号还原。
 - **有些项目没有备份**：其余的已经保存。用 `velero backup describe <backup> --details` 查看失败的条目，处理后再备份一次。
 - 备份失败：在**记录**那一行点击**查看详情**，看 Velero 写的原因。如果是备份途中 Velero 重启，下一次会按定时执行，也可以点击**立即备份**补一次。
-- **卷**显示**只备份对象，不复制卷里的文件**：这是在 Zeabur 开源版以外创建的定时，要到原来的配置开启 `defaultVolumesToFsBackup`。
+- **卷**显示**只备份对象，不复制卷里的文件**：集群里没有 Velero 的 node agent，或者定时在 Zeabur 开源版以外创建，没有开启 `defaultVolumesToFsBackup`。要保留文件，请用数据库自己的备份或 [K8up 卷备份](../configure/volumes.mdx)。
 - 变更已过期：重新**检查变更**。
 
 ## 暂停与清除

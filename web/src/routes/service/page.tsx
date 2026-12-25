@@ -8,6 +8,7 @@ import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
 import ChartBarIcon from "~icons/ph/chart-bar"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
+import FolderIcon from "~icons/ph/folder"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import GearSixIcon from "~icons/ph/gear-six"
 import GlobeIcon from "~icons/ph/globe"
@@ -30,13 +31,8 @@ import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/com
 import type { Renaming } from "@/components/rename"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
+import { LeaveDialog } from "@/components/leave-dialog"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@zeabur-oss/design-system/components/dialog"
 import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
 import { usePresence } from "@zeabur-oss/design-system/components/presence"
 import {
@@ -54,6 +50,7 @@ import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import { buildDeletions } from "@/model/builds"
 import { writeBundle } from "@/model/bundle"
+import type { RequestSearch } from "@/model/request-log"
 import {
   serviceTitle,
   eventsFor,
@@ -65,7 +62,6 @@ import {
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
   podSearch,
-  previousSearch,
   serviceTabs,
   type DraftPart,
   type ServiceMode,
@@ -74,7 +70,9 @@ import {
 } from "@/routes/search"
 import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
+import { FilesTab, type FilePlace } from "@/routes/service/files"
 import { NetworkingTab } from "@/routes/service/networking"
+import { RelatedServices } from "@/routes/service/related"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
 import { ReplicasMenu } from "@/routes/service/replicas-menu"
@@ -91,6 +89,7 @@ const tabIcons: Record<Page, Icon> = {
   usage: ChartBarIcon,
   networking: GlobeIcon,
   variables: BracketsCurlyIcon,
+  files: FolderIcon,
   settings: GearSixIcon,
 }
 
@@ -112,6 +111,18 @@ const tabOfPart: Record<DraftPart, Page> = {
 
 /** Tabs whose forms keep what was typed while another tab is shown. */
 const editing: readonly Page[] = ["networking", "variables", "settings"]
+
+/** Tabs that show one replica and keep it when another of them opens. */
+const podTabs: readonly Page[] = ["logs", "deployments", "files"]
+
+/** Logs need the right to read them. A CronJob has no replica between two runs, so its Files show
+ * only when the row of a run that has one opened them. */
+const tabsOf = (service: Service, open: Page, logs: boolean) =>
+  serviceTabs.filter(
+    (tab) =>
+      (tab !== "logs" || logs) &&
+      (tab !== "files" || service.kind !== "CronJob" || open === "files"),
+  )
 
 const route = getRouteApi("/projects/$project/services/$kind/$name")
 
@@ -201,9 +212,11 @@ function ServiceView({
         ...previous,
         tab: next === "overview" ? undefined : next,
         mode: undefined,
-        pod: next === "logs" || next === "deployments" ? previous.pod : undefined,
+        pod: podTabs.includes(next) ? previous.pod : undefined,
         previous: undefined,
         container: undefined,
+        path: undefined,
+        file: undefined,
       }),
       hash: "",
     })
@@ -217,8 +230,21 @@ function ServiceView({
       search: podSearch(pod),
       replace: true,
     })
+  const at: FilePlace = {
+    pod: search.pod,
+    container: search.container,
+    path: search.path,
+    file: search.file,
+  }
+  const openFiles = (place: FilePlace) =>
+    void navigate({ search: (previous) => ({ ...previous, ...place }) })
   const setPrevious = (previous?: boolean) =>
-    void navigate({ search: previousSearch(previous), replace: true })
+    void navigate({
+      search: (now) => ({ ...now, previous, source: undefined, request: undefined }),
+      replace: true,
+    })
+  const setRequests = (change: RequestSearch) =>
+    void navigate({ search: (now) => ({ ...now, ...change }), replace: true })
   const unreadable = data.errors
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
@@ -272,7 +298,7 @@ function ServiceView({
         })
     : undefined
   const id = `${service.kind}/${service.name}`
-  const shown = serviceTabs.filter((value) => value !== "logs" || logs)
+  const shown = tabsOf(service, tab, logs)
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
   const say = () => toast.success(t("common.copied"))
@@ -310,6 +336,8 @@ function ServiceView({
         container={search.container}
         previous={search.previous}
         onPreviousChange={setPrevious}
+        search={search}
+        onSearch={setRequests}
       />
     ),
     deployments: () => {
@@ -339,6 +367,7 @@ function ServiceView({
           reachability={data.extensions?.networkPolicy ?? undefined}
           unreadable={unreadable}
         />
+        <RelatedServices project={project} service={service} data={data} />
       </div>
     ),
     variables: () => (
@@ -351,6 +380,7 @@ function ServiceView({
         />
       </div>
     ),
+    files: () => <FilesTab project={project} service={service} at={at} onGo={openFiles} />,
     settings: () => (
       <SettingsTab
         project={project}
@@ -431,7 +461,9 @@ function ServiceView({
         {deleter.dialog}
         {reviewer.dialog}
         {leaving.status === "blocked" ? (
-          <LeaveDialog count={draft.count} onStay={leaving.reset} onLeave={leaving.proceed} />
+          <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
+            {t("draft.leaveBody", draft.count)}
+          </LeaveDialog>
         ) : null}
       </StoreShell>
     </DraftProvider>
@@ -578,35 +610,5 @@ function PendingChanges({
         }
       />
     </div>
-  )
-}
-
-function LeaveDialog({
-  count,
-  onStay,
-  onLeave,
-}: {
-  count: number
-  onStay: () => void
-  onLeave: () => void
-}) {
-  const t = useT()
-  return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onStay())}>
-      <DialogContent variant="compact">
-        <div className="flex flex-col gap-2 px-5 pt-4 pb-3">
-          <DialogTitle>{t("draft.leaveTitle")}</DialogTitle>
-          <DialogDescription>{t("draft.leaveBody", count)}</DialogDescription>
-        </div>
-        <div className="flex justify-end gap-2 border-t px-5 py-3">
-          <Button variant="ghost" size="sm" onClick={onStay}>
-            {t("draft.stay")}
-          </Button>
-          <Button variant="destructive" size="sm" onClick={onLeave}>
-            {t("draft.leave")}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }

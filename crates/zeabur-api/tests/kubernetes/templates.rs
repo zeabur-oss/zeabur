@@ -13,6 +13,7 @@ use zeabur_api::settings::{DomainSettings, Settings};
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_test_support::sandbox::Sandbox;
+use zeabur_test_support::wait::until;
 
 use crate::common::planned_and_applied;
 
@@ -266,21 +267,18 @@ async fn two_mysql_instances_finish_their_setup_with_separate_secrets() {
     assert!(orders.data.is_some() && inventory.data.is_some() && orders.data != inventory.data);
     for name in ["orders", "inventory"] {
         let setup = format!("{name}-app-setup");
-        tokio::time::timeout(std::time::Duration::from_secs(600), async {
-            loop {
-                let job = jobs.get(&setup).await.unwrap();
-                if job
-                    .status
-                    .and_then(|status| status.succeeded)
-                    .unwrap_or_default()
-                    > 0
-                {
-                    break;
+        until(
+            "the setup job to connect to its own MySQL instance",
+            std::time::Duration::from_secs(600),
+            async || {
+                let status = jobs.get(&setup).await.unwrap().status.unwrap_or_default();
+                if status.succeeded.unwrap_or_default() > 0 {
+                    Ok(())
+                } else {
+                    Err(format!("{status:?}"))
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            }
-        })
-        .await
-        .expect("the setup job connects to its own MySQL instance");
+            },
+        )
+        .await;
     }
 }

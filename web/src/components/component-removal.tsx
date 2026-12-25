@@ -5,7 +5,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { componentPlanQuery, componentUsersQuery } from "@/api/queries"
-import { useComponentLoss } from "@/components/component-names"
+import { useSummaryOf } from "@/components/component-entries"
 import { Conflicts } from "@/components/component-notices"
 import { ComponentSteps } from "@/components/component-steps"
 import { UsedBy } from "@/components/component-users"
@@ -38,7 +38,7 @@ function useRemovalPlan(id: string, takeOver: Schemas.TakeOver[]) {
 }
 
 export function RemovalDialog({
-  component: { id, displayName: name },
+  component,
   onClose,
   onStart,
 }: {
@@ -47,13 +47,14 @@ export function RemovalDialog({
   onStart: () => void
 }) {
   const t = useT()
-  const loss = useComponentLoss()(id)
+  const { id, displayName: name } = component
+  const summary = useSummaryOf()(component)
   const [takeOver, setTakeOver] = useState<Schemas.TakeOver[]>([])
   const { plan, error } = useRemovalPlan(id, takeOver)
   const conflicts = plan ? conflictsOf(plan) : []
   const remove = () => {
     if (!plan) return
-    startInstall({ id, name, action: "remove", values: {}, takeOver }, plan.catalogVersion)
+    startInstall({ id, name, action: "remove", values: {}, takeOver }, plan)
     onStart()
   }
   return (
@@ -61,7 +62,7 @@ export function RemovalDialog({
       <DialogContent>
         <DialogHeader closeLabel={t("common.close")}>
           <DialogTitle>{t("installer.removeTitle", name)}</DialogTitle>
-          {loss ? <DialogDescription>{loss}</DialogDescription> : null}
+          <DialogDescription>{summary}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-col gap-5">

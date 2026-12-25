@@ -26,7 +26,10 @@ mod restart;
 mod snapshot;
 mod workload;
 
-pub use attribution::{attribute, attribution, ingress_backends, is_machinery_secret, relations};
+pub use attribution::{
+    attribute, attribution, created_by_claim_template, ingress_backends, is_machinery_secret,
+    relations,
+};
 pub use connections::{connections, data_store, named_hosts, names_host};
 pub use env::{env, env_from};
 pub use evidence::{Controller, Evidence, PodUse, evidence};

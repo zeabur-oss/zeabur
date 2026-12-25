@@ -4,6 +4,7 @@ import { useState } from "react"
 
 import { templatesQuery } from "@/api/queries"
 import { StoreFields } from "@/components/add/store-fields"
+import { TemplateProblem, useTemplateProblem } from "@/components/add/template-problem"
 import { useCheck } from "@/components/add/check"
 import { CreateForm } from "@/components/add/create-form"
 import { useNewConnections } from "@/components/connect"
@@ -29,7 +30,8 @@ import { chosenClass } from "@/model/storage"
 /** The form of a new object store and what is wrong with it. */
 function useNewObjectStorage(project: string) {
   const taken = useObjectStorage(project).data?.items.map((s) => s.name) ?? []
-  const offered = newObjectStorage(useQuery(templatesQuery).data?.items)
+  const templates = useQuery(templatesQuery).data?.items ?? []
+  const offered = newObjectStorage(templates)
   const [typed, set] = useTyped({ ...offered, name: nameFromImage(offered.name, taken) })
   const [bucket, setBucket] = useState("uploads")
   const form = { ...typed, storage: typed.storage.trim(), buckets: bucket ? [bucket] : [] }
@@ -38,7 +40,7 @@ function useNewObjectStorage(project: string) {
     bucket: bucket ? bucketProblem(bucket, []) : undefined,
     storage: parseQuantity(form.storage) === undefined,
   }
-  return { form, set, bucket, setBucket, problems }
+  return { form, set, bucket, setBucket, problems, templates }
 }
 
 /** A new object store, with its first bucket and the services that will use it. */
@@ -47,7 +49,8 @@ export function ObjectStorageForm({ project }: { project: string }) {
   const navigate = useNavigate()
   const router = useRouter()
   const { exact } = useQuantityFormat()
-  const { form, set, bucket, setBucket, problems } = useNewObjectStorage(project)
+  const { form, set, bucket, setBucket, problems, templates } = useNewObjectStorage(project)
+  const templateProblem = useTemplateProblem("objectStorage", templates)
   const storage = useStorage(project)
   const connections = useNewConnections(project, pendingObjectStorage(form, project))
   const check = useCheck(Object.values(problems).some(Boolean) || !!connections.problem)
@@ -58,7 +61,7 @@ export function ObjectStorageForm({ project }: { project: string }) {
   )
   const ask = () => ({
     title: t("s3.planCreate", form.name),
-    changes: [...createObjectStorage(form), ...connections.changes()],
+    changes: [...createObjectStorage(form, templates), ...connections.changes()],
     notes: connections.notes(),
     view: router.buildLocation(objectStorageLink(project, form)).href,
   })
@@ -68,6 +71,7 @@ export function ObjectStorageForm({ project }: { project: string }) {
       check={check}
       ask={ask}
       deployment={deployment}
+      blocked={!!templateProblem}
       action={t("create.button")}
       made={[
         { name: form.name, detail: t("deploy.storageOf", exact(form.storage, "bytes")) },
@@ -75,6 +79,7 @@ export function ObjectStorageForm({ project }: { project: string }) {
       ]}
       notes={[t("s3.oneCopy")]}
     >
+      <TemplateProblem problem={templateProblem} name="SeaweedFS" />
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <StorageSizeField
           label={t("deploy.size")}

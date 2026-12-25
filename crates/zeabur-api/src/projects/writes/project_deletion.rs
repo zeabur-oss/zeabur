@@ -36,16 +36,6 @@ use super::terminal::{self, Planner};
 use crate::error::{ApiError, get_read, project_read, read_problem};
 use crate::projects::namespace::held_objects;
 use crate::projects::snapshot;
-use crate::settings::Settings;
-
-/// Zeabur's own namespaces, which are never deleted as a project: its own, its members', its
-/// terminals'.
-pub(super) fn zeabur_namespaces(settings: &Settings) -> Vec<String> {
-    let mut out: Vec<String> = settings.namespace.iter().cloned().collect();
-    out.push(settings.identity.namespace.clone());
-    out.push(settings.terminal.namespace.clone());
-    out
-}
 
 /// The plan that deletes `project`.
 pub(super) async fn compute(

@@ -11,3 +11,26 @@ export function uptimeState(uptime: Uptime, { check, measured }: Domain): Uptime
   if (!check) return "off"
   return uptime.metricsError || uptime.health === "fail" || measured ? "unknown" : "waiting"
 }
+
+export type UptimeRange = "24h" | "7d"
+
+/** A time the domain was down or not checked. Without a start it began before what is kept, and
+ * without an end it lasts. */
+export interface CheckEvent {
+  kind: "down" | "unchecked"
+  start?: string | null
+  end?: string | null
+  reason?: Schemas.OutageReason | null
+}
+
+/** Outages and gaps in the checks as one list, newest first. */
+export function checkEvents({
+  outages,
+  unchecked,
+}: Pick<Schemas.UptimeHistory, "outages" | "unchecked">): CheckEvent[] {
+  const at = ({ start }: CheckEvent) => (start ? Date.parse(start) : 0)
+  return [
+    ...outages.map((outage) => ({ kind: "down" as const, ...outage })),
+    ...unchecked.map((gap) => ({ kind: "unchecked" as const, ...gap })),
+  ].toSorted((a, b) => at(b) - at(a))
+}

@@ -165,6 +165,23 @@ pub fn edit_operations(current: &Value, edited: &Value) -> Vec<Vec<PatchOperatio
     out
 }
 
+/// The JSON Patch that turns `current` into `edited`, refused when the object changed since it was
+/// read; `None` when they are the same.
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+pub fn guarded_edit(current: &Value, edited: &Value) -> Option<Vec<PatchOperation>> {
+    let operations = edit_operations(current, edited);
+    (!operations.is_empty()).then(|| {
+        crate::plan::precondition(Some(current))
+            .into_iter()
+            .chain(operations.into_iter().flatten())
+            .collect()
+    })
+}
+
 /// The metadata field `path` is in, as a pointer: `/metadata/labels` for
 /// `/metadata/labels/app`.
 fn metadata_field(path: &str) -> Option<String> {

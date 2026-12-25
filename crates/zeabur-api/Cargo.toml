@@ -18,6 +18,8 @@ zeabur-graph.workspace = true
 zeabur-kube = { workspace = true, features = ["openapi"] }
 zeabur-model = { workspace = true, features = ["openapi"] }
 zeabur-modules.workspace = true
+# The query of the request list, the same with and without Zeabur Proxy (`services::request_log`).
+zeabur-proxy.workspace = true
 zeabur-registry.workspace = true
 zeabur-release.workspace = true
 zeabur-plan = { workspace = true, features = ["openapi"] }

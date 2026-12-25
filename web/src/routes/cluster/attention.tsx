@@ -177,6 +177,7 @@ export function eolItem(
       past ? t("cluster.attEol.why") : t("cluster.attEolSoon.why"),
       t("cluster.attEol.fix"),
     ]),
+    lift: past,
   }
 }
 
@@ -199,6 +200,7 @@ export function skewItem(
       skewed.length > 1
         ? skewed.map((s) => ({ key: s.node, label: s.node, note: s.kubeletVersion }))
         : undefined,
+    lift: true,
   }
 }
 
@@ -232,6 +234,22 @@ export function useAttention(): Attention {
   return {
     ...attention,
     items: items.toSorted((a, b) => healthRank[a.health] - healthRank[b.health]),
+  }
+}
+
+/** The versions a person has to act on now: Zeabur's with a security fix, and Kubernetes' without
+ * support. */
+export function useUrgentVersions() {
+  const t = useT()
+  const date = useDate()
+  const update = useReleaseAttention()
+  const upgrades = useQuery(upgradesQuery)
+  return {
+    items: [update, eolItem(t, date, upgrades.data), skewItem(t, upgrades.data)]
+      .filter((item) => item !== undefined)
+      .filter((item) => item.lift),
+    pending: upgrades.isPending,
+    failed: upgrades.isError && !isStatus(upgrades.error, 403),
   }
 }
 

@@ -272,7 +272,7 @@ impl Kind {
             Self::Changed => "It changed after you reviewed it",
             Self::Managed => "Another tool manages it",
             Self::PlanExpired => "The plan expired",
-            Self::SystemNamespace => "Kubernetes keeps this namespace for itself",
+            Self::SystemNamespace => "This namespace is reserved",
             Self::Invalid => "The cluster rejected the change",
             Self::Refused => "Zeabur cannot make this change",
             Self::TooManyRequests => "The cluster is busy",

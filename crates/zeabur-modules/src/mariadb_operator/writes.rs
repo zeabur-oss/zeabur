@@ -229,12 +229,6 @@ pub struct ReplicationEdit {
     pub rest: Object,
 }
 
-/// The ServiceAccount a catalogue template gives the Pods of the database `name`.
-#[must_use]
-pub fn workload_account(name: &str) -> String {
-    format!("{name}-workload")
-}
-
 /// `spec.bootstrapFrom` of a copy.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -243,28 +237,21 @@ struct BootstrapFrom {
     target_recovery_time: String,
 }
 
-/// The spec of the copy `name` of `source` that starts from the `Backup` `backup` as it was at
-/// `point`.
+/// The spec of the copy that starts from the `Backup` `backup` as it was at `point`.
 ///
 /// The dump holds the original's `root` password, which the copy reads from the Secret `root`; the
-/// app user's is in `app`. A database made from the catalogue owns its Pods' ServiceAccount, so
-/// the copy names one of its own, to outlive the original; another account stays.
+/// app user's is in `app`.
 ///
 /// # Errors
 ///
 /// When a field does not serialize.
 pub fn restore(
     spec: &mut ClusterEdit,
-    source: &str,
-    name: &str,
     (root, app): (String, String),
     backup: &str,
     point: &str,
 ) -> Result<(), serde_json::Error> {
     spec.rest.remove("suspend");
-    if spec.service_account_name.as_deref() == Some(workload_account(source).as_str()) {
-        spec.service_account_name = Some(workload_account(name));
-    }
     if let Some(password) = &mut spec.root_password_secret_key_ref {
         password.name = Some(root);
         password.generate = Some(false);

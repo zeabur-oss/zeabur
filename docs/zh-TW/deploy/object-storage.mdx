@@ -46,7 +46,7 @@ description: 建立 SeaweedFS 物件儲存，讓應用程式透過 S3 連線上�
 
 ### 等待儲存服務就緒
 
-從專案打開物件儲存的**概覽**，等待狀態**就緒**，並確認**組成部分**與**儲存貯體**。剛建立時連線金鑰可能尚未產生，可到**事件**和**日誌**查看 operator 的建立進度。
+從專案打開物件儲存的**概覽**，等待狀態**運作中**，並確認**組成部分**與**儲存貯體**。剛建立時連線金鑰可能尚未產生，可到**事件**和**日誌**查看 operator 的建立進度。
 
 </Step>
 </Steps>
@@ -93,13 +93,17 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 
 ![新增存取金鑰的表單，名稱填 backup，儲存貯體 uploads 選讀寫](../images/shots/object-storage-key.avif)
 
-金鑰就緒後，在該列按**金鑰**，複製**端點**、**區域**與**存取金鑰 ID**。有權限時，按**私密存取金鑰**旁的**顯示**。這把金鑰用在沒有給它的儲存貯體，或用唯讀金鑰上傳、刪除檔案，S3 閘道都會回 `AccessDenied`。
+金鑰就緒後，在該列按**檢視金鑰**，複製**端點**、**區域**與**存取金鑰 ID**。有權限時，按**私密存取金鑰**旁的**顯示**。這把金鑰用在沒有給它的儲存貯體，或用唯讀金鑰上傳、刪除檔案，S3 閘道都會回 `AccessDenied`。
 
-不再需要時，按該列的刪除按鈕撤銷。撤銷後 S3 閘道會立刻拒絕這把金鑰，用它的應用程式會無法存取。撤銷無法復原，只能另建一把。
+不再需要時，按該列的垃圾桶，再按**撤銷金鑰**。撤銷後 S3 閘道會立刻拒絕這把金鑰，使用這把金鑰的應用程式會無法存取。撤銷後無法恢復，只能另建一把。
 
-只有在這裡建立的金鑰會顯示權限和刪除按鈕。不是在 Zeabur 開源版建立的金鑰，頁面會顯示**這把金鑰不是在 Zeabur 建立的，這裡不會顯示它的權限，也不能在這裡撤銷**。要修改或撤銷，回到建立該金鑰的地方。
+不是在 Zeabur 開源版建立的金鑰也會列出來。S3Identity、S3Policy、S3PolicyBinding 和 S3Credentials 都同名（和 Zeabur 開源版建立的一樣）、政策剛好是**唯讀**或**讀寫**的動作，而且這個使用者沒有其他政策時，頁面會列出這把金鑰的權限。其他金鑰會顯示**權限在 Zeabur 以外設定**，並附上連結，可以檢視金鑰的 YAML。政策剛建立或剛改過，operator 還沒套用時，該列會顯示**權限還沒套用**。
 
-頁面只在政策由這些動作組成時列出儲存貯體和權限。在 Zeabur 開源版以外改過的政策，頁面會顯示**權限在 Zeabur 以外設定**。
+撤銷會刪除 S3Credentials，金鑰就失效了。S3PolicyBinding、S3Policy 和 S3Identity 如果跟金鑰同名，也沒有其他地方在用，會一起刪除，其他的會留著。沒有垃圾桶的列，會說明為什麼不能在這裡撤銷：
+
+- 這把金鑰設定成刪除後仍然有效。先在 S3Credentials 的 YAML 把 `reclaimPolicy` 從 `Retain` 改成 `Delete`，再撤銷。
+- 另一個 S3Credentials 用的是同一把金鑰。要回到建立它們的地方一起撤銷。
+- Zeabur 開源版讀不到這個專案裡的某個物件儲存物件。先修好頁面上方提示列出的物件。
 
 ## 新增與刪除儲存貯體
 
@@ -115,11 +119,13 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 
 ## 瀏覽與修改檔案
 
-開啟物件儲存的**檔案**分頁，或在**儲存貯體**清單按該列的資料夾按鈕。有多個儲存貯體時，先在上方選一個。Zeabur OSS 會用物件儲存的金鑰，透過 S3 閘道讀寫檔案，金鑰只留在伺服器。
+開啟物件儲存的**檔案**分頁，或在**儲存貯體**清單按該列的資料夾按鈕。在側邊欄最上方可以換一個儲存貯體。Zeabur OSS 會用物件儲存的金鑰，透過 S3 閘道讀寫檔案，金鑰只留在伺服器。
 
-- 按資料夾就會開啟，按清單上方的路徑可以回到上一層。按檔案可以預覽：1 MB 以內的文字，以及 PNG、JPEG、GIF、WebP 和 AVIF 圖片。其他檔案會請你下載。
-- **上傳**會把檔案放進目前的資料夾，同名的檔案會被取代。大於 16 MiB 的檔案會分段傳送。
-- **新增資料夾**會建立空的資料夾。檔案選單的**重新命名**會先把檔案複製到同一個資料夾的新名稱，再刪除舊的。新名稱已經有檔案時，會拒絕這次變更。
+- 檔案的開啟、移動、複製和重新命名，和[服務的檔案分頁](../configure/logs-terminal.mdx#瀏覽檔案)一樣，選單和按鍵也相同。S3 本身沒有資料夾，所以資料夾可以新增和刪除，但不能重新命名、移動、複製或下載。
+- 1 MB 以內的文字可以查看和修改，PNG、JPEG、GIF、WebP 和 AVIF 圖片可以查看，其他檔案請下載。
+- 把檔案拖曳到清單上就會上傳，大於 16 MiB 的檔案會分段傳送。遇到同名的檔案時，可以選擇略過、保留兩者或取代。
+- 重新命名或移動檔案時，會先複製到新的位置，再刪除舊的。檔案很大時需要一些時間，頁面會顯示仍在進行，直到物件儲存回應為止。
+- 資料夾一次顯示 1,000 個檔案，按**載入更多**可以讀取其餘檔案。搜尋只會找已載入的檔案。
 - 資料夾選單的**刪除**會先算出裡面有多少檔案，再全部刪除。
 
 金鑰存在機密變數裡，所以瀏覽檔案需要讀取機密變數的權限；修改檔案還需要修改儲存貯體的權限。缺少其中一項時，分頁會寫出缺少哪個權限。
@@ -130,13 +136,15 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 
 物件儲存頁面提供**概覽**、**檔案**、**日誌**、**事件**與**設定**。要擴充檔案資料的空間，在**設定** → **儲存空間**填入更大的值，例如 `20Gi`，按**檢查變更**，確認後按**擴充到 20Gi**。Operator 會直接擴充磁碟，檔案都會保留。容量只能擴大，欄位下方會寫出目前的儲存類別能否擴充。
 
+Zeabur Catalog 有同一個主版本的 SeaweedFS 新版時，**設定**會出現**更新到**按鈕，後面接版本號。更新會重新啟動每個組成部分，期間應用程式無法存取檔案。新版可能改變檔案的儲存方式，之後舊版不一定讀得出來，更新前先把需要的儲存貯體複製到別處。
+
 其他 operator 設定，在**設定**上方切換到 **YAML** 修改，再檢查變更後套用。
 
 要把檔案留在另一個位置，從能連到私有端點的應用程式或 S3 用戶端，將貯體內容複製到另一個 S3 服務，並確認複本能讀取。檔案的複製排程與還原由該工具管理，這個頁面沒有資料庫那樣的**備份**分頁或還原按鈕。
 
 ## 確認結果
 
-**概覽**顯示**就緒**，**組成部分**的 master、volume、filer、S3 都在執行，**儲存貯體**每一列顯示 `Ready`，**連線**有**存取金鑰 ID**，就可以使用。用 kubectl 查看：
+**概覽**顯示**運作中**，**組成部分**的 master、volume、filer、S3 都在執行，**儲存貯體**每一列顯示 `Ready`，**連線**有**存取金鑰 ID**，就可以使用。用 kubectl 查看：
 
 ```sh
 kubectl -n shop get seaweed files
@@ -148,15 +156,31 @@ kubectl -n shop get secret files-app -o jsonpath='{.data.accessKey}' | base64 -d
 
 ## 用 kubectl 做同樣的事
 
-物件儲存由 SeaweedFS Operator 管理，Zeabur 開源版只寫 operator 讀的物件，移除 Zeabur 開源版後照樣運作。下面的 YAML 等於表單用名稱 `files`、容量 `10Gi`、儲存貯體 `uploads` 建立，存成 `files.yaml` 後用 `kubectl -n shop apply -f files.yaml` 套用：
+物件儲存由 SeaweedFS Operator 管理，Zeabur 開源版只寫 operator 讀的物件，移除 Zeabur 開源版後照樣運作。下面的 YAML 等於表單用名稱 `files`、容量 `10Gi`、儲存貯體 `uploads` 建立。先建立管理員金鑰，S3 閘道才會從第一次啟動就要求金鑰：
+
+```sh
+kubectl -n shop create secret generic files-secrets \
+  --from-literal=access-key="$(openssl rand -hex 16)" \
+  --from-literal=secret-key="$(openssl rand -hex 32)"
+```
+
+再把 YAML 存成 `files.yaml`，用 `kubectl -n shop apply -f files.yaml` 套用：
 
 ```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: files-seaweedfs
+  annotations:
+    seaweedfs.com/allow-admin-script: "true"
+automountServiceAccountToken: false
+---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: Seaweed
 metadata:
   name: files
 spec:
-  image: chrislusf/seaweedfs:4.48
+  image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
   volumeServerDiskCount: 1
   master:
     replicas: 1
@@ -165,6 +189,14 @@ spec:
       resources:
         requests:
           storage: 1Gi
+    volumeSizeLimitMB: 102
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -178,8 +210,15 @@ spec:
         drop: [ALL]
   volume:
     replicas: 1
+    maxVolumeCounts: 100
+    serviceAccountName: files-seaweedfs
     requests:
+      cpu: 50m
+      memory: 128Mi
       storage: 10Gi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -198,6 +237,13 @@ spec:
       resources:
         requests:
           storage: 1Gi
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -211,7 +257,24 @@ spec:
         drop: [ALL]
   s3:
     replicas: 1
-    port: 8333
+    env:
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom:
+          secretKeyRef:
+            name: files-secrets
+            key: access-key
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: files-secrets
+            key: secret-key
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -294,8 +357,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -304,8 +365,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Policy
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -321,8 +380,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3PolicyBinding
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -336,8 +393,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Credentials
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -400,7 +455,7 @@ kubectl -n shop delete seaweed files
 
 先中斷應用程式和物件儲存的連線，或把服務改接到要保留的目的地。接著在物件儲存右上角的**更多**選**刪除物件儲存**。
 
-刪除清單包含儲存貯體、身分與金鑰相關物件、Seaweed，以及 Zeabur 開源版找到的資料磁碟區。逐一確認後再套用。底層磁碟是否留下，取決於磁碟的回收政策。
+刪除清單包含儲存貯體、身分與金鑰相關物件、Seaweed、Zeabur 開源版為它建立的服務帳號與管理員金鑰，以及 Zeabur 開源版找到的資料磁碟區。逐一確認後再套用。底層磁碟是否留下，取決於磁碟的回收政策。
 
 <Callout type="warn">
 刪除整個物件儲存會中斷 S3 連線，貯體與磁碟區的刪除也可能移除所有檔案。先完成資料複製並確認應用程式已改接，再執行刪除。

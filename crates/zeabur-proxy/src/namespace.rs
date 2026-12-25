@@ -14,24 +14,22 @@ use crate::reject::Reject;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Namespace(String);
 
-impl Namespace {
-    /// The longest DNS label.
-    pub const MAX_LEN: usize = 63;
+/// Whether `name` is an RFC 1123 DNS label.
+pub(crate) fn is_dns_label(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let inner = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-';
+    let edge = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    bytes.len() <= 63 && edge(bytes.first()) && edge(bytes.last()) && bytes.iter().all(inner)
+}
 
+impl Namespace {
     /// Checks `name`.
     ///
     /// # Errors
     ///
     /// [`Reject::InvalidNamespace`] when it is not a DNS label.
     pub fn parse(name: &str) -> Result<Self, Reject> {
-        let bytes = name.as_bytes();
-        let inner = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-';
-        let edge = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
-        if bytes.len() <= Self::MAX_LEN
-            && edge(bytes.first())
-            && edge(bytes.last())
-            && bytes.iter().all(inner)
-        {
+        if is_dns_label(name) {
             Ok(Self(name.to_owned()))
         } else {
             Err(Reject::InvalidNamespace)

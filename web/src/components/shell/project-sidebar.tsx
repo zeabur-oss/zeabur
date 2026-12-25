@@ -38,7 +38,7 @@ import {
   usePlace,
   type ProjectEntry,
 } from "@/lib/place"
-import { useProjectSummary } from "@/lib/project-name"
+import { useOutside, useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
 import { dbWord, type Database } from "@/model/databases"
@@ -64,6 +64,7 @@ import {
   type Service,
 } from "@/model/service"
 import { storeTitle } from "@/model/rename"
+import { Badge } from "@zeabur-oss/design-system/components/badge"
 import {
   Sidebar,
   SidebarContent,
@@ -85,9 +86,11 @@ const pages: PageEntry[] = [
   { entry: "settings", to: "/projects/$project/settings", icon: GearSixIcon },
 ]
 
-/** A project being deleted has no settings to change. */
-const pagesOf = (summary?: Schemas.ProjectSummary) =>
-  summary?.deleting ? pages.filter((page) => page.entry !== "settings") : pages
+/** Whether it can be changed as a project: it is one, and it is not being deleted. */
+function useIsProject(project: string) {
+  const outside = useOutside(project)
+  return !useProjectSummary(project)?.deleting && !outside
+}
 
 const advancedSection = remembered("zeabur.column.advanced", false)
 
@@ -101,6 +104,7 @@ export function ProjectSidebar({ project }: { project: string }) {
   const view = useQuery({ ...projectQuery(project), select: undefined })
   const data = useMemo(() => view.data && withoutDatabases(view.data), [view.data])
   const summary = useProjectSummary(project)
+  const isProject = useIsProject(project)
   const advancedOpen = advancedSection.useValue()
   const advancedHolds = place.entry === "objects"
 
@@ -140,15 +144,13 @@ export function ProjectSidebar({ project }: { project: string }) {
           </Link>
           <ProjectSwitcher current={project} />
         </div>
-        {summary?.description ? (
-          <p className="truncate text-xs text-tertiary" title={summary.description}>
-            {summary.description}
-          </p>
-        ) : null}
+        <AboutProject project={project} />
       </div>
       <SearchRow />
       <SidebarContent>
-        <SidebarGroup>{pagesOf(summary).map(pageRow)}</SidebarGroup>
+        <SidebarGroup>
+          {pages.filter(({ entry }) => isProject || entry !== "settings").map(pageRow)}
+        </SidebarGroup>
         <SidebarSection
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
@@ -179,6 +181,24 @@ export function ProjectSidebar({ project }: { project: string }) {
         <ContextMenu />
       </SidebarFooter>
     </Sidebar>
+  )
+}
+
+function AboutProject({ project }: { project: string }) {
+  const t = useT()
+  const outside = useOutside(project)
+  const description = useProjectSummary(project)?.description
+  return (
+    <>
+      {outside && !outside.system ? (
+        <Badge variant="outline">{t("projects.notAdded")}</Badge>
+      ) : null}
+      {description ? (
+        <p className="truncate text-xs text-tertiary" title={description}>
+          {description}
+        </p>
+      ) : null}
+    </>
   )
 }
 
@@ -217,9 +237,9 @@ function CreateServiceRow({ project }: { project: string }) {
   const t = useT()
   const place = usePlace()
   const choices = useAddChoices(project)
-  const deleting = useProjectSummary(project)?.deleting
+  const isProject = useIsProject(project)
   const label = t("project.entry.create")
-  if (deleting) return null
+  if (!isProject) return null
   if (choices?.none)
     return (
       <GateTip gate={choices.gates.image} className="w-full">

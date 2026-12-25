@@ -94,3 +94,33 @@ test("a database shows how full its disk is, and says when that cannot be read",
   await expect(main).toContainText("the metrics store did not respond")
   await expect(main).not.toContainText("of 5 GiB used")
 })
+
+test("each reason for missing usage has its own words and one next step", async ({ page }) => {
+  await history(page, { error: { code: 404, reason: "NotFound", message: "not found" } })
+  const answers = async (code: number) => {
+    await page.route("**/projects/shop/usage", async (route) => {
+      const response = await route.fetch()
+      const body = (await response.json()) as Schemas.ProjectUsage
+      const error = { code, reason: "", message: "not read" }
+      await route.fulfill({ response, json: { ...body, pods: { error } } })
+    })
+  }
+  const main = page.getByRole("main")
+  await answers(404)
+  await page.goto("/projects/shop/services/Deployment/web")
+  await main.getByRole("button", { name: "Metrics Server is not installed" }).click()
+  await expect(page).toHaveURL(/tab=usage/)
+  await expect(main.getByRole("button", { name: "Install Metrics Server" })).toBeVisible()
+  await expect(main).toContainText("256 MiB")
+  await expect(card(page, "History")).toHaveCount(0)
+
+  await answers(503)
+  await page.reload()
+  await expect(main).toContainText("Your services keep running.")
+  await expect(main.getByRole("button", { name: "View component" })).toBeVisible()
+
+  await answers(403)
+  await page.reload()
+  await expect(main).toContainText("Ask a cluster administrator.")
+  await expect(main).not.toContainText("Metrics Server")
+})

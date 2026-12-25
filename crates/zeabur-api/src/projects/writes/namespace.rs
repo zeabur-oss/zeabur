@@ -48,7 +48,7 @@ pub(super) async fn compute_namespace(
             },
             cluster: ClusterInputs {
                 platform_namespaces,
-                node_capacity,
+                node_capacity: node_capacity.as_ref(),
                 ..ClusterInputs::default()
             },
             ..Input::new(&snapshot, now)

@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::process::{Cmd, random_hex};
+use crate::process::{Cmd, QUICK, random_hex};
 
 /// Days the CA and the certificate are valid.
 const DAYS: &str = "30";
@@ -61,7 +61,7 @@ fn make(dir: &Path, hosts: &[&str]) -> Result<(), String> {
 }
 
 fn openssl(dir: &Path) -> Cmd {
-    Cmd::new("openssl").current_dir(dir)
+    Cmd::new("openssl", QUICK).current_dir(dir)
 }
 
 /// The server certificate's extensions.
@@ -80,12 +80,12 @@ mod tests {
     use tempfile::TempDir;
 
     use super::ensure;
-    use crate::process::Cmd;
+    use crate::process::{Cmd, QUICK};
 
     const HOSTS: &[&str] = &["identity.localhost", "zeabur.localhost"];
 
     fn verify(dir: &std::path::Path, host: &str) -> Result<String, String> {
-        Cmd::new("openssl")
+        Cmd::new("openssl", QUICK)
             .current_dir(dir)
             .args(["verify", "-CAfile", "ca.crt", "-purpose", "sslserver"])
             .args(["-verify_hostname", host, "tls.crt"])

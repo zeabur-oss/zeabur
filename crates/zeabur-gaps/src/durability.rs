@@ -1,4 +1,5 @@
-//! Data that goes with the pod: a database whose data directory is on no persistent volume.
+//! Databases whose data a failure can take: one whose data directory is on no persistent volume,
+//! and one on a volume that no backup schedule covers and no operator runs.
 //!
 //! A container's own filesystem lasts as long as the container, and an `emptyDir` volume as long
 //! as the pod [k8s-volumes] [k8s-emptydir]; a new pod, from a rollout, an eviction or a node
@@ -29,12 +30,13 @@
 //! [docker-valkey]: https://github.com/valkey-io/valkey-container
 //! [docker-rabbitmq]: https://github.com/docker-library/rabbitmq
 
+use zeabur_graph::{OwnerGraph, created_by_claim_template};
 use zeabur_model::{
-    Citation, Container, Fix, FixKind, FixValues, Gap, Message, MountCategory, Severity,
-    WorkloadKind, starting,
+    Citation, Container, Fix, Gap, Message, MountCategory, Project, ResourceKind, Service,
+    Severity, VolumeValues, WorkloadKind, WorkloadRef, starting,
 };
 
-use crate::rules::{Input, Rule, container_plan};
+use crate::rules::{Input, Rule, workload_of};
 
 /// Where an official image keeps its data, by repository; `None` for an image this rule does
 /// not know.
@@ -105,8 +107,8 @@ fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
 
 /// A new disk at `directory`. `None` when a volume is mounted there already: a person must
 /// replace it, as only they know whether its data matters.
-fn new_disk(container: &Container, directory: &str) -> Option<FixValues> {
-    (!container.mounts.iter().any(|m| m.mount_path == directory)).then(|| FixValues::Volume {
+fn new_disk(container: &Container, directory: &str) -> Option<VolumeValues> {
+    (!container.mounts.iter().any(|m| m.mount_path == directory)).then(|| VolumeValues {
         container: container.name.clone(),
         mount_path: directory.to_owned(),
         size: starting::DISK.to_owned(),
@@ -149,18 +151,14 @@ impl Rule for EphemeralData {
                     continue;
                 }
                 let (variant, fix) = if service.workload.kind == WorkloadKind::StatefulSet {
-                    (
-                        "statefulSet",
-                        Fix::new(FixKind::Manual, "storage.recreateWithVolume"),
-                    )
+                    ("statefulSet", Fix::Manual)
                 } else {
                     (
                         if kept.is_some() { "ephemeral" } else { "none" },
-                        container_plan(
-                            "storage.addVolume",
-                            service,
-                            new_disk(container, directory),
-                        ),
+                        Fix::AddVolume {
+                            workload: workload_of(service),
+                            values: new_disk(container, directory),
+                        },
                     )
                 };
                 gaps.push(Gap {
@@ -185,8 +183,171 @@ impl Rule for EphemeralData {
     }
 }
 
+/// The id of the rule for databases without an operator or a backup.
+pub const DATABASE_WITHOUT_OPERATOR: &str = "database-without-operator";
+
+/// The operator of Zeabur Catalog that runs a database.
+#[derive(Debug, Clone, Copy)]
+pub struct Operator {
+    /// The official image it replaces.
+    pub software: &'static str,
+    /// The engine, as the create form names it.
+    pub engine: &'static str,
+    /// The component that installs it.
+    pub component: &'static str,
+    /// Its name.
+    pub name: &'static str,
+    /// Its documentation of backups and failover.
+    pub documentation: &'static str,
+}
+
+/// The operator for each official database image. Dragonfly speaks the Redis protocol; it is not
+/// Redis.
+pub static OPERATORS: [Operator; 6] = [
+    Operator {
+        software: "postgres",
+        engine: "postgresql",
+        component: "cloudnative-pg",
+        name: "CloudNativePG",
+        documentation: "https://cloudnative-pg.io/documentation/current/backup/",
+    },
+    Operator {
+        software: "mysql",
+        engine: "mysql",
+        component: "moco",
+        name: "MOCO",
+        documentation: "https://github.com/cybozu-go/moco/blob/v0.37.0/README.md",
+    },
+    Operator {
+        software: "mariadb",
+        engine: "mariadb",
+        component: "mariadb-operator",
+        name: "MariaDB Operator",
+        documentation: "https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/README.md",
+    },
+    Operator {
+        software: "mongo",
+        engine: "mongodb",
+        component: "percona-mongodb",
+        name: "Percona Operator for MongoDB",
+        documentation: "https://docs.percona.com/percona-operator-for-mongodb/backups.html",
+    },
+    Operator {
+        software: "redis",
+        engine: "dragonfly",
+        component: "dragonfly-operator",
+        name: "Dragonfly Operator",
+        documentation: "https://github.com/dragonflydb/dragonfly-operator/blob/main/README.md",
+    },
+    Operator {
+        software: "valkey",
+        engine: "dragonfly",
+        component: "dragonfly-operator",
+        name: "Dragonfly Operator",
+        documentation: "https://github.com/dragonflydb/dragonfly-operator/blob/main/README.md",
+    },
+];
+
+/// Databases that run from an official image on a persistent volume, with no controller and with
+/// no backup schedule for the volume. `unscheduled` has the claims that no schedule covers.
+///
+/// It is advice: the data survives a new pod. The fix is the form that creates a database of the
+/// same engine, which also installs a missing operator. A database on no volume is
+/// [`EphemeralData`]'s.
+#[must_use]
+pub fn databases_without_operator(project: &Project, unscheduled: &[&str]) -> Vec<Gap> {
+    project
+        .services
+        .iter()
+        .filter(|service| OwnerGraph::workload_controller(&service.workload).is_none())
+        .flat_map(|service| {
+            service
+                .containers
+                .iter()
+                .filter(|c| !c.init)
+                .filter_map(|container| without_operator(project, service, container, unscheduled))
+        })
+        .collect()
+}
+
+fn without_operator(
+    project: &Project,
+    service: &Service,
+    container: &Container,
+    unscheduled: &[&str],
+) -> Option<Gap> {
+    let (software, directory) = data_directory(container.image.as_deref()?)?;
+    let operator = OPERATORS.iter().find(|o| o.software == software)?;
+    let claims = claims_at(project, service, container, directory);
+    if claims.is_empty() || !claims.iter().all(|claim| unscheduled.contains(claim)) {
+        return None;
+    }
+    let mut message = Message::new(if operator.engine == "dragonfly" {
+        "gap.databaseWithoutOperator.dragonfly"
+    } else {
+        "gap.databaseWithoutOperator.s3"
+    })
+    .with("service", &service.workload.name)
+    .with("software", software)
+    .with("operator", operator.name);
+    if let Some(tool) = service.workload.provenance.tool {
+        message = message.with("tool", tool.name());
+    }
+    Some(Gap {
+        rule: DATABASE_WITHOUT_OPERATOR.to_owned(),
+        severity: Severity::Advice,
+        subject: container.origin.clone(),
+        service: Some(service.id.clone()),
+        message,
+        fix: Fix::CreateDatabase {
+            engine: operator.engine.to_owned(),
+            component: operator.component.to_owned(),
+        },
+        citations: vec![Citation {
+            title: operator.name.to_owned(),
+            url: operator.documentation.to_owned(),
+        }],
+    })
+}
+
+/// The claims that `container` of `service` mounts at `directory`. A claim template gives one for
+/// each replica.
+fn claims_at<'a>(
+    project: &'a Project,
+    service: &Service,
+    container: &Container,
+    directory: &str,
+) -> Vec<&'a str> {
+    let workload = WorkloadRef {
+        kind: service.workload.kind,
+        name: service.workload.name.clone(),
+    };
+    let mounted: Vec<&str> = container
+        .mounts
+        .iter()
+        .filter(|m| m.category == MountCategory::Persistent && overlaps(&m.mount_path, directory))
+        .filter_map(|m| m.claim_name.as_deref())
+        .collect();
+    project
+        .resources
+        .iter()
+        .filter(|r| {
+            r.kind == ResourceKind::PersistentVolumeClaim
+                && r.attribution.owners.contains(&workload)
+        })
+        .map(|r| r.name.as_str())
+        .filter(|name| {
+            mounted.iter().any(|claim| {
+                name == claim || created_by_claim_template(name, claim, &workload.name)
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use zeabur_model::WorkloadRef;
+
     use super::*;
 
     #[test]
@@ -245,18 +406,20 @@ mod tests {
         assert_eq!(none.len(), 1);
         assert_eq!(none[0].severity, Severity::Warning);
         assert_eq!(none[0].message.key, "gap.ephemeralData.none");
-        assert_eq!(none[0].fix.id, "storage.addVolume");
+        let add = |values| Fix::AddVolume {
+            workload: WorkloadRef {
+                kind: WorkloadKind::Deployment,
+                name: "db".to_owned(),
+            },
+            values,
+        };
         assert_eq!(
-            none[0].fix.workload.as_ref().map(|w| w.name.as_str()),
-            Some("db")
-        );
-        assert_eq!(
-            none[0].fix.values,
-            Some(FixValues::Volume {
+            none[0].fix,
+            add(Some(VolumeValues {
                 container: "postgres".to_owned(),
                 mount_path: "/var/lib/postgresql/data".to_owned(),
                 size: "1Gi".to_owned(),
-            })
+            }))
         );
         // A temporary volume there: a person replaces it, so the fix sets no values.
         let scratch = gaps(
@@ -264,7 +427,7 @@ mod tests {
             &serde_json::json!([{"name": "data", "mountPath": "/var/lib/postgresql/data"}]),
         );
         assert_eq!(scratch[0].message.key, "gap.ephemeralData.ephemeral");
-        assert_eq!(scratch[0].fix.values, None);
+        assert_eq!(scratch[0].fix, add(None));
         let kept = gaps(
             &serde_json::json!([{"name": "data",
                 "persistentVolumeClaim": {"claimName": "db-data"}}]),
@@ -282,8 +445,7 @@ mod tests {
         );
         assert_eq!(none.len(), 1);
         assert_eq!(none[0].message.key, "gap.ephemeralData.statefulSet");
-        assert_eq!(none[0].fix.kind, FixKind::Manual);
-        assert_eq!(none[0].fix.values, None);
+        assert_eq!(none[0].fix, Fix::Manual);
     }
 
     #[test]
@@ -293,5 +455,105 @@ mod tests {
         assert!(overlaps("/data/", "/data"));
         assert!(!overlaps("/data-old", "/data"));
         assert!(!overlaps("/var/lib/mysql-files", "/var/lib/mysql"));
+    }
+
+    /// A StatefulSet of `image` with its data on the claim template `data`, and the claim.
+    fn on_a_volume(image: &str, metadata: &serde_json::Value) -> Project {
+        let mut set = serde_json::json!({"apiVersion": "apps/v1", "kind": "StatefulSet",
+            "metadata": {"name": "db"},
+            "spec": {"selector": {"matchLabels": {"app": "db"}},
+                "volumeClaimTemplates": [{"metadata": {"name": "data"}}],
+                "template": {"metadata": {"labels": {"app": "db"}},
+                    "spec": {"containers": [{"name": "db", "image": image,
+                        "volumeMounts": [{"name": "data", "mountPath":
+                            data_directory(image).map_or("/data", |(_, d)| d)}]}]}}}});
+        for (key, value) in metadata.as_object().unwrap() {
+            set["metadata"][key] = value.clone();
+        }
+        let claim = serde_json::json!({"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+            "metadata": {"name": "data-db-0"}, "spec": {}});
+        let mut snapshot = zeabur_graph::Snapshot {
+            namespace: "shop".to_owned(),
+            ..zeabur_graph::Snapshot::default()
+        };
+        snapshot.insert(set).unwrap();
+        snapshot.insert(claim).unwrap();
+        zeabur_graph::project(&snapshot)
+    }
+
+    #[test]
+    fn a_database_on_a_volume_without_a_backup_is_advice_to_use_an_operator() {
+        let plain = serde_json::json!({});
+        let gaps = databases_without_operator(&on_a_volume("postgres:17", &plain), &["data-db-0"]);
+        let gap = &gaps[0];
+        assert_eq!(gap.severity, Severity::Advice);
+        assert_eq!(gap.message.key, "gap.databaseWithoutOperator.s3");
+        assert_eq!(gap.message.params["operator"], "CloudNativePG");
+        assert_eq!(gap.message.params.get("tool"), None);
+        assert_eq!(
+            gap.fix,
+            Fix::CreateDatabase {
+                engine: "postgresql".to_owned(),
+                component: "cloudnative-pg".to_owned(),
+            }
+        );
+        let store =
+            databases_without_operator(&on_a_volume("valkey/valkey:8", &plain), &["data-db-0"]);
+        assert_eq!(
+            store[0].message.key,
+            "gap.databaseWithoutOperator.dragonfly"
+        );
+    }
+
+    #[test]
+    fn another_disk_of_the_database_with_a_backup_does_not_count_for_its_data() {
+        let mut project = on_a_volume("postgres:17", &serde_json::json!({}));
+        let mut cache = project
+            .resources
+            .iter()
+            .find(|r| r.name == "data-db-0")
+            .unwrap()
+            .clone();
+        cache.name = "data-db-cache".to_owned();
+        project.resources.push(cache);
+        assert_eq!(
+            databases_without_operator(&project, &["data-db-0"]).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_database_that_helm_manages_names_helm() {
+        let helm = serde_json::json!({"labels": {"app.kubernetes.io/managed-by": "Helm"},
+            "annotations": {"meta.helm.sh/release-name": "db"}});
+        let gaps = databases_without_operator(&on_a_volume("mysql:8.4", &helm), &["data-db-0"]);
+        assert_eq!(gaps[0].message.params["tool"], "Helm");
+    }
+
+    #[test]
+    fn a_database_with_a_backup_or_an_operator_or_no_volume_is_not_reported() {
+        let plain = serde_json::json!({});
+        let backed_up = on_a_volume("postgres:17", &plain);
+        assert_eq!(databases_without_operator(&backed_up, &[]), Vec::new());
+        let controlled = serde_json::json!({"ownerReferences": [{"apiVersion": "example.com/v1",
+            "kind": "Database", "name": "db", "uid": "1", "controller": true}]});
+        assert_eq!(
+            databases_without_operator(&on_a_volume("postgres:17", &controlled), &["data-db-0"]),
+            Vec::new()
+        );
+        // The data directory is not on the volume.
+        let elsewhere = {
+            let mut project = on_a_volume("postgres:17", &plain);
+            project.services[0].containers[0].mounts[0].mount_path = "/backup".to_owned();
+            project
+        };
+        assert_eq!(
+            databases_without_operator(&elsewhere, &["data-db-0"]),
+            Vec::new()
+        );
+        assert_eq!(
+            databases_without_operator(&on_a_volume("nginx:1", &plain), &["data-db-0"]),
+            Vec::new()
+        );
     }
 }

@@ -27,7 +27,6 @@ test("project-services", async ({ page, shot }) => {
 })
 test("existing-namespaces", async ({ page, shot }) => {
   await page.goto("/projects", { waitUntil: "networkidle" })
-  await page.locator("#projects-other button").click()
   await expect(page.locator('section[aria-labelledby="projects-other"] li').first()).toBeVisible()
   await shot({ clip: 'section[aria-labelledby="projects-other"]' })
 })
@@ -87,7 +86,7 @@ test("cluster-components", async ({ page, shot }) => {
   await expect(page.locator("#components-available li").first()).toBeVisible()
   await shot({
     clip: "main",
-    until: "#components-available section:nth-of-type(2)",
+    until: "#components-available li:nth-of-type(4)",
   })
 })
 // Notification channels (docs/zh-TW/cluster/notifications.mdx).
@@ -114,18 +113,17 @@ test("members-list", async ({ page, shot }) => {
   await shot({ clip: "main" })
 })
 // API tokens (docs/zh-TW/reference/api-tokens.mdx).
-const tokens = 'main section[aria-labelledby="api-tokens"]'
 const dialog = '[data-slot="dialog-content"]'
 const footerButton = `${dialog} > div:last-child button:last-child`
 test("api-tokens-list", async ({ page, shot }) => {
-  await page.goto("/members", { waitUntil: "networkidle" })
-  await expect(page.locator(`${tokens} ul > li`).first()).toBeVisible()
-  await shot({ clip: tokens })
+  await page.goto("/members/tokens", { waitUntil: "networkidle" })
+  await expect(page.locator("main section li").first()).toBeVisible()
+  await shot({ clip: "main" })
 })
 test.describe(() => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/members", { waitUntil: "networkidle" })
-    await page.locator(`${tokens} [data-slot="section-header"] button`).click()
+    await page.goto("/members/tokens", { waitUntil: "networkidle" })
+    await page.locator('[data-slot="page-header"] [data-slot="button"]').click()
     await page.locator(`${dialog} input`).first().fill("deploy-shop")
     await page.locator(`${dialog} input[type="search"]`).fill("shop")
     await page.locator(`${dialog} ul [data-slot="select-trigger"]`).first().click()
@@ -139,7 +137,7 @@ test.describe(() => {
   test("api-token-shown", async ({ page, shot }) => {
     await page.locator(footerButton).click()
     await page.locator(footerButton).click()
-    await expect(page.locator(`${dialog} h3`).first()).toBeVisible()
+    await expect(page.locator(`${dialog} pre`)).toBeVisible()
     await shot({ clip: dialog })
   })
 })
@@ -273,74 +271,57 @@ test("backup-attach", async ({ page, shot }) => {
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
-// The certificate and the redirect or password panels of one domain (docs/zh-TW/configure/domains.mdx).
+// The certificate and redirect panels of one domain (docs/zh-TW/configure/domains.mdx).
+const domainPage = "/projects/shop/services/Deployment/web?tab=networking&domain=shop.example.com"
+const drawer = '[data-slot="dialog-content"]'
+/** Open the panel of one of the domain's settings from its row. */
+const openSetting = async (page: Page, setting: string) => {
+  await page.goto(domainPage, { waitUntil: "networkidle" })
+  await page.getByTestId(`domain-${setting}`).click()
+  await expect(page.locator(drawer)).toBeVisible()
+}
+/** Turn maintenance mode on and open the review of the change. */
+const reviewMaintenance = async (page: Page) => {
+  await openSetting(page, "maintenance")
+  await expect(page.locator(`${drawer} textarea`)).toBeVisible()
+  await page.locator('[data-slot="dialog-footer"] button:last-child').click()
+  await page.locator('[data-slot="draft-bar"] button:last-child').click()
+}
 test("domain-cert", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
-    waitUntil: "networkidle",
-  })
-  await page.getByTestId("domain-menu").first().click()
-  await expect(page.locator('[data-testid="domain-cert"]')).toBeEnabled()
-  await page.locator('[data-testid="domain-cert"]').first().click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await openSetting(page, "certificate")
+  await shot({ clip: drawer })
 })
 test("domain-access", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
-    waitUntil: "networkidle",
-  })
-  await page.getByTestId("domain-menu").first().click()
-  await expect(page.locator('[data-testid="domain-access"]')).toBeEnabled()
-  await page.locator('[data-testid="domain-access"]').first().click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await openSetting(page, "redirect")
+  await shot({ clip: drawer })
 })
 // Maintenance mode of one domain (docs/zh-TW/configure/maintenance.mdx).
 test("domain-pages-open", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
-    waitUntil: "networkidle",
-  })
-  await page.getByTestId("domain-menu").first().click()
-  await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
-  await page.locator('[data-testid="domain-pages"]').first().hover()
-  await shot({ clip: "#net-public", keepPointer: true })
+  await page.goto(domainPage, { waitUntil: "networkidle" })
+  await expect(page.getByTestId("domain-maintenance")).toBeEnabled()
+  await shot({ clip: "#domain-pages" })
 })
 test("domain-pages-maintenance", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
-    waitUntil: "networkidle",
-  })
-  await page.getByTestId("domain-menu").first().click()
-  await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
-  await page.locator('[data-testid="domain-pages"]').first().click()
-  await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await openSetting(page, "maintenance")
+  await page.getByTestId("page-as-text").click()
+  await expect(page.locator(`${drawer} figure`)).toBeVisible()
+  await shot({ clip: drawer })
 })
 test("domain-pages-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
-    waitUntil: "networkidle",
-  })
-  await page.getByTestId("domain-menu").first().click()
-  await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
-  await page.locator('[data-testid="domain-pages"]').first().click()
-  await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
-  await page.locator('[data-slot="dialog-footer"] button:last-child').click()
-  await page.locator('[data-slot="draft-bar"] button:last-child').click()
-  await expect(
-    page.locator('[data-slot="dialog-content"]:has-text("shop.example.com")'),
-  ).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await reviewMaintenance(page)
+  await expect(page.locator(`${drawer}:has-text("shop.example.com")`)).toBeVisible()
+  await shot({ clip: drawer })
 })
 test.describe(() => {
   test.use({ fresh: true })
   test("domain-maintenance-on", async ({ page, shot }) => {
+    await reviewMaintenance(page)
+    await expect(page.locator(`${drawer} button:text-is("YAML")`)).toBeVisible()
+    await page.locator(`${drawer} > div:last-child button:last-child`).click()
+    await expect(page.locator(drawer)).toBeHidden()
     await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
       waitUntil: "networkidle",
     })
-    await page.getByTestId("domain-menu").first().click()
-    await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
-    await page.locator('[data-testid="domain-pages"]').first().click()
-    await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
-    await page.locator('[data-slot="dialog-footer"] button:last-child').click()
-    await page.locator('[data-slot="draft-bar"] button:last-child').click()
-    await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-    await page.locator('[data-slot="dialog-content"] > div:last-child button:last-child').click()
     await expect(page.locator('[data-testid="in-maintenance"]')).toBeVisible()
     await shot({ clip: "#net-public" })
   })
@@ -689,15 +670,31 @@ test("service-logs", async ({ page, shot }) => {
   await expect(page.locator("main h1")).toBeVisible()
   await shot({ clip: "main" })
 })
+test("service-requests", async ({ page, shot }) => {
+  await page.goto("/projects/shop/services/Deployment/web?tab=logs&source=requests&status=5xx", {
+    waitUntil: "networkidle",
+  })
+  await page.locator("main li > button").first().click()
+  await shot({ clip: "main" })
+})
 test("service-usage", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=usage", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
   await shot({ clip: "main" })
 })
+async function openTerminal(page: Page) {
+  await page.locator("main header button[aria-haspopup=dialog]").first().click()
+  await page
+    .locator("[role=dialog] li")
+    .first()
+    .locator("button:not([aria-haspopup])")
+    .first()
+    .click()
+}
 test("terminal-connected", async ({ page, shot }) => {
   await page.goto("/projects/lab/services/Deployment/talker", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("section[aria-labelledby=replicas] li button").first().click()
+  await openTerminal(page)
   await expect(page.locator("#dock .xterm")).toBeVisible()
   await page.keyboard.press("l")
   await page.keyboard.press("s")
@@ -705,9 +702,9 @@ test("terminal-connected", async ({ page, shot }) => {
   await shot({ clip: "body" })
 })
 test("terminal-no-shell", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/services/Deployment/error-pages", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("section[aria-labelledby=replicas] li button").first().click()
+  await openTerminal(page)
   await expect(
     page.locator("#dock button[data-slot=button]:not([aria-label])").first(),
   ).toBeVisible()
@@ -744,16 +741,14 @@ test("cluster-domains", async ({ page, shot }) => {
   await shot({ clip: '[role="dialog"]' })
 })
 test("ip-limit-form", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
-    waitUntil: "networkidle",
-  })
-  await expect(page.locator("main h1")).toBeVisible()
-  await page.getByTestId("domain-menu").first().click()
-  await page.locator('[data-testid="ingress-access"]').click()
-  await expect(page.locator('[data-testid="domain-allow"]')).toBeVisible()
-  await page.locator('[data-testid="domain-allow"] [data-slot="switch"]').click()
-  await page.locator('[data-testid="domain-allow"] textarea').fill("203.0.113.0/24\n2001:db8::/32")
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await openSetting(page, "ipAllow")
+  await page.locator(`${drawer} [role="radio"]`).last().click()
+  // A pasted list becomes a field for each address.
+  await page
+    .locator(`${drawer} input[placeholder="203.0.113.0/24"]`)
+    .first()
+    .fill("203.0.113.0/24 2001:db8::/32")
+  await shot({ clip: drawer })
 })
 test("ip-limit-out-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {

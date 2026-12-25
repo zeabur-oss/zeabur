@@ -16,7 +16,8 @@ metadata:
   follows the operating system (`src/theme.ts` sets shadcn's `.dark` class; pass its `useTheme()`
   to the design system's `Toaster`). Embedding and serving: `crates/zeabur-ui`.
 - **Build and check.** `FALLOW_AUDIT_BASE=main nix develop -c scripts/ci/ui.sh` runs what CI runs
-  for both interfaces; `scripts/ci/lint.sh static` checks their format (`bun run fmt` fixes it).
+  for both interfaces, and `nix develop -c scripts/ci/demo.sh` the browser tests of the demo
+  server; `scripts/ci/lint.sh static` checks their format (`bun run fmt` fixes it).
   The build output (`web/dist`) is never committed. Develop with `bun run dev` in `web/` and
   `cargo run -p zeabur-api --example demo` (an in-memory cluster; Vite forwards `/api`).
 - **CSP rules.** No inline `<script>`, `<style>`, `style=""` in HTML or `on*=` handlers
@@ -34,8 +35,8 @@ metadata:
   (`components/shell/project-sidebar.tsx`) replaces the global one. Home is "What needs you"
   (the server's list of problems, worst first, each with cause, fixer and fix). A project is one page:
   Needs attention, then its map or list (`?view`) with Activity, gaps behind "N suggestions". A
-  service page is a header and seven segmented `Tabs` named as hosted Zeabur names them (Overview,
-  Logs, Deployments, Usage, Networking, Variables, Settings) in `max-w-content`; Settings is one
+  service page is a header and eight segmented `Tabs` named as hosted Zeabur names them (Overview,
+  Logs, Deployments, Usage, Networking, Variables, Files, Settings) in `max-w-content`; Settings is one
   page with a `SectionNav`, and edits in Networking, Variables and Settings collect in one
   `DraftBar`. The Kubernetes view of a tab is a second segment inside it (`?mode=`: Logs'
   Terminal, Deployments' Events, Settings' YAML). The header's ⋯ menu holds actions only (Copy

@@ -1,5 +1,6 @@
 import type { Problem, Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
+import { listItems } from "@/lib/status"
 import { isRefusal } from "@/model/problem"
 import { fits } from "@/model/rules"
 
@@ -19,6 +20,10 @@ export function sortMembers(members: readonly Member[]): Member[] {
   return members.toSorted((a, b) => rank(a) - rank(b) || a.username.localeCompare(b.username))
 }
 
+/** The member who asks; nothing when the members could not be read. */
+export const yourself = (members?: Pick<Schemas.MembersView, "items">): Member | undefined =>
+  listItems(members?.items)?.find((member) => member.you)
+
 /** Who can open `project`, sorted as the members list is: admins, and members with a role in it. */
 export function projectPeople(
   members: readonly Member[],
@@ -31,6 +36,22 @@ export function projectPeople(
       return grant ? [{ member, role: grant.role }] : []
     },
   )
+}
+
+/** Members who can be given a role in `project`: no admin, who can open every project, and nobody
+ * who has a role in it. */
+export const addableTo = (members: readonly Member[], project: string): Member[] =>
+  sortMembers(members).filter(
+    (m) =>
+      m.role !== "admin" &&
+      m.canChangeAccess &&
+      !m.projects?.some((grant) => grant.project === project),
+  )
+
+/** The links that still work; nothing when they could not be read. */
+export function workingLinks(view: Schemas.MembersView): Invitation[] | undefined {
+  const links = listItems(view.invitations)
+  return links && pendingInvitations(links, Date.now())
 }
 
 /** Members whose user name, display name or group holds every word of `query`. */

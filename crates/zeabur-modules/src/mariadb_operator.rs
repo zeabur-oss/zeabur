@@ -360,6 +360,7 @@ pub fn database(
             .map(str::to_owned)
             .or_else(|| status.and_then(|s| filled(s.default_version.as_ref()))),
         patch_version: None,
+        automatic_updates: None,
         image,
         storage: spec
             .storage

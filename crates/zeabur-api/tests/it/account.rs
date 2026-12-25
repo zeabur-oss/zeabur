@@ -5,8 +5,11 @@
 mod tests {
     use std::collections::BTreeMap;
 
-    use axum::http::StatusCode;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use http_body_util::BodyExt as _;
     use serde_json::{Value, json};
+    use tower::ServiceExt as _;
     use zeabur_api::Settings;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -165,6 +168,37 @@ mod tests {
         ] {
             let (_, body) = send(&app, "GET", "/api/v1/account", None).await;
             assert_eq!(body["manageSignInUrl"], expected, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_client_address_is_the_one_the_ingress_added_last() {
+        let app = TestApi::new(&cluster(BTreeMap::new(), false)).router();
+        for (headers, expected) in [
+            // The client may send the header too; the ingress adds the peer it saw.
+            (
+                &["10.0.0.1", "10.0.0.2, 203.0.113.7"][..],
+                json!({"address": "203.0.113.7"}),
+            ),
+            (&["2001:db8::7"], json!({"address": "2001:db8::7"})),
+            (&["203.0.113.7, unknown"], json!({})),
+            (&[], json!({})),
+        ] {
+            let request = headers
+                .iter()
+                .fold(Request::builder(), |request, value| {
+                    request.header("x-forwarded-for", *value)
+                })
+                .uri("/api/v1/client-address")
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&bytes).unwrap(),
+                expected,
+                "{headers:?}"
+            );
         }
     }
 }

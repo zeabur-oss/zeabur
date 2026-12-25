@@ -86,7 +86,7 @@ Source text, not a CSS transform. Product, API and code names keep their exact c
 | Element | English | zh-TW / zh-CN |
 |---|---|---|
 | Navigation, tabs, labels, table headers, badges, status words | Sentence case, no final period or colon: `Environment variables`, `Rolling out` | Short label, no final 。 or ： |
-| Buttons and menu items | Sentence case, the action or destination, no period: `Delete service`, `Open logs` | The action, no final punctuation, no 請 |
+| Buttons and menu items | Sentence case, the action or destination, no period: `Delete service`, `View logs` | The action, no final punctuation, no 請 |
 | Dialog and alert titles, section headings | Sentence case, the situation or the object, no period: `Restart api`, `Needs attention` | Same; ？ only for a real question |
 | Body, helper text, error details, tooltips | Full sentences end with a period | Full sentences end with 。 |
 | Empty state titles | Sentence case, no period: `No volumes yet` | No final 。 |
@@ -180,7 +180,8 @@ why. Add a row before introducing a new concept.
 | apply a change | 套用 | 应用 | |
 | review changes (a plan, as the API and docs keep calling it) | 檢查變更 | 检查变更 | Never 計畫／计划 on screen: it reads as a schedule. Expired: 這份變更已過期 |
 | run a command | 執行 | 运行 | |
-| use an existing namespace (show it as a project) | 使用既有的 Namespace | 使用已有的 Namespace | A namespace's own row says 使用這個 Namespace; the API and zeaburctl keep adopt |
+| add to Zeabur (show an existing namespace as a project) | 加入 Zeabur | 加入 Zeabur | The opposite of 從 Zeabur 移除. A namespace that is not a project is 未加入; the API and zeaburctl keep adopt |
+| other services in the cluster (namespaces that are not projects) | 叢集裡的其他服務 | 集群里的其他服务 | Those of Kubernetes, Zeabur itself and platform components are 系統元件 |
 | remove from Zeabur OSS | 移除 | 移除 | |
 | read-only | 唯讀 | 只读 | |
 | view (compact action) | 檢視 | 查看 | |
@@ -190,6 +191,7 @@ why. Add a row before introducing a new concept.
 | PodDisruptionBudget | PodDisruptionBudget | PodDisruptionBudget | Kubernetes kind; no settled translation, so keep it |
 | schedule (when a backup runs) | 排程 | 定时 | In words with its time zone (每天 03:00（UTC）); the cron expression on hover. Never 计划, which reads as a plan |
 | background service (no public domain; the map's lane and the sidebar's group) | 背景服務 | 后台服务 | A CronJob in it is marked 排程／定时 |
+| running (the state of a service, database or object storage that works, with or without a traffic check) | 運作中 | 运行中 | A run of a job or a backup that is still going stays 執行中／运行中 |
 | health check | 健康檢查 | 健康检查 | |
 | traffic check (readiness) | 就緒檢查 | 就绪检查 | |
 | restart check (liveness) | 存活檢查 | 存活检查 | |

@@ -7,9 +7,9 @@ Zeabur OSS doesn't have its own database. Every project, service, and domain you
 
 ## A service already deployed with Helm
 
-Suppose a teammate used Helm to deploy into the `shop` Namespace six months ago. Open **Projects** in Zeabur OSS, find it under **Other namespaces**, and open it. The services, domains, and environment variables are already there. There's nothing to import.
+Suppose a teammate used Helm to deploy into the `shop` Namespace six months ago. Open **Projects** in Zeabur OSS, find it under **Other services in the cluster**, and open it. The services, domains, and environment variables are already there. There's nothing to import.
 
-To manage it as a project, click **Use this namespace**. Zeabur OSS adds a label to the Namespace. It doesn't move anything inside it.
+To manage it as a project, click **Add to Zeabur** at the top of its page, then review the change and apply it. Zeabur OSS adds a label to the Namespace. It doesn't move anything inside it.
 
 Next, you might try to increase the replica count directly in Zeabur OSS. Zeabur OSS blocks the change and tells you that Helm manages this service: even if the change succeeded, the next `helm upgrade` would overwrite it. To change the replica count, edit the Helm values. Restarting doesn't change the configuration, so you can still restart the service. The same applies to services managed by Argo CD and Flux.
 

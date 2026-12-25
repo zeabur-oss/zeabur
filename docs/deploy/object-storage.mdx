@@ -46,7 +46,7 @@ These changes create the SeaweedFS storage service, an identity and keys for app
 
 ### Wait for the storage service to be ready
 
-From the project, open the object storage's **Overview**, wait for the **Ready** status, and check **Parts** and **Buckets**. Connection keys might not be available right after creation. Check **Events** and **Logs** for the operator's progress.
+From the project, open the object storage's **Overview**, wait for the **Running** status, and check **Parts** and **Buckets**. Connection keys might not be available right after creation. Check **Events** and **Logs** for the operator's progress.
 
 </Step>
 </Steps>
@@ -93,13 +93,17 @@ A CDN, a backup tool or an outside service often needs only one or two buckets. 
 
 ![The new access key form, with the name backup and Read and write for the bucket uploads](../images/shots/object-storage-key.avif)
 
-When the key is ready, click **Keys** on its row and copy **Endpoint**, **Region**, and **Access key ID**. If you have permission, click **Reveal** next to **Secret access key**. If the key is used on a bucket it wasn't given, or a read-only key uploads or deletes a file, the S3 gateway answers `AccessDenied`.
+When the key is ready, click **View key** on its row and copy **Endpoint**, **Region**, and **Access key ID**. If you have permission, click **Reveal** next to **Secret access key**. If the key is used on a bucket it wasn't given, or a read-only key uploads or deletes a file, the S3 gateway answers `AccessDenied`.
 
-When you no longer need the key, click the delete button on its row to revoke it. The S3 gateway refuses the key at once, and apps that use it lose access. You can't undo a revoke; make a new key instead.
+When you no longer need the key, click the trash can on its row, then **Revoke key**. The S3 gateway refuses the key at once, and apps that use it lose access. You can't restore a revoked key; make a new one instead.
 
-The page shows access and a delete button only for keys made here. For a key made outside Zeabur OSS, the page says **This key wasn't made in Zeabur, so its access isn't shown here and you can't revoke it here.** Change or revoke it where it was made.
+Keys made outside Zeabur OSS are listed too. The page shows a key's access when its S3Identity, S3Policy, S3PolicyBinding and S3Credentials have the same name, as Zeabur OSS makes them, the policy has exactly the actions of **Read only** or **Read and write**, and the user has no other policy. For any other key, it says **Access set outside Zeabur** and links to the key's YAML. While the operator applies a new policy or a change to one, the row says **Access not applied yet**.
 
-The page shows the buckets and access only when the policy has just these actions. For a policy changed outside Zeabur OSS, the page says **Access set outside Zeabur**.
+Revoking a key deletes its S3Credentials, which stops the key. The S3PolicyBinding, S3Policy and S3Identity go too when they have the same name as the key and nothing else uses them. All others stay. A row without a trash can says why the key can't be revoked here:
+
+- The key is set to keep working after it is deleted. Change `reclaimPolicy` in the YAML of its S3Credentials from `Retain` to `Delete`, then revoke the key.
+- Another S3Credentials has the same key. Revoke both where they were made.
+- Zeabur OSS can't read an object storage object of the project. Fix the object named in the notice at the top of the page.
 
 ## Add and delete buckets
 
@@ -115,11 +119,13 @@ Deleting a bucket with the `Delete` policy deletes its files. First, use an S3 c
 
 ## Browse and change files
 
-Open the object storage's **Files** tab, or click the folder button in a bucket's row under **Buckets**. With more than one bucket, choose one at the top. Zeabur OSS reads and writes the files through the storage's S3 gateway with the storage's keys. The keys stay on the server.
+Open the object storage's **Files** tab, or click the folder button in a bucket's row under **Buckets**. Choose another bucket at the top of the sidebar. Zeabur OSS reads and writes the files through the storage's S3 gateway with the storage's keys. The keys stay on the server.
 
-- Click a folder to open it, and the path above the list to go back. Click a file to preview it: text up to 1 MB, and PNG, JPEG, GIF, WebP and AVIF images. Other files say to download them.
-- **Upload** sends files to the open folder. A file with the same name is replaced. Files larger than 16 MiB are sent in parts.
-- **New folder** makes an empty folder. **Rename** in a file's menu copies it to the new name in the same folder, then deletes the old one. A name that another file has is refused.
+- Files open, move, copy and rename as in the [Files tab of a service](../configure/logs-terminal.mdx#browse-files), with the same keys and menus. S3 has no folders of its own, so a folder can be created and deleted, but not renamed, moved, copied or downloaded.
+- Text up to 1 MB can be viewed and edited, and PNG, JPEG, GIF, WebP and AVIF images can be viewed. Download other files.
+- Drop files on the list to upload them. Files larger than 16 MiB are sent in parts. When a name is already in use, you choose to skip the file, keep both, or replace the existing one.
+- Renaming or moving a file copies it to the new key, then deletes the old one. A large file takes a while, and the page shows that it's still running until the storage answers.
+- A folder shows 1,000 files at a time. Click **Load more** to read the rest. The search looks only at the files already loaded.
 - **Delete** in a folder's menu first counts the files in it, then deletes all of them.
 
 Browsing needs permission to read secrets, because the keys are in a secret. Changing files also needs permission to change the bucket. Without one of them, the tab says which permission is missing.
@@ -130,13 +136,15 @@ In Zeabur Desktop and `zeaburctl ui`, Zeabur OSS runs on your computer, where th
 
 The object storage page has **Overview**, **Files**, **Logs**, **Events**, and **Settings** tabs. To expand the space for file data, enter a larger value, such as `20Gi`, under **Settings** → **Storage**. Click **Review changes**, confirm the changes, then click **Expand to 20Gi**. The operator expands the disk directly and keeps all files. Capacity can only increase. The text below the field states whether the current storage class supports expansion.
 
+When Zeabur Catalog has a newer SeaweedFS release of the same major version, **Settings** shows **Update to**, followed by the version. The update restarts each part, so applications can't reach the files while it does. A new release can change how files are stored, and an older one may then not read them. Copy the buckets you need to another place before you update.
+
 For other operator settings, switch to **YAML** at the top of **Settings**, make your changes, then review and apply them.
 
 To keep files in another location, use an application or S3 client that can reach the private endpoint to copy the bucket's contents to another S3 service, then confirm that you can read the copy. That tool manages the copy schedule and restores. This page doesn't have a **Backups** tab or restore button like a database does.
 
 ## Verify the result
 
-The object storage is ready to use when **Overview** shows **Ready**, master, volume, filer, and S3 are all running under **Parts**, every row in **Buckets** shows `Ready`, and **Connections** has an **Access key ID**. To check with kubectl:
+The object storage is ready to use when **Overview** shows **Running**, master, volume, filer, and S3 are all running under **Parts**, every row in **Buckets** shows `Ready`, and **Connections** has an **Access key ID**. To check with kubectl:
 
 ```sh
 kubectl -n shop get seaweed files
@@ -148,15 +156,31 @@ SeaweedFS Operator creates the `files-app` secret from S3Credentials, with `acce
 
 ## Do the same with kubectl
 
-SeaweedFS Operator manages the object storage. Zeabur OSS only writes the objects the operator reads, so the storage keeps running after you remove Zeabur OSS. The YAML below is equivalent to using the form to create object storage named `files`, with capacity `10Gi` and bucket `uploads`. Save it as `files.yaml` and apply it with `kubectl -n shop apply -f files.yaml`:
+SeaweedFS Operator manages the object storage. Zeabur OSS only writes the objects the operator reads, so the storage keeps running after you remove Zeabur OSS. The YAML below is equivalent to using the form to create object storage named `files`, with capacity `10Gi` and bucket `uploads`. First create the administrator key, so that the S3 gateway asks for a key from its first start:
+
+```sh
+kubectl -n shop create secret generic files-secrets \
+  --from-literal=access-key="$(openssl rand -hex 16)" \
+  --from-literal=secret-key="$(openssl rand -hex 32)"
+```
+
+Then save the YAML as `files.yaml` and apply it with `kubectl -n shop apply -f files.yaml`:
 
 ```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: files-seaweedfs
+  annotations:
+    seaweedfs.com/allow-admin-script: "true"
+automountServiceAccountToken: false
+---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: Seaweed
 metadata:
   name: files
 spec:
-  image: chrislusf/seaweedfs:4.48
+  image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
   volumeServerDiskCount: 1
   master:
     replicas: 1
@@ -165,6 +189,14 @@ spec:
       resources:
         requests:
           storage: 1Gi
+    volumeSizeLimitMB: 102
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -178,8 +210,15 @@ spec:
         drop: [ALL]
   volume:
     replicas: 1
+    maxVolumeCounts: 100
+    serviceAccountName: files-seaweedfs
     requests:
+      cpu: 50m
+      memory: 128Mi
       storage: 10Gi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -198,6 +237,13 @@ spec:
       resources:
         requests:
           storage: 1Gi
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -211,7 +257,24 @@ spec:
         drop: [ALL]
   s3:
     replicas: 1
-    port: 8333
+    env:
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom:
+          secretKeyRef:
+            name: files-secrets
+            key: access-key
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: files-secrets
+            key: secret-key
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -294,8 +357,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -304,8 +365,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Policy
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -321,8 +380,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3PolicyBinding
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -336,8 +393,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Credentials
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -400,7 +455,7 @@ Delete buckets first, then the account, and finally Seaweed. This is the same or
 
 First, disconnect applications from the object storage or connect the services to the destination you want to keep. Then select **Delete object storage** from **More** in the upper-right corner of the object storage page.
 
-The deletion list includes buckets, identity and key objects, Seaweed, and any data volumes Zeabur OSS finds. Review each item before applying. Whether the underlying disks remain depends on their reclaim policies.
+The deletion list includes buckets, identity and key objects, Seaweed, the service account and administrator key that Zeabur OSS made for it, and any data volumes Zeabur OSS finds. Review each item before applying. Whether the underlying disks remain depends on their reclaim policies.
 
 <Callout type="warn">
 Deleting the entire object storage disconnects S3 clients. Deleting buckets and volumes may also remove all files. Finish copying the data and confirm that applications have switched to the new destination before deleting.

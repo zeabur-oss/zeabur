@@ -5,7 +5,7 @@ description: Set up an S3 backup location and schedule for Velero, check backup 
 
 Open **Cluster** → **Backups**. The first line says whether backups work and what to do next. The **Projects** table shows the newest time each project can be restored to, the data in it that has no backup, and **Restore**. Projects you deleted that still have backups are listed too.
 
-Velero runs cluster backups. It saves Kubernetes objects and volume files from the selected namespaces to S3-compatible storage. Databases such as PostgreSQL and MongoDB have their own backups. Configure them in each database's **Backups** tab. See [Deploy databases](../deploy/databases.mdx). To back up only a single service's volumes, use [K8up volume backups](../configure/volumes.mdx).
+Velero runs cluster backups. It saves the Kubernetes objects of the selected namespaces to S3-compatible storage. Velero from Zeabur Catalog doesn't copy the files in volumes. Databases such as PostgreSQL and MongoDB have their own backups. Configure them in each database's **Backups** tab. See [Deploy databases](../deploy/databases.mdx). To back up only a single service's volumes, use [K8up volume backups](../configure/volumes.mdx).
 
 Under **Settings**, **How each kind of data is backed up** shows what backs up what:
 
@@ -60,12 +60,12 @@ Click **Edit** on the location again and wait for **Status** to change from **No
 
 ## Set a schedule and run a backup
 
-1. Under **Settings**, click **Set a schedule**, or **Edit** on the **Schedule** row. Choose **Every day** or **Every week**, the **Day** for weekly backups, the **Time**, and **Keep, in days**. You pick the day and time in your browser's time zone, and the line below shows the same time in UTC. Zeabur OSS stores the time in UTC, so it does not follow daylight saving time. New schedules default to 03:00 UTC daily with 7 days of retention. Retention can be 1 to 365 days.
+1. Under **Settings**, click **Set a schedule**, or **Edit** on the **Schedule** row. Choose **Every day** or **Every week**, the **Day** for weekly backups, the **Time**, and **Keep, in days**. You pick the day and time in your browser's time zone, and the line below shows the same time in UTC. Zeabur OSS stores the time in UTC, so it does not follow daylight saving time. New schedules default to 02:00 every day in your time zone, with 7 days of retention. Retention can be 1 to 365 days.
 2. Under **Covers**, select **Whole cluster**, or select **Chosen projects** and choose at least one project. **Whole cluster** also includes projects and namespaces added later.
 
    ![Schedule form set to 03:00 UTC daily, 7 days of retention, and the entire cluster](../images/shots/backup-schedule-form.avif)
 
-3. Click **Review changes**, confirm the time and scope, then apply. Zeabur OSS creates or updates a Velero Schedule named `zeabur` and enables volume file backups.
+3. Click **Review changes**, confirm the time and scope, then apply. Zeabur OSS creates or updates a Velero Schedule named `zeabur`. It turns on volume file backups only when Velero's node agent runs in the cluster.
 4. Click **Back up now** on the **Schedule** row, review the changes, then apply. This backup uses the scope and retention you just set without waiting for the schedule.
 5. Find the backup in **History**. Wait until it changes from running to backed up. **Details** in its menu shows the item count and the date it is kept until.
 
@@ -210,28 +210,27 @@ kubectl -n blog-restored patch cronjob <name> -p '{"spec":{"suspend":false}}'
 
 ## Backup encryption
 
-Velero stores Kubernetes objects in backups as they are, secrets included. Secret values are only base64-encoded, which anyone can decode. When you install Velero from Zeabur Catalog, it generates two random keys in the `velero` namespace:
-
-| Secret and field | Purpose |
-|---|---|
-| `repository-password` in `velero-repo-credentials` | Kopia uses it to encrypt volume files before uploading them. |
-| `key` in `velero-backup-key` (32 characters) | The backup location sets `customerKeyEncryptionSecret: velero-backup-key/key`. The storage service uses this key to encrypt every object, including object lists and secrets (SSE-C). |
+Velero stores Kubernetes objects in backups as they are, secrets included. Secret values are only base64-encoded, which anyone can decode. When you install Velero from Zeabur Catalog, it generates a random 32-character key: `key` in the secret `velero-backup-key`, in the `velero` namespace. The backup location sets `customerKeyEncryptionSecret: velero-backup-key/key`, and the storage service uses this key to encrypt every object, including object lists and secrets (SSE-C).
 
 When you add a backup location under **Cluster** → **Backups**, Zeabur OSS also sets `customerKeyEncryptionSecret`. If `velero-backup-key` doesn't exist, Zeabur OSS creates it. Existing keys stay unchanged. Existing backup locations also stay unchanged, and older backups that didn't use a key remain readable.
 
 SSE-C sends the key to the storage service with every request. The service encrypts the data before storing it, so the endpoint must use HTTPS. SeaweedFS, AWS S3, Cloudflare R2, and Backblaze B2 support SSE-C. MinIO accepts it only over HTTPS. Storage services that don't support SSE-C reject the upload, and the backup fails.
 
-### Save the keys outside the cluster
+### Save the key outside the cluster
 
 <Callout type="warn">
-These two keys are also inside the backups they encrypt. If the cluster fails and you lose the keys, no one can read the backups. After installing Velero, save a copy in a password manager or an external secret store.
+This key is also inside the backups it encrypts. If the cluster fails and you lose the key, no one can read the backups. After installing Velero, save a copy in a password manager or an external secret store.
 </Callout>
 
 ```sh
-kubectl -n velero get secret velero-repo-credentials velero-backup-key -o yaml > velero-keys.yaml
+kubectl -n velero get secret velero-backup-key -o yaml > velero-keys.yaml
 ```
 
-When restoring to a new cluster, create these two secrets first, then install Velero and point it to the same bucket.
+When restoring to a new cluster, create this secret first, then install Velero and point it to the same bucket.
+
+### If you copy volume files with Velero
+
+Velero from Zeabur Catalog runs without the node agent, so it doesn't copy volume files. If you add the node agent, Kopia encrypts the files with `repository-password` in the secret `velero-repo-credentials`. When that secret doesn't exist, Velero creates it with the public default password `static-passw0rd`. Create the secret with your own password before the first backup, and save it outside the cluster together with `velero-backup-key`.
 
 ### Verify that the storage service requires the key
 
@@ -239,11 +238,11 @@ After the first backup finishes, try downloading `backups/<backup-name>/velero-b
 
 ### If Velero is already installed
 
-If Velero wasn't installed from the Zeabur Catalog, the cluster may not have `velero-repo-credentials`. In that case, Velero creates it using the public default password `static-passw0rd`. Kopia repositories keep using the password they were created with. For these clusters, change the backup location's **Folder** to a new one so Kopia creates a repository with the new password. Backups made before SSE-C was enabled remain unencrypted. Once they expire and are deleted, those plaintext copies are gone.
+Kopia repositories keep using the password they were created with. If yours was created with `static-passw0rd`, change the password in `velero-repo-credentials` and set the backup location's **Folder** to a new one, so Kopia creates a repository with the new password. Backups made before SSE-C was enabled remain unencrypted. Once they expire and are deleted, those plaintext copies are gone.
 
 ### Other backups
 
-[Volume backups](../configure/volumes.mdx) encrypt data with restic before uploading it. The password is `RESTIC_PASSWORD` (24 random characters) in the `<claim>-backup` secret that Zeabur OSS generates. CloudNativePG database backups are compressed but not encrypted. Anyone who can read the bucket can read the data rows, though secret values aren't included. Store database backups in a bucket with server-side encryption, and give only the cluster access to its access keys.
+[Volume backups](../configure/volumes.mdx) encrypt data with restic before uploading it. The password is `RESTIC_PASSWORD` (random characters) in the `<claim>-backup` secret that Zeabur OSS generates. CloudNativePG database backups are compressed but not encrypted. Anyone who can read the bucket can read the data rows, though secret values aren't included. Store database backups in a bucket with server-side encryption, and give only the cluster access to its access keys.
 
 ## Common failures
 
@@ -253,7 +252,7 @@ If Velero wasn't installed from the Zeabur Catalog, the cluster may not have `ve
 - **Restore** is unavailable: You don't have permission to create a Restore in Velero's namespace. Velero writes objects using its own permissions during a restore, so only administrators can restore backups. See [Permissions](../reference/permissions.mdx). Ask an administrator to restore the backup with an admin account.
 - **Some items weren't backed up**: The rest were saved. Run `velero backup describe <backup> --details` to see which items failed, fix the issue, then run another backup.
 - The backup failed: Open **Details** in its **History** row to read Velero's reason. If Velero restarted during the backup, the next one runs on schedule. You can also click **Back up now** to run a replacement.
-- **Volumes** shows **Objects only; files in volumes aren't copied**: The schedule was created outside Zeabur OSS. Enable `defaultVolumesToFsBackup` in its original configuration.
+- **Volumes** shows **Objects only; files in volumes aren't copied**: Velero's node agent doesn't run, or the schedule was created outside Zeabur OSS without `defaultVolumesToFsBackup`. To keep the files, use the database's own backups or [K8up volume backups](../configure/volumes.mdx).
 - The changes have expired: Click **Review changes** again.
 
 ## Pause and clean up

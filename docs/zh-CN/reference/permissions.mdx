@@ -85,7 +85,9 @@ zeabur.com/icon
 开发者能读取项目的 Secret，也能创建 Pod、修改工作负载、在容器中运行命令，因此能获取工作负载挂载的机密，也能以项目中任意 ServiceAccount 的权限运行。不要在项目中放入权限超出团队所需范围的 ServiceAccount 或管理员凭证。
 </Callout>
 
-开发者角色不能写入 RBAC 对象和 ServiceAccount，也没有 `bind`、`escalate`、`impersonate`、`nodes/proxy` 或 service／pod proxy 权限，因此无法自行扩大权限。
+开发者角色可以写入 ServiceAccount，因为新的数据库和对象存储各有自己的 ServiceAccount。开发者角色不能写入 RBAC 对象，也没有 `bind`、`escalate`、`impersonate`、`nodes/proxy` 或 service／pod proxy 权限，因此无法自行扩大权限。
+
+开发者创建的 ServiceAccount 会得到这个名称原本就有的权限，例如管理员先前创建的角色绑定，或云平台按名称或注解授予的权限。管理员应该限制云平台只信任开发者无法创建的 ServiceAccount，例如放在非项目 Namespace 里的。
 
 查看者无法读取 Secret 和日志，但能读取 ConfigMap 和工作负载的配置。直接写在这些位置的密码，查看者也能看到。
 

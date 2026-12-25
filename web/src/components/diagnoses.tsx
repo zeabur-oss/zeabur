@@ -59,6 +59,8 @@ export interface DiagnosisAction {
     | "diagnosis.action.security"
     | "overview.seeBuild"
   pod?: string
+  /** The domain it is about, whose page opens. */
+  domain?: string
 }
 
 /** The step that fixes `d`; without `logs`, the events instead of the logs. */
@@ -92,6 +94,9 @@ function actionOf(d: Diagnosis): DiagnosisAction {
   // A service's own diagnosis is never done on the cluster's pages.
   const remedy = d.remedy === "seeComponents" || d.remedy === "seeNodes" ? "readEvents" : d.remedy
   const action = remedyAction[remedy]
+  const address = d.cause.params?.address
+  if (action.tab === "networking" && typeof address === "string")
+    return { ...action, domain: address }
   return action.tab === "logs" || action.tab === "events" ? { ...action, pod: d.pods[0] } : action
 }
 
@@ -258,10 +263,7 @@ function DiagnosisActions({
       {copyFirst ? copy : null}
       <PlannedFix d={d} project={project} service={service} route={route} />
       {action.tab === here ? null : (
-        <Link
-          {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
-          className={buttonVariants(quiet)}
-        >
+        <Link {...serviceLink(project, service, action)} className={buttonVariants(quiet)}>
           {action.tab === "logs" ? (
             <FileTextIcon aria-hidden="true" data-icon="inline-start" />
           ) : null}
@@ -334,10 +336,7 @@ export function NextFix({
   const action = diagnosisAction(d, logs)
   if (action.tab === "logs") return null
   return (
-    <Link
-      {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
-      className={buttonVariants(nextStep)}
-    >
+    <Link {...serviceLink(project, service, action)} className={buttonVariants(nextStep)}>
       {t(action.label)}
     </Link>
   )

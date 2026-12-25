@@ -1,0 +1,466 @@
+import type { Page } from "@playwright/test"
+
+import { expect, filesIdle, test } from "../fixtures"
+
+const web = "/projects/shop/services/Deployment/web"
+const store = "/projects/lab/object-storage/files"
+
+const panel = (page: Page) => page.getByRole("tabpanel", { name: "Files", exact: true })
+const list = (page: Page) => panel(page).getByRole("grid", { name: "Files" })
+const row = (page: Page, name: string) => list(page).getByRole("row", { name, exact: true })
+const path = (page: Page) => panel(page).getByRole("navigation", { name: "Path" })
+const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true })
+const dialog = (page: Page, name: string | RegExp) => page.getByRole("dialog", { name })
+const said = (page: Page, text: string) => page.getByText(text, { exact: true })
+
+/** Opens a folder of the demo's own; the demo keeps what an earlier run wrote. */
+async function scratch(page: Page, address: string, ...files: string[]) {
+  const name = `run-${Date.now()}`
+  await page.goto(address)
+  await panel(page).getByRole("button", { name: "New", exact: true }).click()
+  await item(page, "New folder").click()
+  const field = page.getByRole("textbox", { name: "New name" })
+  await field.clear()
+  // One key at a time: the field must not select the name again after each.
+  await field.pressSequentially(name)
+  await expect(field).toHaveValue(name)
+  await page.keyboard.press("Enter")
+  await row(page, name).dblclick()
+  await expect(path(page)).toContainText(name)
+  await drop(page, files)
+  for (const file of files) await expect(row(page, file)).toBeVisible()
+  return name
+}
+
+/** Drops files from the desktop on the list. */
+async function drop(page: Page, names: string[], text = "text") {
+  if (names.length === 0) return
+  await filesIdle(page)
+  const dataTransfer = await page.evaluateHandle(
+    ([names, text]) => {
+      const data = new DataTransfer()
+      for (const name of names) data.items.add(new File([text], name))
+      return data
+    },
+    [names, text] as const,
+  )
+  await list(page).dispatchEvent("dragover", { dataTransfer })
+  await list(page).dispatchEvent("drop", { dataTransfer })
+}
+
+test("the files open where the program starts, and a link opens the same folder", async ({
+  page,
+}) => {
+  await page.goto(`${web}?tab=files`)
+  await expect(row(page, "config")).toContainText("Config file")
+  await expect(row(page, "certs")).toContainText("Secret")
+  await row(page, "public").dblclick()
+  await expect(row(page, "index.html")).toBeVisible()
+  await page.reload()
+  await expect(row(page, "index.html")).toBeVisible()
+
+  await panel(page)
+    .getByRole("button", { name: /^Replica / })
+    .click()
+  await page.getByRole("menuitem", { name: /fghij/ }).click()
+  await expect(page).toHaveURL(/pod=web-7c9d8-fghij/)
+  await expect(row(page, "index.html")).toBeVisible()
+  await page.goBack()
+  await page.goBack()
+  await expect(row(page, "package.json")).toBeVisible()
+})
+
+test("a folder is reached by the places, the tree, a typed path, up and back", async ({ page }) => {
+  await page.goto(`${web}?tab=files`)
+  await panel(page)
+    .getByRole("button", { name: /^config/ })
+    .first()
+    .click()
+  await expect(row(page, "app.yaml")).toBeVisible()
+  await panel(page).getByRole("button", { name: "Up one folder" }).click()
+  await expect(row(page, "server.js")).toBeVisible()
+  await panel(page).getByRole("button", { name: "Back", exact: true }).click()
+  await expect(row(page, "app.yaml")).toBeVisible()
+  await panel(page).getByRole("button", { name: "Forward", exact: true }).click()
+  await expect(row(page, "server.js")).toBeVisible()
+
+  await panel(page).getByRole("button", { name: "Go to a path" }).click()
+  await page.getByRole("textbox", { name: "Go to a path" }).fill("/app/src")
+  await page.keyboard.press("Enter")
+  await expect(row(page, "handler.js")).toBeVisible()
+  await panel(page).getByRole("button", { name: "Go to a path" }).click()
+  await page.getByRole("textbox", { name: "Go to a path" }).fill("/nowhere")
+  await page.keyboard.press("Enter")
+  await expect(said(page, "There is nothing at /nowhere")).toBeVisible()
+})
+
+test("the keyboard finds, opens, renames, copies and takes back", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`, "alpha.txt", "beta.txt")
+  await list(page).focus()
+  await page.keyboard.press("b")
+  await expect(row(page, "beta.txt")).toHaveAttribute("aria-selected", "true")
+
+  await page.keyboard.press("F2")
+  const name = page.getByRole("textbox", { name: "New name" })
+  await name.fill("alpha.txt")
+  await page.keyboard.press("Enter")
+  await expect(panel(page).getByText("This name is already in use")).toBeVisible()
+  await name.fill("gamma.txt")
+  await page.keyboard.press("Enter")
+  await expect(row(page, "gamma.txt")).toHaveAttribute("aria-selected", "true")
+
+  await page.keyboard.press("ControlOrMeta+z")
+  await expect(row(page, "beta.txt")).toBeVisible()
+
+  await row(page, "beta.txt").click()
+  await page.keyboard.press("ControlOrMeta+c")
+  await page.keyboard.press("ControlOrMeta+v")
+  await expect(row(page, "beta-2.txt")).toBeVisible()
+
+  await page.keyboard.press("ControlOrMeta+a")
+  await expect(panel(page).getByText(/^3 selected/)).toBeVisible()
+  await page.keyboard.press("Escape")
+  await page.keyboard.press("Home")
+  await page.keyboard.press("Enter")
+  await expect(path(page)).toContainText("alpha.txt")
+})
+
+test("Space looks into a file, and the arrows go to the one beside it", async ({ page }) => {
+  await page.goto(`${web}?tab=files&path=/app/public`)
+  await row(page, "index.html").click()
+  await page.keyboard.press("Space")
+  await expect(dialog(page, "index.html")).toContainText("<title>Shop</title>")
+  await page.keyboard.press("ArrowDown")
+  await expect(dialog(page, "logo.png").getByRole("img", { name: "logo.png" })).toBeVisible()
+  await page.keyboard.press("Space")
+  await expect(dialog(page, "logo.png")).toBeHidden()
+  await expect(row(page, "logo.png")).toHaveAttribute("aria-selected", "true")
+})
+
+test("Escape gives up a new entry, and Enter takes the name it came with", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`)
+  const field = page.getByRole("textbox", { name: "New name" })
+  const start = async () => {
+    await panel(page).getByRole("button", { name: "New", exact: true }).click()
+    await item(page, "New folder").click()
+  }
+  await start()
+  await field.press("Escape")
+  await expect(field).toHaveCount(0)
+  await page.reload()
+  await expect(panel(page).getByRole("button", { name: "Choose files" })).toBeVisible()
+
+  await start()
+  await field.press("Enter")
+  await expect(row(page, "new-folder")).toBeVisible()
+})
+
+test("a name that is taken is asked about before anything is written", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`, "report.txt", "notes.txt")
+  await drop(page, ["report.txt"], "second")
+  const asked = dialog(page, "report.txt is already here")
+  await asked.getByRole("button", { name: "Skip" }).click()
+  await expect(asked).toBeHidden()
+  await expect(row(page, "report-2.txt")).toHaveCount(0)
+
+  await drop(page, ["report.txt"], "second")
+  await asked.getByRole("button", { name: "Keep both" }).click()
+  await expect(row(page, "report-2.txt")).toBeVisible()
+
+  await drop(page, ["report.txt"], "third")
+  await asked.getByRole("button", { name: "Replace" }).click()
+  await expect(asked).toBeHidden()
+  await row(page, "report.txt").click()
+  await page.keyboard.press("Space")
+  await expect(dialog(page, "report.txt")).toContainText("third")
+})
+
+test("a folder that is there is never replaced, so nothing in it goes unseen", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`)
+  await panel(page).getByRole("button", { name: "New", exact: true }).click()
+  await item(page, "New folder").click()
+  await page.getByRole("textbox", { name: "New name" }).press("Enter")
+  await filesIdle(page)
+  await drop(page, ["new-folder"], "a file")
+  const asked = dialog(page, "new-folder is already here")
+  await expect(asked).toContainText("To replace a folder, delete it first.")
+  await expect(asked.getByRole("button", { name: "Replace" })).toHaveCount(0)
+  await asked.getByRole("button", { name: "Keep both" }).click()
+  await expect(row(page, "new-folder-2")).toBeVisible()
+})
+
+test("a new folder is renamed from its menu", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`)
+  await panel(page).getByRole("button", { name: "New", exact: true }).click()
+  await item(page, "New folder").click()
+  const field = page.getByRole("textbox", { name: "New name" })
+  await field.fill("reports")
+  await page.keyboard.press("Enter")
+  await filesIdle(page)
+  await row(page, "reports").click({ button: "right" })
+  await item(page, "Rename").click()
+  await field.fill("reports 2024")
+  await page.keyboard.press("Enter")
+  await expect(row(page, "reports 2024")).toBeVisible()
+  await expect(row(page, "reports")).toHaveCount(0)
+})
+
+test("an entry is dragged into a folder, and the menu cuts and pastes it back", async ({
+  page,
+}) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`, "moved.txt")
+  await panel(page).getByRole("button", { name: "New", exact: true }).click()
+  await item(page, "New folder").click()
+  await page.getByRole("textbox", { name: "New name" }).press("Enter")
+  await filesIdle(page)
+  await row(page, "moved.txt").dragTo(row(page, "new-folder"))
+  await expect(row(page, "moved.txt")).toHaveCount(0)
+
+  await row(page, "new-folder").dblclick()
+  await row(page, "moved.txt").click({ button: "right" })
+  await item(page, "Cut").click()
+  await panel(page).getByRole("button", { name: "Up one folder" }).click()
+  await expect(row(page, "new-folder")).toBeVisible()
+  await list(page).click({ button: "right", position: { x: 300, y: 300 } })
+  await item(page, "Paste").click()
+  await expect(row(page, "moved.txt")).toBeVisible()
+})
+
+test("a move can be taken back, and a copy keeps what is put in it", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`, "moved.txt")
+  await panel(page).getByRole("button", { name: "New", exact: true }).click()
+  await item(page, "New folder").click()
+  await page.getByRole("textbox", { name: "New name" }).press("Enter")
+  await filesIdle(page)
+  await row(page, "moved.txt").dragTo(row(page, "new-folder"))
+  await expect(row(page, "moved.txt")).toHaveCount(0)
+  const undo = page.getByRole("button", { name: "Undo", exact: true })
+  await undo.click()
+  await expect(row(page, "moved.txt")).toBeVisible()
+
+  await row(page, "new-folder").click()
+  await page.keyboard.press("ControlOrMeta+c")
+  await page.keyboard.press("ControlOrMeta+v")
+  await row(page, "new-folder-2").dblclick()
+  await drop(page, ["later.txt"])
+  await expect(row(page, "later.txt")).toBeVisible()
+  await expect(undo).toHaveCount(0)
+  await row(page, "later.txt").click()
+  await page.keyboard.press("ControlOrMeta+z")
+  await panel(page).getByRole("button", { name: "Up one folder" }).click()
+  await expect(row(page, "new-folder-2")).toBeVisible()
+})
+
+test("the search reads the folders below", async ({ page }) => {
+  await page.goto(`${web}?tab=files`)
+  await panel(page).getByRole("button", { name: "Search files" }).click()
+  await page.getByRole("textbox", { name: "Search this folder" }).fill("handler")
+  await expect(row(page, "handler.js")).toContainText("/app/src")
+  await page.getByRole("textbox", { name: "Search this folder" }).fill("nothing-like-this")
+  await expect(panel(page).getByText("Nothing matches “nothing-like-this”")).toBeVisible()
+})
+
+test("what comes from the cluster stays where it is", async ({ page }) => {
+  await page.goto(`${web}?tab=files`)
+  await row(page, "certs").click({ button: "right" })
+  await expect(item(page, "Copy path")).toBeVisible()
+  await expect(item(page, "Rename")).toHaveCount(0)
+  await expect(item(page, "Delete")).toHaveCount(0)
+  await item(page, "Open").click()
+  await row(page, "client.key").click({ button: "right" })
+  await expect(item(page, "Open")).toBeVisible()
+  await expect(item(page, "Download")).toHaveCount(0)
+  await expect(item(page, "Copy")).toHaveCount(0)
+})
+
+test("a file is edited in place, and typed text is not lost by leaving", async ({ page }) => {
+  await page.goto(`${web}?tab=files&path=/app&file=server.js`)
+  const contents = panel(page).getByRole("textbox", { name: "Contents of server.js" })
+  const text = `console.log(${Date.now()})`
+  await contents.fill(text)
+  await page.getByRole("tab", { name: "Overview" }).click()
+  const leave = dialog(page, "server.js is not saved")
+  await leave.getByRole("button", { name: "Stay" }).click()
+  await expect(contents).toHaveText(text)
+  await panel(page).getByRole("button", { name: "Save changes" }).click()
+  await expect(said(page, "Saved server.js")).toBeVisible()
+  await page.reload()
+  await expect(contents).toHaveText(text)
+})
+
+test("what is typed while a file is saved stays", async ({ page }) => {
+  await page.goto(`${web}?tab=files&path=/app&file=server.js`)
+  const contents = panel(page).getByRole("textbox", { name: "Contents of server.js" })
+  const save = panel(page).getByRole("button", { name: "Save changes" })
+  let write = () => {}
+  const written = new Promise<void>((resolve) => (write = resolve))
+  await page.route("**/files**", async (route) => {
+    if (route.request().method() !== "GET") await written
+    await route.continue()
+  })
+  const text = `first ${Date.now()}`
+  await contents.fill(text)
+  await save.click()
+  await expect(save).toBeDisabled()
+  await contents.fill(`${text}, then more`)
+  write()
+  await expect(said(page, "Saved server.js")).toBeVisible()
+  await expect(contents).toHaveText(`${text}, then more`)
+  await save.click()
+  await expect(save).toHaveCount(0)
+  await page.reload()
+  await expect(contents).toHaveText(`${text}, then more`)
+})
+
+test("saving does not replace a file that someone else changed, however often it is tried", async ({
+  page,
+}) => {
+  const edit = async (tab: Page, text: string) => {
+    await tab.goto(`${web}?tab=files&path=/app&file=package.json`)
+    await panel(tab)
+      .getByRole("textbox", { name: /^Contents/ })
+      .fill(text)
+  }
+  const save = (tab: Page) => panel(tab).getByRole("button", { name: "Save changes" })
+  await edit(page, `mine ${Date.now()}`)
+  const other = await page.context().newPage()
+  const theirs = `theirs ${Date.now()}`
+  await edit(other, theirs)
+  await save(other).click()
+  await expect(said(other, "Saved package.json")).toBeVisible()
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const read = page.waitForResponse((answer) => answer.url().includes("/preview"))
+    await save(page).click()
+    await read
+    await expect(panel(page).getByRole("alert")).toContainText("The file changed")
+    await expect(save(page)).toBeEnabled()
+  }
+  await panel(page).getByRole("button", { name: "Cancel" }).click()
+  await expect(panel(page).getByRole("textbox", { name: /^Contents/ })).toHaveText(theirs)
+})
+
+test("a config file's file is saved as a reviewed change of the config file", async ({ page }) => {
+  await page.goto(`${web}?tab=files&path=/app/config&file=app.yaml`)
+  await panel(page)
+    .getByRole("textbox", { name: /^Contents/ })
+    .fill("theme: dark")
+  await panel(page).getByRole("button", { name: "Review changes" }).click()
+  await expect(dialog(page, /web-files/)).toContainText("app.yaml")
+})
+
+test("a secret's file shows only on request", async ({ page }) => {
+  await page.goto(`${web}?tab=files&path=/app/certs&file=client.key`)
+  await expect(panel(page).getByText("The contents are hidden")).toBeVisible()
+  await expect(panel(page).getByRole("link", { name: /Download/ })).toHaveCount(0)
+  await panel(page).getByRole("button", { name: "Show contents" }).last().click()
+  await expect(panel(page).getByText("BEGIN DEMO")).toBeVisible()
+})
+
+test("the terminal opens in the folder, with the command still to be sent", async ({ page }) => {
+  await page.goto(`${web}?tab=files`)
+  await row(page, "public").click({ button: "right" })
+  await item(page, "Open in terminal").click()
+  await expect(page.getByText(/cd -- '\/app\/public'/).first()).toBeVisible()
+})
+
+test("a replica that is not running offers its config files and a running replica", async ({
+  page,
+}) => {
+  await page.goto(
+    "/projects/shop/services/Deployment/worker?tab=files&pod=worker-84c2d-w2e5r&path=/app",
+  )
+  await expect(panel(page).getByText(/^Replica w2e5r is not running/)).toBeVisible()
+  await panel(page)
+    .getByRole("button", { name: /^config/ })
+    .click()
+  const editor = dialog(page, /worker-files/)
+  await expect(editor).toContainText("app.yaml")
+  await editor.getByRole("button", { name: "Close", exact: true }).click()
+  await panel(page).getByRole("button", { name: "View replica h7j6k" }).click()
+  await expect(row(page, "server.js")).toBeVisible()
+})
+
+test("an image without tar says so, and an empty folder says something else", async ({ page }) => {
+  await page.goto("/projects/shop/services/Deployment/error-pages?tab=files")
+  await expect(panel(page).getByText("The files of this image can't be shown")).toBeVisible()
+  await expect(panel(page).getByRole("button", { name: "Add a debug container" })).toBeEnabled()
+  await page.goto(`${web}?tab=files&path=/app/node_modules`)
+  await expect(panel(page).getByRole("button", { name: "Choose files" })).toBeVisible()
+})
+
+test("a database's files open at its disk, and deleting one warns first", async ({ page }) => {
+  await page.goto("/projects/shop/databases/mongodb/sessions?tab=files")
+  await expect(panel(page).getByRole("button", { name: /^Replica sessions-rs0-0/ })).toBeVisible()
+  await expect(panel(page)).toContainText("On disk mongod-data-sessions-rs0-0")
+  await row(page, "index-1.wt").click()
+  await page.keyboard.press("Delete")
+  const asked = dialog(page, "Delete index-1.wt")
+  await expect(asked).toContainText("The database is using these files")
+  await asked.getByRole("button", { name: "Cancel" }).click()
+  await expect(row(page, "index-1.wt")).toBeVisible()
+})
+
+test("a bucket has the same files, and its folders cannot be moved", async ({ page }) => {
+  const folder = await scratch(
+    page,
+    `${store}?tab=files&bucket=uploads&prefix=exports/`,
+    "a.csv",
+    "b.csv",
+  )
+  await row(page, "a.csv").click()
+  await page.keyboard.press("F2")
+  await page.getByRole("textbox", { name: "New name" }).fill("c.csv")
+  await page.keyboard.press("Enter")
+  await expect(row(page, "c.csv")).toBeVisible()
+  await expect(row(page, "a.csv")).toHaveCount(0)
+
+  await panel(page).getByRole("button", { name: "Up one folder" }).click()
+  await row(page, folder).click({ button: "right" })
+  await expect(item(page, "Cut")).toHaveCount(0)
+  await expect(item(page, "Rename")).toHaveCount(0)
+  await item(page, "Delete").click()
+  const asked = dialog(page, `Delete ${folder}`)
+  await expect(asked).toContainText(/The \d+ files inside \(.+\) are deleted too/)
+  await asked.getByRole("button", { name: "Delete", exact: true }).click()
+  await expect(row(page, folder)).toHaveCount(0)
+})
+
+test("a bucket's folder of more than one page loads the rest on request", async ({ page }) => {
+  await page.goto(`${store}?tab=files&bucket=products`)
+  await expect(row(page, "0001.png")).toBeVisible()
+  await expect(row(page, "1340.png")).toHaveCount(0)
+  await drop(page, ["1340.png"])
+  await dialog(page, "1340.png is already here").getByRole("button", { name: "Skip" }).click()
+  await panel(page).getByRole("button", { name: "Load more" }).click()
+  await expect(row(page, "1340.png")).toBeAttached()
+  await expect(panel(page).getByRole("button", { name: "Load more" })).toHaveCount(0)
+})
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  test("a tap opens, and the places are in a menu", async ({ page }) => {
+    await page.goto(`${web}?tab=files`)
+    await row(page, "public").tap()
+    await expect(row(page, "index.html")).toBeVisible()
+    await panel(page).getByRole("button", { name: "Places" }).tap()
+    await page.getByRole("menuitem", { name: /^config/ }).tap()
+    await expect(row(page, "app.yaml")).toBeVisible()
+    await row(page, "app.yaml").getByRole("button", { name: "Actions for app.yaml" }).tap()
+    await expect(item(page, "Copy path")).toBeVisible()
+  })
+
+  test("a long press opens the menu, and does not open the entry", async ({ page }) => {
+    await page.goto(`${web}?tab=files`)
+    const box = await row(page, "public").boundingBox()
+    if (!box) throw new Error("the row is not on the page")
+    const client = await page.context().newCDPSession(page)
+    const touchPoints = [{ x: box.x + 60, y: box.y + box.height / 2 }]
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints })
+    await expect(item(page, "Rename")).toBeVisible()
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await expect(item(page, "Rename")).toBeVisible()
+    await expect(row(page, "public")).toBeAttached()
+  })
+})

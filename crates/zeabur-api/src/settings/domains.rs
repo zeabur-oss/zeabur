@@ -59,6 +59,22 @@ pub fn parse_suffix(text: &str) -> Result<String, String> {
     Ok(suffix)
 }
 
+/// The name of a `ClusterIssuer` as a person or the chart's values wrote it; `None` when empty.
+///
+/// # Errors
+///
+/// What is wrong with `text`, to show the person.
+pub fn parse_cluster_issuer(text: &str) -> Result<Option<String>, String> {
+    let issuer = text.trim();
+    if issuer.is_empty() {
+        return Ok(None);
+    }
+    if !zeabur_core::dns::is_dns_subdomain(issuer) {
+        return Err(format!("{text:?} is not a ClusterIssuer's name"));
+    }
+    Ok(Some(issuer.to_owned()))
+}
+
 /// Suffixes separated by commas or lines, each once, in their order.
 ///
 /// # Errors

@@ -42,6 +42,11 @@ test("Home reads the problems again when the person comes back to it, not on a t
     reads += 1
     await route.fulfill({ json: none })
   })
+  // Nothing else to act on either.
+  for (const path of ["cluster/backups", "members"])
+    await page.route(`**/api/v1/${path}`, (route) =>
+      route.fulfill({ status: 403, json: { title: "Forbidden", status: 403 } }),
+    )
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")
@@ -58,6 +63,20 @@ test("Home reads the problems again when the person comes back to it, not on a t
     await expect(state).toContainText("couldn't check everything", { timeout: 500 })
   }).toPass()
 })
+
+/** Opens a project whose backups fail and waits until all of its page is there. The line about the
+ * backups comes last, and "Needs attention" is drawn anew with it: when the clock moved before, that
+ * reads the project's problems again, and a check of a domain that is on its way times out. */
+async function openWhole(page: Page, project: string) {
+  await page.goto(`/projects/${project}`)
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await expect(
+    page
+      .getByRole("region", { name: "Needs attention" })
+      .getByRole("link", { name: "View backups" }),
+  ).toBeVisible()
+  await page.waitForLoadState("networkidle")
+}
 
 /** Counts the reads of a project and of its problems, and serves the project with `change`. */
 async function countReads(
@@ -86,8 +105,7 @@ test("a project's page reads again while something moves and stops when it is do
   await page.clock.install()
   let moving = true
   const reads = await countReads(page, "internal-tools", () => ({ inProgress: moving }))
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
   const first = { ...reads }
   await expect(async () => {
     await page.clock.runFor(5_000)
@@ -109,11 +127,11 @@ test("a project's page reads on until the cluster answers in full", async ({ pag
   await page.clock.install()
   let errors: Schemas.Status[] = [{ code: 503, reason: "ServiceUnavailable", message: "No answer" }]
   const reads = await countReads(page, "internal-tools", () => ({ errors }))
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
+  const first = { ...reads }
   await expect(async () => {
     await page.clock.runFor(5_000)
-    expect(reads.project).toBeGreaterThan(1)
+    expect(reads.project).toBeGreaterThan(first.project + 1)
   }).toPass()
 
   // A refusal stays: another read says the same.
@@ -175,8 +193,7 @@ test("a database restorable to any time does not keep an idle page reading", asy
     }))
     await route.fulfill({ json: { ...list, items } })
   })
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
   await expect.poll(() => asked).toBeGreaterThan(0)
   await comeBack(page)
   await expect.poll(() => reads.project).toBe(2)
@@ -190,8 +207,7 @@ test("a project's page where nothing moves reads again when the person comes bac
 }) => {
   await page.clock.install()
   const reads = await countReads(page, "internal-tools", () => ({}))
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
   await expect.poll(() => reads.problems).toBe(1)
   // A part that mounts later would read again by itself.
   await page.waitForLoadState("networkidle")
@@ -233,7 +249,7 @@ test("a domain is tried again when the person comes back", async ({ page }) => {
   const url = "https://billing.example.com/"
   const listed = page.getByText(/^billing\.example\.com points to/)
   await page.route(url, (route) => route.abort())
-  await page.goto("/projects/billing")
+  await openWhole(page, "billing")
   await expect(listed).toBeVisible()
 
   await page.route(url, (route) => route.fulfill({ body: "ok" }))

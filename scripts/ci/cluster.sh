@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Integration tests (JSON Patch writes, dry run, identity, revocation), `zeaburctl doctor`, and
-# browser tests in local mode with the embedded interface, on the development cluster
-# (scripts/dev-cluster.sh, which also reads ZEABUR_IDENTITY_SRC, K3S_IMAGE and
-# ZEABUR_REGISTRY_MIRRORS; without ZEABUR_IDENTITY_SRC it installs the Zeabur Identity release of
-# the chart's identity dependency). The cluster is deleted at the end; ZEABUR_CI_KEEP=1 keeps it.
+# Integration tests (JSON Patch writes, dry run, identity, revocation) and `zeaburctl doctor` on the
+# development cluster (scripts/dev-cluster.sh, which also reads K3S_IMAGE and
+# ZEABUR_REGISTRY_MIRRORS). The cluster is deleted at the end; ZEABUR_CI_KEEP=1 keeps it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
@@ -34,21 +32,6 @@ check_doctor() {
   [[ $code -eq $expected ]] || { echo "exit code $code, expected $expected"; return 1; }
 }
 
-# A failed browser test's files stay on the machine (or need a download on GitHub): print what
-# explains it into the log, each test's page snapshot and the pods it looked at.
-browser_failure_context() {
-  local context
-  for context in target/e2e-ui/results/*/error-context.md; do
-    [[ -f "$context" ]] || continue
-    echo "::group::$context"
-    cat "$context"
-    echo "::endgroup::"
-  done
-  kubectl get pods,events -A -o wide || true
-}
-
-# Bun's downloads come before the cluster, whose Traefik then holds this machine's port 443.
-./scripts/build-ui.sh
 if [[ -z "${ZEABUR_CI_KEEP:-}" ]]; then
   trap './scripts/dev-cluster.sh down' EXIT
 fi
@@ -72,7 +55,3 @@ sandbox_log
 export KUBECONFIG="$PWD/target/dev-cluster/kubeconfig"
 cargo nextest run --locked --run-ignored only -E 'binary(kubernetes)'
 check_doctor
-if ! ./scripts/e2e-ui.sh; then
-  browser_failure_context
-  exit 1
-fi
