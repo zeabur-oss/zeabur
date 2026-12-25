@@ -58,6 +58,7 @@ export const en = {
   // Shell
   "shell.findProject": "Find a project",
   "shell.switchProject": "Switch project",
+  "shell.projectsUnread": "Couldn't read the projects.",
   "column.label": "Services",
   "column.other": "Other objects",
   "column.advanced": "Advanced",

@@ -57,6 +57,7 @@ export const zhTW: Messages = {
   "shell.signOut": "登出",
   "shell.theme": "主題",
   "shell.switchProject": "切換專案",
+  "shell.projectsUnread": "無法讀取專案。",
   "column.label": "服務",
   "column.other": "其他物件",
   "column.advanced": "進階",

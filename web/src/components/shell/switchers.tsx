@@ -7,14 +7,15 @@ import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 
 import type { Schemas } from "@/api/client"
 import { projectsQuery } from "@/api/queries"
-import { LoadingRows } from "@/components/page"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
 import { StatusDot } from "@/components/status"
+import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
+import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { loadedValue } from "@/lib/status"
 import { cn } from "@/lib/utils"
@@ -62,10 +63,14 @@ export function ProjectSwitcher({ current }: { current: string }) {
       </PopoverTrigger>
       <PopoverContent className="w-64">
         <PickerInput value={filter} onChange={setFilter} label={t("shell.findProject")} />
-        {projects.isPending ? (
-          <div className="py-2">
-            <LoadingRows label={t("common.loading")} />
-          </div>
+        {projects.isPending ? <LoadingProjects /> : null}
+        {projects.isLoadingError ? (
+          <p role="alert" className="flex items-center gap-2 px-2 pt-2 pb-1">
+            <span className="flex-1 text-secondary">{t("shell.projectsUnread")}</span>
+            <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>
+              {t("common.retry")}
+            </Button>
+          </p>
         ) : null}
         <ul className="flex max-h-72 flex-col overflow-y-auto py-1">
           {items.map((p) => (
@@ -96,6 +101,21 @@ export function ProjectSwitcher({ current }: { current: string }) {
         </ul>
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** Rows as high as a project's, with a bar where its name goes. */
+function LoadingProjects() {
+  const t = useT()
+  return (
+    <output className="flex flex-col py-1" aria-live="polite">
+      <span className="sr-only">{t("common.loading")}</span>
+      {Array.from({ length: 4 }, (_, i) => (
+        <span key={i} className="flex h-8 items-center px-2">
+          <Skeleton className="h-3 w-28" />
+        </span>
+      ))}
+    </output>
   )
 }
 
