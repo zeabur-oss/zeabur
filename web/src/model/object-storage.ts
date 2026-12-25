@@ -20,6 +20,8 @@ type Change = Schemas.Change
 const API_VERSION = "seaweed.seaweedfs.com/v1"
 const GROUP = "seaweed.seaweedfs.com"
 const PORT = 8333
+/** SeaweedFS takes any region; clients want one. */
+export const REGION = "us-east-1"
 
 const PLURAL: Record<string, string> = {
   Seaweed: "seaweeds",
@@ -54,71 +56,6 @@ const create = (object: Schemas.KubeObject): Change => ({
   object: { ...object },
 })
 
-const bucketObject = (store: string, bucket: string) => ({
-  apiVersion: API_VERSION,
-  kind: "Bucket",
-  metadata: { name: `${store}-${bucket}` },
-  spec: {
-    name: bucket,
-    seaweedRef: { name: store },
-    reclaimPolicy: "Delete",
-    access: [{ user: userOf(store), actions: ["Read", "Write", "List", "Tagging"] }],
-  },
-})
-
-/** The changes of a new store: Zeabur Catalog's `seaweedfs` template, which must be in
- * `templates`, then an IAM user with full access and the buckets. */
-export function createObjectStorage(
-  form: NewObjectStorage,
-  templates: readonly AppTemplate[],
-): Change[] {
-  const { name, storage, storageClass } = form
-  const template = templateOf("objectStorage", templates)
-  if (!template) throw new Error("Zeabur offers no seaweedfs template")
-  const user = userOf(name)
-  const ref = { seaweedRef: { name } }
-  return [
-    {
-      op: "template",
-      template: template.id,
-      revision: template.revision,
-      inputs: { storeName: name, storage, ...(storageClass ? { storageClass } : {}) },
-    },
-    create({
-      apiVersion: API_VERSION,
-      kind: "S3Identity",
-      metadata: { name: user },
-      spec: ref,
-    }),
-    create({
-      apiVersion: API_VERSION,
-      kind: "S3Credentials",
-      metadata: { name: user },
-      spec: { ...ref, identityRef: { name: user } },
-    }),
-    create({
-      apiVersion: API_VERSION,
-      kind: "S3Policy",
-      metadata: { name: user },
-      spec: {
-        ...ref,
-        statements: [{ effect: "Allow", actions: ["s3:*"], resources: ["*"] }],
-      },
-    }),
-    create({
-      apiVersion: API_VERSION,
-      kind: "S3PolicyBinding",
-      metadata: { name: user },
-      spec: {
-        ...ref,
-        policyRef: { name: user },
-        subjects: [{ kind: "S3Identity", name: user }],
-      },
-    }),
-    ...form.buckets.map((b) => create(bucketObject(name, b))),
-  ]
-}
-
 const remove = (kind: string, name: string): Extract<Change, { op: "delete" }> => ({
   op: "delete",
   resource: { group: GROUP, version: "v1", resource: PLURAL[kind] ?? "" },
@@ -148,6 +85,9 @@ export function bucketProblem(bucket: string, taken: string[]): BucketProblem | 
   if (taken.includes(bucket)) return "taken"
   return undefined
 }
+
+export const endpointOf = ({ host, port }: { host: string; port: number }) =>
+  `http://${host}:${port}`
 
 /** A store as far as connecting to it goes. */
 export function connectable(store: ObjectStorage): Connectable {

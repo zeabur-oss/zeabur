@@ -168,6 +168,23 @@ test("a Compose file is read as it is pasted, then deployed", async ({ page }) =
   await expect(main(page).getByText("front", { exact: true }).first()).toBeVisible()
 })
 
+test("a database in a Compose file is made by its operator, and its service reads the key", async ({
+  page,
+}) => {
+  await page.goto(`${create}/compose`)
+  await main(page)
+    .getByRole("textbox", { name: "Compose file" })
+    .fill(
+      "services:\n  shopfront:\n    image: nginx:1.29\n    environment:\n      DATABASE_URL: postgres://postgres:pw@stock:5432/postgres\n  stock:\n    image: postgres:17\n    environment: {POSTGRES_PASSWORD: pw}\n",
+    )
+  await expect(created(page)).toContainText("PostgreSQL")
+  await main(page).getByRole("button", { name: "View YAML" }).click()
+  const yaml = page.getByRole("dialog")
+  await expect(yaml).toContainText("kind: Cluster")
+  await expect(yaml).toContainText("name: stock-app")
+  await expect(yaml).not.toContainText("postgres:17")
+})
+
 test("View YAML shows what the form creates, and creates nothing", async ({ page }) => {
   await page.goto(`${create}/postgresql`)
   await field(page, "Name").fill("ledger")

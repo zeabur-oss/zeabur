@@ -35,6 +35,14 @@ test("database-overview", async ({ page, shot }) => {
   await expect(page.locator("main h1")).toBeVisible()
   await shot({ clip: "main" })
 })
+test("database-connection", async ({ page, shot }) => {
+  await page.goto("/projects/shop/databases/postgresql/orders?tab=connection", {
+    waitUntil: "networkidle",
+  })
+  await expect(page.locator('#connected-services a[href*="tab=variables"]')).toBeVisible()
+  await expect(page.locator("#connection-details dd").first()).toBeVisible()
+  await shot({ clip: "main" })
+})
 test("object-storage", async ({ page, shot }) => {
   await page.goto("/projects/lab/object-storage/files", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
@@ -400,21 +408,23 @@ test("compose-services", async ({ page, shot }) => {
 // Databases and object storage (docs/zh-TW/deploy/databases.mdx, object-storage.mdx).
 test("database-form", async ({ page, shot }) => {
   await page.goto("/projects/shop/create/postgresql", { waitUntil: "networkidle" })
-  await page.locator('main form [data-slot="checkbox"]').nth(2).click()
+  await page.locator('main form [data-slot="checkbox"]').nth(3).click()
   await shot({ clip: "main" })
 })
 test("object-storage-form", async ({ page, shot }) => {
   await page.goto("/projects/shop/create/objectStorage", { waitUntil: "networkidle" })
-  await page.locator('main form [data-slot="checkbox"]').nth(2).click()
+  await page.locator('main form [data-slot="checkbox"]').nth(3).click()
   await shot({ clip: "main" })
 })
 test("object-storage-key", async ({ page, shot }) => {
-  await page.goto("/projects/lab/object-storage/files", { waitUntil: "networkidle" })
-  const keys = page.locator('section[aria-labelledby="s3-keys"]')
-  await expect(keys.locator("li")).toBeVisible()
-  await keys.locator("> div:first-child button").click()
+  await page.goto("/projects/lab/object-storage/files?tab=connection", {
+    waitUntil: "networkidle",
+  })
+  const keys = page.locator("#s3-keys")
+  await expect(keys.locator("li").first()).toBeVisible()
+  await keys.locator('[data-slot="container-header"] button').click()
   await page.locator('[data-slot="dialog-content"] input').first().fill("backup")
-  await page.locator('[data-slot="dialog-content"] [role="combobox"]').first().click()
+  await page.locator('[data-slot="dialog-content"] [role="combobox"]').last().click()
   await page.locator('[role="option"]').last().click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })

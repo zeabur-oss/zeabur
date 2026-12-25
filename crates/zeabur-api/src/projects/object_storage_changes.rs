@@ -38,6 +38,10 @@ pub struct StoreStorageForm {
     pub storage: String,
 }
 
+pub(super) fn not_a_bucket(name: &str) -> String {
+    format!("{name:?} is not a bucket name: 3 to 63 lower-case letters, digits, dots and hyphens.")
+}
+
 fn resource(plural: &str) -> ResourceRef {
     ResourceRef {
         group: seaweedfs::SEAWEEDS.group.to_owned(),
@@ -95,9 +99,7 @@ pub(crate) async fn create_bucket(
 ) -> Result<Json<Draft>, ApiError> {
     let bucket = form.bucket.trim();
     if !is_bucket_name(bucket) {
-        return Err(refused(format!(
-            "{bucket:?} is not a bucket name: 3 to 63 lower-case letters, digits, dots and hyphens."
-        )));
+        return Err(refused(not_a_bucket(bucket)));
     }
     let found = find(cluster.as_ref(), &project, &store).await?;
     if found.buckets.iter().any(|b| b.s3_name == bucket) {

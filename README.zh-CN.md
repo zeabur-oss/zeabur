@@ -62,7 +62,7 @@ AI 会做哪些事、哪些要由你来做，见[交给 Agent 安装或迁移](h
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-rollout-dark.avif"><img src="docs/images/readme-rollout-light.avif" alt="正在更新的服务，有用量，以及一个浏览器打不开的域名"></picture><br><b>更新、用量和域名</b>：更新到哪一步、CPU 和内存的用量与上限，以及每个域名能不能打开。</td>
 </tr>
 <tr>
-<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-database-dark.avif"><img src="docs/images/readme-database-light.avif" alt="PostgreSQL 数据库：状态、只有一个实例又没有备份的警告，以及连接方式"></picture><br><b>数据库</b>：附上连接信息，没有备用实例时会提醒你。</td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-database-dark.avif"><img src="docs/images/readme-database-light.avif" alt="PostgreSQL 数据库：状态、私有地址、密码、备份、已用空间和最近状况"></picture><br><b>数据库</b>：附上连接信息，没有备用实例时会提醒你。</td>
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-cluster-dark.avif"><img src="docs/images/readme-cluster-light.avif" alt="集群页：Kubernetes 版本已停止支持，服务器的内存和磁盘快用完"></picture><br><b>集群</b>：Kubernetes 支持期限、服务器内存和磁盘不足的警告、备份、通知和组件。</td>
 </tr>
 </table>

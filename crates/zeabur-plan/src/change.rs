@@ -23,6 +23,7 @@ use zeabur_model::{
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
 use crate::checks::{ProbeRequest, ResourceRef, VolumeRequest};
+use crate::compose::ComposeChange;
 use crate::image_service::ImageServiceChange;
 use crate::rules::{EnvEdit, FieldChange};
 use crate::servers::ServersChange;
@@ -459,6 +460,14 @@ pub enum Change {
     /// Create a service that runs a container image: its Deployment, and the Secrets, claims,
     /// Service and Ingress the change asks for (see the `image_service` module).
     CreateImageService(ImageServiceChange),
+    /// Create the services of a Docker Compose file. The API opens it into a
+    /// [`Change::CreateImageService`] for each image, and a [`Change::Template`] or a
+    /// [`Change::CreateObjectStorage`] for each service an operator makes in place of its image.
+    Compose(ComposeChange),
+    /// Create object storage from Zeabur Catalog's `seaweedfs` template, with one IAM user for
+    /// services and its buckets. The API opens it into a [`Change::Template`] and the `create` of
+    /// each of the other objects.
+    CreateObjectStorage(NewObjectStorage),
     /// Create a Secret with the keys of an S3 destination from the cluster's list, or set them
     /// in the Secret when it exists and no tool manages it. It is the only change of that Secret
     /// in a plan. The apply reads the destination's Secret as the person and
@@ -823,6 +832,8 @@ impl Change {
             | Self::SetBuild(_)
             | Self::RemoveBuild { .. }
             | Self::CreateImageService(_)
+            | Self::Compose(_)
+            | Self::CreateObjectStorage(_)
             | Self::CopyS3Keys(_)
             | Self::Delete { .. }
             | Self::ScheduleTask { .. }
@@ -930,6 +941,8 @@ impl Change {
             | Self::Create { .. }
             | Self::CreateBuiltService(_)
             | Self::CreateImageService(_)
+            | Self::Compose(_)
+            | Self::CreateObjectStorage(_)
             | Self::CopyS3Keys(_)
             | Self::Adopt
             | Self::Unadopt
@@ -1218,6 +1231,23 @@ pub struct TemplateChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(max_length = 64))]
     pub display_name: Option<String>,
+}
+
+/// A [`Change::CreateObjectStorage`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct NewObjectStorage {
+    /// The store's name.
+    pub name: String,
+    /// The disk its files are on, a Kubernetes quantity such as `10Gi`.
+    pub storage: String,
+    /// The `StorageClass` of its disks; the cluster's default when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_class: Option<String>,
+    /// The S3 names of its buckets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buckets: Vec<String>,
 }
 
 /// A [`Change::UpgradeTemplate`].

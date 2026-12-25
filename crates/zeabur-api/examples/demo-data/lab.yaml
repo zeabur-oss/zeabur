@@ -500,6 +500,10 @@ spec:
     - image: example
       name: mongo-rs0
   nodeName: vps-3
+  volumes:
+    - name: mongod-data
+      persistentVolumeClaim:
+        claimName: mongod-data-mongo-rs0-0
 status:
   containerStatuses:
     - image: example
@@ -714,6 +718,10 @@ spec:
   containers:
     - image: ghcr.io/cloudnative-pg/postgresql:17-standard-trixie
       name: postgres
+  volumes:
+    - name: pgdata
+      persistentVolumeClaim:
+        claimName: pg-1
 status:
   containerStatuses:
     - image: example
@@ -750,6 +758,109 @@ spec:
       targetPort: http
   selector:
     app: hello
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  creationTimestamp: now-18d
+  labels:
+    app.kubernetes.io/component: volume
+    app.kubernetes.io/instance: files
+    app.kubernetes.io/name: seaweedfs
+  name: files-volume
+  namespace: lab
+  uid: 00000000-0000-0000-0000-000000000002
+  ownerReferences:
+    - apiVersion: seaweed.seaweedfs.com/v1
+      controller: true
+      kind: Seaweed
+      name: files
+      uid: 00000000-0000-0000-0000-000000000001
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: files-volume
+  serviceName: files-volume-peer
+  template:
+    metadata:
+      labels:
+        app: files-volume
+    spec:
+      containers:
+        - image: chrislusf/seaweedfs:4.48
+          name: volume
+          volumeMounts:
+            - mountPath: /data0
+              name: mount0
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: mount0
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+status:
+  currentReplicas: 1
+  readyReplicas: 1
+  replicas: 1
+  updatedReplicas: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: now-6d
+  labels:
+    app.kubernetes.io/component: volume
+    app.kubernetes.io/instance: files
+    app.kubernetes.io/name: seaweedfs
+  name: files-volume-0
+  namespace: lab
+  ownerReferences:
+    - apiVersion: apps/v1
+      controller: true
+      kind: StatefulSet
+      name: files-volume
+      uid: 00000000-0000-0000-0000-000000000002
+spec:
+  containers:
+    - image: chrislusf/seaweedfs:4.48
+      name: volume
+  nodeName: vps-1
+  volumes:
+    - name: mount0
+      persistentVolumeClaim:
+        claimName: mount0-files-volume-0
+status:
+  containerStatuses:
+    - image: chrislusf/seaweedfs:4.48
+      imageID: ""
+      name: volume
+      ready: true
+      restartCount: 0
+      state:
+        running: {}
+  phase: Running
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mount0-files-volume-0
+  namespace: lab
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+status:
+  capacity:
+    storage: 10Gi
+  phase: Bound
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

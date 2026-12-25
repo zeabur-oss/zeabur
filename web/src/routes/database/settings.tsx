@@ -1,46 +1,68 @@
+// A database's settings on one page: its version, its replicas and what each gets, its disk, the way
+// to its YAML, its name and deletion. The edits wait in one bar and are reviewed together.
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
+import type { Schemas } from "@/api/client"
+import { usageQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
-import { PartNav } from "@/components/part-nav"
-import { CopyText } from "@/components/copy-text"
 import { AmountInput } from "@/components/amount-input"
+import { CopyText } from "@/components/copy-text"
 import { FormField } from "@/components/form-field"
-import { CreatedAt } from "@/components/store-detail"
-import { GateNote, GateTip, useGate } from "@/components/gate"
-import { kindWord, useGrowth } from "@/components/storage-class"
-import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
+import { useGate } from "@/components/gate"
+import { sentenceOf } from "@/components/plan/ops"
+import { useDraftPlanner } from "@/components/plan/planner"
+import type { Renaming } from "@/components/rename"
 import { serversChange, ServersRow } from "@/components/server-choice"
-import { ReadOnlySettings, SettingSwitch } from "@/components/setting-rows"
-import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
+import {
+  ReadOnlySettings,
+  SettingButton,
+  SettingDrawer,
+  SettingRow,
+  SettingRows,
+  SettingsGroup,
+  SettingSwitch,
+  useReadOnly,
+} from "@/components/setting-rows"
+import { YamlRow } from "@/components/yaml-row"
 import { useT, type Translate } from "@/i18n"
-import { claimObjectLink } from "@/lib/place"
-import { plainAmount } from "@/lib/quantity"
-import { aboveLimit, isAmount } from "@/lib/amount"
+import { aboveLimit, isAmount, parseAmount } from "@/lib/amount"
+import { objectKey } from "@/lib/objects"
+import { objectLink } from "@/lib/place"
+import { useQuantityFormat } from "@/lib/quantity"
+import { unreadAsWhole } from "@/lib/status"
+import { dimensionOf } from "@/model/compute-edit"
 import {
   amountsOf,
   commands,
   databaseAddress,
+  databaseRef,
   dragonflyLeastMemory,
-  memberChoices,
   engineName,
-  shapeForm,
+  memberChoices,
+  operatorName,
   resourcesOf,
+  serverContainer,
+  shapeForm,
   storageFixed,
-  storageProblem,
   type Amounts,
   type Database,
-  databaseRef,
 } from "@/model/databases"
-import { nameRoot } from "@/model/rename"
-import { YamlRow } from "@/components/yaml-row"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
+import type { Choice } from "@/model/service-servers"
+import { nameRoot, renamed } from "@/model/rename"
+import { busiest } from "@/model/usage-warning"
+import {
+  DiskGroup,
+  EditBar,
+  NameAndDeletion,
+  summaryOf,
+  useEdits,
+  WhyFixed,
+} from "@/routes/store/settings"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { unreadAsWhole } from "@/lib/status"
-
-const parts = ["compute", "storage"] as const
 
 export const databaseRenaming = (database: Database): Renaming => ({
   name: database.name,
@@ -51,148 +73,292 @@ export const databaseRenaming = (database: Database): Renaming => ({
   change: (displayName) => nameRoot(databaseAddress(database), displayName),
 })
 
-/** Instances, their CPU and memory, storage, the name, the way to its YAML, and kubectl's
- * commands. A database Zeabur does not create shows only its name and the way to its YAML. */
-export function DatabaseSettings({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  const renaming = databaseRenaming(database)
-  const name = <NameGroup project={project} renaming={renaming} />
-  const yaml = <YamlRow project={project} root={databaseRef(database)} />
-  if (database.unmanaged || unreadAsWhole(database.errors))
-    return (
-      <div className="flex flex-col gap-8">
-        <ManagedNote tool={renaming.tool} />
-        {name}
-        {yaml}
-      </div>
-    )
-  return (
-    <div className="flex flex-col gap-6">
-      <PartNav label={t("db.settings")} parts={parts} name={(part) => t(`part.${part}`)} />
-      <ManagedNote tool={renaming.tool} />
-      {database.patchVersion ? (
-        <PatchUpdate project={project} database={database} version={database.patchVersion} />
-      ) : null}
-      {database.automaticUpdates == null ? null : (
-        <AutomaticUpdates
-          project={project}
-          database={database}
-          checked={database.automaticUpdates}
-        />
-      )}
-      <Shape key={shapeKey(database)} project={project} database={database} />
-      <DatabaseServers project={project} database={database} />
-      {name}
-      {yaml}
-      <Commands project={project} database={database} />
-      <CreatedAt at={database.createdAt} />
-    </div>
-  )
+interface Values extends Amounts {
+  members: number
+  storage: string
+  name: string
+  /** The servers it may use, when the person chose others. */
+  servers?: { change: Schemas.Change; choice: Choice }
 }
 
-function PatchUpdate({
+const valuesOf = (database: Database): Values => ({
+  ...amountsOf(database),
+  members: database.members,
+  storage: database.storage ?? "",
+  name: database.displayName ?? "",
+})
+
+const amountKeys = ["memoryLimit", "cpuLimit", "cpuRequest", "memoryRequest"] as const
+
+/** The edits that wait, what is wrong with them, and their one review. */
+function useDatabaseEdit(project: string, database: Database) {
+  const t = useT()
+  const { before, value, change, reset } = useEdits(valuesOf(database))
+  const planner = useDraftPlanner(project, reset)
+  const problems = useProblems(project, database, before, value)
+  const said = useSaid(database, before, value)
+  const restarts = shapeChanged(before, value) || value.servers
+  const stops = (amountsChanged(before, value) || value.servers) && value.members === 1
+  const onReview = () =>
+    planner.ask(planOf(project, database, before, value), {
+      title: t("draft.title", database.name),
+      summary: summaryOf(t, said),
+      notes: stops ? [t("runsOn.database.single")] : [],
+    })
+  const bar = {
+    said,
+    effect: restarts ? undefined : t("draft.noRestart"),
+    blocked: Object.values(problems).some(Boolean) ? t("form.computeBlocked") : undefined,
+    onDiscard: reset,
+    onReview,
+  }
+  return { value, change, problems, dialog: planner.dialog, bar }
+}
+
+export function DatabaseSettings({
   project,
   database,
-  version,
+  onDelete,
 }: {
   project: string
   database: Database
-  version: string
+  onDelete: () => void
 }) {
   const t = useT()
-  const planner = useDraftPlanner(project)
   const gate = useGate(project, "changeDatabases")
-  const label = t("components.updateTo", version)
-  const restarts = t(database.members === 1 ? "db.updateSingle" : "db.updateRolling")
-  const review = () =>
-    planner.ask(zeabur.planDatabaseUpdate(project, database.engine, database.name, { version }), {
+  const renaming = databaseRenaming(database)
+  const { value, change, problems, dialog, bar } = useDatabaseEdit(project, database)
+  const fixed = !!renaming.tool || !gate.open
+  // Its operator is another's: Zeabur changes its name, and the rest only as YAML.
+  const inYaml = database.unmanaged === true
+  const unread = unreadAsWhole(database.errors)
+  return (
+    <ReadOnlySettings value={fixed}>
+      <WhyFixed tool={renaming.tool} gate={gate} />
+      {inYaml && !fixed ? <ManagedByOperator project={project} database={database} /> : null}
+      {unread ? null : (
+        <ReadOnlySettings value={fixed || inYaml}>
+          <Version project={project} database={database} />
+          <Compute
+            project={project}
+            database={database}
+            values={value}
+            problems={problems}
+            onChange={change}
+          />
+          <Disk project={project} database={database} values={value} onChange={change} />
+        </ReadOnlySettings>
+      )}
+      <SettingsGroup title={t("settings.group.advanced")}>
+        <YamlRow project={project} root={databaseRef(database)} />
+      </SettingsGroup>
+      {unread ? null : <Commands project={project} database={database} />}
+      <NameAndDeletion
+        renaming={renaming}
+        createdAt={database.createdAt}
+        name={value.name}
+        onName={(name) => change({ name })}
+        remove={
+          inYaml ? undefined : { label: t("db.delete"), hint: t("settings.deleteHint"), onDelete }
+        }
+      />
+      <EditBar {...bar} />
+      {dialog}
+    </ReadOnlySettings>
+  )
+}
+
+function Disk({
+  project,
+  database,
+  values,
+  onChange,
+}: {
+  project: string
+  database: Database
+  values: Values
+  onChange: (patch: Partial<Values>) => void
+}) {
+  const t = useT()
+  const fixed = storageFixed(database.engine)
+  return (
+    <DiskGroup
+      project={project}
+      owned={database}
+      label={t("db.field.storage")}
+      fixed={fixed ? t("db.storage.operatorFixed", engineName(database.engine)) : undefined}
+      value={values.storage}
+      onChange={(storage) => onChange({ storage })}
+    />
+  )
+}
+
+const amountsChanged = (before: Values, value: Values) =>
+  amountKeys.some((key) => value[key].trim() !== before[key])
+
+const shapeChanged = (before: Values, value: Values) =>
+  value.members !== before.members ||
+  value.storage !== before.storage ||
+  amountsChanged(before, value)
+
+/** The changes of every edit, for one review. */
+async function planOf(
+  project: string,
+  database: Database,
+  before: Values,
+  value: Values,
+): Promise<Schemas.Draft> {
+  const { members, storage } = value
+  const shape = shapeChanged(before, value)
+    ? await zeabur.planDatabaseShape(
+        project,
+        database.engine,
+        database.name,
+        shapeForm({
+          members,
+          storage,
+          resources: amountsChanged(before, value) ? resourcesOf(value) : undefined,
+        }),
+      )
+    : { changes: [], notes: [] }
+  const changes = [...shape.changes]
+  if (value.servers) changes.push(value.servers.change)
+  if (value.name !== before.name) {
+    const renaming = databaseRenaming(database)
+    changes.push(renaming.change(renamed(value.name, renaming)))
+  }
+  return { ...shape, changes }
+}
+
+/** Each edit as `Maximum memory 256 MiB → 512 MiB`. */
+function useSaid(database: Database, before: Values, value: Values): string[] {
+  const t = useT()
+  const { amount } = useQuantityFormat()
+  const amounts = amountKeys
+    .filter((key) => value[key].trim() !== before[key])
+    .map((key) => {
+      const none = t(key.endsWith("Limit") ? "form.unlimited" : "form.notSet")
+      const word = (raw: string) => (raw.trim() ? amount(raw.trim(), dimensionOf(key)) : none)
+      return t("draft.fromTo", t(`form.${key}`), word(before[key]), word(value[key]))
+    })
+  const said = (label: string, was: string, now: string) =>
+    was === now ? [] : [t("draft.fromTo", label, was, now)]
+  const size = (raw: string) => (raw ? amount(raw, "bytes") : t("form.notSet"))
+  return [
+    ...said(t("form.replicas"), String(before.members), String(value.members)),
+    ...amounts,
+    ...said(t("disk.title"), size(before.storage), size(value.storage)),
+    ...(value.servers ? [sentenceOf(t, value.servers.change, () => undefined)] : []),
+    ...said(
+      t("part.display-name"),
+      before.name || database.name,
+      value.name.trim() || database.name,
+    ),
+  ]
+}
+
+function ManagedByOperator({ project, database }: { project: string; database: Database }) {
+  const t = useT()
+  const operator = operatorName({ module: database.provider, engine: database.engine })
+  return (
+    <SettingsGroup title={t("db.managed")}>
+      <SettingRow label={t("db.managedBy", operator)} hint={t("db.managedHint")}>
+        <Link
+          {...objectLink(project, objectKey(databaseAddress(database)), databaseRef(database))}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          {t("db.editYaml")}
+        </Link>
+      </SettingRow>
+    </SettingsGroup>
+  )
+}
+
+/** The version that runs, its next patch release, and whether those install on their own. */
+function Version({ project, database }: { project: string; database: Database }) {
+  const t = useT()
+  const planner = useDraftPlanner(project)
+  const { engine, name, version, patchVersion, automaticUpdates } = database
+  if (!version && automaticUpdates == null) return null
+  const single = database.members === 1
+  const restarts = t(single ? "db.updateSingle" : "db.updateRolling")
+  const label = patchVersion ? t("components.updateTo", patchVersion) : ""
+  const update = (to: string) =>
+    planner.ask(zeabur.planDatabaseUpdate(project, engine, name, { version: to }), {
       title: label,
       summary: { lines: [restarts], action: label },
     })
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card p-5">
-      <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
-        <p>
-          {engineName(database.engine)} {database.version}
-        </p>
-        <p className="text-muted-foreground">{restarts}</p>
-      </div>
-      <GateTip gate={gate}>
-        <Button size="sm" type="button" onClick={review}>
-          {label}
-        </Button>
-      </GateTip>
-      {planner.dialog}
-    </div>
-  )
-}
-
-/** Whether the operator updates the database on its own. */
-function AutomaticUpdates({
-  project,
-  database,
-  checked,
-}: {
-  project: string
-  database: Database
-  checked: boolean
-}) {
-  const t = useT()
-  const planner = useDraftPlanner(project)
-  const gate = useGate(project, "changeDatabases")
-  const label = t("db.automaticUpdates")
-  const hint = t("db.automaticUpdatesHint", database.members === 1)
-  const review = (enabled: boolean) =>
-    planner.ask(zeabur.planAutomaticUpdates(project, database.engine, database.name, { enabled }), {
-      title: t(enabled ? "draft.turnOn" : "draft.turnOff", label),
+  const automatic = t("db.automaticUpdates")
+  const hint = t("db.automaticUpdatesHint", single)
+  const setAutomatic = (enabled: boolean) =>
+    planner.ask(zeabur.planAutomaticUpdates(project, engine, name, { enabled }), {
+      title: t(enabled ? "draft.turnOn" : "draft.turnOff", automatic),
       summary: {
         lines: [enabled ? hint : t("db.automaticUpdatesOff")],
         action: t(enabled ? "action.turnOn" : "action.turnOff"),
       },
     })
   return (
-    <ReadOnlySettings value={!gate.open}>
-      <Card variant="list">
-        <SettingSwitch label={label} hint={hint} checked={checked} onChange={review} />
-      </Card>
+    <SettingsGroup title={t("db.field.version")}>
+      <SettingRows id="version">
+        {version ? (
+          <SettingRow
+            label={`${engineName(engine)} ${version}`}
+            hint={patchVersion ? restarts : undefined}
+          >
+            {patchVersion ? (
+              <SettingButton onClick={() => update(patchVersion)}>{label}</SettingButton>
+            ) : null}
+          </SettingRow>
+        ) : null}
+        {automaticUpdates == null ? null : (
+          <SettingSwitch
+            label={automatic}
+            hint={hint}
+            checked={automaticUpdates}
+            onChange={setAutomatic}
+          />
+        )}
+      </SettingRows>
       {planner.dialog}
-    </ReadOnlySettings>
+    </SettingsGroup>
   )
 }
 
-const AMOUNT_ROWS = [
-  ["cpuRequest", "cpuLimit"],
-  ["memoryRequest", "memoryLimit"],
-] as const satisfies (keyof Amounts)[][]
+type Problems = Partial<Record<keyof Amounts, string>>
 
-const AMOUNT_KEYS = AMOUNT_ROWS.flat()
+/** What the busiest replica uses now: cores and bytes. */
+function useUse(project: string, database: Database) {
+  const usage = useQuery(usageQuery(project)).data
+  return busiest(database, usage).get(serverContainer[database.engine])
+}
 
-const AMOUNT_LABELS = {
-  cpuRequest: "form.cpuRequest",
-  cpuLimit: "form.cpuLimit",
-  memoryRequest: "form.memoryRequest",
-  memoryLimit: "form.memoryLimit",
-} as const
-
-/** What is wrong with each typed amount: not a quantity, a request above its limit, or, for
- * Dragonfly, a memory limit below what its threads need. */
-function amountProblemsOf(amounts: Amounts, engine: Database["engine"], t: Translate) {
-  const problem = (key: keyof Amounts, limit?: keyof Amounts) => {
-    const dimension = key.startsWith("cpu") ? "cpu" : "bytes"
-    if (!isAmount(amounts[key], dimension)) return "form.badQuantity" as const
-    if (limit && aboveLimit(amounts[key], amounts[limit], dimension))
-      return "form.requestAboveLimit" as const
-    return undefined
+/** What is wrong with each amount: not a quantity, a reserved amount above its maximum, memory
+ * below what is in use, or, for Dragonfly, below what its threads need. */
+function useProblems(project: string, database: Database, before: Values, value: Values): Problems {
+  const t = useT()
+  const { memory } = useQuantityFormat()
+  const used = useUse(project, database)?.memory
+  const wrong = (key: keyof Amounts, limit?: keyof Amounts) => {
+    const dimension = dimensionOf(key)
+    if (!isAmount(value[key], dimension)) return t("form.badQuantity")
+    return limit && aboveLimit(value[key], value[limit], dimension)
+      ? t("form.requestAboveLimit")
+      : undefined
   }
-  const text = (key: keyof Amounts, limit?: keyof Amounts) => {
-    const found = problem(key, limit)
-    return found && t(found)
-  }
+  const limit = parseAmount(value.memoryLimit, "bytes")
+  const below =
+    value.memoryLimit.trim() !== before.memoryLimit &&
+    limit !== undefined &&
+    used !== undefined &&
+    limit <= used
+      ? t("db.memoryBelowUse", memory(used))
+      : undefined
   return {
-    cpuRequest: text("cpuRequest", "cpuLimit"),
-    cpuLimit: text("cpuLimit"),
-    memoryRequest: text("memoryRequest", "memoryLimit"),
-    memoryLimit: text("memoryLimit") ?? dragonflyShort(amounts, engine, t),
+    cpuRequest: wrong("cpuRequest", "cpuLimit"),
+    cpuLimit: wrong("cpuLimit"),
+    memoryRequest: wrong("memoryRequest", "memoryLimit"),
+    memoryLimit: wrong("memoryLimit") ?? dragonflyShort(value, database.engine, t) ?? below,
   }
 }
 
@@ -205,203 +371,201 @@ function dragonflyShort(amounts: Amounts, engine: Database["engine"], t: Transla
     : undefined
 }
 
-const shapeKey = (d: Database) => `${d.members}/${d.storage}/${JSON.stringify(d.resources)}`
-
-function Shape({ project, database }: { project: string; database: Database }) {
+/** How many replicas run, and the CPU and memory of each. */
+function Compute({
+  project,
+  database,
+  values,
+  problems,
+  onChange,
+}: {
+  project: string
+  database: Database
+  values: Values
+  problems: Problems
+  onChange: (patch: Partial<Values>) => void
+}) {
   const t = useT()
-  const gate = useGate(project, "changeDatabases")
-  const planner = useDraftPlanner(project)
-  const asked = amountsOf(database)
-  const [members, setMembers] = useState(database.members)
-  const [amounts, setAmounts] = useState(asked)
-  const [storage, setStorage] = useState(database.storage ?? "")
-  const [tried, setTried] = useState(false)
-  const problem = storageProblem(database.storage, storage)
-  const resized = AMOUNT_KEYS.some((key) => amounts[key].trim() !== asked[key])
-  const amountProblems = amountProblemsOf(amounts, database.engine, t)
-  const changed =
-    members !== database.members || resized || storage.trim() !== (database.storage ?? "")
-  const choices = memberChoices[database.engine].includes(database.members)
-    ? memberChoices[database.engine]
-    : [...memberChoices[database.engine], database.members].sort((a, b) => a - b)
-  const disabled = !gate.open
-  const { storageClass, fixed, description } = useDatabaseGrowth(project, database)
-  const review = () => {
-    setTried(true)
-    if (problem || Object.values(amountProblems).some(Boolean)) return
-    planner.ask(
-      zeabur.planDatabaseShape(
-        project,
-        database.engine,
-        database.name,
-        shapeForm({ members, resources: resized ? resourcesOf(amounts) : undefined, storage }),
-      ),
-      { title: t("db.reshape", database.name) },
-    )
-  }
-  const footer = (
-    <div className="flex justify-end">
-      <GateTip gate={gate}>
-        <Button size="sm" type="submit" disabled={!changed}>
-          {t("edit.review")}
-        </Button>
-      </GateTip>
-    </div>
-  )
+  const { memory, millicores } = useQuantityFormat()
+  const use = useUse(project, database)
+  const offered = memberChoices[database.engine]
+  const choices = offered.includes(database.members)
+    ? offered
+    : [...offered, database.members].toSorted((a, b) => a - b)
+  const single = values.members === 1
   return (
-    <form
-      className="flex min-w-0 flex-col gap-8"
-      onSubmit={(event) => {
-        event.preventDefault()
-        review()
-      }}
+    <SettingsGroup title={t("settings.group.compute")}>
+      <SettingRows id="compute">
+        <SettingRow
+          label={t("form.replicas")}
+          hint={single ? t("db.singleReplica") : undefined}
+          value={values.members}
+        >
+          <Select
+            size="sm"
+            aria-label={t("form.replicas")}
+            className="w-full sm:w-28"
+            value={String(values.members)}
+            onValueChange={(next) => onChange({ members: Number(next) })}
+            items={choices.map((n) => ({ value: String(n), label: String(n) }))}
+          />
+        </SettingRow>
+        <LimitRow
+          limit="memoryLimit"
+          value={values.memoryLimit}
+          hint={t("common.sentences", [
+            t("form.memoryLimitHint"),
+            use && t("db.usesNow", memory(use.memory)),
+          ])}
+          error={problems.memoryLimit}
+          onChange={onChange}
+        />
+        <LimitRow
+          limit="cpuLimit"
+          value={values.cpuLimit}
+          hint={t("common.sentences", [
+            t("form.cpuLimitHint"),
+            use && t("db.usesNow", millicores(use.cpu * 1000)),
+          ])}
+          error={problems.cpuLimit}
+          onChange={onChange}
+        />
+        <ReservedRow values={values} problems={problems} onChange={onChange} />
+        {/* The Percona Operator takes node affinity only in place of the rule that keeps the
+            members apart. */}
+        {database.engine === "mongodb" ? null : (
+          <ServersRow
+            placed={{ project, resource: databaseAddress(database), name: database.name }}
+            chosen={values.servers?.choice}
+            onChoose={(servers, choice) =>
+              onChange({
+                servers: choice && {
+                  change: serversChange(servers, database.name, choice),
+                  choice,
+                },
+              })
+            }
+          />
+        )}
+      </SettingRows>
+    </SettingsGroup>
+  )
+}
+
+function LimitRow({
+  limit,
+  value,
+  hint,
+  error,
+  onChange,
+}: {
+  limit: "cpuLimit" | "memoryLimit"
+  value: string
+  hint: ReactNode
+  error?: string
+  onChange: (patch: Partial<Values>) => void
+}) {
+  const t = useT()
+  const { amount } = useQuantityFormat()
+  const label = t(`form.${limit}`)
+  const unlimited = t("form.unlimited")
+  return (
+    <SettingRow
+      label={label}
+      hint={hint}
+      error={error}
+      value={value ? amount(value, dimensionOf(limit)) : unlimited}
     >
-      <GateNote gate={gate} />
-      <Part id="compute" title={t("part.compute")} description={t("db.computeHint")}>
-        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-          <FormField label={t("db.field.members")}>
-            <Select
-              size="sm"
-              value={String(members)}
-              disabled={disabled}
-              onValueChange={(value) => setMembers(Number(value))}
-              items={choices.map((n) => ({ value: String(n), label: String(n) }))}
-            />
-          </FormField>
-        </div>
-        {AMOUNT_ROWS.map((row) => (
-          <div key={row[0]} className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-            {row.map((key) => (
+      <AmountInput
+        dimension={dimensionOf(limit)}
+        aria-label={label}
+        aria-invalid={error !== undefined}
+        className="w-full sm:w-28"
+        value={value}
+        placeholder={unlimited}
+        onChange={(next) => onChange({ [limit]: next })}
+      />
+    </SettingRow>
+  )
+}
+
+const unset = { cpuRequest: "form.cpuUnset", memoryRequest: "form.memoryUnset" } as const
+
+function ReservedRow({
+  values,
+  problems,
+  onChange,
+}: {
+  values: Values
+  problems: Problems
+  onChange: (patch: Partial<Values>) => void
+}) {
+  const t = useT()
+  const readOnly = useReadOnly()
+  const { amount } = useQuantityFormat()
+  const [open, setOpen] = useState(false)
+  const { cpuRequest, memoryRequest } = values
+  const label = t("form.reserved")
+  const parts = [
+    cpuRequest && t("form.reservedCpu", amount(cpuRequest, "cpu")),
+    memoryRequest && t("form.reservedMemory", amount(memoryRequest, "bytes")),
+  ].filter((part) => part !== "")
+  const said =
+    parts.length > 0 ? t("form.reservedEach", t("common.list", parts)) : t("form.reservedNone")
+  const problemOf = (
+    typed: Pick<Amounts, "cpuRequest" | "memoryRequest">,
+    key: keyof typeof unset,
+  ) =>
+    isAmount(typed[key], dimensionOf(key))
+      ? aboveLimit(
+          typed[key],
+          values[key === "cpuRequest" ? "cpuLimit" : "memoryLimit"],
+          dimensionOf(key),
+        )
+        ? t("form.requestAboveLimit")
+        : undefined
+      : t("form.badQuantity")
+  return (
+    <SettingRow
+      label={label}
+      hint={readOnly ? undefined : said}
+      error={problems.cpuRequest ?? problems.memoryRequest}
+      value={said}
+    >
+      <SettingButton label={`${t("common.edit")} ${label}`} onClick={() => setOpen(true)}>
+        {t("common.edit")}
+      </SettingButton>
+      {open ? (
+        <SettingDrawer
+          title={label}
+          description={t("form.reservedHint")}
+          initial={{ cpuRequest, memoryRequest }}
+          invalid={(typed) =>
+            (["cpuRequest", "memoryRequest"] as const).some((key) => problemOf(typed, key))
+          }
+          onSave={onChange}
+          onClose={() => setOpen(false)}
+        >
+          {(typed, set) =>
+            (["cpuRequest", "memoryRequest"] as const).map((key) => (
               <FormField
                 key={key}
-                label={t(AMOUNT_LABELS[key])}
-                errors={tried && amountProblems[key] ? [amountProblems[key]] : []}
+                label={t(`form.${key}`)}
+                hint={typed[key].trim() === "" ? t(unset[key]) : undefined}
+                errors={[problemOf(typed, key)]}
               >
                 <AmountInput
-                  dimension={key.startsWith("cpu") ? "cpu" : "bytes"}
-                  value={amounts[key]}
+                  dimension={dimensionOf(key)}
+                  value={typed[key]}
                   placeholder={t("form.notSet")}
-                  disabled={disabled}
-                  onChange={(value) => setAmounts((a) => ({ ...a, [key]: value }))}
+                  onChange={(next) => set({ [key]: next })}
                 />
               </FormField>
-            ))}
-          </div>
-        ))}
-      </Part>
-      <Part id="storage" title={t("part.storage")} description={description}>
-        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-          <FormField
-            label={t("db.field.storage")}
-            hint={
-              storageClass
-                ? t("storage.option", kindWord(t, storageClass), storageClass.name, false)
-                : undefined
-            }
-            errors={
-              tried && problem
-                ? [
-                    problem === "shrink"
-                      ? t("db.storage.shrink", plainAmount(t, database.storage ?? "", "bytes"))
-                      : t("db.storage.invalid"),
-                  ]
-                : []
-            }
-          >
-            <AmountInput
-              dimension="bytes"
-              value={storage}
-              disabled={disabled || fixed}
-              onChange={setStorage}
-            />
-          </FormField>
-        </div>
-        <VolumeLink project={project} database={database} />
-      </Part>
-      {footer}
-      {planner.dialog}
-    </form>
-  )
-}
-
-/** The Percona Operator takes node affinity only in place of the rule that keeps the members apart. */
-function DatabaseServers({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  const gate = useGate(project, "changeDatabases")
-  const planner = usePlanner(project)
-  if (database.engine === "mongodb") return null
-  const { name } = database
-  return (
-    <ReadOnlySettings value={!gate.open}>
-      <Card variant="list" className="empty:hidden">
-        <ServersRow
-          placed={{ project, resource: databaseAddress(database), name }}
-          saveLabel={t("edit.review")}
-          onChoose={(servers, choice) =>
-            choice &&
-            planner.plan({
-              title: t("runsOn.of", name),
-              changes: [serversChange(servers, name, choice)],
-              notes: database.members === 1 ? [t("runsOn.database.single")] : [],
-            })
+            ))
           }
-        />
-      </Card>
-      {planner.dialog}
-    </ReadOnlySettings>
-  )
-}
-
-/** Opens its volume, or the objects of the database when it has several. */
-function VolumeLink({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  const [claim, ...more] = database.claims
-  if (!claim) return null
-  const link =
-    more.length > 0
-      ? {
-          to: "/projects/$project/objects" as const,
-          params: { project },
-          search: { q: database.name },
-        }
-      : claimObjectLink(project, claim)
-  return (
-    <Link {...link} className="w-fit text-sm text-secondary hover:text-main hover:underline">
-      {t("db.seeVolumes", database.claims.length)}
-    </Link>
-  )
-}
-
-/** Whether the volume can grow, and why not. */
-function useDatabaseGrowth(project: string, database: Database) {
-  const t = useT()
-  const growth = useGrowth(project, database.storageClass)
-  if (!storageFixed(database.engine)) return growth
-  return {
-    storageClass: growth.storageClass,
-    fixed: true,
-    description: t("db.storage.operatorFixed", engineName(database.engine)),
-  }
-}
-
-function Part({
-  id,
-  title,
-  description,
-  children,
-}: {
-  id: (typeof parts)[number]
-  title: string
-  description: string
-  children: ReactNode
-}) {
-  return (
-    <section id={id} aria-labelledby={`${id}-title`} className="flex scroll-mt-6 flex-col gap-3">
-      <SectionHeader id={`${id}-title`} title={title} description={description} />
-      <div className="flex flex-col gap-4 rounded-xl border border-v2-border bg-card p-5">
-        {children}
-      </div>
-    </section>
+        </SettingDrawer>
+      ) : null}
+    </SettingRow>
   )
 }
 

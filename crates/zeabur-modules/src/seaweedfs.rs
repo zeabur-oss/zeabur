@@ -15,6 +15,7 @@
 //!
 //! [sw-api]: https://github.com/seaweedfs/seaweedfs-operator/tree/seaweedfs-operator-0.1.43/api/v1
 //! [sw-status]: https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.1.43/internal/controller/seaweed_controller.go
+//! [sw-volume]: https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.2.2/internal/controller/controller_volume_statefulset.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
 pub mod crd;
@@ -57,6 +58,9 @@ type ListedObject = DynamicObject;
     reason = "the `Seaweed` as written, for the YAML view"
 )]
 type WrittenSeaweed = Value;
+
+/// The container of a volume server [sw-volume].
+pub const VOLUME_SERVER: &str = "volume";
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -223,6 +227,9 @@ pub struct ObjectStorage {
     /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
     pub pods: Vec<zeabur_model::PodSummary>,
+    /// The `PersistentVolumeClaims` of its volume servers, which hold the files, by name; empty
+    /// when they cannot be read.
+    pub claims: Vec<String>,
     /// The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
     /// only what needs it: the connection without a key it may be, a shown list without them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -710,6 +717,7 @@ pub fn object_storage(
         created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: written(seaweed),
         pods: Vec::new(),
+        claims: Vec::new(),
         errors: [gaps.shown, gaps.connection].concat(),
         name,
     })
@@ -755,6 +763,7 @@ impl ObjectStorage {
             created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
             object: written(seaweed),
             pods: Vec::new(),
+            claims: Vec::new(),
             errors: vec![unreadable(error)],
             name,
         }

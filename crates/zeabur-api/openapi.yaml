@@ -10864,6 +10864,42 @@ components:
           Create a service that runs a container image: its Deployment, and the Secrets, claims,
           Service and Ingress the change asks for (see the `image_service` module).
       - allOf:
+        - $ref: "#/components/schemas/ComposeChange"
+          description: |-
+            Create the services of a Docker Compose file. The API opens it into a
+            [`Change::CreateImageService`] for each image, and a [`Change::Template`] or a
+            [`Change::CreateObjectStorage`] for each service an operator makes in place of its image.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - compose
+        description: |-
+          Create the services of a Docker Compose file. The API opens it into a
+          [`Change::CreateImageService`] for each image, and a [`Change::Template`] or a
+          [`Change::CreateObjectStorage`] for each service an operator makes in place of its image.
+      - allOf:
+        - $ref: "#/components/schemas/NewObjectStorage"
+          description: |-
+            Create object storage from Zeabur Catalog's `seaweedfs` template, with one IAM user for
+            services and its buckets. The API opens it into a [`Change::Template`] and the `create` of
+            each of the other objects.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - createObjectStorage
+        description: |-
+          Create object storage from Zeabur Catalog's `seaweedfs` template, with one IAM user for
+          services and its buckets. The API opens it into a [`Change::Template`] and the `create` of
+          each of the other objects.
+      - allOf:
         - $ref: "#/components/schemas/CopyS3KeysChange"
           description: |-
             Create a Secret with the keys of an S3 destination from the cluster's list, or set them
@@ -12705,6 +12741,35 @@ components:
             enum:
             - restarts
       description: What to know before installing.
+    ComposeChange:
+      type: object
+      description: A [`crate::Change::Compose`].
+      required:
+      - yaml
+      properties:
+        envFiles:
+          type: object
+          description: The files `env_file` names, and `.env`, as in [`ComposeRequest::env_files`].
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        managed:
+          type: array
+          items:
+            type: string
+          description: The services an operator makes in place of their image, by Kubernetes name.
+          uniqueItems: true
+        published:
+          type: object
+          description: The public hostname of each service that gets one, by Kubernetes name.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        yaml:
+          type: string
+          description: The Compose file, YAML.
     ComposeRequest:
       type: object
       description: A Compose file to convert.
@@ -12770,6 +12835,13 @@ components:
           - string
           - "null"
           description: The image; absent when the service only has `build:`, which is then not made.
+        managed:
+          oneOf:
+          - $ref: "#/components/schemas/ManagedService"
+            description: >-
+              What its operator makes in place of the image; absent when Zeabur has no
+              template for it.
+          - type: "null"
         name:
           type: string
           description: Its Kubernetes name, a DNS label.
@@ -12779,7 +12851,9 @@ components:
             type: integer
             format: int32
             minimum: 0
-          description: The TCP ports it listens on (`ports` targets, then `expose`), without repeats.
+          description: |-
+            The TCP ports it listens on (`ports` targets, then `expose`), without repeats. A database
+            image whose service names none has its usual port.
         published:
           type: boolean
           description: "Compose publishes one of its ports on the host: the service may want a public domain."
@@ -18711,6 +18785,32 @@ components:
       description: >-
         Why stopping or removing a node may hurt. The plan shows each one; apply goes
         on anyway.
+    ManagedService:
+      type: object
+      description: What an operator makes in place of a service's image.
+      required:
+      - port
+      - members
+      - storage
+      properties:
+        members:
+          type: integer
+          format: int32
+          description: How many members it has.
+          minimum: 0
+        port:
+          type: integer
+          format: int32
+          description: The port services reach it on.
+          minimum: 0
+        storage:
+          type: string
+          description: The disk of each member, a Kubernetes quantity.
+        version:
+          type:
+          - string
+          - "null"
+          description: The version it runs, when that is not the image's.
     ManagerTool:
       type: string
       description: The tool behind a field manager, by its name.
@@ -19623,6 +19723,29 @@ components:
         bucket:
           type: string
           description: The bucket's S3 name.
+    NewObjectStorage:
+      type: object
+      description: A [`Change::CreateObjectStorage`].
+      required:
+      - name
+      - storage
+      properties:
+        buckets:
+          type: array
+          items:
+            type: string
+          description: The S3 names of its buckets.
+        name:
+          type: string
+          description: The store's name.
+        storage:
+          type: string
+          description: The disk its files are on, a Kubernetes quantity such as `10Gi`.
+        storageClass:
+          type:
+          - string
+          - "null"
+          description: The `StorageClass` of its disks; the cluster's default when left out.
     NodeAction:
       type: string
       description: What a plan changes on a node.
@@ -26742,6 +26865,7 @@ components:
       - buckets
       - object
       - pods
+      - claims
       properties:
         accessKey:
           oneOf:
@@ -26753,6 +26877,13 @@ components:
           items:
             $ref: "#/components/schemas/SeaweedBucket"
           description: Its buckets, by name.
+        claims:
+          type: array
+          items:
+            type: string
+          description: |-
+            The `PersistentVolumeClaims` of its volume servers, which hold the files, by name; empty
+            when they cannot be read.
         conditions:
           type: array
           items:

@@ -50,14 +50,14 @@ If the cluster has more than one kind of storage, the form asks for a **Location
 
 A replica on a local disk runs only on that node. When the node is down, that replica starts again only after the node is back, and the other replicas keep running. When the node's disk is lost, that replica's data is lost with it. Databases that already exist keep their storage class.
 
-![New PostgreSQL form with the name, version, replica count, and storage filled in, and a warning about using only one replica](../images/shots/database-form.avif)
+![New PostgreSQL form with the version, storage, location and name filled in, web selected to use it, and a note that nothing takes over if the one replica fails](../images/shots/database-form.avif)
 
 </Step>
 <Step>
 
 ### Choose services to connect
 
-Under **Services that will use it** in the form, select the apps to connect. You can also leave this empty and, once the database is ready, select **Connect to a service** under **See connection details** in **Overview**.
+Under **Services that will use it** in the form, select the apps to connect. You can also leave this empty and, once the database is ready, select **Connect to a service** on its **Connection** tab.
 
 The hint below names the variable the services get. To change the **Variable name**, or to see every variable that is added, open **More settings**:
 
@@ -82,9 +82,11 @@ The database's page opens. Wait for **Running**, and check the replica count. If
 </Step>
 </Steps>
 
-![Overview and connection details for the orders PostgreSQL database](../images/shots/database-overview.avif)
+![Overview of the orders PostgreSQL database](../images/shots/database-overview.avif)
 
-**See connection details** in the database's **Overview** shows an address inside the cluster. To configure an app manually, copy the **Host**, **Port**, **Database**, and **Username**. If you have permission to read secrets, select **Show** next to the password. Then write a test record from the app and read it back to verify the connection and permissions.
+**See connection details** in the database's **Overview** opens the **Connection** tab, where **Connection details** shows the address inside the cluster. To configure an app manually, copy the **Host**, **Port**, **Database**, and **Username**. If you have permission to read secrets, copy the **Password** too, or select **Reveal** to see it. Then write a test record from the app and read it back to verify the connection and permissions.
+
+![The Connection tab of the orders database, with the api service that uses it and the connection details inside the cluster](../images/shots/database-connection.avif)
 
 ## Set up S3 backups
 
@@ -181,14 +183,14 @@ Use the corresponding database tools to work with downloaded dumps. **Restore** 
 
 ## Connect from outside the cluster
 
-The address on the database's **Overview** works only inside the cluster. To reach the database from your own computer, for example with `psql` or a desktop client, select **See connection details** and run the commands under **Connect from outside the cluster** on your computer. They use kubectl with your kubeconfig and work for every engine:
+The address on the database's **Overview** works only inside the cluster. To reach the database from your own computer, for example with `psql` or a desktop client, open its **Connection** tab and switch **Connection details** to **Your computer**. It shows the `port-forward` command and the connection string on `127.0.0.1`. The commands use kubectl with your kubeconfig and work for every engine:
 
 ```sh
 kubectl -n shop port-forward svc/orders-rw 15432:5432
 kubectl -n shop get secret orders-app -o go-template='{{.data.password | base64decode}}'
 ```
 
-The first command forwards a local port to the database through kube-apiserver. Leave it running, and press Ctrl-C to stop. The second prints the password. The page also shows the connection string on `127.0.0.1`. Nothing in the cluster changes. You need `create pods/portforward` in the project and permission to read its secrets, which Developers have. See [Connect from your computer or CI](./from-outside.mdx) to sign in from your computer and open the database in psql or DBeaver.
+The first command forwards a local port to the database through kube-apiserver. Leave it running, and press Ctrl-C to stop. The second prints the password, which is also included when you copy the connection string from the page. Nothing in the cluster changes. You need `create pods/portforward` in the project and permission to read its secrets, which Developers have. See [Connect from your computer or CI](./from-outside.mdx) to sign in from your computer and open the database in psql or DBeaver.
 
 ## Verify the result
 
@@ -747,7 +749,7 @@ A MongoDB created from a Compose file starts with automatic updates off.
 
 ## Resize and troubleshoot failures
 
-- To change **Replicas**, CPU and memory, or **Storage per replica**, edit them in **Settings**, then select **Review changes**. Storage can only increase, and the storage class must support expansion. Dragonfly's snapshot volume size is set at creation; the settings form doesn't support expanding it.
+- To change **Replicas** or CPU and memory, edit them under **Replicas and resources** in **Settings**. To expand the storage of each replica, select **Edit** under **Disk**. Then select **Review changes**. Storage can only increase, and the storage class must support expansion. Dragonfly's snapshot volume size is set at creation; the settings form doesn't support expanding it.
 - If you can't find a database engine, check its operator in **Components**. If the page explicitly says you don't have permission to read it, ask an administrator for the required permission.
 - If a database stays **Unknown** or isn't ready after creation, check **Logs** and its **Events** to confirm that the operator, volumes, node resources, and image are available.
 - If you can't set up PostgreSQL backups, first check that the Barman Cloud plugin is installed and you can read it. The plugin comes with the CloudNativePG component, and **How to install** on the **Backups** tab lists the commands.
@@ -756,7 +758,7 @@ A MongoDB created from a Compose file starts with automatic updates off.
 
 ## Disconnect and delete
 
-To remove only the app's connection, select **Disconnect** from the service's actions under **See connection details**. This removes the related environment variables and keeps the database and secrets.
+To remove only the app's connection, open the **Connection** tab, then select **Disconnect** in the service's **⋯** menu under **Services that use it**. This removes the related environment variables and keeps the database and secrets.
 
 To delete a database, select **Delete database** from **More** in the top-right corner. Before applying, review the deletion list, services still using the database, and the volumes' reclaim policies. Backups in S3 remain and are handled by the destination's lifecycle policy.
 

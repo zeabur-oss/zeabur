@@ -8,7 +8,8 @@ import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, CopyButton, More } from "@/components/bits"
-import { DiagnosisDrawer, diagnosisKey, NextFix } from "@/components/diagnoses"
+import { useRoom } from "@/components/disks/words"
+import { DiagnosisDrawer, DiagnosisLine, diagnosisKey, NextFix } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
 import {
   FactValue,
@@ -38,22 +39,21 @@ import {
   asksForBackups,
   backsUp,
   backupsOn,
-  connectionUri,
   dbWord,
-  engineName,
   lastRun,
   storageFixed,
+  withoutPassword,
   type Database,
 } from "@/model/databases"
 import { statefulSetOf } from "@/model/recent"
 import type { Event, Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
 import type { DatabaseTab } from "@/routes/search"
-import { ConnectionDrawer } from "@/routes/database/connection"
 import { Restored } from "@/routes/database/restore"
 import { RecentHistory, useRecentHistory, type Happened } from "@/routes/service/recent-history"
 import { UsageFacts, useStops } from "@/routes/service/service-history"
 import { Since } from "@/routes/service/status-card"
+import { useOwnedDisk } from "@/routes/store/settings"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -85,20 +85,13 @@ export function DatabaseOverview({
     database.status.health === "fail",
   )
   const drawn = ["installed", "empty", "loading"].includes(recent.state)
-  const [connecting, setConnecting] = useState(false)
   return (
     <div className="@container flex flex-col gap-5">
       <Restored project={project} database={database} />
       <OverviewCard>
-        <Standing {...shown} onConnection={() => setConnecting(true)} troubled={troubled} />
+        <Standing {...shown} troubled={troubled} />
         <OverviewFacts>
-          <Connection
-            project={project}
-            database={database}
-            linked={!ready && troubled !== undefined}
-            opened={connecting}
-            onOpen={setConnecting}
-          />
+          <Connection {...shown} linked={!ready && troubled !== undefined} />
           <LastBackup {...shown} />
           <Disk {...shown} />
           <Replicas {...shown} onLogs={onLogs} />
@@ -108,7 +101,7 @@ export function DatabaseOverview({
         </OverviewFacts>
       </OverviewCard>
       <Unusable errors={[...(database.errors ?? []), ...(database.backups.errors ?? [])]} />
-      <Cautions project={project} database={database} />
+      <RseqNote project={project} database={database} />
       <Backups {...shown} recent={recent} />
       <Warnings events={events} onEvents={onEvents} />
     </div>
@@ -122,7 +115,6 @@ function Standing({
 }: Shown & {
   /** The workload under the database with something wrong. */
   troubled?: Service
-  onConnection: () => void
 }) {
   const { project, database } = shown
   const t = useT()
@@ -206,15 +198,11 @@ function Beside({
   problems: Schemas.Diagnosis[]
   onOpen: (d: Schemas.Diagnosis) => void
 }) {
-  const write = useSentence()
   if (problems.length === 0) return null
   return (
     <div className="mt-3 flex flex-col items-start gap-0.5">
       {problems.map((d) => (
-        <LineButton key={diagnosisKey(d)} onClick={() => onOpen(d)}>
-          <StatusDot health={d.severity} />
-          <span className="min-w-0 font-medium break-words">{write(d.cause)}</span>
-        </LineButton>
+        <DiagnosisLine key={diagnosisKey(d)} diagnosis={d} onOpen={onOpen} />
       ))}
     </div>
   )
@@ -226,8 +214,7 @@ function NextStep({
   cause,
   troubled,
   onTab,
-  onConnection,
-}: Shown & { cause?: Schemas.Diagnosis; troubled?: Service; onConnection: () => void }) {
+}: Shown & { cause?: Schemas.Diagnosis; troubled?: Service }) {
   const t = useT()
   const logs = useLogsReadable(project)
   return (
@@ -240,7 +227,7 @@ function NextStep({
       {cause && troubled ? (
         <NextFix d={cause} project={project} service={troubled} />
       ) : (
-        <Button variant="secondary" onClick={onConnection}>
+        <Button variant="secondary" onClick={() => onTab("connection")}>
           {t("overview.seeConnection")}
         </Button>
       )}
@@ -248,53 +235,57 @@ function NextStep({
   )
 }
 
-/** What most services need to connect; the rest opens beside the page. */
+/** What most services need to connect; the Connection tab has the rest. */
 function Connection({
   project,
   database,
   linked,
-  opened,
-  onOpen,
-}: {
-  project: string
-  database: Database
-  /** Links to the rest here, while the card's buttons are for a fix. */
+  onTab,
+}: Shown & {
+  /** Links to the tab here, while the card's buttons are for a fix. */
   linked: boolean
-  opened: boolean
-  onOpen: (open: boolean) => void
 }) {
   const t = useT()
-  const c = database.connection
-  const address = `${c.host}:${c.port}`
-  const revealed = useReveal(project, c.secretName)
-  const { secret } = revealed
-  const password = secret?.values?.[c.passwordKey]?.value
-  const username = c.username ?? secret?.values?.[c.usernameKey ?? ""]?.value
+  const { host, port } = database.connection
+  const address = `${host}:${port}`
   return (
     <>
       <OverviewFact label={t("trace.step.service")}>
         <FactValue>
           <Mono text={address} />
           <CopyButton value={address} of={address} />
-          {linked ? <More onClick={() => onOpen(true)}>{t("overview.connection")}</More> : null}
+          {linked ? (
+            <More onClick={() => onTab("connection")}>{t("overview.connection")}</More>
+          ) : null}
         </FactValue>
       </OverviewFact>
-      <OverviewFact label={t("db.password")}>
-        <FactValue>
-          <RevealValue value={password} reveal={revealed} />
-        </FactValue>
-        {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
-      </OverviewFact>
-      {opened ? (
-        <ConnectionDrawer
-          project={project}
-          database={database}
-          username={username}
-          uri={connectionUri({ ...database, connection: { ...c, username } }, password)}
-          onClose={() => onOpen(false)}
-        />
-      ) : null}
+      <Password project={project} database={database} onTab={onTab} />
     </>
+  )
+}
+
+function Password({ project, database, onTab }: Shown) {
+  const t = useT()
+  const c = database.connection
+  const revealed = useReveal(project, c.secretName)
+  const { secret } = revealed
+  if (withoutPassword(database))
+    return (
+      <OverviewFact label={t("db.password")}>
+        <LineButton onClick={() => onTab("connection")}>
+          <StatusDot health="warn" />
+          {t("db.noPassword")}
+        </LineButton>
+      </OverviewFact>
+    )
+  if (!c.secretName) return null
+  return (
+    <OverviewFact label={t("db.password")}>
+      <FactValue>
+        <RevealValue value={secret?.values?.[c.passwordKey]?.value} reveal={revealed} />
+      </FactValue>
+      {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
+    </OverviewFact>
   )
 }
 
@@ -333,29 +324,35 @@ function LastBackup({ database, onTab }: Shown) {
  * known. */
 function Disk({ project, database, onTab }: Shown) {
   const t = useT()
-  const { memory, amount } = useQuantityFormat()
+  const { amount } = useQuantityFormat()
   const storage = useStorage(project)
   const { fill, missing } = useDatabaseFill(project, database.claims)
+  const disk = useOwnedDisk(project, database)
+  const { room, detail, note } = useRoom()(disk)
   if (!fill)
     return database.storage ? (
-      <OverviewFact label={t("db.fact.storage")}>
+      <OverviewFact label={t("disk.fact.room")}>
         <FactValue>{amount(database.storage, "bytes")}</FactValue>
         <VolumeUseMissing reason={missing} />
       </OverviewFact>
     ) : null
-  const used = t("cluster.usedOf", memory(fill.takenBytes), memory(fill.capacityBytes))
+  const used = detail ?? room
   return (
-    <OverviewFact label={t("db.fact.storage")}>
+    <OverviewFact label={t("disk.fact.room")}>
       <LineButton onClick={() => onTab("settings")}>
         <StatusDot health={fill.health} />
         <span className="tabular-nums">
           {fill.replicas > 1 ? t("volume.fullestOf", used, fill.replicas) : used}
         </span>
       </LineButton>
-      <VolumeFullNote
-        fill={fill}
-        grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass)}
-      />
+      {disk.unlimited ? (
+        note && <p className="type-meta text-warn-strong">{note}</p>
+      ) : (
+        <VolumeFullNote
+          fill={fill}
+          grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass)}
+        />
+      )}
     </OverviewFact>
   )
 }
@@ -424,22 +421,6 @@ function Backups({
       limits={limitsOf(database)}
       created={database.createdAt}
     />
-  )
-}
-
-/** What the person who runs this database should know of its engine. */
-function Cautions({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  return (
-    <>
-      <RseqNote project={project} database={database} />
-      {database.engine === "dragonfly" && !database.app ? (
-        <Alert variant="warn">
-          <WarningIcon aria-hidden="true" />
-          <AlertDescription>{t("db.noAuth", engineName(database.engine))}</AlertDescription>
-        </Alert>
-      ) : null}
-    </>
   )
 }
 

@@ -39,7 +39,9 @@ test("a name being typed in the settings stays while the database gets another o
   page,
 }) => {
   await page.goto("/projects/shop/databases/postgresql/orders?tab=settings")
-  const field = page.getByRole("region", { name: "Name" }).getByRole("textbox")
+  const field = page
+    .getByRole("region", { name: "Name and deletion" })
+    .getByRole("textbox", { name: "Display name" })
   await field.fill("Half typed")
   await page.getByRole("button", { name: "Rename orders", exact: true }).click()
   const title = page.getByRole("textbox", { name: "Display name" }).first()
@@ -51,12 +53,14 @@ test("a name being typed in the settings stays while the database gets another o
   await expect(field).toHaveValue("Half typed")
 
   // Its own save ends the edit, so the field follows the database again.
-  await field.press("Enter")
-  await save.click()
+  const review = page.getByRole("button", { name: "Review changes" })
+  const apply = page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true })
+  await review.click()
+  await apply.click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Half typed")
   await field.fill("")
-  await field.press("Enter")
-  await save.click()
+  await review.click()
+  await apply.click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("orders")
   await expect(field).toHaveValue("")
 })

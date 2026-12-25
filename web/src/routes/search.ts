@@ -198,7 +198,14 @@ export const dataSearch = z.pipe(
 )
 
 /** A database's tabs, in their order. */
-export const databaseTabs = ["overview", "logs", "files", "backups", "settings"] as const
+export const databaseTabs = [
+  "overview",
+  "logs",
+  "connection",
+  "backups",
+  "files",
+  "settings",
+] as const
 export type DatabaseTab = (typeof databaseTabs)[number]
 
 /** The search of a database's or an object store's page. */
@@ -252,7 +259,7 @@ export const databaseSearch = z.pipe(
   ),
 )
 
-export const objectStorageTabs = ["overview", "files", "logs", "settings"] as const
+export const objectStorageTabs = ["overview", "logs", "connection", "files", "settings"] as const
 export type ObjectStorageTab = (typeof objectStorageTabs)[number]
 
 /** The search of an object store's page: Files adds the bucket and the folder open in it. */

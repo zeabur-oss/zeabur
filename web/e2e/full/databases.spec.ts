@@ -151,7 +151,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
 
     await test.step(`the Developer connects ${db.name} to ${service}`, async () => {
       await developer.getByRole("button", { name: "See connection details" }).click()
-      const connect = developer.getByRole("region", { name: "Connect", exact: true })
+      const connect = developer.getByRole("region", { name: "Services that use it" })
       await connect.getByRole("button", { name: "Connect to a service" }).click()
       const drawer = developer.getByRole("dialog", { name: `Connect ${db.name} to services` })
       await drawer.getByRole("checkbox", { name: service }).click()
@@ -164,7 +164,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(plan.getByRole("button", { name: "Back" })).toBeVisible()
       await expect(plan).toContainText(service)
       await apply(developer, title)
-      await expect(connect).toContainText(`Connected to ${service}`, { timeout: 30_000 })
+      await expect(connect).toContainText(db.variable, { timeout: 30_000 })
 
       await developer.goto(
         `/projects/${encodeURIComponent(project)}/services/Deployment/${service}?tab=variables`,
@@ -267,8 +267,13 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(connect).toContainText(
         "You don't have permission to see secret values here. Ask a project admin.",
       )
-      // Viewers do not read logs or open terminals.
+      // Viewers do not read logs or open terminals; the tab has only the events.
       await expect(viewer.getByRole("tab", { name: "Logs" })).toHaveCount(0)
+      await expect(viewer.getByRole("tab", { name: "Events" })).toBeVisible()
+      await viewer.getByRole("tab", { name: "Connection" }).click()
+      await expect(viewer.getByRole("tabpanel", { name: "Connection" })).toContainText(
+        "Only the Developer role and above can see it.",
+      )
       await viewer.locator("main header").first().getByRole("button", { name: "More" }).click()
       // A closed item has the reason in its name.
       await expect(
