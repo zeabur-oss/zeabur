@@ -1,10 +1,12 @@
 //! Deploying from source with an API token. These need Zeabur Builder (the full profile).
 
+mod git;
+
 use std::fs;
 use std::time::Duration;
 
 use super::{ApiToken, Project};
-use crate::process::{BUILD, QUICK};
+use crate::process::BUILD;
 
 /// `zeaburctl` with the token's kubeconfig only (`docs/deploy/from-outside.mdx`). It doesn't name
 /// the project: the context's namespace is the default.
@@ -43,20 +45,5 @@ fn an_api_token_deploys_a_folder_with_zeaburctl() {
         .args(["annotate", "builds.builder.zeabur.com/web"])
         .arg("builder.zeabur.com/rebuild=2026-01-01T00:00:00Z")
         .quiet()
-        .unwrap();
-}
-
-/// As `docs/deploy/kubectl.mdx` teaches.
-#[test]
-#[ignore = "needs an installed Zeabur with Zeabur Builder (cargo xtask e2e --profile full)"]
-fn an_api_token_deploys_from_git_with_kubectl() {
-    let project = Project::new("token-git");
-    let token = ApiToken::new(&project);
-    project
-        .dev
-        .cmd(project.dev.root.join("scripts/e2e-git.sh"), BUILD + QUICK)
-        .arg(&project.name)
-        .arg(token.kubeconfig.path())
-        .run()
         .unwrap();
 }

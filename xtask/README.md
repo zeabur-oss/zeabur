@@ -20,8 +20,8 @@ cargo xtask dev-cluster idle-memory   # the anonymous memory in bytes of Zeabur'
 # cluster.
 cargo xtask e2e [the options of dev-cluster up]
 
-# Zeabur Proxy's canary (scripts/e2e-proxy.sh) on the cluster KUBECONFIG points at: no person
-# reads another namespace's log lines or series. Removes what it made, however it ends, unless
+# Zeabur Proxy's canary on the cluster KUBECONFIG points at, which scripts/ci/canary.sh prepares:
+# no person reads another namespace's log lines or series. Removes what it made, however it ends, unless
 # ZEABUR_PROXY_E2E_KEEP=1.
 cargo xtask e2e-proxy
 

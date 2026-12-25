@@ -8,7 +8,9 @@ mod domains;
 mod rights;
 mod tokens;
 
-use std::io::Write as _;
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::path::Path;
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -179,6 +181,49 @@ impl Drop for ApiToken<'_> {
         dev.kubectl()
             .args(["-n", TOKENS, "delete", "serviceaccount", &self.name])
             .report();
+    }
+}
+
+/// `kubectl port-forward` from a free port of this machine.
+#[derive(Debug)]
+struct Forward {
+    kubectl: Child,
+    /// It prints a line for each connection, and a closed pipe would end it.
+    _output: BufReader<ChildStdout>,
+    port: u16,
+}
+
+impl Forward {
+    fn new(kubeconfig: &Path, project: &Project, target: &str, port: u16) -> Self {
+        let mut kubectl = Command::new("kubectl")
+            .args(["-n", &project.name, "port-forward", target])
+            .arg(format!(":{port}"))
+            .env("KUBECONFIG", kubeconfig)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // `Forwarding from 127.0.0.1:41233 -> 80`, once it listens.
+        let mut output = BufReader::new(kubectl.stdout.take().unwrap());
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        let port = line
+            .strip_prefix("Forwarding from 127.0.0.1:")
+            .and_then(|rest| rest.split(' ').next()?.parse().ok());
+        let mut forward = Self {
+            kubectl,
+            _output: output,
+            port: 0,
+        };
+        forward.port = port.expect(&line);
+        forward
+    }
+}
+
+impl Drop for Forward {
+    fn drop(&mut self) {
+        self.kubectl.kill().unwrap();
+        self.kubectl.wait().unwrap();
     }
 }
 

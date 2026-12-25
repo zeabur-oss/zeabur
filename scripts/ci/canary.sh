@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Zeabur Proxy's canary (scripts/e2e-proxy.sh) against the real VictoriaLogs, on the development
+# Zeabur Proxy's canary (xtask/src/e2e_proxy.rs) against the real VictoriaLogs, on the development
 # cluster with Zeabur Proxy: the catalog's VictoriaMetrics operator and VictoriaLogs go in as the
 # Helm commands Zeabur Catalog gives. The cluster is deleted at the end; ZEABUR_CI_KEEP=1 keeps it.
 set -euo pipefail
@@ -31,4 +31,4 @@ kubectl -n observability wait vlsingle/victoria-logs --for=jsonpath='{.status.up
 kubectl -n observability wait vlagent/collector --for=jsonpath='{.status.updateStatus}'=operational --timeout=300s
 # The policy Zeabur suggests for the log store, as a cluster admin applies it from the cluster page.
 cargo run -q --locked -p zeabur-model --example store-policy -- zeabur-log-store zeabur | kubectl apply -f -
-./scripts/e2e-proxy.sh
+cargo xtask e2e-proxy
