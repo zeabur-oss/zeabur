@@ -17,7 +17,8 @@ export function DiskFilters({
   search,
 }: {
   servers: string[]
-  unused: number
+  /** Absent when it is not known which are. */
+  unused?: number
   search: ClusterDisksSearch
 }) {
   const t = useT()
@@ -53,7 +54,9 @@ export function DiskFilters({
               onValueChange={([next]) => show(next)}
             >
               <ToggleGroupItem value="all">{t("common.all")}</ToggleGroupItem>
-              <ToggleGroupItem value="unused">{t("disk.cluster.unused", unused)}</ToggleGroupItem>
+              {unused === undefined ? null : (
+                <ToggleGroupItem value="unused">{t("disk.cluster.unused", unused)}</ToggleGroupItem>
+              )}
               {few
                 ? several.map((server) => (
                     <ToggleGroupItem key={server} value={`server:${server}`} translate="no">

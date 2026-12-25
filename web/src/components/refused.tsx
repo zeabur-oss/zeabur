@@ -192,6 +192,9 @@ const resourceNames: Record<string, string> = {
   pods: "Pods",
   "poddisruptionbudgets.policy": "PodDisruptionBudgets",
   persistentvolumes: "PersistentVolumes",
+  namespaces: "Namespaces",
+  "storageclasses.storage.k8s.io": "StorageClasses",
+  "scaledjobs.keda.sh": "ScaledJobs",
   "events.events.k8s.io": "Events",
 }
 

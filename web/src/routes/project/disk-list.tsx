@@ -12,7 +12,7 @@ import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { databaseLink, serviceLink } from "@/lib/place"
-import type { ProjectDisk } from "@/model/project-disks"
+import type { ListedDisk } from "@/model/project-disks"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -35,18 +35,19 @@ export interface DiskAt {
   component?: boolean
 }
 
-export interface DiskListProps<D extends ProjectDisk = ProjectDisk> {
+export interface DiskListProps<D extends ListedDisk = ListedDisk> {
   disks: D[]
-  nameOf: (shown: ProjectDisk) => string
+  nameOf: (shown: ListedDisk) => string
   /** Every disk shares one server: room and place would repeat in each row. */
   shared: boolean
   at: (shown: D) => DiskAt
-  /** The list has a column that says each disk's project. */
+  /** The list has disks of several projects: a column says which, and what the person may change in
+   * each is read only when a disk is opened. */
   projects?: boolean
   onOpen: (shown: D) => void
 }
 
-export function DiskList<D extends ProjectDisk>({ disks, at, onOpen, ...list }: DiskListProps<D>) {
+export function DiskList<D extends ListedDisk>({ disks, at, onOpen, ...list }: DiskListProps<D>) {
   const t = useT()
   const { shared, projects } = list
   const rows = disks.map((shown) => {
@@ -98,7 +99,7 @@ export function DiskList<D extends ProjectDisk>({ disks, at, onOpen, ...list }: 
 
 type OneProps = DiskAt &
   Pick<DiskListProps, "nameOf" | "shared" | "projects"> & {
-    shown: ProjectDisk
+    shown: ListedDisk
     onOpen: () => void
   }
 
@@ -198,7 +199,7 @@ function RoomSub({ shown, label }: SubProps) {
   )
 }
 
-function DiskIcon({ shown }: { shown: ProjectDisk }) {
+function DiskIcon({ shown }: { shown: ListedDisk }) {
   const [first] = shown.kind === "service" ? shown.users : []
   if (first) return <ServiceIcon service={first} size="sm" />
   const Glyph = shown.kind === "database" ? DatabaseIcon : HardDriveIcon
@@ -225,13 +226,13 @@ function DiskName({ project, shown, nameOf }: OneProps) {
   )
 }
 
-const Unused = ({ shown }: { shown: ProjectDisk }) => {
+const Unused = ({ shown }: { shown: ListedDisk }) => {
   const t = useT()
   return shown.kind === "unused" ? <Badge variant="secondary">{t("resource.unused")}</Badge> : null
 }
 
 /** Under the name: the folder a service keeps on it, or the claims of a database. */
-function Second({ shown }: { shown: ProjectDisk }) {
+function Second({ shown }: { shown: ListedDisk }) {
   const t = useT()
   let text: ReactNode = null
   if (shown.kind === "service")
@@ -247,7 +248,7 @@ function Second({ shown }: { shown: ProjectDisk }) {
   ) : null
 }
 
-function Room({ shown }: { shown: ProjectDisk }) {
+function Room({ shown }: { shown: ListedDisk }) {
   const { room, health, note } = useRoom()(shown.disk)
   return (
     <span className="flex flex-col text-main">
@@ -262,7 +263,7 @@ function Room({ shown }: { shown: ProjectDisk }) {
   )
 }
 
-function Place({ shown: { disk } }: { shown: ProjectDisk }) {
+function Place({ shown: { disk } }: { shown: ListedDisk }) {
   const t = useT()
   if (!disk.place) return <span>—</span>
   return (
@@ -273,20 +274,20 @@ function Place({ shown: { disk } }: { shown: ProjectDisk }) {
   )
 }
 
-function MissingCopies({ shown: { disk } }: { shown: Pick<ProjectDisk, "disk"> }) {
+function MissingCopies({ shown: { disk } }: { shown: Pick<ListedDisk, "disk"> }) {
   const t = useT()
   const missing = disk.place ? missingCopies(t, disk.place) : undefined
   return missing ? <span className="text-warn-strong">{missing}</span> : null
 }
 
-function DiskAction({ project, component, shown, nameOf, onOpen }: OneProps) {
+function DiskAction({ project, projects, component, shown, nameOf, onOpen }: OneProps) {
   const t = useT()
-  const mayChange = useGate(project, "changeServices").open
+  const mayChange = useGate(projects ? undefined : project, "changeServices").open
   if (component) return null
-  if (shown.kind === "unused" && mayChange)
-    return <RemoveDisk project={project} claim={shown.key} />
+  const removes = shown.kind === "unused" && mayChange
+  if (removes && !projects) return <RemoveDisk project={project} claim={shown.key} />
   const edits = mayChange && shown.kind === "service" && shown.users[0]?.kind !== "Job"
-  const word = edits ? t("common.edit") : t("common.view")
+  const word = removes ? t("data.delete") : edits ? t("common.edit") : t("common.view")
   return (
     <Button variant="ghost" size="sm" aria-label={`${word} ${nameOf(shown)}`} onClick={onOpen}>
       {word}

@@ -33,21 +33,46 @@ test("every disk is in one table, and one nothing uses can be deleted", async ({
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeEnabled()
 })
 
-test("a list that misses disks says so", async ({ page }) => {
-  await page.route(/\/api\/v1\/cluster\/claims$/, async (route) => {
+const refusal = (kind: string) => ({
+  apiVersion: "v1",
+  kind: "Status",
+  status: "Failure",
+  message: `${kind} is forbidden`,
+  reason: "Forbidden",
+  code: 403,
+  details: { kind },
+})
+
+test("without the right to list every disk, each project's are a link away", async ({ page }) => {
+  await page.route(/\/api\/v1\/cluster\/disks$/, async (route) => {
     const response = await route.fetch()
-    const error = {
-      apiVersion: "v1",
-      kind: "Status",
-      status: "Failure",
-      reason: "Forbidden",
-      code: 403,
-      details: { kind: "persistentvolumeclaims" },
-    }
-    await route.fulfill({ response, json: { ...(await response.json()), errors: [error] } })
+    const disks = { error: refusal("persistentvolumeclaims") }
+    await route.fulfill({ response, json: { ...(await response.json()), disks } })
   })
   await page.goto("/cluster/disks")
-  await expect(page.getByRole("main")).toContainText("Not every disk could be read")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("You don't have permission to list every disk in the cluster.")
+  await expect(main.getByRole("table")).toHaveCount(0)
+  await expect(main.getByRole("button", { name: "View disks on vps-1" })).toHaveCount(0)
+  await main.getByRole("link", { name: "shop" }).click()
+  await expect(page).toHaveURL(/\/projects\/shop\/data$/)
+  await expect(page.getByRole("table").getByRole("row", { name: /old-uploads/ })).toBeVisible()
+})
+
+test("when what uses the disks was not all read, none is called unused", async ({ page }) => {
+  await page.route(/\/api\/v1\/cluster\/disks$/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const disk of body.disks.items)
+      if (disk.usedBy.type === "unused") disk.usedBy = { type: "other" }
+    const errors = [refusal("pods")]
+    await route.fulfill({ response, json: { ...body, unusedKnown: false, errors } })
+  })
+  await page.goto("/cluster/disks")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("Zeabur can't tell which disks are unused.")
+  await expect(main.getByRole("table").getByRole("row", { name: /old-uploads/ })).toBeVisible()
+  await expect(main.getByRole("button", { name: /^Unused/ })).toHaveCount(0)
 })
 
 test("with one server there is nothing to filter by server", async ({ page }) => {

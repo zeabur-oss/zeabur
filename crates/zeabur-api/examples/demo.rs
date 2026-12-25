@@ -3200,8 +3200,9 @@ fn store(path: &str) -> Result<Value, Status> {
                 (promql.contains("node_filesystem") && name.starts_with("node_filesystem"))
                     || (promql.contains("kubelet_volume_stats")
                         && name.starts_with("kubelet_volume_stats")
-                        && s.pointer("/metric/namespace").and_then(Value::as_str)
-                            == Some(namespace))
+                        && (namespace.is_empty()
+                            || s.pointer("/metric/namespace").and_then(Value::as_str)
+                                == Some(namespace)))
             })
             .collect();
         return Ok(

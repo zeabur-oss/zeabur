@@ -10,7 +10,7 @@ import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { VolumeUseMissing } from "@/components/volume-use"
 import { useT } from "@/i18n"
-import { diskName, sharedServer, type ProjectDisk } from "@/model/project-disks"
+import { diskName, sharedServer, type ListedDisk, type ProjectDisk } from "@/model/project-disks"
 import { serviceTitle, type Project } from "@/model/service"
 import { DiskList } from "@/routes/project/disk-list"
 import { OpenedDisk } from "@/routes/project/disk-opened"
@@ -34,7 +34,7 @@ export function Disks({
   const read = useProjectDisks(project, data, unreadable)
   const gate = useGate(project, "changeServices")
   const [selected, setSelected] = useState<{ key: string; open: boolean }>()
-  const nameOf = (shown: ProjectDisk) => diskName(shown, serviceTitle)
+  const nameOf = (shown: ListedDisk) => diskName(shown, serviceTitle)
   const { found, filter, query, clear } = useFilter(read.disks, nameOf)
   if (read.pending) return <LoadingRows label={t("common.loading")} rows={4} />
   const { disks } = read

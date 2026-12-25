@@ -71,6 +71,7 @@ const changed = new Map<string, number>()
 /** Reads a project again after a change to it, and lets its pages follow what comes of it. */
 export const projectChanged = (project: string) => {
   changed.set(project, Date.now())
+  void refresh(clusterDisksQuery)
   return refreshProject(project)
 }
 
@@ -806,10 +807,10 @@ export const projectProblemsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
-/** Which namespaces have disks: every claim of the cluster, by name. */
-export const clusterClaimsQuery = queryOptions({
-  queryKey: ["cluster", "claims"],
-  queryFn: async ({ signal }) => await zeabur.listClusterClaims({ signal }),
+/** Every disk of the cluster, whose it is and where. */
+export const clusterDisksQuery = queryOptions({
+  queryKey: ["cluster", "disks"],
+  queryFn: async ({ signal }) => await zeabur.listClusterDisks({ signal }),
   staleTime: 30_000,
 })
 
