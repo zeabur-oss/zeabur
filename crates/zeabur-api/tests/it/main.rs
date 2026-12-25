@@ -57,6 +57,7 @@ mod problem_lists;
 mod project_deletion;
 mod releases;
 mod reloader;
+mod request_log;
 mod rollout;
 mod s3_destinations;
 mod scenes;

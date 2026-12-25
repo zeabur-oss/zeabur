@@ -10154,6 +10154,55 @@ export type ListedS3Destination =
     }
 
 /**
+ * One request Traefik sent to a service.
+ */
+export type ServiceRequest = {
+  /** The address it came from: the visitor's, or that of a proxy before Traefik. */
+  clientAddress: string
+  /** Seconds between the two. */
+  duration: number
+  /** When its answer was sent, or its connection closed. */
+  endedAt: string
+  /** The domain. */
+  host: string
+  /** The method (`GET`). */
+  method: string
+  /** The path, without the query string: Traefik does not log it. */
+  path: string
+  /** The protocol (`HTTP/2.0`). */
+  protocol: string
+  /**
+   * The size of the request's body, in bytes.
+   * @minimum 0
+   */
+  requestBytes: number
+  /**
+   * The size of the answer's body, in bytes.
+   * @minimum 0
+   */
+  responseBytes: number
+  /** When it reached Traefik. */
+  startedAt: string
+  /**
+   * The status code of the answer. Absent for a WebSocket connection.
+   * @minimum 0
+   * @nullable
+   */
+  status?: number | null
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedServiceRequest =
+  | {
+      items: ServiceRequest[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
  */
 export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
@@ -10403,8 +10452,7 @@ export type LogHistory = {
    * log store's `services/proxy`), else what did not answer.
    */
   lines: ListedLogHistoryLine
-  /** The range. */
-  range: PrometheusRange
+  range?: PrometheusRange | null
   /** The log store. */
   source: HistorySource
   /** Whether there were more lines in the range than returned. */
@@ -13494,6 +13542,37 @@ export type ReleaseRef = {
 }
 
 /**
+ * How many requests there were, by class of status code.
+ */
+export type RequestCounts = {
+  /**
+   * Answered with a 2xx.
+   * @minimum 0
+   */
+  "2xx": number
+  /**
+   * Answered with a 3xx.
+   * @minimum 0
+   */
+  "3xx": number
+  /**
+   * Answered with a 4xx.
+   * @minimum 0
+   */
+  "4xx": number
+  /**
+   * Answered with a 5xx.
+   * @minimum 0
+   */
+  "5xx": number
+  /**
+   * All of them, also WebSocket connections.
+   * @minimum 0
+   */
+  all: number
+}
+
+/**
  * Whether a component a template needs is there.
  */
 export type RequirementState = (typeof RequirementState)[keyof typeof RequirementState]
@@ -13891,6 +13970,34 @@ export type ServiceMetrics = {
   source: HistorySource
   /** Seconds between two samples of a pod. */
   step: number
+}
+
+/**
+ * The requests Traefik sent to a service. Requests that do not pass Traefik, such as those
+ * between services of a project, are not among them.
+ */
+export type ServiceRequestLog = {
+  counts?: RequestCounts | null
+  /** Its end. */
+  end: string
+  /** `projects/{project}/services/{kind}/{name}/logs/requests`. */
+  id: string
+  /**
+   * The most requests returned.
+   * @minimum 0
+   */
+  limit: number
+  /**
+   * The requests, the last to end first. Not read: `404` when there is no log store, a refusal
+   * when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+   */
+  requests: ListedServiceRequest
+  /** The log store. */
+  source: HistorySource
+  /** The start of the time read. */
+  start: string
+  /** Whether there may be more than returned. */
+  truncated: boolean
 }
 
 /**
@@ -15071,10 +15178,37 @@ export type FollowPodLogsParams = {
 export type GetServiceLogHistoryParams = {
   /** `1h` (the default), `6h`, `24h` or `7d`. */
   range?: string
+  /** Lines from this time, with `to`, instead of `range`. */
+  from?: string
+  /** Lines before this time. */
+  to?: string
   /** Only this container's lines. */
   container?: string
   /**
    * The most lines, 1,000 at most (the default).
+   * @minimum 0
+   */
+  limit?: number
+}
+
+export type GetServiceRequestLogParams = {
+  /** `1h` (the default), `6h`, `24h` or `7d`. */
+  range?: string
+  /** Requests that ended from this time, with `to`, instead of `range`. */
+  from?: string
+  /** Requests that ended before this time. */
+  to?: string
+  /** Only those answered with this class of status code: `1xx`, `2xx`, `3xx`, `4xx` or `5xx`. */
+  status?: string
+  /** Only those whose method and path (`POST /api/checkout`) contain this text, in any case. */
+  search?: string
+  /**
+   * Only those that took longer than this many milliseconds, without WebSocket connections.
+   * @minimum 0
+   */
+  slowerThan?: number
+  /**
+   * The most requests, 100 by default and 1,000 at most.
    * @minimum 0
    */
   limit?: number
@@ -18582,12 +18716,12 @@ export const getGetServiceLogHistoryUrl = (
 }
 
 /**
- * @summary What a service's pods logged over the last hour, 6 hours, day or week, also pods replaced
-since, as you, from the cluster's VictoriaLogs. Always `200` once the parameters are valid:
-`state` says when there is no log store, you may not read the history (`unreadable` names the
-right), or it did not answer. With Zeabur Proxy, the right is `get` on `logs.proxy.zeabur.com`
-in the project's namespace, which project developers have; otherwise it is `get` on the log
-store's `services/proxy`, which is reading every project's logs.
+ * @summary What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
+also pods replaced since, as you, from the cluster's VictoriaLogs. Always `200` once the
+parameters are valid: `state` says when there is no log store, you may not read the history
+(`unreadable` names the right), or it did not answer. With Zeabur Proxy, the right is `get` on
+`logs.proxy.zeabur.com` in the project's namespace, which project developers have; otherwise it
+is `get` on the log store's `services/proxy`, which is reading every project's logs.
  */
 export const getServiceLogHistory = async (
   project: ProjectName,
@@ -18597,6 +18731,48 @@ export const getServiceLogHistory = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<LogHistory> => {
   return zeaburFetch<LogHistory>(getGetServiceLogHistoryUrl(project, kind, name, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceRequestLogUrl = (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestLogParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/logs/requests?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/logs/requests`
+}
+
+/**
+ * @summary The requests Traefik sent to a service, one by one, as you, from its access log in the
+cluster's VictoriaLogs. The requests are those to the Kubernetes Services that select the
+workload, so two workloads behind one Service have the same. Always `200` once the parameters
+are valid: `requests` says when there is no log store, you may not read it, or it did not
+answer. The rights are those of `GET
+/api/v1/projects/{project}/services/{kind}/{name}/logs/history`.
+ */
+export const getServiceRequestLog = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestLogParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceRequestLog> => {
+  return zeaburFetch<ServiceRequestLog>(getGetServiceRequestLogUrl(project, kind, name, params), {
     ...options,
     method: "GET",
   })

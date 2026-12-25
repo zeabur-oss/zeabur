@@ -1,5 +1,6 @@
 import * as z from "zod/mini"
 
+import { requestClasses, slowerThan, type RequestSearch } from "@/model/request-log"
 import { ranges, splits, type Range, type Split } from "@/model/usage"
 
 /** A service's tabs, in their order. */
@@ -83,7 +84,10 @@ const flag = z.catch(
   undefined,
 )
 
-interface ServiceSearch {
+const instant = z.iso.datetime()
+
+/** On Logs: the service's requests, or with `request` what the service wrote around one. */
+interface ServiceSearch extends RequestSearch {
   /** Overview when absent. */
   tab?: ServiceTab
   /** The tab's own view when absent. */
@@ -109,8 +113,27 @@ export const serviceSearch = z.pipe(
     container: text,
     range: choice(ranges),
     split: choice(splits),
+    source: choice(["requests"]),
+    status: choice(requestClasses),
+    search: text,
+    slowerThan: z.catch(z.optional(z.literal(slowerThan)), undefined),
+    from: z.catch(z.optional(instant), undefined),
+    to: z.catch(z.optional(instant), undefined),
+    request: z.catch(
+      z.optional(
+        z.object({
+          startedAt: instant,
+          endedAt: instant,
+          status: z.optional(z.number()),
+          method: z.string(),
+          path: z.string(),
+        }),
+      ),
+      undefined,
+    ),
   }),
-  z.transform(({ tab, mode, pod, previous, container, range, split }): ServiceSearch => ({
+  z.transform(({ tab, mode, pod, previous, container, range, split, ...list }): ServiceSearch => ({
+    ...(tab === "logs" ? list : undefined),
     tab: tab === "overview" ? undefined : tab,
     mode: mode && tab === serviceModes[mode] ? mode : undefined,
     pod,

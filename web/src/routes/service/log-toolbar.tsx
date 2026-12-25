@@ -145,18 +145,10 @@ export type Run = "current" | "previous" | Schemas.PrometheusRange
 /** Whether the run's log is the replica's own. */
 export const isLive = (run: Run) => run === "current" || run === "previous"
 
-export function RunPicker({
-  run,
-  stored,
-  onChange,
-}: {
-  run: Run
-  /** A log store can hold earlier logs. */
-  stored: boolean
-  onChange: (run: Run) => void
-}) {
+/** The runs to choose from; with `stored`, a log store can hold earlier logs. */
+export function useRuns(stored: boolean): { value: Run; label: string }[] {
   const t = useT()
-  const items: { value: Run; label: string }[] = [
+  return [
     { value: "current", label: t("logs.run.current") },
     { value: "previous", label: t("logs.run.previous") },
     ...(stored
@@ -166,13 +158,25 @@ export function RunPicker({
         }))
       : []),
   ]
+}
+
+export function RunPicker({
+  run,
+  runs,
+  onChange,
+}: {
+  run: Run
+  runs: { value: Run; label: string }[]
+  onChange: (run: Run) => void
+}) {
+  const t = useT()
   return (
     <Select
       size="sm"
       value={run}
       onValueChange={onChange}
       aria-label={t("logs.run")}
-      items={items}
+      items={runs}
     />
   )
 }

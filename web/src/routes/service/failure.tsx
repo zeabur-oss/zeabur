@@ -66,7 +66,9 @@ export function FailureFacts({
   const t = useT()
   const write = useSentence()
   const words = useChangeWords()
-  const history = useQuery(logHistoryQuery(project, service.kind, service.name, "1h", undefined))
+  const history = useQuery(
+    logHistoryQuery(project, service.kind, service.name, { range: "1h" }, undefined),
+  )
   return (
     <>
       <Facts title={t("failure.changes")}>

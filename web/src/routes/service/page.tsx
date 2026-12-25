@@ -54,6 +54,7 @@ import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import { buildDeletions } from "@/model/builds"
 import { writeBundle } from "@/model/bundle"
+import type { RequestSearch } from "@/model/request-log"
 import {
   serviceTitle,
   eventsFor,
@@ -65,7 +66,6 @@ import {
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
   podSearch,
-  previousSearch,
   serviceTabs,
   type DraftPart,
   type ServiceMode,
@@ -218,7 +218,12 @@ function ServiceView({
       replace: true,
     })
   const setPrevious = (previous?: boolean) =>
-    void navigate({ search: previousSearch(previous), replace: true })
+    void navigate({
+      search: (now) => ({ ...now, previous, source: undefined, request: undefined }),
+      replace: true,
+    })
+  const setRequests = (change: RequestSearch) =>
+    void navigate({ search: (now) => ({ ...now, ...change }), replace: true })
   const unreadable = data.errors
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
@@ -310,6 +315,8 @@ function ServiceView({
         container={search.container}
         previous={search.previous}
         onPreviousChange={setPrevious}
+        search={search}
+        onSearch={setRequests}
       />
     ),
     deployments: () => {

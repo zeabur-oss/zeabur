@@ -1,7 +1,7 @@
 // The requests to a service: how many, the share answered with a 5xx, and how fast. Without them,
 // what is missing and the way to get it.
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import WarningIcon from "~icons/ph/warning"
 
@@ -10,6 +10,7 @@ import { OpenComponentButton, useOpenComponent } from "@/components/component-in
 import { useI18n, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { unreadError } from "@/lib/status"
+import { slowest, stepBefore, type RequestSearch } from "@/model/request-log"
 import {
   requestSeries,
   requestState,
@@ -19,6 +20,7 @@ import {
 } from "@/model/requests"
 import type { Service } from "@/model/service"
 import type { Range, ServiceMetrics } from "@/model/usage"
+import { useDuration } from "@/routes/service/request-format"
 import { Trend, TrendCard } from "@/routes/service/trend"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -79,7 +81,9 @@ export function Requests({
       return (
         <>
           {stopped ? <StoppedAlert at={stopped} /> : null}
-          {data ? <RequestCards data={data} restarts={restarts} /> : null}
+          {data ? (
+            <RequestCards project={project} service={service} data={data} restarts={restarts} />
+          ) : null}
         </>
       )
     case "no-domain":
@@ -116,28 +120,51 @@ function useRequestFormat() {
   const t = useT()
   const one = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
   const share = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 })
-  const unit = (name: "second" | "millisecond", maximumFractionDigits: number) =>
-    new Intl.NumberFormat(locale, { style: "unit", unit: name, maximumFractionDigits })
-  const second = unit("second", 1)
-  const millisecond = unit("millisecond", 0)
-  const fine = unit("millisecond", 1)
   return {
     number: (n: number) => one.format(n),
     average: (n: number) => one.format(n < 10 ? n : Math.round(n)),
     times: (n: number) => t("usage.times", one.format(n)),
     /** A share that is not zero never reads as zero. */
     share: (n: number) => (n > 0 && n < 0.001 ? `<${share.format(0.001)}` : share.format(n)),
-    duration: (n: number) => {
-      if (n >= 1) return second.format(n)
-      return n < 0.01 ? fine.format(n * 1000) : millisecond.format(n * 1000)
-    },
+    duration: useDuration(),
   }
 }
 
+/** The service's requests, with the filters of `search`. */
+const requestsLink = (
+  project: string,
+  service: { kind: string; name: string },
+  search: RequestSearch,
+) => ({
+  ...serviceLink(project, service),
+  search: { ...search, tab: "logs" as const, source: "requests" as const },
+})
+
+/** Opens the requests behind a point of a chart. */
+function usePick(project: string, service: Service, data: ServiceRequests) {
+  const t = useT()
+  const navigate = useNavigate()
+  return (filter?: (seconds: number) => RequestSearch) => ({
+    hint: t("usage.openRequests"),
+    open: (seconds: number) =>
+      void navigate(
+        requestsLink(project, service, {
+          range: data.range,
+          ...stepBefore(seconds, data.step),
+          ...filter?.(seconds),
+        }),
+      ),
+  })
+}
+
 function RequestCards({
+  project,
+  service,
   data,
   restarts,
 }: {
+  project: string
+  service: Service
   data: ServiceRequests
   restarts: ServiceMetrics["restarts"]
 }) {
@@ -146,6 +173,7 @@ function RequestCards({
   const series = requestSeries(data)
   const long = t(`usage.rangeLong.${data.range}`)
   const { p95 } = data.latency
+  const pick = usePick(project, service, data)
   return (
     <Cards>
       <TrendCard
@@ -167,6 +195,7 @@ function RequestCards({
           marks={[]}
           format={f.number}
           tick={f.number}
+          pick={pick()}
           // Half of an axis rounded to fours is a whole number.
           unit={4}
           label={t("usage.chartLabel", t("usage.requests"), long)}
@@ -175,7 +204,18 @@ function RequestCards({
       <TrendCard
         title={t("usage.errorRate")}
         figure={f.share(series.serverErrors / series.requests)}
-        note={t("usage.serverErrors", f.number(series.serverErrors))}
+        note={
+          series.serverErrors > 0 ? (
+            <Link
+              {...requestsLink(project, service, { range: data.range, status: "5xx" })}
+              className="underline underline-offset-2"
+            >
+              {t("usage.serverErrors", f.number(series.serverErrors))}
+            </Link>
+          ) : (
+            t("usage.serverErrors", f.number(0))
+          )
+        }
       >
         <Trend
           times={series.times}
@@ -197,6 +237,7 @@ function RequestCards({
           tick={f.share}
           unit={0.01}
           most={1}
+          pick={pick(() => ({ status: "5xx" }))}
           label={t("usage.chartLabel", t("usage.errorRate"), long)}
         />
       </TrendCard>
@@ -216,6 +257,7 @@ function RequestCards({
           format={f.duration}
           tick={f.duration}
           unit={0.002}
+          pick={pick((at) => ({ slowerThan: slowest(series.p95[series.times.indexOf(at)]) }))}
           label={t("usage.chartLabel", t("usage.latency"), long)}
         />
       </TrendCard>

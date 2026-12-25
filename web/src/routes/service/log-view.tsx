@@ -55,9 +55,16 @@ export function LogView({
   wrap,
   timestamps,
   linesRef,
-}: { lines: string[]; sources?: string[]; status: ReactNode } & LogLook) {
+  during,
+}: {
+  lines: string[]
+  sources?: string[]
+  status: ReactNode
+  /** The time to mark, in milliseconds: its lines are highlighted, and the first is in view. */
+  during?: [from: number, to: number]
+} & LogLook) {
   const t = useT()
-  const [stick, setStick] = useState(true)
+  const [stick, setStick] = useState(!during)
   const lines = rawLines.map((raw, i) => parseLine(raw, sources?.[i]))
   const matching = matchLines(lines, filter)
   const shown = level === "all" ? matching : matching.filter((line) => levelOf(line) === level)
@@ -78,7 +85,14 @@ export function LogView({
       {shown.length === 0 ? (
         <NoLines written={rawLines.length > 0} />
       ) : (
-        <Lines lines={shown} wrap={wrap} timestamps={timestamps} stick={stick} onStick={setStick} />
+        <Lines
+          lines={shown}
+          wrap={wrap}
+          timestamps={timestamps}
+          stick={stick}
+          onStick={setStick}
+          during={during}
+        />
       )}
       <div className="flex min-h-9 flex-wrap items-center gap-x-3 border-t border-main px-3 py-1 text-xs text-secondary tabular-nums">
         <span>{t("logs.count", shown.length)}</span>
@@ -140,7 +154,13 @@ function Levels({
 function Chart({ lines, matching }: { lines: Line[]; matching: Line[] }) {
   const { locale, timeZone } = useI18n()
   const { buckets, span } = chartOf(lines, matching)
-  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone })
+  const short = span !== undefined && span.to - span.from < 5 * 60_000
+  const clock = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: short ? "2-digit" : undefined,
+    timeZone,
+  })
   return (
     <Histogram
       buckets={buckets}
@@ -170,7 +190,9 @@ function Lines({
   timestamps,
   stick,
   onStick,
+  during,
 }: {
+  during?: [from: number, to: number]
   lines: Line[]
   wrap: boolean
   timestamps: boolean
@@ -197,6 +219,13 @@ function Lines({
     overscan: 20,
   })
   const height = virtualizer.getTotalSize()
+  const marked = ({ time }: Line) =>
+    during !== undefined && time !== undefined && time >= during[0] && time <= during[1]
+  const first = lines.findIndex(marked)
+
+  useEffect(() => {
+    if (first >= 0) virtualizer.scrollToIndex(Math.max(first - 3, 0), { align: "start" })
+  }, [first, virtualizer])
 
   useEffect(() => {
     const element = scroller.current
@@ -237,6 +266,7 @@ function Lines({
                 "absolute top-0 left-0 flex min-w-full translate-y-(--start) gap-3 pr-4 hover:bg-hover",
                 wrap ? "w-full whitespace-pre-wrap break-all" : "w-max whitespace-pre",
                 line.severity === "error" && "bg-fail/[0.04]",
+                marked(line) && "bg-primary/[0.08]",
               )}
               style={{ "--start": `${item.start}px` }}
             >

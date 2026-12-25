@@ -17,7 +17,7 @@ export function TrendCard({
 }: {
   title: string
   figure?: ReactNode
-  note: string
+  note: ReactNode
   children: ReactNode
 }) {
   return (

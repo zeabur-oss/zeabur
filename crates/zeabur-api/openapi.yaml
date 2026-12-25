@@ -5747,12 +5747,12 @@ paths:
       tags:
       - services
       summary: |-
-        What a service's pods logged over the last hour, 6 hours, day or week, also pods replaced
-        since, as you, from the cluster's VictoriaLogs. Always `200` once the parameters are valid:
-        `state` says when there is no log store, you may not read the history (`unreadable` names the
-        right), or it did not answer. With Zeabur Proxy, the right is `get` on `logs.proxy.zeabur.com`
-        in the project's namespace, which project developers have; otherwise it is `get` on the log
-        store's `services/proxy`, which is reading every project's logs.
+        What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
+        also pods replaced since, as you, from the cluster's VictoriaLogs. Always `200` once the
+        parameters are valid: `state` says when there is no log store, you may not read the history
+        (`unreadable` names the right), or it did not answer. With Zeabur Proxy, the right is `get` on
+        `logs.proxy.zeabur.com` in the project's namespace, which project developers have; otherwise it
+        is `get` on the log store's `services/proxy`, which is reading every project's logs.
       operationId: getServiceLogHistory
       parameters:
       - name: project
@@ -5778,6 +5778,20 @@ paths:
         required: false
         schema:
           type: string
+      - name: from
+        in: query
+        description: Lines from this time, with `to`, instead of `range`.
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        description: Lines before this time.
+        required: false
+        schema:
+          type: string
+          format: date-time
       - name: container
         in: query
         description: Only this container's lines.
@@ -5799,6 +5813,104 @@ paths:
               schema:
                 $ref: "#/components/schemas/LogHistory"
         "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/logs/requests":
+    get:
+      tags:
+      - services
+      summary: |-
+        The requests Traefik sent to a service, one by one, as you, from its access log in the
+        cluster's VictoriaLogs. The requests are those to the Kubernetes Services that select the
+        workload, so two workloads behind one Service have the same. Always `200` once the parameters
+        are valid: `requests` says when there is no log store, you may not read it, or it did not
+        answer. The rights are those of `GET
+        /api/v1/projects/{project}/services/{kind}/{name}/logs/history`.
+      operationId: getServiceRequestLog
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: "`deployment`, `statefulset`, `daemonset`, `job` or `cronjob` (any case)"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: range
+        in: query
+        description: "`1h` (the default), `6h`, `24h` or `7d`."
+        required: false
+        schema:
+          type: string
+      - name: from
+        in: query
+        description: Requests that ended from this time, with `to`, instead of `range`.
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        description: Requests that ended before this time.
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: status
+        in: query
+        description: "Only those answered with this class of status code: `1xx`, `2xx`, `3xx`, `4xx` or `5xx`."
+        required: false
+        schema:
+          type: string
+      - name: search
+        in: query
+        description: >-
+          Only those whose method and path (`POST /api/checkout`) contain this text, in
+          any case.
+        required: false
+        schema:
+          type: string
+      - name: slowerThan
+        in: query
+        description: >-
+          Only those that took longer than this many milliseconds, without WebSocket
+          connections.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: limit
+        in: query
+        description: The most requests, 100 by default and 1,000 at most.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceRequestLog"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
           content:
             application/problem+json:
               schema:
@@ -16996,6 +17108,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ServiceRequest:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ServiceRequest"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_StorageClassView:
       oneOf:
       - type: object
@@ -17147,7 +17276,6 @@ components:
       required:
       - id
       - source
-      - range
       - lines
       - limit
       - truncated
@@ -17168,8 +17296,10 @@ components:
             `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
             log store's `services/proxy`), else what did not answer.
         range:
-          $ref: "#/components/schemas/PrometheusRange"
-          description: The range.
+          oneOf:
+          - $ref: "#/components/schemas/PrometheusRange"
+            description: The range; absent when `from` and `to` were given.
+          - type: "null"
         source:
           $ref: "#/components/schemas/HistorySource"
           description: The log store.
@@ -23521,6 +23651,41 @@ components:
           type: integer
           format: int32
           description: Ready (or, for a Job, succeeded) pods.
+    RequestCounts:
+      type: object
+      description: How many requests there were, by class of status code.
+      required:
+      - all
+      - 2xx
+      - 3xx
+      - 4xx
+      - 5xx
+      properties:
+        2xx:
+          type: integer
+          format: int64
+          description: Answered with a 2xx.
+          minimum: 0
+        3xx:
+          type: integer
+          format: int64
+          description: Answered with a 3xx.
+          minimum: 0
+        4xx:
+          type: integer
+          format: int64
+          description: Answered with a 4xx.
+          minimum: 0
+        5xx:
+          type: integer
+          format: int64
+          description: Answered with a 5xx.
+          minimum: 0
+        all:
+          type: integer
+          format: int64
+          description: All of them, also WebSocket connections.
+          minimum: 0
     RequestLatency:
       type: object
       description: The time to answer, in seconds, as quantiles; none without a request.
@@ -25243,6 +25408,113 @@ components:
           type: integer
           format: int64
           description: Seconds between two samples of a pod.
+    ServiceRequest:
+      type: object
+      description: One request Traefik sent to a service.
+      required:
+      - startedAt
+      - endedAt
+      - duration
+      - method
+      - host
+      - path
+      - protocol
+      - clientAddress
+      - requestBytes
+      - responseBytes
+      properties:
+        clientAddress:
+          type: string
+          description: "The address it came from: the visitor's, or that of a proxy before Traefik."
+        duration:
+          type: number
+          format: double
+          description: Seconds between the two.
+        endedAt:
+          type: string
+          format: date-time
+          description: When its answer was sent, or its connection closed.
+        host:
+          type: string
+          description: The domain.
+        method:
+          type: string
+          description: The method (`GET`).
+        path:
+          type: string
+          description: "The path, without the query string: Traefik does not log it."
+        protocol:
+          type: string
+          description: The protocol (`HTTP/2.0`).
+        requestBytes:
+          type: integer
+          format: int64
+          description: The size of the request's body, in bytes.
+          minimum: 0
+        responseBytes:
+          type: integer
+          format: int64
+          description: The size of the answer's body, in bytes.
+          minimum: 0
+        startedAt:
+          type: string
+          format: date-time
+          description: When it reached Traefik.
+        status:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The status code of the answer. Absent for a WebSocket connection.
+          minimum: 0
+    ServiceRequestLog:
+      type: object
+      description: |-
+        The requests Traefik sent to a service. Requests that do not pass Traefik, such as those
+        between services of a project, are not among them.
+      required:
+      - id
+      - source
+      - start
+      - end
+      - requests
+      - limit
+      - truncated
+      properties:
+        counts:
+          oneOf:
+          - $ref: "#/components/schemas/RequestCounts"
+            description: |-
+              How many match the search and the duration, whatever `status` and `limit` are. Absent when
+              the requests were not read.
+          - type: "null"
+        end:
+          type: string
+          format: date-time
+          description: Its end.
+        id:
+          type: string
+          description: "`projects/{project}/services/{kind}/{name}/logs/requests`."
+        limit:
+          type: integer
+          format: int32
+          description: The most requests returned.
+          minimum: 0
+        requests:
+          $ref: "#/components/schemas/Listed_ServiceRequest"
+          description: |-
+            The requests, the last to end first. Not read: `404` when there is no log store, a refusal
+            when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+        source:
+          $ref: "#/components/schemas/HistorySource"
+          description: The log store.
+        start:
+          type: string
+          format: date-time
+          description: The start of the time read.
+        truncated:
+          type: boolean
+          description: Whether there may be more than returned.
     ServiceRequests:
       type: object
       description: |-

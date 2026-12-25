@@ -1,0 +1,103 @@
+import type { Page } from "@playwright/test"
+
+import type { Schemas } from "../../src/api/client"
+import { expect, test } from "../fixtures"
+import { drawn } from "./charts"
+
+const web = "/projects/shop/services/Deployment/web"
+const list = (page: Page) => page.getByRole("list", { name: "Requests" })
+const rows = (page: Page) => list(page).getByRole("listitem")
+const frame = (page: Page) => page.getByRole("tabpanel", { name: "Logs" })
+const failed = (page: Page) => frame(page).getByRole("button", { name: "5xx" })
+
+async function answer(page: Page, change: Partial<Schemas.ServiceRequestLog>) {
+  await page.route("**/services/deployment/web/logs/requests*", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as Schemas.ServiceRequestLog
+    await route.fulfill({ response, json: { ...body, ...change } })
+  })
+}
+
+test("failed requests lead to the logs written during one, and back", async ({ page }) => {
+  await page.goto(`${web}?tab=usage`)
+  await page.getByRole("link", { name: "answered with 5xx" }).click()
+  await expect(failed(page)).toHaveAttribute("aria-pressed", "true")
+  await expect(rows(page).first()).toContainText("504")
+  await expect(rows(page).filter({ hasText: "200" })).toHaveCount(0)
+
+  await rows(page).first().getByRole("button").click()
+  await expect(rows(page).first()).toContainText("504 Gateway Timeout")
+  await rows(page).first().getByRole("link", { name: "See the logs from then" }).click()
+
+  const lines = page.getByRole("log", { name: "Log lines" })
+  await expect(lines).toContainText("checkout started")
+  await expect(frame(page)).toContainText("Lines written in that time are highlighted")
+  await page.reload()
+  await expect(lines).toContainText("payments did not answer")
+
+  await page.getByRole("link", { name: "Back to requests" }).click()
+  await expect(failed(page)).toHaveAttribute("aria-pressed", "true")
+  await expect(rows(page).first()).toContainText("504")
+})
+
+test("a point of a chart opens the requests of its minute", async ({ page }) => {
+  await page.goto(`${web}?tab=usage`)
+  await drawn(page)
+  const chart = page.getByRole("region", { name: "Requests", exact: true })
+  await chart.getByLabel("Requests, last hour").hover()
+  await expect(chart).toContainText("Select to see these requests")
+  await chart.getByLabel("Requests, last hour").click()
+  await expect(page.getByRole("combobox", { name: "Time", exact: true })).toHaveText(
+    /\d\d:\d\d to .*\d\d:\d\d$/,
+  )
+  await expect(rows(page).first()).toBeVisible()
+
+  await page.goBack()
+  await expect(chart).toBeVisible()
+})
+
+test("a method and part of a path are typed in one field", async ({ page }) => {
+  await page.goto(`${web}?tab=logs`)
+  await frame(page).getByRole("button", { name: "Requests", exact: true }).click()
+  await expect(frame(page)).toContainText("Only requests that came through a domain")
+  const search = page.getByRole("searchbox", { name: "Search method or path" })
+  await search.fill("post /api/ch")
+  await expect(rows(page).filter({ hasText: "/products" })).toHaveCount(0)
+  await expect(rows(page).first()).toContainText("/api/checkout")
+
+  await search.fill('" or KubernetesServiceNamespace:="lab')
+  await expect(frame(page)).toContainText("No requests match.")
+  await page.getByRole("button", { name: "Clear filters" }).click()
+  await expect(search).toHaveValue("")
+  await expect(rows(page).first()).toBeVisible()
+})
+
+test("earlier requests are added below", async ({ page }) => {
+  await page.goto(`${web}?tab=logs&source=requests`)
+  await expect(frame(page)).toContainText("Latest 100 requests")
+  await page.getByRole("button", { name: "Load earlier requests" }).click()
+  await expect(frame(page)).toContainText("Latest 200 requests")
+})
+
+test("what keeps the list empty is said, with what to do", async ({ page }) => {
+  const open = `${web}?tab=logs&source=requests`
+  const error = (code: number, reason: string, message: string) =>
+    answer(page, { requests: { error: { code, reason, message } }, counts: undefined })
+
+  await error(404, "NotInstalled", "the log store is not installed")
+  await page.goto(open)
+  await expect(page.getByRole("button", { name: "Install VictoriaLogs" })).toBeVisible()
+
+  await error(403, "Forbidden", "you may not read this project's logs")
+  await page.reload()
+  await expect(frame(page)).toContainText("Reading this project's requests needs more rights.")
+
+  await error(502, "BadGateway", "connection refused")
+  await page.reload()
+  await expect(frame(page)).toContainText("The log store did not respond.")
+  await expect(frame(page)).toContainText("connection refused")
+
+  await answer(page, { requests: { items: [] }, truncated: false })
+  await page.reload()
+  await expect(frame(page)).toContainText("Requests are not recorded on this cluster")
+})
