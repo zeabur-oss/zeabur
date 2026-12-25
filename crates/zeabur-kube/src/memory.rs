@@ -28,7 +28,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
-use zeabur_model::table::{Table, TableColumnDefinition, TableRow};
+use zeabur_model::table::{Table, TableColumnDefinition};
 
 mod files;
 
@@ -258,8 +258,7 @@ fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) ->
         .iter()
         .map(|item| {
             let value = serde_json::to_value(item).unwrap_or_default();
-            let name = item.metadata.name.clone().unwrap_or_default();
-            let mut cells = vec![Some(name.clone())];
+            let mut cells = vec![Some(item.metadata.name.clone().unwrap_or_default())];
             cells.extend(columns.iter().map(|column| {
                 let found = json_path(&value, &column.json_path)?;
                 match found {
@@ -275,11 +274,7 @@ fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) ->
                     | Value::Object(_)) => Some(other.to_string()),
                 }
             }));
-            TableRow {
-                name,
-                uid: item.metadata.uid.clone().unwrap_or_default(),
-                cells,
-            }
+            crate::objects::table_row(item.metadata.clone(), cells)
         })
         .collect();
     Table {
@@ -1538,10 +1533,10 @@ impl Cluster for MemoryCluster {
     fn list_table<'a>(
         &'a self,
         resource: &'a ResourceRef,
-        namespace: &'a str,
+        namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Table>> {
         Box::pin(async move {
-            let Some(items) = self.list_objects(resource, Some(namespace)).await? else {
+            let Some(items) = self.list_objects(resource, namespace).await? else {
                 return Ok(None);
             };
             let state = self.lock()?;

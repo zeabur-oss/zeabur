@@ -5610,6 +5610,62 @@ export type ClusterUsage = {
 }
 
 /**
+ * How many findings of each severity, compared by the most serious one first.
+ */
+export type TrivyCounts = {
+  /**
+   * Critical.
+   * @minimum 0
+   */
+  critical: number
+  /**
+   * High.
+   * @minimum 0
+   */
+  high: number
+  /**
+   * Low.
+   * @minimum 0
+   */
+  low: number
+  /**
+   * Medium.
+   * @minimum 0
+   */
+  medium: number
+  /**
+   * Without a severity.
+   * @minimum 0
+   */
+  unknown: number
+}
+
+/**
+ * What the images of one workload hold.
+ */
+export type TrivyWorkload = {
+  /** Its project. */
+  namespace: string
+  /** Exposed secrets. */
+  secrets: TrivyCounts
+  /** Known vulnerabilities. */
+  vulnerabilities: TrivyCounts
+  /** The workload. */
+  workload: WorkloadRef
+}
+
+/**
+ * The services whose images have a finding.
+ */
+export type ClusterVulnerabilities = {
+  error?: Status | null
+  /** What could not be read, so its findings are not known. */
+  errors: Status[]
+  /** The most serious first. */
+  items: TrivyWorkload[]
+}
+
+/**
  * Install or remove.
  */
 export type ComponentAction = (typeof ComponentAction)[keyof typeof ComponentAction]
@@ -14169,7 +14225,8 @@ export type ServiceRequests = {
   id: string
   /**
    * When requests were last counted in the project, whether or not there was one. Absent when
-   * they never were in the last 7 days: the Request metrics component is not installed.
+   * they never were in the last 7 days: the Request metrics component is not installed. It may
+   * be after `end`, by less than a step.
    * @nullable
    */
   lastCounted?: string | null
@@ -14260,6 +14317,81 @@ export type ServiceTrace = {
   ingressRecords: DnsRecord[]
   /** Its domains, by route and host, then its private addresses. */
   routes: RouteTraceView[]
+}
+
+/**
+ * How serious a finding is, the least serious first.
+ */
+export type TrivySeverity = (typeof TrivySeverity)[keyof typeof TrivySeverity]
+
+export const TrivySeverity = {
+  UNKNOWN: "UNKNOWN",
+  LOW: "LOW",
+  MEDIUM: "MEDIUM",
+  HIGH: "HIGH",
+  CRITICAL: "CRITICAL",
+} as const
+
+/**
+ * A password, key or token in a file of a service's image.
+ */
+export type TrivySecret = {
+  /** The container whose image has it. */
+  container: string
+  /** The file in the image. */
+  file: string
+  /** How serious it is. */
+  severity: TrivySeverity
+  /** What it is (`AWS Access Key ID`). */
+  title: string
+}
+
+/**
+ * A known vulnerability of a package in a service's image.
+ */
+export type TrivyVulnerability = {
+  /** The container whose image has it. */
+  container: string
+  /**
+   * The versions that have the fix; absent while there is none.
+   * @nullable
+   */
+  fixedVersion?: string | null
+  /** Its number (`CVE-2026-1234`). */
+  id: string
+  /** The package's version in the image. */
+  installedVersion: string
+  /**
+   * The advisory; an `https` address.
+   * @nullable
+   */
+  link?: string | null
+  /** The package. */
+  package: string
+  /** How serious it is. */
+  severity: TrivySeverity
+  /** What it is about, in the advisory's words. */
+  title: string
+}
+
+/**
+ * What the images of a service hold.
+ */
+export type ServiceVulnerabilities = {
+  error?: Status | null
+  /** What could not be read, so its findings are not known. */
+  errors: Status[]
+  /** `projects/{project}/services/{kind}/{name}/vulnerabilities`. */
+  id: string
+  /**
+   * When its images were last scanned; absent while the first scan has not finished.
+   * @nullable
+   */
+  scannedAt?: string | null
+  /** The secrets in the images' files, the most serious first. */
+  secrets: TrivySecret[]
+  /** The known vulnerabilities, the most serious first. */
+  vulnerabilities: TrivyVulnerability[]
 }
 
 /**
@@ -16830,6 +16962,22 @@ export const getClusterUsage = async (
   })
 }
 
+export const getGetClusterVulnerabilitiesUrl = () => {
+  return `/api/v1/cluster/vulnerabilities`
+}
+
+/**
+ * @summary How many findings each service's images have, the most serious first, read as the person.
+ */
+export const getClusterVulnerabilities = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterVulnerabilities> => {
+  return zeaburFetch<ClusterVulnerabilities>(getGetClusterVulnerabilitiesUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetZeaburUrl = () => {
   return `/api/v1/cluster/zeabur`
 }
@@ -19269,6 +19417,29 @@ export const traceService = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ServiceTrace> => {
   return zeaburFetch<ServiceTrace>(getTraceServiceUrl(project, kind, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceVulnerabilitiesUrl = (
+  project: ProjectName,
+  kind: string,
+  name: string,
+) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/vulnerabilities`
+}
+
+/**
+ * @summary What Trivy Operator found in the images of one service, read as the person.
+ */
+export const getServiceVulnerabilities = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceVulnerabilities> => {
+  return zeaburFetch<ServiceVulnerabilities>(getGetServiceVulnerabilitiesUrl(project, kind, name), {
     ...options,
     method: "GET",
   })

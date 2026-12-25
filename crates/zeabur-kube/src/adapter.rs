@@ -837,10 +837,10 @@ impl Cluster for UserClient {
     fn list_table<'a>(
         &'a self,
         resource: &'a ResourceRef,
-        namespace: &'a str,
+        namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Table>> {
         bounded(self.deadline, async move {
-            names::namespace(namespace)?;
+            names::optional_namespace(namespace)?;
             objects::list_table(self.kube(), resource, namespace).await
         })
     }

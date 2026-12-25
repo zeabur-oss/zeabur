@@ -143,6 +143,19 @@ Each alert is in `results`. `policy` is the Falco rule name, `severity` is the s
 
 To send alerts to Slack or email, see [Send cluster alerts to a notification channel](./notifications.mdx).
 
+## Known vulnerabilities (Trivy Operator)
+
+Once installed, Trivy Operator scans the images your services run. **Vulnerabilities** on the service **Overview** shows how many it found, by severity. Click the counts for the package, the version in the image, the version that fixes it, and a link to the advisory. The list also has passwords and keys left in the image. Only the images of the current deployment count. The row doesn't appear until the first scan finishes.
+
+To see which services to update first, open **Cluster** → **Components** and click **Find vulnerabilities in images**. The services with the most serious findings come first. Databases that an operator runs aren't in either list.
+
+```sh
+kubectl -n shop get vulnerabilityreports -o wide
+kubectl -n shop get exposedsecretreports -o wide
+```
+
+Kubernetes RBAC decides who can read the reports. Trivy Operator scans an image again when its report is a day old, so a vulnerability published today can take a day to appear.
+
 ## Connection checks
 
 The service **Overview** lists each domain, with a few words when something is wrong. Select them to open **Networking**, where the row of the domain says what to do. **Why and what to do** there gives the cause, and its connection checks list each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:

@@ -3238,6 +3238,33 @@ export const en = {
   "reach.via": "Rule",
   "reach.allow": "Allow",
   "reach.noMatch": "No service matches.",
+  "vuln.row": "Vulnerabilities",
+  "vuln.label": "Known vulnerabilities",
+  "vuln.none": "None found",
+  "vuln.partly": "Some reports couldn't be read",
+  "vuln.count.critical": (n: number) => `${n} critical`,
+  "vuln.count.high": (n: number) => `${n} high`,
+  "vuln.count.medium": (n: number) => `${n} medium`,
+  "vuln.count.low": (n: number) => `${n} low`,
+  "vuln.count.unknown": (n: number) => `${n} not rated`,
+  "vuln.severity.critical": "Critical",
+  "vuln.severity.high": "High",
+  "vuln.severity.medium": "Medium",
+  "vuln.severity.low": "Low",
+  "vuln.severity.unknown": "Not rated",
+  "vuln.title": (name: string) => `Known vulnerabilities in ${name}`,
+  "vuln.lead":
+    "Trivy Operator found these in the images this service runs. To fix one, use an image with the fixed version.",
+  "vuln.scanned": "Last scan:",
+  "vuln.fixed": (now: string, fixed: string) => `Version ${now}, fixed in ${fixed}`,
+  "vuln.unfixed": (now: string) => `Version ${now}, no fix yet`,
+  "vuln.container": (name: string) => `Container: ${name}`,
+  "vuln.secrets": "Secrets in the image",
+  "vuln.secretsNext":
+    "Anyone who can pull the image can read these. Replace the secret where it is used, then build the image without it.",
+  "vuln.secretCount": (n: number) =>
+    n === 1 ? "1 secret in the image" : `${n} secrets in the image`,
+  "vuln.services": "Services with known vulnerabilities",
   "alerts.title": "Runtime alerts",
   "alerts.nodes": "Server alerts",
   "alerts.severity.critical": "Critical",
@@ -4784,6 +4811,10 @@ export const en = {
   "usage.requestsSoon": "No requests have been counted yet.",
   "usage.requestsSoonWhat":
     "The first numbers appear within 5 minutes of installing Request metrics. If they do not, install the component again to update its rules.",
+  "usage.requestsAsk":
+    "Counting requests needs the Request metrics component. Ask a cluster administrator whether it is installed.",
+  "usage.rangeEnds": (time: string) =>
+    `The 7-day chart updates every 30 minutes and currently ends at ${time}. Choose a shorter range to see newer data.`,
   "usage.viewComponent": "View component",
   "usage.noDomain": "This service has no domain, so there are no requests to count.",
   "usage.noDomainWhat":

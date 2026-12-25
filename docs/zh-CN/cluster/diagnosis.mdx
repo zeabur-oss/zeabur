@@ -141,6 +141,19 @@ kubectl get clusterpolicyreport falco-cluster-policy-report -o yaml
 
 要将告警发送到 Slack 或邮箱，参见[将集群告警发送到通知渠道](./notifications.mdx)。
 
+## 已知漏洞（Trivy Operator）
+
+安装 Trivy Operator 后，它会扫描服务运行的镜像。服务**概览**的**漏洞**会按严重程度列出找到几个。点击这一行的数字可以看到有漏洞的软件包、镜像中的版本、修复的版本，以及漏洞公告的链接。不小心留在镜像中的密码和密钥也会列在这里。只计算当前这次部署的镜像。第一次扫描完成之前，这一行不会显示。
+
+想知道应该先更新哪些服务，请到**集群** → **组件**点击**查找镜像的漏洞**，问题最严重的服务排在最前面。由 operator 运行的数据库不在这两份列表中。
+
+```sh
+kubectl -n shop get vulnerabilityreports -o wide
+kubectl -n shop get exposedsecretreports -o wide
+```
+
+谁能读取这些报告，由 Kubernetes 的 RBAC 决定。报告满一天后，Trivy Operator 会重新扫描，因此今天公布的漏洞可能要一天才会显示。
+
 ## 连接检查
 
 服务**概览**会列出每个域名，有问题时旁边有简短说明，点击即可打开**网络**，该域名的说明在同一行。点击那一行的**原因和处理方式**，可以查看原因和连接检查，也就是请求经过的每一步，每一步都列出**预期**和**实际**，有问题的步骤附有**修复**：

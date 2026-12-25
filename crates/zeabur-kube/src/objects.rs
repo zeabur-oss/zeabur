@@ -49,7 +49,7 @@ use kube::core::discovery::v2::APIGroupDiscovery;
 use kube::core::{ApiResource, GroupVersionKind, Request, Resource as _, Version};
 use kube::discovery::{Discovery, Scope};
 use zeabur_model::kernel::denied::Denied;
-use zeabur_model::table::{Table, TableColumnDefinition, TableRow};
+use zeabur_model::table::{RowController, Table, TableColumnDefinition, TableRow};
 
 use crate::port::{ClusterError, ObjectTarget, RawList};
 use crate::secrets;
@@ -430,8 +430,8 @@ async fn request_list(
     Ok(RawList::new(resource, body))
 }
 
-/// The objects of `resource` in `namespace` as kube-apiserver's Table rendering
-/// ([`zeabur_model::table`]), each row with only its object's metadata.
+/// The objects of `resource` in `namespace` (every namespace when `None`) as kube-apiserver's Table
+/// rendering ([`zeabur_model::table`]), each row with only its object's metadata.
 ///
 /// Edge: `resource` is any kind the cluster serves.
 #[expect(
@@ -441,9 +441,9 @@ async fn request_list(
 pub(crate) async fn list_table(
     client: &kube::Client,
     resource: &ResourceRef,
-    namespace: &str,
+    namespace: Option<&str>,
 ) -> Result<Option<Table>, ClusterError> {
-    let path = DynamicObject::url_path(&resource.api_resource(), Some(namespace));
+    let path = DynamicObject::url_path(&resource.api_resource(), namespace);
     let mut request = Request::new(path)
         .list(&ListParams::default())
         .map_err(|e| ClusterError::Transport(e.to_string()))?;
@@ -507,6 +507,25 @@ impl WireCell {
     }
 }
 
+/// The row of the object with `metadata`.
+pub(crate) fn table_row(metadata: ObjectMeta, cells: Vec<Option<String>>) -> TableRow {
+    TableRow {
+        name: metadata.name.unwrap_or_default(),
+        namespace: metadata.namespace,
+        uid: metadata.uid.unwrap_or_default(),
+        controller: metadata
+            .owner_references
+            .into_iter()
+            .flatten()
+            .find(|owner| owner.controller == Some(true))
+            .map(|owner| RowController {
+                kind: owner.kind,
+                name: owner.name,
+            }),
+        cells,
+    }
+}
+
 /// Reads a `meta.k8s.io/v1` Table.
 fn parse_table(body: &[u8]) -> Result<Table, ClusterError> {
     let table: WireTable =
@@ -518,15 +537,11 @@ fn parse_table(body: &[u8]) -> Result<Table, ClusterError> {
             .into_iter()
             .map(|row| {
                 let metadata = row.object.map_or_else(ObjectMeta::default, |o| o.metadata);
-                TableRow {
-                    name: metadata.name.unwrap_or_default(),
-                    uid: metadata.uid.unwrap_or_default(),
-                    cells: row
-                        .cells
-                        .into_iter()
-                        .map(|cell| cell.map(WireCell::printed))
-                        .collect(),
-                }
+                let cells = row
+                    .cells
+                    .into_iter()
+                    .map(|cell| cell.map(WireCell::printed));
+                table_row(metadata, cells.collect())
             })
             .collect(),
     })
@@ -845,7 +860,10 @@ mod tests {
             "rows": [{
                 "cells": ["db", true, 3, "5m"],
                 "object": {"kind": "PartialObjectMetadata", "apiVersion": "meta.k8s.io/v1",
-                           "metadata": {"name": "db", "uid": "u-db"}}
+                           "metadata": {"name": "db", "namespace": "shop", "uid": "u-db",
+                                        "ownerReferences": [{"apiVersion": "apps/v1",
+                                            "kind": "StatefulSet", "name": "store",
+                                            "uid": "u-store", "controller": true}]}}
             }, {
                 "cells": ["cache", null, 1.5, "2d"],
                 "object": {"metadata": {"name": "cache", "uid": "u-cache"}}
@@ -859,7 +877,12 @@ mod tests {
             [
                 TableRow {
                     name: "db".to_owned(),
+                    namespace: Some("shop".to_owned()),
                     uid: "u-db".to_owned(),
+                    controller: Some(RowController {
+                        kind: "StatefulSet".to_owned(),
+                        name: "store".to_owned(),
+                    }),
                     cells: ["db", "true", "3", "5m"]
                         .map(|c| Some(c.to_owned()))
                         .to_vec(),
@@ -873,6 +896,7 @@ mod tests {
                         Some("1.5".to_owned()),
                         Some("2d".to_owned()),
                     ],
+                    ..TableRow::default()
                 },
             ]
         );
