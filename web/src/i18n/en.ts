@@ -3568,7 +3568,7 @@ export const en = {
   "clusterBackups.copy.sameName": (source: string) =>
     `${source} no longer exists, so the backup goes back under its own name. If it is made again before you apply, what is in it is kept and only the rest is restored.`,
   "clusterBackups.copy.domainsStay": (source: string, into: string) =>
-    `Domains stay on ${source}, and services in ${into} may still use its addresses. After the restore, you can move a domain on its page and change an address in the service's settings.`,
+    `Domains stay on ${source}, and services in ${into} may still use its addresses. After the restore, you can change domains and addresses on each service's page.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
     `Domains stay out of the restore (${routes}). Once you've checked the project, bring them back with "Bring domains back".`,
   "clusterBackups.copy.domainsLastAny":
@@ -3683,7 +3683,7 @@ export const en = {
     "So two projects don't run them both. Resume them in the new project when you are ready.",
   "clusterBackups.done.domains": (source: string) => `Domains stay on ${source}`,
   "clusterBackups.done.domainsBody": (into: string) =>
-    `Services in ${into} may still use its addresses. Move a domain on its page, and change an address in the service's settings.`,
+    `Services in ${into} may still use its addresses. Change domains and addresses on each service's page.`,
   "clusterBackups.done.domainsGone": "Domains aren't connected yet",
   "clusterBackups.done.domainsGoneBody": "Bring them back once the project works.",
   "clusterBackups.settings.allProjects": "every project",

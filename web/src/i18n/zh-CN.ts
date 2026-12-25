@@ -3245,7 +3245,7 @@ export const zhCN: Messages = {
   "clusterBackups.copy.sameName": (source) =>
     `${source} 已经不存在，备份会用原来的名称还原。如果应用前又有人创建了同名项目，里面已有的内容会保留，只还原缺少的部分。`,
   "clusterBackups.copy.domainsStay": (source, into) =>
-    `域名会留在 ${source}，${into} 的服务也可能还在用它的地址。还原后，可以到域名的页面移动域名，到服务的设置修改地址。`,
+    `域名会留在 ${source}，${into} 的服务也可能还在用它的地址。还原后，可以到各个服务的页面修改域名和地址。`,
   "clusterBackups.copy.domainsLast": (routes) =>
     `域名不会跟着还原（${routes}）。确认项目无误后，再点“接回域名”。`,
   "clusterBackups.copy.domainsLastAny": "域名不会跟着还原。确认项目无误后，再点“接回域名”。",
@@ -3351,7 +3351,7 @@ export const zhCN: Messages = {
   "clusterBackups.done.cronBody": "避免两个项目重复执行，检查后到新项目恢复",
   "clusterBackups.done.domains": (source) => `域名留在 ${source}`,
   "clusterBackups.done.domainsBody": (into) =>
-    `${into} 的服务可能还在用它的地址。要移动域名，请到域名的页面；要改地址，请到服务的设置`,
+    `${into} 的服务可能还在用它的地址。域名和地址都在各个服务的页面修改`,
   "clusterBackups.done.domainsGone": "域名还没接上",
   "clusterBackups.done.domainsGoneBody": "确认项目正常后再接回",
   "clusterBackups.settings.allProjects": "包含所有项目",

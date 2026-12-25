@@ -3255,7 +3255,7 @@ export const zhTW: Messages = {
   "clusterBackups.copy.sameName": (source) =>
     `${source} 已經不存在，備份會用原本的名稱還原。如果套用前又有人建立了同名專案，裡面已有的內容會保留，只還原缺少的部分。`,
   "clusterBackups.copy.domainsStay": (source, into) =>
-    `網域會留在 ${source}，${into} 的服務也可能還在用它的位址。還原後，可以到網域的頁面移動網域，到服務的設定修改位址。`,
+    `網域會留在 ${source}，${into} 的服務也可能還在用它的位址。還原後，可以到各個服務的頁面修改網域和位址。`,
   "clusterBackups.copy.domainsLast": (routes) =>
     `網域不會跟著還原（${routes}）。確認專案無誤後，再按「接回網域」。`,
   "clusterBackups.copy.domainsLastAny": "網域不會跟著還原。確認專案無誤後，再按「接回網域」。",
@@ -3361,7 +3361,7 @@ export const zhTW: Messages = {
   "clusterBackups.done.cronBody": "避免兩個專案重複執行，檢查後到新專案恢復",
   "clusterBackups.done.domains": (source) => `網域留在 ${source}`,
   "clusterBackups.done.domainsBody": (into) =>
-    `${into} 的服務可能還在用它的位址。要移動網域，請到網域的頁面；要改位址，請到服務的設定`,
+    `${into} 的服務可能還在用它的位址。網域和位址都在各個服務的頁面修改`,
   "clusterBackups.done.domainsGone": "網域還沒接上",
   "clusterBackups.done.domainsGoneBody": "確認專案正常後再接回",
   "clusterBackups.settings.allProjects": "包含所有專案",
