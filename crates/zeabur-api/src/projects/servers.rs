@@ -28,7 +28,7 @@ use crate::cluster::{WIDE_LIMIT, node_view};
 use crate::error::{ApiError, Problems, get_read, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::views::unread;
+use crate::views::{NodeView, unread};
 
 /// The nodes a service may use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -197,14 +197,7 @@ pub(crate) async fn get(
         .zip(&known)
         .map(|(node, server)| {
             let view = node_view(node);
-            let free = pods.as_ref().map(|pods| {
-                let here = pods
-                    .iter()
-                    .filter(|p| p.node_name.as_deref() == Some(server.name.as_str()));
-                let reserved: Amount = here.map(|p| pod_amounts(p).0).sum();
-                let all = view.allocatable.0.get("memory").and_then(|q| bytes(q));
-                all.unwrap_or_default().saturating_sub(reserved.memory)
-            });
+            let free = pods.as_ref().map(|pods| free_memory(&view, pods));
             ServiceServer {
                 name: view.name,
                 labels: server
@@ -289,6 +282,16 @@ impl Runs {
                     .any(|(kind, name)| w.kind == *kind && w.name == *name)
             })
     }
+}
+
+/// The memory of the node of `view` that `pods`, those of the whole cluster, leave free.
+fn free_memory(view: &NodeView, pods: &[ClusterPod]) -> u64 {
+    let here = pods
+        .iter()
+        .filter(|p| p.node_name.as_deref() == Some(view.name.as_str()));
+    let reserved: Amount = here.map(|p| pod_amounts(p).0).sum();
+    let all = view.allocatable.0.get("memory").and_then(|q| bytes(q));
+    all.unwrap_or_default().saturating_sub(reserved.memory)
 }
 
 /// The pods of `project`; `errors` gets why they could not be read.
