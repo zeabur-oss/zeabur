@@ -121,6 +121,9 @@ interface ServiceSearch extends FilesSearch, RequestSearch {
 const openFile = ({ container, path, file }: FilesSearch): FilesSearch =>
   path?.startsWith("/") ? { container, path, file } : { container }
 
+const openDomain = ({ domain, route }: Pick<ServiceSearch, "domain" | "route">) =>
+  domain ? { domain, route } : undefined
+
 export const serviceSearch = z.pipe(
   z.object({
     tab: choice(serviceTabs),
@@ -177,7 +180,7 @@ export const serviceSearch = z.pipe(
       range,
       split,
       ...(tab === "files" ? openFile({ container, path, file }) : undefined),
-      ...(tab === "networking" && domain ? { domain, route } : undefined),
+      ...(tab === "networking" ? openDomain({ domain, route }) : undefined),
     }),
   ),
 )

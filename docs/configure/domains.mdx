@@ -206,7 +206,7 @@ Redirects run before password checks. If the source domain also has a redirect, 
 
 On the domain's page, under **Regular check**, click **Start checking**, review the change, and apply it. The check needs Prometheus Blackbox Exporter, which in turn needs VictoriaMetrics to keep the results. If it isn't installed, a cluster administrator can install it from the same section.
 
-The cluster opens the domain every minute and follows redirects. A 2xx response counts as an answer. The top of the page shows whether the domain answers now, its response time, and the share of checks it answered in the last 7 days. When the check fails, **Open logs** takes you to the service's logs. The **Regular check** section has:
+The cluster opens the domain every minute and follows redirects. A 2xx response counts as an answer. The top of the page shows whether the domain answers now, its response time, and the share of checks it answered in the last 7 days. When the check fails, **View logs** takes you to the service's logs. The **Regular check** section has:
 
 - A chart of response times over **24 hours** or **7 days**.
 - Each outage, with its start, how long it lasted, and the reason, such as **Responded with 502** or **Timed out**, as well as the times without checks.
