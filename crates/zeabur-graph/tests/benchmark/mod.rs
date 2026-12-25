@@ -66,8 +66,9 @@ impl EdgeKind {
         }
     }
 
-    const fn of(kind: RelationKind) -> Self {
-        match kind {
+    /// `None` for a relation from a declaration: the benchmark reads none.
+    const fn of(kind: RelationKind) -> Option<Self> {
+        Some(match kind {
             RelationKind::EnvReference | RelationKind::EnvImport => Self::Env,
             RelationKind::Volume => Self::Volume,
             RelationKind::ClaimTemplate => Self::Claim,
@@ -77,8 +78,8 @@ impl EdgeKind {
             RelationKind::ScaleTarget => Self::Scale,
             RelationKind::Owner => Self::Owner,
             RelationKind::ThroughOwner => Self::ThroughOwner,
-            RelationKind::Declared => panic!("`relations` reads no declarations"),
-        }
+            RelationKind::Declared => return None,
+        })
     }
 }
 
@@ -473,10 +474,12 @@ fn graph(case: &Case) -> Result<Prediction, String> {
     let snapshot = case.snapshot()?;
     let mut edges: BTreeSet<Edge> = relations(&snapshot)
         .into_iter()
-        .map(|relation| Edge {
-            workload: workload_ref(&relation.workload),
-            kind: EdgeKind::of(relation.kind),
-            object: format!("{}/{}", relation.object.kind, relation.object.name),
+        .filter_map(|relation| {
+            Some(Edge {
+                workload: workload_ref(&relation.workload),
+                kind: EdgeKind::of(relation.kind)?,
+                object: format!("{}/{}", relation.object.kind, relation.object.name),
+            })
         })
         .collect();
     let routes: Vec<HttpRoute> = case

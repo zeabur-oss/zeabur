@@ -2,7 +2,7 @@
 //!
 //! `/openapi/v3` lists one document per group and version, each under a URL with the hash of its
 //! content. The documents describe every kind and request of a version, megabytes for the core
-//! group, so [`Document::kind`] keeps one kind and the schemas it refers to. Every signed-in person
+//! group, so `Document::kind` keeps one kind and the schemas it refers to. Every signed-in person
 //! may read them through the default `system:discovery` role; a cluster without that binding
 //! refuses with `403`.
 //!
