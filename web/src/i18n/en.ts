@@ -1808,8 +1808,12 @@ export const en = {
   "disk.cluster.left": (size: string) => `${size} left`,
   "disk.cluster.view": (server: string) => `View disks on ${server}`,
   "disk.cluster.search": "Search disks",
-  "disk.cluster.unused": (n: number) => `Unused ${n}`,
+  "disk.withoutPod": "No Pod using it",
+  "disk.cluster.withoutPod": (n: number) => `No Pod using it ${n}`,
   "disk.cluster.partial": "There are too many disks to list, so this is not all of them.",
+  "disk.cluster.refused": "You don't have permission to list every disk in the cluster.",
+  "disk.cluster.byProject": "Disks by project",
+  "disk.gone": "This disk no longer exists.",
   "disk.cluster.filter": "Show",
   "disk.cluster.server": "Server",
   "disk.fact.room": "Space",
@@ -1846,6 +1850,8 @@ export const en = {
   "disk.delete": "Delete disk",
   "disk.delete.hint": "Deletes the disk and the files on it.",
   "disk.delete.title": (disk: string) => `Delete ${disk}`,
+  "disk.delete.withoutPod":
+    "A stopped service or a scheduled job has no Pod, but may still need this disk.",
   "disk.delete.unused": (service: string, path: string) =>
     `${service} no longer has the files in ${path}.`,
   "disk.delete.restorable": (at: string) =>
@@ -3405,7 +3411,6 @@ export const en = {
   "dataBackups.unsupported": "Zeabur can't back this up",
   "dataBackups.failing": "New backups are failing",
   "dataBackups.inProject": "Copied by the whole-project backup",
-  "dataBackups.unused": "Unused disk",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
   "dataBackups.noMatch": "No databases or disks match",

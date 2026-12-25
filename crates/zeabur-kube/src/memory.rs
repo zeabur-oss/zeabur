@@ -37,10 +37,10 @@ pub use files::{MemoryFiles, MemoryNode};
 
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
-    Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods,
-    ClusterWorkloads, ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken,
-    LogLines, LogOptions, NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList,
-    SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
+    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary,
+    ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
 };
 
 /// What the in-memory cluster holds.
@@ -1562,25 +1562,26 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
+    fn list_each<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        limit: usize,
+        each: &'a mut EachObject<'a>,
+    ) -> Answer<'a, Option<bool>> {
         Box::pin(async move {
-            let mut claims: Vec<ClaimName> = self
-                .wide("persistentvolumeclaims")?
-                .objects
-                .iter()
-                .flat_map(|(namespace, objects)| {
-                    objects
-                        .persistent_volume_claims
-                        .iter()
-                        .map(|claim| ClaimName {
-                            namespace: namespace.clone(),
-                            name: claim.metadata.name.clone().unwrap_or_default(),
-                        })
-                })
-                .collect();
-            let truncated = claims.len() > limit;
-            claims.truncate(limit);
-            Ok(ClusterClaims { claims, truncated })
+            // StorageClasses are served without being among the built-in kinds.
+            let class = resource.group == "storage.k8s.io";
+            if !class && !self.lock()?.serves(&resource.api_version()) {
+                return Ok(None);
+            }
+            let objects = self.list_raw(resource, namespace).await?.objects()?;
+            for object in objects.iter().take(limit) {
+                let object = serde_json::value::to_raw_value(object)
+                    .map_err(|e| ClusterError::Decode(e.to_string()))?;
+                each(&object)?;
+            }
+            Ok(Some(objects.len() > limit))
         })
     }
 
