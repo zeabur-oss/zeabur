@@ -259,6 +259,19 @@ fn owned_fields(trie: &Fields) -> Vec<String> {
     out
 }
 
+impl Writer {
+    /// Who made the write `entry` records; none when it names no manager.
+    #[must_use]
+    pub fn of(entry: &ManagedFieldsEntry) -> Option<Self> {
+        Some(Self {
+            manager: entry.manager.clone()?,
+            tool: tool(entry),
+            operation: entry.operation.clone(),
+            subresource: entry.subresource.clone(),
+        })
+    }
+}
+
 /// The field managers' entries of an object, without its status writes.
 fn written(meta: &ObjectMeta) -> impl Iterator<Item = &ManagedFieldsEntry> {
     meta.managed_fields
@@ -306,7 +319,7 @@ fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineE
                 kind: EntryKind::Write,
                 workload: me.clone(),
                 message: Message::new(&format!("timeline.write.{}", tool_key(tool)))
-                    .with("manager", manager.clone())
+                    .with("manager", manager)
                     .with("fields", fields.join(", ")),
                 changed: vec![Message::new(
                     if workload.meta().creation_timestamp.as_ref().map(|t| t.0) == Some(at) {
@@ -318,12 +331,7 @@ fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineE
                     },
                 )],
                 images: Vec::new(),
-                writer: Some(Writer {
-                    manager,
-                    tool,
-                    operation: entry.operation.clone(),
-                    subresource: entry.subresource.clone(),
-                }),
+                writer: Writer::of(entry),
                 fields,
                 release: None,
                 count: None,
@@ -976,6 +984,7 @@ mod tests {
             reason: reason.to_owned(),
             note: note.to_owned(),
             count,
+            first_seen: None,
             last_seen: Some("2026-10-01T12:00:00Z".parse().unwrap()),
         }
     }

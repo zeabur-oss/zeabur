@@ -116,3 +116,44 @@ export const traceOf = <T extends Checked>(
   routes
     .filter((r) => r.address === (host ?? "*") && r.via.name === ingress)
     .toSorted((a, b) => rank(a) - rank(b))[0]
+
+const domainName = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
+
+/** A domain as a person writes it, `*.Apps.example.com.` too, as the cluster keeps it. */
+export const cleanDomain = (typed: string) =>
+  typed.trim().toLowerCase().replace(/^\*\./, "").replace(/\.$/, "")
+
+export const isDomain = (name: string) => domainName.test(name)
+
+type Suffixes = readonly Schemas.SuffixCheck[]
+
+/** Whether new services get only a name made from an IP address. */
+export const isGenerated = (suffixes: Suffixes) =>
+  suffixes.length === 1 && Boolean(suffixes[0]?.sslip)
+
+/** The name new services can use without a DNS record: the one in use, the one from the install,
+ * or one made from the cluster's address. */
+export function generatedDomain({
+  suffixes,
+  default: installed,
+  records,
+}: Pick<Schemas.DomainsSetting, "suffixes" | "default" | "records">): string | undefined {
+  const used = suffixes.find((s) => s.sslip)
+  if (used) return used.movedTo ?? used.name
+  const address = records.find((r) => r.type === "A" || r.type === "AAAA")?.value
+  return (
+    installed.find((name) => isSslip(name)) ??
+    (address && `${address.replaceAll(/[.:]/g, "-")}.sslip.io`)
+  )
+}
+
+const ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/
+const written = new Set(["", "A", "AAAA", "CNAME"])
+
+/** The record type an address needs. A type that a person wrote, such as ALIAS, stays. */
+export function recordType(type: string, value: string): string {
+  if (!written.has(type)) return type
+  if (ipv4.test(value)) return "A"
+  if (value.includes(":")) return "AAAA"
+  return value === "" ? type : "CNAME"
+}
