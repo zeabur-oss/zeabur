@@ -554,7 +554,7 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.why.noGoverning": () =>
     "Each replica of a StatefulSet gets its own name from the Kubernetes Service in its serviceName. The Service has to exist, and its selector has to match the replicas.",
   "sentence.diagnosis.unreachable.fix.noGoverning": (p: P) =>
-    `Create a Kubernetes Service named ${p.endpoint ?? ""} without a cluster IP, and make its selector match the labels of ${p.service ?? ""}'s replicas.`,
+    `Create a Kubernetes Service named ${p.endpoint ?? ""} with clusterIP: None, and make its selector match the labels of ${p.service ?? ""}'s replicas.`,
   "sentence.diagnosis.unreachable.cause.governingSelectsOther": (p: P) =>
     `The replicas of ${p.service ?? ""} can't find each other by name, because the private address ${p.endpoint ?? ""} doesn't send to them.`,
   "sentence.diagnosis.unreachable.why.governingSelectsOther": () =>

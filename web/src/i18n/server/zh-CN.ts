@@ -513,7 +513,7 @@ export const serverZhCn = {
   "sentence.diagnosis.unreachable.why.noGoverning": () =>
     "StatefulSet 的每个副本都有自己的名称，这个名称来自 serviceName 指定的 Kubernetes Service。这个 Service 必须存在，selector 也必须匹配副本的标签。",
   "sentence.diagnosis.unreachable.fix.noGoverning": (p: P) =>
-    `创建名为 ${p.endpoint ?? ""} 的 Kubernetes Service，不要设置 cluster IP，并让 selector 匹配 ${p.service ?? ""} 副本的标签。`,
+    `创建名为 ${p.endpoint ?? ""} 的 Kubernetes Service，把 clusterIP 设为 None，并让 selector 匹配 ${p.service ?? ""} 副本的标签。`,
   "sentence.diagnosis.unreachable.cause.governingSelectsOther": (p: P) =>
     `私有地址 ${p.endpoint ?? ""} 不会把流量转发到 ${p.service ?? ""} 的副本，所以这些副本无法用名称找到彼此。`,
   "sentence.diagnosis.unreachable.why.governingSelectsOther": () =>

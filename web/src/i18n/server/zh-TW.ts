@@ -521,7 +521,7 @@ export const serverZhTw = {
   "sentence.diagnosis.unreachable.why.noGoverning": () =>
     "StatefulSet 的每個副本都有自己的名稱，這個名稱來自 serviceName 指定的 Kubernetes Service。這個 Service 必須存在，selector 也必須符合副本的標籤。",
   "sentence.diagnosis.unreachable.fix.noGoverning": (p: P) =>
-    `建立名為 ${p.endpoint ?? ""} 的 Kubernetes Service，不要設定 cluster IP，並讓 selector 符合 ${p.service ?? ""} 副本的標籤。`,
+    `建立名為 ${p.endpoint ?? ""} 的 Kubernetes Service，把 clusterIP 設為 None，並讓 selector 符合 ${p.service ?? ""} 副本的標籤。`,
   "sentence.diagnosis.unreachable.cause.governingSelectsOther": (p: P) =>
     `私有位址 ${p.endpoint ?? ""} 不會把流量轉送到 ${p.service ?? ""} 的副本，所以這些副本無法用名稱找到彼此。`,
   "sentence.diagnosis.unreachable.why.governingSelectsOther": () =>

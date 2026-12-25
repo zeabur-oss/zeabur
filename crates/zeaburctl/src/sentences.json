@@ -128,7 +128,7 @@
 "diagnosis.unreachable.fix.controllerDown": [{"when":{"namespace":""},"text":"Check why {workload} has no ready replica; its events and logs say why."},{"text":"Check why {workload} in {namespace} has no ready replica; its events and logs say why."}],
 "diagnosis.unreachable.fix.governingSelectsOther": [{"text":"Make {endpoint}'s selector match the labels of {service}'s replicas."}],
 "diagnosis.unreachable.fix.ingressClassMissing": [{"text":"Set {route}'s class to one the cluster has, or install the controller for {class}."}],
-"diagnosis.unreachable.fix.noGoverning": [{"text":"Create a Kubernetes Service named {endpoint} without a cluster IP, and make its selector match the labels of {service}'s replicas."}],
+"diagnosis.unreachable.fix.noGoverning": [{"text":"Create a Kubernetes Service named {endpoint} with clusterIP: None, and make its selector match the labels of {service}'s replicas."}],
 "diagnosis.unreachable.fix.noService": [{"text":"Add a private address (Service) so other services or a domain can send it traffic."}],
 "diagnosis.unreachable.fix.selectsNone": [{"text":"Make {endpoint}'s selector match the labels of {service}'s replicas."}],
 "diagnosis.unreachable.fix.selectsOther": [{"text":"Make {endpoint}'s selector match {service}'s labels, or point the route at {service}'s own private address."}],

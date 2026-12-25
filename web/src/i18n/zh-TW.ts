@@ -652,7 +652,7 @@ export const zhTW: Messages = {
   "maint.effect.held": "這個服務目前不能再少任何副本，移走時會等其他副本恢復。",
   "maint.effect.heldAlone": "這個服務不能少掉唯一的副本，請先增加副本，否則移走時會停在這裡等待。",
   "maint.effect.refused": (budgets) =>
-    `同時有多個 PodDisruptionBudget 選到這個服務（${budgets.join("、")}），所以無法移走。請只保留一個，否則移走不會完成。`,
+    `同時有多個 PodDisruptionBudget 選到這個服務（${budgets.join("、")}），所以無法移走。請只保留一個，否則副本會一直移不走。`,
   "maint.effect.turns": (n) => `這個服務一次最多只能少 ${n} 個副本，會分批移走。`,
   "maint.effect.unmanaged": "刪除後不會重建。除非在選項中允許刪除，否則指令會停在這裡。",
   "maint.effect.interrupted": "其他伺服器上沒有可用的副本，會短暫中斷。",
