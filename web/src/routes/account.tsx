@@ -2,34 +2,38 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import WarningIcon from "~icons/ph/warning"
+import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
-import { accountQuery } from "@/api/members"
-import { Panel, Row, Rows } from "@/components/bits"
+import { accountQuery, membersQuery } from "@/api/members"
+import { whoamiQuery } from "@/api/queries"
+import { Fact, Facts, FoldedRows } from "@/components/section"
 import { FilterField } from "@/components/filter-field"
+import { GroupRow } from "@/components/group"
 import { Problem } from "@/components/problem"
+import { SettingsGroup } from "@/components/setting-rows"
 import { useT } from "@/i18n"
-import { cn } from "@/lib/utils"
 import {
-  accessCounts,
-  accessLayout,
   accessRows,
+  accessHasFilter,
   filterAccess,
   projectName,
-  roles,
   type ProjectAccess,
 } from "@/model/account"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
+import { signInMethods, type Member } from "@/model/members"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Empty, EmptyHeader, EmptyTitle } from "@zeabur-oss/design-system/components/empty"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 type Account = Schemas.AccountView
 
-/** Who the person is, the projects they can open and where they manage their sign-in: the top of
- * the settings page. */
+/** Who the person is, how they sign in and what they can do in each project: the top of the
+ * settings page. */
 export function AccountPanels() {
   const t = useT()
   const account = useQuery(accountQuery)
@@ -38,164 +42,167 @@ export function AccountPanels() {
     return <Problem error={account.error} what={t("refused.see", t("account.yours"))} />
   return (
     <>
-      <You account={account.data} />
-      <Panel title={t("account.access")}>
-        <Access account={account.data} />
-      </Panel>
-      {account.data.manageSignInUrl ? <SignIn url={account.data.manageSignInUrl} /> : null}
+      <SettingsGroup title={t("account.title")}>
+        <You account={account.data} />
+        <SignIn url={account.data.manageSignInUrl} />
+      </SettingsGroup>
+      <Access account={account.data} />
     </>
   )
 }
 
 function You({ account }: { account: Account }) {
   const t = useT()
+  const name = useQuery(whoamiQuery).data?.displayName || account.username
   return (
-    <Panel title={t("account.you")}>
-      <Rows>
-        <Row label={t("account.username")}>
-          <span className="font-mono text-xs" translate="no">
-            {account.username}
-          </span>
-        </Row>
-        {account.groups.length > 0 ? (
-          <Row label={t("account.groups")}>
-            <span className="flex flex-wrap gap-1.5">
-              {account.groups.map((group) => (
-                <span
-                  key={group}
-                  className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs"
-                  translate="no"
-                >
-                  {group}
-                </span>
-              ))}
-            </span>
-          </Row>
-        ) : null}
-      </Rows>
-    </Panel>
-  )
-}
-
-function Note({ children }: { children: string }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>
-}
-
-function Access({ account }: { account: Account }) {
-  const t = useT()
-  const projects = account.projects
-  if (account.clusterAdmin) return <Note>{t("account.clusterAdmin")}</Note>
-  if (!projects) return <Note>{t("account.unlisted")}</Note>
-  if (projects.length === 0)
-    return (
-      <Empty size="inline">
-        <EmptyHeader>
-          <EmptyTitle>{t("account.noProjects")}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    )
-  const counts = accessCounts(projects)
-  const { rows, without } = accessRows(projects)
-  const held = roles.filter((role) => counts[role] > 0)
-  return (
-    <div className="flex flex-col gap-4">
-      {counts.unreadable > 0 ? (
-        <Alert variant="warn">
-          <WarningIcon aria-hidden="true" />
-          <AlertDescription>{t("account.unreadCount", counts.unreadable)}</AlertDescription>
-        </Alert>
-      ) : null}
-      {held.length > 0 ? (
-        <p className="text-sm">
-          {t(
-            "account.summary",
-            held.map((role) => t("account.roleIn", t(`account.role.${role}`), counts[role])),
-          )}
-        </p>
-      ) : null}
-      {rows.length > 0 ? <AccessList rows={rows} /> : null}
-      {without.count > 0 ? (
-        <Note>
-          {rows.length === 0
-            ? t("account.noRoleCount", without.count, true)
-            : without.named.length > 0
-              ? t("account.noRole", without.named)
-              : t("account.noRoleCount", without.count, false)}
-        </Note>
-      ) : null}
-      {held.length > 0 ? (
-        <dl className="grid grid-cols-pairs gap-x-3 gap-y-1 border-t border-main pt-3 type-meta text-muted-foreground">
-          {held.map((role) => (
-            <div key={role} className="col-span-2 grid grid-cols-subgrid">
-              <dt className="font-medium text-secondary">{t(`account.role.${role}`)}</dt>
-              <dd>{t(`account.means.${role}`)}</dd>
+    <div>
+      <GroupRow title={<span translate="no">{name}</span>} />
+      <div className="px-4 pb-3">
+        <Collapsible>
+          <CollapsibleTrigger variant="disclosure">
+            <CaretRightIcon aria-hidden="true" />
+            {t("account.kubernetes")}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="pt-3">
+              <Facts>
+                <Fact label={t("account.username")}>
+                  <span className="type-mono" translate="no">
+                    {account.username}
+                  </span>
+                </Fact>
+                {account.groups.length > 0 ? (
+                  <Fact label={t("account.groups")}>
+                    <ul className="flex flex-col type-mono" translate="no">
+                      {account.groups.map((group) => (
+                        <li key={group}>{group}</li>
+                      ))}
+                    </ul>
+                  </Fact>
+                ) : null}
+              </Facts>
             </div>
-          ))}
-        </dl>
-      ) : null}
-    </div>
-  )
-}
-
-function AccessList({ rows }: { rows: ProjectAccess[] }) {
-  const t = useT()
-  const [query, setQuery] = useState("")
-  const table = accessLayout(rows.length) === "table"
-  const shown = table ? filterAccess(rows, query) : rows
-  return (
-    <div className="flex flex-col gap-3">
-      {table ? <FilterField value={query} onChange={setQuery} label={t("account.filter")} /> : null}
-      <div
-        className={cn(
-          "rounded-xl border border-main text-sm",
-          table && "max-h-96 overflow-y-auto overscroll-contain",
-        )}
-      >
-        {shown.length === 0 ? (
-          <p className="px-4 py-3 text-muted-foreground">{t("account.noMatch")}</p>
-        ) : (
-          <ul className="divide-y divide-main">
-            {shown.map((project) => (
-              <li key={project.name} className="flex min-w-0 items-center gap-3 px-4 py-2.5">
-                <Link
-                  to="/projects/$project"
-                  params={{ project: project.name }}
-                  className="min-w-0 flex-1 truncate font-medium hover:underline"
-                  translate="no"
-                >
-                  {projectName(project)}
-                </Link>
-                {project.role && project.role !== "none" ? (
-                  <Badge variant="secondary">{t(`account.role.${project.role}`)}</Badge>
-                ) : (
-                  <Badge variant="warn">{t("account.unread")}</Badge>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+          </CollapsibleContent>
+        </Collapsible>
       </div>
     </div>
   )
 }
 
-function SignIn({ url }: { url: string }) {
+/** The ways to sign in. Only a person who may read the members can read their own, so anyone else
+ * reads the advice instead of a count. */
+function SignIn({ url }: { url?: string | null }) {
   const t = useT()
+  const members = useQuery(membersQuery)
+  const ways = useWays()(members.data?.items.find((member) => member.you))
+  if (!url && ways.length === 0) return null
+  const only = ways.length === 1
   return (
-    <Panel title={t("account.signIn")}>
-      <div className="flex flex-col items-start gap-3">
-        <Note>{t("account.signInWhere")}</Note>
+    <GroupRow
+      title={t("account.signIn")}
+      sub={
+        only ? (
+          <span className="text-warn-strong">{t("account.onlyWay", ways[0] ?? "")}</span>
+        ) : ways.length > 1 ? (
+          t("common.list", ways)
+        ) : members.isPending ? undefined : (
+          t("account.twoWays")
+        )
+      }
+    >
+      {url ? (
         <a
           href={url}
           target="_blank"
           rel="noreferrer"
-          className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+          className={buttonVariants({ size: "sm", variant: "outline" })}
         >
-          {t("account.manageSignIn")}
+          {t(only ? "account.addWay" : "account.manageSignIn")}
           <ArrowSquareOutIcon aria-hidden="true" data-icon="inline-end" />
           <span className="sr-only">{t("common.newTab")}</span>
         </a>
-      </div>
-    </Panel>
+      ) : null}
+    </GroupRow>
+  )
+}
+
+function useWays() {
+  const t = useT()
+  return (you: Member | undefined): string[] =>
+    you && signInMethods(you) > 0
+      ? [
+          ...you.passkeys.map((passkey) => passkey.label ?? t("passkey.unnamed")),
+          ...you.linked.map((linked) => linked.provider),
+          ...(you.password ? [t("account.password")] : []),
+        ]
+      : []
+}
+
+function Access({ account }: { account: Account }) {
+  const t = useT()
+  const [query, setQuery] = useState("")
+  const rows = accessRows(account.projects ?? [])
+  const shown = filterAccess(rows, query)
+  if (account.clusterAdmin)
+    return (
+      <SettingsGroup title={t("account.access")}>
+        <GroupRow title={t("account.allProjects")} sub={t("account.clusterAdmin")} />
+      </SettingsGroup>
+    )
+  return (
+    <div className="flex flex-col gap-3">
+      <SettingsGroup title={t("account.access")}>
+        {accessHasFilter(rows.length) ? (
+          <div className="px-4 py-3">
+            <FilterField value={query} onChange={setQuery} label={t("account.filter")} wide />
+          </div>
+        ) : null}
+        {shown.length > 0 ? (
+          <FoldedRows items={shown} limit={20} keyOf={(project) => project.name}>
+            {(project) => <AccessRow project={project} />}
+          </FoldedRows>
+        ) : (
+          <p className="px-4 py-3 type-body text-secondary">
+            {t(
+              !account.projects
+                ? "account.unlisted"
+                : rows.length > 0
+                  ? "account.noMatch"
+                  : "account.noProjects",
+            )}
+          </p>
+        )}
+      </SettingsGroup>
+      <p className="type-meta text-secondary">{t("account.askAdmin")}</p>
+    </div>
+  )
+}
+
+function AccessRow({ project }: { project: ProjectAccess }) {
+  const t = useT()
+  const means = {
+    admin: "account.means.admin",
+    developer: "roles.developerHint",
+    viewer: "roles.viewerHint",
+  } as const
+  const role = project.role === "none" ? undefined : project.role
+  return (
+    <GroupRow
+      title={
+        <Link
+          to="/projects/$project"
+          params={{ project: project.name }}
+          className="hover:underline"
+          translate="no"
+        >
+          {projectName(project)}
+        </Link>
+      }
+      sub={t(role ? means[role] : "account.unreadHint")}
+    >
+      <Badge variant={role ? "secondary" : "warn"}>
+        {t(role ? `account.role.${role}` : "account.unread")}
+      </Badge>
+    </GroupRow>
   )
 }

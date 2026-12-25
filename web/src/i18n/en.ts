@@ -1645,8 +1645,9 @@ export const en = {
   "settings.languageHint": "Messages from the cluster stay in English.",
   "settings.theme": "Theme",
   "settings.timeZone": "Time zone",
-  "settings.timeZoneBrowser": (zone: string) => `This device (${zone})`,
-  "settings.timeZoneHint": "kubectl and most logs print times in UTC.",
+  "settings.timeZoneDevice": "This device",
+  "settings.timeZoneHint": (zone: string) =>
+    `This device is in ${zone}. kubectl and most logs use UTC.`,
   "settings.terminal": "Connect from a terminal",
   "settings.terminalLead":
     "A kubeconfig that signs in with Zeabur Identity lets you run kubectl, zeaburctl ui and zeaburctl up as yourself. To have a coding agent such as Claude Code or Codex write it, copy this prompt into the agent:",
@@ -4625,7 +4626,6 @@ export const en = {
     "To turn this on, first add a device-bound passkey to your account: one kept on a security key or this device.",
   "settings.adminAal3AddPasskey": "Add a passkey",
   // Account and members (Zeabur Identity)
-  "account.you": "You",
   "account.username": "User name",
   "account.role": "Role",
   "account.passkeys": "Passkeys",
@@ -4633,22 +4633,18 @@ export const en = {
     "Add a backup passkey on your phone, so losing one device doesn't lock you out.",
   "account.linked": "Linked accounts",
   "account.yours": "your account",
+  "account.title": "Account",
+  "account.kubernetes": "What Kubernetes sees",
   "account.groups": "Groups",
-  "account.access": "Project access",
-  "account.clusterAdmin": "You're a cluster administrator, so you're Admin in every project.",
-  "account.unlisted": "You can't list projects here, so your role in each isn't shown.",
-  "account.noProjects": "No projects yet.",
-  "account.unread": "Couldn't read your access",
-  "account.unreadCount": (n: number) =>
-    `Your access to ${n === 1 ? "1 project" : `${n} projects`} couldn't be read. Reload to try again.`,
-  "account.roleIn": (role: string, n: number) =>
-    `${role} in ${n === 1 ? "1 project" : `${n} projects`}`,
-  "account.summary": (parts: string[]) => `You're ${new Intl.ListFormat("en").format(parts)}.`,
-  "account.noRole": (names: string[]) => `No role in ${new Intl.ListFormat("en").format(names)}.`,
-  "account.noRoleCount": (n: number, all: boolean) =>
-    all
-      ? `You have no role in ${n === 1 ? "the project" : `any of the ${n} projects`}.`
-      : `No role in ${n} other projects.`,
+  "account.access": "Projects you can use",
+  "account.clusterAdmin":
+    "You're a cluster administrator and can change everything in this cluster.",
+  "account.unlisted": "Couldn't list the projects, so your access isn't shown.",
+  "account.noProjects": "You can't use any project yet.",
+  "account.unread": "Access unknown",
+  "account.unreadHint": "Couldn't read what you can do here. Reload the page to try again.",
+  "account.askAdmin": "To use another project or do more, ask a cluster administrator.",
+  "account.allProjects": "All projects",
   "account.filter": "Filter projects",
   "account.noMatch": "No projects match.",
   "account.role.admin": "Admin",
@@ -4694,13 +4690,12 @@ export const en = {
   "gate.action.changeGitHubApp": "set up the GitHub App",
   "gate.action.changeBuildLimits": "change build limits",
   "account.means.admin": "Everything a Developer can, and gives others access.",
-  "account.means.developer":
-    "Everything a Viewer can, and reads logs, changes services, opens terminals and reads secrets.",
-  "account.means.viewer": "Sees services and replicas.",
   "account.signIn": "Sign-in methods",
-  "account.signInWhere":
-    "Zeabur Identity manages your passkeys, linked accounts and sessions: add or remove a passkey there, or sign out other devices.",
   "account.manageSignIn": "Manage sign-in methods",
+  "account.addWay": "Add a way to sign in",
+  "account.twoWays": "Set up at least two, so that losing one device doesn't lock you out.",
+  "account.onlyWay": (way: string) => `Only ${way}. If you lose it, you can't sign in.`,
+  "account.password": "password",
   "passkey.unnamed": "Passkey",
   "passkey.added": (date: string) => `Added ${date}`,
   "passkey.lastUsed": "Last used",
@@ -4821,9 +4816,8 @@ export const en = {
   "roles.developer": "Developer",
   "roles.viewer": "Viewer",
   "roles.developerHint":
-    "Developers deploy, change variables, restart, read logs and open terminals, and can read secret values.",
-  "roles.viewerHint":
-    "Viewers see status and events. They can't read logs, change anything, open a terminal or read secret values.",
+    "Deploys, changes variables, reads logs and secret values, and opens terminals.",
+  "roles.viewerHint": "Sees status and events only, not logs or secret values.",
   "roles.filter": "Filter projects",
   "roles.noProjects": "There are no projects yet.",
   "roles.noMatch": "No projects match.",
