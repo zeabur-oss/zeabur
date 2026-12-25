@@ -25,7 +25,7 @@ function NoProjects({ denied }: { denied: boolean }) {
     <EmptyPage
       icon={FolderIcon}
       title={t("cluster.noProjects")}
-      text={denied ? t("projects.noneDenied") : t("projects.noneBody")}
+      text={t(denied ? "projects.noneDenied" : "home.firstProject.body")}
     />
   )
 }

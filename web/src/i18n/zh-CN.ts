@@ -692,7 +692,6 @@ export const zhCN: Messages = {
   "projects.filterOther": "筛选 Namespace",
   "projects.noOtherMatch": (query) => `没有匹配“${query}”的 Namespace。`,
   "projects.noneDenied": "请管理员新建项目，或授予你已有项目的访问权限。",
-  "projects.noneBody": "新建第一个项目。",
   "projects.new": "新建项目",
   "projects.newBody": "项目把相关的服务和数据库放在一起，创建后就能添加服务。",
   "projects.newName": "名称",
@@ -4676,7 +4675,7 @@ export const zhCN: Messages = {
   "members.revoke": "撤销",
   "members.revoked": "已撤销链接",
   "members.notInstalled": "未安装 Zeabur Identity",
-  "members.notInstalledBody": "成员是通过 Zeabur Identity 登录此集群的人。",
+  "members.notInstalledBody": "成员是通过 Zeabur Identity 登录这个集群的人。",
   "members.noIssuer":
     "Zeabur 不知道 Zeabur Identity 的地址，所以无法生成设置链接。启动 Zeabur 时加上 --issuer-url。",
   "members.notRedeemed":

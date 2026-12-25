@@ -746,7 +746,6 @@ export const en = {
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
-  "projects.noneBody": "Create your first project.",
   "projects.new": "New project",
   "projects.newBody":
     "A project keeps related services and databases together. After you create it, you can add services.",

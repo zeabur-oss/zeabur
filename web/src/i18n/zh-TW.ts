@@ -693,7 +693,6 @@ export const zhTW: Messages = {
   "projects.filterOther": "篩選 Namespace",
   "projects.noOtherMatch": (query) => `沒有符合「${query}」的 Namespace。`,
   "projects.noneDenied": "請管理員新增專案，或授予你現有專案的存取權。",
-  "projects.noneBody": "新增第一個專案。",
   "projects.new": "新增專案",
   "projects.newBody": "專案把相關的服務和資料庫放在一起，建立後就能新增服務。",
   "projects.newName": "名稱",
@@ -4693,7 +4692,7 @@ export const zhTW: Messages = {
   "members.revoke": "撤銷",
   "members.revoked": "已撤銷連結",
   "members.notInstalled": "未安裝 Zeabur Identity",
-  "members.notInstalledBody": "成員是透過 Zeabur Identity 登入此叢集的人。",
+  "members.notInstalledBody": "成員是透過 Zeabur Identity 登入這個叢集的人。",
   "members.noIssuer":
     "Zeabur 不知道 Zeabur Identity 的網址，所以無法產生設定連結。啟動 Zeabur 時加上 --issuer-url。",
   "members.notRedeemed":
