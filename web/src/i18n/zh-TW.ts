@@ -4045,7 +4045,8 @@ export const zhTW: Messages = {
     `UTC ${day === undefined ? "" : `${weekdayName("zh-TW", day)} `}${time}`,
   "backupTime.both": (words, utc) => `${words}（${utc}）`,
   "backupTime.inUtc": (words) => `${words}（UTC）`,
-  "backupTime.hint": (zone, utc) => `瀏覽器的時區是 ${zone}，換算成 ${utc}。`,
+  "backupTime.hint": (zone, utc, clocksChange) =>
+    `瀏覽器的時區是 ${zone}，換算成 ${utc}。${clocksChange ? "夏令時間開始或結束後，備份會晚一小時或早一小時執行。" : ""}`,
   "db.backup.keep": "保留天數",
   "db.backup.problem.endpoint": "請輸入 http:// 或 https:// 開頭的位址。",
   "db.backup.problem.bucket": "儲存貯體名稱只能用小寫字母、數字、點和連字號。",

@@ -4436,8 +4436,8 @@ export const en = {
     `${day === undefined ? "" : `${weekdayName("en", day)} `}${time} UTC`,
   "backupTime.both": (words: string, utc: string) => `${words} (${utc})`,
   "backupTime.inUtc": (words: string) => `${words} (UTC)`,
-  "backupTime.hint": (zone: string, utc: string) =>
-    `In your browser's time zone, ${zone}. That is ${utc}.`,
+  "backupTime.hint": (zone: string, utc: string, clocksChange: boolean) =>
+    `In your browser's time zone, ${zone}. That is ${utc}.${clocksChange ? " When daylight saving time starts or ends, backups run an hour later or earlier." : ""}`,
   "db.backup.keep": "Keep, in days",
   "db.backup.problem.endpoint": "An http:// or https:// address.",
   "db.backup.problem.bucket": "A bucket name: lowercase letters, digits, dots and hyphens.",
