@@ -677,16 +677,21 @@ fn docs_build_pod(s: &mut State) {
 /// A key of the object storage `files` that can only read `uploads`.
 fn cdn_key() -> Vec<DynamicObject> {
     let store = json!({"name": "files"});
-    let meta = json!({"name": "files-cdn", "namespace": "lab", "resourceVersion": "1"});
+    let meta = json!({"name": "files-cdn", "namespace": "lab", "resourceVersion": "1",
+        "generation": 1});
     [
-        json!({"kind": "S3Identity", "spec": {"seaweedRef": store}}),
+        json!({"kind": "S3Identity", "spec": {"seaweedRef": store},
+            "status": {"observedGeneration": 1, "phase": "Ready", "identityName": "files-cdn"}}),
         json!({"kind": "S3Policy", "spec": {"seaweedRef": store, "statements": [
             {"effect": "Allow", "actions": ["s3:ListBucket", "s3:GetBucketLocation"],
                 "resources": ["uploads"]},
-            {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]}}),
+            {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]},
+            "status": {"observedGeneration": 1, "phase": "Ready", "policyName": "files-cdn"}}),
         json!({"kind": "S3PolicyBinding", "spec": {"seaweedRef": store,
             "policyRef": {"name": "files-cdn"},
-            "subjects": [{"kind": "S3Identity", "name": "files-cdn"}]}}),
+            "subjects": [{"kind": "S3Identity", "name": "files-cdn"}]},
+            "status": {"observedGeneration": 1, "phase": "Ready", "policyName": "files-cdn",
+                "attachedSubjects": ["files-cdn"]}}),
         json!({"kind": "S3Credentials", "spec": {"seaweedRef": store,
                 "identityRef": {"name": "files-cdn"}},
             "status": {"phase": "Ready", "accessKey": "ZK7P3D9V5HTC",

@@ -332,6 +332,12 @@ pub struct IdentitySpec {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityStatus {
+    /// The generation the operator last reconciled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+    /// `Ready` once `observed_generation` is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
     /// The IAM name it was made with, which a change of `spec.name` does not change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_name: Option<String>,
@@ -369,6 +375,12 @@ pub struct PolicySpec {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyStatus {
+    /// The generation the operator last reconciled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+    /// `Ready` once `observed_generation` is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
     /// The IAM name it was made with, which a change of `spec.name` does not change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy_name: Option<String>,
@@ -420,6 +432,12 @@ pub struct PolicyBindingSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyBindingStatus {
+    /// The generation the operator last reconciled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+    /// `Ready` once `observed_generation` is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
     /// The IAM policy it gave, which a later change of `spec.policyRef` does not change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy_name: Option<String>,

@@ -24954,6 +24954,13 @@ components:
       - secretField
       - revocation
       properties:
+        access:
+          oneOf:
+          - $ref: "#/components/schemas/SeaweedKeyAccess"
+            description: |-
+              What it may do; absent when an IAM object or bucket of the project does not read, which may
+              decide it too.
+          - type: "null"
         id:
           type:
           - string
@@ -24981,16 +24988,6 @@ components:
         secretField:
           type: string
           description: The Secret's key holding the secret access key.
-        statements:
-          type:
-          - array
-          - "null"
-          items:
-            $ref: "#/components/schemas/SeaweedPolicyStatement"
-          description: |-
-            The statements of every policy its user has, which the gateway alone decides by once a user
-            has a policy; empty for a disabled user. Absent when the user has no policy, or when one is
-            not an `S3Policy` of the project or says more than statements can.
         user:
           type: string
           description: The IAM user it belongs to.
@@ -25044,6 +25041,44 @@ components:
           - "null"
           format: int64
           description: The bytes stored, as last counted.
+    SeaweedKeyAccess:
+      oneOf:
+      - type: object
+        description: What the policy of the key's name says, which nothing else adds to.
+        required:
+        - statements
+        - type
+        properties:
+          statements:
+            type: array
+            items:
+              $ref: "#/components/schemas/SeaweedPolicyStatement"
+            description: Its statements; the gateway refuses everything else.
+          type:
+            type: string
+            enum:
+            - policy
+      - type: object
+        description: >-
+          A policy of the key's name sets it, and the operator has not applied it as it
+          is now.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - applying
+      - type: object
+        description: "Not worked out: it is not set the way Zeabur sets the access of a key it makes."
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - outside
+      description: What an access key may do.
     SeaweedKeyRevocation:
       oneOf:
       - type: object

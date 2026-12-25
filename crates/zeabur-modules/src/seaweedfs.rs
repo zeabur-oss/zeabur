@@ -41,8 +41,8 @@ use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason,
 use zeabur_model::{Health, Provenance, ServiceStatus, Status as ApiStatus};
 
 use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
-use self::keys::Access;
-pub use self::keys::{AccessKey, PolicyStatement, Revocation};
+use self::keys::Keys;
+pub use self::keys::{AccessKey, KeyAccess, PolicyStatement, Revocation};
 use crate::databases::{self, Connection, State};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
@@ -645,7 +645,7 @@ pub fn object_storage(
         .chain(&gaps.connection)
         .filter_map(|e| e.details.as_ref())
         .any(|d| d.kind.starts_with("S3") || d.kind == "Bucket");
-    let access = Access {
+    let access = Keys {
         namespace,
         store: &name,
         credentials: &credentials,
@@ -705,7 +705,7 @@ pub fn object_storage(
         iam: objects,
         connection,
         access_key: key,
-        keys: access.keys(),
+        keys: access.all(),
         buckets: rows,
         created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: written(seaweed),
@@ -905,13 +905,11 @@ mod tests {
         objects
     }
 
-    /// The resources the key `cdn` reaches, by its policies.
-    fn reached(objects: &[DynamicObject]) -> Option<Vec<String>> {
+    fn access(objects: &[DynamicObject]) -> Option<KeyAccess> {
         keys_of(objects)
             .into_iter()
             .find(|k| k.name == "cdn")
-            .and_then(|cdn| cdn.statements)
-            .map(|all| all.into_iter().flat_map(|s| s.resources).collect())
+            .and_then(|k| k.access)
     }
 
     fn revoked(objects: &[DynamicObject]) -> Revocation {
@@ -928,180 +926,134 @@ mod tests {
         objects.into_iter().map(|o| o.name).collect()
     }
 
-    #[test]
-    fn a_reference_means_the_iam_name_of_the_object_it_names() {
-        let media = Some(vec!["media/*".to_owned()]);
-        assert_eq!(reached(&by_hand()), media);
-
-        // Both objects have an IAM name of their own.
-        let named = |objects| {
-            let named = set(objects, "cdn-user", ["spec", "name"], "cdn");
-            set(named, "cdn-policy", ["spec", "name"], "reader")
-        };
-        assert_eq!(reached(&named(by_hand())), media);
-
-        // A reference may be an IAM name too: this one gives the policy to the user `cdn`.
-        let direct = named(vec![
-            iam("S3Identity", "cdn-user", &serde_json::json!({})),
-            iam("S3Policy", "cdn-policy", &reads("media")),
-            binding("cdn-binding", "reader", &["cdn"]),
-            credentials("cdn", "cdn-user"),
-        ]);
-        assert_eq!(reached(&direct), media);
-
-        // The object `reader` has the IAM name `other`, so it is not the policy `reader`.
-        let taken = with(
-            named(by_hand()),
-            set(
-                vec![iam("S3Policy", "reader", &reads("private"))],
-                "reader",
-                ["spec", "name"],
-                "other",
-            ),
-        );
-        assert_eq!(reached(&taken), media);
-    }
-
-    #[test]
-    fn what_the_operator_made_stays_as_its_status_says() {
-        let moved = with(by_hand(), vec![iam("S3Policy", "wide", &reads("*"))]);
-        let moved = set(
-            moved,
-            "cdn-binding",
-            ["spec", "policyRef"],
-            serde_json::json!({"name": "wide"}),
-        );
-        let pinned = set(moved, "cdn-binding", ["status", "policyName"], "cdn-policy");
-        assert_eq!(reached(&pinned), Some(vec!["media/*".to_owned()]));
-
-        // Its key was made for a user the reference no longer means.
-        let user = set(by_hand(), "cdn", ["status", "identityName"], "someone");
-        assert_eq!(reached(&user), None);
-        assert_eq!(deletes(&user), ["cdn"]);
-    }
-
-    #[test]
-    fn a_user_may_do_what_all_its_policies_say() {
-        let two = with(
-            by_hand(),
-            vec![
-                iam("S3Policy", "logs", &reads("logs")),
-                binding("team", "logs", &["cdn-user", "other"]),
-            ],
-        );
-        assert_eq!(
-            reached(&two),
-            Some(vec!["media/*".to_owned(), "logs/*".to_owned()])
-        );
-        // One of them is not an object of the project.
-        let unseen = with(by_hand(), vec![binding("team", "elsewhere", &["cdn-user"])]);
-        assert_eq!(reached(&unseen), None);
-
-        let disabled = set(by_hand(), "cdn-user", ["spec", "disabled"], true);
-        assert_eq!(reached(&disabled), Some(Vec::new()));
-    }
-
-    /// The operator refuses the rename of a user it made, and applies nothing else of the object.
-    #[test]
-    fn a_refused_rename_says_nothing_about_either_user() {
-        // `other` was made for the user `original`, and now names the key's user.
-        let mut other = iam(
-            "S3Identity",
-            "other",
-            &serde_json::json!({"name": "cdn-user", "disabled": true}),
-        );
-        other.data["status"] = serde_json::json!({"identityName": "original"});
-        let named = with(by_hand(), vec![other]);
-        assert_eq!(reached(&named), reached(&by_hand()));
-
-        let renamed = [
-            ("cdn", "status", "identityName", Value::from("cdn-user")),
-            (
-                "cdn-user",
-                "status",
-                "identityName",
-                Value::from("cdn-user"),
-            ),
-            ("cdn-user", "spec", "name", Value::from("someone")),
-            ("cdn-user", "spec", "disabled", Value::from(true)),
-        ]
-        .into_iter()
-        .fold(by_hand(), |objects, (name, part, field, value)| {
-            set(objects, name, [part, field], value)
-        });
-        assert_eq!(reached(&renamed), None);
-    }
-
-    #[test]
-    fn only_the_oldest_identity_of_a_user_disables_it() {
-        // `second` claims the user `cdn-user` too.
-        let two = |first: &str, second: &str| {
-            let objects = with(
-                by_hand(),
-                vec![iam(
-                    "S3Identity",
-                    "second",
-                    &serde_json::json!({"name": "cdn-user", "disabled": true}),
-                )],
-            )
-            .into_iter()
-            .map(|mut object| {
-                let created = if object.metadata.name.as_deref() == Some("second") {
-                    second
-                } else {
-                    first
-                };
-                object.metadata.creation_timestamp =
-                    serde_json::from_value(serde_json::json!(created)).unwrap();
-                object
-            })
-            .collect::<Vec<_>>();
-            reached(&objects)
-        };
-        let (older, newer) = ("2026-10-01T08:00:00Z", "2026-10-02T08:00:00Z");
-        assert_eq!(two(older, newer), Some(vec!["media/*".to_owned()]));
-        assert_eq!(two(newer, older), Some(Vec::new()));
-    }
-
-    #[test]
-    fn a_raw_document_reads_when_it_says_no_more_than_statements() {
-        let document = |document: Value| {
-            let text = document.to_string();
-            reached(&set(
-                by_hand(),
-                "cdn-policy",
-                ["spec", "policyDocument"],
-                text,
-            ))
-        };
-        let statement = |resource: &str| serde_json::json!({"Effect": "Allow", "Action": "s3:GetObject", "Resource": resource});
-        let logs = "arn:aws:s3:::logs/*";
-        assert_eq!(
-            document(serde_json::json!({"Version": "2012-10-17", "Statement": [statement(logs)]})),
-            Some(vec![logs.to_owned()])
-        );
-        assert_eq!(
-            document(serde_json::json!({"Statement": statement(logs)})),
-            Some(vec![logs.to_owned()])
-        );
-        let mut limited = statement(logs);
-        limited["Condition"] = serde_json::json!({"IpAddress": {"aws:SourceIp": "192.0.2.0/24"}});
-        assert_eq!(document(serde_json::json!({"Statement": [limited]})), None);
-        // The operator does not write a bucket's name out in a raw document.
-        assert_eq!(
-            document(serde_json::json!({"Statement": [statement("logs/*")]})),
-            None
-        );
-    }
-
-    /// A key `cdn` as Zeabur makes it: its objects all have its name.
+    /// A key `cdn` as Zeabur makes it, which the operator applied: its objects all have its name.
     fn by_zeabur() -> Vec<DynamicObject> {
+        let applied = |mut object: DynamicObject, status: Value| {
+            object.metadata.generation = Some(1);
+            object.data["status"] = status;
+            object.data["status"]["observedGeneration"] = 1.into();
+            object.data["status"]["phase"] = "Ready".into();
+            object
+        };
         vec![
-            iam("S3Identity", "cdn", &serde_json::json!({})),
-            iam("S3Policy", "cdn", &reads("media")),
-            binding("cdn", "cdn", &["cdn"]),
-            credentials("cdn", "cdn"),
+            applied(
+                iam("S3Identity", "cdn", &serde_json::json!({})),
+                serde_json::json!({"identityName": "cdn"}),
+            ),
+            applied(
+                iam("S3Policy", "cdn", &reads("media")),
+                serde_json::json!({"policyName": "cdn"}),
+            ),
+            applied(
+                binding("cdn", "cdn", &["cdn"]),
+                serde_json::json!({"policyName": "cdn", "attachedSubjects": ["cdn"]}),
+            ),
+            applied(
+                credentials("cdn", "cdn"),
+                serde_json::json!({"identityName": "cdn"}),
+            ),
         ]
+    }
+
+    /// `objects` with `value` at `field` of the `kind` named `cdn`.
+    fn set_kind(
+        objects: Vec<DynamicObject>,
+        kind: &str,
+        field: [&str; 2],
+        value: impl Into<Value>,
+    ) -> Vec<DynamicObject> {
+        let (one, others) = objects
+            .into_iter()
+            .partition(|o| o.types.as_ref().is_some_and(|t| t.kind == kind));
+        with(others, set(one, "cdn", field, value))
+    }
+
+    #[test]
+    fn a_key_as_zeabur_makes_it_may_do_what_its_policy_says() {
+        let Some(KeyAccess::Policy { statements }) = access(&by_zeabur()) else {
+            panic!("no access");
+        };
+        assert_eq!(statements[0].actions, ["s3:GetObject"]);
+        assert_eq!(statements[0].resources, ["media/*"]);
+    }
+
+    #[test]
+    fn a_policy_is_shown_only_once_the_operator_applied_it() {
+        for kind in ["S3Identity", "S3Policy", "S3PolicyBinding"] {
+            for (field, value) in [
+                ("observedGeneration", Value::from(0)),
+                ("phase", Value::from("Failed")),
+                ("phase", Value::Null),
+            ] {
+                let objects = set_kind(by_zeabur(), kind, ["status", field], value.clone());
+                assert_eq!(
+                    access(&objects),
+                    Some(KeyAccess::Applying),
+                    "{kind} {field} {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_access_of_any_other_key_is_not_worked_out() {
+        let cdn =
+            |kind: &str, field: [&str; 2], value: Value| set_kind(by_zeabur(), kind, field, value);
+        let more = |object| with(by_zeabur(), vec![object]);
+        let text = |value: &str| Value::from(value);
+        for (what, objects) in [
+            ("objects of other names", by_hand()),
+            (
+                "a user of another name",
+                cdn("S3Identity", ["spec", "name"], text("app")),
+            ),
+            (
+                "a policy made under another name",
+                cdn("S3Policy", ["status", "policyName"], text("old")),
+            ),
+            (
+                "a binding pinned to another policy",
+                cdn("S3PolicyBinding", ["status", "policyName"], text("wide")),
+            ),
+            (
+                "a key made for another user",
+                cdn("S3Credentials", ["status", "identityName"], text("other")),
+            ),
+            (
+                "a disabled user",
+                cdn("S3Identity", ["spec", "disabled"], true.into()),
+            ),
+            (
+                "a raw document",
+                cdn("S3Policy", ["spec", "policyDocument"], text("{}")),
+            ),
+            (
+                "a second policy",
+                more(binding("team", "wide", &["other", "cdn"])),
+            ),
+            (
+                "a second policy not detached yet",
+                with(
+                    by_zeabur(),
+                    set(
+                        vec![binding("team", "wide", &["other"])],
+                        "team",
+                        ["status", "attachedSubjects"],
+                        serde_json::json!(["cdn"]),
+                    ),
+                ),
+            ),
+            (
+                "another object that means the same user",
+                more(iam(
+                    "S3Identity",
+                    "alias",
+                    &serde_json::json!({"name": "cdn"}),
+                )),
+            ),
+        ] {
+            assert_eq!(access(&objects), Some(KeyAccess::Outside), "{what}");
+        }
     }
 
     /// The kinds of what revoking the key `cdn` deletes.
@@ -1126,6 +1078,13 @@ mod tests {
     fn revoking_leaves_what_something_else_uses() {
         let second_key = with(by_zeabur(), vec![credentials("second", "cdn")]);
         assert_eq!(deleted_kinds(&second_key), ["S3Credentials"]);
+
+        // A reference to `alias` means the user `cdn` too.
+        let alias = iam("S3Identity", "alias", &serde_json::json!({"name": "cdn"}));
+        assert_eq!(
+            deleted_kinds(&with(by_zeabur(), vec![alias])),
+            ["S3Credentials"]
+        );
 
         let second_binding = with(by_zeabur(), vec![binding("team", "cdn", &["other"])]);
         assert_eq!(
@@ -1163,23 +1122,7 @@ mod tests {
 
     /// The objects of [`by_zeabur`] with `value` at `field` of the binding.
     fn binding_of_cdn(field: [&str; 2], value: Value) -> Vec<DynamicObject> {
-        let (binding, others) = by_zeabur().into_iter().partition(|o| {
-            o.types
-                .as_ref()
-                .is_some_and(|t| t.kind == "S3PolicyBinding")
-        });
-        with(others, set(binding, "cdn", field, value))
-    }
-
-    #[test]
-    fn a_policy_given_to_a_bucket_is_not_a_users() {
-        let to_bucket = set(
-            by_hand(),
-            "cdn-binding",
-            ["spec", "subjects"],
-            serde_json::json!([{"kind": "Bucket", "name": "cdn-user"}]),
-        );
-        assert_eq!(reached(&to_bucket), None);
+        set_kind(by_zeabur(), "S3PolicyBinding", field, value)
     }
 
     #[test]
@@ -1248,7 +1191,7 @@ mod tests {
     }
 
     #[test]
-    fn a_policy_that_does_not_read_leaves_every_key_without_statements() {
+    fn a_policy_that_does_not_read_leaves_every_key_without_access() {
         let credentials = [iam(
             "S3Credentials",
             "files-cdn",
@@ -1286,7 +1229,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(store.keys[0].statements, None);
+        assert_eq!(store.keys[0].access, None);
         assert_eq!(named(&store.errors), ["S3Policy files-odd"]);
     }
 

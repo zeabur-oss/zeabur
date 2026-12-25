@@ -4208,19 +4208,22 @@ export const en = {
   "s3.keyAccess.readWrite": "Read and write",
   "s3.keyAccessOf": (bucket: string) => `Access to ${bucket}`,
   "s3.keyCustom": "Access set outside Zeabur",
-  "s3.keyAll": "All buckets, full access",
-  "s3.keyNoBuckets": "No buckets",
-  "s3.keyShow": "Keys",
-  "s3.keyHide": "Hide",
-  "s3.revokeKey": (name: string) => `Revoke access key ${name}`,
+  "s3.keyApplying": "Access not applied yet",
+  "s3.keyYaml": "View YAML",
+  "s3.keyShow": "View key",
+  "s3.keyHide": "Hide key",
+  "s3.revoke": "Revoke key",
+  "s3.revokeKey": (name: string) => `Revoke key ${name}`,
   "s3.keyShared": (name: string) =>
     `${name} has the same key, so deleting this one would not revoke it.`,
   "s3.key.retained":
-    "You can't revoke it here: its reclaimPolicy is Retain, so the store keeps the key.",
+    "This key is set to keep working after it is deleted, so it can't be revoked here.",
   "s3.key.unread":
     "You can't revoke it here: some of this project's object storage settings can't be read, so Zeabur can't tell what else uses the key.",
-  "s3.revokeNote":
-    "Apps that use this key lose access at once. A revoked key can't come back; make a new one instead.",
+  "s3.revokeOthers": (kinds: string) =>
+    `This also deletes objects of the same name made outside Zeabur: ${kinds}.`,
+  "s3.revokeNote": (name: string) =>
+    `${name} stops working at once. Apps that use it lose access until you give them a new key.`,
   "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,
   "s3.field.keyName": "Name",
   "s3.keyNameHint": (store: string) =>

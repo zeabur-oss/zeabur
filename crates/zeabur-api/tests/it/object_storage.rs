@@ -88,7 +88,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_key_limited_to_one_bucket_shows_its_policy_and_goes_when_revoked() {
+    async fn a_key_limited_to_one_bucket_is_listed_and_goes_when_revoked() {
         let cluster = store();
         let app = app(&cluster);
         planned_and_applied(&app, "lab", reader()).await;
@@ -102,12 +102,10 @@ mod tests {
             (&cdn["idField"], &cdn["secretField"]),
             (&json!("accessKey"), &json!("secretKey"))
         );
-        assert_eq!(
-            cdn["statements"],
-            reader()[2]["object"]["spec"]["statements"]
-        );
-        // No policy limits the store's key, so nothing is claimed about it.
-        assert!(found[0].get("statements").is_none(), "{}", found[0]);
+        // No operator runs here, so the policy is not in effect.
+        assert_eq!(cdn["access"], json!({"type": "applying"}));
+        // The store's key has no policy of its own name.
+        assert_eq!(found[0]["access"], json!({"type": "outside"}));
 
         assert_eq!(cdn["revocation"]["type"], "deletes");
         let revoke: Vec<Value> = cdn["revocation"]["objects"]

@@ -197,6 +197,14 @@ export const storeAddress = (store: Pick<ObjectStorage, "name">) => ({
   name: store.name,
 })
 
+/** The `S3Credentials` of an access key. */
+export const keyAddress = (name: string) => ({
+  group: GROUP,
+  version: "v1",
+  resource: "s3credentials",
+  name,
+})
+
 /** Events about the store, its pods and its buckets. */
 export function storeEvents(events: Event[], store: ObjectStorage): Event[] {
   const pods = new Set(store.pods.map((p) => p.name))
@@ -248,11 +256,9 @@ const ARN = "arn:aws:s3:::"
 
 /** What a key may do in each bucket, from its statements; `undefined` unless every bucket gets
  * exactly the actions of read, or of read and write (no deny, wildcard, prefix or other action),
- * or when Zeabur cannot read them, so the page never claims more or less than the key may do. */
-export function keyGrants(
-  key: Pick<AccessKey, "statements">,
-): Record<string, BucketAccess> | undefined {
-  const allowed = key.statements && allowedActions(key.statements)
+ * so the page never claims more or less than the key may do. */
+export function keyGrants(statements: Statement[]): Record<string, BucketAccess> | undefined {
+  const allowed = allowedActions(statements)
   if (!allowed) return undefined
   const grants: Record<string, BucketAccess> = {}
   for (const [bucket, sets] of allowed) {
@@ -263,17 +269,6 @@ export function keyGrants(
     grants[bucket] = access
   }
   return grants
-}
-
-/** Whether a key may do everything in every bucket. */
-export function reachesAll(key: Pick<AccessKey, "statements">): boolean {
-  const statements = key.statements ?? []
-  return (
-    statements.every((s) => s.effect === "Allow") &&
-    statements.some(
-      (s) => s.resources.includes("*") && s.actions.some((a) => a === "*" || a === "s3:*"),
-    )
-  )
 }
 
 type Allowed = Map<string, { bucket: Set<string>; objects: Set<string> }>
@@ -353,6 +348,13 @@ export function createKey(
 export const revokeKey = (
   revocation: Extract<AccessKey["revocation"], { type: "deletes" }>,
 ): Change[] => revocation.objects.map(({ kind, name }) => remove(kind, name))
+
+/** The kinds of the objects that go with a key whose access is set outside Zeabur, which the
+ * person made and may not expect to lose. */
+export const revokedOutside = ({ access, revocation }: Pick<AccessKey, "access" | "revocation">) =>
+  access?.type === "outside" && revocation.type === "deletes"
+    ? revocation.objects.map((o) => o.kind).filter((kind) => kind !== "S3Credentials")
+    : []
 
 /** The keys other than `<store>-app`, the one Zeabur makes for services. */
 export const scopedKeys = (store: Pick<ObjectStorage, "keys" | "name">): AccessKey[] =>

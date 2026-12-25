@@ -8,7 +8,7 @@ import {
   keyGrants,
   keyProblem,
   keyStatements,
-  reachesAll,
+  revokedOutside,
   revokeKey,
   scopedKeys,
   deleteObjectStorage,
@@ -104,16 +104,15 @@ describe("object storage", () => {
 
   test("a key's buckets and access read back from its statements", () => {
     const grants = { media: "read", uploads: "readWrite" } as const
-    expect(keyGrants({ statements: keyStatements(grants) })).toEqual(grants)
+    expect(keyGrants(keyStatements(grants))).toEqual(grants)
     const arn = keyStatements({ media: "read" }).map((s) => ({
       ...s,
       resources: s.resources.map((r) => `arn:aws:s3:::${r}`),
     }))
-    expect(keyGrants({ statements: arn })).toEqual({ media: "read" })
+    expect(keyGrants(arn)).toEqual({ media: "read" })
   })
 
   test.each([
-    ["no statements Zeabur can read", undefined],
     ["a deny", [{ effect: "Deny", actions: ["s3:GetObject"], resources: ["media/*"] }]],
     ["every action", [{ effect: "Allow", actions: ["s3:*"], resources: ["media/*"] }]],
     [
@@ -151,28 +150,7 @@ describe("object storage", () => {
       ],
     ],
   ])("a key whose policy has %s is not shown as limited", (_, statements) => {
-    expect(keyGrants({ statements })).toBeUndefined()
-  })
-
-  test.each([
-    [
-      "every action on everything",
-      [{ effect: "Allow", actions: ["s3:*"], resources: ["*"] }],
-      true,
-    ],
-    ["one bucket", [{ effect: "Allow", actions: ["s3:*"], resources: ["media"] }], false],
-    ["reading only", [{ effect: "Allow", actions: ["s3:GetObject"], resources: ["*"] }], false],
-    [
-      "a deny beside it",
-      [
-        { effect: "Allow", actions: ["*"], resources: ["*"] },
-        { effect: "Deny", actions: ["s3:DeleteObject"], resources: ["*"] },
-      ],
-      false,
-    ],
-    ["no policy", undefined, false],
-  ])("full access is claimed only for all of it: %s", (_, statements, all) => {
-    expect(reachesAll({ statements })).toBe(all)
+    expect(keyGrants(statements)).toBeUndefined()
   })
 
   test("revoking a key deletes the objects the server names, in its order", () => {
@@ -184,6 +162,18 @@ describe("object storage", () => {
       c.op === "delete" ? `${c.resource.resource}/${c.name}` : c.op,
     )
     expect(names).toEqual(["s3credentials/partner", "s3identities/partner-user"])
+  })
+
+  test("objects made outside Zeabur that go with a key are named", () => {
+    const revocation = {
+      type: "deletes" as const,
+      objects: [
+        { kind: "S3Credentials", name: "partner" },
+        { kind: "S3Policy", name: "partner" },
+      ],
+    }
+    expect(revokedOutside({ access: { type: "outside" }, revocation })).toEqual(["S3Policy"])
+    expect(revokedOutside({ access: { type: "applying" }, revocation })).toEqual([])
   })
 
   test("a key's name is checked against the store's users and app, and needs a bucket", () => {

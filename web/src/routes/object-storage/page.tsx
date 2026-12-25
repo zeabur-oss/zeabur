@@ -1,7 +1,7 @@
 // One object store the SeaweedFS Operator runs, with a service's tabs: how it is, where to
 // connect and its buckets, its pods' logs, events, and the operator's object as YAML.
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi } from "@tanstack/react-router"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import FolderIcon from "~icons/ph/folder"
 import FolderOpenIcon from "~icons/ph/folder-open"
@@ -30,17 +30,19 @@ import { RefusedKinds, Unusable } from "@/components/refused"
 import { StatusPill } from "@/components/status"
 import { Mono, useReveal } from "@/components/reveal"
 import { CardRow, CardRows, CardSection, RevealRow, Warnings } from "@/components/store-detail"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import type { Icon } from "@/lib/icon"
+import { objectKey } from "@/lib/objects"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
   bucketProblem,
   connectable,
   createKey,
   deleteObjectStorage,
+  keyAddress,
   keyGrants,
-  reachesAll,
   keyProblem,
+  revokedOutside,
   revokeKey,
   scopedKeys,
   storeEvents,
@@ -511,12 +513,19 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
   const planner = usePlanner(project)
   const [adding, setAdding] = useState(false)
   const keys = scopedKeys(store)
-  const revoke = (name: string, revocation: Revocable) =>
+  const revoke = (key: AccessKey, revocation: Revocable) => {
+    const { name } = key
+    const others = revokedOutside(key)
     planner.plan({
       title: t("s3.revokeKey", name),
       changes: revokeKey(revocation),
-      notes: [t("s3.revokeNote")],
+      summary: {
+        lines: [t("s3.revokeNote", name)],
+        action: t("s3.revoke"),
+        rows: others.length > 0 ? [{ title: t("s3.revokeOthers", t("common.list", others)) }] : [],
+      },
     })
+  }
   return (
     <CardSection
       id="s3-keys"
@@ -564,7 +573,7 @@ function KeyRow({
   project: string
   store: ObjectStorage
   accessKey: AccessKey
-  onRevoke: (name: string, revocation: Revocable) => void
+  onRevoke: (key: AccessKey, revocation: Revocable) => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -578,14 +587,7 @@ function KeyRow({
           <span className="truncate type-mono" translate="no">
             {name}
           </span>
-          <KeyAccess accessKey={accessKey} />
-          {revocation.type === "deletes" ? null : (
-            <span className="type-meta text-muted-foreground">
-              {revocation.type === "shared"
-                ? t("s3.keyShared", revocation.by)
-                : t(`s3.key.${revocation.type}`)}
-            </span>
-          )}
+          <KeyAccess project={project} accessKey={accessKey} />
         </div>
         <KeyPhase phase={accessKey.phase} />
         {connection ? (
@@ -594,7 +596,11 @@ function KeyRow({
           </Button>
         ) : null}
         {revocation.type === "deletes" ? (
-          <RevokeKey project={project} name={name} onRevoke={() => onRevoke(name, revocation)} />
+          <RevokeKey
+            project={project}
+            name={name}
+            onRevoke={() => onRevoke(accessKey, revocation)}
+          />
         ) : null}
       </div>
       {open && connection ? (
@@ -602,6 +608,19 @@ function KeyRow({
       ) : null}
     </li>
   )
+}
+
+/** Why a key cannot be revoked here; none when it can. */
+function keptWords(t: Translate, revocation: AccessKey["revocation"]): string | undefined {
+  switch (revocation.type) {
+    case "deletes":
+      return undefined
+    case "shared":
+      return t("s3.keyShared", revocation.by)
+    case "retained":
+    case "unread":
+      return t(`s3.key.${revocation.type}`)
+  }
 }
 
 function KeyPhase({ phase }: { phase: AccessKey["phase"] }) {
@@ -714,23 +733,53 @@ function NewKeyDrawer({
   )
 }
 
-/** The buckets a key reaches and its access on each. */
-function KeyAccess({ accessKey }: { accessKey: AccessKey }) {
+/** What the page says of a key's access when it cannot list it: an access Zeabur does not work out
+ * is set in the key's YAML. */
+function accessNote(access: AccessKey["access"]) {
+  if (access?.type === "applying") return "s3.keyApplying"
+  return access ? "s3.keyCustom" : undefined
+}
+
+/** A key's access, why it cannot be revoked here, and the way to its YAML when that is where
+ * either is set. */
+function KeyAccess({ project, accessKey }: { project: string; accessKey: AccessKey }) {
   const t = useT()
-  const grants = keyGrants(accessKey)
-  const entries = Object.entries(grants ?? {})
-  if (entries.length === 0) {
-    const all = reachesAll(accessKey) ? "s3.keyAll" : "s3.keyCustom"
-    return (
-      <span className="type-meta text-muted-foreground">{t(grants ? "s3.keyNoBuckets" : all)}</span>
-    )
-  }
+  const { access, name, revocation } = accessKey
+  const grants = access?.type === "policy" ? keyGrants(access.statements) : undefined
+  const note = grants ? undefined : accessNote(access)
+  const notes = [note && t(note), keptWords(t, revocation)].filter((words) => words !== undefined)
+  const inYaml = note === "s3.keyCustom" || revocation.type === "retained"
+  return (
+    <>
+      {grants ? <Grants grants={grants} /> : null}
+      {notes.map((words) => (
+        <span key={words} className="type-meta text-muted-foreground">
+          {words}
+        </span>
+      ))}
+      {inYaml ? (
+        <Link
+          to="/projects/$project/objects"
+          params={{ project }}
+          search={{ object: objectKey(keyAddress(name)) }}
+          className="self-start type-meta text-muted-foreground underline underline-offset-2 hover:text-main"
+        >
+          {t("s3.keyYaml")}
+        </Link>
+      ) : null}
+    </>
+  )
+}
+
+/** The buckets a key reaches and its access on each. */
+function Grants({ grants }: { grants: Record<string, BucketAccess> }) {
+  const t = useT()
   return (
     <span className="flex flex-wrap gap-1">
-      {entries.map(([bucket, access]) => (
+      {Object.entries(grants).map(([bucket, granted]) => (
         <Badge key={bucket} variant="outline">
           <span translate="no">{bucket}</span>
-          <span className="text-muted-foreground">{t(`s3.keyAccess.${access}`)}</span>
+          <span className="text-muted-foreground">{t(`s3.keyAccess.${granted}`)}</span>
         </Badge>
       ))}
     </span>

@@ -13021,6 +13021,34 @@ export type ProjectNamespace = ProjectDetails &
   }
 
 /**
+ * One statement of a policy, in the AWS policy shape.
+ */
+export type SeaweedPolicyStatement = {
+  /** S3 actions such as `s3:GetObject`, or `*` and `s3:*`. */
+  actions: string[]
+  /** `Allow` or `Deny`. */
+  effect: string
+  /** ARNs, or the operator's shorthand `<bucket>` and `<bucket>/*`, or `*`. */
+  resources: string[]
+}
+
+/**
+ * What an access key may do.
+ */
+export type SeaweedKeyAccess =
+  | {
+      /** Its statements; the gateway refuses everything else. */
+      statements: SeaweedPolicyStatement[]
+      type: "policy"
+    }
+  | {
+      type: "applying"
+    }
+  | {
+      type: "outside"
+    }
+
+/**
  * Whether deleting an access key's objects revokes it.
  */
 export type SeaweedKeyRevocation =
@@ -13045,21 +13073,10 @@ export type SeaweedKeyRevocation =
     }
 
 /**
- * One statement of a policy, in the AWS policy shape.
- */
-export type SeaweedPolicyStatement = {
-  /** S3 actions such as `s3:GetObject`, or `*` and `s3:*`. */
-  actions: string[]
-  /** `Allow` or `Deny`. */
-  effect: string
-  /** ARNs, or the operator's shorthand `<bucket>` and `<bucket>/*`, or `*`. */
-  resources: string[]
-}
-
-/**
  * An access key of the store, from an `S3Credentials`.
  */
 export type SeaweedAccessKey = {
+  access?: SeaweedKeyAccess | null
   /**
    * The access key ID, once the operator made it; it is not secret.
    * @nullable
@@ -13083,13 +13100,6 @@ export type SeaweedAccessKey = {
   secret?: string | null
   /** The Secret's key holding the secret access key. */
   secretField: string
-  /**
-   * The statements of every policy its user has, which the gateway alone decides by once a user
-   * has a policy; empty for a disabled user. Absent when the user has no policy, or when one is
-   * not an `S3Policy` of the project or says more than statements can.
-   * @nullable
-   */
-  statements?: SeaweedPolicyStatement[] | null
   /** The IAM user it belongs to. */
   user: string
 }
