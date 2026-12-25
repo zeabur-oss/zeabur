@@ -210,9 +210,12 @@ test("the cluster settings are one page, and the old addresses open their sectio
     page.getByRole("region", { name: "Notify when the cluster has a problem" }),
   ).toBeInViewport()
 
-  // GitHub sends the browser back to this address with its answer.
+  // A project's form leads here to connect GitHub, so the form for it is open.
   await page.goto("/cluster/github-app?project=shop")
   await expect(page).toHaveURL(/\/cluster\/settings\?project=shop#github-app$/)
+  const connect = page.getByRole("dialog", { name: "Connect GitHub" })
+  await connect.getByRole("button", { name: "Cancel" }).click()
+  await expect(connect).toBeHidden()
   await expect(page.getByRole("region", { name: "Deploy from GitHub" })).toBeInViewport()
 })
 
