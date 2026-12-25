@@ -469,12 +469,12 @@ export const en = {
   "reserve.lost.why": "Without a service behind it, a replica does not start again.",
   "reserve.stuck": (n: number) =>
     n === 1
-      ? "1 service has a replica that can't move to another server"
-      : `${n} services have replicas that can't move to another server`,
+      ? "1 service has replicas that can't move to other servers"
+      : `${n} services have replicas that can't move to other servers`,
   "reserve.stuck.now": (node: string) =>
-    `The disk is only on ${node}, or no other server can take the replica now. It stops at once and can't start again. A service without another replica stays stopped.`,
+    `The disk is only on ${node}, or no other server can run these replicas now. When you apply this, they stop at once and can't start again. A service with no other replicas stops working.`,
   "reserve.stuck.later": (node: string) =>
-    `The disk is only on ${node}, or no other server can take the replica now. Once it stops, it can't start again. A service without another replica then stays stopped.`,
+    `The disk is only on ${node}, or no other server can run these replicas now. Once they stop, they can't start again. A service with no other replicas then stops working.`,
   "reserve.stuck.confirm": "I understand that what stops here may not start again.",
   "reserve.stops": (n: number) =>
     n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
