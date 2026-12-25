@@ -5,7 +5,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import CheckCircleIcon from "~icons/ph/check-circle"
 import PulseIcon from "~icons/ph/pulse"
 
-import { isStatus, isUnreachable, type Schemas } from "@/api/client"
+import { isStatus, isUnreachable, type Schemas, isUnread } from "@/api/client"
 import { clusterEventsQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
@@ -38,7 +38,7 @@ export function EventsPage() {
   const events = useQuery(clusterEventsQuery(search))
   const set = (patch: Partial<ClusterEventsSearch>) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
-  if (events.isError)
+  if (isUnread(events))
     return (
       <ClusterFrame tab="events">
         <NotListed error={events.error} />

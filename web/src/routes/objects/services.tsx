@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react"
 import CubeIcon from "~icons/ph/cube"
 import PlusIcon from "~icons/ph/plus"
 
+import { isUnread } from "@/api/client"
 import { Ago } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
@@ -90,7 +91,7 @@ export function ServicesPage({
         </div>
         {placement.isPending ? (
           <LoadingRows label={t("common.loading")} rows={8} />
-        ) : placement.isError ? (
+        ) : isUnread(placement) ? (
           <Problem error={placement.error} />
         ) : (
           <>

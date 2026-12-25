@@ -335,12 +335,29 @@ mod tests {
 
         // Kubernetes' `view` role does not grant the Gateway API's routes.
         cluster.update(|s| {
-            s.forbidden_resources
+            s.forbidden_in_namespaces
                 .insert("httproutes.gateway.networking.k8s.io".to_owned());
         });
         let list = get(&cluster, "/api/v1/projects").await;
-        let domains = &list["items"][0]["workloads"]["domains"];
-        assert_eq!(domains["items"][0]["host"], "shop.example.com", "{list}");
+        let shop = &list["items"][0]["workloads"];
+        assert_eq!(shop["domains"]["items"][0]["host"], "shop.example.com");
+        assert_eq!(shop["errors"][0]["details"]["kind"], "httproutes", "{shop}");
+
+        // The routes that did read have no host, which does not say that there is no domain.
+        for (broken, code) in [(false, 403), (true, 503)] {
+            cluster.update(|s| {
+                s.forbidden_in_namespaces.clear();
+                let ingresses = "ingresses.networking.k8s.io";
+                if broken {
+                    s.broken.insert(format!("list {ingresses}"));
+                } else {
+                    s.forbidden_in_namespaces.insert(ingresses.to_owned());
+                }
+            });
+            let list = get(&cluster, "/api/v1/projects").await;
+            let domains = &list["items"][0]["workloads"]["domains"];
+            assert_eq!(domains["error"]["code"], code, "{domains}");
+        }
     }
 
     #[tokio::test]

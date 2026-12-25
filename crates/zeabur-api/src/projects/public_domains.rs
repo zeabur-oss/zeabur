@@ -2,23 +2,30 @@
 
 use std::collections::BTreeMap;
 
+use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
 use zeabur_model::GATEWAY_GROUP;
 use zeabur_model::http_route::HttpRoute;
 
-use crate::views::ProjectDomain;
+use crate::error::{list_of, list_read};
+use crate::views::{ProjectDomain, unread};
 
-/// The domains of `project`, the main one first. A person often may read only its Ingresses, as
-/// Kubernetes' `view` role grants; those are then its domains.
+/// The domains of a project.
+pub(super) struct Found {
+    /// The main one first.
+    pub(super) items: Vec<ProjectDomain>,
+    /// Why the Ingresses or the `HTTPRoute`s could not be read, which may have more.
+    pub(super) unread: Option<Status>,
+}
+
+/// The domains of `project`. A person often may read only its Ingresses, as Kubernetes' `view`
+/// role grants.
 ///
 /// # Errors
 ///
-/// When neither its Ingresses nor its `HTTPRoute`s could be read.
-pub(super) async fn read(
-    cluster: &dyn Cluster,
-    project: &str,
-) -> Result<Vec<ProjectDomain>, ClusterError> {
+/// When its Ingresses or its `HTTPRoute`s could not be read and the others have no domain.
+pub(super) async fn read(cluster: &dyn Cluster, project: &str) -> Result<Found, Status> {
     let http_routes = ResourceRef::new(GATEWAY_GROUP, "v1", "httproutes", "HTTPRoute");
     let (ingresses, routes) = futures_util::join!(
         cluster.list::<Ingress>(Some(project)),
@@ -30,12 +37,20 @@ pub(super) async fn read(
         Err(error) if error.is_not_found() => Ok(Vec::new()),
         Err(error) => Err(error),
     };
-    match (ingresses, routes) {
-        (Err(error), Err(_)) => Err(error),
-        (ingresses, routes) => Ok(domains(
-            &ingresses.unwrap_or_default(),
-            &routes.unwrap_or_default(),
-        )),
+    let mut failed = None;
+    let ingresses = ingresses.unwrap_or_else(|error| {
+        failed = Some(unread(list_of::<Ingress>(Some(project)), error));
+        Vec::new()
+    });
+    let routes = routes.unwrap_or_else(|error| {
+        let request = list_read(GATEWAY_GROUP, "httproutes", Some(project));
+        failed.get_or_insert_with(|| unread(request, error));
+        Vec::new()
+    });
+    let items = domains(&ingresses, &routes);
+    match failed {
+        Some(error) if items.is_empty() => Err(error),
+        unread => Ok(Found { items, unread }),
     }
 }
 

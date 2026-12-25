@@ -1,8 +1,30 @@
 import { change, refuse } from "../api"
 import { expect, test } from "../fixtures"
+import type { Page } from "@playwright/test"
 
 const suggestions = "/projects/shop/suggestions"
 const permissions = "Services aren't checked for excess permissions"
+
+/** Adds the finding about `db`, whose data is on no disk. */
+const databaseWithoutDisk = (page: Page) =>
+  change(page, "listProjectGaps", ["shop"], (list) => {
+    list.items.push({
+      rule: "ephemeral-data",
+      group: "dataLoss",
+      severity: "warning",
+      about: "StatefulSet/db",
+      service: "StatefulSet/db",
+      subject: { apiVersion: "apps/v1", kind: "StatefulSet", name: "db" },
+      message: {
+        key: "gap.ephemeralData.statefulSet",
+        params: { container: "db", software: "postgres", path: "/var/lib/postgresql" },
+      },
+      fix: { type: "manual" },
+      citations: [],
+      skipped: false,
+    })
+    return list
+  })
 
 test("the suggestions name what they are about, and a button opens the setting", async ({
   page,
@@ -71,24 +93,7 @@ test("a skip that the server refuses says why, and the suggestion stays", async 
 test("a database without a disk says how to keep its data, and links to the YAML", async ({
   page,
 }) => {
-  await change(page, "listProjectGaps", ["shop"], (list) => {
-    list.items.push({
-      rule: "ephemeral-data",
-      group: "dataLoss",
-      severity: "warning",
-      about: "StatefulSet/db",
-      service: "StatefulSet/db",
-      subject: { apiVersion: "apps/v1", kind: "StatefulSet", name: "db" },
-      message: {
-        key: "gap.ephemeralData.statefulSet",
-        params: { container: "db", software: "postgres", path: "/var/lib/postgresql" },
-      },
-      fix: { type: "manual" },
-      citations: [],
-      skipped: false,
-    })
-    return list
-  })
+  await databaseWithoutDisk(page)
   await page.goto(suggestions)
   await page
     .getByRole("listitem")
@@ -100,4 +105,17 @@ test("a database without a disk says how to keep its data, and links to the YAML
   await drawer.getByRole("link", { name: "Edit YAML" }).click()
   await expect(page.getByRole("textbox", { name: "YAML of StatefulSet/db" })).toBeVisible()
   await expect(page.getByRole("navigation", { name: "Objects of db" })).toBeVisible()
+})
+
+test("a person who may only read opens a finding, without a way to change it", async ({ page }) => {
+  await databaseWithoutDisk(page)
+  await change(page, "getProjectNamespace", ["shop"], (now) => ({ ...now, readOnly: true }))
+  await page.goto(suggestions)
+  const row = page.getByRole("listitem").filter({ hasText: "db doesn't keep data on a disk" })
+  await row.getByRole("button", { name: "View" }).click()
+  const drawer = page.getByRole("dialog")
+  await expect(drawer).toContainText("export the data")
+  await expect(drawer.getByRole("link", { name: "Edit YAML" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("button", { name: "Turn on" })).toHaveCount(0)
 })

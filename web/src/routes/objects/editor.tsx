@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useMemo, useRef } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { kindSchemaQuery, objectQuery, type ObjectAddress } from "@/api/queries"
 import type { Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
@@ -100,7 +100,7 @@ export function ObjectEditor(shown: Shown) {
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           {object.isPending ? (
             <LoadingRows label={t("common.loading")} rows={10} />
-          ) : object.isError ? (
+          ) : isUnread(object) ? (
             <Problem error={object.error} />
           ) : (
             <Yaml

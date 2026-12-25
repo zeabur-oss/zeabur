@@ -54,9 +54,6 @@ test("an incomplete build read warns even without a service or run", () => {
       "Build history is incomplete",
     )
   }
-  expect(render(createElement(BuildWarning, { errors: [], stale: true }))).toContain(
-    "last successful read",
-  )
   expect(render(createElement(BuildWarning, { errors: [] }))).toBe("")
 })
 

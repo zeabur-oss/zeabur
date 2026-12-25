@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
 import { taskRunsQuery } from "@/api/queries"
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { EmptyLine } from "@/components/empty-page"
 import { Ago, DayTime, More } from "@/components/bits"
@@ -146,7 +146,7 @@ export function RecentRuns({
         <div className="p-4">
           <LoadingRows label={t("common.loading")} rows={2} />
         </div>
-      ) : query.isError ? (
+      ) : isUnread(query) ? (
         <div className="p-4">
           <Problem error={query.error} />
         </div>
@@ -242,7 +242,7 @@ export function TaskRuns({ project, service }: { project: string; service: Servi
         <div className="px-4 py-3">
           <LoadingRows label={t("common.loading")} rows={2} />
         </div>
-      ) : runs.isError ? (
+      ) : isUnread(runs) ? (
         <div className="px-4 py-3">
           <Problem error={runs.error} />
         </div>

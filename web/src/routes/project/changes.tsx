@@ -4,7 +4,7 @@ import { useMemo } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { projectQuery, projectChangesQuery } from "@/api/queries"
 import { useDatabases } from "@/components/databases"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
@@ -109,7 +109,7 @@ export function ChangesPage() {
             />
           )}
         </>
-      ) : timeline.isError ? (
+      ) : isUnread(timeline) ? (
         <Problem error={timeline.error} />
       ) : (
         <LoadingRows label={t("common.loading")} rows={6} />

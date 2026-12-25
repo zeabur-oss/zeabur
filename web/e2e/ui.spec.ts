@@ -429,8 +429,8 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   await page.clock.install()
   await page.goto(project)
   const header = page.locator("main header").first()
-  const status = header.getByRole("status")
-  await expect(status).toContainText("Updated just now")
+  const failed = page.getByRole("status").filter({ hasText: "Couldn't refresh" })
+  await expect(header).toContainText("Updated just now")
 
   const document = new RegExp(`/api/v1/projects/${namespace}$`)
   await page.route(document, (route) => route.abort())
@@ -439,18 +439,18 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)
-    await expect(status).toContainText("Couldn't refresh", { timeout: 500 })
+    await expect(failed).toBeVisible({ timeout: 500 })
   }).toPass()
-  await expect(status).toContainText("Updated 3m ago")
+  await expect(failed).toContainText("Updated 3m ago")
 
   await page.unroute(document)
-  const refresh = status.getByRole("button", { name: "Refresh" })
+  const refresh = header.getByRole("button", { name: "Refresh" })
   const asked = page.waitForResponse(document)
   await refresh.click()
   await expect(refresh).toBeDisabled()
   await asked
-  await expect(status).toContainText("Updated just now")
-  await expect(status).not.toContainText("Couldn't refresh")
+  await expect(header).toContainText("Updated just now")
+  await expect(failed).toHaveCount(0)
   await expect(refresh).toBeEnabled()
 })
 

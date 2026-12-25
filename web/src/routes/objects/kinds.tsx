@@ -10,7 +10,7 @@ import PlusIcon from "~icons/ph/plus"
 import PushPinIcon from "~icons/ph/push-pin"
 import PushPinFillIcon from "~icons/ph/push-pin-fill"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { objectsQuery, refreshObjects } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
@@ -128,7 +128,7 @@ export function KindsPage() {
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
         {base.isPending ? (
           <LoadingRows label={t("common.loading")} rows={8} />
-        ) : base.isError ? (
+        ) : isUnread(base) ? (
           <Problem error={base.error} />
         ) : (
           <>

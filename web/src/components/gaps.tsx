@@ -52,7 +52,7 @@ export function useRowText() {
 interface RowProps {
   row: SuggestionRow
   project: string
-  /** Whether the person may change the project; without it the row only says what is missing. */
+  /** Whether the person may change the project; without it they only read what was found. */
   editable: boolean
   /** Set when it is a problem of now. */
   health?: "warn"
@@ -70,6 +70,8 @@ export function GapRow({ row, project, editable, health, skip }: RowProps) {
           <RowButton row={row} title={title} project={project} />
           {skip ? <SkipMenu row={row} title={title} skip={skip} /> : null}
         </div>
+      ) : stepOf(row, project).as === "look" ? (
+        <LookButton row={row} title={title} project={project} readOnly />
       ) : null}
     </AttentionRow>
   )
@@ -148,7 +150,7 @@ function WarnButton({ project }: { project: string }) {
   )
 }
 
-function LookButton({ row, ...props }: ButtonProps) {
+function LookButton({ row, ...props }: ButtonProps & { readOnly?: boolean }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   return (
@@ -232,11 +234,14 @@ function LookDrawer({
   title,
   gaps,
   project,
+  readOnly = false,
   onClose,
 }: {
   title: string
   gaps: Schemas.Gap[]
   project: string
+  /** The person may read the findings and not act on them. */
+  readOnly?: boolean
   onClose: () => void
 }) {
   const t = useT()
@@ -252,7 +257,7 @@ function LookDrawer({
           <Button variant="ghost" size="sm" onClick={onClose}>
             {t("common.close")}
           </Button>
-          {alone ? <Ways gap={first} project={project} primary /> : null}
+          {alone && !readOnly ? <Ways gap={first} project={project} primary /> : null}
         </div>
       }
     >
@@ -263,9 +268,11 @@ function LookDrawer({
           {gaps.map((gap) => (
             <div key={gapKey(gap)} className="flex flex-col items-start gap-3 px-4 py-3">
               <Finding gap={gap} />
-              <div className="flex flex-wrap gap-2">
-                <Ways gap={gap} project={project} />
-              </div>
+              {readOnly ? null : (
+                <div className="flex flex-wrap gap-2">
+                  <Ways gap={gap} project={project} />
+                </div>
+              )}
             </div>
           ))}
         </Card>

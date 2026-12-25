@@ -15581,7 +15581,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: Reads the person was refused; the text names them too.
+          description: What could not be read; the text names it too.
         generatedAt:
           type: string
           format: date-time
@@ -20140,7 +20140,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: What else could not be read.
+          description: >-
+            What else could not be read, such as a project whose services are then missing
+            here.
         id:
           type: string
           description: "`cluster/nodes/<node>/services`."
@@ -22029,6 +22031,17 @@ components:
             type: string
             enum:
             - nodeCapacityUnknown
+      - type: object
+        description: |-
+          The namespaces could not be read, so whether the cluster's own ones are marked is not
+          known. The new project gets no `NetworkPolicy`.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - networkPolicyUnknown
       - type: object
         description: |-
           A rollback returns the pod template only; the ConfigMaps and Secrets the workload reads
@@ -24595,14 +24608,16 @@ components:
           $ref: "#/components/schemas/Listed_ProjectDomain"
           description: |-
             The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
-            labels, then the shortest. A wildcard is not listed.
+            labels, then the shortest. A wildcard is not listed. Not read: none was found, and the
+            Ingresses or the `HTTPRoute`s could not be read.
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
           description: |-
-            What `health` does not count, because it could not be read: a kind of workload, the
-            pods, the builds or the databases.
+            What could not be read. `health` does not count it: a kind of workload, the pods, the
+            builds or the databases. Or `domains` has only the others: the Ingresses, the
+            `HTTPRoute`s.
         health:
           $ref: "#/components/schemas/ProjectHealth"
           description: >-
@@ -27635,7 +27650,8 @@ components:
           $ref: "#/components/schemas/Listed_ServiceRequest"
           description: |-
             The requests, the last to end first. Not read: `404` when there is no log store, a refusal
-            when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+            when the person may not read it (as in `GET …/logs/history`), else what did not answer; or
+            why the project's Services, which tell whose requests they are, could not be read.
         source:
           $ref: "#/components/schemas/HistorySource"
           description: The log store.
@@ -27690,7 +27706,8 @@ components:
           description: |-
             One point per step in which requests were counted, oldest first. A counted step without a
             request has a point with 0; one that was not counted has none. Not read: `404` when there
-            is no store, a refusal, else that it did not answer.
+            is no store, a refusal, else that it did not answer; or why the project's Services, which
+            tell whose requests they are, could not be read.
         range:
           $ref: "#/components/schemas/PrometheusRange"
           description: The range.
@@ -27765,6 +27782,7 @@ components:
       - resource
       - everywhere
       - servers
+      - errors
       properties:
         choice:
           oneOf:
@@ -27778,8 +27796,13 @@ components:
           - string
           - "null"
           description: |-
-            The one node that has its data, so it cannot run on another. Absent when the data can move,
-            is on several nodes, or could not be read.
+            The one node that has its data, so it cannot run on another. Absent when the data can move
+            or is on several nodes, and when `errors` says that it is not known.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: "What could not be read: its replicas, or the volumes that tell where its data is."
         everywhere:
           type: boolean
           description: >-

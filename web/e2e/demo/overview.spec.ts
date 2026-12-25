@@ -83,6 +83,42 @@ test("the evidence of a cause opens beside the page", async ({ page }) => {
   await expect(drawer.getByRole("button", { name: "Terminal" })).toBeVisible()
 })
 
+test("wherever the diagnosis is copied, the page then says that logs came with it", async ({
+  page,
+}) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+  await page.route(
+    "**/api/v1/projects/shop",
+    change<Schemas.ProjectDocument>((body) => {
+      for (const s of body.services)
+        for (const d of s.diagnoses ?? []) {
+          d.causeUnknown = false
+          d.fault.fixer = "clusterAdmin"
+        }
+    }),
+  )
+  const copied = page.getByText(/^Diagnosis copied\. Logs are copied as they are/)
+  const drawer = page.getByRole("dialog", { name: "worker keeps crashing and restarting." })
+  const more = page.locator("main header").first().getByRole("button", { name: "More" })
+
+  await page.goto(service("worker"))
+  await status(page).getByRole("button", { name: "Copy diagnosis" }).click()
+  await expect(copied).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    "## Previous run logs",
+  )
+
+  await page.goto(service("worker"))
+  await status(page).getByRole("button", { name: "Why and what to do" }).click()
+  await drawer.getByRole("button", { name: "Copy diagnosis" }).click()
+  await expect(copied).toBeVisible()
+
+  await page.goto(service("worker"))
+  await more.click()
+  await page.getByRole("menuitem", { name: "Copy diagnosis" }).click()
+  await expect(copied).toBeVisible()
+})
+
 test("a failure without a known cause shows the change before it and offers to undo it", async ({
   page,
 }) => {

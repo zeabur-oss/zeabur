@@ -1,6 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query"
 import CubeIcon from "~icons/ph/cube"
 
+import { isUnread } from "@/api/client"
 import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -44,7 +45,7 @@ export function MapPage({
       </div>
       {placement.isPending ? (
         <LoadingRows label={t("common.loading")} rows={6} />
-      ) : placement.isError ? (
+      ) : isUnread(placement) ? (
         <Problem error={placement.error} />
       ) : (
         <MapOf project={project} root={root} of={ref} title={title} placement={placement.data} />
