@@ -178,3 +178,28 @@ test("a page for administrators does not send one away when the check of the rig
   await untilCounted(page, () => expect(main).toContainText("HTTP 500", { timeout: 500 }))
   await expect(main).not.toContainText("administrators")
 })
+
+test("the objects page says that its scan for other kinds failed, not that there are none", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.route(
+    (url) => url.pathname === "/api/v1/projects/shop/objects" && url.searchParams.has("all"),
+    (route) => route.fulfill({ status: 500, json: {} }),
+  )
+  await page.goto("/projects/shop/objects?q=no-such-object")
+  const main = page.getByRole("main")
+  await untilCounted(page, () => expect(main).toContainText("HTTP 500", { timeout: 500 }))
+  await expect(main).not.toContainText("No objects match")
+})
+
+test("the quick look says that events can't be read, not that there are none", async ({ page }) => {
+  await page.clock.install()
+  await fail(page, "projects/shop/events")
+  await page.goto("/projects/shop?view=map&service=Deployment/web")
+  const events = page
+    .getByRole("complementary", { name: "Quick look: web" })
+    .getByRole("region", { name: "Events" })
+  await untilCounted(page, () => expect(events).toContainText("HTTP 500", { timeout: 500 }))
+  await expect(events).not.toContainText(/no .*events/i)
+})

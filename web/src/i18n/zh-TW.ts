@@ -1552,6 +1552,7 @@ export const zhTW: Messages = {
   "storage.problem.badName": "只能用小寫字母、數字和 -。",
   "storage.problem.nameTaken": "另一個新磁碟已使用此名稱。",
   "storage.problem.badClaimName": "只能用小寫字母、數字、- 和 .，最多 253 個字元。",
+  "storage.problem.noClass": "請選擇一個，否則磁碟會一直等待建立。",
   "storage.class": "儲存類別",
   "storage.kind.local": "本機磁碟",
   "storage.kind.replicated": "複寫磁碟",
@@ -1569,7 +1570,7 @@ export const zhTW: Messages = {
     `${engine} 會自行將資料複寫到其他副本，所以適合使用本機磁碟。`,
   "storage.choosing": "選擇儲存類別",
   "storage.choose": "選擇儲存類別",
-  "storage.noDefault": "叢集沒有預設的儲存類別。請選擇一個，否則磁碟會一直等待建立。",
+  "storage.noDefault": "叢集沒有預設的儲存類別。",
   "storage.onDefault": "新磁碟會放在叢集的預設儲存類別上。",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere

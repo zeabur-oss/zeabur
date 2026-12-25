@@ -36,14 +36,20 @@ function aboutWords(t: Translate, c: StorageClass): string {
   return t("storage.about.other")
 }
 
-/** What the chosen class does with the data, or that none is chosen and the cluster picks none. */
-function aboutChoice(t: Translate, chosen: StorageClass | undefined): string {
+/** What the chosen class does with the data, or that the cluster picks none. */
+function hintOf(
+  t: Translate,
+  chosen: StorageClass | undefined,
+  { growth, engine }: { growth?: string; engine?: string },
+): string {
   if (!chosen) return t("storage.noDefault")
   const { reclaimPolicy } = chosen
   const kept = reclaimPolicy === "Retain"
   return t("common.sentences", [
     aboutWords(t, chosen),
     kept || reclaimPolicy === "Delete" ? t("storage.dataAfterDelete", kept) : undefined,
+    growth,
+    engine ? t("storage.selfReplicating", engine) : undefined,
   ])
 }
 
@@ -80,6 +86,7 @@ export function StorageClassField({
   engine,
   growth = false,
   disabled,
+  errors,
 }: {
   storage: ProjectStorage | undefined
   label?: string
@@ -91,6 +98,7 @@ export function StorageClassField({
   /** Say whether a volume on the chosen class can grow later. */
   growth?: boolean
   disabled?: boolean
+  errors?: string[]
 }) {
   const t = useT()
   const unread = classesUnread(storage)
@@ -99,13 +107,12 @@ export function StorageClassField({
   const chosen = classNamed(storage, value)
   if (classes.length === 0) return null
   const fieldLabel = label ?? t("storage.class")
-  const hint = t("common.sentences", [
-    aboutChoice(t, chosen),
-    growth && chosen ? growthWords(t, storage, value) : undefined,
-    engine && chosen && classes.length > 1 ? t("storage.selfReplicating", engine) : undefined,
-  ])
+  const hint = hintOf(t, chosen, {
+    growth: growth ? growthWords(t, storage, value) : undefined,
+    engine: classes.length > 1 ? engine : undefined,
+  })
   return (
-    <FormField label={fieldLabel} hint={hint}>
+    <FormField label={fieldLabel} hint={hint} errors={errors}>
       <Select
         size="sm"
         value={chosen?.name ?? ""}

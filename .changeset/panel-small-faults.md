@@ -9,9 +9,9 @@ default: patch
 * Variables pasted in the form of a new service and in the build settings are read as in the variables editor, so a comment after a value is not part of the value.
 * Disconnecting a database keeps a variable that only mentions the name of the connection's variable as text, such as `$$(DATABASE_URL)`.
 * The variables of a container that runs before the service starts are no longer offered for editing, because the plan does not change them.
-* The storage class can be chosen when the cluster has no default one.
+* When the cluster has no default storage class, the forms for a disk, a database and an object store ask for one before they create anything.
 * The use of a disk is that of the disk itself, not of another one with a similar name.
 * A template added while the YAML editor is still loading shows in the editor.
 * The form for a Git service takes an address without a user name or password, and the address of a repository is sent in the body of the request.
-* The value of a secret that you type stays covered until you show it, and choosing a key of a secret reads only the names of its keys.
+* The value that you type for a hidden key of a secret stays covered until you show it, and choosing a key of a secret reads only the names of its keys.
 * The login for a registry is forgotten when the form closes.
