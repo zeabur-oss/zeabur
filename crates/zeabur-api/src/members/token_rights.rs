@@ -248,7 +248,7 @@ impl<'a> Bound<'a> {
     }
 
     /// Whether kube-apiserver makes this binding in every cluster:
-    /// https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+    /// <https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings>
     fn is_default(&self) -> bool {
         self.metadata.labels.as_ref().is_some_and(|labels| {
             labels
