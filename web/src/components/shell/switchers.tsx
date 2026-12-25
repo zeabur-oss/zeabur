@@ -7,6 +7,7 @@ import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 
 import type { Schemas } from "@/api/client"
 import { projectsQuery } from "@/api/queries"
+import { LoadingRows } from "@/components/page"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
 import { StatusDot } from "@/components/status"
 import {
@@ -34,8 +35,9 @@ function ProjectDot({ project }: { project: Schemas.ProjectSummary }) {
 
 export function ProjectSwitcher({ current }: { current: string }) {
   const t = useT()
-  const projects = useQuery(projectsQuery)
   const [open, setOpen] = useState(false)
+  // Reads every project, so only once a person asks for the list.
+  const projects = useQuery({ ...projectsQuery, enabled: open })
   const [filter, setFilter] = useState("")
   // Projects first, then namespaces, by name; system namespaces only when one is open.
   const items = readable(projects.data?.items ?? [])
@@ -60,6 +62,7 @@ export function ProjectSwitcher({ current }: { current: string }) {
       </PopoverTrigger>
       <PopoverContent className="w-64">
         <PickerInput value={filter} onChange={setFilter} label={t("shell.findProject")} />
+        {projects.isPending ? <LoadingRows label={t("common.loading")} /> : null}
         <ul className="flex max-h-72 flex-col overflow-y-auto py-1">
           {items.map((p) => (
             <li key={p.name}>
