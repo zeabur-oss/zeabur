@@ -77,7 +77,7 @@ Passwords stay in secrets, and services read them through secret references. If 
 
 **Will be created** lists the database with its version and storage, and **View YAML** has every object. Then select **Create**. The services you picked keep running and are updated once the database is ready.
 
-The database's page opens. Wait for **Ready**, and check the replica count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and replica status.
+The database's page opens. Wait for **Running**, and check the replica count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and replica status.
 
 </Step>
 </Steps>
@@ -192,7 +192,7 @@ The first command forwards a local port to the database through kube-apiserver. 
 
 ## Verify the result
 
-The database is ready to use when its page shows **Ready** and **Overview** lists a private address and port. After setting up backups, you have a restorable backup only when the first record in **Backups** shows success.
+The database is ready to use when its page shows **Running** and **Overview** lists a private address and port. After setting up backups, you have a restorable backup only when the first record in **Backups** shows success.
 
 To wait for a database to be ready with kubectl, check the field for its engine:
 

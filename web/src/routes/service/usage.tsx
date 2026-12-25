@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
+import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import WarningIcon from "~icons/ph/warning"
 
 import { historyQuery, usageQuery } from "@/api/queries"
@@ -41,6 +42,7 @@ import {
   type Range,
   type ServiceMetrics,
   type Split,
+  storeName,
 } from "@/model/usage"
 import { claimMounts, measuredBy } from "@/model/volume-use"
 import { ComponentAction } from "@/routes/service/component-action"
@@ -688,11 +690,18 @@ function HistorySource({ history }: { history: ServiceMetrics }) {
     <>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="flex max-w-full min-w-0 items-baseline gap-1">
-          {/* The space keeps "History from <store>" one phrase in the text, which flex alone would not. */}
+          {/* The space keeps "History is from <store>" one phrase in the text, which flex alone would not. */}
           <span className="shrink-0">{t("usage.source")}</span>{" "}
-          <span className="min-w-0 truncate font-mono" translate="no" title={service}>
-            {service}
-          </span>
+          <Tooltip content={service}>
+            <button
+              type="button"
+              className="min-w-0 truncate rounded-sm underline decoration-dotted underline-offset-2"
+              translate="no"
+            >
+              {storeName(service)}
+              <span className="sr-only">{`${t("common.sep")}${service}`}</span>
+            </button>
+          </Tooltip>
         </span>
         <span className="inline-flex items-center gap-1.5">
           {history.step < 60

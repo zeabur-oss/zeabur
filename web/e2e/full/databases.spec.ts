@@ -144,7 +144,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.goto(databasePage(db.path, db.name))
       await expect(developer.getByRole("heading", { level: 1, name: db.name })).toBeVisible()
       // The first run pulls the database image.
-      await expect(developer.getByRole("region", { name: "Status" })).toContainText("Ready", {
+      await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
         timeout: 600_000,
       })
     })
@@ -244,7 +244,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         await drawer.getByRole("button", { name: "Start restore" }).click()
         await apply(developer, `Restore ${db.name} into ${restored}`)
         await developer.goto(databasePage(db.path, restored))
-        await expect(developer.getByRole("region", { name: "Status" })).toContainText("Ready", {
+        await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
           timeout: 600_000,
         })
       })
@@ -255,7 +255,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     const viewer = await member(browser, viewerLink, "e2e-db-viewer", zeabur)
     for (const db of engines) {
       await viewer.goto(databasePage(db.path, db.name))
-      await expect(viewer.getByRole("region", { name: "Status" })).toContainText("Ready", {
+      await expect(viewer.getByRole("region", { name: "Status" })).toContainText("Running", {
         timeout: 60_000,
       })
       const connect = viewer.getByRole("tabpanel", { name: "Overview" })

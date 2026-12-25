@@ -46,7 +46,7 @@ These changes create the SeaweedFS storage service, an identity and keys for app
 
 ### Wait for the storage service to be ready
 
-From the project, open the object storage's **Overview**, wait for the **Ready** status, and check **Parts** and **Buckets**. Connection keys might not be available right after creation. Check **Events** and **Logs** for the operator's progress.
+From the project, open the object storage's **Overview**, wait for the **Running** status, and check **Parts** and **Buckets**. Connection keys might not be available right after creation. Check **Events** and **Logs** for the operator's progress.
 
 </Step>
 </Steps>
@@ -138,7 +138,7 @@ To keep files in another location, use an application or S3 client that can reac
 
 ## Verify the result
 
-The object storage is ready to use when **Overview** shows **Ready**, master, volume, filer, and S3 are all running under **Parts**, every row in **Buckets** shows `Ready`, and **Connections** has an **Access key ID**. To check with kubectl:
+The object storage is ready to use when **Overview** shows **Running**, master, volume, filer, and S3 are all running under **Parts**, every row in **Buckets** shows `Ready`, and **Connections** has an **Access key ID**. To check with kubectl:
 
 ```sh
 kubectl -n shop get seaweed files

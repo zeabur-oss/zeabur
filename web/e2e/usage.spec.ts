@@ -190,7 +190,7 @@ test("history draws a line per replica or the total, and keeps the choice in the
   await expect(main.getByLabel("CPU, last hour")).toBeVisible()
   await expect(main.getByLabel("Memory, last hour")).toBeVisible()
   await expect(memory.getByText(short, { exact: true })).toBeVisible()
-  await expect(main).toContainText(`History is from ${STORE}`)
+  await expect(main).toContainText("History is from VictoriaMetrics")
   await expect(memory).toContainText("Out of memory")
   await main.getByRole("button", { name: "Total" }).click()
   await expect(page).toHaveURL(/split=total/)

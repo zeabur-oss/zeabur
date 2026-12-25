@@ -295,3 +295,11 @@ export function serviceUsage(
   if (sum.pods === 0) return undefined
   return { ...sum, outOfMemory: service.pods.some((pod) => outOfMemory(pod) !== undefined) }
 }
+
+/** The product behind a store's address (`namespace/service:port`), or its service when the name
+ * does not tell. */
+export function storeName(address: string): string {
+  const service = address.replace(/^.*\//, "").replace(/:\d+$/, "")
+  if (/^vm(single|select|auth|cluster)|victoria-?metrics/i.test(service)) return "VictoriaMetrics"
+  return /prometheus/i.test(service) ? "Prometheus" : service
+}

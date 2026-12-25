@@ -94,7 +94,7 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
     await test.step("the service is building, not failing to pull its image", async () => {
       await developer.goto(servicePage)
       const status = developer.getByRole("region", { name: "Status" })
-      await expect(status).toContainText(/Building|Ready/, { timeout: 60_000 })
+      await expect(status).toContainText(/Building|Running/, { timeout: 60_000 })
       await expect(status).not.toContainText("Failed")
     })
 
