@@ -433,6 +433,10 @@ pub struct Backups {
     /// when no store could be read. Not sent: deleting a project reads it.
     #[serde(skip)]
     pub endpoints: Vec<Option<String>>,
+    /// The bucket as the `Backup` of a MariaDB has it, with its keys and its CA: a backup now and
+    /// a copy take it from here. Not sent.
+    #[serde(skip)]
+    pub mariadb_s3: Option<crate::mariadb_operator::crd::S3>,
     /// The schedules that back it up.
     pub schedules: Vec<Schedule>,
     /// Its backups, newest first.
@@ -492,8 +496,38 @@ pub struct RecoveryWindow {
     pub lag_seconds: u64,
     /// When archiving began to fail: the newest time is counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
+    /// The last event after `earliest_at` that can leave a gap in the log.
+    pub archive_break: Option<ArchiveBreak>,
     /// Nothing records where the newest backup is, so these may be times of another location.
     pub location_unknown: bool,
+}
+
+/// The last event that can leave a gap in a database's log archive. The provider does not say
+/// whether there is one. With a gap, a restore to a time behind it fails, and the backups still
+/// restore.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseArchiveBreak)]
+pub struct ArchiveBreak {
+    /// What happened.
+    pub reason: ArchiveBreakReason,
+    /// When.
+    pub at: Timestamp,
+    /// When the first backup after it finished. The log has no gap from here on. Absent until
+    /// there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub complete_from: Option<Timestamp>,
+}
+
+/// What can leave a gap in a database's log archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseArchiveBreakReason)]
+pub enum ArchiveBreakReason {
+    /// Another instance became the primary: what the old one had not archived may be lost.
+    PrimaryChanged,
+    /// The backup schedule was edited: while backups are off, nothing is archived.
+    ScheduleChanged,
 }
 
 /// How far a restore into a new database is.

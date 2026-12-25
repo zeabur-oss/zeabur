@@ -134,7 +134,7 @@ Moving to another bucket, folder or endpoint leaves earlier backups where they a
 
 ### Choose a restore source
 
-Go to the original database's **Backups** and select **Restore**. PostgreSQL can go back to **Any time** in the range shown. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**.
+Go to the original database's **Backups** and select **Restore**. PostgreSQL can go back to **Any time** in the range shown. After the database moves to another replica or its backup settings change, some changes may not be backed up until the next backup finishes. The form says when this affects the time you chose. If that restore fails, choose a backup. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**.
 
 Enter an unused **New database name**, read **What happens**, select **Start restore**, then apply the changes.
 

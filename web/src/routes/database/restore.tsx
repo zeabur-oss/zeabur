@@ -19,6 +19,7 @@ import {
   placeUnknown,
   pointInTime,
   pointServices,
+  possibleGap,
   recoveryRange,
   restoredName,
   restoreKin,
@@ -67,7 +68,11 @@ export function DatabaseRestore({
       moments={points.map((p) => ({ id: p.backup, at: p.time }))}
       range={recoveryRange(database)}
       start={start}
-      note={(backup) => (placeUnknown(database, backup) ? t("restore.db.placeUnknown") : undefined)}
+      note={(backup, time) => {
+        if (placeUnknown(database, backup)) return t("restore.db.placeUnknown")
+        const gap = time && possibleGap(database, time)
+        return gap && t(`restore.db.${gap.reason}`, formatDayTime(gap.at, locale))
+      }}
       newName={{
         label: t("db.restore.name"),
         initial: freeName(restoredName(database.name, new Date()), taken),

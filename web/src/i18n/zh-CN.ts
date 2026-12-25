@@ -4212,6 +4212,10 @@ export const zhCN: Messages = {
   "restore.db.unchanged": (name) => `${name} 照常运行，数据不会变动`,
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
+  "restore.db.primaryChanged": (at) =>
+    `不一定能还原到这个时间。数据库在 ${at} 换过副本，那时的更改可能没有完整备份。如果还原失败，请改选备份。`,
+  "restore.db.scheduleChanged": (at) =>
+    `不一定能还原到这个时间。备份设置在 ${at} 改过，那时的更改可能没有完整备份。如果还原失败，请改选备份。`,
   "restore.db.placeUnknown":
     "无法确认备份存放在哪里。如果备份完成后改过存放位置，还原时会找不到备份。",
   "restore.db.open": "打开数据库",
