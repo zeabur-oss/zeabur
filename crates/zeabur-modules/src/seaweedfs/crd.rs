@@ -409,7 +409,7 @@ pub struct PolicyBindingSpec {
     pub seaweed_ref: SeaweedRef,
     /// The policy: an `S3Policy` of the namespace, else an IAM policy by name.
     pub policy_ref: PolicyRef,
-    /// The users it is given to.
+    /// The users it is given to, and the buckets whose bucket policy it adds to.
     pub subjects: Vec<Subject>,
     /// Whether what it stands for stays in `SeaweedFS` when the object goes; `Delete` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -426,6 +426,9 @@ pub struct PolicyBindingStatus {
     /// The IAM users it gave the policy to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attached_subjects: Vec<String>,
+    /// The buckets whose bucket policy has its statements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attached_buckets: Vec<String>,
 }
 
 /// The policy of an `S3PolicyBinding`.
@@ -435,11 +438,24 @@ pub struct PolicyRef {
     pub name: String,
 }
 
-/// A user of an `S3PolicyBinding`: an `S3Identity` of the namespace, else an IAM user by name.
+/// A subject of an `S3PolicyBinding`: an `S3Identity` or a `Bucket` of the namespace, else an IAM
+/// user or a bucket by name.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Subject {
+    /// `S3Identity` when absent.
+    #[serde(default)]
+    pub kind: SubjectKind,
     /// Its name.
     pub name: String,
+}
+
+/// What a [`Subject`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[expect(missing_docs, reason = "the values say it")]
+pub enum SubjectKind {
+    #[default]
+    S3Identity,
+    Bucket,
 }
 
 /// A resource quantity: a whole number, which `IntOrString` would limit to 32 bits, or text such

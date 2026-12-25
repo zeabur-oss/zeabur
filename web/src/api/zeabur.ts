@@ -12849,7 +12849,10 @@ export type ProjectNamespace = ProjectDetails &
  */
 export type SeaweedKeyRevocation =
   | {
-      /** The `S3Credentials` first, which stops the key. */
+      /**
+       * The `S3Credentials` first, which stops the key, then the binding, policy and identity
+       * of the same name that nothing else uses.
+       */
       objects: ObjectReference[]
       type: "deletes"
     }

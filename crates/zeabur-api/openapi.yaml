@@ -24599,7 +24599,7 @@ components:
     SeaweedKeyRevocation:
       oneOf:
       - type: object
-        description: "Yes: these go, in this order, and no other key uses them."
+        description: "Yes: these go, in this order."
         required:
         - objects
         - type
@@ -24608,7 +24608,9 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/ObjectReference"
-            description: The `S3Credentials` first, which stops the key.
+            description: |-
+              The `S3Credentials` first, which stops the key, then the binding, policy and identity
+              of the same name that nothing else uses.
           type:
             type: string
             enum:

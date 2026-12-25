@@ -97,7 +97,7 @@ When the key is ready, click **Keys** on its row and copy **Endpoint**, **Region
 
 When you no longer need the key, click the delete button on its row to revoke it. The S3 gateway refuses the key at once, and apps that use it lose access. You can't undo a revoke; make a new key instead.
 
-Keys made outside Zeabur OSS are listed too, with the access their policies give. Revoking one deletes its S3Credentials, and the S3PolicyBinding, S3Policy and S3Identity that nothing else uses. **Review changes** lists what goes. A row without a delete button says why the key can't be revoked here:
+Keys made outside Zeabur OSS are listed too, with the access their policies give. Revoking a key deletes its S3Credentials, which stops the key. The S3PolicyBinding, S3Policy and S3Identity go too when they have the same name as the key and nothing else uses them. Any others stay. **Review changes** lists what goes. A row without a delete button says why the key can't be revoked here:
 
 - `reclaimPolicy: Retain` on its S3Credentials keeps the key in the store. Change it to `Delete`, then revoke the key.
 - Another S3Credentials has the same key. Revoke both where they were made.

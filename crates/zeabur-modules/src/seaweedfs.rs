@@ -1058,47 +1058,92 @@ mod tests {
         );
     }
 
+    /// A key `cdn` as Zeabur makes it: its objects all have its name.
+    fn by_zeabur() -> Vec<DynamicObject> {
+        vec![
+            iam("S3Identity", "cdn", &serde_json::json!({})),
+            iam("S3Policy", "cdn", &reads("media")),
+            binding("cdn", "cdn", &["cdn"]),
+            credentials("cdn", "cdn"),
+        ]
+    }
+
+    /// The kinds of what revoking the key `cdn` deletes.
+    fn deleted_kinds(objects: &[DynamicObject]) -> Vec<String> {
+        let Revocation::Deletes { objects } = revoked(objects) else {
+            panic!("the key is not revoked");
+        };
+        objects.into_iter().map(|o| o.kind).collect()
+    }
+
     #[test]
-    fn revoking_deletes_only_what_no_other_key_uses() {
-        let all = ["cdn", "cdn-binding", "cdn-policy", "cdn-user"];
-        assert_eq!(deletes(&by_hand()), all);
-
-        let same_user = with(by_hand(), vec![credentials("second", "cdn-user")]);
-        assert_eq!(deletes(&same_user), ["cdn"]);
-
-        // The second binding uses the policy by its IAM name.
-        let shared_policy = with(
-            set(by_hand(), "cdn-policy", ["spec", "name"], "reader"),
-            vec![
-                binding("other-binding", "reader", &["other"]),
-                credentials("other", "other"),
-            ],
+    fn revoking_deletes_the_key_and_only_what_was_made_with_it() {
+        assert_eq!(
+            deleted_kinds(&by_zeabur()),
+            ["S3Credentials", "S3PolicyBinding", "S3Policy", "S3Identity"]
         );
-        assert_eq!(deletes(&shared_policy), ["cdn", "cdn-binding", "cdn-user"]);
+        // Objects with names of their own may have other uses, which stopping the key leaves alone.
+        assert_eq!(deletes(&by_hand()), ["cdn"]);
+    }
 
-        // One binding gives the policy to two users: it stays, with all it names.
-        let shared_binding = with(
-            vec![
-                iam("S3Identity", "cdn-user", &serde_json::json!({})),
-                iam("S3Policy", "cdn-policy", &reads("media")),
-                binding("team", "cdn-policy", &["cdn-user", "other"]),
-            ],
-            vec![credentials("cdn", "cdn-user")],
+    #[test]
+    fn revoking_leaves_what_something_else_uses() {
+        let second_key = with(by_zeabur(), vec![credentials("second", "cdn")]);
+        assert_eq!(deleted_kinds(&second_key), ["S3Credentials"]);
+
+        let second_binding = with(by_zeabur(), vec![binding("team", "cdn", &["other"])]);
+        assert_eq!(
+            deleted_kinds(&second_binding),
+            ["S3Credentials", "S3PolicyBinding", "S3Identity"]
         );
-        assert_eq!(deletes(&shared_binding), ["cdn"]);
 
         let bucket = iam(
             "Bucket",
             "media",
-            &serde_json::json!({"access": [{"user": "cdn-user", "actions": ["Read"]}]}),
+            &serde_json::json!({"access": [{"user": "cdn", "actions": ["Read"]}]}),
         );
         assert_eq!(
-            deletes(&with(by_hand(), vec![bucket])),
-            ["cdn", "cdn-binding", "cdn-policy"]
+            deleted_kinds(&with(by_zeabur(), vec![bucket])),
+            ["S3Credentials", "S3PolicyBinding", "S3Policy"]
         );
+    }
 
-        let kept = set(by_hand(), "cdn-user", ["spec", "reclaimPolicy"], "Retain");
-        assert_eq!(deletes(&kept), ["cdn", "cdn-binding", "cdn-policy"]);
+    #[test]
+    fn revoking_leaves_a_binding_that_gives_access_to_others() {
+        let subjects = |subjects: Value| binding_of_cdn(["spec", "subjects"], subjects);
+        let attached = |field, names: Value| binding_of_cdn(["status", field], names);
+        for shared in [
+            subjects(serde_json::json!([{"name": "cdn"}, {"name": "other"}])),
+            // A bucket named like the user is another subject.
+            subjects(serde_json::json!([{"name": "cdn"}, {"kind": "Bucket", "name": "cdn"}])),
+            // The operator has not detached these yet.
+            attached("attachedSubjects", serde_json::json!(["other"])),
+            attached("attachedBuckets", serde_json::json!(["cdn"])),
+            binding_of_cdn(["spec", "reclaimPolicy"], serde_json::json!("Retain")),
+        ] {
+            assert_eq!(deleted_kinds(&shared), ["S3Credentials"]);
+        }
+    }
+
+    /// The objects of [`by_zeabur`] with `value` at `field` of the binding.
+    fn binding_of_cdn(field: [&str; 2], value: Value) -> Vec<DynamicObject> {
+        let (binding, others) = by_zeabur().into_iter().partition(|o| {
+            o.types
+                .as_ref()
+                .is_some_and(|t| t.kind == "S3PolicyBinding")
+        });
+        with(others, set(binding, "cdn", field, value))
+    }
+
+    #[test]
+    fn a_policy_given_to_a_bucket_is_not_a_users() {
+        let to_bucket = set(
+            by_hand(),
+            "cdn-binding",
+            ["spec", "subjects"],
+            serde_json::json!([{"kind": "Bucket", "name": "cdn-user"}]),
+        );
+        assert_eq!(reached(&to_bucket), None);
     }
 
     #[test]

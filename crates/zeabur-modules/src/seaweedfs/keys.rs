@@ -8,13 +8,15 @@
 //! to it say together.
 //!
 //! Deleting an `S3Credentials` deletes its key, unless its `reclaimPolicy` is `Retain` or another
-//! `S3Credentials` has the same key [sw-credentials].
+//! `S3Credentials` has the same key [sw-credentials]. That stops the key, whatever else stays. The
+//! binding, policy and identity go too only as Zeabur makes them, with the key's own name, and only
+//! while no other object read here uses them.
 //!
 //! Only the project's objects are read: an object of another namespace may use the store through a
 //! `ResourceReferenceGrant`.
 //!
-//! [sw-names]: https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.1.43/internal/controller/iam_name_claim.go
-//! [sw-credentials]: https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.1.43/internal/controller/s3credentials_controller.go
+//! [sw-names]: https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.2.2/internal/controller/iam_name_claim.go
+//! [sw-credentials]: https://github.com/seaweedfs/seaweedfs-operator/blob/seaweedfs-operator-0.2.2/internal/controller/s3credentials_controller.go
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -60,9 +62,10 @@ pub struct AccessKey {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[schema(as = SeaweedKeyRevocation)]
 pub enum Revocation {
-    /// Yes: these go, in this order, and no other key uses them.
+    /// Yes: these go, in this order.
     Deletes {
-        /// The `S3Credentials` first, which stops the key.
+        /// The `S3Credentials` first, which stops the key, then the binding, policy and identity
+        /// of the same name that nothing else uses.
         objects: Vec<ObjectReference>,
     },
     /// No: its `reclaimPolicy` keeps the key in `SeaweedFS`.
@@ -178,9 +181,40 @@ const fn goes(policy: Option<ReclaimPolicy>) -> bool {
 /// A binding as the operator resolves it: an IAM policy and the IAM users it is given to.
 struct Bound<'a> {
     object: String,
-    spec: &'a crd::PolicyBindingSpec,
+    kind: &'a crd::S3PolicyBinding,
     policy: String,
     users: Vec<String>,
+}
+
+impl Bound<'_> {
+    /// The IAM users the policy is still attached to; after a change of the subjects, the operator
+    /// detaches them later.
+    fn attached(&self) -> &[String] {
+        self.kind
+            .status
+            .as_ref()
+            .map_or(&[], |s| s.attached_subjects.as_slice())
+    }
+
+    fn reaches(&self, user: &str) -> bool {
+        self.users.iter().chain(self.attached()).any(|u| u == user)
+    }
+
+    /// Whether it gives its policy to `user` and to no other user or bucket.
+    fn only(&self, user: &str) -> bool {
+        self.users.iter().chain(self.attached()).all(|u| u == user)
+            && self
+                .kind
+                .spec
+                .subjects
+                .iter()
+                .all(|s| s.kind == crd::SubjectKind::S3Identity)
+            && self
+                .kind
+                .status
+                .as_ref()
+                .is_none_or(|s| s.attached_buckets.is_empty())
+    }
 }
 
 /// The objects that decide the access to one store.
@@ -254,11 +288,12 @@ impl Access<'_> {
                     });
                 Bound {
                     object: name_of(b.object),
-                    spec,
+                    kind: &b.kind,
                     policy,
                     users: spec
                         .subjects
                         .iter()
+                        .filter(|s| s.kind == crd::SubjectKind::S3Identity)
                         .map(|s| self.identity(&s.name))
                         .collect(),
                 }
@@ -356,46 +391,50 @@ impl Access<'_> {
             };
         }
         let mut objects = vec![self.reference("S3Credentials", &name)];
-        if same_user.is_empty() {
-            objects.extend(self.leftovers(user, bindings));
+        if same_user.is_empty() && user == name {
+            objects.extend(self.made_with(&name, bindings));
         }
         Revocation::Deletes { objects }
     }
 
-    /// The bindings, policies and identities that only `user` uses. One whose `reclaimPolicy` is
-    /// `Retain` stays, and what it names with it.
-    fn leftovers(&self, user: &str, bindings: &[Bound<'_>]) -> Vec<ObjectReference> {
-        let (alone, kept): (Vec<_>, Vec<_>) = bindings.iter().partition(|b| {
-            !b.users.is_empty() && b.users.iter().all(|u| u == user) && goes(b.spec.reclaim_policy)
-        });
-        let policies = self
+    /// The binding, policy and identity `name` of the key `name`, unless something else uses them
+    /// or their `reclaimPolicy` is `Retain`.
+    fn made_with(&self, name: &str, bindings: &[Bound<'_>]) -> Vec<ObjectReference> {
+        let (own, others): (Vec<_>, Vec<_>) = bindings.iter().partition(|b| b.object == name);
+        if !own
+            .iter()
+            .all(|b| b.policy == name && b.only(name) && goes(b.kind.spec.reclaim_policy))
+        {
+            return Vec::new();
+        }
+        let policy = self
             .own(&self.iam.policies)
-            .filter(|p| goes(p.kind.spec.reclaim_policy))
+            .filter(|p| name_of(p.object) == name && goes(p.kind.spec.reclaim_policy))
             .filter(|p| {
                 let made = p.kind.status.as_ref().and_then(|s| s.policy_name.as_ref());
-                let name = filled(made).unwrap_or_else(|| iam_name(p.kind.spec.name.as_ref(), p));
-                alone.iter().any(|b| b.policy == name) && !kept.iter().any(|b| b.policy == name)
-            });
-        let user_kept = kept.iter().any(|b| b.users.iter().any(|u| u == user))
+                iam_name(filled(made).as_ref().or(p.kind.spec.name.as_ref()), p) == name
+            })
+            .filter(|_| !others.iter().any(|b| b.policy == name));
+        let user_kept = others.iter().any(|b| b.reaches(name))
             || self
                 .own(self.buckets)
-                .any(|b| b.kind.spec.access.iter().any(|a| a.user == user));
-        let identities = self
+                .any(|b| b.kind.spec.access.iter().any(|a| a.user == name));
+        let identity = self
             .own(&self.iam.identities)
-            .filter(|i| !user_kept && goes(i.kind.spec.reclaim_policy))
+            .filter(|i| name_of(i.object) == name && goes(i.kind.spec.reclaim_policy))
             .filter(|i| {
                 let made = i
                     .kind
                     .status
                     .as_ref()
                     .and_then(|s| s.identity_name.as_ref());
-                filled(made).unwrap_or_else(|| iam_name(i.kind.spec.name.as_ref(), i)) == user
-            });
-        alone
-            .iter()
+                iam_name(filled(made).as_ref().or(i.kind.spec.name.as_ref()), i) == name
+            })
+            .filter(|_| !user_kept);
+        own.iter()
             .map(|b| self.reference("S3PolicyBinding", &b.object))
-            .chain(policies.map(|p| self.reference("S3Policy", &name_of(p.object))))
-            .chain(identities.map(|i| self.reference("S3Identity", &name_of(i.object))))
+            .chain(policy.map(|p| self.reference("S3Policy", &name_of(p.object))))
+            .chain(identity.map(|i| self.reference("S3Identity", &name_of(i.object))))
             .collect()
     }
 
