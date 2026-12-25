@@ -165,6 +165,7 @@
 "gap.projectWithoutNetworkPolicy": [{"text":"Project {namespace} has no NetworkPolicy {policy}."}],
 "gap.retiredIngressController": [{"text":"IngressClass {class} is served by {controller}, which is no longer maintained."}],
 "gap.storeOpen": [{"text":"No NetworkPolicy limits incoming connections to {service} in {namespace}, which holds every project's history."}],
+"gap.storePolicy": [{"text":"NetworkPolicy {policy} in {namespace} differs from the default. Check who can connect to {service}. To go back to the default, delete the policy, then create it again from this list."}],
 "gap.unmatched": [{"text":"Service {name} matches no pod or workload template. Check the labels against {selector}."}],
 "gap.volumeWithoutBackup": [{"text":"Volume {claim} has no backup schedule."}]
 }

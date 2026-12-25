@@ -13,7 +13,8 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
-    use crate::common::{app, planned_and_applied, send};
+    use crate::common::{app, send};
+    use crate::support::planned_and_applied;
 
     fn cluster() -> MemoryCluster {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",

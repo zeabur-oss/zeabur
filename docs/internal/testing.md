@@ -79,6 +79,13 @@ Removing or weakening one of these tests needs another test of the same promise 
   keeps the other keys).
 - The interface keeps its size budget and its Content Security Policy.
 
+## Tests that can fail
+
+- **A test about a write ends after the write** and reads the result from the server, not from the
+  screen. It stubs an answer only for a state the demo cannot reach.
+- **Before a test expects nothing, it proves that something would have arrived**, such as a later
+  line of the same log.
+
 ## Waiting and isolation
 
 - **Poll with a deadline, never sleep.** Wait for a condition, give up at a deadline, and say what

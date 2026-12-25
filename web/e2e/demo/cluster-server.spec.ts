@@ -1,15 +1,5 @@
-import type { Page } from "@playwright/test"
-
+import type { NodeList, Reservation } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
-
-/** The demo server offers no kubectl terminal, which a move runs in. */
-async function withTerminal(page: Page) {
-  await page.route("**/api/v1/cluster/tools", async (route) => {
-    const response = await route.fetch()
-    const answer = await response.json()
-    await route.fulfill({ response, json: { ...answer, available: true } })
-  })
-}
 
 test("a server's page lists its services, and a service opens its own page", async ({ page }) => {
   await page.goto("/cluster/servers/vps-1")
@@ -22,34 +12,37 @@ test("a server's page lists its services, and a service opens its own page", asy
   await expect(page).toHaveURL(/\/projects\/analytics\/services\/StatefulSet\/clickhouse/)
 })
 
-test("a move names what is only on the server, and deletes scratch space only when allowed", async ({
-  page,
-}) => {
-  await withTerminal(page)
-  await page.goto("/cluster/servers/vps-3")
-  await page.getByRole("button", { name: "Maintain", exact: true }).click()
-  const drawer = page.getByRole("dialog", { name: "Maintain vps-3" })
-  await expect(drawer.getByRole("radio", { name: /Keep the replicas/ })).toBeChecked()
-  await expect(drawer.getByRole("button", { name: "Start maintenance" })).toBeEnabled()
+test.describe("with the kubectl terminal", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_TOOLS: "1" } })
 
-  await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
-  await expect(drawer).toContainText("data-db-0 is only on vps-3.")
-  await expect(drawer).toContainText("allows no replica to stop now")
-  await expect(drawer).toContainText("other services")
-  await expect(drawer).not.toContainText(/DaemonSet|PodDisruptionBudget/)
-  const command = drawer.getByText("kubectl drain vps-3")
-  await expect(command).not.toContainText(/--force|--delete-emptydir-data/)
-  await drawer.getByRole("checkbox", { name: "Delete this scratch space" }).click()
-  await expect(command).toContainText("--delete-emptydir-data")
-  await drawer.getByRole("button", { name: "Change options" }).click()
-  await drawer.getByRole("checkbox", { name: /no controller manages/ }).click()
-  await expect(command).toContainText("--force")
+  test("a move names what is only on the server, and deletes scratch space only when allowed", async ({
+    page,
+  }) => {
+    await page.goto("/cluster/servers/vps-3")
+    await page.getByRole("button", { name: "Maintain", exact: true }).click()
+    const drawer = page.getByRole("dialog", { name: "Maintain vps-3" })
+    await expect(drawer.getByRole("radio", { name: /Keep the replicas/ })).toBeChecked()
+    await expect(drawer.getByRole("button", { name: "Start maintenance" })).toBeEnabled()
 
-  // The terminal of the dry run is behind the drawer, so it closes and keeps what was chosen.
-  await drawer.getByRole("button", { name: "Do a dry run" }).click()
-  await expect(drawer).toBeHidden()
-  await page.getByRole("button", { name: "Maintain", exact: true }).click()
-  await expect(command).toContainText("--delete-emptydir-data --force")
+    await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
+    await expect(drawer).toContainText("data-db-0 is only on vps-3.")
+    await expect(drawer).toContainText("allows no replica to stop now")
+    await expect(drawer).toContainText("other services")
+    await expect(drawer).not.toContainText(/DaemonSet|PodDisruptionBudget/)
+    const command = drawer.getByText("kubectl drain vps-3")
+    await expect(command).not.toContainText(/--force|--delete-emptydir-data/)
+    await drawer.getByRole("checkbox", { name: "Delete this scratch space" }).click()
+    await expect(command).toContainText("--delete-emptydir-data")
+    await drawer.getByRole("button", { name: "Change options" }).click()
+    await drawer.getByRole("checkbox", { name: /no controller manages/ }).click()
+    await expect(command).toContainText("--force")
+
+    // The terminal of the dry run is behind the drawer, so it closes and keeps what was chosen.
+    await drawer.getByRole("button", { name: "Do a dry run" }).click()
+    await expect(drawer).toBeHidden()
+    await page.getByRole("button", { name: "Maintain", exact: true }).click()
+    await expect(command).toContainText("--delete-emptydir-data --force")
+  })
 })
 
 test("without the kubectl terminal, only a restart can be prepared", async ({ page }) => {
@@ -113,11 +106,9 @@ test("a removal that stops the cluster needs a second confirmation", async ({ pa
   await expect(remove).toBeEnabled()
 })
 
-test("after a removal, the cluster page has the step left on the machine", async ({ page }) => {
-  // The demo server is shared with other tests, so the node stays.
-  await page.route("**/api/v1/cluster/nodes/vps-3/maintenance/apply", async (route) => {
-    await route.fulfill({ json: {} })
-  })
+test("a removed server leaves the cluster, whose page has the step left on the machine", async ({
+  page,
+}) => {
   await page.goto("/cluster/servers/vps-3")
   await page.getByRole("button", { name: "Actions for vps-3" }).click()
   await page.getByRole("menuitem", { name: "Remove server" }).click()
@@ -129,15 +120,11 @@ test("after a removal, the cluster page has the step left on the machine", async
   const step = page.getByRole("dialog", { name: "One step left" })
   await expect(step).toContainText("sudo zeatend uninstall")
   await expect(step).toContainText("k3s-agent-uninstall.sh")
+  const left = (await (await page.request.get("/api/v1/cluster/nodes")).json()) as NodeList
+  expect(left.items.map((node) => node.name)).toEqual(["vps-1", "vps-2"])
 })
 
-test("reserving a server says what stops, and sends the changes shown", async ({ page }) => {
-  // The demo server is shared with other tests, so nothing is written.
-  let sent: unknown
-  await page.route("**/api/v1/cluster/nodes/vps-3/reservation/apply", async (route) => {
-    sent = route.request().postDataJSON()
-    await route.fulfill({ status: 204 })
-  })
+test("reserving a server says what stops, and does what the review shows", async ({ page }) => {
   await page.goto("/cluster/servers/vps-3")
   const settings = page.getByRole("region", { name: "Settings" })
   await settings.getByRole("button", { name: "Edit: Who can use it" }).click()
@@ -170,9 +157,16 @@ test("reserving a server says what stops, and sends the changes shown", async ({
   await review.getByRole("button", { name: "Back" }).click()
   await expect(drawer.getByRole("checkbox", { name: /^alerts/ })).not.toBeChecked()
   await drawer.getByRole("button", { name: "Review changes" }).click()
+  const sent = page.waitForRequest("**/nodes/vps-3/reservation/apply")
   await review.getByRole("button", { name: "Apply" }).click()
   await expect(review).toBeHidden()
-  expect(sent).toEqual({ writes })
+  expect((await sent).postDataJSON()).toEqual({ writes })
+  const answer = await page.request.get("/api/v1/cluster/nodes/vps-3/reservation")
+  const { reserved, now, services } = (await answer.json()) as Reservation
+  expect({ reserved, now }).toEqual({ reserved: true, now: true })
+  const allowed = services.filter((s) => s.allowed).map((s) => s.workload.name)
+  expect(allowed).toContain("collector")
+  expect(allowed).not.toContain("alerts")
 })
 
 test("a service that starts nowhere else is named before the server is reserved", async ({

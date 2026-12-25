@@ -13,8 +13,8 @@ mod tests {
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::{Cluster as _, Identity, NamespaceObjects, ServedResource};
 
-    use crate::common::{planned_and_applied, send};
-    use crate::support::TestApi;
+    use crate::common::send;
+    use crate::support::{TestApi, planned_and_applied};
 
     /// The end of a step of every range.
     const NOW: i64 = 1_800_000_000;

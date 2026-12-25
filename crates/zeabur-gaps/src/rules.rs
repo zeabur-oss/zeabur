@@ -500,15 +500,17 @@ fn project_policy_citations() -> Vec<Citation> {
     ]
 }
 
-/// A store from Zeabur Catalog that is installed and whose policy is not, so every pod can
-/// query it.
+/// A store from Zeabur Catalog that is installed without the policy Zeabur writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenStore {
     /// The store and the policy that would fence it.
     pub fence: StoreFence,
+    /// Whether a policy of that name exists, with other content. Without one, every pod can query
+    /// the store.
+    pub other_policy: bool,
 }
 
-/// The guidance behind the rule `store-open`.
+/// The guidance behind the rules `store-open` and `store-policy`.
 fn store_citations() -> Vec<Citation> {
     vec![Citation {
         title: "Kubernetes: Network Policies".to_owned(),
@@ -531,6 +533,36 @@ pub fn policies_not_enforced(namespace: &str) -> Gap {
     }
 }
 
+fn store_gap(
+    OpenStore {
+        fence,
+        other_policy,
+    }: &OpenStore,
+) -> Gap {
+    let (rule, message, fix) = if *other_policy {
+        (GapRule::StorePolicy, "gap.storePolicy", Fix::Manual)
+    } else {
+        let store = fence.policy.to_owned();
+        (
+            GapRule::StoreOpen,
+            "gap.storeOpen",
+            Fix::FenceStore { store },
+        )
+    };
+    Gap {
+        rule,
+        severity: Severity::Warning,
+        subject: ObjectReference::complete("v1", "Service", Some(fence.namespace), fence.service),
+        service: None,
+        message: Message::new(message)
+            .with("namespace", fence.namespace)
+            .with("service", fence.service)
+            .with("policy", fence.policy),
+        fix,
+        citations: store_citations(),
+    }
+}
+
 /// What the cluster itself is missing, apart from any project:
 ///
 /// - An IngressClass served by a retired controller. Its fix is to install a maintained controller
@@ -540,7 +572,8 @@ pub fn policies_not_enforced(namespace: &str) -> Gap {
 ///   [`PLATFORM_LABEL`](zeabur_model::kernel::isolation::PLATFORM_LABEL). Without that label
 ///   nothing tells which namespaces the platform runs in, and the policy would lock them out, so no
 ///   gap is reported.
-/// - An [`OpenStore`]. Its fix plans the store's policy.
+/// - An [`OpenStore`]. Without a policy, its fix plans it. One with other content is the person's
+///   to keep or delete.
 #[must_use]
 pub fn cluster_gaps(
     classes: &[IngressClassFact],
@@ -591,26 +624,7 @@ pub fn cluster_gaps(
                 }),
         );
     }
-    gaps.extend(open_stores.iter().map(|OpenStore { fence }| {
-        Gap {
-            rule: GapRule::StoreOpen,
-            severity: Severity::Warning,
-            subject: ObjectReference::complete(
-                "v1",
-                "Service",
-                Some(fence.namespace),
-                fence.service,
-            ),
-            service: None,
-            message: Message::new("gap.storeOpen")
-                .with("namespace", fence.namespace)
-                .with("service", fence.service),
-            fix: Fix::FenceStore {
-                store: fence.policy.to_owned(),
-            },
-            citations: store_citations(),
-        }
-    }));
+    gaps.extend(open_stores.iter().map(store_gap));
     gaps.sort_by(|a, b| a.subject.cmp(&b.subject));
     gaps
 }

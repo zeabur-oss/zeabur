@@ -304,6 +304,8 @@ export const serverEn = {
     `Project ${p.namespace ?? ""} has no Pod Security warn label, so Zeabur can't show which services fall short of Strict.`,
   "sentence.gap.storeOpen": (p: P) =>
     `No NetworkPolicy limits incoming connections to ${p.service ?? ""} in ${p.namespace ?? ""}, which holds every project's history.`,
+  "sentence.gap.storePolicy": (p: P) =>
+    `NetworkPolicy ${p.policy ?? ""} in ${p.namespace ?? ""} differs from the default. Check who can connect to ${p.service ?? ""}. To go back to the default, delete the policy, then create it again from this list.`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} is served by ${p.controller ?? ""}, which is no longer maintained.`,
   "sentence.gap.danglingRoute.noService": (p: P) =>

@@ -157,9 +157,11 @@ impl Https {
         within(deadline, async {
             let mut url = url.to_owned();
             for _ in 0..=REDIRECTS {
-                let uri: http::Uri = url.parse().map_err(|_e| format!("{url} is not a URL"))?;
+                let uri: http::Uri = url
+                    .parse()
+                    .map_err(|_e| format!("{} is not a URL", named(&url)))?;
                 if uri.scheme() != Some(&http::uri::Scheme::HTTPS) {
-                    return Err(format!("{url} is not an HTTPS URL"));
+                    return Err(format!("{} is not an HTTPS URL", named(&url)));
                 }
                 let request = Request::get(uri.clone())
                     .header(http::header::USER_AGENT, "zeabur")
@@ -172,13 +174,18 @@ impl Https {
                         let location = headers
                             .get(http::header::LOCATION)
                             .and_then(|v| v.to_str().ok())
-                            .ok_or_else(|| format!("{url} redirects without a Location"))?;
+                            .ok_or_else(|| {
+                                format!("{} redirects without a Location", named(&url))
+                            })?;
                         url = resolve(&uri, location)?;
                     }
-                    _ => return Err(format!("{url} answered {status}")),
+                    _ => return Err(format!("{} answered {status}", named(&url))),
                 }
             }
-            Err(format!("{url} redirects more than {REDIRECTS} times"))
+            Err(format!(
+                "{} redirects more than {REDIRECTS} times",
+                named(&url)
+            ))
         })
         .await
     }
@@ -212,6 +219,20 @@ async fn within<T>(
         .map_err(|_elapsed| "the server did not answer in time".to_owned())?
 }
 
+/// How a message names `url`: its scheme, host and path.
+#[must_use]
+pub fn named(url: &str) -> String {
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    url.split_once("//").map_or_else(
+        || url.to_owned(),
+        |(scheme, rest)| {
+            let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            let host = authority.rsplit('@').next().unwrap_or_default();
+            format!("{scheme}//{host}{path}")
+        },
+    )
+}
+
 /// The URL a `Location` names from `base`: as it is when it names a scheme, or on `base`'s scheme
 /// and host when it starts with `//` or `/`.
 ///
@@ -229,7 +250,9 @@ fn resolve(base: &http::Uri, location: &str) -> Result<String, String> {
         Ok(format!("{scheme}://{authority}{location}"))
     } else {
         Err(format!(
-            "{base} redirects to {location}, which Zeabur does not follow"
+            "{} redirects to {}, which Zeabur does not follow",
+            named(&base.to_string()),
+            named(location)
         ))
     }
 }

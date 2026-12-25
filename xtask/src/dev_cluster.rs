@@ -363,21 +363,23 @@ fn pull_chart(dev: &DevCluster, chart: &str, args: &[&str], dir: &Path) -> Resul
 }
 
 /// Deletes the cluster, its volume, the images it tagged and its state, but not the checkouts.
+/// It stops at the first deletion that fails and keeps the state, so that it can run again; each
+/// tool answers 0 for what is already gone.
 pub(crate) fn down() -> Result<(), String> {
     let dev = DevCluster::new();
     dev.cmd("k3d", INSTALL)
         .args(["cluster", "delete", cluster::NAME])
-        .attempt();
+        .quiet()?;
     dev.cmd("docker", INSTALL)
         .args(["volume", "rm", "-f", cluster::AUTHN_VOLUME])
-        .attempt();
+        .quiet()?;
     if let Ok(images) = fs::read_to_string(dev.state.join("images")) {
         let images: Vec<&str> = images.lines().filter(|line| !line.is_empty()).collect();
         if !images.is_empty() {
             dev.cmd("docker", INSTALL)
                 .args(["image", "rm", "-f"])
                 .args(images)
-                .attempt();
+                .quiet()?;
         }
     }
     for name in [
