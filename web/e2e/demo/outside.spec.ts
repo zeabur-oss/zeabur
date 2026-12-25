@@ -75,6 +75,19 @@ test("Zeabur's own namespaces and its components are system components", async (
     await expect(others.getByRole("link", { name })).toBeVisible()
 })
 
+test("a system namespace that was added can only be removed again", async ({ page }) => {
+  const name = "zeabur-s3-destinations"
+  await page.route(`**/api/v1/projects/${name}/namespace`, async (route) => {
+    const namespace = (await (await route.fetch()).json()) as Schemas.ProjectNamespace
+    await route.fulfill({ json: { ...namespace, adopted: true } })
+  })
+  await page.goto(`/projects/${name}/settings`)
+  const main = page.getByRole("main")
+  await expect(main.getByRole("button", { name: "Remove" })).toBeVisible()
+  await expect(main.getByRole("button", { name: "Pause" })).toHaveCount(0)
+  await expect(main.getByRole("button", { name: "Delete" })).toHaveCount(0)
+})
+
 test("a namespace without services says so once, with the way to add it", async ({ page }) => {
   await page.goto("/projects/default")
   const main = page.getByRole("main")

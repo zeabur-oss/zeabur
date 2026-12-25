@@ -18,7 +18,8 @@ struct Wording {
     /// of several.
     #[serde(default)]
     when: BTreeMap<String, String>,
-    /// The sentence, with `{name}` for the parameter `name`.
+    /// The sentence, with `{name}` for the parameter `name`, and `{name and}` for a list whose
+    /// last item follows "and".
     text: String,
 }
 
@@ -43,11 +44,18 @@ impl Wording {
         let mut out = parts.next().unwrap_or_default().to_owned();
         for part in parts {
             let (name, after) = part.split_once('}').unwrap_or((part, ""));
+            let (name, last) = match name.strip_suffix(" and") {
+                Some(name) => (name, " and "),
+                None => (name, ", "),
+            };
             let value = params.get(name).map_or("", String::as_str);
-            if self.when.get(name).is_some_and(|wanted| wanted == ",") {
-                out.push_str(&value.replace(',', ", "));
-            } else {
-                out.push_str(value);
+            match value.rsplit_once(',') {
+                Some((before, item)) if self.when.get(name).is_some_and(|wanted| wanted == ",") => {
+                    out.push_str(&before.replace(',', ", "));
+                    out.push_str(last);
+                    out.push_str(item);
+                }
+                _ => out.push_str(value),
             }
             out.push_str(after);
         }
@@ -85,6 +93,11 @@ mod tests {
             let said = sentence(&route.clone().with("services", services));
             assert_eq!(said, format!("Ingress web sends traffic to {end}"));
         }
+        let open = Message::new("gap.noNetworkPolicy").with("services", "api,db,web");
+        assert_eq!(
+            sentence(&open),
+            "No NetworkPolicy limits incoming connections to api, db and web."
+        );
         let missing = Message::new("diagnosis.configMissing.cause.object")
             .with("container", "web")
             .with("name", "{key}");

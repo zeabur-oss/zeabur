@@ -8,7 +8,7 @@ import EyeIcon from "~icons/ph/eye"
 import EyeSlashIcon from "~icons/ph/eye-slash"
 import PlusIcon from "~icons/ph/plus"
 
-import type { Schemas } from "@/api/client"
+import { unreadWhy, type Schemas } from "@/api/client"
 import { databasesQuery, projectQuery } from "@/api/queries"
 import { CopyButton, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
@@ -19,6 +19,7 @@ import { Group, GroupAction, GroupRow } from "@/components/group"
 import { usePlanner } from "@/components/plan/planner"
 import type { useReveal } from "@/components/reveal"
 import { ServiceIcon } from "@/components/service-icon"
+import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { listItems } from "@/lib/status"
@@ -86,13 +87,26 @@ export function ConnectedServices({
             sub={t(database.engine === "s3" ? "connect.noKey" : "connect.noApp", database.name)}
           />
         )}
-        {database.app && readers.length === 0 ? <EmptyLine>{t("connect.none")}</EmptyLine> : null}
+        {readers.length === 0 ? <NoReaders project={project} database={database} /> : null}
       </div>
       {connecting ? (
         <ConnectDrawer project={project} database={database} onClose={() => setConnecting(false)} />
       ) : null}
     </Group>
   )
+}
+
+/** That nothing uses it, or that this is not known. */
+function NoReaders({ project, database }: { project: string; database: Connectable }) {
+  const t = useT()
+  const unread = unreadWhy(useQuery(projectQuery(project)))
+  if (unread)
+    return (
+      <div className="p-4">
+        <Problem error={unread} />
+      </div>
+    )
+  return database.app ? <EmptyLine>{t("connect.none")}</EmptyLine> : null
 }
 
 function ReaderRow({

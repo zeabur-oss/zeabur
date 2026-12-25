@@ -121,7 +121,7 @@ impl FixtureOp for NetworkGaps {
 
     fn run(input: &[Value], params: Self::Params) -> Result<Value, String> {
         let (workloads, reach) = reach(input, &params)?;
-        wire(network_policy::gaps(&params.namespace, &reach, &workloads))
+        wire(network_policy::gaps(&reach, &workloads))
     }
 }
 

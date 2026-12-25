@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use futures_util::StreamExt as _;
 use serde::Serialize;
-use zeabur_api::gaps::GapList;
+use zeabur_api::gaps::{GapList, ListedGap};
 use zeabur_api::problems::ProblemList;
 use zeabur_api::views::ProjectList;
 use zeabur_core::dns::is_dns_label;
@@ -87,7 +87,7 @@ struct Finding {
 }
 
 /// A read that gave nothing, so findings that need it are missing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 struct Skipped {
     /// The namespace; absent for the cluster's reads.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -120,15 +120,17 @@ impl Report {
         match answer {
             Ok(list) => {
                 self.findings
-                    .extend(list.items.into_iter().map(|gap| Finding {
-                        level: match gap.severity {
-                            Severity::Warning => Level::Warning,
-                            Severity::Advice => Level::Advice,
+                    .extend(list.items.into_iter().filter(|listed| !listed.skipped).map(
+                        |ListedGap { gap, .. }| Finding {
+                            level: match gap.severity {
+                                Severity::Warning => Level::Warning,
+                                Severity::Advice => Level::Advice,
+                            },
+                            namespace: namespace.map(str::to_owned),
+                            service: gap.service.clone(),
+                            found: Found::Gap(gap),
                         },
-                        namespace: namespace.map(str::to_owned),
-                        service: gap.service.clone(),
-                        found: Found::Gap(gap),
-                    }));
+                    ));
                 self.unread(namespace, &list.errors);
             }
             Err(problem) => self.skip(namespace, &problem),
@@ -381,9 +383,10 @@ mod tests {
 
     use serde_json::{Value, from_value, json, to_value};
     use zeabur_api::access::SingleCluster;
+    use zeabur_kube::NamespaceObjects;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{NamespaceObjects, ServedResource};
+    use zeabur_model::GapRule;
     use zeabur_test_support::scene::Scene;
 
     use super::*;
@@ -399,7 +402,8 @@ mod tests {
         ))
     }
 
-    /// The namespace `shop`, which has no Zeabur label, with a PostgreSQL StatefulSet on a volume.
+    /// The namespace `shop`, which has no Zeabur label, with a PostgreSQL StatefulSet whose volume
+    /// is not where the data is.
     fn cluster() -> MemoryCluster {
         let db = json!({
             "metadata": {"name": "db", "namespace": "shop", "uid": "1"},
@@ -409,7 +413,7 @@ mod tests {
                 "template": {"metadata": {"labels": {"app": "db"}},
                     "spec": {"containers": [{"name": "db", "image": "postgres:17",
                         "volumeMounts": [{"name": "data",
-                            "mountPath": "/var/lib/postgresql/data"}]}]}}},
+                            "mountPath": "/backup"}]}]}}},
             "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1},
         });
         let claim = json!({"metadata": {"name": "data-db-0", "namespace": "shop",
@@ -448,24 +452,20 @@ mod tests {
     #[tokio::test]
     async fn a_namespace_that_is_no_project_gives_its_gaps() {
         let report = lint(&api(&cluster()), None).await.unwrap();
-        assert!(
-            rules(&report).contains(&"database-without-operator"),
-            "{report:#?}"
-        );
+        assert!(rules(&report).contains(&"ephemeral-data"), "{report:#?}");
         let found = report
             .findings
             .iter()
-            .find(|f| matches!(&f.found, Found::Gap(g) if g.rule == "database-without-operator"))
+            .find(|f| matches!(&f.found, Found::Gap(g) if g.rule == GapRule::EphemeralData))
             .unwrap();
         let json = to_value(found).unwrap();
-        assert_eq!(json["level"], "advice");
+        assert_eq!(json["level"], "warning");
         assert_eq!(json["namespace"], "shop");
         assert_eq!(json["gap"]["subject"]["name"], "db");
-        assert_eq!(json["gap"]["fix"]["component"], "cloudnative-pg");
         assert!(
             report
                 .text()
-                .contains("advice   shop: StatefulSet db: db runs postgres without an operator"),
+                .contains("warning  shop: StatefulSet db: db keeps its postgres data in "),
             "{}",
             report.text()
         );
@@ -486,31 +486,6 @@ mod tests {
                 .extend([component("observability", false), component("tools", true)]);
         });
         assert_eq!(readable(&api(&cluster)).await.unwrap(), ["tools", "shop"]);
-    }
-
-    #[tokio::test]
-    async fn a_k8up_schedule_for_the_volume_ends_the_advice() {
-        let cluster = cluster();
-        cluster.update(|s| {
-            for (resource, kind) in [("schedules", "Schedule"), ("backups", "Backup")] {
-                s.served.push(ServedResource::readable(
-                    "k8up.io", "v1", resource, kind, true,
-                ));
-            }
-            s.dynamic.push(
-                from_value(json!({
-                    "apiVersion": "k8up.io/v1", "kind": "Schedule",
-                    "metadata": {"name": "nightly", "namespace": "shop"},
-                    "spec": {"backup": {"schedule": "0 2 * * *"}},
-                }))
-                .unwrap(),
-            );
-        });
-        let report = lint(&api(&cluster), Some("shop")).await.unwrap();
-        assert!(
-            !rules(&report).contains(&"database-without-operator"),
-            "{report:#?}"
-        );
     }
 
     #[tokio::test]
@@ -694,7 +669,7 @@ mod tests {
             namespace: None,
             service: None,
             found: Found::Gap(Gap {
-                rule: String::new(),
+                rule: GapRule::EphemeralData,
                 severity: Severity::Advice,
                 subject: zeabur_model::ObjectReference::object("Node", "a"),
                 service: None,

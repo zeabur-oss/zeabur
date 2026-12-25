@@ -14,13 +14,14 @@ import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import { DatabaseState, EngineVersion } from "@/components/databases"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
@@ -81,7 +82,7 @@ export function DatabasePage() {
   const t = useT()
   const { project, engine, name } = route.useParams()
   const query = useQuery(databasesQuery(project))
-  if (query.error)
+  if (isUnread(query))
     return (
       <Column>
         <Problem error={query.error} what={t("db.title")} />
@@ -92,7 +93,11 @@ export function DatabasePage() {
   if (!database)
     return (
       <Column>
-        <MissingIn project={project} title={t("db.notFound")} />
+        {query.data.errors.length > 0 ? (
+          <UnreadKinds errors={query.data.errors} />
+        ) : (
+          <MissingIn project={project} title={t("db.notFound")} />
+        )}
       </Column>
     )
   const operator = query.data.operators.find((o) => o.module === database.provider)
@@ -103,7 +108,6 @@ export function DatabasePage() {
       operator={operator?.component ?? undefined}
       restartable={operator?.restart === true}
       updatedAt={query.dataUpdatedAt}
-      failed={query.isRefetchError}
     />
   )
 }
@@ -114,7 +118,6 @@ function Body({
   operator,
   restartable,
   updatedAt,
-  failed,
 }: {
   project: string
   database: Database
@@ -122,7 +125,6 @@ function Body({
   operator?: Schemas.ComponentRef
   restartable: boolean
   updatedAt: number
-  failed: boolean
 }) {
   const t = useT()
   const search = route.useSearch()
@@ -161,8 +163,6 @@ function Body({
       renaming={renaming}
       state={<DatabaseState database={database} size="md" counts />}
       kind={kind}
-      updatedAt={updatedAt}
-      failed={failed}
       tab={tab}
       tabs={[
         entry("overview", () => (

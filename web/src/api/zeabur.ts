@@ -1115,11 +1115,11 @@ export const ProbeHandler = {
 } as const
 
 /**
- * A probe as a person asks for it.
+ * The fields of a probe that a person changes. The probe keeps each field left out.
  */
 export type ProbeRequest = {
   /**
-   * The command, for exec.
+   * The command and its arguments, for exec. No shell reads them.
    * @nullable
    */
   command?: string[] | null
@@ -1128,15 +1128,14 @@ export type ProbeRequest = {
    * @nullable
    */
   failureThreshold?: number | null
-  /** How it checks. */
-  handler: ProbeHandler
+  handler?: ProbeHandler | null
   /**
    * Seconds before the first check.
    * @nullable
    */
   initialDelaySeconds?: number | null
   /**
-   * The path, for HTTP.
+   * The path, for HTTP; `/` for a new handler.
    * @nullable
    */
   path?: string | null
@@ -1146,7 +1145,7 @@ export type ProbeRequest = {
    */
   periodSeconds?: number | null
   /**
-   * The port, for HTTP and TCP.
+   * The port, for HTTP, TCP and gRPC. A new handler of these needs it.
    * @nullable
    */
   port?: number | null
@@ -1835,6 +1834,33 @@ export const ProjectIcon = {
 } as const
 
 /**
+ * The rule a gap comes from. It is in the API by its name in kebab case.
+ */
+export type GapRule = (typeof GapRule)[keyof typeof GapRule]
+
+export const GapRule = {
+  "blocked-connection": "blocked-connection",
+  "claim-lost": "claim-lost",
+  "dangling-route": "dangling-route",
+  "database-without-backup": "database-without-backup",
+  "degraded-volume": "degraded-volume",
+  "dns-egress": "dns-egress",
+  "ephemeral-data": "ephemeral-data",
+  "faulted-volume": "faulted-volume",
+  "hpa-metric": "hpa-metric",
+  "network-policy-not-enforced": "network-policy-not-enforced",
+  "no-network-policy": "no-network-policy",
+  "paused-rollout": "paused-rollout",
+  "pod-security-warn": "pod-security-warn",
+  "project-without-network-policy": "project-without-network-policy",
+  "retired-ingress-controller": "retired-ingress-controller",
+  "service-selector": "service-selector",
+  "stateful-service": "stateful-service",
+  "store-open": "store-open",
+  "volume-without-backup": "volume-without-backup",
+} as const
+
+/**
  * A CronJob's `concurrencyPolicy` [k8s-concurrency].
  *
  * [k8s-concurrency]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy
@@ -2142,10 +2168,10 @@ export type Change =
        */
       container?: string | null
       /** Limits, the same way. */
-      limits?: { [key: string]: string }
+      limits?: { [key: string]: string | null }
       op: "resources"
       /** Requests, by resource (`cpu`, `memory`, `ephemeral-storage`). */
-      requests?: { [key: string]: string }
+      requests?: { [key: string]: string | null }
       /** The workload. */
       workload: WorkloadRef
     }
@@ -2293,6 +2319,15 @@ export type Change =
     }
   | {
       op: "warnRestricted"
+    }
+  | {
+      /** The services or objects, as `Kind/name` (`about` in the project's gaps). */
+      about: string[]
+      op: "skipSuggestion"
+      /** The rule. */
+      rule: GapRule
+      /** `false` lists it again. */
+      skipped: boolean
     }
   | {
       /** The command, run by `/bin/sh -c`. */
@@ -5462,6 +5497,9 @@ export type PlanWarning =
       type: "nodeCapacityUnknown"
     }
   | {
+      type: "networkPolicyUnknown"
+    }
+  | {
       type: "configNotRolledBack"
       /** The workload. */
       workload: WorkloadRef
@@ -8216,7 +8254,6 @@ export const Kind = {
   expired: "expired",
   changed: "changed",
   managed: "managed",
-  "plan-expired": "plan-expired",
   "system-namespace": "system-namespace",
   invalid: "invalid",
   refused: "refused",
@@ -9057,7 +9094,7 @@ export type EventList = {
  * A service's evidence, as Markdown.
  */
 export type EvidenceBundle = {
-  /** Reads the person was refused; the text names them too. */
+  /** What could not be read; the text names it too. */
   errors: Status[]
   /** When it was read. */
   generatedAt: string
@@ -9446,65 +9483,13 @@ export type Files = {
 }
 
 /**
- * Limits, the same way.
- */
-export type ResourceValuesLimits = { [key: string]: string }
-
-/**
- * Requests, by resource (`cpu`, `memory`).
- */
-export type ResourceValuesRequests = { [key: string]: string }
-
-/**
- * CPU and memory requests and limits: what the container sets, and starting values for what it
- * does not.
- */
-export type ResourceValues = {
-  /** The container. */
-  container: string
-  /** Limits, the same way. */
-  limits: ResourceValuesLimits
-  /** Requests, by resource (`cpu`, `memory`). */
-  requests: ResourceValuesRequests
-}
-
-/**
- * A TCP readiness check on the port the Service sends traffic to.
- */
-export type ReadinessValues = {
-  /** The container. */
-  container: string
-  /** Seconds between checks. */
-  periodSeconds: number
-  /** The port. */
-  port: number
-}
-
-/**
- * How a gap is closed, and what it is closed on.
- *
- * A case that changes a container carries the values its plan sets. They are absent when a person
- * must choose them on the workload's page.
+ * Where a gap is closed, and on which object. It holds no value that a person would have to
+ * check: the form that it opens asks for those.
  */
 export type Fix =
   | {
-      type: "setResources"
-      /** What the plan sets. */
-      values: ResourceValues
-      /** The container's workload. */
-      workload: WorkloadRef
-    }
-  | {
-      type: "addReadinessCheck"
-      values?: ReadinessValues | null
-      /** The container's workload. */
-      workload: WorkloadRef
-    }
-  | {
       /** The id of the service that connects. */
       from: string
-      /** The policy to create. */
-      policy: KubeObject
       /** The id of the service it connects to. */
       to: string
       type: "allowConnection"
@@ -9512,9 +9497,7 @@ export type Fix =
       workload: WorkloadRef
     }
   | {
-      /** The policies to create. */
-      policies: KubeObject[]
-      type: "createPolicies"
+      type: "limitConnections"
     }
   | {
       type: "warnRestricted"
@@ -9523,13 +9506,6 @@ export type Fix =
       /** The store, by the name of its policy. */
       store: string
       type: "fenceStore"
-    }
-  | {
-      /** The component of Zeabur Catalog that runs it. */
-      component: string
-      /** The engine, as the create form names it. */
-      engine: string
-      type: "createDatabase"
     }
   | {
       /** The database's `Cluster`. */
@@ -9555,11 +9531,6 @@ export type Fix =
       /** The component's id. */
       component: string
       type: "installComponent"
-    }
-  | {
-      /** The Ingress. */
-      ingress: string
-      type: "moveToHttpRoute"
     }
   | {
       /** `Ingress` or `HTTPRoute`. */
@@ -9595,8 +9566,8 @@ export type Gap = {
   fix: Fix
   /** What is missing, in one sentence. */
   message: Message
-  /** The rule's stable id, such as `resource-limits`. */
-  rule: string
+  /** The rule that found it. */
+  rule: GapRule
   /**
    * The service it concerns, by id, when it concerns one.
    * @nullable
@@ -9609,13 +9580,36 @@ export type Gap = {
 }
 
 /**
+ * What a person avoids by acting on a gap, or that it already happened.
+ */
+export type GapGroup = (typeof GapGroup)[keyof typeof GapGroup]
+
+export const GapGroup = {
+  broken: "broken",
+  dataLoss: "dataLoss",
+  security: "security",
+} as const
+
+/**
+ * One finding, and where it is listed.
+ */
+export type ListedGap = Gap & {
+  /** What a person skips the rule for, as `Kind/name`: the service, else the object. */
+  about: string
+  /** What acting on it avoids, or `broken` when it is a problem of now. */
+  group: GapGroup
+  /** A person skipped it for the project. */
+  skipped: boolean
+}
+
+/**
  * What a project or the cluster is missing.
  */
 export type GapList = {
   /** Reads the person was refused; rules that need them did not run on their facts. */
   errors: Status[]
   /** The findings: warnings first, then by rule and subject. */
-  items: Gap[]
+  items: ListedGap[]
 }
 
 /**
@@ -11015,12 +11009,14 @@ export type ProjectWorkloads = {
   changedAt?: string | null
   /**
    * The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
-   * labels, then the shortest. A wildcard is not listed.
+   * labels, then the shortest. A wildcard is not listed. Not read: none was found, and the
+   * Ingresses or the `HTTPRoute`s could not be read.
    */
   domains: ListedProjectDomain
   /**
-   * What `health` does not count, because it could not be read: a kind of workload, the
-   * pods, the builds or the databases.
+   * What could not be read. `health` does not count it: a kind of workload, the pods, the
+   * builds or the databases. Or `domains` has only the others: the Ingresses, the
+   * `HTTPRoute`s.
    */
   errors: Status[]
   /** How many of its services and databases are healthy, rolling out, warning or failing. */
@@ -11908,7 +11904,7 @@ export type NodeService = {
  * The services on a node.
  */
 export type NodeServices = {
-  /** What else could not be read. */
+  /** What else could not be read, such as a project whose services are then missing here. */
   errors: Status[]
   /** `cluster/nodes/<node>/services`. */
   id: string
@@ -12639,7 +12635,7 @@ export type Risk = {
  * A plan: the writes it makes, as the person reviews them and as `apply` takes them back.
  */
 export type PlanResponse = Plan & {
-  /** What the workloads it creates miss: resource requests and limits, health checks. */
+  /** The databases it creates whose data goes with their container. */
   gaps?: Gap[]
   /**
    * What the plan does once applied: the pods it replaces, whether new ones fit, the data
@@ -13521,7 +13517,8 @@ export type ProjectNamespace = ProjectDetails &
     /**
      * Whether the person may adopt it or let it go: patch it, and where the admission policy
      * guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
-     * limits needs the same.
+     * limits needs the same. Nobody may adopt a namespace that never is a project, such as
+     * `kube-system`.
      */
     canAdopt: AccessReview
     /** Whether the person may patch the Namespace: change its details. */
@@ -14743,7 +14740,8 @@ export type ServiceRequestLog = {
   limit: number
   /**
    * The requests, the last to end first. Not read: `404` when there is no log store, a refusal
-   * when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+   * when the person may not read it (as in `GET …/logs/history`), else what did not answer; or
+   * why the project's Services, which tell whose requests they are, could not be read.
    */
   requests: ListedServiceRequest
   /** The log store. */
@@ -14777,7 +14775,8 @@ export type ServiceRequests = {
   /**
    * One point per step in which requests were counted, oldest first. A counted step without a
    * request has a point with 0; one that was not counted has none. Not read: `404` when there
-   * is no store, a refusal, else that it did not answer.
+   * is no store, a refusal, else that it did not answer; or why the project's Services, which
+   * tell whose requests they are, could not be read.
    */
   points: ListedRequestPoint
   /** The range. */
@@ -14829,11 +14828,13 @@ export type ServiceServer = {
 export type ServiceServers = {
   choice?: ServerChoice | null
   /**
-   * The one node that has its data, so it cannot run on another. Absent when the data can move,
-   * is on several nodes, or could not be read.
+   * The one node that has its data, so it cannot run on another. Absent when the data can move
+   * or is on several nodes, and when `errors` says that it is not known.
    * @nullable
    */
   dataOn?: string | null
+  /** What could not be read: its replicas, or the volumes that tell where its data is. */
+  errors: Status[]
   /** Its replicas tolerate every taint, so it may use every reserved node whatever the choice. */
   everywhere: boolean
   /** `projects/{project}/servers/{resource}/{name}`. */

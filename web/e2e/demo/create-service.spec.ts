@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import { hold } from "../api"
 import { expect, test } from "../fixtures"
 
 const create = "/projects/shop/create"
@@ -234,4 +235,20 @@ test("a new database is used by the services picked, and opens its own page", as
   await deploy(page, "Create")
   await expect(page).toHaveURL(/\/databases\/postgresql\/ledger/)
   await expect(page.getByRole("heading", { level: 1, name: "ledger" })).toBeVisible()
+})
+
+test("a port that arrives while the person is in its field gives way to what they type", async ({
+  page,
+}) => {
+  let read!: () => void
+  await hold(page, "inspectImage", ["shop", { image: "" }], new Promise((done) => (read = done)))
+  await page.goto(`${create}/image`)
+  await field(page, "Image").fill("ghcr.io/example/jobs:1")
+  await page.getByRole("button", { name: "More settings" }).click()
+  const port = field(page, "Port")
+  await port.click()
+  read()
+  await expect(port).toHaveValue("8080")
+  await page.keyboard.type("3000")
+  await expect(port).toHaveValue("3000")
 })

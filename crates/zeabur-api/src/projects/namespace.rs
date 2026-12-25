@@ -87,7 +87,8 @@ pub struct ProjectNamespace {
     pub can_change: AccessReview,
     /// Whether the person may adopt it or let it go: patch it, and where the admission policy
     /// guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
-    /// limits needs the same.
+    /// limits needs the same. Nobody may adopt a namespace that never is a project, such as
+    /// `kube-system`.
     pub can_adopt: AccessReview,
     /// The Pod Security level enforced in it, its `pod-security.kubernetes.io/enforce` label;
     /// absent when the label is not set, and the cluster's default applies, or names no level.
@@ -161,12 +162,18 @@ pub(crate) async fn get(
         cluster.review_access(&logs),
         cluster.review_access(&secrets),
     );
+    let adopted = metadata
+        .labels
+        .as_ref()
+        .is_some_and(|labels| labels.contains_key(LABEL_PROJECT));
+    let can_adopt = if never_a_project(&project) && !adopted {
+        AccessReview::denied()
+    } else {
+        can_adopt
+    };
     Ok(Json(ProjectNamespace {
         origin: ObjectReference::complete("v1", "Namespace", None, &project),
-        adopted: metadata
-            .labels
-            .as_ref()
-            .is_some_and(|labels| labels.contains_key(LABEL_PROJECT)),
+        adopted,
         system,
         details: ProjectDetails::from_annotations(metadata.annotations.as_ref()),
         build_limits: ProjectBuildLimits::from_annotations(metadata.annotations.as_ref()),

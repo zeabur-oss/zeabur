@@ -14,16 +14,9 @@ export const cliSentencesFile = resolve(
 
 const printed = /^sentence\.(gap\..+|diagnosis\.\w+\.(?:cause|fix)(?:\..+)?)$/
 
-const cuts = ["otherNamespaces", "outside", "published", "connections"]
-/** Every selection of `cuts`, in its order. */
-const someCuts = Array.from({ length: 2 ** cuts.length - 1 }, (_, i) =>
-  cuts.filter((_, at) => ((i + 1) >> at) & 1).join(","),
-)
-
 /** The values of `name` that change the wording of `source`: `""` for none, `","` for a list,
  * `">1"` for a number of several. */
 function deciding(source: string, name: string): string[] {
-  if (name === "cuts") return ["", ...someCuts]
   const values = [...source.matchAll(new RegExp(`p\\.${name} === "(\\w+)"`, "g"))].map(
     (m) => m[1] ?? "",
   )
@@ -61,8 +54,10 @@ function wordings(say: (p: Record<string, string>) => string): Wording[] {
       (said, name, at) => said.replaceAll(several(at), `{${name}}`),
       say(params),
     )
-    return { when, text: text.replaceAll("}, …", "}") }
+    return { when, text: text.replaceAll("}, …", "}").replaceAll("} and …", " and}") }
   })
+  if (said.some(({ text }) => text.includes("…")))
+    throw new Error(`zeaburctl can't join a list this way: ${source}`)
   return said.map(({ when, text }) => (Object.keys(when).length > 0 ? { when, text } : { text }))
 }
 

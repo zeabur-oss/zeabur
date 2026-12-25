@@ -4,7 +4,7 @@ import CaretDownIcon from "~icons/ph/caret-down"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import SquaresFourIcon from "~icons/ph/squares-four"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { nodesQuery, upgradesQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { NothingFound } from "@/components/empty-page"
@@ -52,7 +52,7 @@ export function ServersSection() {
     >
       {nodes.isPending ? (
         <LoadingRows label={t("common.loading")} rows={2} />
-      ) : nodes.isError ? (
+      ) : isUnread(nodes) ? (
         <NotListed error={nodes.error} what={t("cluster.whatNodes")} resource="nodes" />
       ) : (
         <Servers data={nodes.data} />

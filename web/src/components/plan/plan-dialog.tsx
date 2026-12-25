@@ -133,6 +133,20 @@ function RefusedPlan({
 const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
   warnings.flatMap((w) => (w.type === "claimDataMayBeLost" ? [w.claim] : []))
 
+/** The rows of the ask's own summary. */
+function AskedRows({ ask, plan }: { ask: PlanAsk; plan: Schemas.PlanResponse }) {
+  const asked = ask.summary?.rows ?? []
+  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
+  if (rows.length === 0) return null
+  return (
+    <Card variant="list">
+      {rows.map(({ title, hint }) => (
+        <GroupRow key={title} title={title} sub={hint} />
+      ))}
+    </Card>
+  )
+}
+
 function PlanSays({
   project,
   ask,
@@ -160,18 +174,13 @@ function PlanSays({
         alerted={!grouped && !description.risk && plan.risk.level === "high"}
       />
     )
-  const asked = ask.summary?.rows ?? []
-  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
+  const losses = <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
+  const first = losesData(plan)
   return (
     <div className="flex flex-col gap-4 empty:hidden">
-      {rows.length > 0 ? (
-        <Card variant="list">
-          {rows.map(({ title, hint }) => (
-            <GroupRow key={title} title={title} sub={hint} />
-          ))}
-        </Card>
-      ) : null}
-      <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
+      {first ? losses : null}
+      <AskedRows ask={ask} plan={plan} />
+      {first ? null : losses}
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )
@@ -232,7 +241,7 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
     : {}
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const confirmation = useConfirmation(project, ask)
+  const confirmation = useConfirmation(project, ask, plan.data)
 
   const confirm = () => {
     const reviewed = plan.data
@@ -318,7 +327,7 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
   const action = (
     <ApplyButton
       plan={plan}
-      high={level === "high" && !ask.summary?.rows}
+      high={confirmation.high}
       unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
@@ -327,13 +336,23 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
   return { compact: light || !!intro, title, intro, cancel, conclusion, content, action }
 }
 
-/** What the person does before the plan can be applied: the ask's tick, else the name to type. */
-function useConfirmation(project: string, ask: PlanAsk) {
+/** Whether the plan loses data that is more than scratch space. */
+const losesData = ({ preview }: Schemas.PlanResponse) =>
+  preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
+
+/** What the person does before the plan can be applied: the ask's tick, else the name to type. An
+ * ask with its own summary and no tick gets one when its plan loses data. */
+function useConfirmation(project: string, ask: PlanAsk, plan?: Schemas.PlanResponse) {
+  const t = useT()
   const [ticked, setTicked] = useState(false)
   const [typed, setTyped] = useState("")
-  const { tick } = ask
+  const summed = !!ask.summary?.rows
+  const unsaid = summed && !ask.tick && !!plan && losesData(plan)
+  const high = unsaid || (!summed && plan?.risk.level === "high")
+  const tick = unsaid ? () => t("plan.loss.understood") : ask.tick
   if (tick)
     return {
+      high,
       missing: !ticked,
       field: (plan: Schemas.PlanResponse) => (
         <label className="mt-4 flex items-start gap-2.5 type-body text-main">
@@ -344,6 +363,7 @@ function useConfirmation(project: string, ask: PlanAsk) {
     }
   const name = typedName(ask.changes, project)
   return {
+    high,
     missing: awaitsName(ask.changes, typed, project),
     field: () =>
       name === undefined ? null : <TypeName name={name} typed={typed} onType={setTyped} />,
@@ -843,6 +863,15 @@ function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
   return { text: warningSentence(t, warning), names: cut ? all : undefined }
 }
 
+type UnreadWarning = Extract<
+  Schemas.PlanWarning,
+  { type: "nodeCapacityUnknown" | "networkPolicyUnknown" }
+>
+
+/** Part of the plan was not decided, because what decides it could not be read. */
+const isUnread = (warning: Schemas.PlanWarning): warning is UnreadWarning =>
+  warning.type === "nodeCapacityUnknown" || warning.type === "networkPolicyUnknown"
+
 function warningText(
   t: Translate,
   warning: Exclude<
@@ -851,6 +880,7 @@ function warningText(
   >,
 ): Said {
   if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
+  if (isUnread(warning)) return { text: t(`warn.${warning.type}`), health: "warn" }
   switch (warning.type) {
     case "deletesDependents":
       return namedText(
@@ -876,8 +906,6 @@ function warningText(
         warning.rights.map((r) => `${r.verb} ${r.group ? `${r.resource}.${r.group}` : r.resource}`),
         (list) => t("warn.rightsMissing", list),
       )
-    case "nodeCapacityUnknown":
-      return { text: t("warn.nodeCapacityUnknown"), health: "warn" }
     default:
       return { text: warningSentence(t, warning), health: healthOf(warning) }
   }
@@ -934,7 +962,7 @@ function warningSentence(
         | "recreated"
         | "deletesProject"
         | "removesFinalizers"
-        | "nodeCapacityUnknown"
+        | UnreadWarning["type"]
     }
   >,
 ): string {

@@ -2,6 +2,7 @@
 import * as z from "zod/mini"
 
 import type { Schemas } from "@/api/client"
+import { joinWords, splitWords } from "@/lib/shell-words"
 
 export const probeKinds = ["readiness", "liveness", "startup"] as const
 export type ProbeKind = (typeof probeKinds)[number]
@@ -10,10 +11,15 @@ export interface ProbeValues {
   handler: Schemas.ProbeHandler | "none"
   path: string
   port: string
+  /** One line, with shell quotes around an argument that has spaces. */
   command: string
   periodSeconds: string
   failureThreshold: string
 }
+
+/** What Kubernetes takes for an unset timing
+ * (https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes). */
+export const probeDefaults = { periodSeconds: "10", failureThreshold: "3" }
 
 const port = z.optional(z.union([z.string(), z.number()]))
 const probe = z.object({
@@ -48,22 +54,25 @@ const none: ProbeValues = {
 
 const text = (value: string | number | undefined) => (value === undefined ? "" : String(value))
 
-/** The check of `container` in a release's pod template; `undefined` when it cannot be read. */
+/** The check of `container` in a pod template, of its only one when left out; `undefined` when it
+ * cannot be read. */
 export function templateProbe(
   release: unknown,
-  container: string,
+  container: string | undefined,
   kind: ProbeKind,
 ): ProbeValues | undefined {
   const parsed = template.safeParse(release)
   if (!parsed.success) return undefined
-  const found = parsed.data.spec.containers.find((c) => c.name === container)?.[`${kind}Probe`]
+  const found = parsed.data.spec.containers.find(
+    (c) => container === undefined || c.name === container,
+  )?.[`${kind}Probe`]
   if (!found) return none
   const { httpGet, tcpSocket, exec, grpc } = found
   return {
     handler: httpGet ? "HTTPGet" : tcpSocket ? "TCPSocket" : exec ? "Exec" : grpc ? "GRPC" : "none",
     path: httpGet?.path ?? "",
     port: text((httpGet ?? tcpSocket ?? grpc)?.port),
-    command: exec?.command?.join(" ") ?? "",
+    command: joinWords(exec?.command ?? []),
     periodSeconds: text(found.periodSeconds),
     failureThreshold: text(found.failureThreshold),
   }
@@ -101,23 +110,56 @@ const optional = (value: string) => value.trim() === "" || whole(value)
 
 export function probeProblems(values: ProbeValues) {
   const { handler, port, command, periodSeconds, failureThreshold } = values
+  const words = splitWords(command)
   return {
     port: handler !== "none" && handler !== "Exec" && !whole(port),
-    command: handler === "Exec" && command.trim() === "",
+    command:
+      handler === "Exec" && (words ? !words[0] && ("missing" as const) : ("unclosed" as const)),
     periodSeconds: handler !== "none" && !optional(periodSeconds),
     failureThreshold: handler !== "none" && !optional(failureThreshold),
   }
 }
 
-export function probeRequest(value: ProbeValues): Schemas.ProbeRequest | null {
-  if (value.handler === "none") return null
-  const number = (typed: string) => (typed.trim() === "" ? undefined : Number(typed))
-  return {
-    handler: value.handler,
-    path: value.handler === "HTTPGet" ? value.path || "/" : undefined,
-    port: value.handler === "Exec" ? undefined : number(value.port),
-    command: value.handler === "Exec" ? value.command.trim().split(/\s+/) : undefined,
-    periodSeconds: number(value.periodSeconds),
-    failureThreshold: number(value.failureThreshold),
+const changed = (before: ProbeValues, after: ProbeValues, key: keyof ProbeValues) =>
+  after[key].trim() !== before[key].trim()
+
+/** What the edit says of how the check is made: all of it for a new handler. */
+function handlerEdit(
+  before: ProbeValues,
+  after: ProbeValues,
+  handler: Schemas.ProbeHandler,
+): Schemas.ProbeRequest {
+  const other = handler !== before.handler
+  const edited = (key: keyof ProbeValues) => other || changed(before, after, key)
+  const set: Schemas.ProbeRequest = other ? { handler } : {}
+  if (handler === "Exec") {
+    if (edited("command")) set.command = splitWords(after.command)
+    return set
   }
+  if (edited("port")) set.port = Number(after.port)
+  if (handler === "HTTPGet" && edited("path")) set.path = after.path.trim() || "/"
+  return set
+}
+
+/** The timings that changed; a cleared one goes back to its default. */
+function timingEdit(before: ProbeValues, after: ProbeValues): Schemas.ProbeRequest {
+  const set: Schemas.ProbeRequest = {}
+  for (const key of ["periodSeconds", "failureThreshold"] as const)
+    if (changed(before, after, key)) set[key] = Number(after[key].trim() || probeDefaults[key])
+  return set
+}
+
+/** The edit from `before` to `after`, with only the fields that changed: `set` is `null` for a
+ * check that is turned off. `undefined` when nothing changed. */
+export function probeEdit(
+  before: ProbeValues,
+  after: ProbeValues,
+): { set: Schemas.ProbeRequest | null } | undefined {
+  const { handler } = after
+  if (handler === "none") return before.handler === "none" ? undefined : { set: null }
+  const set = {
+    ...handlerEdit(before, after, handler),
+    ...timingEdit(before, after),
+  }
+  return Object.keys(set).length > 0 ? { set } : undefined
 }

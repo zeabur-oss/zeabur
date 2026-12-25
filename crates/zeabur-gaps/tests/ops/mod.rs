@@ -163,8 +163,6 @@ struct RulesParams {
     /// The ids of the rules to run.
     rules: Vec<String>,
     #[serde(default)]
-    retired_ingress_classes: Vec<String>,
-    #[serde(default)]
     gateways: Listed<Vec<GatewayParam>>,
     #[serde(default = "readable")]
     services_readable: bool,
@@ -179,7 +177,7 @@ impl FixtureOp for Rules {
         let project = project(&read.snapshot);
         let mut rules: Vec<&dyn Rule> = Vec::new();
         for rule in BUILTIN.iter().copied() {
-            if params.rules.iter().any(|id| id == rule.id()) {
+            if params.rules.iter().any(|id| id == rule.id().as_str()) {
                 rules.push(rule);
             }
         }
@@ -201,7 +199,6 @@ impl FixtureOp for Rules {
             }
         };
         let cluster = ClusterTraits {
-            retired_ingress_classes: params.retired_ingress_classes.into_iter().collect(),
             gateways,
             ..ClusterTraits::default()
         };

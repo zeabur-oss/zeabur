@@ -1,6 +1,7 @@
 {{- if .Values.memberRoles.enabled }}
 # A Developer may patch their project's Namespace (files/member-roles.yaml), and RBAC cannot narrow
-# that to some fields. This keeps such a patch to the project's details: labels select the
+# that to some fields. This keeps such a patch to the project's details and the suggestions it
+# skips: labels select the
 # namespace for Pod Security admission (a Developer must not set `privileged`) and for
 # NetworkPolicies, and Zeabur's project label is what adopting writes.
 #
@@ -32,7 +33,7 @@ spec:
         !authorizer.group('').resource('namespaces').check('update').allowed()
   variables:
     - name: details
-      expression: "['zeabur.com/display-name', 'zeabur.com/description', 'zeabur.com/icon']"
+      expression: "['zeabur.com/display-name', 'zeabur.com/description', 'zeabur.com/icon', 'zeabur.com/skipped-suggestions']"
     - name: before
       expression: "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
     - name: after
@@ -52,7 +53,7 @@ spec:
       reason: Forbidden
       message: >-
         Only an admin can change the namespace's annotations other than the project's name,
-        description and icon.
+        description, icon and skipped suggestions.
     - expression: >-
         (has(object.metadata.finalizers) ? object.metadata.finalizers : []) ==
         (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []) &&

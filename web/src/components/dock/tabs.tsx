@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 
-import { isStatus } from "@/api/client"
+import { isStatus, isUnread } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { clusterToolsQuery, deleteClusterTools } from "@/api/cluster-tools"
 import { databasesQuery, debugQuery, projectQuery, refresh, toolsQuery } from "@/api/queries"
@@ -43,7 +43,7 @@ function ServiceShell({ tab, shown, focus }: ShellTabProps) {
     (s) => s.kind === tab.service.kind && s.name === tab.service.name,
   )
   if (view.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
-  if (view.isError) return <Problem error={view.error} />
+  if (isUnread(view)) return <Problem error={view.error} />
   if (!service) return <NoPod gone />
   return (
     <PodShell
@@ -64,7 +64,7 @@ function DatabaseShell({ tab, shown, focus }: ShellTabProps) {
     (d) => databaseKind(d) === tab.database?.engine && d.name === tab.database.name,
   )
   if (query.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
-  if (query.isError) return <Problem error={query.error} />
+  if (isUnread(query)) return <Problem error={query.error} />
   if (!database) return <NoPod gone />
   const server = serverContainer[database.engine]
   return (
@@ -330,7 +330,7 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
   }, [tab.asked, data])
 
   if (tools.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
-  if (tools.isError)
+  if (isUnread(tools))
     return (
       <Problem
         error={tools.error}

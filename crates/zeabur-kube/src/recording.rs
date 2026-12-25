@@ -2,7 +2,7 @@
 //!
 //! The cost runs use it, and so do tests that must show a meaningful call was made or left out. It
 //! can also lose the answer to the writes of one object, for tests of a write whose outcome is
-//! unknown.
+//! unknown, and hold them back, for tests of what happens while an apply runs.
 //!
 //! The log names semantic calls (`namespace_objects shop`), not HTTP requests. One call can send
 //! several requests and another none; the cost run counts the requests where the server sees them.
@@ -20,6 +20,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     reason = "the cluster port carries objects of any kind as on the wire"
 )]
 use kube::api::DynamicObject;
+use tokio::sync::Semaphore;
 use zeabur_core::problem::Denied;
 use zeabur_model::table::Table;
 
@@ -36,6 +37,7 @@ pub struct Recording<C> {
     inner: C,
     calls: Arc<Mutex<Vec<String>>>,
     lost: Option<String>,
+    held: Option<(String, Arc<Semaphore>)>,
 }
 
 impl<C> Recording<C> {
@@ -45,6 +47,7 @@ impl<C> Recording<C> {
             inner,
             calls: Arc::default(),
             lost: None,
+            held: None,
         }
     }
 
@@ -54,6 +57,16 @@ impl<C> Recording<C> {
     pub fn losing_answers_to(self, name: &str) -> Self {
         Self {
             lost: Some(name.to_owned()),
+            ..self
+        }
+    }
+
+    /// Sends each write (not a dry run) of the object `name` on only once `gate` has a permit for
+    /// it.
+    #[must_use]
+    pub fn holding_writes_of(self, name: &str, gate: &Arc<Semaphore>) -> Self {
+        Self {
+            held: Some((name.to_owned(), Arc::clone(gate))),
             ..self
         }
     }
@@ -355,11 +368,25 @@ impl<C: Cluster> Cluster for Recording<C> {
 
     fn write<'a>(&'a self, request: &'a WriteRequest) -> Answer<'a, Written> {
         self.note(format!("write {}", request.target.name));
-        if request.dry_run || self.lost.as_deref() != Some(request.target.name.as_str()) {
+        if request.dry_run {
             return self.inner.write(request);
         }
+        let name = request.target.name.as_str();
+        let lost = self.lost.as_deref() == Some(name);
         Box::pin(async move {
-            self.inner.write(request).await?;
+            if let Some((held, gate)) = &self.held
+                && held == name
+            {
+                let permit = gate
+                    .acquire()
+                    .await
+                    .map_err(|e| ClusterError::Transport(e.to_string()))?;
+                permit.forget();
+            }
+            let answer = self.inner.write(request).await?;
+            if !lost {
+                return Ok(answer);
+            }
             Err(ClusterError::Transport(
                 "the connection closed before the answer".to_owned(),
             ))

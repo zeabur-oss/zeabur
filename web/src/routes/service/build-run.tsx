@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useParams } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { toProblem } from "@/api/client"
+import { toProblem, isUnread } from "@/api/client"
 import { logsQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { RunPhases } from "@/components/build-phases"
@@ -247,7 +247,7 @@ function PodLogs({
       ) : null}
       {logs.isPending ? (
         <Skeleton variant="card" className="h-40 w-full" />
-      ) : logs.isError ? (
+      ) : isUnread(logs) ? (
         toProblem(logs.error).unavailableLog ? (
           <p className="text-sm text-secondary">{t("builds.noLogsYet")}</p>
         ) : (

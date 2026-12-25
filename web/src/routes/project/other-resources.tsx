@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { placementQuery } from "@/api/queries"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Problem } from "@/components/problem"
@@ -37,7 +37,7 @@ export function OtherResources({
       {t("common.retry")}
     </Button>
   )
-  const warning = query.isError ? (
+  const warning = isUnread(query) ? (
     <Problem error={query.error} action={retry} />
   ) : placement?.errors.length ? (
     <div role="alert" className="flex flex-col items-start gap-2 text-sm">

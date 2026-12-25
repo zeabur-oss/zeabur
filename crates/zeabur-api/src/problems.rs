@@ -21,7 +21,7 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
-use zeabur_core::problem::{Denied, Kind, Status};
+use zeabur_core::problem::{Denied, Kind, Status, StatusDetails};
 use zeabur_gaps::{Reach, Resolved};
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
@@ -298,6 +298,7 @@ pub(crate) async fn cluster(
     let Reads {
         read,
         mut unchecked,
+        ..
     } = reads;
     let (mut items, addresses) = of_projects(&state, cluster.as_ref(), &read, &mut errors).await?;
     for (read, addresses) in read.iter().zip(addresses) {
@@ -334,6 +335,8 @@ pub(crate) struct Reads {
     pub(crate) read: Vec<Arc<ProjectRead>>,
     /// The projects not read, or not all of them.
     unchecked: Vec<String>,
+    /// Why the projects that are not in `read` were not read.
+    pub(crate) errors: Vec<Status>,
 }
 
 /// Reads every project among `namespaces`. One the person has no right to is left out.
@@ -363,6 +366,7 @@ pub(crate) async fn read_projects(
     let mut out = Reads {
         read: Vec::new(),
         unchecked: Vec::new(),
+        errors: Vec::new(),
     };
     for (name, answer) in answers {
         match answer {
@@ -373,7 +377,15 @@ pub(crate) async fn read_projects(
                 out.read.push(read);
             }
             Err(error) if error.0.kind == Kind::Forbidden => {}
-            Err(_) => out.unchecked.push(name),
+            Err(error) => {
+                out.errors
+                    .push(error.0.to_status().with_details(StatusDetails {
+                        kind: "namespaces".to_owned(),
+                        name: name.clone(),
+                        ..StatusDetails::default()
+                    }));
+                out.unchecked.push(name);
+            }
         }
     }
     out

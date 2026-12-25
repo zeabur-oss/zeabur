@@ -136,10 +136,6 @@ pub enum Kind {
     /// [rfc9110]: https://www.rfc-editor.org/rfc/rfc9110
     /// [rfc9457]: https://www.rfc-editor.org/rfc/rfc9457
     Managed,
-    /// The token of a plan was presented after its lifetime: the plan has to be made again.
-    /// Zeabur's own refinement of [`Kind::BadRequest`], with the same `400`, so a client can tell
-    /// it from a malformed or altered token by the type instead of the wording of `detail`.
-    PlanExpired,
     /// The namespace is one Kubernetes keeps for itself (`kube-` prefix) and cannot be adopted
     /// as a project. Zeabur's own refusal, before kube-apiserver is asked: `422`, since the
     /// request is well-formed but its instructions cannot be carried out (RFC 9110, §15.5.21)
@@ -176,7 +172,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order they were added.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 20] = [
         Self::BadRequest,
         Self::Unauthenticated,
         Self::Forbidden,
@@ -187,7 +183,6 @@ impl Kind {
         Self::Unavailable,
         Self::Internal,
         Self::Managed,
-        Self::PlanExpired,
         Self::SystemNamespace,
         Self::SignedOut,
         Self::LogUnavailable,
@@ -204,7 +199,7 @@ impl Kind {
     #[must_use]
     pub const fn status(self) -> u16 {
         match self {
-            Self::BadRequest | Self::PlanExpired => 400,
+            Self::BadRequest => 400,
             Self::Unauthenticated | Self::SignedOut => 401,
             Self::Forbidden | Self::QuotaExceeded | Self::PolicyDenied => 403,
             Self::NotFound | Self::LogUnavailable => 404,
@@ -242,7 +237,6 @@ impl Kind {
             Self::Expired => "/problems/expired",
             Self::Changed => "/problems/changed",
             Self::Managed => "/problems/managed",
-            Self::PlanExpired => "/problems/plan-expired",
             Self::SystemNamespace => "/problems/system-namespace",
             Self::Invalid => "/problems/invalid",
             Self::Refused => "/problems/refused",
@@ -271,7 +265,6 @@ impl Kind {
             Self::Expired => "What was asked for has expired",
             Self::Changed => "It changed after you reviewed it",
             Self::Managed => "Another tool manages it",
-            Self::PlanExpired => "The plan expired",
             Self::SystemNamespace => "This namespace is reserved",
             Self::Invalid => "The cluster rejected the change",
             Self::Refused => "Zeabur cannot make this change",
@@ -309,7 +302,6 @@ impl Kind {
                 "Change it where the managing tool reads it, such as Helm values or a Git \
                  repository. Restarting still works here."
             }
-            Self::PlanExpired => "Make the plan again.",
             Self::SystemNamespace => "Adopt a namespace of your own instead.",
             Self::Invalid => "Correct the fields the cluster names in the details, then try again.",
             Self::Refused => "Change what the details name, then try again.",
@@ -630,10 +622,8 @@ impl Problem {
                 "The cluster could not complete the request about {what}: {}",
                 status.message
             ),
-            // Nor with a plan's expiry, a system namespace's refusal or a missing log, which are
-            // Zeabur's.
+            // Nor with a system namespace's refusal or a missing log, which are Zeabur's.
             Kind::BadRequest
-            | Kind::PlanExpired
             | Kind::SystemNamespace
             | Kind::Refused
             | Kind::LogUnavailable
@@ -762,15 +752,6 @@ mod tests {
     }
 
     #[test]
-    fn an_expired_plan_has_its_own_type_on_a_400() {
-        let json =
-            serde_json::to_value(Problem::new(Kind::PlanExpired, "the plan expired")).unwrap();
-        assert_eq!(json["type"], "/problems/plan-expired");
-        assert_eq!(json["kind"], "plan-expired");
-        assert_eq!(json["status"], 400);
-    }
-
-    #[test]
     fn retry_after_is_kube_apiservers_hint_on_429_and_503_only() {
         let busy = status(429, "TooManyRequests").with_details(StatusDetails {
             retry_after_seconds: Some(3),
@@ -875,17 +856,16 @@ mod tests {
             Kind::Unavailable => 7,
             Kind::Internal => 8,
             Kind::Managed => 9,
-            Kind::PlanExpired => 10,
-            Kind::SystemNamespace => 11,
-            Kind::SignedOut => 12,
-            Kind::LogUnavailable => 13,
-            Kind::QuotaExceeded => 14,
-            Kind::PolicyDenied => 15,
-            Kind::AlreadyExists => 16,
-            Kind::Expired => 17,
-            Kind::Changed => 18,
-            Kind::ClusterError => 19,
-            Kind::Refused => 20,
+            Kind::SystemNamespace => 10,
+            Kind::SignedOut => 11,
+            Kind::LogUnavailable => 12,
+            Kind::QuotaExceeded => 13,
+            Kind::PolicyDenied => 14,
+            Kind::AlreadyExists => 15,
+            Kind::Expired => 16,
+            Kind::Changed => 17,
+            Kind::ClusterError => 18,
+            Kind::Refused => 19,
             // Read only, never sent, so not in `Kind::ALL`.
             Kind::Unknown => usize::MAX,
         }
@@ -906,7 +886,6 @@ mod tests {
             assert_eq!(position(kind), index, "{kind:?}");
             let expected = match kind {
                 Kind::Managed | Kind::AlreadyExists | Kind::Changed => Kind::Conflict,
-                Kind::PlanExpired => Kind::BadRequest,
                 Kind::SystemNamespace | Kind::Refused => Kind::Invalid,
                 Kind::SignedOut => Kind::Unauthenticated,
                 Kind::QuotaExceeded | Kind::PolicyDenied => Kind::Forbidden,

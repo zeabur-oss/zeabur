@@ -40,7 +40,7 @@ Zeabur OSS works out which services are affected by matching Ingresses, nodes, a
 
 ## What is wrong with a service
 
-**Overview** starts with the service's state and since when. When something is wrong, it gives the cause in one line, how often the service restarted, and a button for the next step, such as **View logs** or **Change memory**. **Why and what to do** opens the rest. Expand **Evidence** there to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text.
+**Overview** starts with the service's state and since when. When something is wrong, it gives the cause in one line, how often the service restarted, and a button for the next step, such as **View logs** or **Change memory**. **Why and what to do** opens the rest. Expand **Evidence** there to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text. Variable values in the settings are hidden. Logs are copied as they are, so check them before you paste.
 
 When no cause is found yet, **Overview** says so. If something changed in the hour before the service started to fail, it shows that change, and **Roll back** undoes a deployment. **See the diagnosis** lists the changes before the failure and what was checked: the logs, the settings the app reads, its memory and its server. A listed change came before the failure, but it may not be the cause.
 
@@ -78,21 +78,23 @@ kubectl -n shop get events --field-selector involvedObject.name=<replica-name>
 
 In `describe`, `Last State` has the reason and exit code from the previous termination, and `Events` has the scheduling and image-pull messages.
 
-## Missing settings
+## Suggestions
 
-**Missing setup**, opened with **View suggestions** under **Needs attention** on the project page, and shown on **Cluster** → **Overview**, lists settings that haven't failed yet but are likely to. Each item is marked **Warning** (it can cause downtime or data loss) or **Advice**, with a link to the docs it is based on, and a **Fix**, **Install**, or **Set up backups** button. For example:
+**View suggestions**, under **Needs attention** on the project page, opens what can cause a loss later although the services work now. One row covers every service it is about:
 
-- A container has no reserved CPU and memory, or no memory maximum.
-- The service has no traffic check. "Running" only means the container has started.
-- Data is written inside the container, with no disk mounted, so a redeploy deletes it.
-- A disk has no backup.
-- The project has no connection rules, so every service can connect to every other service.
-- A route points to a Service that doesn't exist, or the cluster still uses an Ingress controller that is no longer maintained.
+- A database or disk has no backup, or a database writes its data inside the container and a redeploy deletes it.
+- No rule limits who can connect to the project's services, or the services aren't checked for excess permissions.
 
-These rules are Zeabur OSS's own checks. kubectl has no matching command. You can check individual items yourself, for example which containers have no memory maximum:
+The button of a row opens the setting where you change it, the list of what was found, or the change for you to review. Zeabur OSS fills in no settings for you.
+
+To leave out a suggestion that doesn't apply, choose **Skip** in its menu. It then stays under **Skipped** for everyone in the project until someone chooses **Restore**. A new service with the same problem is still listed. The Namespace keeps the choice in the annotation `zeabur.com/skipped-suggestions`.
+
+What is already broken, such as a route to a Service that doesn't exist, is under **Needs attention** and can't be skipped. **Cluster** → **Overview** lists what the whole cluster is missing under **Suggestions**.
+
+These rules are Zeabur OSS's own checks. kubectl has no matching command. You can check individual items yourself, for example which rules limit connections:
 
 ```sh
-kubectl -n shop get deploy -o custom-columns=NAME:.metadata.name,MEMORY:.spec.template.spec.containers[*].resources.limits.memory
+kubectl -n shop get networkpolicy
 ```
 
 ## Needs attention on the cluster

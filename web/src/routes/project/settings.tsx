@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, Navigate, useLocation } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { unreadWhy, isStatus, type Schemas, isUnread } from "@/api/client"
 import { namespaceQuery, projectQuery } from "@/api/queries"
 import { membersQuery } from "@/api/members"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
@@ -42,7 +42,7 @@ export function ProjectSettingsPage() {
       <PageHeader title={t("project.entry.settings")} />
       {namespace.isPending ? (
         <LoadingRows label={t("common.loading")} rows={4} />
-      ) : namespace.isError ? (
+      ) : isUnread(namespace) ? (
         <Problem error={namespace.error} />
       ) : data ? (
         <ProjectSettings namespace={data} />
@@ -58,7 +58,7 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
   const readOnly = !mayChange(namespace)
   const notifications = useAnchor<HTMLDivElement>("project-notifications")
   // A build that ran out of memory links to the limits themselves.
-  const buildsAsked = useLocation({ select: (l) => l.hash === "builds" })
+  const asked = useLocation({ select: (l) => l.hash })
   return (
     <>
       {readOnly ? <ReadOnlyNote namespace={namespace} /> : null}
@@ -68,11 +68,11 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
         <Notifications project={project} title={t("projectSettings.notify")} />
       </div>
       <SettingsGroup title={t("projectSettings.advanced")}>
-        <ConnectionsRow project={project} />
+        <ConnectionsRow project={project} asked={asked === "connections"} />
         <EditRow
           title={t("projectSettings.build")}
           sub={buildText(t, namespace)}
-          asked={buildsAsked}
+          asked={asked === "builds"}
         >
           {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
         </EditRow>
@@ -114,7 +114,9 @@ function ReadOnlyNote({ namespace }: { namespace: Schemas.ProjectNamespace }) {
 /** Who can open the project. Nothing for a person who may not read the members, and nothing without
  * Zeabur Identity, which keeps them. */
 function Members({ project }: { project: string }) {
-  const { data, error } = useQuery(membersQuery)
+  const members = useQuery(membersQuery)
+  const { data } = members
+  const error = unreadWhy(members)
   if (isStatus(error, 403) || isRefused(unreadError(data?.items))) return null
   if (error) return <MembersCard project={project} />
   return data?.installed ? <MembersCard project={project} data={data} /> : null
@@ -155,12 +157,12 @@ function MembersCard({ project, data }: { project: string; data?: Schemas.Member
   )
 }
 
-function ConnectionsRow({ project }: { project: string }) {
+function ConnectionsRow({ project, asked }: { project: string; asked: boolean }) {
   const t = useT()
   const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy
   if (!reach) return null
   return (
-    <EditRow title={t("projectSettings.reach")} sub={reachText(t, reachOf(reach))}>
+    <EditRow title={t("projectSettings.reach")} sub={reachText(t, reachOf(reach))} asked={asked}>
       {(close) => <ReachDrawer project={project} reach={reach} onClose={close} />}
     </EditRow>
   )

@@ -20,6 +20,7 @@
 //! of. A plan's YAML never holds a secret.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use axum::extract::State;
 use base64::Engine as _;
@@ -996,7 +997,7 @@ fn out_of_scope(
 
 async fn apply_in(
     state: &AppState,
-    cluster: &dyn Cluster,
+    cluster: &Arc<dyn Cluster>,
     namespace: &str,
     apply: NotificationsApply,
 ) -> Result<NotificationsApplied, ApiError> {
@@ -1052,7 +1053,7 @@ pub(crate) async fn project_apply(
     Path(project): Path<String>,
     Json(request): Json<NotificationsApply>,
 ) -> Result<Json<NotificationsApplied>, ApiError> {
-    apply_in(&state, cluster.as_ref(), &project, request)
+    apply_in(&state, &cluster, &project, request)
         .await
         .map(Json)
 }
@@ -1095,7 +1096,7 @@ pub(crate) async fn cluster_apply(
     Person(cluster): Person,
     Json(request): Json<NotificationsApply>,
 ) -> Result<Json<NotificationsApplied>, ApiError> {
-    apply_in(&state, cluster.as_ref(), am::CLUSTER_NAMESPACE, request)
+    apply_in(&state, &cluster, am::CLUSTER_NAMESPACE, request)
         .await
         .map(Json)
 }
