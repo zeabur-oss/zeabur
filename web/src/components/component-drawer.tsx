@@ -8,7 +8,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import { isStatus, type Schemas } from "@/api/client"
 import { componentPlanQuery } from "@/api/queries"
 import { planComponent } from "@/api/zeabur"
-import { partNames, useComponentEntries } from "@/components/component-entries"
+import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { ComponentFacts, ManagedElsewhere } from "@/components/component-facts"
 import {
   isFieldRefused,
@@ -16,8 +16,7 @@ import {
   MainInputs,
   OtherInputs,
 } from "@/components/component-inputs"
-import { useComponentLoss, useComponentTitle } from "@/components/component-names"
-import { Conflicts, Failures, LogsLink, Warnings } from "@/components/component-notices"
+import { Conflicts, Failures, LogsLink, NotReady, Warnings } from "@/components/component-notices"
 import { Leftovers, RemovalDialog } from "@/components/component-removal"
 import { ComponentSteps } from "@/components/component-steps"
 import { ComponentUsers } from "@/components/component-users"
@@ -28,7 +27,7 @@ import { Problem } from "@/components/problem"
 import { Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { VulnerableServices } from "@/components/vulnerable-services"
-import { useI18n, useT } from "@/i18n"
+import { useT } from "@/i18n"
 import { dismissInstall, type Install, installOf, installs, startInstall } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
 import { type ComponentEntry, notHere } from "@/model/component-list"
@@ -137,7 +136,7 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
     onSuccess: (next, request) => {
       setChecked({ plan: next, takeOver: request.takeOver })
       if (!needsDecision(next, plan))
-        startInstall({ id, name, action: "install", ...request }, next.catalogVersion)
+        startInstall({ id, name, action: "install", ...request }, next)
     },
   })
   /** Plans with the values as they are, and starts when the plan asks for nothing new. */
@@ -186,14 +185,13 @@ function Opened({
   entries: ComponentEntry[]
   onClose: () => void
 }) {
-  const titleOf = useComponentTitle()
   const { component, installed } = entry
   const manageable = !notHere(entry) && buttonOf(installed?.installation) !== undefined
   const install = useInstall(entry, manageable)
   const { plan, draft, tried } = install
   const [other, setOther] = useState(false)
   const [removing, setRemoving] = useState(false)
-  const title = titleOf(component)
+  const title = component.displayName
   if (plan && other)
     return (
       <OtherSettings
@@ -231,7 +229,6 @@ function Opened({
         <Body
           entry={entry}
           install={install}
-          parts={partNames(entries, component.id)}
           nameOf={(id) => entries.find((e) => e.component.id === id)?.component.displayName ?? id}
           onOther={() => setOther(true)}
         />
@@ -246,13 +243,11 @@ function Opened({
 function Body({
   entry,
   install,
-  parts,
   nameOf,
   onOther,
 }: {
   entry: ComponentEntry
   install: Installing
-  parts: string[]
   nameOf: (id: string) => string
   onOther: () => void
 }) {
@@ -268,7 +263,7 @@ function Body({
       ) : null}
       <Settings install={install} fresh={!installation} nameOf={nameOf} />
       {installation ? <InUse id={component.id} /> : null}
-      <ComponentFacts entry={entry} parts={parts} />
+      <ComponentFacts entry={entry} />
       <div className="flex flex-wrap gap-2">
         <a
           href={component.homepage}
@@ -317,7 +312,7 @@ function InPlace({
 
 /** What is wrong, under way or to decide; nothing for a component that is fine. */
 function Standing({
-  entry: { component, installed },
+  entry: { installed },
   install: { job, plan, error },
 }: {
   entry: ComponentEntry
@@ -327,7 +322,7 @@ function Standing({
     <>
       {error ? <Problem error={error} /> : null}
       <Progress job={job} checked={plan} />
-      {installed?.word === "down" ? <Down id={component.id} down={installed.down} /> : null}
+      {installed?.word === "down" ? <Down workload={installed.down} /> : null}
       {plan && !job?.running ? (
         <Conflicts writes={conflictsOf(plan)} optional={Boolean(installed?.installation)} />
       ) : null}
@@ -335,11 +330,13 @@ function Standing({
   )
 }
 
-function Purpose({ component: { summary, unsupported } }: { component: Schemas.Component }) {
-  const { t, locale } = useI18n()
+function Purpose({ component }: { component: Schemas.Component }) {
+  const t = useT()
+  const summary = useSummaryOf()(component)
+  const { unsupported } = component
   return (
     <div className="flex flex-col gap-2 type-body text-pretty">
-      <p className="text-main">{summary[locale] ?? summary.en}</p>
+      <p className="text-main">{summary}</p>
       {unsupported ? (
         <p className="text-secondary">{t(`components.unsupported.${unsupported}`)}</p>
       ) : null}
@@ -401,17 +398,20 @@ function Progress({ job, checked }: { job: Install | undefined; checked: Plan | 
   )
 }
 
-function Down({ id, down }: { id: string; down: Schemas.ObjectReference | undefined }) {
+function Down({ workload }: { workload: Schemas.ObjectReference | undefined }) {
   const t = useT()
-  const loss = useComponentLoss()(id)
   return (
     <Sheet>
       <Entry
         health="fail"
         title={t("components.word.down")}
-        action={down ? <LogsLink workload={down} /> : null}
+        action={workload ? <LogsLink workload={workload} /> : null}
       >
-        {loss ? <p className="text-pretty text-secondary">{loss}</p> : null}
+        {workload ? (
+          <p className="text-secondary">
+            <NotReady workload={workload} />
+          </p>
+        ) : null}
       </Entry>
     </Sheet>
   )

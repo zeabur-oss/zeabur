@@ -1,0 +1,163 @@
+import { describe, expect, test } from "bun:test"
+
+import type { Problem, Schemas } from "@/api/client"
+import { accepted, effectsOf, existsNow, leftOf, resumeOf, verdictOf } from "@/model/effects"
+import { kubeObject, plannedObject } from "@/test/fixtures"
+
+const written = (name: string, verb = "patch"): Schemas.AppliedObject => ({
+  apiVersion: "apps/v1",
+  kind: "Deployment",
+  name,
+  verb,
+})
+
+const problem = (over: Partial<Problem>): Problem => ({
+  type: "",
+  title: "",
+  status: 503,
+  detail: "",
+  fix: "",
+  kind: "unavailable",
+  summary: { key: "" },
+  ...over,
+})
+
+const object = (name: string, over: Partial<Schemas.PlannedObject> = {}) =>
+  plannedObject({
+    target: { apiVersion: "apps/v1", kind: "Deployment", name, plural: "deployments" },
+    write: { type: "patch", operations: [] },
+    changes: [{ path: "spec.replicas", before: "1", after: "2" }],
+    uid: "u1",
+    resourceVersion: "1",
+    beforeYaml: "replicas: 1",
+    ...over,
+  })
+
+const plan = (...objects: Schemas.PlannedObject[]) => ({ objects })
+
+describe("what an apply that stopped had done", () => {
+  test("a refused write is told apart from one whose answer was lost", () => {
+    const failed = { step: 1, dryRun: false, object: written("b") }
+    expect(effectsOf(problem({ applied: [written("a")], failed }))).toEqual({
+      done: [written("a")],
+      refused: written("b"),
+      uncertain: undefined,
+    })
+    expect(effectsOf(problem({ failed, unknown: written("b") }))).toEqual({
+      done: [],
+      refused: undefined,
+      uncertain: written("b"),
+    })
+  })
+
+  test("nothing written, or an older server's answer, has no effects to show", () => {
+    expect(effectsOf(problem({}))).toBeUndefined()
+    expect(
+      effectsOf(problem({ failed: { step: 0, dryRun: true, object: written("a") } })),
+    ).toBeUndefined()
+  })
+})
+
+describe("what a new plan is told of the one that stopped", () => {
+  const deletion = (name: string) =>
+    object(name, { uid: `u-${name}`, write: { type: "delete", resourceVersion: "1" } })
+  const creation = (name: string) =>
+    object(name, { uid: undefined, write: { type: "create", body: kubeObject() } })
+  const said = (resume: ReturnType<typeof resumeOf>) =>
+    resume.map(({ target, uid, deletes, done }) => [target.name, uid, deletes, done])
+
+  test("every object is named, the confirmed ones as done with the uid they were written with", () => {
+    const stopped = problem({
+      applied: [{ ...written("a", "create"), uid: "u-new" }],
+      unknown: written("b", "delete"),
+    })
+    expect(said(resumeOf(plan(creation("a"), deletion("b"), object("c")), stopped))).toEqual([
+      ["a", "u-new", false, true],
+      ["b", "u-b", true, false],
+      ["c", "u1", false, false],
+    ])
+  })
+
+  test("a second stop keeps what the first one had done", () => {
+    const first = resumeOf(
+      plan(deletion("a"), deletion("b"), deletion("c")),
+      problem({ applied: [written("a", "delete")] }),
+    )
+    const second = resumeOf(
+      plan(deletion("b"), deletion("c")),
+      problem({ applied: [written("b", "delete")] }),
+      first,
+    )
+    expect(said(second)).toEqual([
+      ["a", "u-a", true, true],
+      ["b", "u-b", true, true],
+      ["c", "u-c", true, false],
+    ])
+  })
+
+  test("an object taken as it is counts as done, whoever created it", () => {
+    const stopped = resumeOf(
+      plan(creation("a"), creation("b")),
+      problem({ unknown: written("a", "create") }),
+    )
+    expect(said(accepted(stopped, written("a", "create")))).toEqual([
+      ["a", undefined, false, true],
+      ["b", undefined, false, false],
+    ])
+  })
+
+  test("an object that already is as asked is not left to write", () => {
+    const asAsked = object("a", { changes: [] })
+    expect(leftOf(plan(asAsked, object("b"), deletion("c"))).map((o) => o.target.name)).toEqual([
+      "b",
+      "c",
+    ])
+  })
+})
+
+describe("a write whose answer was lost, after a fresh plan", () => {
+  const web = written("web")
+  const reviewed = plan(object("web"))
+
+  test("was not made when the object is as it was, though its status moved the version", () => {
+    expect(verdictOf(web, reviewed, plan(object("web", { resourceVersion: "9" })))).toBe("notMade")
+  })
+
+  test("was made when nothing is left to change", () => {
+    const now = object("web", { changes: [], beforeYaml: "replicas: 2" })
+    expect(verdictOf(web, reviewed, plan(now))).toBe("made")
+    expect(verdictOf(web, reviewed, plan())).toBe("made")
+  })
+
+  test("is not known when the object differs in another way", () => {
+    expect(verdictOf(web, reviewed, plan(object("web", { beforeYaml: "replicas: 5" })))).toBe(
+      "unsure",
+    )
+  })
+
+  test("met another object when the uid is not the reviewed one", () => {
+    expect(verdictOf(web, reviewed, plan(object("web", { uid: "u2" })))).toBe("replaced")
+  })
+
+  test("a deletion that may be under way is not called undone by its text", () => {
+    const deletion = (resourceVersion: string) =>
+      plan(
+        object("web", { changes: [], resourceVersion, write: { type: "delete", resourceVersion } }),
+      )
+    const gone = written("web", "delete")
+    expect(verdictOf(gone, deletion("1"), deletion("1"))).toBe("notMade")
+    expect(verdictOf(gone, deletion("1"), deletion("2"))).toBe("unsure")
+  })
+
+  test("a refusal of the new plan speaks only for the object it is about", () => {
+    const taken = (name: string) =>
+      problem({
+        kind: "already-exists",
+        failed: { step: 0, dryRun: true, object: written(name, "create") },
+      })
+    expect(existsNow(written("web", "create"), taken("web"))).toBe(true)
+    expect(existsNow(written("web", "create"), taken("api"))).toBe(false)
+    expect(existsNow(written("web", "create"), problem({ kind: "already-exists" }))).toBe(false)
+    expect(existsNow(written("web", "delete"), taken("web"))).toBe(false)
+  })
+})

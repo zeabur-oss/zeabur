@@ -10,13 +10,14 @@ use std::collections::BTreeMap;
     reason = "a plan write carries the raw object of any kind"
 )]
 use serde_json::Value;
-use zeabur_core::problem::{Kind, Problem, ProblemAt};
+use zeabur_core::problem::{FailedWrite, Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, ClusterError, ServedResource, WriteRequest};
 use zeabur_model::Gap;
 use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, RouteKind, ServedKind, Write};
 
 use super::shown;
 use crate::error::{ApiError, get_read, read_problem};
+use crate::writes::effect;
 use crate::writes::redact::{body_values, is_secret, scrub_text, scrubbed, written_values};
 use crate::writes::refusals::{already_exist, refused, refused_field};
 
@@ -161,6 +162,11 @@ pub(super) async fn dry_run(
                 let mut problem = refused(cluster, &shown(&object.target), &write, error).await;
                 if problem.kind == Kind::AlreadyExists {
                     problem = every_taken(cluster, project, plan, i, problem).await;
+                    problem.failed = Some(FailedWrite {
+                        step: i,
+                        dry_run: true,
+                        object: effect(&write, None),
+                    });
                 }
                 if let Some(change) = object.change {
                     problem.at = Some(ProblemAt {

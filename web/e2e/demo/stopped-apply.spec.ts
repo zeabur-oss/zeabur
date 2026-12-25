@@ -1,0 +1,225 @@
+// An apply that stops part way. The demo server makes the writes; the test only answers for the
+// connection that failed after them.
+import type { Page, Route } from "@playwright/test"
+
+import type { Schemas } from "../../src/api/client"
+import { en } from "../../src/i18n/en"
+import { expect, test } from "../fixtures"
+
+type Applied = { applied: Schemas.Applied[] }
+type Apply = Schemas.ApplyRequest
+
+const written = (
+  { target }: { target: Schemas.PlanTarget },
+  verb: string,
+  applied?: Schemas.Applied,
+) => ({
+  verb,
+  uid: applied?.uid,
+  resourceVersion: applied?.resourceVersion,
+  namespace: "shop",
+  apiVersion: target.apiVersion,
+  kind: target.kind,
+  name: target.name,
+})
+
+/** Sends the first `sent` writes of the page's apply to the server. */
+async function send(page: Page, route: Route, sent: number) {
+  const body = route.request().postDataJSON() as Apply
+  if (sent === 0) return { body, applied: [] }
+  const answer = await page.request.post("/api/v1/projects/shop/apply", {
+    data: { changes: body.changes.slice(0, sent), writes: body.writes.slice(0, sent) },
+    headers: { origin: new URL(page.url()).origin },
+  })
+  expect(answer.ok(), await answer.text()).toBe(true)
+  return { body, applied: ((await answer.json()) as Applied).applied }
+}
+
+const refuse = (route: Route, status: number, kind: "forbidden" | "unavailable", over: object) =>
+  route.fulfill({
+    status,
+    contentType: "application/problem+json",
+    json: {
+      type: `/problems/${kind}`,
+      title: "",
+      status,
+      detail: "",
+      fix: en[`problem.fix.${kind}`],
+      kind,
+      summary: { key: `problem.summary.${kind}` },
+      ...over,
+    },
+  })
+
+const configMaps = (names: string[]) =>
+  names
+    .map((name) => `apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ${name}\ndata: {a: b}\n`)
+    .join("---\n")
+
+async function create(page: Page, names: string[], words: { review: string; apply: string }) {
+  await page.goto("/projects/shop/create/yaml")
+  const editor = page.locator(".cm-content")
+  await expect(editor).toContainText("kind: Deployment")
+  await editor.click()
+  await page.keyboard.press("ControlOrMeta+a")
+  await page.keyboard.insertText(configMaps(names))
+  await page.getByRole("button", { name: words.review, exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: words.apply, exact: true }).click()
+}
+
+const said = [
+  {
+    locale: "en-US",
+    review: "Review changes",
+    apply: "Create 3 objects",
+    kind: "Config file",
+    done: "Created",
+    uncertain: "May have been created",
+    notSent: "Not started: Config file",
+    again: "Review what is left",
+    others: "Go on without it",
+    exists: "is in the cluster now",
+  },
+  {
+    locale: "zh-TW",
+    review: "檢查變更",
+    apply: "建立 3 個物件",
+    kind: "設定檔",
+    done: "已建立",
+    uncertain: "不確定是否已建立",
+    notSent: "還沒開始：設定檔",
+    again: "檢查剩下的變更",
+    others: "略過它，繼續其他變更",
+    exists: "已經在叢集裡",
+  },
+  {
+    locale: "zh-CN",
+    review: "检查变更",
+    apply: "创建 3 个对象",
+    kind: "配置文件",
+    done: "已创建",
+    uncertain: "不确定是否已创建",
+    notSent: "还没开始：配置文件",
+    again: "检查剩下的变更",
+    others: "跳过它，继续其他变更",
+    exists: "已经在集群里",
+  },
+]
+
+for (const words of said) {
+  test.describe(words.locale, () => {
+    test.use({ locale: words.locale })
+
+    test("a creation whose answer was lost is read again, and never sent again", async ({
+      page,
+    }) => {
+      const names = ["a", "b", "c"].map((name) => `lost-${name}-${Date.now()}`)
+      let applies = 0
+      await page.route("**/api/v1/projects/shop/apply", async (route) => {
+        applies += 1
+        const { body, applied } = await send(page, route, 2)
+        const [first, second] = body.writes.map((write, i) => written(write, "create", applied[i]))
+        await refuse(route, 503, "unavailable", {
+          applied: [first],
+          unknown: second,
+          failed: { step: 1, dryRun: false, object: second },
+        })
+      })
+      await create(page, names, words)
+
+      const stopped = page.getByRole("dialog")
+      await expect(stopped).toContainText(`${words.kind} shop/${names[0]}${words.done}`)
+      await expect(stopped).toContainText(`${words.kind} shop/${names[1]}${words.uncertain}`)
+      await expect(stopped).toContainText(`${words.notSent} ${names[2]}`)
+      await stopped.getByRole("button", { name: words.again }).click()
+
+      const again = page.getByRole("dialog")
+      await expect(again).toContainText(words.exists)
+      await expect(again).toContainText(names[1] ?? "")
+      await again.getByRole("button", { name: words.others }).click()
+      await expect(again).toContainText(names[2] ?? "")
+      await expect(again).not.toContainText(names[1] ?? "")
+      await expect(again).not.toContainText(names[0] ?? "")
+      expect(applies).toBe(1)
+    })
+  })
+}
+
+test("a creation refused part way offers to delete only what it created", async ({ page }) => {
+  const names = ["a", "b"].map((name) => `refused-${name}-${Date.now()}`)
+  await page.route("**/api/v1/projects/shop/apply", async (route) => {
+    const { body, applied } = await send(page, route, 1)
+    const [first, second] = body.writes.map((write, i) => written(write, "create", applied[i]))
+    await refuse(route, 403, "forbidden", {
+      applied: [first],
+      failed: { step: 1, dryRun: false, object: second },
+    })
+  })
+  await create(page, names, { review: "Review changes", apply: "Create 2 objects" })
+
+  const stopped = page.getByRole("dialog", { name: /^Not finished: / })
+  await expect(stopped).toContainText(`Config file shop/${names[0]}Created`)
+  await expect(stopped).toContainText(`Config file shop/${names[1]}Not created`)
+  await stopped.getByRole("button", { name: "Delete the 1 just created" }).click()
+  const cleanup = page.getByRole("dialog", { name: "Delete the object just created" })
+  await expect(cleanup).toContainText(names[0] ?? "")
+  await expect(cleanup).not.toContainText(names[1] ?? "")
+})
+
+/** The title of the review counts what is left, once it is known. */
+const whatIsLeft = /^(Review what is left|1 change left to apply)$/
+
+async function saveVariable(page: Page, reached: boolean) {
+  await page.route("**/api/v1/projects/shop/apply", async (route) => {
+    const { body } = await send(page, route, reached ? 1 : 0)
+    const [object] = body.writes.map((write) => written(write, "patch"))
+    await refuse(route, 503, "unavailable", {
+      unknown: object,
+      failed: { step: 0, dryRun: false, object },
+    })
+  })
+  await page.goto("/projects/shop/services/Deployment/api?tab=variables")
+  const panel = page.getByRole("tabpanel", { name: "Variables" })
+  const name = `LOST_${Date.now()}`
+  await panel.getByRole("button", { name: "Add variable" }).click()
+  await panel.getByRole("textbox", { name: "Name", exact: true }).fill(name)
+  await panel.getByRole("textbox", { name: `Value of ${name}` }).fill("1")
+  await panel.getByRole("textbox", { name: `Value of ${name}` }).press("Enter")
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page
+    .getByRole("dialog", { name: "Save changes to api" })
+    .getByRole("button", { name: "Save variables", exact: true })
+    .click()
+  const stopped = page.getByRole("dialog", { name: "Not finished: Save changes to api" })
+  await expect(stopped).toContainText("Deployment shop/apiMay have been changed")
+  return stopped.getByRole("button", { name: "Review what is left" })
+}
+
+test("a new plan says whether the change with the lost answer reached the cluster", async ({
+  page,
+}) => {
+  const again = page.getByRole("dialog", { name: whatIsLeft })
+  await (await saveVariable(page, true)).click()
+  await expect(again).toContainText("The change to Deployment api did reach the cluster")
+  await expect(again).toContainText("Nothing is left to change.")
+
+  await page.unrouteAll()
+  await (await saveVariable(page, false)).click()
+  await expect(again).toContainText("Deployment api is as it was when you reviewed it")
+
+  // The page that asked learns that its edit is saved.
+  await page.unrouteAll()
+  await again.getByRole("button", { name: "Apply the rest", exact: true }).click()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
+  await expect(again).toBeHidden()
+  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeHidden()
+})
+
+test("a new plan that fails says there is still no way to tell", async ({ page }) => {
+  const review = await saveVariable(page, false)
+  await page.route("**/api/v1/projects/shop/plan", (route) => refuse(route, 503, "unavailable", {}))
+  await review.click()
+  await expect(page.getByRole("dialog", { name: whatIsLeft })).toContainText(
+    "There is still no way to tell whether the change to Deployment api reached the cluster.",
+  )
+})

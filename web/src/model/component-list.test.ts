@@ -89,43 +89,22 @@ describe("the installed components", () => {
       ["reloader", "removing", "progress"],
     ])
   })
-
-  const operator = (patch: Partial<Schemas.Installation> = {}) => [
-    capability(
-      "observability-operator",
-      ["victoria-metrics-operator"],
-      [installation("victoria-metrics-operator", patch)],
-    ),
-    capability("metrics", ["victoria-metrics"], [installation("victoria-metrics")]),
-  ]
-  const ids = (health: Schemas.ComponentHealth[], capabilities = operator()) =>
-    words(capabilities, health).map(([id]) => id)
-
-  test("a component that others install has a row only when it needs someone or is alone", () => {
-    expect(ids([{ component: "victoria-metrics-operator" }])).toEqual(["victoria-metrics"])
-    expect(ids([{ component: "victoria-metrics-operator", down }])).toEqual([
-      "victoria-metrics-operator",
-      "victoria-metrics",
-    ])
-    expect(ids([], operator().slice(0, 1))).toEqual(["victoria-metrics-operator"])
-  })
 })
 
-test("the components to install are listed by purpose, without what others install", () => {
+test("the components to install are listed by name, without the installed ones", () => {
   const entries = entriesOf(
     [
-      capability("observability-operator", ["victoria-metrics-operator"]),
       capability("volume-backup", ["velero", "k8up"], [installation("velero")]),
       capability("ingress", ["traefik"]),
-      capability("something-new", ["new"]),
+      capability("databases", ["CloudNativePG"]),
     ],
     [],
     new Map(),
   )
-  expect(installableOf(entries).map((g) => [g.key, g.items.map((e) => e.component.id)])).toEqual([
-    ["network", ["traefik"]],
-    ["backup", ["k8up"]],
-    ["other", ["new"]],
+  expect(installableOf(entries).map((e) => e.component.id)).toEqual([
+    "CloudNativePG",
+    "k8up",
+    "traefik",
   ])
 })
 

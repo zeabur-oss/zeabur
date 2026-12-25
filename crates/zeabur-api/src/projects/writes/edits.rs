@@ -5,11 +5,12 @@
 
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_plan::servers::ServersChange;
-use zeabur_plan::{Change, Fetched, PlanRequest};
+use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef, ResumedObject, left_deletions};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
-/// The objects `request` edits as YAML or deletes, and the project's `Build`s when
+/// The objects `request` edits as YAML or deletes, those that the apply of `resume` was still to
+/// delete, and the project's `Build`s when
 /// `with_builds`.
 ///
 /// A Secret is read with its values hidden ([`zeabur_kube::ResourceRef::is_secret`]): the plan
@@ -20,41 +21,19 @@ pub(super) async fn edited_objects(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
+    resume: &[ResumedObject],
     with_builds: bool,
 ) -> Result<Vec<Fetched>, ApiError> {
     let mut out: Vec<Fetched> = Vec::new();
     let builds = zeabur_plan::builds::builds();
-    for change in &request.changes {
-        let (resource, name) =
-            if let Change::Rebuild { build }
-            | Change::UploadToken { build, .. }
-            | Change::ArchiveDigest { build, .. }
-            | Change::BuildOptions(zeabur_plan::BuildOptionsChange { build, .. })
-            | Change::AutoUpdate {
-                update: zeabur_plan::Update::NewBuilds { build, .. },
-                ..
-            } = change
-            {
-                (&builds, build)
-            } else if let Change::Edit { resource, name, .. } = change
-                && zeabur_plan::checks::resource_allowed(resource).allowed
-            {
-                (resource, name)
-            } else if let Change::Delete { resource, name, .. } = change
-                && resource.resource != "namespaces"
-            {
-                (resource, name)
-            } else if let Change::RestartRoot { resource, name }
-            | Change::SetRootDisplayName { resource, name, .. }
-            | Change::Servers(ServersChange { resource, name, .. }) = change
-            {
-                (resource, name)
-            } else {
-                continue;
-            };
+    let left: Vec<(ResourceRef, &str)> = left_deletions(resume)
+        .map(|o| (o.resource(), o.target.name.as_str()))
+        .collect();
+    let asked = request.changes.iter().filter_map(|c| edited(c, &builds));
+    for (resource, name) in asked.chain(left.iter().map(|(resource, name)| (resource, *name))) {
         if out
             .iter()
-            .any(|f| f.resource == *resource && f.name == *name)
+            .any(|f| f.resource == *resource && f.name == name)
         {
             continue;
         }
@@ -93,7 +72,7 @@ pub(super) async fn edited_objects(
         })? {
             out.push(Fetched {
                 resource: resource.clone(),
-                name: name.clone(),
+                name: name.to_owned(),
                 object,
             });
         }
@@ -110,6 +89,37 @@ pub(super) async fn edited_objects(
     }
     out.extend(middlewares(cluster, project, request).await?);
     Ok(out)
+}
+
+/// The object `change` edits as YAML, deletes or restarts, or the `Build` it is about, when the
+/// plan reads it on its own.
+fn edited<'a>(change: &'a Change, builds: &'a ResourceRef) -> Option<(&'a ResourceRef, &'a str)> {
+    if let Change::Rebuild { build }
+    | Change::UploadToken { build, .. }
+    | Change::ArchiveDigest { build, .. }
+    | Change::BuildOptions(zeabur_plan::BuildOptionsChange { build, .. })
+    | Change::AutoUpdate {
+        update: zeabur_plan::Update::NewBuilds { build, .. },
+        ..
+    } = change
+    {
+        return Some((builds, build));
+    }
+    if let Change::Edit { resource, name, .. } = change {
+        return zeabur_plan::checks::resource_allowed(resource)
+            .allowed
+            .then_some((resource, name));
+    }
+    if let Change::Delete { resource, name, .. } = change {
+        return (resource.resource != "namespaces").then_some((resource, name));
+    }
+    if let Change::RestartRoot { resource, name }
+    | Change::SetRootDisplayName { resource, name, .. }
+    | Change::Servers(ServersChange { resource, name, .. }) = change
+    {
+        return Some((resource, name));
+    }
+    None
 }
 
 /// The project's `Build`s, with one list; none where Zeabur Builder is not installed.
