@@ -16,11 +16,12 @@ import { present } from "./present.ts"
 //   ZEABUR_E2E_SECRET_VALUE  one of its values                     (default zeabur-e2e-secret)
 //   ZEABUR_E2E_UNCHECKED     a service with no traffic check, as Kind/name (optional)
 //   ZEABUR_E2E_OTHER         another project with a service        (default zeabur-e2e-second)
+//   ZEABUR_E2E_CROWDED       a project with more than 10 services   (optional)
 //
 // The demo server: ZEABUR_E2E_NAMESPACE=shop ZEABUR_E2E_SERVICE=api
 // ZEABUR_E2E_POD=api-5f6b7-k2m4p ZEABUR_E2E_LOG_LINE="GET /products" ZEABUR_E2E_FAILING=worker
 // ZEABUR_E2E_SECRET=db-credentials ZEABUR_E2E_SECRET_VALUE=correct-horse-battery-staple
-// ZEABUR_E2E_UNCHECKED=StatefulSet/db ZEABUR_E2E_OTHER=analytics
+// ZEABUR_E2E_UNCHECKED=StatefulSet/db ZEABUR_E2E_OTHER=analytics ZEABUR_E2E_CROWDED=analytics
 const env = (name: string, fallback = "") => process.env[name] ?? fallback
 const namespace = env("ZEABUR_E2E_NAMESPACE")
 const pod = env("ZEABUR_E2E_POD")
@@ -31,6 +32,7 @@ const secret = env("ZEABUR_E2E_SECRET", "talker-secret")
 const secretValue = env("ZEABUR_E2E_SECRET_VALUE", "zeabur-e2e-secret")
 const unchecked = env("ZEABUR_E2E_UNCHECKED")
 const otherProject = env("ZEABUR_E2E_OTHER", "zeabur-e2e-second")
+const crowded = env("ZEABUR_E2E_CROWDED")
 const project = `/projects/${encodeURIComponent(namespace)}`
 
 test.beforeAll(() => {
@@ -228,22 +230,9 @@ test("the map draws the services; the quick look opens the service page and Back
   await expect(page.getByRole("complementary", { name: `Quick look: ${healthy}` })).toBeVisible()
 })
 
-test("the services list filters and sorts", async ({ page }) => {
+test("the services list sorts by name", async ({ page }) => {
   await page.goto(`${project}?view=list`)
   const table = page.getByRole("table", { name: "Services" })
-  await expect(table.getByRole("link", { name: new RegExp(`^${healthy}\\b`) })).toBeVisible()
-
-  await page.getByRole("button", { name: /^Needs attention/ }).click()
-  await expect(page).toHaveURL(/status=attention/)
-  await expect(table.getByRole("link", { name: new RegExp(`^${failing}\\b`) })).toBeVisible()
-  await expect(table.getByRole("link", { name: new RegExp(`^${healthy}\\b`) })).toHaveCount(0)
-  await page.getByRole("button", { name: "All", exact: true }).click()
-
-  await page.getByRole("searchbox", { name: "Filter services" }).fill(healthy)
-  await expect(page).toHaveURL(new RegExp(`q=${healthy}`))
-  await expect(table.getByRole("link", { name: new RegExp(`^${failing}\\b`) })).toHaveCount(0)
-  await page.getByRole("searchbox", { name: "Filter services" }).fill("")
-
   await table.getByRole("button", { name: "Name" }).click()
   await expect(page).toHaveURL(/sort=name/)
   await expect(table.getByRole("columnheader", { name: "Name" })).toHaveAttribute(
@@ -411,25 +400,25 @@ test("a Secret's values appear only when revealed; they and the log filter stay 
 })
 
 test("the services search box follows the URL on Back and Forward", async ({ page }) => {
-  await page.goto(`${project}?view=list`)
-  const box = page.getByRole("searchbox", { name: "Filter services" })
+  test.skip(!crowded, "ZEABUR_E2E_CROWDED is not set")
+  const list = `/projects/${encodeURIComponent(crowded)}?view=list`
+  await page.goto(list)
+  const box = page.getByRole("searchbox", { name: "Search by name, image or domain" })
   const table = page.getByRole("table", { name: "Services" })
-  const healthyRow = table.getByRole("link", {
-    name: new RegExp(`^${healthy}\\b`),
-  })
-  await box.fill(failing)
-  await expect(page).toHaveURL(new RegExp(`q=${failing}`))
-  await expect(healthyRow).toHaveCount(0)
+  const rows = table.getByRole("row")
+  await box.fill("no-such-service")
+  await expect(page).toHaveURL(/q=no-such-service/)
+  await expect(table).toHaveCount(0)
 
-  await page.goto(`${project}?view=list`)
+  await page.goto(list)
   await expect(page).not.toHaveURL(/q=/)
   await expect(box).toHaveValue("")
-  await expect(healthyRow).toBeVisible()
+  await expect(rows.nth(1)).toBeVisible()
 
   await page.goBack()
-  await expect(page).toHaveURL(new RegExp(`q=${failing}`))
-  await expect(box).toHaveValue(failing)
-  await expect(healthyRow).toHaveCount(0)
+  await expect(page).toHaveURL(/q=no-such-service/)
+  await expect(box).toHaveValue("no-such-service")
+  await expect(table).toHaveCount(0)
 
   await page.goForward()
   await expect(page).not.toHaveURL(/q=/)
@@ -467,7 +456,7 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   await expect(refresh).toBeEnabled()
 })
 
-test("a service with no traffic check reads Running like any other, and is folded in Suggestions", async ({
+test("a service with no traffic check reads Running in the list and on its page", async ({
   page,
 }) => {
   test.skip(!unchecked, "ZEABUR_E2E_UNCHECKED is not set")
@@ -479,17 +468,6 @@ test("a service with no traffic check reads Running like any other, and is folde
     .filter({ hasText: name })
   await expect(row.first()).toContainText("Running")
   await expect(row.first()).not.toContainText("traffic check")
-
-  await page.getByRole("button", { name: "View suggestions" }).click()
-  const drawer = page.getByRole("dialog")
-  const folded = drawer
-    .getByRole("listitem")
-    .filter({ hasText: /services? ha(s|ve) no traffic check/ })
-  await expect(folded).toHaveCount(1)
-  await expect(folded).not.toContainText("Warning")
-  await folded.getByRole("button", { name: "Show services" }).click()
-  await expect(folded.getByRole("link", { name, exact: true })).toBeVisible()
-  await page.keyboard.press("Escape")
 
   await page.goto(`${project}/services/${unchecked}`)
   const status = page.getByRole("region", { name: "Status" })
@@ -933,28 +911,17 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   await expect(logsPod(page)).toHaveAccessibleName(new RegExp(`^Replica ${failing}`))
 })
 
-test("the project's suggestions list what it misses, and a fix is planned and applied", async ({
-  page,
-}) => {
-  await page.goto(project)
-  await page.getByRole("button", { name: "View suggestions" }).click()
-  const missing = page.getByRole("dialog", { name: "Missing setup" })
-  const limits = missing
-    .getByRole("listitem")
-    .filter({ hasText: `${editor} sets no CPU or memory` })
-  await expect(limits).toBeVisible({ timeout: 30_000 })
-  await expect(limits.getByRole("link", { name: /Resource Management/ })).toHaveAttribute(
-    "href",
-    /^https:\/\/kubernetes\.io\//,
-  )
-  await limits.getByRole("button", { name: "Fix" }).click()
-  await confirmPlan(
-    page,
-    `Set CPU and memory for ${editor}`,
-    "Save resources",
-    /Reserved CPU [\d.]+ cores?, Reserved memory [\d.]+ \S+, Maximum memory [\d.]+ \S+\./,
-  )
-  await expect(limits).toHaveCount(0, { timeout: 15_000 })
+test("a skipped suggestion is kept in the cluster until it is restored", async ({ page }) => {
+  await page.goto(`${project}/suggestions`)
+  const title = "Services aren't checked for excess permissions"
+  const skip = page.getByRole("button", { name: `More actions for “${title}”` })
+  await skip.click({ timeout: 30_000 })
+  await page.getByRole("menuitem", { name: "Skip" }).click()
+  const skipped = page.getByRole("region", { name: "Skipped" })
+  await expect(skipped).toContainText(title, { timeout: 30_000 })
+  await page.reload()
+  await skipped.getByRole("button", { name: "Restore" }).click()
+  await expect(skip).toBeVisible({ timeout: 30_000 })
 })
 
 test("a component's drawer lists its install steps before anything is written", async ({

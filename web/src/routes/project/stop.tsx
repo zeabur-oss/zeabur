@@ -25,15 +25,24 @@ export function StopProject({ project }: { project: string }) {
   )
 }
 
+/** The names of the project's databases and object storage, and if they are still being read. */
+function useStores(project: string) {
+  const databases = useQuery(databasesQuery(project))
+  const objects = useQuery(objectStorageQuery(project))
+  return {
+    names: [...(databases.data?.items ?? []), ...(objects.data?.items ?? [])].map((s) => s.name),
+    reading: databases.isPending || objects.isPending,
+  }
+}
+
 function PauseRow({ project }: { project: string }) {
   const t = useT()
   const view = useQuery(projectQuery(project)).data
-  const databases = useQuery(databasesQuery(project)).data?.items ?? []
-  const stores = useQuery(objectStorageQuery(project)).data?.items ?? []
+  const stores = useStores(project)
   const planner = usePlanner(project)
   const gate = useGates(project)("scale")
   const { pausable, scheduled, managed, others } = pausingOf(view?.services ?? [])
-  const running = [...others, ...[...databases, ...stores].map((s) => s.name)]
+  const running = [...others, ...stores.names]
   const names = (list: string[]) => bounded(t, list).text
   const pause = () =>
     planner.plan({
@@ -55,7 +64,7 @@ function PauseRow({ project }: { project: string }) {
           ...(scheduled.length > 0
             ? [
                 {
-                  title: t("pauseAll.scheduled", names(scheduled)),
+                  title: t("pauseAll.scheduled", names(scheduled), scheduled.length),
                   hint: t("pauseAll.scheduledHint"),
                 },
               ]
@@ -65,7 +74,12 @@ function PauseRow({ project }: { project: string }) {
             hint: t("pauseAll.managedHint", tool),
           })),
           ...(running.length > 0
-            ? [{ title: t("pauseAll.others", names(running)), hint: t("pauseAll.othersHint") }]
+            ? [
+                {
+                  title: t("pauseAll.others", names(running), running.length),
+                  hint: t("pauseAll.othersHint"),
+                },
+              ]
             : []),
         ],
       },
@@ -80,7 +94,12 @@ function PauseRow({ project }: { project: string }) {
       }
     >
       <GateTip gate={gate}>
-        <Button variant="outline" size="sm" disabled={pausable.length === 0} onClick={pause}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={stores.reading || pausable.length === 0}
+          onClick={pause}
+        >
           {t("projectSettings.pause")}
         </Button>
       </GateTip>

@@ -800,7 +800,7 @@ pub(crate) async fn apply(
     require_admin(cluster.as_ref(), WHAT, WHY).await?;
     // A plan generates new values until its Secret exists, so of two applies of one step the
     // second plans after the first has written it.
-    let one_at_a_time = state.component_step.lock().await;
+    let one_at_a_time = Arc::clone(&state.component_step).lock_owned().await;
     let world = World::read(&state, cluster.as_ref()).await?;
     let version = &world.snapshot.index.catalog.version;
     if catalog_version != *version {
@@ -835,8 +835,13 @@ pub(crate) async fn apply(
         )));
     }
     let installs = completes_install(&request, &view, step);
-    let written = apply_step(cluster.as_ref(), &plan).await?;
-    drop(one_at_a_time);
+    let shared = Arc::clone(&cluster);
+    let written = zeabur_apply::to_end(async move {
+        let written = apply_step(shared.as_ref(), &plan).await;
+        drop(one_at_a_time);
+        written
+    })
+    .await?;
     if installs
         && !written.is_empty()
         && let Some((listed, _)) = world.snapshot.components.get_key_value(&id)
@@ -1750,9 +1755,11 @@ async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObj
         })
         .collect::<Vec<_>>();
     let at = stopped.written.len();
-    let verb = steps
-        .get(at)
-        .map_or("patch", |s| zeabur_apply::refusals::verb(&s.request.body));
+    let Some(sent) = steps.get(at).map(|step| step.request.body.clone()) else {
+        return Err(ApiError::from(
+            to_zeabur(stopped.error).into_problem("a write"),
+        ));
+    };
     let mut problem = zeabur_apply::problem(
         cluster,
         &steps,
@@ -1760,8 +1767,8 @@ async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObj
             applied: written(writes, &stopped.written),
             step: at,
             dry_run: stopped.dry_run,
-            verb,
-            error: to_zeabur(stopped.error.clone()),
+            sent,
+            error: to_zeabur(stopped.error),
         },
     )
     .await;

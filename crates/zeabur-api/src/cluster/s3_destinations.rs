@@ -896,7 +896,7 @@ pub(crate) async fn apply(
     Json(apply): Json<S3DestinationsApply>,
 ) -> Result<Json<S3DestinationsApplied>, ApiError> {
     crate::writes::in_scope(&apply.writes, out_of_scope)?;
-    let written = crate::writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    let written = crate::writes::apply(&state, &cluster, apply.writes).await?;
     Ok(Json(S3DestinationsApplied { written }))
 }
 

@@ -196,7 +196,7 @@ pub(crate) async fn apply(
     Credential(handoff): Credential,
 ) -> Result<Json<ClusterToolsApplied>, ApiError> {
     let (zeabur, computed) = computed(&state, cluster.as_ref(), handoff).await?;
-    let applied = crate::writes::carry_out(zeabur.as_ref(), &computed.writes()).await?;
+    let applied = crate::writes::carry_out(&zeabur, &computed.writes()).await?;
     let pod = applied
         .into_iter()
         .next()
