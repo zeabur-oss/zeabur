@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, Navigate, useLocation } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import { namespaceQuery, projectQuery } from "@/api/queries"
 import { membersQuery } from "@/api/members"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
@@ -16,7 +16,7 @@ import { Problem } from "@/components/problem"
 import { SettingsGroup } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"
-import { listItems, unreadError } from "@/lib/status"
+import { isRefused, listItems, unreadError } from "@/lib/status"
 import { memberName, projectPeople } from "@/model/members"
 import { buildNumber, mayChange } from "@/model/project"
 import { reachOf } from "@/model/project-reach"
@@ -113,40 +113,44 @@ function ReadOnlyNote({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   )
 }
 
-/** Who can open the project. None without Zeabur Identity, which keeps the members. */
+/** Who can open the project. Nothing for a person who may not read the members, and nothing without
+ * Zeabur Identity, which keeps them. */
 function Members({ project }: { project: string }) {
-  const t = useT()
-  const { data, isError } = useQuery(membersQuery)
-  if (isError || (data && unreadError(data.items)))
-    return <MembersCard title={t("projectSettings.membersUnread")} />
-  if (!data?.installed) return null
-  const people = projectPeople(listItems(data.items) ?? [], project).map(({ member }) =>
-    memberName(member),
-  )
-  return (
-    <MembersCard
-      title={t("projectSettings.members", people.length)}
-      sub={bounded(t, people).text}
-      readOnly={data.canManage?.denied}
-    />
-  )
+  const { data, error } = useQuery(membersQuery)
+  if (isStatus(error, 403) || isRefused(unreadError(data?.items))) return null
+  if (error) return <MembersCard project={project} />
+  return data?.installed ? <MembersCard project={project} data={data} /> : null
 }
 
-function MembersCard({
-  title,
-  sub,
-  readOnly,
-}: {
-  title: string
-  sub?: string
-  readOnly?: boolean
-}) {
+/** Without the members, it says that they could not be read; the page says why. */
+function MembersCard({ project, data }: { project: string; data?: Schemas.MembersView }) {
   const t = useT()
+  const members = listItems(data?.items)
+  const people = members && projectPeople(members, project)
   return (
     <SettingsGroup title={t("projectSettings.who")}>
-      <GroupRow title={title} sub={sub}>
-        <Link to="/members" className={buttonVariants({ variant: "outline", size: "sm" })}>
-          {readOnly ? t("projectSettings.seeMembers") : t("projectSettings.manageMembers")}
+      <GroupRow
+        title={
+          people ? t("projectSettings.members", people.length) : t("projectSettings.membersUnread")
+        }
+        sub={
+          people &&
+          bounded(
+            t,
+            people.map(({ member }) => memberName(member)),
+          ).text
+        }
+      >
+        <Link
+          to="/projects/$project/settings/members"
+          params={{ project }}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          {t(
+            data?.canManage?.denied
+              ? "projectSettings.seeMembers"
+              : "projectSettings.manageMembers",
+          )}
         </Link>
       </GroupRow>
     </SettingsGroup>

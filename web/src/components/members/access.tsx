@@ -58,7 +58,7 @@ function ProjectLabel({ name, title }: { name: string; title: string }) {
 }
 
 /** A project's name as the sidebar shows it; its namespace until the projects load. */
-function useProjectTitle(): (project: string) => string {
+export function useProjectTitle(): (project: string) => string {
   const projects = useQuery(projectsQuery)
   return (project) =>
     projectTitle(
@@ -152,7 +152,7 @@ export function AccessFields({
 }
 
 /** The roles a member can be given, as the server lists them. */
-function useRoles() {
+export function useRoles() {
   const t = useT()
   const members = useQuery(membersQuery)
   return (members.data?.assignableRoles ?? []).map((value) => ({

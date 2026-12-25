@@ -44,6 +44,7 @@ pull request):
 | `database-backups.spec.ts` | a restore over a volume stays closed until the person confirms that its files go, a list of backups that could not be read never reads as no backup, and each engine offers only what its operator can do |
 | `api-tokens.spec.ts` | an expired token is renewed from its row and its kubeconfig takes the address, a token needs a project and is not lost by closing before a copy, a change of access says what its programs lose, rights given outside Zeabur are told apart, and the tab opens for a person who may not read the members |
 | `members.spec.ts` | a person who has not joined is on the page once with the state of their link, a role changes without choosing the project first, a reset names what it removes, and a link not yet copied is not lost by closing |
+| `project-members.spec.ts` | a project's settings open its members and API tokens, adding a member keeps the roles they have elsewhere, an invitation starts with the project, and a person who may not read the members sees no way to them |
 | `scene.spec.ts` | the pages show the scene `crashloop` as the API reads it: the worker that keeps crashing needs attention, the rolled-back service runs its first image |
 
 In `web/e2e/full` (a cluster with Zeabur Identity, real people and roles):

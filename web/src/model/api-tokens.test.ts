@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import {
   expired,
+  projectTokens,
   rightsLines,
   serverOf,
   sortTokens,
@@ -47,6 +48,24 @@ describe("what a token can do", () => {
       place("shop", ["see"]),
     ])
     expect(lines.map(({ names }) => names)).toEqual([[], ["blog", "shop"], ["payments"]])
+  })
+})
+
+describe("a project's tokens", () => {
+  it("are those with a role in it, with that role", () => {
+    const tokens = [
+      { name: "ci", projects: [{ project: "blog", role: "developer" as const }] },
+      {
+        name: "grafana",
+        projects: [
+          { project: "blog", role: "developer" as const },
+          { project: "shop", role: "viewer" as const },
+        ],
+      },
+    ]
+    expect(projectTokens(tokens, "shop").map(({ token, role }) => [token.name, role])).toEqual([
+      ["grafana", "viewer"],
+    ])
   })
 })
 

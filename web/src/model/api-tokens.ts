@@ -43,6 +43,13 @@ export function rightsLines(
   return [...lines.values()]
 }
 
+/** The tokens with a role in `project`, in the order of the list. */
+export const projectTokens = (tokens: readonly ApiToken[], project: string) =>
+  sortTokens(tokens).flatMap((token) => {
+    const grant = token.projects.find((g) => g.project === project)
+    return grant ? [{ token, role: grant.role }] : []
+  })
+
 const SERVER = ["clusters", 0, "cluster", "server"]
 
 /** The Kubernetes API address in a token's kubeconfig; empty when no administrator set one. */
