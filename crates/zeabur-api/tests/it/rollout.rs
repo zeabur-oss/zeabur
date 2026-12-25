@@ -47,6 +47,52 @@ mod tests {
         })
     }
 
+    /// A replica that starts again outside a rollout, as after its node went away.
+    #[tokio::test]
+    async fn a_project_is_in_progress_until_every_replica_is_up() {
+        let namespace: Namespace = from_value(json!({"metadata": {"name": "shop"}})).unwrap();
+        for (waiting, in_progress) in [
+            (Some("ContainerCreating"), true),
+            (Some("ImagePullBackOff"), true),
+            (None, false),
+        ] {
+            let ready = i32::from(waiting.is_none());
+            let web = json!({
+                "apiVersion": "apps/v1", "kind": "Deployment",
+                "metadata": {"name": "web", "namespace": "shop", "uid": "u", "generation": 1},
+                "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
+                    "template": {"metadata": {"labels": {"app": "web"}},
+                        "spec": {"containers": [{"name": "app", "image": "example/web:1"}]}}},
+                "status": {"observedGeneration": 1, "replicas": 1, "updatedReplicas": 1,
+                    "readyReplicas": ready, "availableReplicas": ready,
+                    "conditions": [{"type": "Progressing", "status": "True",
+                        "reason": "NewReplicaSetAvailable"},
+                        {"type": "Available", "status": if ready == 1 { "True" } else { "False" }}]}
+            });
+            let mut replica = pod("web-1abcd", "web-1abcd-aaaaa", waiting);
+            replica["status"]["containerStatuses"][0]["restartCount"] = json!(0);
+            let cluster = MemoryCluster::new(State {
+                namespaces: vec![namespace.clone()],
+                objects: BTreeMap::from([(
+                    "shop".to_owned(),
+                    NamespaceObjects {
+                        namespace: "shop".to_owned(),
+                        deployments: vec![from_value(web).unwrap()],
+                        pods: vec![from_value(replica).unwrap()],
+                        ..NamespaceObjects::default()
+                    },
+                )]),
+                replica_sets: BTreeMap::from([(
+                    "shop".to_owned(),
+                    vec![from_value(rs(1, ready)).unwrap()],
+                )]),
+                ..State::default()
+            });
+            let (_, body) = send(&app(&cluster), "GET", "/api/v1/projects/shop", None).await;
+            assert_eq!(body["inProgress"], in_progress, "{waiting:?}: {body}");
+        }
+    }
+
     #[tokio::test]
     async fn a_new_pod_in_a_crash_loop_makes_the_rollout_stuck_with_a_rollback() {
         let namespace: Namespace = from_value(json!({"metadata": {"name": "shop"}})).unwrap();
