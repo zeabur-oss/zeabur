@@ -2,10 +2,11 @@ import { Link } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
 import { FoldedRows, Section } from "@/components/section"
+import { ServerState } from "@/components/server-state"
 import { useT } from "@/i18n"
 import { BAR_LIMITS, nodeFill } from "@/model/node-health"
 import { healthRank } from "@/model/service"
-import { NotMeasured, ServerLink, ServerState, useFillText } from "@/routes/cluster/server-parts"
+import { NotMeasured, ServerLink, useFillText } from "@/routes/cluster/server-parts"
 import { SegmentedBar } from "@zeabur-oss/design-system/components/segmented-bar"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 

@@ -198,6 +198,8 @@ test("a project's page where nothing moves reads again when the person comes bac
   await page.goto("/projects/internal-tools")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   await expect.poll(() => reads.problems).toBe(1)
+  // A part that mounts later would read again by itself.
+  await page.waitForLoadState("networkidle")
   await page.clock.runFor("02:00")
   expect(reads).toEqual({ project: 1, problems: 1 })
 
