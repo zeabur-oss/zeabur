@@ -317,8 +317,12 @@ mod tests {
                 json!("s3://other/pg")
             )])
         );
-        let written: Vec<&Value> = writes(&plan).iter().map(|o| &o["target"]["kind"]).collect();
-        assert!(!written.contains(&&json!("Secret")), "{plan}");
+        assert!(
+            writes(&plan)
+                .iter()
+                .all(|o| o["target"]["kind"] != "Secret"),
+            "{plan}"
+        );
         assert_eq!(
             patched(&plan, "ScheduledBackup", "pg-scheduled"),
             BTreeMap::from([(

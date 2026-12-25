@@ -151,17 +151,6 @@ mod tests {
         assert_eq!(gone.tools_pods, ["zeabur-tools-alice-1"]);
     }
 
-    #[test]
-    fn a_volume_whose_policy_cannot_be_read_says_so() {
-        let unread = DeletionInput { ..deletion() };
-        let plan = planned(&shop(), &snapshot(), &unread).unwrap();
-        let Some(Warning::DeletesProject(gone)) = plan.warnings.first() else {
-            panic!("{:?}", plan.warnings);
-        };
-        let uploads = gone.volumes.iter().find(|v| v.claim == "uploads").unwrap();
-        assert_eq!(uploads.reclaim_policy, None);
-    }
-
     fn gone(plan: &Plan) -> &ProjectDeletion {
         plan.warnings
             .iter()

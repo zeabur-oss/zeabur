@@ -151,9 +151,10 @@ fn any_time(window: &RecoveryWindow, now: Timestamp) -> Option<(Timestamp, Times
     (to > window.earliest_at).then_some((window.earliest_at, to))
 }
 
-/// When backups stopped, for a schedule that took none at the two times after `newest`; `next` is
-/// the first time it runs after another. One missed time is not enough: the schedule may just have
-/// moved to an earlier hour.
+/// When backups stopped, for a schedule that took none at the two times after `newest`.
+///
+/// `next` is the first time it runs after another. One missed time is not enough: the schedule may
+/// just have moved to an earlier hour.
 pub fn missed(
     newest: Timestamp,
     now: Timestamp,
