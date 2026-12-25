@@ -320,7 +320,7 @@ group("describe", () => {
       plan(),
       pods({}),
     )
-    expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com)"])
+    expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com, shop)"])
     expect(d.consequence).toBe(undefined)
   })
 
