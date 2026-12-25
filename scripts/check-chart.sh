@@ -350,7 +350,9 @@ expect proxy "$(render -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=tr
   'select(.kind == "Secret" and .metadata.name == "zeabur-proxy-tls") | .data | keys | join(",")' ca.crt,tls.crt,tls.key
 proxy_check full "$(render -f "$chart/ci/full-values.yaml")"
 expect full "$(render -f "$chart/ci/full-values.yaml")" \
-  'select(.kind == "NetworkPolicy") | .spec.egress[3].to[].ipBlock.cidr' 192.0.2.10/32
+  'select(.kind == "NetworkPolicy") | .spec.egress[3] | [.to[].ipBlock.cidr, .ports[].port] | join(",")' 192.0.2.10/32,443,6443
+expect proxy "$(render -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=true)" \
+  'select(.kind == "NetworkPolicy") | .spec.egress[3] | [has("to"), .ports[].port] | join(",")' false,443,6443
 expect proxy "$(render -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=true --set metricsStore.service=monitoring/prometheus:9090)" \
   'select(.kind == "Deployment" and .metadata.name == "zeabur-proxy") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_PROXY_METRICS_URL") | .value' \
   http://prometheus.monitoring.svc:9090
