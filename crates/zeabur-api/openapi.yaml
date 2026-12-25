@@ -875,7 +875,8 @@ paths:
       summary: |-
         Starts GitHub's manifest flow: a `state` sealed for the person, valid for an hour, and the
         page that sends the manifest to GitHub. Writes nothing. A person who may not write Builder's
-        Secret is refused here, before GitHub makes an App that Zeabur could not store.
+        Secret, and a cluster without Zeabur Builder, are refused here, before GitHub makes an App
+        that Zeabur could not store.
       operationId: startGitHubAppManifest
       requestBody:
         content:
@@ -1849,6 +1850,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TemplateList"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/templates/{template}":
     get:
       tags:
@@ -1871,6 +1877,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/TemplateView"
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -6920,6 +6931,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/terminal-access":
     get:
       tags:
@@ -10925,8 +10941,9 @@ components:
       - type: object
         description: |-
           Stop building a service (see the `built_service` module): delete the `Build` of its name
-          and the credentials Secret only it reads, pin each container that runs what it built to
-          that image's digest, and stop Keel when no other `Build` makes the service's images.
+          and the Secrets of its credentials and variables that only it reads, pin each container that
+          runs what it built to that image's digest, and stop Keel when no other `Build` makes the
+          service's images.
         required:
         - workload
         - op

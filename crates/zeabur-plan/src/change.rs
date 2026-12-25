@@ -446,8 +446,9 @@ pub enum Change {
     /// method and paths.
     SetBuild(SetBuildChange),
     /// Stop building a service (see the `built_service` module): delete the `Build` of its name
-    /// and the credentials Secret only it reads, pin each container that runs what it built to
-    /// that image's digest, and stop Keel when no other `Build` makes the service's images.
+    /// and the Secrets of its credentials and variables that only it reads, pin each container that
+    /// runs what it built to that image's digest, and stop Keel when no other `Build` makes the
+    /// service's images.
     #[serde(rename_all = "camelCase")]
     RemoveBuild {
         /// The service.

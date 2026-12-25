@@ -1046,7 +1046,13 @@ impl MemoryCluster {
 
 impl Cluster for MemoryCluster {
     fn whoami(&self) -> Answer<'_, Identity> {
-        Box::pin(async move { Ok(self.lock()?.identity.clone()) })
+        Box::pin(async move {
+            let state = self.lock()?;
+            if state.broken.contains("create selfsubjectreviews") {
+                return Err(ClusterError::Status(unavailable()));
+            }
+            Ok(state.identity.clone())
+        })
     }
 
     fn namespaces(&self) -> Answer<'_, Vec<Namespace>> {
