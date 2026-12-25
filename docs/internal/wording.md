@@ -180,7 +180,8 @@ why. Add a row before introducing a new concept.
 | apply a change | 套用 | 应用 | |
 | review changes (a plan, as the API and docs keep calling it) | 檢查變更 | 检查变更 | Never 計畫／计划 on screen: it reads as a schedule. Expired: 這份變更已過期 |
 | run a command | 執行 | 运行 | |
-| use an existing namespace (show it as a project) | 使用既有的 Namespace | 使用已有的 Namespace | A namespace's own row says 使用這個 Namespace; the API and zeaburctl keep adopt |
+| add to Zeabur (show an existing namespace as a project) | 加入 Zeabur | 加入 Zeabur | The opposite of 從 Zeabur 移除. A namespace that is not a project is 未加入; the API and zeaburctl keep adopt |
+| other services in the cluster (namespaces that are not projects) | 叢集裡的其他服務 | 集群里的其他服务 | Those of Kubernetes itself (`kube-`) are 系統元件 |
 | remove from Zeabur OSS | 移除 | 移除 | |
 | read-only | 唯讀 | 只读 | |
 | view (compact action) | 檢視 | 查看 | |

@@ -399,8 +399,6 @@ export const en = {
   "unreachable.retrying": "Trying again…",
   "unreachable.every": "Zeabur tries again every 15 seconds.",
   "cluster.noProjects": "No projects yet",
-  "cluster.noProjectsBody":
-    "A project is a Kubernetes namespace shown in Zeabur. Create one on the Projects page, or use an existing namespace below.",
   "cluster.openProjects": "Open projects",
   "cluster.nodes": "Servers",
   "cluster.serverCount": (n: number) => plural(n, "server", "servers"),
@@ -595,9 +593,8 @@ export const en = {
   // Projects
   "projects.title": "Projects",
   "projects.adopted": "Project",
-  "projects.namespaceOnly": "Namespace",
-  "projects.other": "Other namespaces",
-  "projects.noOther": "Every namespace is a project.",
+  "projects.other": "Other services in the cluster",
+  "projects.noOther": "No other services here, only system components.",
   "projects.hidden": (n: number) =>
     `You do not have permission to view ${plural(n, "more project", "more projects")}.`,
   "projects.notRead": "Could not read",
@@ -605,8 +602,7 @@ export const en = {
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
-  "projects.noneBody":
-    "A project is a Kubernetes namespace shown in Zeabur. Create one, or use an existing namespace below.",
+  "projects.noneBody": "Create your first project.",
   "projects.new": "New project",
   "projects.newBody":
     "A project keeps related services and databases together. After you create it, you can add services.",
@@ -627,8 +623,7 @@ export const en = {
   "projects.problem.taken": "This name is in use. Choose another one.",
   "projects.problem.noClusterName": "Enter a name in Latin letters, such as online-shop.",
   "projects.planNew": (name: string) => `Create project ${name}`,
-  "projects.rowMenu": (name: string) => `More for ${name}`,
-  "projects.showSystem": "Show system namespaces",
+  "projects.showSystem": "Show system components",
   "projects.forbiddenTitle": "You cannot list projects",
   "projects.view": "View",
   "projects.viewGrid": "Cards",
@@ -659,8 +654,15 @@ export const en = {
   "projects.order.memory": "Most memory",
   "projects.order.cpu": "Most CPU",
   "projects.order.name": "Name",
-  "projects.otherAbout":
-    "Not projects in Zeabur yet. Turning one into a project does not change what runs in it.",
+  "projects.otherAbout": "Not in Zeabur yet, but you can open them to see their state and logs.",
+  "projects.notAdded": "Not added",
+  "outside.title": "These services are not in Zeabur yet",
+  "outside.body":
+    "Once added, they show on Home, and you can create services here and change the project's settings. What runs now stays as it is.",
+  "outside.system": "System components",
+  "outside.systemBody":
+    "The cluster or Zeabur needs them to work, so they can't be added as a project.",
+  "home.otherServices": "View services already in the cluster",
   "projects.columnName": "Name",
   "projects.filter": "Search projects or domains",
   "projects.noMatch": (query: string) => `No projects match “${query}”.`,
@@ -2021,7 +2023,7 @@ export const en = {
   "project.entry.objects": "Objects",
   // A project's namespace
   "project.entry.settings": "Settings",
-  "action.adopt": "Use this namespace",
+  "action.adopt": "Add to Zeabur",
   "action.unadopt": "Stop showing as a project",
   "action.deleteProject": "Delete project",
   "action.forceDeleteProject": "Force delete project",
@@ -2031,7 +2033,7 @@ export const en = {
   "action.addLabel": "Add label",
   "action.saveGroup": "Save groups",
   "action.saveBuildLimits": "Save build limits",
-  "title.adopt": (ns: string) => `Use the existing namespace ${ns}`,
+  "title.adopt": (ns: string) => `Add ${ns} to Zeabur`,
   "title.unadopt": (ns: string) => `Remove ${ns} from Zeabur`,
   "title.deleteProject": (ns: string) => `Delete project ${ns}`,
   "title.forceDeleteProject": (ns: string) => `Force delete project ${ns}`,
@@ -2180,8 +2182,6 @@ export const en = {
   "projectSettings.namespaceHint": "Needed for kubectl. It can't be changed.",
   "projectSettings.stop": "Stop using the project",
   "projectSettings.shown": "Shown as a project",
-  "projectSettings.shownNo":
-    "No. Showing it as a project only adds Zeabur's project label; nothing else changes.",
   "projectSettings.buildTooLarge": (max: string) => `The largest server only has ${max}`,
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
@@ -5776,7 +5776,6 @@ export const en = {
   "home.expiredTokens.fix":
     "Requests that use it are refused. Replace a token you still need, and delete one you don't.",
   "home.lastKnown": "Last known",
-  "home.adoptTitle": "Existing namespaces",
   "home.affects": "Affects",
   "home.openCluster": "View cluster",
   "home.inProgress": "In progress",

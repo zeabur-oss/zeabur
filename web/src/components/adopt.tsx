@@ -1,5 +1,4 @@
 import { useState } from "react"
-import DotsThreeIcon from "~icons/ph/dots-three"
 import XIcon from "~icons/ph/x"
 
 import { namespaceQuery, queryClient } from "@/api/queries"
@@ -12,7 +11,6 @@ import {
   DialogContent,
   DialogTitle,
 } from "@zeabur-oss/design-system/components/dialog"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { useT } from "@/i18n"
 import { mayAdopt } from "@/model/project"
 
@@ -79,7 +77,7 @@ export function AdoptButton({
 }: {
   namespace: string
   adopted: boolean
-  variant?: "outline" | "destructive"
+  variant?: "default" | "outline" | "destructive"
   label?: string
 }) {
   const t = useT()
@@ -89,34 +87,6 @@ export function AdoptButton({
       <Button size="sm" variant={variant} disabled={adopt.checking} onClick={adopt.start}>
         {label ?? (adopted ? t("action.unadopt") : t("action.adopt"))}
       </Button>
-      {adopt.dialogs}
-    </>
-  )
-}
-
-/** A namespace row's other actions: adopting it is not the page's main path. */
-export function AdoptMenu({ namespace }: { namespace: string }) {
-  const t = useT()
-  const adopt = useAdopt(namespace, false)
-  return (
-    <>
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              disabled={adopt.checking}
-              aria-label={t("projects.rowMenu", namespace)}
-            />
-          }
-        >
-          <DotsThreeIcon aria-hidden="true" />
-        </MenuTrigger>
-        <MenuContent align="end">
-          <MenuItem onClick={adopt.start}>{t("action.adopt")}</MenuItem>
-        </MenuContent>
-      </Menu>
       {adopt.dialogs}
     </>
   )

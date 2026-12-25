@@ -27,7 +27,6 @@ test("project-services", async ({ page, shot }) => {
 })
 test("existing-namespaces", async ({ page, shot }) => {
   await page.goto("/projects", { waitUntil: "networkidle" })
-  await page.locator("#projects-other button").click()
   await expect(page.locator('section[aria-labelledby="projects-other"] li').first()).toBeVisible()
   await shot({ clip: 'section[aria-labelledby="projects-other"]' })
 })

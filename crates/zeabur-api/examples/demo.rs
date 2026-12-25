@@ -807,7 +807,7 @@ fn checkout_build() -> Vec<DynamicObject> {
 /// by `---`. A string `now`, `now-2d4h` or `now+30m` (units `d`, `h`, `m`, `s`) is a time
 /// relative to the demo clock. A Secret lists its keys under `data` with empty values; only the
 /// count is read.
-const DEMO_DATA: [(&str, &str); 11] = [
+const DEMO_DATA: [(&str, &str); 12] = [
     ("analytics", include_str!("demo-data/analytics.yaml")),
     ("billing", include_str!("demo-data/billing.yaml")),
     ("blog", include_str!("demo-data/blog.yaml")),
@@ -817,6 +817,7 @@ const DEMO_DATA: [(&str, &str); 11] = [
         "internal-tools",
         include_str!("demo-data/internal-tools.yaml"),
     ),
+    ("intranet", include_str!("demo-data/intranet.yaml")),
     ("kube-system", include_str!("demo-data/kube-system.yaml")),
     ("lab", include_str!("demo-data/lab.yaml")),
     ("payments", include_str!("demo-data/payments.yaml")),
@@ -1050,6 +1051,7 @@ fn state() -> State {
             namespace("internal-tools", true),
             namespace("edge", true),
             namespace("default", false),
+            namespace("intranet", false),
             namespace("kube-system", false),
             platform("observability"),
             namespace("zeabur-api-tokens", false),

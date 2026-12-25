@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { namespaceQuery, projectQuery } from "@/api/queries"
 import { membersQuery } from "@/api/members"
-import { AccessDialog, AdoptButton } from "@/components/adopt"
+import { AccessDialog } from "@/components/adopt"
 import { CopyButton } from "@/components/bits"
 import { Notifications } from "@/components/notifications"
 import { LoadingRows } from "@/components/page"
@@ -49,21 +49,13 @@ export function ProjectSettingsPage() {
   )
 }
 
-/** What a person decides about the project. A namespace that is not a project has only its name and
- * the way to make it one. */
+/** What a person decides about the project. */
 export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   const project = namespace.name
   const readOnly = !mayChange(namespace)
   // A build that ran out of memory links to the limits themselves.
   const buildsAsked = useLocation({ select: (l) => l.hash === "builds" })
-  if (!namespace.adopted)
-    return (
-      <SettingsGroup title={t("projectSettings.advanced")}>
-        <NamespaceRow name={project} />
-        <ShownRow namespace={namespace} />
-      </SettingsGroup>
-    )
   return (
     <>
       {readOnly ? <ReadOnlyNote namespace={namespace} /> : null}
@@ -80,7 +72,9 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
           {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
         </EditRow>
         <NamespaceRow name={project} />
-        {namespace.system ? <ShownRow namespace={namespace} /> : null}
+        {namespace.system ? (
+          <GroupRow title={t("projectSettings.shown")} sub={t("projectSettings.system")} />
+        ) : null}
       </SettingsGroup>
       {namespace.system || namespace.deleting ? null : <StopProject project={project} />}
     </>
@@ -206,19 +200,6 @@ function NamespaceRow({ name }: { name: string }) {
         {name}
         <CopyButton value={name} of={t("projectSettings.namespace")} />
       </span>
-    </GroupRow>
-  )
-}
-
-/** Whether Zeabur shows the namespace as a project. */
-function ShownRow({ namespace }: { namespace: Schemas.ProjectNamespace }) {
-  const t = useT()
-  return (
-    <GroupRow
-      title={t("projectSettings.shown")}
-      sub={namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")}
-    >
-      {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
     </GroupRow>
   )
 }

@@ -7,9 +7,9 @@ Zeabur 开源版没有自己的数据库。你在 Zeabur 开源版看到的项�
 
 ## 已经用 Helm 部署的服务
 
-假设 `shop` 这个 Namespace 是同事半年前用 Helm 安装的。打开 Zeabur 开源版的**项目**，在**其他 Namespace** 中找到 `shop`，点进去，服务、域名、环境变量都已经在里面，不需要导入。
+假设 `shop` 这个 Namespace 是同事半年前用 Helm 安装的。打开 Zeabur 开源版的**项目**，在**集群里的其他服务**中找到 `shop`，点进去，服务、域名、环境变量都已经在里面，不需要导入。
 
-要把这个 Namespace 作为项目管理，点击**使用这个 Namespace**。Zeabur 开源版只会给 Namespace 添加一个标签，不会移动里面的任何内容。
+要把这个 Namespace 作为项目管理，点击页面最上面的**加入 Zeabur**，检查变更后应用。Zeabur 开源版只会给 Namespace 添加一个标签，不会移动里面的任何内容。
 
 接下来，你可能想直接在 Zeabur 开源版调高副本数。Zeabur 开源版会阻止这次修改，提示这个服务由 Helm 管理：即使这次修改成功，下次 `helm upgrade` 也会覆盖回去。要修改副本数，就去改 Helm values。重启不会改动配置，所以仍然可以操作。Argo CD 和 Flux 管理的服务也一样。
 

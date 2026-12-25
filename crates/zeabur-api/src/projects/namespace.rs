@@ -43,7 +43,7 @@ pub(crate) use deleting::held_objects;
 pub use deleting::{HeldObject, ProjectDeleting, RemainingContent, RemainingFinalizer};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, is_system_namespace};
+use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, never_a_project};
 use zeabur_core::problem::{Denied, Problem};
 use zeabur_kube::{AccessRules, Cluster, ResourceRef};
 use zeabur_model::{
@@ -64,7 +64,8 @@ pub struct ProjectNamespace {
     pub name: String,
     /// It carries Zeabur's project label.
     pub adopted: bool,
-    /// Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted.
+    /// Kubernetes (`kube-` prefix) or Zeabur (API tokens, node shells) keeps it for itself; it
+    /// cannot be adopted.
     pub system: bool,
     /// The name, description and icon given to it.
     #[serde(flatten)]
@@ -142,7 +143,7 @@ pub(crate) async fn get(
     let get = |resource: &str| Denied::new("get", "", resource, Some(&project), None);
     let (logs, secrets) = (get("pods/log"), get("secrets"));
     let ((can_change, can_adopt), logs, secrets) = futures_util::join!(
-        rights(cluster.as_ref(), Some(&project), guarded),
+        rights(cluster.as_ref(), &project, guarded),
         cluster.review_access(&logs),
         cluster.review_access(&secrets),
     );
@@ -152,7 +153,7 @@ pub(crate) async fn get(
             .labels
             .as_ref()
             .is_some_and(|labels| labels.contains_key(LABEL_PROJECT)),
-        system: is_system_namespace(&project),
+        system: never_a_project(&project),
         details: ProjectDetails::from_annotations(metadata.annotations.as_ref()),
         build_limits: ProjectBuildLimits::from_annotations(metadata.annotations.as_ref()),
         max_build_memory_bytes: capacity.map(|c| c.memory_bytes),
@@ -174,14 +175,13 @@ pub(crate) async fn get(
 }
 
 /// Whether the person may patch the Namespace `project` (change its details), and whether they
-/// may adopt it or let it go: patch it, and where `guarded`, also [`MANAGE_VERB`] it. Without a
-/// `project`, whether they may do so to every Namespace.
-pub(crate) async fn rights(
+/// may adopt it or let it go: patch it, and where `guarded`, also [`MANAGE_VERB`] it.
+async fn rights(
     cluster: &dyn Cluster,
-    project: Option<&str>,
+    project: &str,
     guarded: bool,
 ) -> (AccessReview, AccessReview) {
-    let review = |verb: &str| Denied::new(verb, "", "namespaces", project, project);
+    let review = |verb: &str| Denied::new(verb, "", "namespaces", Some(project), Some(project));
     let patch = review("patch");
     let (patch, manage) = futures_util::join!(cluster.review_access(&patch), async {
         if guarded {

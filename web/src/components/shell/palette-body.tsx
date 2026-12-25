@@ -1,3 +1,4 @@
+import type { Schemas } from "@/api/client"
 // https://base-ui.com/react/components/autocomplete#command-palette
 // oxlint-disable-next-line no-restricted-imports -- the design system has no inline autocomplete (command list) yet
 import { Autocomplete } from "@base-ui/react/autocomplete"
@@ -51,6 +52,11 @@ import { readable } from "@/model/project"
 import { serviceTitle, isTask, serviceId, type Service } from "@/model/service"
 import { cycleTheme } from "@/theme"
 
+const projectHint = (project: Schemas.ProjectSummary) => {
+  if (project.adopted) return "projects.adopted"
+  return project.system ? "outside.system" : "projects.notAdded"
+}
+
 export function PaletteBody() {
   const t = useT()
   const router = useRouter()
@@ -82,7 +88,7 @@ export function PaletteBody() {
   const logs = (project: string) =>
     logsReadable(namespaces.find((n) => n.data?.name === project)?.data)
   const tools = useQuery({ ...toolsQuery(place.project ?? ""), enabled: !!place.project })
-  const adds = useAddChoices(place.project)
+  const adds = useAddChoices(adopted.find((p) => p.name === place.project)?.name)
 
   const items: Item[] = []
   const g = {
@@ -181,7 +187,7 @@ export function PaletteBody() {
       id: `project:${p.name}`,
       group: g.projects,
       label: p.name,
-      hint: p.adopted ? t("projects.adopted") : t("projects.namespaceOnly"),
+      hint: t(projectHint(p)),
       icon: FolderSimpleIcon,
       href: router.buildLocation({ to: "/projects/$project", params: { project: p.name } }).href,
     })

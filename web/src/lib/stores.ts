@@ -67,13 +67,6 @@ export const remembered = (key: string, initial: boolean) => persisted(key, z.bo
 
 export const projectsAsList = remembered("zeabur.projects.list", false)
 
-/** The projects opened last in this browser, newest first. */
-const openedProjects = persisted<string[]>("zeabur.projects.opened", z.array(z.string()), [])
-
-export function rememberProject(name: string) {
-  openedProjects.set([name, ...openedProjects.get().filter((n) => n !== name)].slice(0, 12))
-}
-
 /** The finished restores whose steps the person put away. */
 export const hiddenRestores = persisted<string[]>("zeabur.restores.hidden", z.array(z.string()), [])
 

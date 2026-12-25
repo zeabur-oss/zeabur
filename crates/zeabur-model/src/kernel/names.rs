@@ -180,6 +180,13 @@ pub fn is_system_namespace(namespace: &str) -> bool {
     namespace.starts_with("kube-")
 }
 
+/// Whether `namespace` can never be a project: one of Kubernetes ([`is_system_namespace`]), or one
+/// Zeabur keeps for cluster administrators ([`admin_only_namespace`]).
+#[must_use]
+pub fn never_a_project(namespace: &str) -> bool {
+    is_system_namespace(namespace) || admin_only_namespace(namespace).is_some()
+}
+
 /// The name of the `LoadBalancer` Service that opens port `port` of Service `service` to the
 /// internet.
 #[must_use]

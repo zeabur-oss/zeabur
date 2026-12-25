@@ -82,7 +82,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use futures_util::StreamExt as _;
-use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
+use zeabur_core::names::{LABEL_PROJECT, never_a_project};
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
@@ -91,7 +91,8 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
 use zeabur_model::{
-    Health, ObjectReference, ProjectDetails, ProjectHealth, StatusWord, WorkloadKind, id,
+    AccessReview, Health, ObjectReference, ProjectDetails, ProjectHealth, StatusWord, WorkloadKind,
+    id,
 };
 
 use crate::error::{ApiError, Problems, get_read, list_read, project_read, read_problem};
@@ -103,7 +104,7 @@ use crate::views::{
 };
 
 /// How many projects are read at the same time: adopted ones for their health, the others for
-/// whether the person may adopt them.
+/// whether the person may read them.
 const HEALTH_CONCURRENCY: usize = 8;
 
 /// The projects you may see, with the health of the adopted ones.
@@ -152,13 +153,13 @@ pub(crate) async fn list(
             Some(ProjectSummary {
                 id: id::project(&name),
                 origin: ObjectReference::complete("v1", "Namespace", None, &name),
-                system: is_system_namespace(&name),
+                system: never_a_project(&name),
                 details: ProjectDetails::from_annotations(namespace.metadata.annotations.as_ref()),
                 name,
                 adopted,
                 workloads: None,
                 deleting,
-                can_adopt: None,
+                can_read: None,
             })
         })
         .collect();
@@ -183,56 +184,52 @@ pub(crate) async fn list(
             item.workloads = Some(workloads.into());
         }
     }
-    let guarded = state.settings.identity.project_roles;
-    let ((_, everywhere), can_create) = futures_util::join!(
-        namespace::rights(cluster.as_ref(), None, guarded),
+    let ((), can_create) = futures_util::join!(
+        review_reading(&cluster, &mut items),
         can_create(cluster.as_ref()),
     );
-    review_adoption(&cluster, &mut items, &everywhere, guarded).await;
     Ok(Json(ProjectList { items, can_create }))
 }
 
-/// Sets whether the person may adopt each Namespace that is not a project yet. `everywhere` is
-/// the answer for all of them.
-async fn review_adoption(
-    cluster: &Arc<dyn Cluster>,
-    items: &mut [ProjectSummary],
-    everywhere: &zeabur_model::AccessReview,
-    guarded: bool,
-) {
-    let offered: Vec<(usize, String)> = items
+/// Sets whether the person may read each Namespace that is not a project.
+async fn review_reading(cluster: &Arc<dyn Cluster>, items: &mut [ProjectSummary]) {
+    // A right to every Namespace is one to each of them.
+    let everywhere = can_list_pods(cluster.as_ref(), None).await;
+    let others: Vec<(usize, String)> = items
         .iter()
         .enumerate()
-        .filter(|(_, p)| !p.adopted && !p.system && !p.deleting)
+        .filter(|(_, p)| !p.adopted)
         .map(|(i, p)| (i, p.name.clone()))
         .collect();
-    let rights: Vec<(usize, _)> = futures_util::stream::iter(offered)
+    let rights: Vec<(usize, _)> = futures_util::stream::iter(others)
         .map(|(i, name)| {
             let (cluster, everywhere) = (Arc::clone(cluster), everywhere.clone());
             async move {
-                // A right to every Namespace is one to each of them.
                 if everywhere.allowed {
                     return (i, everywhere);
                 }
-                let (_, can_adopt) =
-                    namespace::rights(cluster.as_ref(), Some(&name), guarded).await;
-                (i, can_adopt)
+                (i, can_list_pods(cluster.as_ref(), Some(&name)).await)
             }
         })
         .buffered(HEALTH_CONCURRENCY)
         .collect()
         .await;
-    for (i, can_adopt) in rights {
+    for (i, can_read) in rights {
         if let Some(item) = items.get_mut(i) {
-            item.can_adopt = Some(can_adopt);
+            item.can_read = Some(can_read);
         }
     }
 }
 
+async fn can_list_pods(cluster: &dyn Cluster, namespace: Option<&str>) -> AccessReview {
+    let request = zeabur_core::problem::Denied::new("list", "", "pods", namespace, None);
+    AccessReview::from(cluster.review_access(&request).await)
+}
+
 /// Whether the person may create a Namespace, from one `SelfSubjectAccessReview`.
-async fn can_create(cluster: &dyn Cluster) -> zeabur_model::AccessReview {
+async fn can_create(cluster: &dyn Cluster) -> AccessReview {
     let request = zeabur_core::problem::Denied::new("create", "", "namespaces", None, None);
-    zeabur_model::AccessReview::from(cluster.review_access(&request).await)
+    AccessReview::from(cluster.review_access(&request).await)
 }
 
 /// The health counts of `project`'s services and databases, each service's health, and when one

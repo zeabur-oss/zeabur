@@ -75,10 +75,8 @@ export function ProjectSwitcher({ current }: { current: string }) {
                 </span>
                 {p.adopted ? (
                   <ProjectDot project={p} />
-                ) : (
-                  <span className="type-meta text-muted-foreground">
-                    {t("projects.namespaceOnly")}
-                  </span>
+                ) : p.system ? null : (
+                  <span className="type-meta text-muted-foreground">{t("projects.notAdded")}</span>
                 )}
                 {p.name === current ? (
                   <CheckIcon className="ml-auto size-3.5" aria-hidden="true" />

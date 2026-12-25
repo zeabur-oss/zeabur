@@ -55,7 +55,7 @@ type ProjectItem = Schemas.ProjectSummary
 type Resource = "cpu" | "memory"
 
 /** What projects use now. Without `use` it is still being read. */
-interface Usage {
+export interface Usage {
   use?: UseByProject
   /** What the cluster has. */
   total?: Schemas.Resources | null
@@ -136,7 +136,7 @@ function Address({ domain }: { domain: Schemas.ProjectDomain }) {
 }
 
 /** The project's icon, or the first letter of its name when it has none. */
-function Tile({ project }: { project: ProjectItem }) {
+export function Tile({ project }: { project: ProjectItem }) {
   const [first = ""] = projectTitle(project, project.name)
   return (
     <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-v2-border bg-v2-surface-hover text-sm font-medium text-main">
@@ -188,7 +188,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Amount({
+export function Amount({
   project,
   resource,
   usage,

@@ -578,10 +578,8 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{taken}");
     }
 
-    /// Adopting patches the namespace, so the list asks for that right on each namespace that is
-    /// not a project, not for the right to create one.
     #[tokio::test]
-    async fn the_list_says_whether_the_person_may_adopt_each_namespace() {
+    async fn the_list_says_whether_the_person_may_read_each_namespace_that_is_not_a_project() {
         let cluster = cluster();
         cluster.update(|s| {
             s.cluster_wide_denied = true;
@@ -594,7 +592,7 @@ mod tests {
             list["items"]
                 .as_array()
                 .and_then(|items| items.iter().find(|p| p["name"] == "legacy"))
-                .map(|p| p["canAdopt"].clone())
+                .map(|p| p["canRead"].clone())
         };
         assert_eq!(
             list["canCreate"],
@@ -604,7 +602,7 @@ mod tests {
         assert_eq!(legacy(&list), Some(json!({"allowed": true})), "{list}");
 
         cluster.update(|s| {
-            s.refused_rights.insert("patch namespaces".to_owned());
+            s.refused_rights.insert("list pods".to_owned());
         });
         let (_, list) = send(&app, "GET", "/api/v1/projects", None).await;
         assert_eq!(
@@ -615,7 +613,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_person_who_may_adopt_every_namespace_is_not_reviewed_for_each() {
+    async fn a_namespace_zeabur_keeps_for_administrators_is_a_system_one() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces.push(
+                serde_json::from_value(json!({"metadata": {"name": "zeabur-api-tokens"}})).unwrap(),
+            );
+        });
+        let created = summary(&app(&cluster), "zeabur-api-tokens").await;
+        assert_eq!(created["system"], true, "{created}");
+    }
+
+    #[tokio::test]
+    async fn a_person_who_may_read_every_namespace_is_not_reviewed_for_each() {
         let cluster = cluster();
         let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
         let app = app(&recorded);
@@ -635,7 +645,7 @@ mod tests {
         assert_eq!(more, few, "{list}");
         for item in list["items"].as_array().unwrap() {
             if ["legacy", "staging", "tools"].contains(&item["name"].as_str().unwrap()) {
-                assert_eq!(item["canAdopt"], json!({"allowed": true}), "{item}");
+                assert_eq!(item["canRead"], json!({"allowed": true}), "{item}");
             }
         }
     }

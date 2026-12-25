@@ -61,7 +61,7 @@ import { route as settings } from "@/routes/settings.route"
 //   /projects                                  every project and namespace
 //   /projects/$project                         the project: its problems, then its services as a
 //                                              map or a list (?view=map|list, ?service=… quick look)
-//   /projects/$project/settings                Settings: the project's details, adopted or not,
+//   /projects/$project/settings                Settings: the project's details,
 //                                              and where its alerts go
 //   /projects/$project/data                    the project's data: its disks
 //   /projects/$project/changes                 who changed what, by day; ?service=Kind/name

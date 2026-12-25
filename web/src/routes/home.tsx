@@ -14,6 +14,7 @@ import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { ServiceProblem } from "@/components/problem-row"
 import { StatusDot } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import {
   Empty,
   EmptyContent,
@@ -27,13 +28,7 @@ import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
 import { cn } from "@/lib/utils"
-import {
-  compareProjects,
-  mayAdoptNone,
-  otherNamespaces,
-  projectTitle,
-  readable,
-} from "@/model/project"
+import { compareProjects, otherNamespaces, projectTitle, readable } from "@/model/project"
 import { failedReads, homeRows, homeState, uncheckedNotes } from "@/model/home"
 import type { HomeFacts, HomeRow } from "@/model/home"
 import { ProjectCards, RECENT, useProjectsUsage } from "@/components/project-card"
@@ -41,7 +36,6 @@ import { AttentionEntry, type ClusterItem } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { useNotices } from "@/routes/home-notices"
 import { byRoom, HomeServers, SERVERS_SHOWN } from "@/routes/home-servers"
-import { OtherNamespaces } from "@/routes/projects"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
@@ -55,9 +49,6 @@ const adoptedIn = (list: Schemas.ProjectList) => readable(list.items).filter((p)
 /** The projects that changed last. */
 const recentOf = (projects: readonly ProjectItem[]) =>
   projects.toSorted((a, b) => compareProjects(a, b, "changed")).slice(0, RECENT)
-
-/** Namespaces offered for adoption on an empty Home. */
-const OFFERED = 5
 
 export function HomePage() {
   const t = useT()
@@ -113,10 +104,7 @@ function Answers() {
         <>
           <ProblemsSection problems={problems} adopted={adopted} />
           {adopted.length === 0 ? (
-            <>
-              <FirstProject list={projects.data} />
-              <Offered items={readable(projects.data.items)} />
-            </>
+            <FirstProject list={projects.data} />
           ) : (
             <RecentProjects projects={adopted} />
           )}
@@ -167,7 +155,7 @@ function RecentProjects({ projects }: { projects: ProjectItem[] }) {
   )
 }
 
-/** No project yet: make one. */
+/** No project yet: make one, or look at the services that are in the cluster already. */
 function FirstProject({ list: { items, canCreate } }: { list: Schemas.ProjectList }) {
   const t = useT()
   const denied = canCreate.denied === true
@@ -184,6 +172,15 @@ function FirstProject({ list: { items, canCreate } }: { list: Schemas.ProjectLis
       </EmptyHeader>
       <EmptyContent className="flex-row flex-wrap justify-center">
         <NewProjectButton canCreate={canCreate} taken={items.map((p) => p.name)} />
+        {otherNamespaces(readable(items), false).length > 0 ? (
+          <Link
+            to="/projects"
+            hash="other-services"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            {t("home.otherServices")}
+          </Link>
+        ) : null}
       </EmptyContent>
     </Empty>
   )
@@ -343,22 +340,5 @@ function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean })
         </li>
       ) : null}
     </ul>
-  )
-}
-
-/** No project yet: the namespaces that could be one, each with Adopt. Nothing for a person who may not create projects: adopting a namespace creates one. */
-function Offered({ items }: { items: ProjectItem[] }) {
-  const t = useT()
-  if (mayAdoptNone(items)) return null
-  return (
-    <section aria-labelledby="home-offered" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <h2 id="home-offered" className="type-heading">
-          {t("home.adoptTitle")}
-        </h2>
-        <span className="type-meta text-secondary">{t("cluster.noProjectsBody")}</span>
-      </div>
-      <OtherNamespaces namespaces={otherNamespaces(items, false)} limit={OFFERED} />
-    </section>
   )
 }

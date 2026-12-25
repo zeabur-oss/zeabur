@@ -1,0 +1,64 @@
+import type { Schemas } from "../../src/api/client"
+import { expect, test } from "../fixtures"
+
+test("a namespace that is not a project opens, and says how to add it", async ({ page }) => {
+  await page.goto("/projects")
+  const others = page.getByRole("list", { name: "Other services in the cluster" })
+  await others.getByRole("link", { name: "intranet" }).click()
+  const main = page.getByRole("main")
+  const sections = page.getByRole("navigation", { name: "Project sections" })
+  await expect(main).toContainText("These services are not in Zeabur yet")
+  await expect(sections).toContainText("Not added")
+  await expect(sections.getByRole("link", { name: "Settings" })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Create service" })).toHaveCount(0)
+  await sections.getByRole("link", { name: "handbook" }).click()
+  await expect(main.getByRole("heading", { name: "handbook", level: 1 })).toBeVisible()
+  await page.goBack()
+
+  await page.getByRole("button", { name: "Add to Zeabur" }).click()
+  await expect(page.getByRole("dialog", { name: "Add intranet to Zeabur" })).toContainText(
+    "Nothing in it changes.",
+  )
+})
+
+test("without the right to add a namespace, the button says which right is missing", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/intranet/namespace", async (route) => {
+    const answer = await route.fetch()
+    const namespace = (await answer.json()) as Schemas.ProjectNamespace
+    await route.fulfill({
+      json: { ...namespace, canAdopt: { allowed: false, denied: true }, labelsGuarded: true },
+    })
+  })
+  await page.goto("/projects/intranet")
+  await page.getByRole("button", { name: "Add to Zeabur" }).click()
+  await expect(page.getByRole("dialog", { name: "You can't change intranet" })).toContainText(
+    "zeabur-manage",
+  )
+})
+
+test("a person who may not list the namespaces is still told that one is not added", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects", (route) =>
+    route.fulfill({ status: 403, json: { title: "Forbidden", status: 403 } }),
+  )
+  await page.goto("/projects/intranet/settings")
+  await expect(page).toHaveURL(/\/projects\/intranet$/)
+  await expect(page.getByRole("main")).toContainText("These services are not in Zeabur yet")
+})
+
+test("a system namespace opens, and cannot be added", async ({ page }) => {
+  await page.goto("/projects")
+  await page.getByRole("switch", { name: "Show system components" }).click()
+  await page
+    .getByRole("list", { name: "Other services in the cluster" })
+    .getByRole("link", { name: "kube-system" })
+    .click()
+  await expect(page.getByRole("main")).toContainText("System components")
+  await expect(page.getByRole("button", { name: "Add to Zeabur" })).toHaveCount(0)
+
+  await page.goto("/projects/kube-system/settings")
+  await expect(page).toHaveURL(/\/projects\/kube-system$/)
+})
