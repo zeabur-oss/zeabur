@@ -86,6 +86,6 @@ test("a cluster backup that couldn't be read is not offered to restore the proje
   await page.goto("/projects/lab/settings")
   await page.getByRole("main").getByRole("button", { name: "Delete", exact: true }).click()
   const review = page.getByRole("dialog")
-  await expect(review).toContainText("Can't tell whether a cluster backup has this project")
+  await expect(review).toContainText("Can't tell whether it has this project")
   await expect(review).not.toContainText("Can be restored")
 })

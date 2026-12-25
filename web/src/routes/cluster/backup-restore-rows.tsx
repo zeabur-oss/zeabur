@@ -137,15 +137,7 @@ function Left({ restore, gate, onPlan }: { restore: Restore; gate: Gate; onPlan:
   const source = next.rewrite?.source
   return (
     <>
-      {next.rewrite ? (
-        <ListRow
-          tone="idle"
-          title={t("clusterBackups.done.variables", next.rewrite.source)}
-          sub={t("clusterBackups.done.variablesBody")}
-        >
-          <Rewrite source={next.rewrite.source} into={next.rewrite.into} />
-        </ListRow>
-      ) : null}
+      {next.rewrite ? <Rewrite source={next.rewrite.source} into={next.rewrite.into} /> : null}
       {next.rewrite ? (
         <ListRow
           tone="idle"
@@ -207,7 +199,7 @@ async function readRewrite(source: string, into: string) {
   return { unread, changes }
 }
 
-/** Rewrites the addresses of the original in the copy: a plan of the copy. */
+/** The row that rewrites the addresses of the original in the copy: a plan of the copy. */
 function Rewrite({ source, into }: { source: string; into: string }) {
   const t = useT()
   const planner = usePlanner(into)
@@ -220,12 +212,7 @@ function Rewrite({ source, into }: { source: string; into: string }) {
     try {
       const { unread, changes } = await readRewrite(source, into)
       if (unread.length > 0) setProblem(<UnreadKinds errors={unread} />)
-      else if (changes.length === 0)
-        setProblem(
-          <p className="basis-full type-meta text-muted-foreground">
-            {t("clusterBackups.rewrite.none", source)}
-          </p>,
-        )
+      else if (changes.length === 0) setProblem(t("clusterBackups.rewrite.none", source))
       else
         planner.plan({
           title: t("clusterBackups.rewrite.title", into),
@@ -239,14 +226,22 @@ function Rewrite({ source, into }: { source: string; into: string }) {
     }
   }
   return (
-    <>
+    <ListRow
+      tone="idle"
+      title={t("clusterBackups.done.variables", source)}
+      sub={
+        <>
+          {t("clusterBackups.done.variablesBody")}
+          {problem ? <div className="mt-1.5">{problem}</div> : null}
+        </>
+      }
+    >
       <GateTip gate={gate}>
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => void plan()}>
           {t("clusterBackups.rewrite.action")}
         </Button>
       </GateTip>
-      {problem}
       {planner.dialog}
-    </>
+    </ListRow>
   )
 }
