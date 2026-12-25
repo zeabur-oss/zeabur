@@ -328,6 +328,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_projects_page_reads_the_use_of_every_namespace_at_once() {
+        let cluster = cluster_with_namespaces();
+        let path = "/api/v1/cluster/project-usage";
+        let usage = get(&cluster, path).await;
+        assert_eq!(usage["namespaces"]["error"]["code"], 404);
+
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "metrics.k8s.io",
+                "v1beta1",
+                "pods",
+                "PodMetrics",
+                true,
+            ));
+            s.dynamic.push(sample("shop", "web-1", "120m", "200Mi"));
+            s.dynamic.push(sample("shop", "worker-1", "2m", "100Mi"));
+            s.dynamic
+                .push(sample("kube-system", "coredns-1", "3m", "20Mi"));
+        });
+        let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
+        let (_, usage) = send(&TestApi::new(&recorded).router(), "GET", path, None).await;
+        // `lab` has no sample, so it is not said to use nothing.
+        assert_eq!(
+            usage["namespaces"]["items"],
+            json!([
+                {"namespace": "kube-system", "cpuMillicores": 3, "memoryBytes": 20 << 20},
+                {"namespace": "shop", "cpuMillicores": 122, "memoryBytes": 300 << 20},
+            ])
+        );
+        let calls = recorded.calls();
+        assert!(!calls.iter().any(|c| c == "cluster_pods"), "{calls:?}");
+
+        // Refused for the whole cluster, a person still sees the projects they may read.
+        cluster.update(|s| {
+            s.forbidden_resources
+                .insert("pods.metrics.k8s.io".to_owned());
+        });
+        let usage = get(&cluster, path).await;
+        assert_eq!(
+            usage["namespaces"]["items"],
+            json!([{"namespace": "shop", "cpuMillicores": 122, "memoryBytes": 300 << 20}])
+        );
+
+        // Metrics-server that does not answer for one project is not asked again and again.
+        cluster.update(|s| {
+            s.failing_namespaces.insert("shop".to_owned());
+        });
+        let usage = get(&cluster, path).await;
+        assert_eq!(usage["namespaces"]["error"]["code"], 500, "{usage}");
+    }
+
+    #[tokio::test]
     async fn cluster_usage_is_refused_without_listing_pods_everywhere() {
         let cluster = cluster_with_namespaces();
         cluster.update(|s| {

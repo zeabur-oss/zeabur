@@ -38,7 +38,7 @@ export function ShellTab(props: ShellTabProps) {
 
 function ServiceShell({ tab, shown, focus }: ShellTabProps) {
   const t = useT()
-  const view = useQuery(projectQuery(tab.project, { poll: false }))
+  const view = useQuery(projectQuery(tab.project))
   const service = view.data?.services.find(
     (s) => s.kind === tab.service.kind && s.name === tab.service.name,
   )

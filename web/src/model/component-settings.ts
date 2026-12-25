@@ -1,30 +1,72 @@
-// The fields Zeabur draws from a release's `settings` above its values: a switch for each
-// boolean and a namespace picker for each list of `format: namespace` strings.
+// The values of a chart release as a tree of maps, and the settings of its schema that a form draws.
+import type { Schemas } from "@/api/client"
+
 export type Layer = Record<string, unknown>
 
 export const isLayer = (value: unknown): value is Layer =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-export type SettingField = {
-  path: string[]
-  kind: "boolean" | "namespaces"
-  description?: string
+const text = (value: unknown) => (typeof value === "string" ? value : undefined)
+const number = (value: unknown) => (typeof value === "number" ? value : undefined)
+
+/** What a form checks of each type it has a field for. */
+const checksOf: Record<string, (schema: Layer) => Schemas.InputSchema | undefined> = {
+  boolean: () => ({ type: "boolean" }),
+  integer: (schema) => ({
+    type: "integer",
+    minimum: number(schema.minimum),
+    maximum: number(schema.maximum),
+  }),
+  string: (schema) => ({
+    type: "string",
+    pattern: text(schema.pattern),
+    maxLength: number(schema.maxLength),
+  }),
+  array: ({ items }) =>
+    isLayer(items) && items.type === "string"
+      ? {
+          type: "array",
+          items: {
+            type: "string",
+            format: items.format === "namespace" ? "namespace" : undefined,
+            pattern: text(items.pattern),
+          },
+        }
+      : undefined,
 }
 
-const describe = (...nodes: Layer[]) =>
-  nodes.map((n) => n.description).find((d): d is string => typeof d === "string")
+/** The schema of a leaf that a form has a field for: a switch, a number, a choice, a text, or a
+ * list of texts. */
+function drawn(schema: Layer): Schemas.InputSchema | undefined {
+  if (Array.isArray(schema.enum)) {
+    const options = schema.enum.filter((option) => typeof option === "string")
+    return options.length === schema.enum.length ? { type: "string", enum: options } : undefined
+  }
+  return checksOf[text(schema.type) ?? ""]?.(schema)
+}
 
-/** The booleans and namespace lists of `schema`, through `properties`, in schema order. */
-export function settingFields(schema: Layer, path: string[] = []): SettingField[] {
-  const items = isLayer(schema.items) ? schema.items : undefined
-  if (schema.type === "array" && items?.format === "namespace")
-    return [{ path, kind: "namespaces", description: describe(schema, items) }]
-  if (schema.type === "boolean" && path.length > 0)
-    return [{ path, kind: "boolean", description: describe(schema) }]
-  const properties = isLayer(schema.properties) ? schema.properties : {}
-  return Object.entries(properties).flatMap(([key, child]) =>
-    isLayer(child) ? settingFields(child, [...path, key]) : [],
-  )
+/** The settings of `schema` that a form draws, through `properties`, in schema order. The YAML
+ * editor has the others. */
+export function settingInputs(schema: Layer, path: string[] = []): Schemas.ReleaseInput[] {
+  if (isLayer(schema.properties))
+    return Object.entries(schema.properties).flatMap(([key, child]) =>
+      isLayer(child) ? settingInputs(child, [...path, key]) : [],
+    )
+  const field = drawn(schema)
+  if (!field || path.length === 0) return []
+  const about = isLayer(schema.items) ? schema.items.description : undefined
+  return [
+    {
+      input: {
+        name: path.join("."),
+        label: text(schema.title),
+        description: text(schema.description) ?? text(about) ?? "",
+        required: false,
+        schema: field,
+      },
+      paths: [path],
+    },
+  ]
 }
 
 const childOf = (node: unknown, key: string) => (isLayer(node) ? node[key] : undefined)
