@@ -1,0 +1,140 @@
+// What the page keeps after an apply: edits made meanwhile, the change whose answer was lost, and
+// the folder of a form the person has left.
+import type { Page } from "@playwright/test"
+import { strToU8, zipSync } from "fflate"
+
+import type { Schemas } from "../../src/api/client"
+import { expect, test } from "../fixtures"
+
+const applies = "**/api/v1/projects/shop/apply"
+const plans = "**/api/v1/projects/shop/plan"
+const settings = "/projects/shop/services/Deployment/api?tab=settings"
+
+/** The apply or plan that `open` lets through. */
+function gate() {
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => (open = resolve))
+  return { opened, open }
+}
+
+const replicasOf = (page: Page) =>
+  page.getByRole("region", { name: "Replicas and resources" }).getByRole("textbox", {
+    name: "Replicas",
+  })
+
+async function scale(page: Page) {
+  const replicas = replicasOf(page)
+  const more = String(Number(await replicas.inputValue()) + 1)
+  await replicas.fill(more)
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  const plan = page.getByRole("dialog", { name: "Save changes to api" })
+  await plan.getByRole("button", { name: /^Scale to / }).click()
+  return more
+}
+
+test("an edit made while the changes before it are applied stays", async ({ page }) => {
+  const { opened, open } = gate()
+  await page.route(applies, async (route) => {
+    await opened
+    await route.continue()
+  })
+  await page.goto(settings)
+  const more = await scale(page)
+  const name = page.getByRole("textbox", { name: "Display name" })
+  await name.fill("Storefront API")
+  open()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
+
+  await expect(name).toHaveValue("Storefront API")
+  await expect(replicasOf(page)).toHaveValue(more)
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  const next = page.getByRole("dialog", { name: "Save changes to api" })
+  await expect(next).toContainText("Storefront API")
+  await expect(next).not.toContainText("replicas")
+})
+
+test("a change whose answer was lost is not known, and the project is read again", async ({
+  page,
+}) => {
+  await page.route(applies, async (route) => {
+    await route.fetch()
+    await route.abort("connectionreset")
+  })
+  await page.goto(settings)
+  const read = gate()
+  const more = await scale(page)
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/projects/shop") read.open()
+  })
+  const lost = page.getByRole("dialog", { name: "Not known if applied: Save changes to api" })
+  await expect(lost).toContainText("may or may not be applied")
+  await read.opened
+
+  // The new plan finds the change made, and the page learns that its edit is saved.
+  await lost.getByRole("button", { name: "Review what is left" }).click()
+  const again = page.getByRole("dialog")
+  await expect(again).toContainText("Nothing is left to change.")
+  await again.getByRole("button", { name: "Done", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeHidden()
+  await expect(replicasOf(page)).toHaveValue(more)
+})
+
+test("the folder goes up when its plan is confirmed after the person left the form", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/capabilities", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as Schemas.CapabilityList
+    const items = body.items.map((c) => (c.name === "image-updates" ? { ...c, existing: true } : c))
+    await route.fulfill({ response, json: { ...body, items } })
+  })
+  const { opened, open } = gate()
+  let request = ""
+  await page.route(plans, async (route) => {
+    const asked = route.request().postDataJSON() as Schemas.ProjectPlanRequest
+    request = /"request":"(\w+)"/.exec(JSON.stringify(asked))?.[1] ?? request
+    const response = await route.fetch()
+    const plan = (await response.json()) as Schemas.PlanResponse
+    await opened
+    await route.fulfill({
+      response,
+      json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
+    })
+  })
+  // The demo cluster has no Zeabur Builder to answer the request for a token.
+  await page.route("**/api/v1/projects/shop/builds", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as Schemas.ProjectBuilds
+    const builds = body.builds.map((b) =>
+      b.name === "left" ? { ...b, uploadRequest: request } : b,
+    )
+    await route.fulfill({ response, json: { ...body, builds } })
+  })
+  const sent = page.waitForRequest(
+    (r) => r.method() === "POST" && new URL(r.url()).pathname.endsWith("/builds/left/source"),
+  )
+
+  await page.goto("/projects/shop/create/upload")
+  const form = page.getByRole("main")
+  await form.locator("input[type=file]:not([webkitdirectory])").setInputFiles({
+    name: "left.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(zipSync({ Dockerfile: strToU8("FROM scratch\nEXPOSE 80\n") })),
+  })
+  await expect(form).toContainText("1 file")
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill("left")
+  await form.getByRole("textbox", { name: "Port", exact: true }).fill("80")
+  const planned = page.waitForRequest(plans)
+  await form.getByRole("button", { name: "Deploy", exact: true }).click()
+  await planned
+  await page
+    .getByRole("navigation", { name: "Project" })
+    .getByRole("link", { name: "Overview" })
+    .click()
+  await expect(page.getByRole("heading", { level: 1, name: "shop" })).toBeVisible()
+  open()
+  const review = page.getByRole("dialog", { name: /left/ })
+  await review.getByRole("button", { name: "Create", exact: true }).click()
+  await sent
+  await expect(page).toHaveURL(/\/projects\/shop$/)
+})

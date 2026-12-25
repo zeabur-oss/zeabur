@@ -81,12 +81,12 @@ function ImageForm({
   const t = useT()
   const readOnly = useReadOnly()
   const { containers } = initial
-  const [images, setImages] = useState(() =>
-    Object.fromEntries(containers.map((c) => [c.name, c.image])),
-  )
-  const [logins, setLogins] = useState<PullLogin[]>(() =>
-    initial.secrets.map((secret) => ({ secret })),
-  )
+  const start = () => ({
+    images: Object.fromEntries(containers.map((c) => [c.name, c.image])),
+    logins: initial.secrets.map((secret): PullLogin => ({ secret })),
+  })
+  const [edit, setEdit] = useState(start)
+  const { images, logins } = edit
   const { names, saved } = useRegistrySecrets(project)
   const workload = { kind: service.kind, name: service.name }
   const changes = readOnly ? [] : imageChanges(workload, address, initial, images, logins, names)
@@ -106,6 +106,7 @@ function ImageForm({
           ],
           blocked: valid ? undefined : t("images.blocked"),
           scope: { ops: ["image"], workload },
+          applied: () => setEdit((now) => (now === edit ? start() : now)),
         }
       : undefined,
   )
@@ -119,7 +120,9 @@ function ImageForm({
           value={images[name] ?? image}
           logins={logins}
           check={!readOnly && (loginsChanged || images[name] !== image)}
-          onChange={(next) => setImages((all) => ({ ...all, [name]: next }))}
+          onChange={(next) =>
+            setEdit((now) => ({ ...now, images: { ...now.images, [name]: next } }))
+          }
         />
       ))}
       <LoginRow
@@ -127,7 +130,7 @@ function ImageForm({
         value={logins}
         saved={saved}
         server={registryOf(Object.values(images)[0] ?? "")}
-        onChange={setLogins}
+        onChange={(logins) => setEdit((now) => ({ ...now, logins }))}
       />
     </>
   )

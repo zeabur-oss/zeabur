@@ -374,7 +374,7 @@ export function outcomeGroups(
     if (mountsOf(workload).length > 0) effects.push(t("plan.effect.dataStays"))
     const effect = effects.length > 0 ? effects.join(t("common.sep")) : undefined
     if (change.op === "scale") {
-      const from = pods?.desired ?? rollout?.fromReplicas ?? undefined
+      const from = rollout?.fromReplicas ?? undefined
       const replicas = from === undefined ? String(change.replicas) : `${from} → ${change.replicas}`
       const outcome: Outcome =
         change.replicas === 0 ? "stops" : from === 0 ? "starts" : rollout?.downtime ? "down" : "up"

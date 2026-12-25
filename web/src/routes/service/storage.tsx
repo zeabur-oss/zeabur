@@ -98,6 +98,7 @@ function useDiskEdits(
           said: edits.map((row) => diskSaid(t, row)),
           blocked: problems.length > 0 ? t("storage.blocked", problems.length) : undefined,
           scope: { ops: ["expandVolume", "editMount", "removeVolume"], workload },
+          applied: () => setEdits((now) => now.filter((row) => !edits.includes(row))),
         }
       : undefined,
   )
