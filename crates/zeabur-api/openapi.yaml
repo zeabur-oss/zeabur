@@ -1888,6 +1888,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/vulnerabilities:
+    get:
+      tags:
+      - cluster
+      summary: >-
+        How many findings each service's images have, the most serious first, read as
+        the person.
+      operationId: getClusterVulnerabilities
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterVulnerabilities"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/zeabur:
     get:
       tags:
@@ -6184,6 +6203,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ServiceTrace"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/vulnerabilities":
+    get:
+      tags:
+      - services
+      summary: What Trivy Operator found in the images of one service, read as the person.
+      operationId: getServiceVulnerabilities
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: deployment, statefulset, daemonset, job or cronjob; any case
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceVulnerabilities"
         "404":
           content:
             application/problem+json:
@@ -11314,6 +11367,28 @@ components:
           - string
           - "null"
           description: The window CPU is averaged over, as metrics-server writes it (`15s`).
+    ClusterVulnerabilities:
+      type: object
+      description: The services whose images have a finding.
+      required:
+      - items
+      - errors
+      properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why nothing could be read, as in `ServiceVulnerabilities`.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read, so its findings are not known.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrivyWorkload"
+          description: The most serious first.
     ClusterWrite:
       type: object
       description: "One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged."
@@ -25458,7 +25533,8 @@ components:
           format: date-time
           description: |-
             When requests were last counted in the project, whether or not there was one. Absent when
-            they never were in the last 7 days: the Request metrics component is not installed.
+            they never were in the last 7 days: the Request metrics component is not installed. It may
+            be after `end`, by less than a step.
         latency:
           $ref: "#/components/schemas/RequestLatency"
           description: How fast the range's requests were answered.
@@ -25655,6 +25731,46 @@ components:
         size:
           type: string
           description: The size, a Kubernetes quantity such as `1Gi`.
+    ServiceVulnerabilities:
+      type: object
+      description: What the images of a service hold.
+      required:
+      - id
+      - vulnerabilities
+      - secrets
+      - errors
+      properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why nothing could be read: `404 NotFound` when the reports are not served, the refusal when
+              the person may not read them.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read, so its findings are not known.
+        id:
+          type: string
+          description: "`projects/{project}/services/{kind}/{name}/vulnerabilities`."
+        scannedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When its images were last scanned; absent while the first scan has not finished.
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrivySecret"
+          description: The secrets in the images' files, the most serious first.
+        vulnerabilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrivyVulnerability"
+          description: The known vulnerabilities, the most serious first.
     SessionView:
       type: object
       description: How the person is signed in to Zeabur.
@@ -26953,6 +27069,131 @@ components:
         name:
           type: string
           description: Its name.
+    TrivyCounts:
+      type: object
+      description: How many findings of each severity, compared by the most serious one first.
+      required:
+      - critical
+      - high
+      - medium
+      - low
+      - unknown
+      properties:
+        critical:
+          type: integer
+          format: int32
+          description: Critical.
+          minimum: 0
+        high:
+          type: integer
+          format: int32
+          description: High.
+          minimum: 0
+        low:
+          type: integer
+          format: int32
+          description: Low.
+          minimum: 0
+        medium:
+          type: integer
+          format: int32
+          description: Medium.
+          minimum: 0
+        unknown:
+          type: integer
+          format: int32
+          description: Without a severity.
+          minimum: 0
+    TrivySecret:
+      type: object
+      description: A password, key or token in a file of a service's image.
+      required:
+      - severity
+      - title
+      - file
+      - container
+      properties:
+        container:
+          type: string
+          description: The container whose image has it.
+        file:
+          type: string
+          description: The file in the image.
+        severity:
+          $ref: "#/components/schemas/TrivySeverity"
+          description: How serious it is.
+        title:
+          type: string
+          description: What it is (`AWS Access Key ID`).
+    TrivySeverity:
+      type: string
+      description: How serious a finding is, the least serious first.
+      enum:
+      - UNKNOWN
+      - LOW
+      - MEDIUM
+      - HIGH
+      - CRITICAL
+    TrivyVulnerability:
+      type: object
+      description: A known vulnerability of a package in a service's image.
+      required:
+      - severity
+      - id
+      - package
+      - installedVersion
+      - title
+      - container
+      properties:
+        container:
+          type: string
+          description: The container whose image has it.
+        fixedVersion:
+          type:
+          - string
+          - "null"
+          description: The versions that have the fix; absent while there is none.
+        id:
+          type: string
+          description: Its number (`CVE-2026-1234`).
+        installedVersion:
+          type: string
+          description: The package's version in the image.
+        link:
+          type:
+          - string
+          - "null"
+          description: The advisory; an `https` address.
+        package:
+          type: string
+          description: The package.
+        severity:
+          $ref: "#/components/schemas/TrivySeverity"
+          description: How serious it is.
+        title:
+          type: string
+          description: What it is about, in the advisory's words.
+    TrivyWorkload:
+      type: object
+      description: What the images of one workload hold.
+      required:
+      - namespace
+      - workload
+      - vulnerabilities
+      - secrets
+      properties:
+        namespace:
+          type: string
+          description: Its project.
+        secrets:
+          $ref: "#/components/schemas/TrivyCounts"
+          description: Exposed secrets.
+        vulnerabilities:
+          $ref: "#/components/schemas/TrivyCounts"
+          description: Known vulnerabilities.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: The workload.
     TrustedHostKey:
       type: object
       description: A host key a deploy key's Secret trusts.
