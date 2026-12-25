@@ -7589,10 +7589,20 @@ export type Decisions = {
  */
 export type LogReading = {
   /**
+   * How many of those agents answered.
+   * @minimum 0
+   */
+  answered: number
+  /**
    * The lines read since the agents started.
    * @minimum 0
    */
   lines: number
+  /**
+   * The nodes whose access log an agent has to read.
+   * @minimum 0
+   */
+  nodes: number
   /** How it goes. */
   state: ProtectionState
 }
@@ -13157,6 +13167,11 @@ export type Service = WorkloadSummary & {
   podSecurity?: PodSecurityLevel | null
   /** Its pods, sorted by name. */
   pods: PodSummary[]
+  /**
+   * Its pods can access the node they run on: a host namespace or path, a privileged
+   * container, or a capability the `baseline` level refuses.
+   */
+  reachesHost?: boolean
   /** What it does for the project; see [`Service::role_now`]. */
   role: ServiceRole
   /**
@@ -15080,6 +15095,11 @@ export type TrivyVulnerability = {
  * What the images of a service hold.
  */
 export type ServiceVulnerabilities = {
+  /**
+   * Every container has a report and all of them were read. Only then does an empty list mean
+   * that nothing was found.
+   */
+  complete: boolean
   error?: Status | null
   /** What could not be read, so its findings are not known. */
   errors: Status[]
@@ -15092,6 +15112,8 @@ export type ServiceVulnerabilities = {
   scannedAt?: string | null
   /** The secrets in the images' files, the most serious first. */
   secrets: TrivySecret[]
+  /** The containers that no report covers, so their vulnerabilities are not known. */
+  unscanned: string[]
   /** The known vulnerabilities, the most serious first. */
   vulnerabilities: TrivyVulnerability[]
 }
@@ -15511,6 +15533,11 @@ export const TokenAct = {
  * How an API token's rights in one place differ from its role there.
  */
 export type TokenPlace = {
+  /**
+   * The bindings there for a group the token is in, when it can do more than its role gives.
+   * Those that every cluster has are left out.
+   */
+  groups: ObjectReference[]
   /** What its role gives and it cannot do. */
   missing: TokenAct[]
   /**

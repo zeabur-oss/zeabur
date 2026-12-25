@@ -18718,11 +18718,21 @@ components:
       required:
       - state
       - lines
+      - nodes
+      - answered
       properties:
+        answered:
+          type: integer
+          description: How many of those agents answered.
+          minimum: 0
         lines:
           type: integer
           format: int64
           description: The lines read since the agents started.
+          minimum: 0
+        nodes:
+          type: integer
+          description: The nodes whose access log an agent has to read.
           minimum: 0
         state:
           $ref: "#/components/schemas/ProtectionState"
@@ -27413,13 +27423,18 @@ components:
             - $ref: "#/components/schemas/PodSecurityLevel"
               description: |-
                 The security profile its template has the settings of, `restricted` or `baseline`; absent
-                when it has a mix of the two.
+                when it has a mix of the two, or `reachesHost`.
             - type: "null"
           pods:
             type: array
             items:
               $ref: "#/components/schemas/PodSummary"
             description: Its pods, sorted by name.
+          reachesHost:
+            type: boolean
+            description: |-
+              Its pods can access the node they run on: a host namespace or path, a privileged
+              container, or a capability the `baseline` level refuses.
           role:
             $ref: "#/components/schemas/ServiceRole"
             description: What it does for the project; see [`Service::role_now`].
@@ -27977,10 +27992,17 @@ components:
       description: What the images of a service hold.
       required:
       - id
+      - unscanned
+      - complete
       - vulnerabilities
       - secrets
       - errors
       properties:
+        complete:
+          type: boolean
+          description: |-
+            Every container has a report and all of them were read. Only then does an empty list mean
+            that nothing was found.
         error:
           oneOf:
           - $ref: "#/components/schemas/Status"
@@ -28007,6 +28029,11 @@ components:
           items:
             $ref: "#/components/schemas/TrivySecret"
           description: The secrets in the images' files, the most serious first.
+        unscanned:
+          type: array
+          items:
+            type: string
+          description: The containers that no report covers, so their vulnerabilities are not known.
         vulnerabilities:
           type: array
           items:
@@ -29232,7 +29259,15 @@ components:
       - more
       - missing
       - outside
+      - groups
       properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectReference"
+          description: |-
+            The bindings there for a group the token is in, when it can do more than its role gives.
+            Those that every cluster has are left out.
         missing:
           type: array
           items:
