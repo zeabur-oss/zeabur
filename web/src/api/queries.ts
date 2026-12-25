@@ -796,6 +796,13 @@ export const projectProblemsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** Which namespaces have disks: every claim of the cluster, by name. */
+export const clusterClaimsQuery = queryOptions({
+  queryKey: ["cluster", "claims"],
+  queryFn: async ({ signal }) => await zeabur.listClusterClaims({ signal }),
+  staleTime: 30_000,
+})
+
 /** What is wrong in the cluster and in every project the person may read. The server reads every
  * project for it, so it is read when the page opens and when the person comes back to the tab, not
  * on a timer. */

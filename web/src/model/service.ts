@@ -360,7 +360,7 @@ export interface Claim {
   orphan: boolean
 }
 
-export function claimsOf(project: Project): Claim[] {
+export function claimsOf(project: Pick<Project, "services" | "resources">): Claim[] {
   const claims = new Map<string, Claim>()
   for (const service of project.services)
     for (const mount of volumesOf(service)) {
