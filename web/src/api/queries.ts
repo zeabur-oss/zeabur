@@ -825,6 +825,7 @@ export const clusterDisksQuery = queryOptions({
   queryKey: ["cluster", "disks"],
   queryFn: async ({ signal }) => await zeabur.listClusterDisks({ signal }),
   staleTime: 30_000,
+  refetchOnWindowFocus: true,
 })
 
 /** What is wrong in the cluster and in every project the person may read. The server reads every
