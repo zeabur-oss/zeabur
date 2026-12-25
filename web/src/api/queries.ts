@@ -268,7 +268,7 @@ export const eventsAboutQuery = (project: string, objects: readonly string[]) =>
       return (await Promise.all(reads)).flatMap((read) => read.items)
     },
     placeholderData: (shown, before) => (before?.queryKey[3][0] === objects[0] ? shown : undefined),
-    refetchInterval: ({ state }) => soon(state),
+    refetchInterval: (query) => soon(query),
     refetchIntervalInBackground: false,
   })
 
