@@ -1193,8 +1193,6 @@ export const en = {
     "It went back to an earlier deployment. The cluster does not record when that happened.",
   "recent.restarted": (pod: string) => `${pod} restarted`,
   "recent.exitCode": (code: number) => `Exit code ${code}`,
-  "recent.usage": "Memory and CPU",
-  "recent.usageFailed": "The current use could not be read.",
   "overview.image": "Image",
   "explain.replicas":
     "How many copies of the program run at the same time. With two or more, the others keep serving when one fails.",
@@ -1349,6 +1347,10 @@ export const en = {
   "resources.requests": "Reserved",
   "resources.limits": "Maximum",
   "connections.title": "Related services",
+  "connections.to": "Connects to",
+  "connections.from": "Used by",
+  "connections.variables": "See variables",
+  "connections.variablesOf": (service: string) => `See the variables of ${service}`,
 
   // Logs
   "logs.noPods": "No replica is running",
@@ -4606,7 +4608,6 @@ export const en = {
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 
   // Usage and history
-  "usage.title": "Current usage",
   "usage.history": "History",
   "usage.live": "Live",
   "usage.liveHint":
@@ -4624,8 +4625,6 @@ export const en = {
   "usage.maxEach": (v: string) => `max ${v} per replica`,
   "usage.reservedEach": (v: string) => `${v} reserved per replica`,
   "usage.sampledOf": (a: number, b: number) => `${a}/${b} replicas measured`,
-  "usage.perPodTemplate": (n: number, cpu: string, memory: string) =>
-    `Each replica (×${n}): CPU ${cpu}, memory ${memory} (reserved / max)`,
   "usage.replica": "Replica",
   "usage.notes": "Notes",
   "usage.outOfMemoryOne": (pod: string) =>
@@ -4635,11 +4634,20 @@ export const en = {
   "usage.nearMax": (pod: string, pct: string) =>
     `${pod} uses ${pct} of its memory maximum. If it goes over, the replica is restarted.`,
   "usage.changeMax": "Change the maximum",
-  "usage.needsMetricsServer": "Live usage needs metrics-server.",
+  "usage.label": "Usage",
+  "usage.why.not-installed": "Metrics Server is not installed",
+  "usage.why.failed": "Usage can't be read now",
+  "usage.why.refused": "You don't have permission to see usage",
+  "usage.whatMetricsServer":
+    "Once it is installed, this page shows how much CPU and memory each replica uses.",
+  "usage.stillRuns": "Metrics Server did not respond. Your services keep running.",
+  "usage.installMetricsServer": "Install Metrics Server",
+  "usage.askInstall": "A cluster administrator can install it.",
+  "usage.askLook": "A cluster administrator can check it.",
+  "usage.eachReplica": (n: number) =>
+    n === 1 ? "Set for the replica" : `Set for each of the ${n} replicas`,
   "usage.install": "Install",
   "usage.whatLive": "Seeing live usage",
-  "usage.unavailable":
-    "metrics-server did not respond, so only reserved and maximum amounts are shown.",
   "usage.note.oom": "Out of memory",
   "usage.note.oomHint":
     "Last stopped with OOMKilled: it went over its memory limit and was restarted.",
@@ -5476,50 +5484,63 @@ export const en = {
     "Run a command from this service on a schedule, such as a nightly cleanup or a report.",
   "tasks.none": "No scheduled tasks",
   "tasks.noneHint": "Add one to run a command from this service at set times.",
-  "scaling.title": "More replicas at some hours",
-  "scaling.hint": "KEDA runs more replicas at the hours you set, and fewer at other times.",
+  "scaling.title": "By time of day",
+  "scaling.none": "For example, more replicas during office hours",
   "scaling.addHours": "Add hours",
   "scaling.removeHours": (hours: string) => `Remove ${hours}`,
+  "scaling.atOtherTimes": (replicas: string) =>
+    replicas === "1" ? "1 replica runs at other times" : `${replicas} replicas run at other times`,
+  "scaling.stoppedOtherwise": "The service is stopped at other times",
+  "scaling.outside": "At times without hours below",
+  "scaling.zeroOutside": "The service stops at times without hours below",
+  "scaling.fewest": "The fewest replicas",
+  "scaling.zeroIdle": "The service stops while it has no work",
+  "scaling.askInstall": "An administrator has to install KEDA first",
+  "scaling.askCreate": "Only a cluster administrator can add hours",
+  "scaling.installs":
+    "KEDA is installed as well. It changes the number of replicas at these hours.",
+  "scaling.installAndAdd": "Install and add",
+  "scaling.waiting": "You can save the hours once the installation is done.",
   "scaling.days": "Days",
   "scaling.days.daily": "Every day",
   "scaling.days.weekdays": "Monday to Friday",
   "scaling.days.weekend": "Saturday and Sunday",
-  "scaling.from": "From",
-  "scaling.to": "To",
-  "scaling.nextDay": "On the next day.",
+  "scaling.from": "Start",
+  "scaling.to": "End",
+  "scaling.toNextDay": "End (next day)",
   "scaling.sameTime": "Choose an end that differs from the start.",
   "scaling.badReplicas": "Enter a whole number from 1 to 1000.",
-  "scaling.badZone": "Enter a time zone such as Europe/Berlin.",
-  "scaling.otherwise": "Replicas at other times",
-  "scaling.otherwiseHint": "With 0, the service stops at other times.",
+  "scaling.overlapping": (most: number) =>
+    `These hours overlap others, so up to ${most} replicas run.`,
+  "scaling.neverFewer": (most: number) =>
+    `${most} replicas run, because there are never fewer than at other times.`,
   "scaling.maximum": "Most replicas",
-  "scaling.others": (triggers: string[]) =>
-    `The YAML of the ScaledObject has more: ${triggers.join("; ")}.`,
+  "scaling.maximumHint": (rule: string) => `${rule}. You can change this condition in YAML.`,
   "scaling.badMaximum": (least: number) => `Enter a whole number from ${least} to 1000.`,
   "scaling.hours": (
     days: string,
     from: string,
     to: string,
     nextDay: boolean,
-    zone: string,
     replicas: number,
+    zone?: string,
   ) =>
-    `${days}, ${from} to ${to}${nextDay ? " the next day" : ""} (${zone}): ${plural(replicas, "replica", "replicas")}`,
-  "scaling.cron": (start: string, end: string, zone: string, replicas: number) =>
-    `From cron ${start} to ${end} (${zone}): ${plural(replicas, "replica", "replicas")}`,
-  "scaling.cpu": (percent: string) => `When CPU use is above ${percent}% of what is reserved`,
-  "scaling.memory": (percent: string) => `When memory use is above ${percent}% of what is reserved`,
-  "scaling.events": (source: string) => `On events from ${source}`,
+    `${days}, ${from} to ${to}${nextDay ? " the next day" : ""}${zone ? ` (${zone})` : ""}, ${plural(replicas, "replica", "replicas")}`,
+  "scaling.upTo": (most: string, reasons: string[]) =>
+    `Up to ${most} replicas ${reasons.join(" or ")}`,
+  "scaling.schedule": "at times set in YAML",
+  "scaling.cpu": (percent: string) => `when CPU use is above ${percent}% of what is reserved`,
+  "scaling.memory": (percent: string) => `when memory use is above ${percent}% of what is reserved`,
+  "scaling.events": (source: string) => `when ${source} asks for more`,
   "scaling.range": (least: string, most: string) =>
-    least === most ? `KEDA keeps it at ${least}.` : `KEDA keeps it between ${least} and ${most}.`,
-  "scaling.removed": (replicas: string) =>
-    `KEDA no longer changes the replicas. The service keeps ${replicas}.`,
-  "scaling.stopped": "0 for now. KEDA starts it at the hours or events in its settings.",
-  "scaling.state.pending": "KEDA has not checked this yet.",
-  "scaling.state.active": "KEDA adds replicas now.",
-  "scaling.state.idle": "Nothing asks for more replicas now.",
-  "scaling.state.paused": "KEDA is paused for this service.",
-  "scaling.failed": (reason: string) => `KEDA cannot use this: ${reason}`,
+    least === most ? least : `Changes between ${least} and ${most}`,
+  "scaling.removed": "The number above then holds at all times",
+  "scaling.stopped": "0 for now. The service starts at its hours or when there is work.",
+  "scaling.state.pending": "Not in effect yet",
+  "scaling.state.active": "More replicas run now",
+  "scaling.state.idle": "The usual number runs now",
+  "scaling.state.paused": "Paused in YAML",
+  "scaling.failed": (reason: string) => `Not in effect: ${reason}`,
   "tasks.add": "Add scheduled task",
   "tasks.paused": "Paused",
   "tasks.badName": (max: number) =>
@@ -5537,6 +5558,7 @@ export const en = {
   "tasks.schedule": "Schedule",
   "tasks.scheduleHint": "Five cron fields: minute, hour, day of month, month, day of week.",
   "tasks.zone": "Time zone",
+  "tasks.noZone": "No such time zone.",
   "tasks.zoneHint": "Leave empty to use the cluster's clock, usually UTC.",
   "tasks.name": "Name",
   "tasks.container": "Container to copy",

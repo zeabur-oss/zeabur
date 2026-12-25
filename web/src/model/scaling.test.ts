@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 import {
   hoursOf,
+  mostDuring,
   scalingChanges,
   scalingOf,
   scalingValid,
@@ -110,6 +111,28 @@ describe("changes", () => {
 
   test("nothing changed is no change", () => {
     expect(scalingChanges(workload, rule(), 4, scalingOf(rule(), 4), [])).toEqual([])
+  })
+})
+
+describe("the replicas during hours", () => {
+  const during = (...hours: Partial<Hours>[]) =>
+    mostDuring({ otherwise: "2", hours: hours.map((h) => ({ ...nine, ...h })) }, 0)
+
+  test("are the most that hours at the same time ask for", () => {
+    expect(during({}, { from: 17 * 60, to: 20 * 60, replicas: "6" })).toBe(6)
+    expect(during({}, { from: nine.to, to: 20 * 60, replicas: "6" })).toBe(4)
+    expect(during({}, { days: "weekend", replicas: "6" })).toBe(4)
+    expect(during({}, { zone: "UTC", replicas: "6" })).toBe(4)
+  })
+
+  test("count the part after midnight, also from Saturday into Sunday", () => {
+    const night = { from: 22 * 60, to: 6 * 60, replicas: "6" }
+    expect(during({ from: 5 * 60, to: 7 * 60 }, night)).toBe(6)
+    expect(during({ days: "daily", from: 60, to: 120 }, { ...night, days: "weekend" })).toBe(6)
+  })
+
+  test("are never fewer than at other times", () => {
+    expect(during({ replicas: "1" })).toBe(2)
   })
 })
 

@@ -250,6 +250,15 @@ export const hasValues = (series: Series[]) =>
 /** `empty`: the store answered and holds nothing for the service in the range. */
 export type HistoryState = ProviderState | "loading" | "empty"
 
+/** What the last read of live usage says; undefined until there was one. */
+export function usageState(read: {
+  data?: ProjectUsage
+  isError: boolean
+}): ProviderState | undefined {
+  if (read.isError) return "failed"
+  return read.data && providerState(unreadError(read.data.pods))
+}
+
 export function historyState(
   history: ServiceMetrics | undefined,
   requestFailed: boolean,

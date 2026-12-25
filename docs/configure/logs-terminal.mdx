@@ -46,7 +46,7 @@ Open the service's **Usage** tab:
 - **Volumes** shows how full each mounted volume is. For a database that an operator runs, see **Storage** in its **Overview**.
 - **Replicas** lists the current usage of each replica, and marks one that ran out of memory or uses more memory than it reserves.
 
-Current usage needs metrics-server in the cluster. Without it, the page still shows what is reserved and the maximum. Click **Install** to add it.
+Current usage needs Metrics Server in the cluster. Without it, the page still shows what each replica reserves and its maximum. Click **Install Metrics Server** to add it.
 
 **Requests**, **Error rate** and **Response time** need the Request metrics component. Without it, click **Install Request metrics**. Counting starts once it is installed, and each minute appears about 2 minutes later. Connections from other services in the cluster and WebSocket connections are not counted.
 
@@ -195,7 +195,7 @@ The first command lists each replica and its debug containers. Replicas where yo
 | **No previous run: the container hasn't restarted yet.** | The container hasn't crashed. Check the logs for the current run instead. |
 | **Log history isn't turned on** | Ask an administrator to enable `proxy.enabled` in the Helm chart. |
 | **History** of logs or usage stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
-| **Live usage requires metrics-server.** | Click **Install**, or ask an administrator to install metrics-server. |
+| **Metrics Server is not installed** | Click **Install Metrics Server**, or ask a cluster administrator to install it. |
 | **Closed after 15 minutes without input or output.** | Click **Reopen**. |
 | The terminal doesn't respond and says permission is required | Give the Role and RoleBinding shown on the screen to an administrator to apply. |
 | **This image doesn't have tar.** | Click **Add a debug container** to read volumes through a debug container. |

@@ -111,25 +111,25 @@ test("the cards show the live total, and a replica without a sample is listed", 
   await expect(page.getByRole("region", { name: "Memory" })).toContainText("120 MiB")
 })
 
-test("without metrics-server, the reserved amounts stay and Install is offered", async ({
+test("without Metrics Server, the reserved amounts stay and Install is offered", async ({
   page,
 }) => {
   await stubUsage(page, usage({ error: missing }))
   await stubHistory(page, history({ error: missing }))
   await page.goto(page_)
-  const panel = page.getByRole("region", { name: "Current usage" })
-  await expect(panel).toContainText("Live usage needs metrics-server.")
-  await panel.getByRole("button", { name: "Install" }).click()
+  const main = page.getByRole("main")
+  await expect(main).toContainText("Metrics Server is not installed")
+  await main.getByRole("button", { name: "Install Metrics Server" }).click()
   await expect(page.getByRole("dialog", { name: "Current usage" })).toBeVisible()
   await page.keyboard.press("Escape")
-  await expect(panel).toContainText(/Each replica \(×\d+\)/)
+  await expect(page.getByRole("region", { name: /^Set for/ })).toContainText("Memory")
 })
 
 test("a refused read of live usage is a quiet line with the missing right", async ({ page }) => {
   await stubUsage(page, usage({ error: forbidden("pods", "metrics.k8s.io") }))
   await stubHistory(page, history({ error: missing }))
   await page.goto(page_)
-  const panel = page.getByRole("region", { name: "Current usage" })
+  const panel = page.getByRole("main")
   await expect(panel).toContainText("Seeing live usage")
   await panel.getByRole("button", { name: "Details" }).click()
   await expect(panel).toContainText("list pods.metrics.k8s.io")
@@ -138,7 +138,7 @@ test("a refused read of live usage is a quiet line with the missing right", asyn
 test("history in each state: no store, not allowed, not answering, no samples", async ({
   page,
 }) => {
-  await stubUsage(page, usage({ error: missing }))
+  await stubUsage(page, usage(measured([])))
   const panel = page.getByRole("region", { name: "History" })
 
   await stubHistory(page, history({ error: missing }))

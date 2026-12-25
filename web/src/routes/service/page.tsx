@@ -75,6 +75,7 @@ import {
 import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
 import { NetworkingTab } from "@/routes/service/networking"
+import { RelatedServices } from "@/routes/service/related"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
 import { ReplicasMenu } from "@/routes/service/replicas-menu"
@@ -339,6 +340,7 @@ function ServiceView({
           reachability={data.extensions?.networkPolicy ?? undefined}
           unreadable={unreadable}
         />
+        <RelatedServices project={project} service={service} data={data} />
       </div>
     ),
     variables: () => (

@@ -1,4 +1,4 @@
-// How many replicas KEDA gives a service, and the hours when it has more.
+// The replicas a service has by time of day, which KEDA keeps.
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
@@ -7,22 +7,28 @@ import TrashIcon from "~icons/ph/trash"
 import type { Schemas } from "@/api/client"
 import { scalingQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
+import { usePages } from "@/components/gate"
 import { FactValue, OverviewFact } from "@/components/overview-card"
 import { useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
+import { useInstallAlong } from "@/components/use-install-along"
+import { ZoneField } from "@/components/zone-field"
 import { useT, type Translate } from "@/i18n"
 import { clock, clockMinute } from "@/lib/backup-time"
+import { isNotInstalled } from "@/lib/status"
 import {
   asked,
   dayChoices,
   hoursProblems,
   lowest,
+  mostDuring,
   overnight,
   scalingChanges,
   scalingOf,
   scalingProblems,
   scalingValid,
+  zoneOf,
   type Hours,
   type Scaling,
 } from "@/model/scaling"
@@ -31,91 +37,121 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-type Trigger = Schemas.ScaleTrigger
+const KEDA = ["keda", "KEDA"] as const
 
 const scales = (service: Service) => service.kind === "Deployment" || service.kind === "StatefulSet"
 
-/** KEDA's rule for the service, and whether the person can make one. */
+/** The rule that sets the service's replicas, and what the person can do without one. */
 export function useScaling(project: string, service: Service) {
   const { data } = useQuery({ ...scalingQuery(project), enabled: scales(service) })
   const items = data?.items ?? []
   return {
     rule: items.find((r) => r.workload.kind === service.kind && r.workload.name === service.name),
     names: items.map((r) => r.name),
-    canCreate: scales(service) && !!data && !data.error && data.canCreate.allowed,
+    missing: isNotInstalled(data?.error),
+    refused: !!data?.error && !isNotInstalled(data.error),
+    canCreate: !!data?.canCreate.allowed,
+    known: data !== undefined,
   }
 }
+type Rule = ReturnType<typeof useScaling>
 
-const hoursWords = (t: Translate, hours: Hours) =>
+const hoursWords = (t: Translate, hours: Hours, zone: boolean) =>
   t(
     "scaling.hours",
     t(`scaling.days.${hours.days}`),
     clock(hours.from),
     clock(hours.to),
     overnight(hours),
-    hours.zone,
     Number(hours.replicas),
+    zone ? hours.zone : undefined,
   )
 
-function triggerWords(t: Translate, { type, metadata, metricType }: Trigger): string {
-  if (type === "cron")
-    return t(
-      "scaling.cron",
-      metadata.start ?? "",
-      metadata.end ?? "",
-      metadata.timezone ?? "",
-      Number(metadata.desiredReplicas),
-    )
-  if ((type === "cpu" || type === "memory") && metricType === "Utilization" && metadata.value)
-    return t(`scaling.${type}`, metadata.value)
-  return t("scaling.events", type)
+/** What else asks for replicas, up to `most`. */
+function othersWords(t: Translate, others: Schemas.ScaleTrigger[], most: string): string {
+  const sources = others.map(({ type, metadata, metricType }) => {
+    if (type === "cron") return t("scaling.schedule")
+    if ((type === "cpu" || type === "memory") && metricType === "Utilization" && metadata.value)
+      return t(`scaling.${type}`, metadata.value)
+    return t("scaling.events", type)
+  })
+  return t("scaling.upTo", most, sources)
 }
 
-/** The replicas of a service that KEDA scales, or the way to have more at some hours. */
-export function ScalingRow({ project, service }: { project: string; service: Service }) {
+/** The hours when a service has another number of replicas than the one in the row above. */
+export function ScalingRow({
+  project,
+  service,
+  replicas,
+}: {
+  project: string
+  service: Service
+  /** The replicas at other times, as the row above has them. */
+  replicas: string
+}) {
+  const t = useT()
   const readOnly = useReadOnly()
-  const { rule, names, canCreate } = useScaling(project, service)
-  if (!rule && (readOnly || !canCreate)) return null
-  return <ScalingSetting service={service} rule={rule} names={names} />
+  const scaling = useScaling(project, service)
+  const mayInstall = usePages(["components"]).open
+  if (!scales(service) || !scaling.known) return null
+  if (scaling.rule) return <ScalingSetting {...{ project, service, scaling, replicas }} />
+  if (readOnly || scaling.refused) return null
+  if (scaling.missing && !mayInstall)
+    return <SettingRow label={t("scaling.title")} hint={t("scaling.askInstall")} />
+  if (!scaling.canCreate)
+    return <SettingRow label={t("scaling.title")} hint={t("scaling.askCreate")} />
+  return <ScalingSetting {...{ project, service, scaling, replicas }} />
 }
 
 /** The rule as edited, which waits in the draft once it differs. */
-function useScalingEdit(service: Service, rule: Schemas.ScalingRule | undefined, names: string[]) {
+function useScalingEdit(service: Service, { rule, names, missing }: Rule, otherwise: string) {
   const t = useT()
   const readOnly = useReadOnly()
-  const replicas = service.replicas?.desired ?? 1
-  const { value, set } = useEdit(scalingOf(rule, replicas))
+  const now = service.replicas?.desired ?? 1
+  const { value: edited, set } = useEdit(scalingOf(rule, now))
+  const value = { ...edited, otherwise: otherwise.trim() }
   const workload = { kind: service.kind, name: service.name }
-  const changes = readOnly ? [] : scalingChanges(workload, rule, replicas, value, names)
-  const words = scalingWords(t, value, rule)
-  const held = {
-    changes,
-    part: "compute" as const,
-    said: [t("scaling.title")],
-    notes: words,
-    scope: {
-      ops: ["create" as const, "edit" as const, "delete" as const, "scale" as const],
-      workload,
-    },
-  }
+  const changes = readOnly ? [] : scalingChanges(workload, rule, now, value, names)
+  const words = scalingWords(t, value)
   const changed = changes.length > 0
-  useHold("scaling", changed ? held : undefined)
-  return { value, set, words, changed, replicas }
+  useHold(
+    "scaling",
+    changed
+      ? {
+          changes,
+          part: "compute",
+          said: [t("scaling.title")],
+          notes: isScaled(value) ? [...words, t("scaling.atOtherTimes", value.otherwise)] : words,
+          // The server knows the kind of object only once the component runs.
+          blocked: missing ? t("scaling.waiting") : invalidWords(t, value),
+          scope: { ops: ["create", "edit", "delete", "scale"], workload },
+        }
+      : undefined,
+  )
+  return { value, set, words, changed }
 }
+
+/** Why the draft cannot be saved: the row above can ask for more than the hours allow. */
+const invalidWords = (t: Translate, value: Scaling) =>
+  scalingValid(value) ? undefined : t("form.computeBlocked")
 
 function ScalingSetting({
   service,
-  rule,
-  names,
+  scaling,
+  replicas,
 }: {
   service: Service
-  rule?: Schemas.ScalingRule
-  names: string[]
+  scaling: Rule
+  replicas: string
 }) {
   const t = useT()
-  const { value, set, words, changed, replicas } = useScalingEdit(service, rule, names)
+  const readOnly = useReadOnly()
+  const { rule } = scaling
+  const { value, set, words, changed } = useScalingEdit(service, scaling, replicas)
+  const install = useInstallAlong(...KEDA)
   const [open, setOpen] = useState(false)
-  const label = t(rule ? "form.replicas" : "scaling.title")
+  const label = t("scaling.title")
+  const some = isScaled(value)
   return (
     <SettingRow
       label={label}
@@ -130,13 +166,22 @@ function ScalingSetting({
         </>
       }
     >
-      <SettingButton label={`${t("common.edit")} ${label}`} onClick={() => setOpen(true)}>
-        {t(rule || changed ? "common.edit" : "scaling.addHours")}
-      </SettingButton>
+      {readOnly ? null : (
+        <SettingButton
+          label={some ? `${t("common.edit")} ${label}` : undefined}
+          onClick={() => setOpen(true)}
+        >
+          {t(some ? "common.edit" : "scaling.addHours")}
+        </SettingButton>
+      )}
       {open ? (
         <ScalingDrawer
-          initial={isScaled(value) ? value : { ...value, hours: [newHours(replicas)] }}
-          onSave={set}
+          initial={some ? value : { ...value, hours: [newHours(value.otherwise)] }}
+          installs={scaling.missing}
+          onSave={(next) => {
+            set(next)
+            if (scaling.missing && isScaled(next)) install()
+          }}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -146,14 +191,16 @@ function ScalingSetting({
 
 const isScaled = ({ hours, others }: Scaling) => hours.length + others.length > 0
 
-/** The range and what asks for more, a line each. */
-function scalingWords(t: Translate, scaling: Scaling, rule?: Schemas.ScalingRule): string[] {
-  const { hours, others, otherwise, maximum } = scaling
-  if (!isScaled(scaling)) return [rule ? t("scaling.removed", otherwise) : t("scaling.hint")]
+/** Each of the hours and what else asks for more, a line each. */
+function scalingWords(t: Translate, scaling: Scaling): string[] {
+  const { hours, others, maximum } = scaling
+  // Only a rule that was read has a maximum.
+  if (!isScaled(scaling)) return [t(maximum ? "scaling.removed" : "scaling.none")]
+  // The browser's own zone goes without saying.
+  const elsewhere = zoneOf(hours) !== Intl.DateTimeFormat().resolvedOptions().timeZone
   return [
-    t("scaling.range", otherwise, others.length > 0 ? maximum : String(asked(scaling))),
-    ...hours.map((h) => hoursWords(t, h)),
-    ...others.map((trigger) => triggerWords(t, trigger)),
+    ...hours.map((h) => hoursWords(t, h, elsewhere)),
+    ...(others.length > 0 ? [othersWords(t, others, maximum)] : []),
   ]
 }
 
@@ -164,20 +211,23 @@ function State({ rule }: { rule: Schemas.ScalingRule }) {
   return <span className="block">{t(`scaling.state.${rule.state}`)}</span>
 }
 
-const newHours = (replicas: number): Hours => ({
+const newHours = (otherwise: string): Hours => ({
   days: "weekdays",
   from: 9 * 60,
   to: 18 * 60,
   zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  replicas: String(replicas + 1),
+  replicas: String((Number(otherwise) || 0) + 1),
 })
 
 function ScalingDrawer({
   initial,
+  installs,
   onSave,
   onClose,
 }: {
   initial: Scaling
+  /** The cluster lacks the component, which is installed with the first hours. */
+  installs: boolean
   onSave: (value: Scaling) => void
   onClose: () => void
 }) {
@@ -185,23 +235,31 @@ function ScalingDrawer({
   return (
     <SettingDrawer
       title={t("scaling.title")}
-      description={t("scaling.hint")}
+      description={
+        initial.otherwise === "0"
+          ? t("scaling.stoppedOtherwise")
+          : t("scaling.atOtherTimes", initial.otherwise)
+      }
       initial={initial}
       invalid={(value) => !scalingValid(value)}
+      saveLabel={installs ? t("scaling.installAndAdd") : undefined}
       onSave={onSave}
       onClose={onClose}
     >
       {(value, set) => {
-        const problems = scalingProblems(value)
-        const last = value.hours.at(-1)
+        const { hours: all, others } = value
+        const zone = zoneOf(all)
         const change = (index: number, hours?: Hours) =>
-          set({ hours: value.hours.flatMap((h, i) => (i === index ? (hours ?? []) : [h])) })
+          set({ hours: all.flatMap((h, i) => (i === index ? (hours ?? []) : [h])) })
         return (
           <>
-            {value.hours.map((hours, index) => (
+            {all.map((hours, index) => (
               <HoursFields
                 key={index}
                 hours={hours}
+                most={mostDuring(value, index)}
+                otherwise={Number(value.otherwise)}
+                ownZone={zone === undefined}
                 onChange={(patch) => change(index, { ...hours, ...patch })}
                 onRemove={() => change(index)}
               />
@@ -211,34 +269,24 @@ function ScalingDrawer({
               variant="outline"
               size="sm"
               className="self-start"
-              onClick={() =>
-                set({ hours: [...value.hours, last ?? newHours(Number(value.otherwise) || 0)] })
-              }
+              onClick={() => set({ hours: [...all, all.at(-1) ?? newHours(value.otherwise)] })}
             >
               <PlusIcon aria-hidden="true" />
               {t("scaling.addHours")}
             </Button>
-            <FormField
-              label={t("scaling.otherwise")}
-              hint={t("scaling.otherwiseHint")}
-              errors={problems.otherwise ? [t("form.badReplicas")] : []}
-            >
-              <Input
-                size="sm"
-                mono
-                inputMode="numeric"
-                value={value.otherwise}
-                onChange={(event) => set({ otherwise: event.target.value })}
+            {zone === undefined ? null : (
+              <ZoneField
+                value={zone}
+                onChange={(next) => set({ hours: all.map((h) => ({ ...h, zone: next })) })}
               />
-            </FormField>
-            {value.others.length > 0 ? (
+            )}
+            {others.length > 0 ? (
               <FormField
                 label={t("scaling.maximum")}
-                hint={t(
-                  "scaling.others",
-                  value.others.map((trigger) => triggerWords(t, trigger)),
-                )}
-                errors={problems.maximum ? [t("scaling.badMaximum", asked(value))] : []}
+                hint={t("scaling.maximumHint", othersWords(t, others, value.maximum))}
+                errors={
+                  scalingProblems(value).maximum ? [t("scaling.badMaximum", asked(value))] : []
+                }
               >
                 <Input
                   size="sm"
@@ -249,6 +297,7 @@ function ScalingDrawer({
                 />
               </FormField>
             ) : null}
+            {installs ? <p className="type-meta text-secondary">{t("scaling.installs")}</p> : null}
           </>
         )
       }}
@@ -258,10 +307,19 @@ function ScalingDrawer({
 
 function HoursFields({
   hours,
+  most,
+  otherwise,
+  ownZone,
   onChange,
   onRemove,
 }: {
   hours: Hours
+  /** The most replicas that run during them, which other hours can raise. */
+  most: number
+  /** The replicas at other times. */
+  otherwise: number
+  /** The hours differ in time zone, so each names its own. */
+  ownZone: boolean
   onChange: (patch: Partial<Hours>) => void
   onRemove: () => void
 }) {
@@ -294,7 +352,7 @@ function HoursFields({
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label={t("scaling.removeHours", hoursWords(t, hours))}
+          aria-label={t("scaling.removeHours", hoursWords(t, hours, ownZone))}
           onClick={onRemove}
         >
           <TrashIcon aria-hidden="true" />
@@ -303,39 +361,53 @@ function HoursFields({
       <div className="grid grid-cols-2 items-start gap-4">
         <FormField label={t("scaling.from")}>{time("from")}</FormField>
         <FormField
-          label={t("scaling.to")}
-          hint={overnight(hours) ? t("scaling.nextDay") : undefined}
+          label={t(overnight(hours) && !problems.to ? "scaling.toNextDay" : "scaling.to")}
           errors={problems.to ? [t("scaling.sameTime")] : []}
         >
           {time("to")}
         </FormField>
-        <FormField
-          label={t("form.replicas")}
-          errors={problems.replicas ? [t("scaling.badReplicas")] : []}
-        >
-          <Input
-            size="sm"
-            mono
-            inputMode="numeric"
-            value={hours.replicas}
-            onChange={(event) => onChange({ replicas: event.target.value })}
-          />
-        </FormField>
-        <FormField label={t("tasks.zone")} errors={problems.zone ? [t("scaling.badZone")] : []}>
-          <Input
-            size="sm"
-            mono
-            autoComplete="off"
-            value={hours.zone}
-            onChange={(event) => onChange({ zone: event.target.value })}
-          />
-        </FormField>
       </div>
+      <HoursReplicas hours={hours} most={most} otherwise={otherwise} onChange={onChange} />
+      {ownZone ? <ZoneField value={hours.zone} onChange={(zone) => onChange({ zone })} /> : null}
     </fieldset>
   )
 }
 
-/** Who decides the replicas, on the Overview of a service that KEDA scales. */
+/** The replicas during the hours, and how many run when that is another number. */
+function HoursReplicas({
+  hours,
+  most,
+  otherwise,
+  onChange,
+}: {
+  hours: Hours
+  most: number
+  otherwise: number
+  onChange: (patch: Partial<Hours>) => void
+}) {
+  const t = useT()
+  const problems = hoursProblems(hours)
+  const more = !problems.replicas && !problems.to && most > Number(hours.replicas)
+  return (
+    <FormField
+      label={t("form.replicas")}
+      hint={
+        more ? t(most > otherwise ? "scaling.overlapping" : "scaling.neverFewer", most) : undefined
+      }
+      errors={problems.replicas ? [t("scaling.badReplicas")] : []}
+    >
+      <Input
+        size="sm"
+        mono
+        inputMode="numeric"
+        value={hours.replicas}
+        onChange={(event) => onChange({ replicas: event.target.value })}
+      />
+    </FormField>
+  )
+}
+
+/** The replicas of a service whose number changes on its own, on its Overview. */
 export function ScalingFact({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const { rule } = useScaling(project, service)

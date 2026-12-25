@@ -127,6 +127,50 @@ export const scalingValid = (scaling: Scaling) =>
 
 const RESOURCE = { group: "keda.sh", version: "v1alpha1", resource: "scaledobjects" }
 
+const DAY = 24 * 60
+const WEEK = 7 * DAY
+const DAY_NUMBERS: Record<Days, number[]> = {
+  daily: [0, 1, 2, 3, 4, 5, 6],
+  weekdays: [1, 2, 3, 4, 5],
+  weekend: [0, 6],
+}
+
+/** When the hours start and end, in minutes of the week. */
+const spans = ({ days, from, to }: Hours) =>
+  DAY_NUMBERS[days].map((day) => {
+    const start = day * DAY + from
+    return [start, start + (to > from ? to - from : to - from + DAY)] as const
+  })
+
+/** Whether two hours share a minute. Hours of different zones are not compared: the clocks between
+ * them can change. */
+const overlap = (a: Hours, b: Hours) =>
+  a.zone === b.zone &&
+  spans(a).some(([start, end]) =>
+    spans(b).some(([from, to]) =>
+      // The last day of a week can end in the next one.
+      [-WEEK, 0, WEEK].some((shift) => start < to + shift && from + shift < end),
+    ),
+  )
+
+/** The most replicas that run during the hours at `index`: other hours at the same time can ask
+ * for more, and there are never fewer than at other times. */
+export const mostDuring = (
+  { hours, otherwise }: Pick<Scaling, "hours" | "otherwise">,
+  index: number,
+) => {
+  const own = hours[index]
+  if (!own) return Number(otherwise)
+  return Math.max(
+    Number(otherwise),
+    ...hours.filter((other) => other === own || overlap(own, other)).map((h) => Number(h.replicas)),
+  )
+}
+
+/** The one time zone of all hours; undefined when they differ. */
+export const zoneOf = (hours: readonly Hours[]) =>
+  hours.every((h) => h.zone === hours[0]?.zone) ? hours[0]?.zone : undefined
+
 /** The changes that save `after`. Without a trigger the rule goes, and the service keeps
  * `otherwise`. */
 export function scalingChanges(

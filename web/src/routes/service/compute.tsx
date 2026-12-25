@@ -26,6 +26,7 @@ import {
   type Compute as ComputeValues,
   type ComputeProblem,
 } from "@/model/compute-edit"
+import { lowest, scalingOf } from "@/model/scaling"
 import { suggestionFor } from "@/model/recommendation"
 import type { Service } from "@/model/service"
 import { ScalingRow, useScaling } from "@/routes/service/event-scaling"
@@ -54,50 +55,41 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   const { amount } = useQuantityFormat()
-  const scaled = useScaling(project, service).rule !== undefined
+  const { rule } = useScaling(project, service)
   const now = computeOf(service)
   const {
     before,
     value: values,
     set: change,
-  } = useEdit(scaled ? { ...now, replicas: undefined } : now)
-  const changes = readOnly ? [] : computeChanges(workload, before, values)
+  } = useEdit(rule ? { ...now, replicas: String(lowest(rule)) } : now)
+  // With hours, the number is part of the rule that keeps them.
+  const fixed = (compute: ComputeValues) => (rule ? { ...compute, replicas: undefined } : compute)
+  const changes = readOnly ? [] : computeChanges(workload, fixed(before), fixed(values))
   useHold(
     "compute",
     changes.length > 0
       ? {
           changes,
-          said: computeSaid(t, amount, before, values),
+          said: computeSaid(t, amount, fixed(before), fixed(values)),
           blocked: computeValid(values) ? undefined : t("form.computeBlocked"),
           scope: { ops: ["scale", "resources"], workload },
         }
       : undefined,
   )
-  const word = useProblemWord()
   if (service.kind === "Job") return <SettingRow label={t("form.compute")} hint={t("form.jobs")} />
   const several = values.containers.length > 1
-  const { replicas } = values
   return (
     <>
-      {replicas === undefined ? null : (
-        <SettingRow
-          label={t("form.replicas")}
-          error={word(replicasProblem(replicas))}
-          value={replicas}
-        >
-          <Input
-            size="sm"
-            mono
-            inputMode="numeric"
-            aria-label={t("form.replicas")}
-            aria-invalid={replicasProblem(replicas) !== undefined}
-            className="w-full sm:w-28"
-            value={replicas}
-            onChange={(event) => change({ ...values, replicas: event.target.value })}
+      {values.replicas === undefined ? null : (
+        <>
+          <ReplicasRow
+            rule={rule}
+            replicas={values.replicas}
+            onChange={(replicas) => change({ ...values, replicas })}
           />
-        </SettingRow>
+          <ScalingRow project={project} service={service} replicas={values.replicas} />
+        </>
       )}
-      <ScalingRow project={project} service={service} />
       {values.containers.map((container, index) => (
         <ContainerRows
           key={container.name}
@@ -115,6 +107,46 @@ export function ComputeRows({ project, service }: { project: string; service: Se
       ))}
     </>
   )
+}
+
+function ReplicasRow({
+  rule,
+  replicas,
+  onChange,
+}: {
+  rule?: Schemas.ScalingRule
+  replicas: string
+  onChange: (replicas: string) => void
+}) {
+  const t = useT()
+  const problem = replicasProblem(replicas)
+  return (
+    <SettingRow
+      label={t("form.replicas")}
+      hint={rule ? <OtherwiseHint rule={rule} replicas={replicas} /> : undefined}
+      error={useProblemWord()(problem)}
+      value={replicas}
+    >
+      <Input
+        size="sm"
+        mono
+        inputMode="numeric"
+        aria-label={t("form.replicas")}
+        aria-invalid={problem !== undefined}
+        className="w-full sm:w-28"
+        value={replicas}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </SettingRow>
+  )
+}
+
+/** When a service has the number in the field, where hours or other work change it. */
+function OtherwiseHint({ rule, replicas }: { rule: Schemas.ScalingRule; replicas: string }) {
+  const t = useT()
+  const hours = scalingOf(rule, 0).hours.length > 0
+  if (replicas.trim() === "0") return t(hours ? "scaling.zeroOutside" : "scaling.zeroIdle")
+  return t(hours ? "scaling.outside" : "scaling.fewest")
 }
 
 /** Each changed amount as `Maximum memory 256 MiB → 512 MiB`. */
