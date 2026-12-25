@@ -29,6 +29,7 @@ import {
 import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
+import { AddServer } from "@/routes/cluster/server-add"
 import {
   CopyAddress,
   fullTone,
@@ -149,7 +150,7 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
         <ClusterProblem key={problem.id} problem={problem} on="server" />
       ))}
       {items.map((item) => (
-        <AttentionEntry key={item.key} item={{ ...item, link: undefined }} />
+        <AttentionEntry key={item.key} item={{ ...item, link: <AddServer nodes={data.items} /> }} />
       ))}
       {maintenance ? (
         <Entry health={maintenance.health} title={t("server.noNew")}>

@@ -5,7 +5,6 @@ import WarningIcon from "~icons/ph/warning"
 
 import { historyQuery, usageQuery } from "@/api/queries"
 import { Hint, Segmented } from "@/components/bits"
-import { useOpenComponent } from "@/components/component-installs"
 import { Refused } from "@/components/refused"
 import { useStorage } from "@/components/storage-class"
 import {
@@ -42,13 +41,14 @@ import {
   type Split,
 } from "@/model/usage"
 import { claimMounts, measuredBy } from "@/model/volume-use"
-import { Requests, useRequests } from "@/routes/service/requests"
+import { ComponentAction } from "@/routes/service/component-action"
+import { RangeEnds, Requests, useRequests } from "@/routes/service/requests"
 import { Trend, TrendCard } from "@/routes/service/trend"
 import type { TrendGuide } from "@/routes/service/trend-mark"
 import { UsageBar } from "@/routes/service/usage-bar"
 import { ReplicaTable, TemplateLine } from "@/routes/service/usage-replicas"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
@@ -462,7 +462,6 @@ function Replicas({ service, live }: { service: Service; live: Live }) {
 
 function LiveMissing({ state }: { state: Exclude<ProviderState, "installed"> }) {
   const t = useT()
-  const open = useOpenComponent()
   if (state === "refused")
     return (
       <Refused
@@ -477,9 +476,7 @@ function LiveMissing({ state }: { state: Exclude<ProviderState, "installed"> }) 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="type-body text-secondary">{t("usage.needsMetricsServer")}</p>
-      <Button variant="outline" size="sm" onClick={() => open("metrics-server")}>
-        {t("usage.install")}
-      </Button>
+      <ComponentAction id="metrics-server">{t("usage.install")}</ComponentAction>
     </div>
   )
 }
@@ -515,7 +512,11 @@ function HistoryReason({
     case "empty":
       return (
         <Reason text={t("usage.noSeries", service.name, t(`usage.rangeLong.${past.range}`))}>
-          {t("usage.noSeriesHint")}
+          {past.range === "7d" && past.data ? (
+            <RangeEnds at={past.data.end} />
+          ) : (
+            t("usage.noSeriesHint")
+          )}
         </Reason>
       )
   }
@@ -533,7 +534,6 @@ function storeAnswer(history?: ServiceMetrics) {
 
 function NoStore({ looked }: { looked?: string }) {
   const t = useT()
-  const open = useOpenComponent()
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-col gap-0.5">
@@ -545,18 +545,20 @@ function NoStore({ looked }: { looked?: string }) {
         </p>
         <p className="type-body text-secondary">{t("usage.needsStoreWhat")}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => open("victoria-metrics")}>
-          {t("usage.installVm")}
-        </Button>
-        <Link
-          to="/cluster/settings"
-          hash="settings-metrics-store"
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
-        >
-          {t("usage.chooseStore")}
-        </Link>
-      </div>
+      <ComponentAction
+        id="victoria-metrics"
+        beside={
+          <Link
+            to="/cluster/settings"
+            hash="settings-metrics-store"
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            {t("usage.chooseStore")}
+          </Link>
+        }
+      >
+        {t("usage.installVm")}
+      </ComponentAction>
     </div>
   )
 }

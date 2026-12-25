@@ -253,9 +253,9 @@ impl<C: Cluster> Cluster for Recording<C> {
     fn list_table<'a>(
         &'a self,
         resource: &'a ResourceRef,
-        namespace: &'a str,
+        namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Table>> {
-        self.note(scoped("list_table", resource, Some(namespace)));
+        self.note(scoped("list_table", resource, namespace));
         self.inner.list_table(resource, namespace)
     }
 

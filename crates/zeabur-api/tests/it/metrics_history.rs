@@ -121,6 +121,13 @@ mod tests {
     }
 
     fn app(answer: fn(&str) -> ProxyAnswer) -> (Router, Arc<Fake>, MemoryCluster) {
+        app_at(now, answer)
+    }
+
+    fn app_at(
+        clock: fn() -> Timestamp,
+        answer: fn(&str) -> ProxyAnswer,
+    ) -> (Router, Arc<Fake>, MemoryCluster) {
         let fake = Arc::new(Fake {
             answer,
             asked: Mutex::new(Vec::new()),
@@ -131,7 +138,7 @@ mod tests {
         });
         let app = TestApi::new(&memory)
             .signed_in(TOKEN)
-            .with_clock(now)
+            .with_clock(clock)
             .with_zeabur_proxy(Arc::<Fake>::clone(&fake))
             .router();
         (app, fake, memory)
@@ -334,6 +341,32 @@ mod tests {
                 .iter()
                 .all(|(_, path)| !path.contains("query_range"))
         );
+    }
+
+    /// The first minute was counted after `NOW`: a question about `NOW` finds none.
+    fn counted_since_now(path: &str) -> ProxyAnswer {
+        let asked = params(path);
+        if path.contains("query_range") {
+            range(&json!([]))
+        } else if asked["query"].contains("timestamp(")
+            && asked["time"].parse::<i64>().is_ok_and(|t| t > NOW)
+        {
+            vector(&json!([{"metric": {}, "value": [NOW, (NOW + 300).to_string()]}]))
+        } else {
+            vector(&json!([]))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_range_that_ended_before_the_first_minute_still_says_that_requests_are_counted() {
+        let ten_past = || Timestamp::from_second(NOW + 600).unwrap();
+        let (app, _, memory) = app_at(ten_past, counted_since_now);
+        with_web(&memory);
+        let (status, body) = send(&app, "GET", &format!("{REQUESTS}?range=7d"), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["end"], "2027-01-15T08:00:00Z");
+        assert_eq!(body["lastCounted"], "2027-01-15T08:05:00Z");
+        assert_eq!(body["points"]["items"], json!([]));
     }
 
     #[tokio::test]

@@ -49,6 +49,7 @@ import { ServiceHistory, UsageFacts } from "@/routes/service/service-history"
 import { useStanding } from "@/routes/service/standing"
 import { StatusCard } from "@/routes/service/status-card"
 import { RecentRuns, TaskFacts } from "@/routes/service/task-runs"
+import { VulnerabilityFact } from "@/routes/service/vulnerabilities"
 
 type OnTab = (place: ServicePlace, pod?: string) => void
 
@@ -119,6 +120,7 @@ export function OverviewTab({
           ) : null}
           <ScalingFact project={project} service={service} />
           <SignInFacts project={project} service={service} />
+          <VulnerabilityFact project={project} service={service} />
           <CreatedBy project={project} service={service} />
         </OverviewFacts>
       </OverviewCard>

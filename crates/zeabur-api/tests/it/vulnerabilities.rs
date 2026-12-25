@@ -1,0 +1,215 @@
+//! What Trivy Operator found in the images of the services: one service's findings, and the counts
+//! of all of them.
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::{Value, json};
+    use zeabur_kube::ServedResource;
+    use zeabur_kube::memory::{MemoryCluster, PrinterColumn, State};
+
+    use crate::common::send;
+    use crate::support::TestApi;
+
+    const WEB: &str = "/api/v1/projects/shop/services/deployment/web/vulnerabilities";
+
+    /// The columns of the report CRDs.
+    fn columns() -> Vec<PrinterColumn> {
+        ["Critical", "High", "Medium", "Low", "Unknown"]
+            .map(|name| PrinterColumn {
+                name: name.to_owned(),
+                type_: "integer".to_owned(),
+                json_path: format!(".report.summary.{}Count", name.to_lowercase()),
+                priority: 1,
+            })
+            .to_vec()
+    }
+
+    fn cluster(objects: Vec<Value>) -> MemoryCluster {
+        let served = |group: &str, version: &str, resource: &str, kind: &str| {
+            ServedResource::readable(group, version, resource, kind, true)
+        };
+        let group = "aquasecurity.github.io";
+        MemoryCluster::new(State {
+            served: vec![
+                served(
+                    group,
+                    "v1alpha1",
+                    "vulnerabilityreports",
+                    "VulnerabilityReport",
+                ),
+                served(
+                    group,
+                    "v1alpha1",
+                    "exposedsecretreports",
+                    "ExposedSecretReport",
+                ),
+                served("apps", "v1", "replicasets", "ReplicaSet"),
+            ],
+            dynamic: objects
+                .into_iter()
+                .map(|object| serde_json::from_value(object).unwrap())
+                .collect(),
+            printer_columns: ["vulnerabilityreports", "exposedsecretreports"]
+                .map(|resource| (format!("{resource}.{group}"), columns()))
+                .into(),
+            ..State::default()
+        })
+    }
+
+    fn replica_set(name: &str, revision: &str) -> Value {
+        json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
+               "metadata": {"name": name, "namespace": "shop",
+                            "annotations": {"deployment.kubernetes.io/revision": revision},
+                            "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+                                "name": "web", "uid": "u-web", "controller": true}]}})
+    }
+
+    /// A report on `container` of the workload `of`, with `findings` as `(severity, package)`.
+    fn report(of: (&str, &str), container: &str, findings: &[(&str, &str)]) -> Value {
+        let (kind, name) = of;
+        let count = |severity: &str| findings.iter().filter(|(s, _)| *s == severity).count();
+        let found: Vec<_> = findings
+            .iter()
+            .map(|(severity, package)| {
+                json!({"vulnerabilityID": format!("CVE-2026-{}", package.len()),
+                       "resource": package, "severity": severity, "title": "A flaw",
+                       "installedVersion": "1.0", "fixedVersion": "1.1",
+                       "lastModifiedDate": "", "publishedDate": "",
+                       "primaryLink": "https://avd.aquasec.com/nvd/cve-2026-1"})
+            })
+            .collect();
+        json!({"apiVersion": "aquasecurity.github.io/v1alpha1", "kind": "VulnerabilityReport",
+               "metadata": {"name": format!("{}-{name}-{container}", kind.to_lowercase()),
+                            "namespace": "shop",
+                            "labels": {"trivy-operator.container.name": container},
+                            "ownerReferences": [{"apiVersion": "apps/v1", "kind": kind,
+                                "name": name, "uid": "u", "controller": true}]},
+               "report": {"updateTimestamp": "2026-12-25T00:00:00Z",
+                          "summary": {"criticalCount": count("CRITICAL"),
+                                      "highCount": count("HIGH"), "mediumCount": 0,
+                                      "lowCount": 0, "unknownCount": 0},
+                          "vulnerabilities": found}})
+    }
+
+    fn secret_report(name: &str) -> Value {
+        json!({"apiVersion": "aquasecurity.github.io/v1alpha1", "kind": "ExposedSecretReport",
+               "metadata": {"name": format!("replicaset-{name}-web"), "namespace": "shop",
+                            "labels": {"trivy-operator.container.name": "web"},
+                            "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                                "name": name, "uid": "u", "controller": true}]},
+               "report": {"summary": {"criticalCount": 1, "highCount": 0, "mediumCount": 0,
+                                      "lowCount": 0},
+                          "secrets": [{"target": "/app/.env", "title": "AWS Access Key ID",
+                                       "severity": "CRITICAL", "category": "AWS",
+                                       "ruleID": "aws-access-key-id", "match": "KEY=****"}]}})
+    }
+
+    /// `web` runs its second release; the report of the first is still there.
+    fn shop() -> MemoryCluster {
+        cluster(vec![
+            replica_set("web-1", "9"),
+            replica_set("web-2", "10"),
+            report(("ReplicaSet", "web-1"), "web", &[("CRITICAL", "old")]),
+            report(
+                ("ReplicaSet", "web-2"),
+                "web",
+                &[("HIGH", "zlib"), ("CRITICAL", "openssl")],
+            ),
+            report(("ReplicaSet", "web-2"), "proxy", &[("HIGH", "curl")]),
+            secret_report("web-2"),
+            report(
+                ("StatefulSet", "db"),
+                "db",
+                &[("CRITICAL", "a"), ("CRITICAL", "bb")],
+            ),
+            report(("StatefulSet", "clean"), "clean", &[]),
+        ])
+    }
+
+    async fn get(cluster: &MemoryCluster, path: &str) -> Value {
+        let (status, body) = send(&TestApi::new(cluster).router(), "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    #[tokio::test]
+    async fn a_service_lists_what_its_running_images_hold_the_most_serious_first() {
+        let body = get(&shop(), WEB).await;
+        let found: Vec<_> = body["vulnerabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| {
+                (
+                    v["package"].as_str().unwrap(),
+                    v["container"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(found[0], ("openssl", "web"), "{body}");
+        assert_eq!(found.len(), 3);
+        assert!(found.contains(&("curl", "proxy")));
+        assert_eq!(body["scannedAt"], "2026-12-25T00:00:00Z");
+        assert_eq!(body["vulnerabilities"][0]["fixedVersion"], "1.1");
+        assert_eq!(body["secrets"][0]["file"], "/app/.env");
+        assert!(!body.to_string().contains("KEY="), "{body}");
+    }
+
+    #[tokio::test]
+    async fn the_cluster_lists_the_services_with_the_most_serious_findings_first() {
+        let body = get(&shop(), "/api/v1/cluster/vulnerabilities").await;
+        assert_eq!(
+            body["items"],
+            json!([
+                {"namespace": "shop", "workload": {"kind": "Deployment", "name": "web"},
+                 "vulnerabilities": {"critical": 1, "high": 2, "medium": 0, "low": 0, "unknown": 0},
+                 "secrets": {"critical": 1, "high": 0, "medium": 0, "low": 0, "unknown": 0}},
+                {"namespace": "shop", "workload": {"kind": "StatefulSet", "name": "db"},
+                 "vulnerabilities": {"critical": 2, "high": 0, "medium": 0, "low": 0, "unknown": 0},
+                 "secrets": {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}},
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_critical_secret_comes_before_a_less_serious_vulnerability() {
+        let cluster = cluster(vec![
+            replica_set("web-1", "1"),
+            secret_report("web-1"),
+            report(("StatefulSet", "db"), "db", &[("HIGH", "zlib")]),
+        ]);
+        let body = get(&cluster, "/api/v1/cluster/vulnerabilities").await;
+        let names: Vec<_> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["workload"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["web", "db"]);
+    }
+
+    #[tokio::test]
+    async fn a_service_that_was_not_scanned_yet_has_no_scan_time() {
+        let body = get(&cluster(vec![replica_set("web-1", "1")]), WEB).await;
+        assert!(body.get("scannedAt").is_none(), "{body}");
+        assert!(body.get("error").is_none(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn without_the_component_or_the_right_the_answer_says_why() {
+        let cluster = shop();
+        cluster.update(|s| s.served.retain(|r| r.group == "apps"));
+        assert_eq!(get(&cluster, WEB).await["error"]["code"], 404);
+
+        let cluster = shop();
+        let reports = || "vulnerabilityreports.aquasecurity.github.io".to_owned();
+        cluster.update(|s| s.forbidden_resources = [reports()].into());
+        let body = get(&cluster, "/api/v1/cluster/vulnerabilities").await;
+        assert_eq!(body["error"]["code"], 403, "{body}");
+        assert!(get(&cluster, WEB).await.get("error").is_none());
+
+        cluster.update(|s| s.forbidden_in_namespaces = [reports()].into());
+        assert_eq!(get(&cluster, WEB).await["error"]["code"], 403);
+    }
+}
