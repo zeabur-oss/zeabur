@@ -268,7 +268,10 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       // Viewers do not read logs or open terminals.
       await expect(viewer.getByRole("tab", { name: "Logs" })).toHaveCount(0)
       await viewer.locator("main header").first().getByRole("button", { name: "More" }).click()
-      await expect(viewer.getByRole("menuitem", { name: "Terminal", exact: true })).toBeDisabled()
+      // A closed item has the reason in its name.
+      await expect(
+        viewer.getByRole("menuitem", { name: /^Terminal.*don't have permission/ }),
+      ).toBeDisabled()
       await viewer.keyboard.press("Escape")
       await viewer.getByRole("tab", { name: "Backups" }).click()
       const backups = viewer.getByRole("region", { name: "Backups" })
