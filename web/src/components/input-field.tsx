@@ -144,12 +144,19 @@ export function InputRow({
   const t = useT()
   const { locale } = useI18n()
   const words = inputWords(input, locale)
+  const label = input.label ? (
+    words.label
+  ) : (
+    <span className="type-mono break-all" translate="no">
+      {input.name}
+    </span>
+  )
   const errors = inputErrors(input, value || fallback, problem, t)
   if (input.schema.items?.format === "namespace")
     return (
       <div className="px-5 py-4">
         <NamespacesField
-          label={words.label}
+          label={label}
           description={words.description}
           names={itemsOf(value || fallback) ?? []}
           errors={errors}
@@ -161,7 +168,7 @@ export function InputRow({
     return (
       <div className="px-5 py-4">
         <LinesField
-          label={words.label}
+          label={label}
           description={words.description}
           value={value}
           fallback={fallback}
@@ -172,7 +179,7 @@ export function InputRow({
     )
   return (
     <Row
-      label={words.label}
+      label={label}
       description={words.description}
       errors={errors}
       wide={input.schema.type === "string" && !choices}
@@ -185,25 +192,6 @@ export function InputRow({
         offered={choices}
         onChange={onChange}
       />
-    </Row>
-  )
-}
-
-/** A switch as a row, for a setting the catalog gives no words for. */
-export function SwitchRow({
-  label,
-  description,
-  checked,
-  onChange,
-}: {
-  label: ReactNode
-  description?: string
-  checked: boolean
-  onChange: (on: boolean) => void
-}) {
-  return (
-    <Row label={label} description={description}>
-      <Switch size="sm" checked={checked} onCheckedChange={onChange} />
     </Row>
   )
 }
@@ -382,7 +370,7 @@ function LinesField({
 }
 
 /** A checkbox for each project, and for each chosen namespace that is none. */
-export function NamespacesField({
+function NamespacesField({
   label,
   description,
   names,

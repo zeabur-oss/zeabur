@@ -53,3 +53,12 @@ export async function openTerminalFromLogs(page: Page) {
 }
 
 export { expect }
+
+/** Leaves the tab and comes back to it. */
+export async function comeBack(page: Page) {
+  for (const state of ["hidden", "visible"])
+    await page.evaluate((now) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => now })
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))
+    }, state)
+}

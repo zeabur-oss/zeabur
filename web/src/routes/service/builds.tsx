@@ -42,10 +42,7 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
 export function useServiceBuilds(project: string, service: Service) {
-  const query = useQuery({
-    ...buildsQuery(project),
-    refetchInterval: (query) => (query.state.data?.building ? 5_000 : 30_000),
-  })
+  const query = useQuery(buildsQuery(project))
   const { error, isError } = query
   const data = isStatus(error, 401) || isStatus(error, 403) ? undefined : query.data
   const built = data ? builtContainers(service, data.builds) : []

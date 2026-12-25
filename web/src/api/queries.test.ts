@@ -6,10 +6,19 @@ import {
   ZEABUR_EVERY,
   buildsQuery,
   projectQuery,
+  starting,
   withoutOwnedJobs,
   zeaburQuery,
 } from "@/api/queries"
-import { buildRun, projectBuilds, fetching, ownerReference, service } from "@/test/fixtures"
+import {
+  buildRun,
+  database,
+  fetching,
+  ownerReference,
+  pod,
+  projectBuilds,
+  service,
+} from "@/test/fixtures"
 
 afterEach(() => setSystemTime())
 
@@ -88,11 +97,24 @@ test("the cached project keeps owned Jobs so their service page opens", async ()
     fetching(() => Response.json(document)),
   )
   try {
-    const query = projectQuery("p", { poll: false })
+    const query = projectQuery("p")
     const cached = await new QueryClient().query({ ...query, select: undefined })
     expect(cached.services.map((s) => s.name)).toEqual(["migrate", "nightly-1"])
     expect(query.select?.(cached).services.map((s) => s.name)).toEqual(["migrate"])
   } finally {
     fetched.mockRestore()
   }
+})
+
+test("a database is on its way until its members are up and its backups have ended", () => {
+  const { backups } = database()
+  const run = (outcome: Schemas.BackupOutcome) => ({
+    backups: { ...backups, runs: [{ name: "now", outcome, provider: "cnpg", targets: [] }] },
+  })
+  const on = (over: Partial<Schemas.Database>) => starting([database(over)])
+  expect(on({ pods: [pod()] })).toBe(false)
+  expect(on({ pods: [pod(), pod({ ready: false, health: "warn", phase: "Pending" })] })).toBe(true)
+  expect(on({ pods: [pod({ ready: false, health: "fail", phase: "Failed" })] })).toBe(false)
+  expect(on(run("running"))).toBe(true)
+  expect(on(run("succeeded"))).toBe(false)
 })

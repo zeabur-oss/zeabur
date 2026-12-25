@@ -76,10 +76,20 @@ describe("The form of a release with inputs", () => {
     expect(render(release({}))).toContain('aria-checked="false"')
   })
 
-  test("draws no field from the settings when it has inputs", () => {
-    const schema = { properties: { other: { type: "boolean", description: "A setting." } } }
-    expect(render(release({ schema }))).not.toContain("A setting.")
-    expect(render(release({ schema, inputs: [] }))).toContain("A setting.")
+  test("draws the chart's own settings with the others, each value once", () => {
+    const schema = {
+      properties: {
+        csi: { properties: { replicas: { type: "integer", description: "The same value." } } },
+        speed: { type: "integer", minimum: 1, description: "A setting." },
+      },
+    }
+    const shown = release({ schema, catalog: { speed: 7 }, layer: { speed: 0 } })
+    expect(render(shown)).not.toContain("A setting.")
+    const other = renderOther(shown, true)
+    expect(other).toContain("A setting.")
+    expect(other).not.toContain("The same value.")
+    expect(other).toContain("Enter a whole number")
+    expect(renderOther(release({ schema, inline: true }))).not.toContain("A setting.")
   })
 
   test("says a refused value once, at its field, and the other problems at the editor", () => {

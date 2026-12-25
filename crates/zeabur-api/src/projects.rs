@@ -66,6 +66,7 @@ pub mod private_address;
 pub mod project_isolation;
 mod public_domains;
 pub mod recommendations;
+pub mod scaling;
 pub mod source_upload;
 pub mod storage;
 pub(crate) mod templates;
@@ -88,7 +89,9 @@ use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
-use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, StatusWord, WorkloadKind, id};
+use zeabur_model::{
+    Health, ObjectReference, ProjectDetails, ProjectHealth, StatusWord, WorkloadKind, id,
+};
 
 use crate::error::{ApiError, Problems, get_read, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -263,7 +266,8 @@ async fn workloads_of(
     if !projection.services.is_empty() {
         errors.extend(
             builds::apply_build_status(cluster.as_ref(), &project, &mut projection.services, now)
-                .await,
+                .await
+                .error,
         );
     }
     let (databases, database_changed) = match databases {
@@ -481,7 +485,7 @@ pub(crate) async fn read(
         service.diagnoses = namespace.diagnose(service);
     }
     let mut policy_unreadable = Vec::new();
-    let (nodes_unreadable, build_error, network_policy) = futures_util::join!(
+    let (nodes_unreadable, builds, network_policy) = futures_util::join!(
         node_addresses(cluster, &snapshot, &mut projection.endpoints),
         builds::apply_build_status(cluster, project, &mut projection.services, now),
         network_policy::extension(
@@ -492,7 +496,7 @@ pub(crate) async fn read(
         ),
     );
     unreadable.extend(nodes_unreadable);
-    unreadable.extend(build_error);
+    unreadable.extend(builds.error);
     unreadable.extend(policy_unreadable);
     let extensions = ProjectExtensions {
         network_policy: network_policy?,
@@ -500,6 +504,7 @@ pub(crate) async fn read(
     Ok(ProjectRead {
         document: ProjectDocument {
             id: id::project(project),
+            in_progress: builds.moving || projection.services.iter().any(moves),
             project: projection,
             errors: unreadable,
             extensions,
@@ -508,6 +513,18 @@ pub(crate) async fn read(
         http_routes,
         events,
     })
+}
+
+/// Whether `service` is on its way: it rolls out, or a replica that should run is not up. Outside
+/// a rollout that is a replica that starts again or on another node, and one that Kubernetes
+/// keeps trying to start.
+fn moves(service: &zeabur_model::Service) -> bool {
+    service.status.health == Health::Progress
+        || service.pods.iter().any(|pod| {
+            !pod.terminating
+                && pod.phase != "Failed"
+                && matches!(pod.health, Health::Fail | Health::Warn)
+        })
 }
 
 /// Refuses a project whose Namespace does not exist: a `list` in it answers with no items, as in
