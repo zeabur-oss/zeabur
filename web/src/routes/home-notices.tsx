@@ -93,7 +93,7 @@ function accessItems(
       detail: t("home.expiredTokens.fix"),
       members: named(expiredTokens),
       link: (
-        <Link to="/members" hash="api-tokens" className={button}>
+        <Link to="/members/tokens" className={button}>
           {t("home.openTokens")}
         </Link>
       ),

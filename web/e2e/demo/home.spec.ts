@@ -47,6 +47,16 @@ test("a failed cluster backup is on Home, with a button to the backups", async (
   await expect(page).toHaveURL(/\/cluster\/backups$/)
 })
 
+test("an expired API token on Home opens the API tokens", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-10-26T09:00:00Z"))
+  await page.goto("/")
+  const list = attention(page)
+  await list.getByRole("button", { name: /more$/ }).click()
+  await list.getByRole("link", { name: "View API tokens" }).click()
+  await expect(page).toHaveURL(/\/members\/tokens$/)
+  await expect(page.getByRole("tab", { name: "API tokens", selected: true })).toBeVisible()
+})
+
 test("someone who may not open the backups is told nothing about them", async ({ page }) => {
   await noProblems(page)
   await refuse(page, "cluster/backups")
