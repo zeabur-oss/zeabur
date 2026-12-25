@@ -57,17 +57,19 @@ interface RowProps {
   editable: boolean
   /** Set when it is a problem of now. */
   health?: "warn"
+  /** Skips it; a problem of now can't be skipped. */
+  skip?: Skip
 }
 
 /** One suggestion with every service it is about, its button and the menu that skips it. */
-export function GapRow({ row, project, document, editable, health }: RowProps) {
+export function GapRow({ row, project, document, editable, health, skip }: RowProps) {
   const { title, why } = useRowText()(row)
   return (
     <AttentionRow health={health} title={title} detail={why}>
       {editable ? (
         <div className="flex items-center gap-2">
           <RowButton row={row} title={title} project={project} document={document} />
-          {health ? null : <SkipMenu row={row} title={title} project={project} />}
+          {skip ? <SkipMenu row={row} title={title} skip={skip} /> : null}
         </div>
       ) : null}
     </AttentionRow>
@@ -181,52 +183,55 @@ const planWords: Partial<
   allowConnection: "gap.do.allowConnection",
 }
 
-function SkipMenu({ row, title, project }: { row: SuggestionRow; title: string; project: string }) {
+function SkipMenu({ row, title, skip }: { row: SuggestionRow; title: string; skip: Skip }) {
   const t = useT()
-  const { deploy, deploying, dialog } = useSkip(project)
   return (
-    <>
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              disabled={deploying}
-              aria-label={t("gap.actionsFor", title)}
-            />
-          }
-        >
-          <DotsThreeIcon aria-hidden="true" />
-        </MenuTrigger>
-        <MenuContent align="end">
-          <MenuItem onClick={() => deploy(row, t("gap.skipTitle", title), true)}>
-            <EyeSlashIcon aria-hidden="true" />
-            {t("gap.skip")}
-          </MenuItem>
-        </MenuContent>
-      </Menu>
-      {dialog}
-    </>
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={skip.busy}
+            aria-label={t("gap.actionsFor", title)}
+          />
+        }
+      >
+        <DotsThreeIcon aria-hidden="true" />
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuItem onClick={() => skip.change(row, t("gap.skipTitle", title), true)}>
+          <EyeSlashIcon aria-hidden="true" />
+          {t("gap.skip")}
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   )
 }
 
-/** Skips a row for everyone in the project, or brings it back. */
-function useSkip(project: string) {
-  const { deploy, deploying, dialog } = useDeploy(project, () => undefined)
+/** Skips a row for everyone in the project, or brings it back. The page shows `refusal` and
+ * `dialog`. */
+export function useSkip(project: string) {
+  const { deploy, deploying, refusal, dialog } = useDeploy(project, () => undefined)
   return {
-    deploying,
+    busy: deploying,
+    refusal,
     dialog,
-    deploy: (row: SuggestionRow, title: string, skipped: boolean) =>
+    change: (row: SuggestionRow, title: string, skipped: boolean) =>
       void deploy({ title, changes: [skipChange(row, skipped)] }),
   }
 }
 
+type Skip = Pick<ReturnType<typeof useSkip>, "busy" | "change">
+
 /** A suggestion that was skipped, with the way back. */
-export function SkippedRow({ row, project, editable }: Omit<RowProps, "health" | "document">) {
+export function SkippedRow({
+  row,
+  editable,
+  skip,
+}: Pick<RowProps, "row" | "editable"> & { skip: Skip }) {
   const t = useT()
   const { title } = useRowText()(row)
-  const { deploy, deploying, dialog } = useSkip(project)
   return (
     <li className="flex items-center gap-x-4 px-4 py-3">
       <span className="min-w-0 flex-1 wrap-anywhere text-secondary">{title}</span>
@@ -234,13 +239,12 @@ export function SkippedRow({ row, project, editable }: Omit<RowProps, "health" |
         <Button
           variant="ghost"
           size="sm"
-          disabled={deploying}
-          onClick={() => deploy(row, t("gap.restoreTitle", title), false)}
+          disabled={skip.busy}
+          onClick={() => skip.change(row, t("gap.restoreTitle", title), false)}
         >
           {t("gap.restore")}
         </Button>
       ) : null}
-      {dialog}
     </li>
   )
 }

@@ -112,13 +112,14 @@ test("a row is skipped for each of its services once", () => {
   })
 })
 
-test("a map node is marked for its own warnings, without its advice and what was skipped", () => {
+test("a map node is marked for its own warnings that the page of suggestions lists", () => {
   const about = "Cluster/pg"
   const db = listedGap({ about })
   const gaps = [
     db,
     listedGap({ about, severity: "advice" }),
     listedGap({ about, skipped: true }),
+    listedGap({ about, group: "broken" }),
     listedGap({ about: "Cluster/other" }),
   ]
   expect(warningsAbout(gaps, { kind: "Cluster", name: "pg" })).toStrictEqual([db])

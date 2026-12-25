@@ -1,3 +1,4 @@
+import { refuse } from "../api"
 import { expect, test } from "../fixtures"
 
 // What the services of `shop` lack: one row per setting, whatever the number of services.
@@ -76,6 +77,26 @@ test("a skipped suggestion leaves the count for everyone until it is restored", 
     .click()
   await expect(outage).toContainText(title)
   await expect(skipped).toHaveCount(0)
+})
+
+test("a skip that the server refuses says why, and the suggestion stays", async ({ page }) => {
+  await refuse(page, "planProject", ["shop", { changes: [] }], {
+    type: "/problems/policy-denied",
+    title: "A policy in the cluster refused this",
+    status: 403,
+    detail: 'admission webhook "labels.example.com" denied the request',
+    fix: "Change what it names, or ask whoever runs the policy.",
+    kind: "policy-denied",
+    summary: { key: "problem.summary.policy-denied", params: { name: "shop" } },
+  })
+  await page.goto(suggestions)
+  const title = "web and worker don't see changes to their config files"
+  await page.getByRole("button", { name: `More actions for “${title}”` }).click()
+  await page.getByRole("menuitem", { name: "Skip" }).click()
+  const refusal = page.getByRole("main").getByRole("alert")
+  await expect(refusal).toContainText("policy")
+  await expect(refusal).toBeInViewport()
+  await expect(page.getByRole("region", { name: "Avoid an outage" })).toContainText(title)
 })
 
 test("a suggestion Zeabur can't apply says what to change, and links to the YAML", async ({
