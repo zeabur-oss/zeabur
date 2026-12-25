@@ -64,11 +64,17 @@ test("Home reads the problems again when the person comes back to it, not on a t
   }).toPass()
 })
 
-/** Opens a project and waits until all of its page is there: a part that arrives after the clock
- * moved reads what is by then old again. */
+/** Opens a project whose backups fail and waits until all of its page is there. The line about the
+ * backups comes last, and "Needs attention" is drawn anew with it: when the clock moved before, that
+ * reads the project's problems again, and a check of a domain that is on its way times out. */
 async function openWhole(page: Page, project: string) {
   await page.goto(`/projects/${project}`)
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await expect(
+    page
+      .getByRole("region", { name: "Needs attention" })
+      .getByRole("link", { name: "View backups" }),
+  ).toBeVisible()
   await page.waitForLoadState("networkidle")
 }
 
@@ -121,11 +127,11 @@ test("a project's page reads on until the cluster answers in full", async ({ pag
   await page.clock.install()
   let errors: Schemas.Status[] = [{ code: 503, reason: "ServiceUnavailable", message: "No answer" }]
   const reads = await countReads(page, "internal-tools", () => ({ errors }))
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
+  const first = { ...reads }
   await expect(async () => {
     await page.clock.runFor(5_000)
-    expect(reads.project).toBeGreaterThan(1)
+    expect(reads.project).toBeGreaterThan(first.project + 1)
   }).toPass()
 
   // A refusal stays: another read says the same.
