@@ -26,6 +26,8 @@ import { ServiceAddresses } from "@/routes/service/service-addresses"
 const page = getRouteApi("/projects/$project/services/$kind/$name")
 
 interface Props {
+  /** Whether the tab is the open one. It stays mounted behind the others, to keep its forms. */
+  shown: boolean
   project: string
   service: Service
   services: Service[]
@@ -51,6 +53,7 @@ export function NetworkingTab(props: Props) {
   return (
     <DomainPage
       key={opened.key}
+      shown={props.shown}
       project={project}
       service={service}
       network={network}
@@ -96,6 +99,7 @@ function Everything(props: Props & { staged: Staged; suffixes?: string[] }) {
         <>
           {service.dataStore && undecided ? null : (
             <PublicDomains
+              shown={props.shown}
               project={project}
               service={service}
               network={network}
