@@ -27,8 +27,8 @@ k() { KUBECONFIG="$person" kubectl -n "$project" "$@"; }
 cleanup() {
   [[ -z "$forward" ]] || { kill "$forward" 2>/dev/null; wait "$forward" 2>/dev/null; } || true
   k delete deployment/$service service/$service ingress/$service secret/$service-git \
-    builds.builder.zeabur.com/$service --ignore-not-found --wait >/dev/null || true
-  kubectl delete namespace "$git_namespace" --ignore-not-found --wait >/dev/null || true
+    builds.builder.zeabur.com/$service --ignore-not-found --timeout=180s >/dev/null || true
+  kubectl delete namespace "$git_namespace" --ignore-not-found --timeout=180s >/dev/null || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -202,10 +202,10 @@ serves() {
   host=$(k get ingress "$service" -o jsonpath='{.spec.rules[0].host}')
   # The dev cluster's Traefik has no certificate for the host: -k.
   for _ in $(seq 30); do
-    curl -fsSk "https://$host/" 2>/dev/null | rg -qxF "$2" && return 0
+    curl --max-time 10 -fsSk "https://$host/" 2>/dev/null | rg -qxF "$2" && return 0
     sleep 1
   done
-  echo "error: https://$host/ does not serve '$2': $(curl -sSk "https://$host/" 2>&1)" >&2
+  echo "error: https://$host/ does not serve '$2': $(curl --max-time 10 -sSk "https://$host/" 2>&1)" >&2
   exit 1
 }
 
@@ -234,6 +234,6 @@ rg -q zeabur-e2e-broken-build "$work/build.log" ||
 [[ "$(k get deployment "$service" -o jsonpath='{.spec.template.spec.containers[0].image}')" == "$image" ]] ||
   { echo "error: the image moved after a failed build" >&2; exit 1; }
 k rollout status "deployment/$service" --timeout=10s >/dev/null
-curl -fsSk "https://$service.localhost/" | rg -qxF "zeabur-e2e-git revision one" ||
+curl --max-time 10 -fsSk "https://$service.localhost/" | rg -qxF "zeabur-e2e-git revision one" ||
   { echo "error: revision one is not served after the failed build" >&2; exit 1; }
 echo "git: $broken failed in buildrun/$failed at '$step', with its logs; revision one still serves"

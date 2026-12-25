@@ -2,8 +2,9 @@
 //! its build cache.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::{fmt, fs};
+
+use crate::process::{Cmd, INSTALL};
 
 /// Variables that point git at another repository than the one given on its command line.
 const REPOSITORY_ENV: &[&str] = &[
@@ -107,45 +108,44 @@ pub(crate) fn checkout(dir: &Path, pin: &Pin, url: &str) -> Result<(), String> {
     discard_unless_own_repository(dir)?;
     if !dir.join(".git").is_dir() {
         fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
-        let mut init = git();
-        init.args(["init", "-q"]).arg(dir);
-        run(init)?;
+        git().args(["init", "-q"]).arg(dir).run()?;
     }
     let repo = Repository {
         dir: fs::canonicalize(dir).map_err(|e| format!("resolving {}: {e}", dir.display()))?,
     };
     if repo.resolve(pin).is_none() {
-        let mut shallow = repo.command();
-        shallow.args(["fetch", "-q", "--depth", "1", url, &pin.refspec()]);
-        if !succeeds_quietly(shallow) {
-            let mut full = repo.command();
-            full.args([
-                "fetch",
-                "-q",
-                url,
-                "+refs/heads/*:refs/remotes/origin/*",
-                "+refs/tags/*:refs/tags/*",
-            ]);
-            run(full)?;
+        let shallow = repo
+            .command()
+            .args(["fetch", "-q", "--depth", "1", url, &pin.refspec()]);
+        if !shallow.attempt() {
+            repo.command()
+                .args([
+                    "fetch",
+                    "-q",
+                    url,
+                    "+refs/heads/*:refs/remotes/origin/*",
+                    "+refs/tags/*:refs/tags/*",
+                ])
+                .run()?;
         }
     }
     let commit = repo
         .resolve(pin)
         .ok_or_else(|| format!("{url} has no commit {pin}"))?;
-    let mut switch = repo.command();
-    switch.args([
-        "-c",
-        "advice.detachedHead=false",
-        "checkout",
-        "-q",
-        "--force",
-        "--detach",
-        &commit,
-    ]);
-    run(switch)?;
-    let mut clean = repo.command();
-    clean.args(["clean", "-qfdx", "-e", "target"]);
-    run(clean)
+    repo.command()
+        .args([
+            "-c",
+            "advice.detachedHead=false",
+            "checkout",
+            "-q",
+            "--force",
+            "--detach",
+            &commit,
+        ])
+        .run()?;
+    repo.command()
+        .args(["clean", "-qfdx", "-e", "target"])
+        .run()
 }
 
 /// Removes `dir` unless it is the top level of a repository of its own.
@@ -159,16 +159,17 @@ fn discard_unless_own_repository(dir: &Path) -> Result<(), String> {
     }
     let canonical =
         fs::canonicalize(dir).map_err(|e| format!("resolving {}: {e}", dir.display()))?;
-    let mut toplevel = git();
-    toplevel
+    let mut toplevel = git()
         .arg("-C")
         .arg(&canonical)
         .args(["rev-parse", "--show-toplevel"]);
     if let Some(parent) = canonical.parent() {
-        toplevel.env("GIT_CEILING_DIRECTORIES", parent);
+        toplevel = toplevel.env("GIT_CEILING_DIRECTORIES", parent);
     }
     let own = canonical.join(".git").is_dir()
-        && output(toplevel).is_some_and(|top| Path::new(&top) == canonical);
+        && toplevel
+            .probe()
+            .is_ok_and(|top| Path::new(top.trim()) == canonical);
     if own {
         Ok(())
     } else {
@@ -184,62 +185,29 @@ struct Repository {
 
 impl Repository {
     /// Git on this repository only, whatever encloses it or the environment says.
-    fn command(&self) -> Command {
-        let mut command = git();
-        command
+    fn command(&self) -> Cmd {
+        git()
             .arg("--git-dir")
             .arg(self.dir.join(".git"))
             .arg("--work-tree")
             .arg(&self.dir)
-            .current_dir(&self.dir);
-        command
+            .current_dir(&self.dir)
     }
 
     /// The commit `pin` names here, if this repository has it.
     fn resolve(&self, pin: &Pin) -> Option<String> {
-        let mut verify = self.command();
-        verify.args(["rev-parse", "-q", "--verify", &pin.revision()]);
-        output(verify)
+        self.command()
+            .args(["rev-parse", "-q", "--verify", &pin.revision()])
+            .probe()
+            .ok()
+            .map(|commit| commit.trim().to_owned())
     }
 }
 
-fn git() -> Command {
-    let mut command = Command::new("git");
-    for name in REPOSITORY_ENV {
-        command.env_remove(name);
-    }
-    command.stdin(Stdio::null());
-    command
-}
-
-fn run(mut command: Command) -> Result<(), String> {
-    let status = command
-        .status()
-        .map_err(|e| format!("running {command:?}: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("{command:?} failed ({status})"))
-    }
-}
-
-fn succeeds_quietly(mut command: Command) -> bool {
-    command
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-/// The command's standard output, trimmed, if it succeeds.
-fn output(mut command: Command) -> Option<String> {
-    let output = command.stderr(Stdio::null()).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8(output.stdout)
-        .ok()
-        .map(|out| out.trim().to_owned())
+fn git() -> Cmd {
+    REPOSITORY_ENV
+        .iter()
+        .fold(Cmd::new("git", INSTALL), Cmd::env_remove)
 }
 
 #[cfg(test)]

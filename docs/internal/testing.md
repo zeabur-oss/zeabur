@@ -93,6 +93,9 @@ Removing or weakening one of these tests needs another test of the same promise 
 - **Poll with a deadline, never sleep.** Wait for a condition, give up at a deadline, and say what
   was last seen. Waiting on asynchronous work, often with a fixed sleep, is the most common cause
   of flaky tests [flaky] [nondeterminism]; Playwright's `waitForTimeout` is not used [playwright].
+- **Everything has a limit.** `Cmd` in `xtask` needs one, `kubectl delete` gets a `--timeout`, and
+  nextest and Playwright stop a test, and a run, that takes too long. A job's own limit is the last
+  one: it ends the job without saying what hung.
 - **No shared state.** Each API test builds its own in-memory cluster. Each cluster test works in
   a namespace of its own with a random name and deletes it, and any cluster-scoped object, from a
   drop guard, so a failed run leaves nothing behind; tests assume they share the cluster [sig-e2e].
