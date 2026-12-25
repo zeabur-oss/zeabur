@@ -155,7 +155,12 @@ pub(crate) fn changes_for(
             .iter()
             .filter(|e| from_secret(e))
             .all(|e| form.removed.contains(&e.name))
-        && !others.iter().flat_map(|b| &b.env).any(from_secret);
+        && !others.iter().flat_map(|b| &b.env).any(from_secret)
+        && !others
+            .iter()
+            .chain([build])
+            .filter_map(|b| b.credentials.as_ref())
+            .any(|c| c.name == secret);
     let dropped: Vec<&String> = form
         .removed
         .iter()
@@ -241,6 +246,7 @@ pub(crate) async fn options(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use zeabur_modules::zeabur_builder::BuildCredentials;
 
     use super::*;
 
@@ -316,6 +322,7 @@ mod tests {
     /// the Secret goes too, so the next variable makes it again.
     #[test]
     fn the_secret_goes_with_its_last_variable() {
+        let mut other = build(&json!([]), None);
         let build = build(
             &json!([
                 {"name": "A", "valueFrom": {"secretKeyRef": {"name": "web-build-env", "key": "A"}}},
@@ -339,6 +346,16 @@ mod tests {
 
         // Another `Build` that reads the Secret keeps it.
         let changes = changes_for(&build, std::slice::from_ref(&build), &last).unwrap();
+        assert!(
+            matches!(&changes[..], [_, Change::Data { .. }]),
+            "{changes:?}"
+        );
+        // So does one that reads its repository's credentials from it.
+        other.credentials = Some(BuildCredentials {
+            name: "web-build-env".to_owned(),
+            own: false,
+        });
+        let changes = changes_for(&build, &[other], &last).unwrap();
         assert!(
             matches!(&changes[..], [_, Change::Data { .. }]),
             "{changes:?}"
