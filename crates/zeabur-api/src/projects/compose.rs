@@ -1,9 +1,9 @@
 //! Docker Compose import.
 //!
 //! `POST /projects/{p}/compose` reads a Compose file as the services it makes
-//! ([`zeabur_plan::compose`]) and writes nothing. A `compose` change then creates them: [`open`]
+//! ([`zeabur_plan::compose`]) and writes nothing. A `compose` change then creates them: `open`
 //! turns it into the changes of the "Docker image", database and object storage forms, in one
-//! plan. Each service the person chose is made by an operator in place of its image ([`managed`]),
+//! plan. Each service the person chose is made by an operator in place of its image (`managed`),
 //! and the variables and waits of the other services point at what the operator makes.
 
 mod managed;
