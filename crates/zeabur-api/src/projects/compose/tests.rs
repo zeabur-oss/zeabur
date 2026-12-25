@@ -15,7 +15,7 @@ fn catalog() -> Catalog {
 }
 
 /// The changes the choices `managed` and `published` for `yaml` open into, as JSON.
-async fn opened(yaml: &str, managed: &[&str], published: Value) -> Result<Vec<Value>, ApiError> {
+async fn opened(yaml: &str, managed: &[&str], published: &Value) -> Result<Vec<Value>, ApiError> {
     let request: PlanRequest = serde_json::from_value(json!({"changes": [
         {"op": "compose", "yaml": yaml, "managed": managed, "published": published},
     ]}))
@@ -84,7 +84,7 @@ volumes: {db-data: {}}
 
 #[tokio::test]
 async fn services_reach_the_databases_an_operator_makes() {
-    let changes = opened(SHOP, &["cache", "db"], json!({"web": "web.example.com"}))
+    let changes = opened(SHOP, &["cache", "db"], &json!({"web": "web.example.com"}))
         .await
         .unwrap();
     let templates: Vec<_> = changes
@@ -129,7 +129,7 @@ async fn services_reach_the_databases_an_operator_makes() {
 
 #[tokio::test]
 async fn a_database_kept_as_its_image_has_its_usual_port_and_its_volume() {
-    let changes = opened(SHOP, &[], json!({})).await.unwrap();
+    let changes = opened(SHOP, &[], &json!({})).await.unwrap();
     let db = image(&changes, "db");
     assert_eq!(db["port"], 5432);
     assert_eq!(db["volumes"][0]["name"], "db-data");
@@ -160,7 +160,7 @@ services:
       S3_SECRET_ACCESS_KEY: s3cret-key
       S3_BUCKET: uploads
 "#;
-    let changes = opened(yaml, &["minio"], json!({})).await.unwrap();
+    let changes = opened(yaml, &["minio"], &json!({})).await.unwrap();
     assert_eq!(changes[0]["template"], "seaweedfs");
     assert_eq!(changes[0]["inputs"]["storeName"], "minio");
     let created: Vec<_> = changes
@@ -202,7 +202,7 @@ services:
       DATABASE_URL: mysql://root:s3cret@sql:3306/app
       EVENTS_MONGO_URL: mongodb://docs:27017/app
 ";
-    let changes = opened(yaml, &["sql", "docs"], json!({})).await.unwrap();
+    let changes = opened(yaml, &["sql", "docs"], &json!({})).await.unwrap();
     let variables = image(&changes, "app")["variables"].as_array().unwrap();
     let value = |name: &str| {
         let variable = variables.iter().find(|v| v["name"] == name).unwrap();
@@ -220,7 +220,7 @@ async fn a_choice_a_service_cannot_have_is_refused() {
         (&["gone"][..], json!({}), "gone"),
         (&["db"][..], json!({"db": "db.example.com"}), "db"),
     ] {
-        let error = opened(SHOP, managed, published).await.unwrap_err();
+        let error = opened(SHOP, managed, &published).await.unwrap_err();
         assert_eq!(error.0.status, 400);
         let detail = error.0.detail;
         assert!(detail.contains(&format!("{named:?}")), "{detail}");

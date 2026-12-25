@@ -89,7 +89,7 @@ async fn nodes(cluster: &dyn Cluster, conversion: &Conversion) -> usize {
     cluster
         .list::<Node>(None)
         .await
-        .map_or(1, |nodes| nodes.iter().count().max(1))
+        .map_or(1, |nodes| nodes.len().max(1))
 }
 
 /// `request` with each `compose` and `createObjectStorage` change opened into the changes it

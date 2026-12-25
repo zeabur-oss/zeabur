@@ -335,7 +335,7 @@ impl Target {
             Part::Host => {
                 // The value's own port, which a pooler in the file can differ in; the gateway of
                 // object storage has one port.
-                let port = variable.value.split(':').nth(1).map(|own| {
+                let own_port = variable.value.split(':').nth(1).map(|own| {
                     if store {
                         connection.port.to_string()
                     } else {
@@ -343,7 +343,7 @@ impl Target {
                     }
                 });
                 let host = &connection.host;
-                let value = port.map_or_else(|| host.clone(), |port| format!("{host}:{port}"));
+                let value = own_port.map_or_else(|| host.clone(), |own| format!("{host}:{own}"));
                 vec![literal(name, value)]
             }
             Part::Password => vec![self.secret(name, &app.password_key)],
