@@ -137,6 +137,8 @@ describe("the last backup a deletion speaks of", () => {
 
   test("is none only when every read that could show one was complete", () => {
     expect(last({})).toEqual({ said: "noBackup" })
+    const ofDatabases = { ...refused, details: { group: "postgresql.cnpg.io", kind: "backups" } }
+    expect(last({}, [ofDatabases])).toEqual({ said: "noBackup" })
     for (const unknown of [
       last({}, [refused]),
       last({ state: "unknown" }),

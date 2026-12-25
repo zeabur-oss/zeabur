@@ -118,6 +118,10 @@ type LastBackup =
   | { said: "lastBackup" | "lastRun"; at: string }
   | { said: "noBackup" | "backupUnknown"; at?: undefined }
 
+/** Whether a read that failed could have shown the backup of a disk; one of a database could not. */
+const mayHideDisk = ({ details }: Schemas.Status) =>
+  !details?.group || details.group === "k8up.io" || details.group === "velero.io"
+
 /** What is known of the last backup of `claim`: a stored one, else a run that succeeded. There is
  * none only when everything that could show one was read. */
 export function lastBackupOf(data: Schemas.ProjectBackups | undefined, claim: string): LastBackup {
@@ -127,6 +131,6 @@ export function lastBackupOf(data: Schemas.ProjectBackups | undefined, claim: st
   const run = found.points.find((p) => p.outcome === "succeeded" && p.finishedAt)?.finishedAt
   if (run) return { said: "lastRun", at: run }
   const complete =
-    found.state !== "unknown" && found.errors.length === 0 && data.errors.length === 0
+    found.state !== "unknown" && found.errors.length === 0 && !data.errors.some(mayHideDisk)
   return { said: complete && !found.backedUp ? "noBackup" : "backupUnknown" }
 }

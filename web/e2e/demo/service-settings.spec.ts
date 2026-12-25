@@ -293,14 +293,20 @@ test("a deletion lists what was made for the service, not that nothing else uses
   page,
 }) => {
   await page.route("**/api/v1/projects/shop/plan", async (route) => {
-    const response = await route.fetch()
+    // The demo has no service that can be deleted: the plan of a restart stands in for it.
+    const restart = { op: "restart", workload: { kind: "Deployment", name: "web" } }
+    const response = await route.fetch({ postData: { changes: [restart] } })
     const plan = (await response.json()) as Schemas.Plan
-    plan.warnings.push({
-      type: "deletesOwned",
-      target: { kind: "Cluster", name: "orders" },
-      objects: [{ kind: "Secret", name: "orders-app" }],
-    })
-    await route.fulfill({ response, json: plan })
+    const target = { kind: "Deployment", name: "web" }
+    const warnings: Schemas.PlanWarning[] = [
+      { type: "deletesOwned", target, objects: [{ kind: "Secret", name: "web-tls" }] },
+      {
+        type: "deletesOwned",
+        target: { kind: "Cluster", name: "orders" },
+        objects: [{ kind: "Secret", name: "orders-app" }],
+      },
+    ]
+    await route.fulfill({ response, json: { ...plan, warnings } })
   })
   await page.goto("/projects/shop/services/Deployment/web?tab=settings")
   await page.getByRole("button", { name: "Delete service" }).click()

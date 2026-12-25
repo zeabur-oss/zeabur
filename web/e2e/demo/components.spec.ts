@@ -230,6 +230,18 @@ async function alreadyInstalled(page: Page, component: string, displayName: stri
   )
 }
 
+test("a component says that the services using it are unread", async ({ page }) => {
+  await alreadyInstalled(page, "cloudnative-pg", "CloudNativePG")
+  await page.route("**/api/v1/cluster/components/cloudnative-pg/users", (route) =>
+    route.fulfill({ status: 403, json: { title: "Forbidden", status: 403 } }),
+  )
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "CloudNativePG" }).click()
+  await expect(page.getByRole("dialog", { name: "CloudNativePG" })).toContainText(
+    "Couldn't read which services use it.",
+  )
+})
+
 test("a removal says what the component is for and which databases use the component", async ({
   page,
 }) => {
