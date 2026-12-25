@@ -275,7 +275,7 @@ function SeenProject({
 }) {
   const [ref, seen] = useSeen<HTMLLIElement>()
   const document = useQuery({
-    ...projectQuery(project.name, { poll: false }),
+    ...projectQuery(project.name),
     enabled: seen && !offline,
   })
   const props = {
