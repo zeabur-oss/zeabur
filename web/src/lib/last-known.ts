@@ -20,6 +20,9 @@ const known = persisted(key, stored, {})
 
 export const lastKnown = known.get
 
+/** For the next person to sign in here, who may not be allowed to see it. */
+export const forgetKnown = () => known.set({})
+
 export function rememberKnown(patch: LastKnown) {
   const next = { ...known.get(), ...patch }
   if (JSON.stringify(next) !== JSON.stringify(known.get())) known.set(next)

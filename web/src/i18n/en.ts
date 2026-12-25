@@ -638,16 +638,36 @@ export const en = {
   "projects.view": "View",
   "projects.viewGrid": "Cards",
   "projects.viewList": "List",
-  "projects.failing": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more failing` : `${first} failing`,
-  "projects.notReady": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more not ready` : `${first} not ready`,
-  "projects.rolling": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more deploying` : `${first} deploying`,
+  "projects.failing": (n: number, service?: string) =>
+    service
+      ? `${service} has a problem`
+      : n === 1
+        ? "1 service has a problem"
+        : `${n} services have problems`,
+  "projects.notReady": (n: number, service?: string) =>
+    service
+      ? `${service} is not ready`
+      : n === 1
+        ? "1 service is not ready"
+        : `${n} services are not ready`,
+  "projects.rolling": (n: number, service?: string) =>
+    `Deploying ${service ?? plural(n, "service", "services")}`,
+  "projects.running": "Running",
+  "projects.state": "Status",
+  "projects.lastChange": "Last change",
+  "projects.useOf": (what: string, used: string, whole: string, share: string) =>
+    `${what}: ${used} of ${whole}, ${share} of the cluster`,
+  "projects.ofCluster": (share: string) => `${share} of the cluster`,
+  "projects.sort": "Sort by",
+  "projects.order.attention": "Needs attention first",
+  "projects.order.changed": "Latest change first",
+  "projects.order.memory": "Most memory",
+  "projects.order.cpu": "Most CPU",
+  "projects.order.name": "Name",
   "projects.otherAbout":
     "Not projects in Zeabur yet. Turning one into a project does not change what runs in it.",
   "projects.columnName": "Name",
-  "projects.filter": "Filter projects",
+  "projects.filter": "Search projects or domains",
   "projects.noMatch": (query: string) => `No projects match “${query}”.`,
 
   // Project
@@ -672,7 +692,6 @@ export const en = {
   "project.events": "Events",
   "project.noServices": "No services yet",
   "project.ungrouped": "Ungrouped",
-  "project.healthyOf": (healthy: number, total: number) => `${healthy}/${total} healthy`,
   "project.deleting": "Deleting…",
   "deletion.addedLater": "Anything added after you opened this is deleted too.",
   "deletion.services": (n: number) => plural(n, "service", "services"),

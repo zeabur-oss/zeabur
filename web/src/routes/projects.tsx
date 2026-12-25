@@ -167,7 +167,7 @@ export function ProjectsPage() {
   const t = useT()
   const search = route.useSearch()
   const navigate = useNavigate({ from: "/projects" })
-  const projects = useQuery(projectsQuery)
+  const projects = useQuery({ ...projectsQuery, refetchOnWindowFocus: "always" })
   const all = projects.data?.items ?? []
   const items = readable(all)
   const hidden = all.length - items.length
