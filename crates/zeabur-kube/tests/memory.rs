@@ -17,7 +17,7 @@ mod tests {
 
     use futures_util::StreamExt as _;
     use serde_json::json;
-    use zeabur_kube::files::{self, Failure, FileError, FilePath, Target};
+    use zeabur_kube::files::{self, Failure, FileError, FilePath, Target, Transfer};
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
     use zeabur_kube::memory::{MemoryCluster, MemoryFiles, State};
     use zeabur_kube::{Cluster as _, NamespaceObjects, ObjectTarget, WriteBody, WriteRequest};
@@ -187,6 +187,37 @@ mod tests {
         });
         let removed = soon(files::remove(web(&cluster), &path("/data"))).await;
         assert!(denied(&removed));
+    }
+
+    /// A folder such as `/tmp` takes new files but lets nobody rename another user's.
+    #[tokio::test]
+    async fn a_file_that_may_not_be_replaced_leaves_everything_where_it_was() {
+        let cluster = with_pod(|s| {
+            let files = s.files.get_mut("shop/web").unwrap();
+            files.file("/data/b.txt", "b");
+            files.read_only.push("/data/b.txt".to_owned());
+        });
+        let nodes = || {
+            let mut nodes = BTreeMap::new();
+            cluster.update(|s| nodes.clone_from(&s.files["shop/web"].nodes));
+            nodes
+        };
+        let before = nodes();
+        for how in [Transfer::Move, Transfer::Copy] {
+            let (from, to) = (path("/data/a.txt"), path("/data/b.txt"));
+            let moved = soon(files::transfer(web(&cluster), how, &from, &to, true)).await;
+            assert!(
+                matches!(
+                    moved,
+                    Err(FileError::Failed {
+                        failure: Failure::ReadOnly,
+                        ..
+                    })
+                ),
+                "{moved:?}"
+            );
+            assert_eq!(nodes(), before, "{how:?}");
+        }
     }
 
     #[tokio::test]

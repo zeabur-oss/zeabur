@@ -802,7 +802,7 @@ impl<'a> Planner<'a> {
             .collect();
         let (index, slot) = self.container_slot(found, &target)?;
         let current: Option<Probe> =
-            read_at(&self.current(index), &format!("{slot}/{}", kind.field()))?;
+            read_at(self.current(index), &format!("{slot}/{}", kind.field()))?;
         if set.is_none() && current.is_none() {
             return Err(error(
                 ErrorKind::NotFound,
@@ -846,7 +846,7 @@ impl<'a> Planner<'a> {
                 None => container.remove(field),
             };
         }
-        let changes = edit_operations(&current, &edited);
+        let changes = edit_operations(current, &edited);
         if changes.is_empty() {
             return Err(error(
                 ErrorKind::BadRequest,
@@ -927,7 +927,7 @@ impl<'a> Planner<'a> {
         let target = Self::container(found, reference, container)?;
         let (index, slot) = self.container_slot(found, &target)?;
         let mut desired: ResourceRequirements =
-            read_at(&self.current(index), &format!("{slot}/resources"))?.unwrap_or_default();
+            read_at(self.current(index), &format!("{slot}/resources"))?.unwrap_or_default();
         for (section, given) in [
             (&mut desired.requests, requests),
             (&mut desired.limits, limits),

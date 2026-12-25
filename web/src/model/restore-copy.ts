@@ -76,6 +76,10 @@ export function ownSecrets(objects: { name: string; ownerKind?: string | null }[
     .toSorted()
 }
 
+/** Whether a list that was not read hides services, so what their variables name is not known. */
+export const hidesVariables = ({ details }: Schemas.Status): boolean =>
+  ["apps", "batch"].includes(details?.group ?? "")
+
 const needle = (source: string) => `.${source}.svc`
 
 /** `value` with each address in `source` moved to `into`, or undefined when it names none. */

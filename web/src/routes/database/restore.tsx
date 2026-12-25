@@ -17,6 +17,7 @@ import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime, formatTime } from "@/lib/format"
 import { databaseLink } from "@/lib/place"
 import {
+  placeUnknown,
   pointInTime,
   pointServices,
   recoveryRange,
@@ -67,6 +68,7 @@ export function DatabaseRestore({
       moments={points.map((p) => ({ id: p.backup, at: p.time }))}
       range={recoveryRange(database)}
       start={start}
+      note={(backup) => (placeUnknown(database, backup) ? t("restore.db.placeUnknown") : undefined)}
       newName={{
         label: t("db.restore.name"),
         initial: freeName(restoredName(database.name, new Date()), taken),
