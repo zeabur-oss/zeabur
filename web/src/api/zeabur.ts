@@ -2834,6 +2834,11 @@ export type BackupRun = {
   finishedAt?: string | null
   location?: BackupLocation | null
   /**
+   * It finished, and nothing records where it is. A restore finds it only when the database
+   * still keeps its backups there.
+   */
+  locationUnknown?: boolean
+  /**
    * The provider's message, for a failure.
    * @nullable
    */
@@ -7510,6 +7515,11 @@ export type DatabaseBackupStanding = {
    * @nullable
    */
   anyTimeFrom?: string | null
+  /**
+   * Nothing records where the backups that these times need are. A restore finds them only when
+   * the database still keeps its backups there.
+   */
+  anyTimeLocationUnknown?: boolean
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]
   /**

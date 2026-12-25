@@ -491,6 +491,8 @@ pub struct RecoveryWindow {
     pub lag_seconds: u64,
     /// When archiving began to fail: the newest time is counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
+    /// Nothing records where the newest backup is, so these may be times of another location.
+    pub location_unknown: bool,
 }
 
 /// How far a restore into a new database is.
@@ -838,6 +840,7 @@ pub(crate) fn job_runs(
                     .filter(|m| !m.is_empty()),
                 restore_from: finished.map(|t| t.to_string()),
                 location: None,
+                location_unknown: false,
                 finished_at: finished,
                 object: None,
             }

@@ -102,9 +102,13 @@ pub struct Run {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore_from: Option<String>,
     /// Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
-    /// not where the database keeps its backups now. Absent when that is not known.
+    /// not where the database keeps its backups now. Absent when it is not recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
+    /// It finished, and nothing records where it is. A restore finds it only when the database
+    /// still keeps its backups there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub location_unknown: bool,
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectReference>,
@@ -622,6 +626,7 @@ mod tests {
             message: None,
             restore_from: None,
             location: None,
+            location_unknown: false,
             object: None,
             error: unreadable.then(|| bad(name)),
         };
@@ -657,6 +662,7 @@ mod tests {
             message: None,
             restore_from: None,
             location: None,
+            location_unknown: false,
             object: None,
             error: None,
         }

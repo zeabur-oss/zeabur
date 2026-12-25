@@ -531,16 +531,14 @@ function RunNote({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean })
     )
   if (stalled) return t("db.backup.stalledNote")
   if (run.outcome === "succeeded")
-    return run.restoreFrom ? null : run.location ? (
+    return run.location && !run.restoreFrom ? (
       <>
         {t("dbBackups.elsewhere")}
         <Said
           message={[run.location.destination, run.location.endpoint].filter(Boolean).join(" ")}
         />
       </>
-    ) : (
-      t("dbBackups.placeUnknown")
-    )
+    ) : null
   return (
     <>
       {t(`dbBackups.outcome.${run.outcome}`)}

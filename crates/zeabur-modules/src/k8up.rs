@@ -414,6 +414,7 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         message: None,
         restore_from: None,
         location: None,
+        location_unknown: false,
         error: None,
     };
     let backup = match try_parsed::<Backup>(object) {

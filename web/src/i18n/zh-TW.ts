@@ -4124,7 +4124,6 @@ export const zhTW: Messages = {
   "dbBackups.logFailed": "沒有記錄到變更",
   "dbBackups.runUnread": "讀不到這筆備份，無法確認是否成功。",
   "dbBackups.elsewhere": "這個備份在之前的存放位置。把存放位置改回去，就能還原。",
-  "dbBackups.placeUnknown": "無法確認這個備份存放在哪裡，所以不能在這裡還原。",
   "dbBackups.outcome.failed": "備份失敗",
   "dbBackups.outcome.partiallyFailed": "只備份了一部分",
   "dbBackups.outcome.running": "正在備份",
@@ -4165,6 +4164,8 @@ export const zhTW: Messages = {
   "restore.db.unchanged": (name) => `${name} 照常運作，資料不會變動`,
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
+  "restore.db.placeUnknown":
+    "無法確認備份存放在哪裡。如果備份之後改過存放位置，還原時會找不到備份。",
   "restore.db.open": "開啟資料庫",
   "restore.db.creating": (name) => `正在建立 ${name}`,
   "restore.db.failed": (name) => `${name} 還原失敗`,

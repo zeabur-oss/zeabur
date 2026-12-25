@@ -96,10 +96,6 @@ pub(crate) async fn restore(
              its backups in another place. Set its backups to that place again, then restore it.",
             endpoint.as_deref().unwrap_or("the default endpoint")
         )),
-        NoPoint::LocationUnknown => refused(format!(
-            "Can't tell where this backup of database {name} is stored: the settings of its \
-             backups changed after it was taken."
-        )),
         NoPoint::OutsideRange(at) => {
             refused(format!("The backups of database {name} do not reach {at}."))
         }

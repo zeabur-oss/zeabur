@@ -4111,7 +4111,6 @@ export const zhCN: Messages = {
   "dbBackups.logFailed": "没有记录到变更",
   "dbBackups.runUnread": "读取不到这个备份，无法确认是否成功。",
   "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
-  "dbBackups.placeUnknown": "无法确认这个备份存放在哪里，所以不能在这里还原。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
@@ -4152,6 +4151,8 @@ export const zhCN: Messages = {
   "restore.db.unchanged": (name) => `${name} 照常运行，数据不会变动`,
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
+  "restore.db.placeUnknown":
+    "无法确认备份存放在哪里。如果备份之后改过存放位置，还原时会找不到备份。",
   "restore.db.open": "打开数据库",
   "restore.db.creating": (name) => `正在创建 ${name}`,
   "restore.db.failed": (name) => `${name} 还原失败`,

@@ -59,6 +59,10 @@ pub struct Standing {
     /// backups can.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub any_time_from: Option<Timestamp>,
+    /// Nothing records where the backups that these times need are. A restore finds them only when
+    /// the database still keeps its backups there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub any_time_location_unknown: bool,
     /// When the next scheduled backup starts, for a schedule that runs daily or weekly.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_at: Option<Timestamp>,
@@ -222,6 +226,11 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         .as_ref()
         .filter(|_| stored)
         .and_then(|w| any_time(w, now));
+    let any_time_location_unknown = window.is_some()
+        && backups
+            .recovery_window
+            .as_ref()
+            .is_some_and(|w| w.location_unknown);
     let finished = read().find(|r| r.outcome != Outcome::Running);
     let stalled = stalled(database.engine, &backups.runs, now);
     let active: Vec<_> = backups
@@ -267,6 +276,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         state,
         restorable_to: window.map(|(_, to)| to).max(newest),
         any_time_from: window.map(|(from, _)| from),
+        any_time_location_unknown,
         next_at: active
             .iter()
             .filter(|_| in_use)
@@ -302,6 +312,7 @@ mod tests {
             message: (outcome == Outcome::Failed).then(|| "403 Forbidden".to_owned()),
             restore_from: (outcome == Outcome::Succeeded).then(|| name.to_owned()),
             location: None,
+            location_unknown: false,
             object: None,
             error: None,
         }
@@ -409,6 +420,7 @@ mod tests {
             earliest_at: at("2026-10-20T03:05:00Z"),
             lag_seconds: 300,
             stopped_at: None,
+            location_unknown: false,
         });
         let working = of(&db);
         assert_eq!(working.any_time_from, Some(at("2026-10-20T03:05:00Z")));

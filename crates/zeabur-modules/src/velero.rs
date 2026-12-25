@@ -252,6 +252,7 @@ pub fn findings(
             message: None,
             restore_from: None,
             location: None,
+            location_unknown: false,
             object: Some(BACKUPS.object(object_namespace, object_name)),
         };
         let backup = match try_parsed::<Backup>(object) {

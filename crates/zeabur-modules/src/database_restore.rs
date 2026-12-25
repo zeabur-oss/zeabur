@@ -46,8 +46,6 @@ pub enum NoPoint {
     NoBackup(String),
     /// The backup is not where the database keeps its backups now.
     Elsewhere(Location),
-    /// Nothing says where the backup is.
-    LocationUnknown,
     /// Its operator does not restore to this time.
     OutsideRange(Timestamp),
 }
@@ -70,16 +68,13 @@ impl Point {
             .iter()
             .find(|run| run.outcome == Outcome::Succeeded && run.name == name)
             .ok_or_else(missing)?;
-        match &run.restore_from {
-            Some(from) if standing.restorable_to.is_some() => Ok(Self {
+        match (&run.restore_from, &run.location) {
+            (Some(from), _) if standing.restorable_to.is_some() => Ok(Self {
                 name: name.to_owned(),
                 taken_at: run.started_at,
                 start: Start::Backup(from.clone()),
             }),
-            None if database.engine == Engine::Postgresql => Err(run
-                .location
-                .clone()
-                .map_or(NoPoint::LocationUnknown, NoPoint::Elsewhere)),
+            (None, Some(location)) => Err(NoPoint::Elsewhere(location.clone())),
             _ => Err(missing()),
         }
     }
