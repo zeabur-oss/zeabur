@@ -329,7 +329,7 @@ impl Kind {
     /// The kind for a Kubernetes `Status`: its `reason` first, its `code` otherwise.
     #[must_use]
     pub fn from_status(reason: &str, code: u16) -> Self {
-        Self::from_reason(reason).unwrap_or(Self::from_code(code))
+        Self::from_reason(reason).unwrap_or_else(|| Self::from_code(code))
     }
 
     /// The kind for one of Kubernetes' own reasons. A webhook may answer any other text as its
