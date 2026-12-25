@@ -386,6 +386,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_velero_backup_that_does_not_read_is_no_backup_of_the_project() {
+        let velero_backup = |name: &str, spec: Value| -> DynamicObject {
+            serde_json::from_value(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "velero"},
+                "spec": spec, "status": {"phase": "Completed"}}))
+            .unwrap()
+        };
+        let unread = velero_backup("unread", json!({"includedNamespaces": "shop"}));
+        let whole = velero_backup("whole", json!({"includedNamespaces": ["shop"]}));
+        let project = json!({"kind": "project", "name": "shop", "fate": "unknown"});
+        for (backups, listed, unknown) in [
+            (vec![unread.clone()], json!([]), json!(true)),
+            (vec![unread, whole], json!([project]), Value::Null),
+        ] {
+            let cluster = cluster(namespace("shop", &json!({})));
+            cluster.update(|s| {
+                s.served.push(ServedResource::readable(
+                    "velero.io",
+                    "v1",
+                    "backups",
+                    "Backup",
+                    true,
+                ));
+                s.dynamic.extend(backups);
+            });
+            let (status, plan) = send(
+                &app(&cluster),
+                "POST",
+                "/api/v1/projects/shop/plan",
+                Some(&json!({"changes": [{"op": "deleteProject"}]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            let deletion = deletes_project(&plan);
+            assert_eq!(deletion["backups"], listed);
+            assert_eq!(deletion["projectBackupUnknown"], unknown);
+        }
+    }
+
+    #[tokio::test]
     async fn a_project_being_deleted_says_what_holds_it_and_is_not_deleted_twice() {
         let terminating = namespace(
             "shop",

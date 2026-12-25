@@ -158,6 +158,8 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
         finished_at: None,
         message: None,
         restore_from: None,
+        location: None,
+        location_unknown: false,
         object: None,
     };
     match try_parsed::<PerconaServerMongoDBBackup>(object) {

@@ -42,6 +42,7 @@ const schedule = (patch: Partial<Schemas.VeleroSchedule> = {}): Schemas.VeleroSc
   excluded: [],
   fsBackup: true,
   validationErrors: [],
+  timing: { type: "onTime" },
   zeabur: true,
   object: { apiVersion: "velero.io/v1", kind: "Schedule", namespace: "velero", name: "zeabur" },
   ...patch,

@@ -117,6 +117,29 @@ describe("the first line", () => {
     })
   })
 
+  test("a schedule that makes no backups comes before the good backups it made earlier", () => {
+    const rows = projectRows([project("shop")], [])
+    const said = (verdict: Partial<Schemas.BackupVerdict>) => {
+      const found = data("ok")
+      return causeOf({ ...found, verdict: { ...found.verdict, ...verdict } }, rows)
+    }
+    const since = "2026-10-22T03:00:00Z"
+    expect(said({ state: "missed", schedule: "zeabur", since })).toMatchObject({
+      kind: "missed",
+      tone: "fail",
+      since,
+      affected: 1,
+    })
+    expect(said({ state: "scheduleRefused", schedule: "zeabur" })).toMatchObject({
+      kind: "scheduleRefused",
+      tone: "fail",
+    })
+    expect(said({ state: "unknown", schedule: "every-day" })).toMatchObject({
+      kind: "timesUnknown",
+      tone: "idle",
+    })
+  })
+
   test("good backups of the cluster do not hide a project whose own backups fail", () => {
     const rows = projectRows([project("shop", { targets: [failing] }), project("tools")], [])
     expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })

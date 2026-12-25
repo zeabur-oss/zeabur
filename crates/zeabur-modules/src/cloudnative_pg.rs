@@ -91,7 +91,7 @@ use self::crd::{
     Backup, BackupPhase, Cluster, ClusterImageCatalogSpec, ClusterSpec, ClusterStatus,
     ConditionStatus, ObjectStore, ScheduledBackup,
 };
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Findings, Location, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, ArchiveBreak, ArchiveBreakReason, ArchiveFailure, Backups, Connection, Database,
@@ -361,6 +361,16 @@ struct Archive<'a> {
     schedule_changed: Option<Timestamp>,
     /// Every backup of the cluster.
     runs: &'a [Run],
+    /// Nothing records where the newest backup is.
+    location_unknown: bool,
+}
+
+/// A backup at `recorded` is known not to be at `kept_at`, where the database keeps its backups
+/// now.
+fn elsewhere(recorded: Option<&Location>, kept_at: Option<&Location>) -> bool {
+    recorded
+        .zip(kept_at)
+        .is_some_and(|(recorded, kept_at)| recorded != kept_at)
 }
 
 /// The times a new database can start from: see the module's "Recovery window".
@@ -373,6 +383,7 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         store,
         schedule_changed,
         runs,
+        location_unknown,
     } = archive;
     let archiving = status
         .conditions
@@ -424,6 +435,7 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         lag_seconds,
         stopped_at,
         archive_break,
+        location_unknown,
     })
 }
 
@@ -643,21 +655,35 @@ pub fn database(
     );
     let service = filled(status.write_service.as_ref()).unwrap_or_else(|| format!("{name}-rw"));
     let mut found = all_findings(namespace, scheduled, backups, Some(&name));
+    let kept_at = store.as_ref().and_then(Store::location);
+    for run in &mut found.runs {
+        if elsewhere(run.location.as_ref(), kept_at.as_ref()) {
+            run.restore_from = None;
+        }
+    }
     let server = barman
         .as_ref()
         .and_then(|b| b.server.clone())
         .unwrap_or_else(|| name.clone());
     let has_backup = found.runs.iter().any(Run::stored)
         || in_use_store.is_some_and(|s| store_holds_backup(&server, s));
+    // The window stays that of the location before until the first backup in the new one.
+    let window_at = found
+        .runs
+        .iter()
+        .filter(|r| r.outcome == Outcome::Succeeded)
+        .max_by_key(|r| r.time())
+        .and_then(|r| r.location.clone());
     let recovery_window = recovery_window(
         &Archive {
             name: &name,
             server: &server,
             spec,
             status: &status,
-            store: in_use_store,
+            store: in_use_store.filter(|_| !elsewhere(window_at.as_ref(), kept_at.as_ref())),
             schedule_changed: schedule_changed(&name, scheduled),
             runs: &found.runs,
+            location_unknown: window_at.is_none(),
         },
         &mut backup_errors,
     );
@@ -875,6 +901,8 @@ fn all_findings(
                     finished_at: None,
                     message: None,
                     restore_from: None,
+                    location: None,
+                    location_unknown: false,
                     object: link,
                     error: Some(error.status()),
                 });
@@ -886,6 +914,11 @@ fn all_findings(
         };
         let status = backup.status.unwrap_or_default();
         let outcome = outcome(status.phase.as_ref());
+        let location = backup
+            .spec
+            .plugin_configuration
+            .as_ref()
+            .and_then(writes::recorded_location);
         out.runs.push(Run {
             name: object_name,
             provider: MODULE.id.to_owned(),
@@ -900,6 +933,8 @@ fn all_findings(
             restore_from: (outcome == Outcome::Succeeded)
                 .then(|| filled(status.backup_id.as_ref()))
                 .flatten(),
+            location_unknown: outcome == Outcome::Succeeded && location.is_none(),
+            location,
             object: link,
             error: None,
         });

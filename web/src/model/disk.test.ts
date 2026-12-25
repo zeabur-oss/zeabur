@@ -111,13 +111,10 @@ describe("where a disk's data is", () => {
     expect(isOn(place, "vps-4")).toBe(false)
   })
 
-  test("copies are known from the class when Longhorn may not be read", () => {
-    expect(placeOf([claim("web-data", { pinned: false })], longhorn)).toEqual({
-      kind: "copies",
-      wanted: 2,
-      servers: [],
-      across: [],
-    })
+  test("the class alone says how many copies are wanted, not that the data outlives a server", () => {
+    const place = placeOf([claim("web-data", { pinned: false })], longhorn)
+    expect(place).toEqual({ kind: "copies", wanted: 2, servers: [], across: [] })
+    expect(survivesOne(place)).toBeUndefined()
   })
 
   test("a disk on one server is lost with it", () => {

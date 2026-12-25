@@ -8,10 +8,12 @@ type Run = Schemas.BackupRun
 /** A backup this recent does not call for another before the project goes. */
 const RECENT_MS = 24 * 60 * 60 * 1000
 
-/** What happens to a volume's data: `Retain` keeps the PersistentVolume, `Delete` deletes it. */
+/** What happens to a volume's data: `Retain` keeps the PersistentVolume, `Delete` deletes it. A
+ * claim that was never bound has none. */
 export type DataFate = "deleted" | "kept" | "unknown"
 
-export function dataFate(volume: Schemas.VolumeDeletion): DataFate {
+export function dataFate(volume: Schemas.VolumeDeletion): DataFate | undefined {
+  if (!volume.volume) return undefined
   switch (volume.reclaimPolicy) {
     case "Delete":
       return "deleted"

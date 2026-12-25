@@ -2711,6 +2711,19 @@ export type Status = {
 }
 
 /**
+ * Where a backup is stored.
+ */
+export type BackupLocation = {
+  /** The bucket and folder, such as `s3://backups/shop`. */
+  destination: string
+  /**
+   * The S3 endpoint; absent for the default one of the provider.
+   * @nullable
+   */
+  endpoint?: string | null
+}
+
+/**
  * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
  *
  * Every value the API returns carries one, so a client can always show which object to open,
@@ -2819,6 +2832,12 @@ export type BackupRun = {
    * @nullable
    */
   finishedAt?: string | null
+  location?: BackupLocation | null
+  /**
+   * It finished, and nothing records where it is. A restore finds it only when the database
+   * still keeps its backups there.
+   */
+  locationUnknown?: boolean
   /**
    * The provider's message, for a failure.
    * @nullable
@@ -3143,6 +3162,8 @@ export const VerdictState = {
   locationUnavailable: "locationUnavailable",
   noSchedule: "noSchedule",
   paused: "paused",
+  scheduleRefused: "scheduleRefused",
+  missed: "missed",
   waiting: "waiting",
   failed: "failed",
   running: "running",
@@ -3163,8 +3184,19 @@ export type BackupVerdict = {
   /** How it shows. */
   health: Health
   /**
+   * Velero's own words, for `scheduleRefused`.
+   * @nullable
+   */
+  reason?: string | null
+  /**
+   * The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+   * @nullable
+   */
+  schedule?: string | null
+  /**
    * For `failed` and `locationUnavailable`: when the first backup of the current run of
-   * failures started. Absent when none has failed yet.
+   * failures started. Absent when none has failed yet. For `missed`: the first time without a
+   * backup.
    * @nullable
    */
   since?: string | null
@@ -4787,6 +4819,22 @@ export type ListedVeleroRestore =
     }
 
 /**
+ * Whether an active schedule makes its backups at its times.
+ */
+export type VeleroScheduleTiming =
+  | {
+      type: "onTime"
+    }
+  | {
+      /** The first of them. */
+      since: string
+      type: "missed"
+    }
+  | {
+      type: "unknown"
+    }
+
+/**
  * When backups run and what they take.
  */
 export type VeleroSchedule = {
@@ -4814,7 +4862,7 @@ export type VeleroSchedule = {
    */
   lastBackup?: string | null
   /**
-   * When its newest backup that left a copy in the store finished.
+   * When its newest backup that left nothing out finished.
    * @nullable
    */
   lastSuccess?: string | null
@@ -4838,12 +4886,14 @@ export type VeleroSchedule = {
   object: ObjectReference
   /** No backups run while paused. */
   paused: boolean
+  /** Whether it makes its backups at its times. */
+  timing: VeleroScheduleTiming
   /**
    * How long each backup is kept, as Velero writes it (`168h0m0s`).
    * @nullable
    */
   ttl?: string | null
-  /** Why Velero refused it (`status.validationErrors`). */
+  /** Why Velero refused it (`status.validationErrors`). It then makes no backups. */
   validationErrors: string[]
   /** It is the schedule Zeabur sets up ([`SCHEDULE`]). */
   zeabur: boolean
@@ -5280,17 +5330,11 @@ export type VolumeDeletion = {
   /** The PersistentVolumeClaim. */
   claim: string
   /**
-   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy` when the
-   * person could read it, else the `StorageClass`'s `reclaimPolicy` (`Delete` when it sets
-   * none); absent when neither could be read.
+   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy`; absent
+   * when the person could not read it.
    * @nullable
    */
   reclaimPolicy?: string | null
-  /**
-   * Its `StorageClass`; absent when it names none and no default is known.
-   * @nullable
-   */
-  storageClass?: string | null
   /**
    * Its PersistentVolume; absent while the claim is not bound.
    * @nullable
@@ -5308,6 +5352,8 @@ export type ProjectDeletion = {
   databases: DatabaseDeletion[]
   /** The project's Namespace. */
   namespace: string
+  /** Whether a cluster backup holds the project is not known: one could not be read. */
+  projectBackupUnknown?: boolean
   /** Its services: workloads no other object controls. */
   services: WorkloadRef[]
   /** The namespace of tools pods. */
@@ -7513,6 +7559,11 @@ export type DatabaseBackupStanding = {
    * @nullable
    */
   anyTimeFrom?: string | null
+  /**
+   * Nothing records where the backups that these times need are. A restore finds them only when
+   * the database still keeps its backups there.
+   */
+  anyTimeLocationUnknown?: boolean
   archiveBreak?: DatabaseArchiveBreak | null
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]

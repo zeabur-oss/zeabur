@@ -791,6 +791,7 @@ export const zhCN: Messages = {
     `${names}${latinEnd(names)}的备份存在 ${place}，删除项目时 ${place} 也会一起删除。请先把备份复制到别处，或改用其他 S3 目的地。`,
   "deletion.backupsUnknown": (names) =>
     `无法判断${latinStart(names)}${names}${latinEnd(names)}的备份存放位置，备份可能会随项目一起删除。请先确认备份的 S3 目的地。`,
+  "deletion.projectBackupUnknown": "有集群备份读不到，无法确认里面有没有这个项目。",
   "deletion.staysBackups": (names) => `${names}${latinEnd(names)}在 S3 的备份会留下。`,
   "deletion.thisProject": "此项目",
   "deletion.resticPassword":
@@ -1623,7 +1624,7 @@ export const zhCN: Messages = {
   "disk.serverFull": (server, share) =>
     `${server ? `${server} ` : "服务器"}的磁盘已使用 ${share}，用完后应用将无法写入文件。`,
   "disk.place.copiesOn": (servers) => `${servers} 各存一份`,
-  "disk.place.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台服务器各存一份`,
+  "disk.place.copies": (n) => `设置为保留${n === undefined ? "多" : ` ${n} `}份数据`,
   "disk.place.servers": (servers, n) =>
     n === 1 ? `只在 ${servers}` : `每个副本的数据在各自的服务器（${servers}）`,
   "disk.place.oneServer": "只在一台服务器",
@@ -3117,11 +3118,13 @@ export const zhCN: Messages = {
   "clusterBackups.verdict.locationUnavailable": "Velero 无法连接备份位置，备份都会失败。",
   "clusterBackups.verdict.noSchedule": "备份位置已设置，但尚未设置定时备份。",
   "clusterBackups.verdict.paused": "备份已暂停。",
+  "clusterBackups.verdict.scheduleRefused": "备份计划的设置有误，备份不会执行。",
+  "clusterBackups.verdict.missed": "定时备份停了。",
   "clusterBackups.verdict.waiting": "备份已设置，尚未执行过。",
   "clusterBackups.verdict.failed": "上一次备份没有完成。",
   "clusterBackups.verdict.running": "正在备份。",
   "clusterBackups.verdict.ok": "备份按设置的时间运行。",
-  "clusterBackups.verdict.unknown": "有些 Velero 对象读不到，所以看不出备份状况。",
+  "clusterBackups.verdict.unknown": "无法确认备份是否正常运行。",
   "clusterBackups.sizeUnknown": "无法判断大小：部分卷备份的内容无法解析",
   "clusterBackups.unreadable": (names) => `无法判断：${names} 的内容无法解析`,
   "clusterBackups.lastGood": "上一次完整备份",
@@ -3297,6 +3300,9 @@ export const zhCN: Messages = {
   "clusterBackups.cause.failed": "上一次备份失败",
   "clusterBackups.cause.partial": "上一次备份缺少部分项目",
   "clusterBackups.cause.paused": "计划已暂停",
+  "clusterBackups.cause.scheduleRefused": "计划的设置有误，备份不会执行",
+  "clusterBackups.cause.missed": "定时备份停了",
+  "clusterBackups.cause.timesUnknown": (schedule) => `无法确认 ${schedule} 是否准时备份`,
   "clusterBackups.cause.data": (n) => `${n} 个项目备份失败`,
   "clusterBackups.cause.unknown": "有些备份读不到，无法确认是否都有备份",
   "clusterBackups.cause.waiting": "还没有完成的备份",
@@ -3372,6 +3378,8 @@ export const zhCN: Messages = {
   "clusterBackups.history.allProjects": "所有项目",
   "clusterBackups.history.backedUp": (what) => `已备份${latinStart(what)}${what}`,
   "clusterBackups.history.partial": "有些项目没有备份",
+  "clusterBackups.history.restoredPartly": (backup, into) =>
+    `从${latinStart(backup)}${backup} 的备份还原 ${into}，但有些项目没有还原`,
   "clusterBackups.history.unreadable": "读不到这条备份",
   "clusterBackups.history.unknown": "无法确认是否成功",
   "clusterBackups.history.restored": (backup, into) =>
@@ -4110,6 +4118,7 @@ export const zhCN: Messages = {
   "dbBackups.logFailedSince": (at) => `${at} 起没有记录到变更`,
   "dbBackups.logFailed": "没有记录到变更",
   "dbBackups.runUnread": "读取不到这个备份，无法确认是否成功。",
+  "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
@@ -4154,6 +4163,8 @@ export const zhCN: Messages = {
     `数据库换到了另一个副本（${at}），从那之后的第一次备份起才能指定时间。要还原到更早，请选择备份。`,
   "restore.db.scheduleChanged": (at) =>
     `备份设置改过（${at}），从那之后的第一次备份起才能指定时间。要还原到更早，请选择备份。`,
+  "restore.db.placeUnknown":
+    "无法确认备份存放在哪里。如果备份完成后改过存放位置，还原时会找不到备份。",
   "restore.db.open": "打开数据库",
   "restore.db.creating": (name) => `正在创建 ${name}`,
   "restore.db.failed": (name) => `${name} 还原失败`,

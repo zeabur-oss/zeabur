@@ -62,6 +62,10 @@ pub struct Standing {
     /// Why `any_time_from` is later than the oldest backup, or absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_break: Option<ArchiveBreak>,
+    /// Nothing records where the backups that these times need are. A restore finds them only when
+    /// the database still keeps its backups there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub any_time_location_unknown: bool,
     /// When the next scheduled backup starts, for a schedule that runs daily or weekly.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_at: Option<Timestamp>,
@@ -151,22 +155,30 @@ fn any_time(window: &RecoveryWindow, now: Timestamp) -> Option<(Timestamp, Times
     (to > from).then_some((from, to))
 }
 
-/// When backups stopped, for a schedule that took none at the two times after its newest backup.
-/// One missed time is not enough: the schedule may just have moved to an earlier hour.
-fn missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
+/// When backups stopped, for a schedule that took none at the two times after `newest`.
+///
+/// `next` is the first time it runs after another. One missed time is not enough: the schedule may
+/// just have moved to an earlier hour.
+pub fn missed(
+    newest: Timestamp,
+    now: Timestamp,
+    next: impl Fn(Timestamp) -> Option<Timestamp>,
+) -> Option<Timestamp> {
+    let first = next(newest)?;
+    let second = next(first)?;
+    (now.duration_since(second) > LATE_AFTER).then_some(first)
+}
+
+/// When every schedule in `times` stopped, from the newest of `runs`.
+fn all_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
     let newest = runs
         .iter()
         .filter(|r| r.error.is_none())
         .filter_map(Run::time)
         .max()?;
-    let missed = |time: &Time| {
-        let first = time.next_after(newest)?;
-        let second = time.next_after(first)?;
-        (now.duration_since(second) > LATE_AFTER).then_some(first)
-    };
     times
         .iter()
-        .map(missed)
+        .map(|time| missed(newest, now, |after| time.next_after(after)))
         .collect::<Option<Vec<_>>>()?
         .into_iter()
         .min()
@@ -216,6 +228,8 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         .find_map(Run::time);
     let recovery_window = backups.recovery_window.as_ref().filter(|_| stored);
     let window = recovery_window.and_then(|w| any_time(w, now));
+    let any_time_location_unknown =
+        window.is_some() && recovery_window.is_some_and(|w| w.location_unknown);
     let finished = read().find(|r| r.outcome != Outcome::Running);
     let stalled = stalled(database.engine, &backups.runs, now);
     let active: Vec<_> = backups
@@ -226,7 +240,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     let times: Option<Vec<Time>> = active.iter().map(|s| Time::of_cron(&s.cron)).collect();
     let missed = times
         .as_deref()
-        .and_then(|times| missed(&backups.runs, times, now));
+        .and_then(|times| all_missed(&backups.runs, times, now));
     let in_use = backups.store.as_ref().is_some_and(|s| s.in_use);
     let archive = backups.archive_failure.as_ref().filter(|_| in_use);
     let broken = finished.filter(|r| failed(r));
@@ -262,6 +276,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         restorable_to: window.map(|(_, to)| to).max(newest),
         any_time_from: window.map(|(from, _)| from),
         archive_break: recovery_window.and_then(|w| w.archive_break),
+        any_time_location_unknown,
         next_at: active
             .iter()
             .filter(|_| in_use)
@@ -296,6 +311,8 @@ mod tests {
             finished_at: None,
             message: (outcome == Outcome::Failed).then(|| "403 Forbidden".to_owned()),
             restore_from: (outcome == Outcome::Succeeded).then(|| name.to_owned()),
+            location: None,
+            location_unknown: false,
             object: None,
             error: None,
         }
@@ -404,6 +421,7 @@ mod tests {
             lag_seconds: 300,
             stopped_at: None,
             archive_break: None,
+            location_unknown: false,
         });
         let working = of(&db);
         assert_eq!(working.any_time_from, Some(at("2026-10-20T03:05:00Z")));
@@ -437,6 +455,7 @@ mod tests {
             lag_seconds: 300,
             stopped_at: None,
             archive_break: Some(archive_break),
+            location_unknown: false,
         });
         let found = of(&db);
         assert_eq!(found.any_time_from, None);

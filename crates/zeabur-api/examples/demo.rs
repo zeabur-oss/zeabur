@@ -2434,11 +2434,14 @@ fn pg_backups() -> Vec<DynamicObject> {
             "firstRecoverabilityPoint": minutes_ago(nights_ago(6)),
             "lastSuccessfulBackupTime": minutes_ago(nights_ago(0))}}}
     }));
+    let plugin = json!({"name": "barman-cloud.cloudnative-pg.io", "parameters": {
+        "destinationPath": "s3://acme-backups/lab/pg",
+        "endpointURL": "https://4f1c.r2.cloudflarestorage.com"}});
     let schedule = from(json!({
         "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
         "metadata": {"name": "pg-scheduled", "namespace": "lab", "labels": labels},
         "spec": {"schedule": "0 0 2 * * *", "cluster": {"name": "pg"}, "method": "plugin",
-            "pluginConfiguration": {"name": "barman-cloud.cloudnative-pg.io"}}
+            "pluginConfiguration": plugin}
     }));
     let backup = |night: i64| {
         let started = nights_ago(night);
@@ -2446,7 +2449,7 @@ fn pg_backups() -> Vec<DynamicObject> {
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
             "metadata": {"name": format!("pg-backups-{night}"), "namespace": "lab", "labels": labels,
                 "creationTimestamp": minutes_ago(started)},
-            "spec": {"cluster": {"name": "pg"}, "method": "plugin"},
+            "spec": {"cluster": {"name": "pg"}, "method": "plugin", "pluginConfiguration": plugin},
             "status": {"phase": "completed", "startedAt": minutes_ago(started),
                 "stoppedAt": minutes_ago(started - 2), "backupId": format!("backup-{night}")}
         }))
