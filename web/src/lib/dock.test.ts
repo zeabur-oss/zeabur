@@ -9,9 +9,11 @@ import {
   openClusterKubectl,
   openDatabaseShell,
   openKubectl,
+  openNodeShell,
   openPicker,
   openShell,
   PICKER,
+  setNodeShellPod,
   updateShell,
 } from "@/lib/dock"
 
@@ -132,6 +134,21 @@ describe("the dock", () => {
     expect(dock.get().tabs[0]).toMatchObject({ input: undefined })
     openClusterKubectl({ command: "kubectl drain vps-3", run: true })
     expect(dock.get().tabs[0]).toMatchObject({ input: "\u0015kubectl drain vps-3\r" })
+  })
+
+  test("a server has one terminal: asking again shows it, and lets it start anew", () => {
+    openNodeShell("vps-1")
+    const id = dock.get().active ?? ""
+    setNodeShellPod(id, "shell-1")
+    openNodeShell("vps-2")
+    openNodeShell("vps-1")
+    expect(shown()).toMatchObject({ id, node: "vps-1", pod: "shell-1", asked: 2 })
+  })
+
+  test("a terminal left on a server opens in a tab that starts none", () => {
+    openNodeShell("vps-1", "shell-1")
+    openNodeShell("vps-1", "shell-1")
+    expect(dock.get().tabs).toMatchObject([{ node: "vps-1", pod: "shell-1", asked: 0 }])
   })
 
   test("closing shows the tab beside it and leaves the dock open after the last", () => {

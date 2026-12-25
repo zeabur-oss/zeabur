@@ -9,14 +9,12 @@ import { Frame } from "@/components/members/frame"
 import { NodeShells } from "@/components/node-shell"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { StatusDot } from "@/components/status"
 import { YamlBlock } from "@/components/yaml"
-import { useT, type Translate } from "@/i18n"
+import { useT } from "@/i18n"
 import { useCopied } from "@/lib/copy"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import { BAR_LIMITS, nodeFill, type Fill } from "@/model/node-health"
-import type { Health } from "@/model/service"
 import {
   MaintainButton,
   NodeDialog,
@@ -30,40 +28,6 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 type NodeView = Schemas.NodeView
 
 export const managesCluster = (node: NodeView) => node.roles.includes("control-plane")
-
-/** The server's state in a few words: what is wrong with it, worst first. */
-export function serverState(t: Translate, node: NodeView): { health: Health; words: string } {
-  const [worst] = node.issues
-  if (!worst) return { health: "ok", words: t("node.word.ok") }
-  const words = node.issues.map((issue) => {
-    switch (issue.kind) {
-      case "notReady":
-        return node.conditions.some((c) => c.type === "Ready" && c.status === "Unknown")
-          ? t("status.unknown")
-          : t("node.word.notReady")
-      case "draining":
-        return t("node.drainingLeft", node.movablePods ?? 0)
-      case "reservedMemory":
-      case "reservedCpu":
-        return t("node.word.noRoom")
-      default:
-        return t(`node.word.${issue.kind}`)
-    }
-  })
-  return { health: worst.health, words: t("node.words", [...new Set(words)]) }
-}
-
-export function ServerState({ node, className }: { node: NodeView; className?: string }) {
-  const { health, words } = serverState(useT(), node)
-  return (
-    <span className={cn("flex min-w-0 items-start gap-2 type-meta text-secondary", className)}>
-      <span className="flex h-lh items-center">
-        <StatusDot health={health} />
-      </span>
-      <span className="min-w-0">{words}</span>
-    </span>
-  )
-}
 
 /** The name; its link covers the whole card or row. */
 export function ServerLink({ name, className }: { name: string; className?: string }) {

@@ -11457,6 +11457,8 @@ export type NodeShellView = {
  * The node shell pods.
  */
 export type NodeShells = {
+  /** How long a shell runs at most, in seconds. */
+  deadlineSeconds: number
   /** The namespace the shells run in, never a project's. */
   namespace: string
   /** Oldest first. */
