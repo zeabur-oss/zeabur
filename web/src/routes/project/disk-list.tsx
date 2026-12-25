@@ -281,15 +281,27 @@ function MissingCopies({ shown: { disk } }: { shown: Pick<ListedDisk, "disk"> })
 }
 
 /** The rows of several projects do not say what a person may change: opening one reads it. */
-function DiskAction({ project, projects, component, shown, nameOf, onOpen }: OneProps) {
+function DiskAction(props: OneProps) {
   const t = useT()
-  const gate = useGate(projects ? undefined : project, "changeServices")
-  const mayChange = gate.open && !projects
-  if (component) return null
+  if (props.component) return null
+  return props.projects ? (
+    <OpenDisk {...props} word={t("common.view")} />
+  ) : (
+    <ProjectAction {...props} />
+  )
+}
+
+function ProjectAction(props: OneProps) {
+  const t = useT()
+  const { project, shown } = props
+  const mayChange = useGate(project, "changeServices").open
   if (shown.kind === "unused" && mayChange)
     return <RemoveDisk project={project} claim={shown.key} />
   const edits = mayChange && shown.kind === "service" && shown.users[0]?.kind !== "Job"
-  const word = edits ? t("common.edit") : t("common.view")
+  return <OpenDisk {...props} word={edits ? t("common.edit") : t("common.view")} />
+}
+
+function OpenDisk({ shown, nameOf, onOpen, word }: OneProps & { word: string }) {
   return (
     <Button variant="ghost" size="sm" aria-label={`${word} ${nameOf(shown)}`} onClick={onOpen}>
       {word}

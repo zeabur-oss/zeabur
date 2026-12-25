@@ -1,6 +1,7 @@
 // The drawer of one disk of the project: a service's is the one its settings open; the rest show
 // what is known.
 import { Link, useNavigate } from "@tanstack/react-router"
+import type { ReactNode } from "react"
 
 import { useDiskDeletion } from "@/components/disks/deletion"
 import { DiskFacts } from "@/components/disks/facts"
@@ -39,6 +40,7 @@ export function OpenedDisk({ shown, ...props }: OpenedProps & { shown: ProjectDi
 }
 
 function UnusedDisk(props: FactsProps) {
+  const t = useT()
   const deletion = useDiskDeletion(props.project, props.shown.key, { type: "root" })
   const remove = () => {
     props.onClose()
@@ -46,7 +48,13 @@ function UnusedDisk(props: FactsProps) {
   }
   return (
     <>
-      {props.open ? <FactsDrawer {...props} onDelete={remove} /> : null}
+      {props.open ? (
+        <FactsDrawer {...props}>
+          <Button variant="outline" size="sm" onClick={remove}>
+            {t("disk.delete")}
+          </Button>
+        </FactsDrawer>
+      ) : null}
       {deletion.dialog}
     </>
   )
@@ -120,13 +128,14 @@ function ServiceDisk({
 
 type FactsProps = OpenedProps & { shown: Exclude<ProjectDisk, { kind: "service" }> }
 
+/** `children` are the actions besides closing it. */
 function FactsDrawer({
   project,
   missing,
   onClose,
-  onDelete,
   shown,
-}: FactsProps & { onDelete?: () => void }) {
+  children,
+}: FactsProps & { children?: ReactNode }) {
   const t = useT()
   const database = shown.kind === "database" ? shown.database : undefined
   return (
@@ -146,11 +155,7 @@ function FactsDrawer({
               {t("data.openDatabase")}
             </Link>
           ) : null}
-          {onDelete ? (
-            <Button variant="outline" size="sm" onClick={onDelete}>
-              {t("disk.delete")}
-            </Button>
-          ) : null}
+          {children}
         </div>
       }
     >
