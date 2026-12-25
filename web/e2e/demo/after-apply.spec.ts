@@ -53,7 +53,7 @@ test("an edit made while the changes before it are applied stays", async ({ page
   await expect(next).not.toContainText("replicas")
 })
 
-test("a change whose answer was lost is not known, and the project is read again", async ({
+test("a change whose answer was lost is said to be unknown until a new plan tells", async ({
   page,
 }) => {
   await page.route(applies, async (route) => {
@@ -61,14 +61,9 @@ test("a change whose answer was lost is not known, and the project is read again
     await route.abort("connectionreset")
   })
   await page.goto(settings)
-  const read = gate()
   const more = await scale(page)
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/api/v1/projects/shop") read.open()
-  })
-  const lost = page.getByRole("dialog", { name: "Not known if applied: Save changes to api" })
+  const lost = page.getByRole("dialog", { name: "Can't tell if applied: Save changes to api" })
   await expect(lost).toContainText("may or may not be applied")
-  await read.opened
 
   // The new plan finds the change made, and the page learns that its edit is saved.
   await lost.getByRole("button", { name: "Review what is left" }).click()
