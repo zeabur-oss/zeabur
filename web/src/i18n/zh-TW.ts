@@ -4166,7 +4166,7 @@ export const zhTW: Messages = {
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
   "restore.db.placeUnknown":
-    "無法確認備份存放在哪裡。如果備份之後改過存放位置，還原時會找不到備份。",
+    "無法確認備份存放在哪裡。如果備份完成後改過存放位置，還原時會找不到備份。",
   "restore.db.open": "開啟資料庫",
   "restore.db.creating": (name) => `正在建立 ${name}`,
   "restore.db.failed": (name) => `${name} 還原失敗`,

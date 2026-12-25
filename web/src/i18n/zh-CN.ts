@@ -4153,7 +4153,7 @@ export const zhCN: Messages = {
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
   "restore.db.placeUnknown":
-    "无法确认备份存放在哪里。如果备份之后改过存放位置，还原时会找不到备份。",
+    "无法确认备份存放在哪里。如果备份完成后改过存放位置，还原时会找不到备份。",
   "restore.db.open": "打开数据库",
   "restore.db.creating": (name) => `正在创建 ${name}`,
   "restore.db.failed": (name) => `${name} 还原失败`,

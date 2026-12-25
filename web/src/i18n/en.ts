@@ -860,7 +860,7 @@ export const en = {
   "deletion.backupsUnknown": (names: string) =>
     `Can't tell where the backups of ${names} are kept, so they may be deleted with the project. Check their S3 destination first.`,
   "deletion.projectBackupUnknown":
-    "Can't tell whether a cluster backup has this project. One of them couldn't be read.",
+    "A cluster backup couldn't be read. Can't tell whether it has this project.",
   "deletion.staysBackups": (names: string) => `Backups of ${names} in S3 stay.`,
   "deletion.thisProject": "the project",
   "deletion.resticPassword":
