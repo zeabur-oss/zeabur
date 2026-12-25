@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test"
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 import { drawn } from "./charts"
+import { refusePath } from "./refuse"
 
 const web = "/projects/shop/services/Deployment/web?tab=usage"
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true })
@@ -49,6 +50,9 @@ test("a missing component, a failed read, no requests and stopped counting each 
   await requests(page, () => none)
   await page.reload()
   await expect(reason).toContainText("No requests in the last hour.")
+  await page.getByRole("button", { name: "7d" }).click()
+  await expect(reason).toContainText("No requests in the last 7 days.")
+  await expect(reason).toContainText(/ends at .*\d\d:\d\d\. Choose a shorter range/)
 
   await requests(page, (body) => ({
     lastCounted: new Date(Date.parse(body.end) - 20 * 60_000).toISOString(),
@@ -56,4 +60,31 @@ test("a missing component, a failed read, no requests and stopped counting each 
   await page.reload()
   await expect(page.getByRole("main")).toContainText("Requests have not been counted since")
   await expect(card(page, "Error rate")).toBeVisible()
+})
+
+test("who may not see the components reads whom to ask, without a button", async ({ page }) => {
+  await refusePath(page, "cluster/capabilities")
+  const main = page.getByRole("main")
+  const button = main.getByRole("button", { name: /Install|View component/ })
+  await requests(page, () => ({ points: { items: [] }, lastCounted: undefined }))
+  await page.goto(web)
+  await expect(card(page, "Requests")).toContainText("No requests have been counted yet.")
+  await expect(card(page, "Requests")).toContainText("Ask a cluster administrator")
+  await expect(button).toHaveCount(0)
+
+  await requests(page, (body) => ({
+    lastCounted: new Date(Date.parse(body.end) - 20 * 60_000).toISOString(),
+  }))
+  await page.reload()
+  await expect(main).toContainText("memory are not affected. Ask a cluster administrator.")
+  await expect(button).toHaveCount(0)
+
+  await page.route("**/services/deployment/web/metrics*", async (route) => {
+    const response = await route.fetch()
+    const error = { code: 404, reason: "NotFound", message: "not found" }
+    await route.fulfill({ response, json: { ...(await response.json()), samples: { error } } })
+  })
+  await page.reload()
+  await expect(card(page, "History")).toContainText("Ask a cluster administrator.")
+  await expect(button).toHaveCount(0)
 })

@@ -77,7 +77,10 @@ export function useClusterDisks() {
   const storage = useQueries({ queries: namespaces.map((n) => storageQuery(n)) })
   const volumes = useQueries({ queries: namespaces.map((n) => volumesQuery(n)) })
   const views = useQueries({ queries: adopted.map((n) => projectQuery(n)) })
-  const databases = useQueries({ queries: adopted.map((n) => databasesQuery(n)) })
+  // A database that starts changes no disk, so nothing here follows it.
+  const databases = useQueries({
+    queries: adopted.map((n) => ({ ...databasesQuery(n), refetchInterval: false as const })),
+  })
   const components = new Set(claims.data?.components)
   const reads = namespaces.map((project, i) => {
     const at = adopted.indexOf(project)

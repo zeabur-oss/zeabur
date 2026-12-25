@@ -62,3 +62,7 @@ export async function comeBack(page: Page) {
       document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))
     }, state)
 }
+
+/** Waits until the file manager's change before is over: it takes no other one while it runs. */
+export const filesIdle = (page: Page) =>
+  expect(page.getByText(/^(Uploading|Creating|Renaming|Moving|Copying|Undoing)/)).toHaveCount(0)

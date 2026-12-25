@@ -1,5 +1,4 @@
 import { useForm } from "@tanstack/react-form"
-import { useQuery } from "@tanstack/react-query"
 import { useState, type Ref } from "react"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 import DownloadSimpleIcon from "~icons/ph/download-simple"
@@ -12,8 +11,8 @@ import XIcon from "~icons/ph/x"
 
 import { ReviewWord } from "@/components/plan/draft"
 import type { Schemas } from "@/api/client"
-import { configMapsQuery, objectQuery, projectQuery } from "@/api/queries"
 import { CopyButton } from "@/components/bits"
+import { useDataObject, type DataKind } from "@/components/data-object"
 import { FormField } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { GateNote, useGates } from "@/components/gate"
@@ -32,12 +31,9 @@ import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { useScrollOnce } from "@/lib/in-view"
-import { addressOf } from "@/lib/objects"
-import { decodeSecretValue } from "@/lib/secret-data"
 import { nextRowId } from "@/lib/row-id"
 import { cn } from "@/lib/utils"
 
-type Kind = "ConfigMap" | "Secret"
 type Edit = { op: "set"; value: string } | { op: "remove" }
 
 interface Draft {
@@ -58,21 +54,6 @@ const blank: Draft = { edits: {}, added: [] }
 /** What typing `value` into a key's input changes; clearing the input of a hidden value is none. */
 export function editAfterTyping(current: string, value: string, hidden: boolean): Edit | undefined {
   return value === current || (hidden && value === "") ? undefined : { op: "set", value }
-}
-
-/** A Secret's keys from its `data`: text values decoded, the rest as bytes. */
-export function secretKeys(data: Record<string, string> = {}): {
-  text: Record<string, string>
-  binary: Record<string, Uint8Array<ArrayBuffer>>
-} {
-  const text: Record<string, string> = Object.create(null)
-  const binary: Record<string, Uint8Array<ArrayBuffer>> = Object.create(null)
-  for (const [key, base64] of Object.entries(data)) {
-    const value = decodeSecretValue(base64)
-    if (value?.text === undefined) binary[key] = value?.bytes ?? new Uint8Array()
-    else text[key] = value.text
-  }
-  return { text, binary }
 }
 
 function download(name: string, bytes: Uint8Array<ArrayBuffer>) {
@@ -264,23 +245,18 @@ export function DataEditor({
   onClose,
 }: {
   project: string
-  kind: Kind
+  kind: DataKind
   name: string
   highlight?: string
   service?: Schemas.WorkloadRef
   onClose: () => void
 }) {
   const t = useT()
-  const document = useQuery(projectQuery(project))
-  const resource = document.data?.resources.find((r) => r.kind === kind && r.name === name)
-  const configMaps = useQuery({ ...configMapsQuery(project), enabled: kind === "ConfigMap" })
-  const secretYaml = useQuery({
-    ...objectQuery(
-      project,
-      addressOf("Secret", name) ?? { group: "", version: "v1", resource: "secrets", name },
-    ),
-    enabled: kind === "Secret",
-  })
+  const { values, binary, binaryKeys, pending, error, managed, readers } = useDataObject(
+    project,
+    kind,
+    name,
+  )
   const [visible, setVisible] = useState<ReadonlySet<string>>(new Set())
   const planner = usePlanner(project, onClose)
   const form = useForm({
@@ -296,21 +272,10 @@ export function DataEditor({
   })
   const scrollTo = useScrollOnce<HTMLLIElement>()
 
-  const configMap = configMaps.data?.items.find((c) => c.origin.name === name)
-  const secret = secretKeys(
-    kind === "Secret" ? (secretYaml.data?.secretData ?? undefined) : undefined,
-  )
-  const values: Record<string, string> =
-    kind === "ConfigMap" ? (configMap?.data ?? {}) : secret.text
-  const binary = kind === "ConfigMap" ? (configMap?.binaryKeys ?? []) : []
-  const keys = [...Object.keys(values), ...Object.keys(secret.binary)].toSorted()
-  const pending = kind === "ConfigMap" ? configMaps.isPending : secretYaml.isPending
-  const error = kind === "ConfigMap" ? configMaps.error : secretYaml.error
-  const managed = resource?.provenance.tool ?? undefined
+  const keys = [...Object.keys(values), ...Object.keys(binary)].toSorted()
   const gates = useGates(project)
   const gate = gates(kind === "Secret" ? "changeSecrets" : "changeConfig")
   const locked = Boolean(managed) || !gate.open
-  const readers = resource?.attribution.owners ?? []
 
   const toggle = (key: string) =>
     setVisible((shown) => {
@@ -384,7 +349,7 @@ export function DataEditor({
                         key={key}
                         name={key}
                         current={values[key] ?? ""}
-                        bytes={secret.binary[key]}
+                        bytes={binary[key]}
                         hidden={kind === "Secret" && !visible.has(key)}
                         secret={kind === "Secret"}
                         edit={Object.hasOwn(edits, key) ? edits[key] : undefined}
@@ -401,7 +366,7 @@ export function DataEditor({
                   })
                 }
               </form.Field>
-              {binary.map((key) => (
+              {binaryKeys.map((key) => (
                 <li key={key} className="flex items-center gap-2 px-3 py-2.5">
                   <span className="min-w-0 flex-1 truncate font-mono text-xs" translate="no">
                     {key}
