@@ -5,7 +5,7 @@ types, one file per component of the [Zeabur Catalog](https://github.com/zeabur-
 Tests check each type against the `openAPIV3Schema` here, so a type follows the chart release
 the catalogue installs.
 
-- Source: `zeabur-oss/catalog` at commit `c87eec5fc2ac3030d947e28d2351d98d7042c3f5`,
+- Source: `zeabur-oss/catalog` at commit `a7056234db21d12b9ae2ee42931d62db2caafd71`,
   Kubernetes version `1.37.0`, rendered as `../charts` is (see its README).
 - Only the CRDs that `crd_names` in `scripts/render-chart-corpus.sh` lists, verbatim. A product the
   catalogue does not install has its CRD from the release the module follows (`outside_crds`).
