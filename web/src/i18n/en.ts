@@ -1704,9 +1704,9 @@ export const en = {
   "disk.option.copies": (n?: number) =>
     n === undefined ? "A copy on several servers" : `A copy on each of ${n} servers`,
   "disk.option.copiesHint": (n?: number) =>
-    `Still works when one server fails. Writes are slower, and it takes ${n === undefined ? "several times" : `${n} times`} the space.`,
+    `Still works when one server fails. Writes are slower, and it takes ${n === undefined ? "several times" : n === 2 ? "twice" : `${n} times`} the space.`,
   "disk.option.copiesAgain": (n?: number) =>
-    `Copies each replica's data once more. Writes are slower, and it takes ${n === undefined ? "several times" : `${n} times`} the space.`,
+    `Keeps ${n ?? "several"} copies of each replica's data. Writes are slower, and it takes ${n === undefined ? "several times" : n === 2 ? "twice" : `${n} times`} the space.`,
   "disk.option.one": "On one server only",
   "disk.option.oneHint":
     "Reads and writes fastest, and takes its space once. Can't be used while that server is down.",
@@ -6182,6 +6182,7 @@ export const en = {
   "files.takenNames": (names: string[], more: number) =>
     more > 0 ? `${names.join(", ")} and ${more} more` : names.join(", "),
   "files.replaceForever": "Replacing removes what is there now, and that can't be undone.",
+  "files.replaceFolder": "To replace a folder, delete it first.",
   "files.skip": "Skip",
   "files.keepBoth": "Keep both",
   "files.replace": "Replace",
@@ -6243,9 +6244,8 @@ export const en = {
   "files.refusedRbac":
     "Files are read and written through pods/exec, the same right as the terminal. A cluster administrator can grant it in this project alone:",
   "files.roleLabel": "Role and RoleBinding",
-  "files.noToolsTitle": "This image has no tar",
-  "files.noToolsBody":
-    "Files are read and written with tar, as kubectl cp does, and distroless images leave it out.",
+  "files.noToolsTitle": "The files of this image can't be shown",
+  "files.noToolsBody": "The image has no tar, which reads and writes the files.",
   "files.addDebugBody":
     "A debug container (busybox) can be added to this replica to read its volumes, not the image's own files. It stays until the replica is replaced.",
   "files.addDebug": "Add a debug container",

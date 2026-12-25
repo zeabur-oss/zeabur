@@ -1544,7 +1544,7 @@ export const zhCN: Messages = {
   "disk.option.copiesHint": (n) =>
     `一台故障时仍可使用。写入较慢，占用${n === undefined ? "数倍" : ` ${n} 倍`}空间`,
   "disk.option.copiesAgain": (n) =>
-    `每个副本的数据再多存几份。写入较慢，占用${n === undefined ? "数倍" : ` ${n} 倍`}空间`,
+    `每个副本的数据各存${n === undefined ? "多份" : ` ${n} 份`}。写入较慢，占用${n === undefined ? "数倍" : ` ${n} 倍`}空间`,
   "disk.option.one": "只存在一台服务器",
   "disk.option.oneHint": "读写最快，只占一份空间。那台服务器故障时无法使用",
   "disk.option.each": "每个副本只存在自己的服务器",
@@ -5591,6 +5591,7 @@ export const zhCN: Messages = {
   "files.takenNames": (names, more) =>
     more > 0 ? `${names.join("、")}，还有 ${more} 个` : names.join("、"),
   "files.replaceForever": "替换后，原来的内容无法恢复。",
+  "files.replaceFolder": "要替换文件夹，请先删除原来的文件夹。",
   "files.skip": "跳过",
   "files.keepBoth": "保留两者",
   "files.replace": "替换",
@@ -5649,8 +5650,8 @@ export const zhCN: Messages = {
   "files.refusedRbac":
     "文件通过 pods/exec 读写，和终端需要的权限相同。集群管理员可以只在此项目中授予：",
   "files.roleLabel": "Role 与 RoleBinding",
-  "files.noToolsTitle": "此镜像没有 tar",
-  "files.noToolsBody": "文件的读写和 kubectl cp 一样通过 tar，而 distroless 镜像不含 tar。",
+  "files.noToolsTitle": "无法显示这个镜像的文件",
+  "files.noToolsBody": "镜像里没有用来读写文件的 tar。",
   "files.addDebugBody":
     "可以在此副本加入调试容器（busybox）来读取副本的卷，但无法读取镜像本身的文件。调试容器会保留到副本替换为止。",
   "files.addDebug": "加入调试容器",
