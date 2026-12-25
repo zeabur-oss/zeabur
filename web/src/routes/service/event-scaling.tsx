@@ -44,7 +44,7 @@ const scales = (service: Service) => service.kind === "Deployment" || service.ki
 
 /** The rule that sets the service's replicas, and what the person can do without one. */
 export function useScaling(project: string, service: Service) {
-  const { data } = useQuery({ ...scalingQuery(project), enabled: scales(service) })
+  const { data, isLoading } = useQuery({ ...scalingQuery(project), enabled: scales(service) })
   const items = data?.items ?? []
   return {
     rule: items.find((r) => r.workload.kind === service.kind && r.workload.name === service.name),
@@ -53,6 +53,7 @@ export function useScaling(project: string, service: Service) {
     refused: !!data?.error && !isNotInstalled(data.error),
     canCreate: !!data?.canCreate.allowed,
     known: data !== undefined,
+    loading: isLoading,
   }
 }
 type Rule = ReturnType<typeof useScaling>
