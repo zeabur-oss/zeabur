@@ -7,6 +7,7 @@ import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 import type { Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
+import { useStoreNames } from "@/components/add/taken"
 import { useTargets } from "@/components/connect"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -42,7 +43,7 @@ export function DatabaseRestore({
   onClose: () => void
 }) {
   const { t, locale } = useI18n()
-  const taken = (useQuery(databasesQuery(project)).data?.items ?? []).map((d) => d.name)
+  const taken = useStoreNames(project)
   const points = restorePoints(database)
   const plan = async (choice: RestoreChoice) => {
     const point = pointOf(points, choice)

@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState } from "react"
-import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 
 import { databasesQuery, projectQuery } from "@/api/queries"
 import { FormField, TrimmedInput } from "@/components/form-field"
-import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanAsk } from "@/components/plan/planner"
 import { useT, type Translate } from "@/i18n"
@@ -416,42 +414,6 @@ export function ConnectDrawer({
         ) : null}
       </form>
     </PlanDrawer>
-  )
-}
-
-/** Which services read the database or store, and connecting another. */
-export function ConnectServices({ project, database }: { project: string; database: Connectable }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const services = useQuery(projectQuery(project)).data?.services ?? []
-  const targets = useTargets(project)
-  const connectGate = useGate(project, "changeServices")
-  const readers = services.filter((s) => connected(s, database)).map((s) => s.name)
-  if (!database.app)
-    return (
-      <p className="type-meta text-muted-foreground">
-        {database.engine === "s3"
-          ? t("connect.noKey", database.name)
-          : t("connect.noApp", database.name)}
-      </p>
-    )
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <p className="min-w-0 flex-1 text-sm">
-        {readers.length > 0 ? t("connect.readBy", t("common.list", readers)) : t("connect.none")}
-      </p>
-      {targets.some((s) => !connected(s, database)) ? (
-        <GateTip gate={connectGate}>
-          <Button variant="outline" size="xs" onClick={() => setOpen(true)}>
-            <PlugsConnectedIcon aria-hidden="true" data-icon="inline-start" />
-            {t("connect.action")}
-          </Button>
-        </GateTip>
-      ) : null}
-      {open ? (
-        <ConnectDrawer project={project} database={database} onClose={() => setOpen(false)} />
-      ) : null}
-    </div>
   )
 }
 

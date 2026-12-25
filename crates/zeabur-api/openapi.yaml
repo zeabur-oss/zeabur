@@ -26515,6 +26515,7 @@ components:
       - buckets
       - object
       - pods
+      - claims
       properties:
         accessKey:
           oneOf:
@@ -26526,6 +26527,13 @@ components:
           items:
             $ref: "#/components/schemas/SeaweedBucket"
           description: Its buckets, by name.
+        claims:
+          type: array
+          items:
+            type: string
+          description: |-
+            The `PersistentVolumeClaims` of its volume servers, which hold the files, by name; empty
+            when they cannot be read.
         conditions:
           type: array
           items:
