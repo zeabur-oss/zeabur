@@ -10,7 +10,7 @@ import PlusIcon from "~icons/ph/plus"
 import PushPinIcon from "~icons/ph/push-pin"
 import PushPinFillIcon from "~icons/ph/push-pin-fill"
 
-import { isUnread, type Schemas } from "@/api/client"
+import { isUnread, unreadWhy, type Schemas } from "@/api/client"
 import { objectsQuery, refreshObjects } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
@@ -78,7 +78,8 @@ function useKinds(project: string, pins: readonly string[]) {
       ...(scanned.isFetching ? [...kinds.keys()] : []),
     ].filter((k) => !kinds.get(k)?.listed),
   )
-  return { base, scanning: scanned.isFetching, kinds, unreadable, loading }
+  const unread = [pinnedRead, scanned].map(unreadWhy).find(Boolean)
+  return { base, scanning: scanned.isFetching, kinds, unreadable, unread, loading }
 }
 
 /** A kind that an answer listed over one it only named. */
@@ -100,7 +101,7 @@ export function KindsPage() {
   const navigate = route.useNavigate()
   const pins = pinnedKinds.useValue()
   const [query, setQuery] = useState(search.q ?? "")
-  const { base, scanning, kinds, unreadable, loading } = useKinds(project, pins)
+  const { base, scanning, kinds, unreadable, unread, loading } = useKinds(project, pins)
   const updated = base.dataUpdatedAt ? new Date(base.dataUpdatedAt).toISOString() : undefined
   const set = (patch: { q?: string; object?: string; generated?: boolean; empty?: boolean }) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: !patch.object })
@@ -140,6 +141,7 @@ export function KindsPage() {
             <ObjectList
               kinds={[...kinds.values()]}
               unreadable={[...unreadable.values()]}
+              unread={unread}
               loading={loading}
               pins={pins}
               scanning={scanning}
@@ -164,9 +166,34 @@ export function KindsPage() {
   )
 }
 
+function UnreadScan({ error }: { error: Error | null | undefined }) {
+  return error ? <Problem error={error} /> : null
+}
+
+/** Why the list is empty: no name matches, or a read that worked found nothing. */
+function NoRows({
+  unread,
+  query,
+  onClear,
+}: {
+  unread: Error | null | undefined
+  query: string
+  onClear: () => void
+}) {
+  const t = useT()
+  if (unread) return null
+  const name = query.trim()
+  return name ? (
+    <NothingFound title={t("objects.noMatch", name)} onClear={onClear} />
+  ) : (
+    <EmptyPage icon={CubeIcon} title={t("objects.none")} />
+  )
+}
+
 function ObjectList({
   kinds,
   unreadable,
+  unread,
   loading,
   pins,
   scanning,
@@ -183,6 +210,8 @@ function ObjectList({
 }: {
   kinds: Kind[]
   unreadable: Schemas.Status[]
+  /** Why the read of the other kinds failed. */
+  unread: Error | null | undefined
   loading: Set<string>
   pins: string[]
   scanning: boolean
@@ -283,13 +312,10 @@ function ObjectList({
           </Button>
         </span>
       </div>
+      <UnreadScan error={unread} />
       <RefusedSome errors={unreadable.filter((u) => !placed.has(resourceOf(u)))} />
       {rows.length === 0 ? (
-        needle ? (
-          <NothingFound title={t("objects.noMatch", query.trim())} onClear={() => onQuery("")} />
-        ) : (
-          <EmptyPage icon={CubeIcon} title={t("objects.none")} />
-        )
+        <NoRows unread={unread} query={query} onClear={() => onQuery("")} />
       ) : (
         <div
           ref={scroller}

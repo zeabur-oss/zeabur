@@ -18,9 +18,11 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject as _;
 use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
 use zeabur_kube::UserToken;
+use zeabur_proxy::server::EXCHANGE_TIME;
 
-/// Longer than the proxy's own 30 s for its backend, so its answer arrives first.
-const DEADLINE: Duration = Duration::from_secs(35);
+/// How long the proxy has for the whole exchange, and five seconds more to connect and to bring its
+/// answer back, so that answer arrives first.
+const DEADLINE: Duration = EXCHANGE_TIME.saturating_add(Duration::from_secs(5));
 /// The proxy's own limit (16 MiB) and room for its problem.
 const MAX_BODY: usize = (16 << 20) + 4096;
 

@@ -13,7 +13,7 @@ import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { sourceContainer, type Build } from "@/model/builds"
 import { buildOptionsOf, pathProblem, type BuildOptions } from "@/model/git-service"
-import { imageOptions, parseEnv, rightsOf } from "@/model/image-service"
+import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
 import { BuildSwitches } from "@/routes/service/build-switches"
@@ -158,7 +158,7 @@ function BuildOptionsDrawer({
   const [tried, setTried] = useState(false)
   const [failure, setFailure] = useState<unknown>(undefined)
   const step = usePlanStep(project, onClose)
-  const parsed = parseEnv(added)
+  const parsed = envVariables(added)
   const set = parsed.variables
   const problems = {
     directory: pathProblem(options.directory),

@@ -10216,6 +10216,17 @@ export type ImageUpdates = {
 }
 
 /**
+ * The address to read.
+ */
+export type InspectRepositoryRequest = {
+  /**
+   * `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
+   * `ssh://git@host/owner/repo.git`.
+   */
+  url: string
+}
+
+/**
  * The image to read.
  */
 export type InspectRequest = {
@@ -16312,14 +16323,6 @@ export type GetTemplateReadmeParams = {
   language?: ReadmeLanguage
 }
 
-export type InspectGitRepositoryParams = {
-  /**
-   * `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
-   * `ssh://git@host/owner/repo.git`.
-   */
-  url: string
-}
-
 export type UploadBuildSourceParams = {
   /** The upload token request the Build has answered */
   request: string
@@ -18145,20 +18148,8 @@ export const getZeaburUpgrade = async (
   })
 }
 
-export const getInspectGitRepositoryUrl = (params: InspectGitRepositoryParams) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/git/repository?${stringifiedParams}`
-    : `/api/v1/git/repository`
+export const getInspectGitRepositoryUrl = () => {
+  return `/api/v1/git/repository`
 }
 
 /**
@@ -18167,12 +18158,12 @@ an access token for it needs. Nothing is fetched; `422` for an address Zeabur Bu
 take.
  */
 export const inspectGitRepository = async (
-  params: InspectGitRepositoryParams,
+  inspectRepositoryRequest: InspectRepositoryRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<GitRepository> => {
-  return zeaburFetch<GitRepository>(getInspectGitRepositoryUrl(params), {
+  return zeaburFetch<GitRepository>(getInspectGitRepositoryUrl(), {
     ...options,
-    method: "GET",
+    ...jsonRequestOptions("POST", inspectRepositoryRequest, options?.headers),
   })
 }
 

@@ -75,10 +75,9 @@ export function CreatePage() {
   const t = useT()
   const navigate = useNavigate()
   const creatable = useQuery(creatableQuery(project))
-  const [initial] = useState(() => handedOff(project) ?? templateOf(deployment))
   // Dropped once shown: a reload after that starts from the template.
   useEffect(() => dropHandoff(project), [project])
-  const [text, setText] = useState(initial)
+  const [text, setText] = useState(() => handedOff(project) ?? templateOf(deployment))
   const docs = useMemo(() => documentsOf(text), [text])
   const found = check(docs, creatable.data)
 
@@ -141,7 +140,7 @@ export function CreatePage() {
             <div className="flex min-h-96 flex-col">
               <Suspense fallback={null}>
                 <YamlEditor
-                  initial={initial}
+                  initial={text}
                   label={t("create.editor")}
                   onChange={setText}
                   marks={marks}

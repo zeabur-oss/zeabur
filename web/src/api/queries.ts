@@ -492,6 +492,13 @@ export const componentUsersQuery = (id: string) =>
   })
 
 /** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
+/** The project's Secrets by name and the names of their keys. */
+export const secretKeysQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "secret-keys"],
+    queryFn: async ({ signal }) => await zeabur.listSecretKeys(project, { signal }),
+  })
+
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({
     queryKey: ["git-repository", url],
@@ -1151,11 +1158,13 @@ export const metricsStoreQuery = queryOptions({
 
 /** What an image declares (its ports, its user), read from its registry; `unreadable` says why
  * not. A `POST`, since it may carry registry credentials. */
-export const imageInspectionQuery = (project: string, body: Schemas.InspectRequest) =>
+/** `turn` tells requests apart in the key, which the cache keeps, so the login stays out of it. */
+export const imageInspectionQuery = (project: string, body: Schemas.InspectRequest, turn: number) =>
   queryOptions({
-    queryKey: ["project", project, "image", body],
+    queryKey: ["project", project, "image", body.image, turn],
     queryFn: async ({ signal }) => await zeabur.inspectImage(project, body, { signal }),
     staleTime: 5 * 60_000,
+    gcTime: 0,
     retry: false,
   })
 

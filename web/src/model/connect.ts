@@ -224,9 +224,12 @@ export function connectChanges(
 export const candidates = (services: Service[]): Service[] =>
   services.filter((s) => !s.dataStore && !s.provenance.tool)
 
+/** The variables a plain value reads. `$$` is a `$` as text, so `$$(NAME)` reads nothing. */
 const references = (env: Env) =>
   env.source.kind === "Literal"
-    ? [...(env.value ?? "").matchAll(/\$\(([A-Za-z_][A-Za-z0-9_]*)\)/g)].map((m) => m[1] ?? "")
+    ? [...(env.value ?? "").matchAll(/\$\$|\$\(([A-Za-z_][A-Za-z0-9_]*)\)/g)].flatMap(
+        (m) => m[1] ?? [],
+      )
     : []
 
 /** The database a Secret-backed variable reads: its app user's Secret, or the one its connection

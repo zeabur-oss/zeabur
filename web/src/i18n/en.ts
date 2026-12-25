@@ -1724,6 +1724,7 @@ export const en = {
   "storage.problem.badName": "Use lowercase letters, digits and -.",
   "storage.problem.nameTaken": "Another new disk has this name.",
   "storage.problem.badClaimName": "Use lowercase letters, digits, - and ., at most 253 characters.",
+  "storage.problem.noClass": "Choose one, or the disk stays pending.",
   "storage.class": "Storage class",
   "storage.kind.local": "Local disk",
   "storage.kind.replicated": "Replicated disk",
@@ -1740,6 +1741,8 @@ export const en = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} copies its data to its other replicas itself, so local disks suit it.`,
   "storage.choosing": "Choosing a storage class",
+  "storage.choose": "Choose a storage class",
+  "storage.noDefault": "The cluster has no default storage class.",
   "storage.onDefault": "New disks go on the cluster's default storage class.",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere

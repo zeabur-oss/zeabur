@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import { hold } from "../api"
+import { change, hold } from "../api"
 import { expect, test } from "../fixtures"
 
 const create = "/projects/shop/create"
@@ -290,4 +290,58 @@ test("a port that arrives while the person is in its field gives way to what the
   await expect(port).toHaveValue("8080")
   await page.keyboard.type("3000")
   await expect(port).toHaveValue("3000")
+})
+
+test("an example inserted before the editor has loaded shows in it", async ({ page }) => {
+  let load = () => {}
+  const loaded = new Promise<void>((done) => (load = done))
+  await page.route(/\/assets\/yaml-editor-[^/]*\.js$/, async (route) => {
+    await loaded
+    await route.continue()
+  })
+  await page.goto(`${create}/yaml`)
+  await page.getByRole("button", { name: "Insert example" }).click()
+  await page.getByRole("menuitem", { name: "ConfigMap" }).click()
+  await expect(page.getByRole("main")).toContainText("2 documents")
+  await expect(page.locator(".cm-content")).toHaveCount(0)
+  load()
+  await expect(page.locator(".cm-content")).toContainText("kind: Deployment")
+  await expect(page.locator(".cm-content")).toContainText("kind: ConfigMap")
+})
+
+/** The project's storage without a default class. */
+const withoutDefault = (page: Page) =>
+  change(page, "getProjectStorage", ["shop"], (storage) => ({
+    ...storage,
+    classes:
+      "items" in storage.classes
+        ? { items: storage.classes.items.map((c) => ({ ...c, default: false })) }
+        : storage.classes,
+  }))
+
+test("without a default storage class, an object store asks for one before it is created", async ({
+  page,
+}) => {
+  await withoutDefault(page)
+  const planned: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST") planned.push(new URL(request.url()).pathname)
+  })
+  await page.goto(create)
+  await search(page).fill("s3")
+  await page.getByRole("button", { name: /^Object storage/ }).click()
+  await field(page, "Name").fill("media")
+  await main(page).getByRole("button", { name: "Create", exact: true }).click()
+  const storageClass = main(page).getByRole("combobox", { name: "Storage class" })
+  await expect(storageClass).toBeFocused()
+  await expect(storageClass).toHaveAttribute("aria-invalid", "true")
+  await expect(main(page)).toContainText("Choose one, or the disk stays pending.")
+  expect(planned).toEqual([])
+
+  await storageClass.click()
+  await page.getByRole("option", { name: /local-path/ }).click()
+  await expect(main(page)).not.toContainText("the disk stays pending")
+  await expect(storageClass).toContainText("local-path")
+  await deploy(page, "Create")
+  await expect(page.getByRole("heading", { level: 1, name: "media" })).toBeVisible()
 })

@@ -9,7 +9,7 @@
 //! ([`GitHubSettings`]), never the address the person typed. A
 //! repository Zeabur cannot look into is an answer, not an error: the person then chooses.
 
-use axum::extract::{RawQuery, State};
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
@@ -22,17 +22,12 @@ use crate::images::{ExposedPort, may_deploy};
 use crate::projects::deploy_keys;
 use crate::settings::GitHubSettings;
 
-/// The query of [`repository`] (for the description; parsed by hand like the other queries).
-#[expect(
-    dead_code,
-    reason = "describes the parameter in the OpenAPI document; parsed by hand"
-)]
-#[derive(Debug, utoipa::IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct RepositoryQuery {
+/// The address to read.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct InspectRepositoryRequest {
     /// `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
     /// `ssh://git@host/owner/repo.git`.
-    url: String,
+    pub url: String,
 }
 
 /// A repository address, read.
@@ -98,18 +93,15 @@ pub fn read(url: &str) -> Option<GitRepository> {
 /// Reads a repository address as Zeabur Builder does: its host and path, and what a deploy key or
 /// an access token for it needs. Nothing is fetched; `422` for an address Zeabur Builder does not
 /// take.
-#[utoipa::path(get, path = "/api/v1/git/repository", tag = "projects",
+#[utoipa::path(post, path = "/api/v1/git/repository", tag = "projects",
     operation_id = "inspectGitRepository",
-    params(RepositoryQuery),
+    request_body = InspectRepositoryRequest,
     responses((status = 200, body = GitRepository), Problems<422>))]
 pub(crate) async fn repository(
     Person(_): Person,
-    RawQuery(query): RawQuery,
+    Json(request): Json<InspectRepositoryRequest>,
 ) -> Result<Json<GitRepository>, ApiError> {
-    let url = form_urlencoded::parse(query.unwrap_or_default().as_bytes())
-        .find(|(name, _)| name == "url")
-        .map_or_else(String::new, |(_, value)| value.into_owned());
-    read(&url).map(Json).ok_or_else(|| {
+    read(&request.url).map(Json).ok_or_else(|| {
         ApiError::from(Problem::new(
             Kind::Invalid,
             "The address is not a repository such as https://github.com/owner/repo or \

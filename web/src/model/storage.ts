@@ -82,5 +82,12 @@ export const chosenClass = (
   choice: string | undefined,
 ): string | undefined => (choice && choice !== defaultClass(storage)?.name ? choice : undefined)
 
+/** Whether a new volume has to name a class first: without one it would stay pending. False while
+ * the classes are not read. */
+export const lacksClass = (
+  storage: ProjectStorage | undefined,
+  choice: string | undefined,
+): boolean => !choice && !defaultClass(storage) && offeredClasses(storage).length > 0
+
 /** Static volumes only: a claim waits until someone makes a PersistentVolume for it. */
 export const STATIC = "kubernetes.io/no-provisioner"

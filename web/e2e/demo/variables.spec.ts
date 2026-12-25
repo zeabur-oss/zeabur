@@ -51,3 +51,63 @@ test("a secret's values show in the list and as .env only once they are asked fo
   await panel.getByRole("button", { name: "Show secret values" }).click()
   await expect(panel.getByText(/DATABASE_PASSWORD=[^•]/)).toBeVisible()
 })
+
+test("a new value for a secret's key is covered until it is shown", async ({ page }) => {
+  const panel = await open(page, "worker")
+  await panel.getByRole("button", { name: "Edit DATABASE_PASSWORD" }).click()
+  const value = page.getByRole("dialog").getByRole("textbox", { name: "password" })
+  await value.fill("typed-in-a-meeting")
+  await expect(value).toHaveCSS("-webkit-text-security", "disc")
+  await page.getByRole("button", { name: "Show the value of password" }).click()
+  await expect(value).toHaveValue("typed-in-a-meeting")
+  await expect(value).toHaveCSS("-webkit-text-security", "none")
+})
+
+/** The page's requests that answer with a Secret's values. */
+function valueReads(page: Page) {
+  const seen: string[] = []
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url())
+    if (/\/secrets\/[^/]+/.test(pathname)) seen.push(pathname)
+  })
+  return seen
+}
+
+test("a variable moves into a secret by the names of the secret's keys alone", async ({ page }) => {
+  const reads = valueReads(page)
+  const panel = await open(page, "web")
+  await panel.getByRole("button", { name: "Actions for NODE_ENV" }).click()
+  await page.getByRole("menuitem", { name: "Move to a secret" }).click()
+  const form = page.getByRole("dialog", { name: "Move NODE_ENV to a secret" })
+  await form.getByRole("combobox", { name: "Secret" }).click()
+  await page.getByRole("option", { name: "db-credentials" }).click()
+  await form.getByRole("textbox", { name: "Key" }).fill("password")
+  await form.getByRole("button", { name: "Move", exact: true }).click()
+  await expect(form.getByRole("textbox", { name: "Key" })).toHaveAttribute("aria-invalid", "true")
+  await form.getByRole("textbox", { name: "Key" }).fill("NODE_ENV")
+  await form.getByRole("button", { name: "Move", exact: true }).click()
+  await expect(form).toBeHidden()
+  await expect(panel.getByRole("listitem").filter({ hasText: "NODE_ENV" })).toContainText(
+    "db-credentials",
+  )
+  expect(reads).toEqual([])
+})
+
+test("one key of a secret is picked by its name alone", async ({ page }) => {
+  const reads = valueReads(page)
+  const panel = await open(page, "web")
+  await panel.getByRole("button", { name: "More options" }).click()
+  await page.getByRole("menuitem", { name: "Read a config file or secret" }).click()
+  const form = page.getByRole("dialog", { name: "Read a config file or secret in web" })
+  await form.getByRole("combobox", { name: "Config file or secret" }).click()
+  await page.getByRole("option", { name: /^db-credentials/ }).click()
+  await form.getByRole("radio", { name: /^One key/ }).click()
+  await form.getByRole("combobox", { name: "Key", exact: true }).click()
+  await page.getByRole("option", { name: "username" }).click()
+  await expect(form.getByRole("textbox", { name: "Variable name" })).toHaveValue("username")
+  await form.getByRole("button", { name: "Review changes" }).click()
+  await expect(page.getByRole("dialog", { name: "Use db-credentials in web" })).toContainText(
+    "username",
+  )
+  expect(reads).toEqual([])
+})

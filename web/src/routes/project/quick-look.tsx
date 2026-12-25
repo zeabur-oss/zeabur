@@ -203,3 +203,5 @@ export function QuickLook({
     </aside>
   )
 }
+
+/** The service's own events, or why the project's could not be read. */
