@@ -3860,6 +3860,9 @@ export const zhTW: Messages = {
     `資料夾打包後超過 256 MiB。請在 .gitignore 排除最大的幾項：${largest}。`,
   "upload.problem.unpacked": (largest) =>
     `檔案加起來超過 1 GiB。請在 .gitignore 排除最大的幾項：${largest}。`,
+  "upload.problem.ignoreFile": (path) =>
+    `無法讀取 ${path}。請確認你能開啟它，而且是 UTF-8 文字檔，再重新選擇資料夾。`,
+  "upload.problem.unreadable": (path) => `無法讀取 ${path}。請確認你能開啟它，再重新選擇資料夾。`,
   "upload.problem.archiveInvalid": "無法讀取此壓縮檔。",
   "upload.problem.archiveLink": "此壓縮檔中有連結指向資料夾以外的位置。",
   "upload.problem.archivePacked": "壓縮檔超過 256 MiB。",

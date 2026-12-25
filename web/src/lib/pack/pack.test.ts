@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { pack, TooLarge } from "@/lib/pack/pack"
-import type { SourceFile } from "@/lib/pack/source"
+import { filesOfEntries, type SourceFile } from "@/lib/pack/source"
 
 const file = (path: string, text = ""): SourceFile => ({ path, data: new Blob([text]) })
 
@@ -98,6 +98,50 @@ describe("pack", () => {
     ])
     const names = (await entries(packed.blob)).filter((e) => e.type === "0").map((e) => e.name)
     expect(names).toEqual([".gitignore", "a/.gitignore", "a/keep.log"])
+  })
+
+  const UTF16 = new Uint8Array([0xff, 0xfe, 0x73, 0, 0x65, 0, 0x63, 0])
+  const unreadable = () => {
+    const blob = new Blob(["secret.txt"])
+    const refuse = () => Promise.reject(new DOMException("denied", "NotReadableError"))
+    return Object.assign(blob, { arrayBuffer: refuse, text: refuse, slice: () => unreadable() })
+  }
+
+  test.each([".gitignore", ".dockerignore", "src/.gitignore"])(
+    "%s that can't be read as UTF-8 text stops the packing and is named",
+    async (path) => {
+      const rest = [file("secret.txt"), file("src/a.ts")]
+      const broken: SourceFile[] = [
+        { path, data: new Blob([UTF16]) },
+        { path, data: unreadable() },
+        { path, data: new Blob([]), link: "shared-ignore" },
+      ]
+      for (const one of broken)
+        await expect(pack([one, ...rest])).rejects.toMatchObject({ path, kind: "ignoreFile" })
+    },
+  )
+
+  test("an ignore file that has no say doesn't stop the packing", async () => {
+    const packed = await pack([
+      file(".gitignore", "vendor/\n"),
+      { path: "vendor/.gitignore", data: new Blob([UTF16]) },
+      { path: "docs/.dockerignore", data: new Blob([UTF16]) },
+      file("index.js"),
+    ])
+    expect(packed.paths).toEqual([".gitignore", "docs/.dockerignore", "index.js"])
+  })
+
+  test("a file that can't be read stops the packing and is named", async () => {
+    await expect(pack([{ path: "src/a.ts", data: unreadable() }])).rejects.toMatchObject({
+      path: "src/a.ts",
+      kind: "entry",
+    })
+    const dropped = {
+      isFile: true,
+      fullPath: "/a.ts",
+      file: (_: unknown, reject: (error: Error) => void) => reject(new Error("denied")),
+    } as FileSystemFileEntry
+    await expect(filesOfEntries([dropped])).rejects.toMatchObject({ path: "a.ts", kind: "entry" })
   })
 
   test("a folder past the unpacked limit says what is largest", async () => {

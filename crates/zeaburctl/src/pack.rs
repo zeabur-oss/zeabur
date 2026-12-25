@@ -8,6 +8,9 @@
 //! unpack rule requires; any other, and any file that is neither regular nor a folder, is left
 //! out and counted.
 //!
+//! Nothing is packed when an ignore file is there but cannot be read as UTF-8 text, or when an
+//! entry that is not left out cannot be read or has a name that is not UTF-8.
+//!
 //! # References
 //!
 //! - [gitignore] The Git Project, "gitignore: Specifies intentionally untracked files to
@@ -15,8 +18,9 @@
 //!
 //! [gitignore]: https://git-scm.com/docs/gitignore#_pattern_format
 
-use std::fs;
+use std::ffi::OsString;
 use std::path::{Component, Path};
+use std::{fs, io};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -41,8 +45,10 @@ pub(crate) struct Packed {
 /// Why nothing was packed.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PackError {
-    /// The folder or a file in it cannot be read.
+    /// The folder or an entry in it cannot be read: which, and why.
     Read(String),
+    /// The name of this entry is not UTF-8.
+    Name(String),
     /// The files together are past the unpacked limit.
     Unpacked,
     /// The packed folder is past the limit; the largest top-level entries, to leave out.
@@ -52,7 +58,11 @@ pub(crate) enum PackError {
 impl std::fmt::Display for PackError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Read(why) => write!(f, "cannot read the folder: {why}"),
+            Self::Read(what) => write!(f, "can't read {what}"),
+            Self::Name(path) => write!(
+                f,
+                "can't pack {path}: its name isn't UTF-8; rename it or leave it out in .gitignore"
+            ),
             Self::Unpacked => write!(
                 f,
                 "the files add up to more than {} GiB; leave the large ones out in .gitignore",
@@ -70,6 +80,39 @@ impl std::fmt::Display for PackError {
                 Ok(())
             }
         }
+    }
+}
+
+/// The error for `path`, relative to the root, that cannot be read.
+fn unreadable(path: &str) -> impl Fn(io::Error) -> PackError {
+    let path = if path.is_empty() { "the folder" } else { path };
+    move |error| {
+        PackError::Read(match error.kind() {
+            io::ErrorKind::InvalidData => format!("{path}: it isn't UTF-8 text"),
+            _ => format!("{path}: {error}"),
+        })
+    }
+}
+
+fn joined(folder: &str, name: &str) -> String {
+    if folder.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{folder}/{name}")
+    }
+}
+
+/// The text of the ignore file at `path`, relative to `root`; none only when there is no such file.
+fn ignore_file(root: &Path, path: &str) -> Result<Option<String>, PackError> {
+    let full = root.join(path);
+    match fs::read_to_string(&full) {
+        // Git and Docker skip the byte order mark that some Windows editors write first.
+        Ok(text) => Ok(Some(
+            text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned(),
+        )),
+        // A link whose target is missing is there and cannot be read.
+        Err(error) if error.kind() == io::ErrorKind::NotFound && !full.is_symlink() => Ok(None),
+        Err(error) => Err(unreadable(path)(error)),
     }
 }
 
@@ -243,10 +286,10 @@ struct Walk<'a> {
 ///
 /// # Errors
 ///
-/// When the folder cannot be read or is past the limits.
+/// When the folder, an ignore file or an entry to pack cannot be read, or the folder is past the
+/// limits.
 pub(crate) fn pack(root: &Path) -> Result<Packed, PackError> {
-    let read = |e: std::io::Error| PackError::Read(e.to_string());
-    let docker = fs::read_to_string(root.join(".dockerignore")).unwrap_or_default();
+    let docker = ignore_file(root, ".dockerignore")?.unwrap_or_default();
     let mut walk = Walk {
         root,
         docker: rules("", &docker, true),
@@ -258,8 +301,8 @@ pub(crate) fn pack(root: &Path) -> Result<Packed, PackError> {
     };
     walk.out.mode(tar::HeaderMode::Deterministic);
     walk.folder("", &mut Vec::new())?;
-    let encoder = walk.out.into_inner().map_err(read)?;
-    let bytes = encoder.finish().map_err(read)?;
+    let encoder = walk.out.into_inner().map_err(unreadable(""))?;
+    let bytes = encoder.finish().map_err(unreadable(""))?;
     if bytes.len() as u64 > MAX_PACKED {
         let mut largest = walk.sizes;
         largest.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -275,39 +318,36 @@ pub(crate) fn pack(root: &Path) -> Result<Packed, PackError> {
 
 impl Walk<'_> {
     fn folder(&mut self, relative: &str, git: &mut Vec<Rules>) -> Result<(), PackError> {
-        let read = |e: std::io::Error| PackError::Read(e.to_string());
         let here = self.root.join(relative);
-        let mut names: Vec<String> = fs::read_dir(&here)
-            .map_err(read)?
-            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .collect();
+        let mut names: Vec<OsString> = fs::read_dir(&here)
+            .and_then(|entries| entries.map(|entry| Ok(entry?.file_name())).collect())
+            .map_err(unreadable(relative))?;
         names.sort();
-        let own = fs::read_to_string(here.join(".gitignore")).ok();
+        let own = ignore_file(self.root, &joined(relative, ".gitignore"))?;
         let pushed = own.is_some();
         if let Some(text) = own {
             git.push(rules(relative, &text, false));
         }
         for name in names {
-            let path = if relative.is_empty() {
-                name.clone()
-            } else {
-                format!("{relative}/{name}")
-            };
             if name == ".git" {
                 continue;
             }
-            let meta = fs::symlink_metadata(self.root.join(&path)).map_err(read)?;
+            let path = joined(relative, &name.to_string_lossy());
+            let meta = fs::symlink_metadata(here.join(&name)).map_err(unreadable(&path))?;
             let is_dir = meta.is_dir();
             if excluded(git, &path, is_dir)
                 || excluded(std::slice::from_ref(&self.docker), &path, is_dir)
             {
                 continue;
             }
+            if name.to_str().is_none() {
+                return Err(PackError::Name(path));
+            }
             let before = self.unpacked;
             if is_dir {
                 self.out
                     .append_dir(&path, self.root.join(&path))
-                    .map_err(read)?;
+                    .map_err(unreadable(&path))?;
                 self.folder(&path, git)?;
             } else if meta.is_file() {
                 self.file(&path, meta.len())?;
@@ -331,18 +371,16 @@ impl Walk<'_> {
         if self.unpacked > MAX_UNPACKED {
             return Err(PackError::Unpacked);
         }
-        let mut file =
-            fs::File::open(self.root.join(path)).map_err(|e| PackError::Read(e.to_string()))?;
+        let mut file = fs::File::open(self.root.join(path)).map_err(unreadable(path))?;
         self.out
             .append_file(path, &mut file)
-            .map_err(|e| PackError::Read(e.to_string()))?;
+            .map_err(unreadable(path))?;
         self.files += 1;
         Ok(())
     }
 
     fn link(&mut self, path: &str) -> Result<(), PackError> {
-        let target =
-            fs::read_link(self.root.join(path)).map_err(|e| PackError::Read(e.to_string()))?;
+        let target = fs::read_link(self.root.join(path)).map_err(unreadable(path))?;
         if !stays_inside(path, &target) {
             self.skipped += 1;
             return Ok(());
@@ -353,7 +391,7 @@ impl Walk<'_> {
         header.set_mode(0o777);
         self.out
             .append_link(&mut header, path, &target)
-            .map_err(|e| PackError::Read(e.to_string()))
+            .map_err(unreadable(path))
     }
 }
 
@@ -474,6 +512,77 @@ mod tests {
             "{found:?}"
         );
         assert_eq!(packed.skipped, 2);
+    }
+
+    /// The path that stopped the packing of `dir`.
+    fn stopped_at(dir: &tempfile::TempDir) -> String {
+        match pack(dir.path()) {
+            Err(PackError::Read(what)) => what.split(':').next().unwrap().to_owned(),
+            Err(PackError::Name(path)) => path,
+            other => panic!("expected an entry that cannot be packed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_folder_without_ignore_files_is_packed_whole() {
+        let dir = folder(&[("Dockerfile", "FROM scratch"), ("src/main.rs", "")]);
+        let expected: BTreeSet<String> = ["Dockerfile", "src", "src/main.rs"]
+            .map(str::to_owned)
+            .into();
+        assert_eq!(names(&pack(dir.path()).unwrap()), expected);
+    }
+
+    #[test]
+    fn an_ignore_file_that_is_not_utf8_stops_the_packing() {
+        for path in [".dockerignore", ".gitignore", "src/.gitignore"] {
+            let dir = folder(&[("secret.txt", ""), ("src/main.rs", "")]);
+            // UTF-16, as some Windows editors save it.
+            fs::write(dir.path().join(path), b"\xff\xfes\0e\0c\0r\0e\0t\0").unwrap();
+            assert_eq!(stopped_at(&dir), path);
+        }
+    }
+
+    #[test]
+    fn the_first_pattern_after_a_byte_order_mark_counts() {
+        for path in [".dockerignore", ".gitignore"] {
+            let dir = folder(&[(path, "\u{feff}secret.txt\n"), ("secret.txt", "")]);
+            assert!(!names(&pack(dir.path()).unwrap()).contains("secret.txt"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_ignore_file_that_cannot_be_read_stops_the_packing() {
+        for path in [".dockerignore", ".gitignore", "src/.gitignore"] {
+            let dir = folder(&[("secret.txt", ""), ("src/main.rs", "")]);
+            // A link to itself refuses every user, also root, which no permission bits stop.
+            let own_name = Path::new(path).file_name().unwrap();
+            std::os::unix::fs::symlink(own_name, dir.path().join(path)).unwrap();
+            assert_eq!(stopped_at(&dir), path);
+            let missing = folder(&[("secret.txt", ""), ("src/main.rs", "")]);
+            std::os::unix::fs::symlink("nowhere", missing.path().join(path)).unwrap();
+            assert_eq!(stopped_at(&missing), path);
+        }
+    }
+
+    #[test]
+    fn an_ignore_file_in_a_folder_left_out_is_not_read() {
+        let dir = folder(&[(".gitignore", "vendor/\n"), ("vendor/a", "")]);
+        fs::write(dir.path().join("vendor/.gitignore"), b"\xff").unwrap();
+        assert!(!names(&pack(dir.path()).unwrap()).contains("vendor"));
+    }
+
+    // The file systems of a Mac refuse such a name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_entry_whose_name_is_not_utf8_stops_the_packing_unless_it_is_left_out() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let dir = folder(&[("src/main.rs", "")]);
+        let name = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+        fs::write(dir.path().join("src").join(name), "").unwrap();
+        assert_eq!(stopped_at(&dir), "src/caf\u{fffd}.txt");
+        fs::write(dir.path().join(".gitignore"), "*.txt\n").unwrap();
+        assert!(names(&pack(dir.path()).unwrap()).contains("src/main.rs"));
     }
 
     #[test]
