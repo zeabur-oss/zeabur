@@ -72,6 +72,7 @@ pub(crate) async fn isolate(_person: Person, Path(project): Path<String>) -> Jso
         object: serde_json::to_value(project_policy(&project)).unwrap_or_default(),
         yaml: None,
         generate: BTreeMap::new(),
+        copy_from: None,
     }]))
 }
 
@@ -97,6 +98,7 @@ pub(crate) async fn allow(
         object: serde_json::to_value(allow_from(&project, &from)).unwrap_or_default(),
         yaml: None,
         generate: BTreeMap::new(),
+        copy_from: None,
     }])))
 }
 

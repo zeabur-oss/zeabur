@@ -37,13 +37,14 @@ pub mod writes;
 use zeabur_kube::DynamicObject;
 
 use self::crd::{
-    BackupSettings, BackupState, ClusterState, ConditionStatus, ConditionType,
+    BackupSettings, BackupState, ClusterSpec, ClusterState, ConditionStatus, ConditionType, EnvVar,
     PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, Storage, User,
 };
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
-    self, AppUser, Backups, Connection, Database, Engine, RestoreStage, State, Store,
+    self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreStage, State,
+    Store,
 };
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
@@ -269,6 +270,7 @@ fn backups_of(
         runs,
         stored,
         ready,
+        current: None,
         standing: Standing::default(),
         recovery_window: None,
         archive_failure: None,
@@ -333,6 +335,19 @@ fn restored(
     Some(found)
 }
 
+/// Whether each replica set has the per-thread caches a MongoDB 8 needs; none for an earlier one.
+fn per_thread_caches(spec: &ClusterSpec, version: Option<&str>) -> Option<PerThreadCaches> {
+    version.filter(|v| writes::mongo_8_or_later(v))?;
+    let set = |env: &EnvVar| {
+        writes::sets_per_thread_caches(&env.name, env.value.as_deref().unwrap_or_default())
+    };
+    Some(if spec.replsets.iter().all(|r| r.env.iter().any(set)) {
+        PerThreadCaches::Set
+    } else {
+        PerThreadCaches::Missing
+    })
+}
+
 /// The users Secret of a cluster that does not set `spec.secrets.users`.
 const OPERATOR_USERS_SECRET: &str = "percona-server-mongodb-users";
 
@@ -383,6 +398,7 @@ pub fn database(
         .and_then(|r| r.volume_spec.as_ref())
         .and_then(|v| v.persistent_volume_claim.as_ref());
     let backups = backups_of(namespace, cluster, &parsed, &name, backups);
+    let caches = per_thread_caches(spec, version.as_deref().or(image.as_deref()));
     Ok(Database {
         display_name: databases::display_name(&cluster.metadata),
         provenance: zeabur_graph::provenance(&cluster.metadata),
@@ -433,6 +449,7 @@ pub fn database(
         backups,
         backup_abilities: None,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        per_thread_caches: caches,
         object: databases::written(cluster),
         pods: Vec::new(),
         restored: restored(cluster, state(word, members, ready), restores),
@@ -478,6 +495,27 @@ mod tests {
             backup["status"] = status;
         }
         object(backup)
+    }
+
+    #[test]
+    fn per_thread_caches_are_set_or_missing_from_mongodb_8() {
+        let caches = |image: &str, env: Value| {
+            let spec =
+                json!({"image": image, "replsets": [{"name": "rs0", "size": 1, "env": env}]});
+            database("shop", &cluster(spec, None), &[]).per_thread_caches
+        };
+        let tunables = |value: &str| json!([{"name": "GLIBC_TUNABLES", "value": value}]);
+        let (seven, eight) = ("mongo:7.0.12", "mongo:8.0.4");
+        assert_eq!(caches(seven, json!([])), None);
+        assert_eq!(caches(eight, json!([])), Some(PerThreadCaches::Missing));
+        assert_eq!(
+            caches(eight, tunables("glibc.pthread.rseq=0")),
+            Some(PerThreadCaches::Missing)
+        );
+        assert_eq!(
+            caches(eight, tunables("a=b:glibc.pthread.rseq=1")),
+            Some(PerThreadCaches::Set)
+        );
     }
 
     #[test]

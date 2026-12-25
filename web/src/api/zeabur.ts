@@ -1245,6 +1245,16 @@ export const PodSecurityLevel = {
 } as const
 
 /**
+ * Values of a Secret that another one copies.
+ */
+export type SecretValues = {
+  /** The keys; the copy has the same ones. */
+  keys: string[]
+  /** The Secret they are read from, in the project. */
+  secret: string
+}
+
+/**
  * The encoding of a random value.
  */
 export type RandomEncoding = (typeof RandomEncoding)[keyof typeof RandomEncoding]
@@ -2050,6 +2060,7 @@ export type Change =
       yaml: string
     }
   | {
+      copyFrom?: SecretValues | null
       /**
        * For a Secret: the `stringData` keys whose values the apply makes as random bytes, by
        * key. The plan shows a stand-in for each.
@@ -2295,6 +2306,9 @@ export type Fill =
     }
   | (S3Keys & {
       type: "s3Keys"
+    })
+  | (SecretValues & {
+      type: "secretValues"
     })
   | {
       /** The destination's name. */
@@ -7017,6 +7031,30 @@ export type CrowdSec = {
 }
 
 /**
+ * Where and when a database's backups go now, as the form shows them.
+ */
+export type CurrentDatabaseBackups = {
+  /** The bucket. */
+  bucket: string
+  /** The bucket's endpoint; empty for AWS S3. */
+  endpoint: string
+  /**
+   * How many days of backups stay.
+   * @minimum 0
+   */
+  keepDays: number
+  /** The folder in the bucket; empty when the operator names it. */
+  path: string
+  /** The region; empty when only the keys Secret holds it. */
+  region: string
+  /**
+   * When backups run; 03:00 every day when they have no schedule, or one that is neither daily
+   * nor weekly.
+   */
+  time: BackupTime
+}
+
+/**
  * What kind of data a plan loses.
  */
 export type DataLossKind = (typeof DataLossKind)[keyof typeof DataLossKind]
@@ -7047,12 +7085,6 @@ export type DataLoss = {
   volume?: string | null
   workload?: WorkloadRef | null
 }
-
-/**
- * The object as written, without `status` and `managedFields`: what an edit (turning
- * backups on) starts from, so the edit changes only what it adds.
- */
-export type DatabaseObject = { [key: string]: unknown }
 
 /**
  * CPU and memory each member asks for and may use, as written.
@@ -7220,6 +7252,7 @@ export type DatabaseBackupStore = {
  */
 export type DatabaseBackups = {
   archiveFailure?: DatabaseArchiveFailure | null
+  current?: CurrentDatabaseBackups | null
   /**
    * The fields of the database or of its store that do not read, so what backups can do is not
    * known. The answers above that need them are then empty.
@@ -7278,6 +7311,16 @@ export type DatabaseConnection = {
    */
   usernameKey?: string | null
 }
+
+/**
+ * Whether a MongoDB 8 has the per-thread caches it needs to start on Linux 6.19 and later.
+ */
+export type PerThreadCaches = (typeof PerThreadCaches)[keyof typeof PerThreadCaches]
+
+export const PerThreadCaches = {
+  set: "set",
+  missing: "missing",
+} as const
 
 /**
  * What a failing pod's reason means for a person. An open set.
@@ -7498,11 +7541,6 @@ export type Database = {
   message?: string | null
   /** Its name. */
   name: string
-  /**
-   * The object as written, without `status` and `managedFields`: what an edit (turning
-   * backups on) starts from, so the edit changes only what it adds.
-   */
-  object: DatabaseObject
   /** The object it is read from. */
   origin: ObjectReference
   /**
@@ -7510,6 +7548,7 @@ export type Database = {
    * @nullable
    */
   patchVersion?: string | null
+  perThreadCaches?: PerThreadCaches | null
   /**
    * The operator's own words for it (`Cluster in healthy state`, `ready`).
    * @nullable
@@ -7616,6 +7655,31 @@ export type DatabaseOperator = {
    * restore or export them.
    */
   unmanaged?: boolean
+}
+
+/**
+ * What a new database starts from.
+ */
+export type DatabaseRestoreFrom =
+  | {
+      /** Its name, of the database's `backups.runs`. */
+      name: string
+      type: "backup"
+    }
+  | {
+      /** The time, between `anyTimeFrom` and `restorableTo` of `backups.standing`. */
+      at: string
+      type: "time"
+    }
+
+/**
+ * A new database from a backup of another.
+ */
+export type DatabaseRestoreForm = {
+  /** What it starts from. */
+  from: DatabaseRestoreFrom
+  /** The new database's name. */
+  name: DatabaseName
 }
 
 /**
@@ -17028,6 +17092,26 @@ export const planPerThreadCaches = async (
   return zeaburFetch<Draft>(getPlanPerThreadCachesUrl(project, engine, name), {
     ...options,
     method: "POST",
+  })
+}
+
+export const getPlanDatabaseRestoreUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/restore/plan`
+}
+
+/**
+ * @summary The changes that make a new database from a backup of this one, read as the person.
+ */
+export const planDatabaseRestore = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  databaseRestoreForm: DatabaseRestoreForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanDatabaseRestoreUrl(project, engine, name), {
+    ...options,
+    ...jsonRequestOptions("POST", databaseRestoreForm, options?.headers),
   })
 }
 
