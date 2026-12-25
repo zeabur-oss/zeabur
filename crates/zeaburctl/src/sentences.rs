@@ -44,10 +44,9 @@ impl Wording {
         let mut out = parts.next().unwrap_or_default().to_owned();
         for part in parts {
             let (name, after) = part.split_once('}').unwrap_or((part, ""));
-            let (name, last) = match name.strip_suffix(" and") {
-                Some(name) => (name, " and "),
-                None => (name, ", "),
-            };
+            let (name, last) = name
+                .strip_suffix(" and")
+                .map_or((name, ", "), |name| (name, " and "));
             let value = params.get(name).map_or("", String::as_str);
             match value.rsplit_once(',') {
                 Some((before, item)) if self.when.get(name).is_some_and(|wanted| wanted == ",") => {
