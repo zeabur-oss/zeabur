@@ -217,10 +217,17 @@ spec:
               kubernetes.io/metadata.name: shop
 ```
 
-取消隔離：
+要取消隔離，就把限制所有副本連入的連線規則（NetworkPolicy）全部刪除。只要還留著一條，就只有這條規則允許的連線進得來。先列出規則：
 
 ```sh
-kubectl -n demo delete networkpolicy zeabur-project
+kubectl -n demo get networkpolicy \
+  -o custom-columns=NAME:.metadata.name,PODS:.spec.podSelector,TYPES:.spec.policyTypes
+```
+
+`PODS` 是 `map[]`、`TYPES` 有 `Ingress` 的都要刪除，在這個例子裡就是上面兩條：
+
+```sh
+kubectl -n demo delete networkpolicy zeabur-allow-from-shop zeabur-project
 ```
 
 ### 確認設定

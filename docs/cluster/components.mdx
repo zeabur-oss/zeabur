@@ -177,13 +177,7 @@ spec:
 
 Replace `10.0.0.0/8` with your load balancer's addresses. On RKE2, set `metadata.name` to `rke2-traefik` and save the file as `/var/lib/rancher/rke2/server/manifests/rke2-traefik-config.yaml`. The chart's values are in its own documentation; RKE2's charts are in the [RKE2 charts repository](https://github.com/rancher/rke2-charts/tree/main/charts).
 
-To undo it, delete the file, then delete the object (`rke2-traefik` on RKE2). Deleting the file alone leaves the object in the cluster:
-
-```sh
-kubectl delete helmchartconfig traefik -n kube-system
-```
-
-helm-controller then upgrades the chart again with the distribution's values.
+To undo this setting, remove its lines from `valuesContent` in the file and save it. The cluster applies the file again, and helm-controller upgrades the chart without the setting. The other settings in the file stay.
 
 ## Unblock an address
 
@@ -213,15 +207,15 @@ If Zeabur OSS can't download the catalog and has no saved copy, the page says wh
 
 For a cluster without internet access, serve a copy of the catalog over HTTPS:
 
-1. Download `api-v1.tar.gz` from a [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases) and unpack it. It holds a `v1` folder.
-2. Serve the folder that holds `v1` with any web server, over HTTPS with a certificate the cluster trusts. For a private CA, see [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
+1. Download `api-v3.tar.gz` from a [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases) and unpack it. It holds a `v3` folder.
+2. Serve the folder that holds `v3` with any web server, over HTTPS with a certificate the cluster trusts. For a private CA, see [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
 3. Point Zeabur OSS at it:
 
    ```sh
    helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
      --version <version> \
      --namespace zeabur --reset-then-reuse-values \
-     --set catalog.url=https://catalog.example.internal/v1/
+     --set catalog.url=https://catalog.example.internal/v3/
    ```
 
 The URL must start with `https://`. The catalog only says which charts and images to install; helm-controller and the nodes still pull those from their registries, so mirror them too.
