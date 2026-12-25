@@ -1,6 +1,4 @@
 // An object store's Overview: how it stands, where to reach it, how full it is, and its buckets.
-import WarningIcon from "~icons/ph/warning"
-
 import { CopyButton } from "@/components/bits"
 import { useReaders } from "@/components/connection"
 import { useRoom } from "@/components/disks/words"
@@ -19,6 +17,7 @@ import { Warnings } from "@/components/store-detail"
 import { useGrowth } from "@/components/storage-class"
 import { useT } from "@/i18n"
 import { dbWord } from "@/model/databases"
+import { onlyServer, survivesOne } from "@/model/disk"
 import { connectable, endpointOf, type ObjectStorage } from "@/model/object-storage"
 import { serviceTitle, type Event } from "@/model/service"
 import { isFull } from "@/model/volume-use"
@@ -27,7 +26,6 @@ import type { ObjectStorageTab } from "@/routes/search"
 import { Since } from "@/routes/service/status-card"
 import { useOwnedDisk } from "@/routes/store/settings"
 import { useLogsReadable } from "@/api/logs-access"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 interface Shown {
@@ -46,7 +44,6 @@ export function StoreOverview({
   onEvents: () => void
   onFiles: (bucket: string) => void
 }) {
-  const t = useT()
   const { project, store } = shown
   return (
     <div className="@container flex flex-col gap-5">
@@ -60,13 +57,18 @@ export function StoreOverview({
       </OverviewCard>
       <Unusable errors={store.errors} />
       <Buckets project={project} store={store} onFiles={onFiles} />
-      <Alert variant="warn">
-        <WarningIcon aria-hidden="true" />
-        <AlertDescription>{t("s3.oneCopy")}</AlertDescription>
-      </Alert>
+      <OneCopy {...shown} />
       <Warnings events={events} onEvents={onEvents} />
     </div>
   )
+}
+
+/** That its files are on one server, when they are. */
+function OneCopy({ project, store }: Shown) {
+  const t = useT()
+  const { place } = useOwnedDisk(project, store)
+  if (survivesOne(place) !== false) return null
+  return <p className="type-meta text-secondary">{t("s3.oneCopy", onlyServer(place))}</p>
 }
 
 /** The state in words. A full disk stops uploads while every part runs. */

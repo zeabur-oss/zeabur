@@ -1938,8 +1938,8 @@ export const en = {
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
       : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
   "components.restarts": (name: string) =>
-    `${name} moves these databases to a new image. Each one restarts, one member at a time.`,
-  "components.restartStops": "one member, so it stops for a short time",
+    `${name} moves these databases to a new image. Each one restarts, one replica at a time.`,
+  "components.restartStops": "one replica, so it is unavailable for a short time",
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.conflicts": (n: number) =>
@@ -4304,7 +4304,6 @@ export const en = {
     `The ${engine} operator does not grow its snapshot volume. Set the size when you create it.`,
   "db.tabs": "Database sections",
   "db.fact.engine": "Engine",
-  "db.fact.storage": "Storage",
   "db.fact.created": "Created",
   "db.fact.operator": "Operator says",
   "db.outside.username": "Read the username",
@@ -4389,8 +4388,8 @@ export const en = {
   "s3.updateRestarts": "The update restarts each part. You can't reach the files while it does.",
   "s3.updateNoReturn": (version: string) =>
     `After the update, you may not be able to go back to ${version}. Back up important files first.`,
-  "s3.oneCopy":
-    "One copy: each part runs once and the files are on one volume. Nothing takes over if its node fails.",
+  "s3.oneCopy": (server?: string) =>
+    `The files are only on ${server ?? "one server"}. If that server fails, they are unavailable until it is back.`,
   "s3.noOperator": "To create object storage, install the SeaweedFS Operator.",
   "s3.refused": "You don't have permission to read object storage.",
   "s3.empty": "No object storage yet.",
@@ -5665,7 +5664,8 @@ export const en = {
   "runsOn.yaml": "View YAML",
   "runsOn.yaml.hide": "Hide YAML",
   "runsOn.custom": "The current rules are set in YAML. Change them there",
-  "runsOn.database.single": "This database has one member, so it is unavailable while it restarts.",
+  "runsOn.database.single":
+    "This database has one replica, so it is unavailable for a short time while it restarts.",
   "runsOn.forbidden": "You need permission to view servers to change this",
   "confirm.servers.all": (service: string) => `${service} can run on any server with room.`,
   "confirm.servers.wait": (service: string, servers: string) =>

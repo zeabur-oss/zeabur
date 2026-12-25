@@ -1764,8 +1764,8 @@ export const zhCN: Messages = {
       ? `${name} 无法在此集群的 ${others} 节点上运行，副本只会调度到其他节点。`
       : `${name} 无法在此集群的 ${others} 节点上运行，而且 ${name} 的 chart 没有按架构选择节点，副本可能调度到这些节点而无法启动。`,
   "components.restarts": (name) =>
-    `${name} 会把这些数据库换成新的镜像。每个数据库都会重新启动，一次一个成员。`,
-  "components.restartStops": "只有一个成员，会短暂停止",
+    `${name} 会把这些数据库换成新的镜像。每个数据库都会重新启动，一次一个副本。`,
+  "components.restartStops": "只有一个副本，会短暂中断",
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自行将下列几行添加到 ${name} 的 Helm values。`,
   "components.conflicts": (n) => `有 ${n} 项设置曾用其他工具修改`,
@@ -3906,7 +3906,6 @@ export const zhCN: Messages = {
     `${engine} 的 operator 不会扩容快照卷，请在创建时设置大小。`,
   "db.tabs": "数据库标签页",
   "db.fact.engine": "引擎",
-  "db.fact.storage": "存储空间",
   "db.fact.created": "创建时间",
   "db.fact.operator": "Operator 报告",
   "db.outside.username": "读取用户名",
@@ -3983,8 +3982,8 @@ export const zhCN: Messages = {
   "s3.bucket.taken": "此对象存储已有同名的存储桶。",
   "s3.updateRestarts": "更新时会重启每个组成部分，期间无法访问文件。",
   "s3.updateNoReturn": (version) => `更新后可能无法改回 ${version}，重要的文件请先备份。`,
-  "s3.oneCopy":
-    "只有一份数据：每个组成部分只运行一个，文件都在同一个卷上。节点故障时没有其他副本接手。",
+  "s3.oneCopy": (server) =>
+    `文件只存放在${server ? ` ${server}` : "一台服务器"}。这台服务器故障时，要等它恢复才能使用文件。`,
   "s3.noOperator": "要创建对象存储，请先安装 SeaweedFS Operator。",
   "s3.refused": "你没有读取对象存储的权限。",
   "s3.empty": "还没有对象存储。",
@@ -5143,7 +5142,7 @@ export const zhCN: Messages = {
   "runsOn.yaml": "查看 YAML",
   "runsOn.yaml.hide": "隐藏 YAML",
   "runsOn.custom": "目前的规则在 YAML 中设置，请到 YAML 更改",
-  "runsOn.database.single": "这个数据库只有一个成员，重新启动期间会无法使用。",
+  "runsOn.database.single": "这个数据库只有一个副本，重新启动时会短暂中断。",
   "runsOn.forbidden": "你没有查看服务器的权限，无法更改",
   "confirm.servers.all": (service) => `${service} 可以在任何有空间的服务器运行。`,
   "confirm.servers.wait": (service, servers) => `${service} 只会在 ${servers} 运行。`,

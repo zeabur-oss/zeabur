@@ -1767,8 +1767,8 @@ export const zhTW: Messages = {
       ? `${name} 無法在此叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
       : `${name} 無法在此叢集的 ${others} 節點上執行，而且 ${name} 的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
   "components.restarts": (name) =>
-    `${name} 會把這些資料庫換成新的映像檔。每個資料庫都會重新啟動，一次一個成員。`,
-  "components.restartStops": "只有一個成員，會短暫停止",
+    `${name} 會把這些資料庫換成新的映像檔。每個資料庫都會重新啟動，一次一個副本。`,
+  "components.restartStops": "只有一個副本，會短暫中斷",
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自行將下列幾行加入 ${name} 的 Helm values。`,
   "components.conflicts": (n) => `有 ${n} 項設定曾用其他工具變更`,
@@ -3919,7 +3919,6 @@ export const zhTW: Messages = {
     `${engine} 的 operator 不會擴充快照磁碟區，請在建立時設定大小。`,
   "db.tabs": "資料庫分頁",
   "db.fact.engine": "引擎",
-  "db.fact.storage": "儲存空間",
   "db.fact.created": "建立時間",
   "db.fact.operator": "Operator 回報",
   "db.outside.username": "讀取使用者名稱",
@@ -3996,7 +3995,8 @@ export const zhTW: Messages = {
   "s3.bucket.taken": "此物件儲存已有同名的儲存貯體。",
   "s3.updateRestarts": "更新時會重新啟動每個組成部分，期間無法存取檔案。",
   "s3.updateNoReturn": (version) => `更新後可能無法改回 ${version}，重要的檔案請先備份。`,
-  "s3.oneCopy": "只有一份資料：每個組成部分只執行一個，檔案都在同一個磁碟區。節點故障時沒有備援。",
+  "s3.oneCopy": (server) =>
+    `檔案只存放在${server ? ` ${server}` : "一台伺服器"}。這台伺服器故障時，要等它恢復才能使用檔案。`,
   "s3.noOperator": "要建立物件儲存，請先安裝 SeaweedFS Operator。",
   "s3.refused": "你沒有讀取物件儲存的權限。",
   "s3.empty": "還沒有物件儲存。",
@@ -5161,7 +5161,7 @@ export const zhTW: Messages = {
   "runsOn.yaml": "查看 YAML",
   "runsOn.yaml.hide": "隱藏 YAML",
   "runsOn.custom": "目前的規則在 YAML 設定，請到 YAML 變更",
-  "runsOn.database.single": "這個資料庫只有一個成員，重新啟動期間會無法使用。",
+  "runsOn.database.single": "這個資料庫只有一個副本，重新啟動時會短暫中斷。",
   "runsOn.forbidden": "你沒有查看伺服器的權限，無法變更",
   "confirm.servers.all": (service) => `${service} 可以在任何有空間的伺服器執行。`,
   "confirm.servers.wait": (service, servers) => `${service} 只會在 ${servers} 執行。`,

@@ -8,6 +8,7 @@ import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, CopyButton, More } from "@/components/bits"
+import { useRoom } from "@/components/disks/words"
 import { DiagnosisDrawer, DiagnosisLine, diagnosisKey, NextFix } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
 import {
@@ -52,6 +53,7 @@ import { Restored } from "@/routes/database/restore"
 import { RecentHistory, useRecentHistory, type Happened } from "@/routes/service/recent-history"
 import { UsageFacts, useStops } from "@/routes/service/service-history"
 import { Since } from "@/routes/service/status-card"
+import { useOwnedDisk } from "@/routes/store/settings"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -322,29 +324,35 @@ function LastBackup({ database, onTab }: Shown) {
  * known. */
 function Disk({ project, database, onTab }: Shown) {
   const t = useT()
-  const { memory, amount } = useQuantityFormat()
+  const { amount } = useQuantityFormat()
   const storage = useStorage(project)
   const { fill, missing } = useDatabaseFill(project, database.claims)
+  const disk = useOwnedDisk(project, database)
+  const { room, detail, note } = useRoom()(disk)
   if (!fill)
     return database.storage ? (
-      <OverviewFact label={t("db.fact.storage")}>
+      <OverviewFact label={t("disk.fact.room")}>
         <FactValue>{amount(database.storage, "bytes")}</FactValue>
         <VolumeUseMissing reason={missing} />
       </OverviewFact>
     ) : null
-  const used = t("cluster.usedOf", memory(fill.takenBytes), memory(fill.capacityBytes))
+  const used = detail ?? room
   return (
-    <OverviewFact label={t("db.fact.storage")}>
+    <OverviewFact label={t("disk.fact.room")}>
       <LineButton onClick={() => onTab("settings")}>
         <StatusDot health={fill.health} />
         <span className="tabular-nums">
           {fill.replicas > 1 ? t("volume.fullestOf", used, fill.replicas) : used}
         </span>
       </LineButton>
-      <VolumeFullNote
-        fill={fill}
-        grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass)}
-      />
+      {disk.unlimited ? (
+        note && <p className="type-meta text-warn-strong">{note}</p>
+      ) : (
+        <VolumeFullNote
+          fill={fill}
+          grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass)}
+        />
+      )}
     </OverviewFact>
   )
 }

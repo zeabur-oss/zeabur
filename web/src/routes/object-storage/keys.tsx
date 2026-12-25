@@ -301,22 +301,21 @@ function KeyNote({
   const inYaml = note === "s3.keyCustom" || revocation.type === "retained"
   if (said.length === 0 && !inYaml) return null
   return (
-    <span className="text-xs text-secondary">
-      {said.join(t("common.sep"))}
+    <div className="flex flex-col items-start text-xs text-secondary">
+      {said.map((line) => (
+        <span key={line}>{line}</span>
+      ))}
       {inYaml ? (
-        <>
-          {" "}
-          <Link
-            to="/projects/$project/objects"
-            params={{ project }}
-            search={{ object: objectKey(keyAddress(name)), view: "yaml" }}
-            className="underline underline-offset-2 hover:text-main"
-          >
-            {t("s3.keyYaml")}
-          </Link>
-        </>
+        <Link
+          to="/projects/$project/objects"
+          params={{ project }}
+          search={{ object: objectKey(keyAddress(name)), view: "yaml" }}
+          className="underline underline-offset-2 hover:text-main"
+        >
+          {t("s3.keyYaml")}
+        </Link>
       ) : null}
-    </span>
+    </div>
   )
 }
 

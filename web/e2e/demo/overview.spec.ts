@@ -221,8 +221,9 @@ test("a database whose disk is nearly full says so, and what to do", async ({ pa
     }),
   )
   await page.goto("/projects/shop/databases/postgresql/orders")
-  const disk = page.getByRole("tabpanel").locator("dt", { hasText: "Storage" }).locator("..")
-  await expect(disk).toContainText("When it is full")
+  const disk = page.getByRole("tabpanel").locator("dt", { hasText: "Space" }).locator("..")
+  // The size it asks for is no limit there, so the disk of the server is what fills.
+  await expect(disk).toContainText("The disk of vps-1 is")
   await disk.getByRole("button", { name: /used/ }).click()
   await expect(page).toHaveURL(/tab=settings/)
 })
@@ -274,7 +275,7 @@ test("several settings of a database are reviewed together", async ({ page }) =>
   const plan = page.getByRole("dialog")
   await expect(plan).toContainText("Maximum memory 512 MiB → 8 GiB")
   await expect(plan).toContainText("Order book")
-  await expect(plan).toContainText("it is unavailable while it restarts")
+  await expect(plan).toContainText("it is unavailable for a short time while it restarts")
   await plan.getByRole("button", { name: "Cancel" }).click()
   await main.getByRole("button", { name: "Discard" }).click()
   await expect(review).toHaveCount(0)

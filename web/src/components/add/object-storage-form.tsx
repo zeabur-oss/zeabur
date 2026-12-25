@@ -18,6 +18,7 @@ import { objectStorageLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { useTyped } from "@/lib/typed"
 import { nameProblem } from "@/model/databases"
+import { placeOf, survivesOne } from "@/model/disk"
 import { nameFromImage } from "@/model/image-service"
 import {
   bucketProblem,
@@ -25,7 +26,7 @@ import {
   newObjectStorage,
   pendingObjectStorage,
 } from "@/model/object-storage"
-import { chosenClass } from "@/model/storage"
+import { chosenClass, classNamed } from "@/model/storage"
 
 /** The form of a new object store and what is wrong with it. */
 function useNewObjectStorage(project: string) {
@@ -52,6 +53,7 @@ export function ObjectStorageForm({ project }: { project: string }) {
   const { form, set, bucket, setBucket, problems, templates } = useNewObjectStorage(project)
   const templateProblem = useTemplateProblem("objectStorage", templates)
   const storage = useStorage(project)
+  const copied = survivesOne(placeOf([], classNamed(storage, form.storageClass)))
   const connections = useNewConnections(project, pendingObjectStorage(form, project))
   const check = useCheck(Object.values(problems).some(Boolean) || !!connections.problem)
   const deployment = useDeployOf(
@@ -77,7 +79,7 @@ export function ObjectStorageForm({ project }: { project: string }) {
         { name: form.name, detail: t("deploy.storageOf", exact(form.storage, "bytes")) },
         ...(bucket ? [{ name: bucket, detail: t("s3.field.bucket") }] : []),
       ]}
-      notes={[t("s3.oneCopy")]}
+      notes={copied ? [] : [t("s3.oneCopy")]}
     >
       <TemplateProblem problem={templateProblem} name="SeaweedFS" />
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">

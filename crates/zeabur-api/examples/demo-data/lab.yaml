@@ -500,6 +500,10 @@ spec:
     - image: example
       name: mongo-rs0
   nodeName: vps-3
+  volumes:
+    - name: mongod-data
+      persistentVolumeClaim:
+        claimName: mongod-data-mongo-rs0-0
 status:
   containerStatuses:
     - image: example
@@ -714,6 +718,10 @@ spec:
   containers:
     - image: ghcr.io/cloudnative-pg/postgresql:17-standard-trixie
       name: postgres
+  volumes:
+    - name: pgdata
+      persistentVolumeClaim:
+        claimName: pg-1
 status:
   containerStatuses:
     - image: example
@@ -823,6 +831,10 @@ spec:
     - image: chrislusf/seaweedfs:4.48
       name: volume
   nodeName: vps-1
+  volumes:
+    - name: mount0
+      persistentVolumeClaim:
+        claimName: mount0-files-volume-0
 status:
   containerStatuses:
     - image: chrislusf/seaweedfs:4.48

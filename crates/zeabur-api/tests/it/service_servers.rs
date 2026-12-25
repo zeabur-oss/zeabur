@@ -142,6 +142,39 @@ mod tests {
         );
     }
 
+    /// CloudNativePG makes the pods of a database itself, without a StatefulSet.
+    #[tokio::test]
+    async fn a_volume_of_one_node_keeps_a_database_there() {
+        let cluster = cluster(&json!({}));
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "postgresql.cnpg.io",
+                "v1",
+                "clusters",
+                "Cluster",
+                true,
+            ));
+            s.dynamic.push(read(json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                "metadata": {"name": "orders", "namespace": "shop", "uid": "c"},
+                "spec": {"instances": 1}
+            })));
+            s.objects.get_mut("shop").unwrap().pods.push(read(json!({
+                "metadata": {"name": "orders-1", "namespace": "shop", "uid": "p-orders",
+                    "ownerReferences": [{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                        "name": "orders", "uid": "c", "controller": true}]},
+                "spec": {"nodeName": "vps-1", "containers": [{"name": "postgres", "image": "x"}],
+                    "volumes": [{"name": "pgdata",
+                                 "persistentVolumeClaim": {"claimName": "files"}}]},
+                "status": {"phase": "Running"}
+            })));
+        });
+        let path = "/api/v1/projects/shop/servers/clusters.postgresql.cnpg.io/orders";
+        let (status, body) = send(&app(&cluster), "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["dataOn"], "vps-1");
+    }
+
     #[tokio::test]
     async fn a_label_of_the_system_shows_only_where_the_service_uses_it() {
         let labels = |body: &Value| body["servers"][0]["labels"].clone();
