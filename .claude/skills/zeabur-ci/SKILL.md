@@ -13,8 +13,8 @@ test or the code rather than retrying.
 ## Jobs
 
 The jobs of `.github/workflows/ci.yml` and `.github/workflows/nightly.yml`, each `nix develop -c scripts/ci/<job>.sh`: `lint`
-(format, clippy, docs, cargo-deny, unsafe-report, levels, chart in a row), `test` and `ui` on every
-pull request; `no-ui`, `wording`, `cluster` (cluster tests, `zeaburctl doctor`,
+(format, clippy, docs, cargo-deny, unsafe-report, levels, chart in a row), `test`, `ui` and `demo` on
+every pull request; `no-ui`, `wording`, `cluster` (cluster tests, `zeaburctl doctor`,
 browser tests in local mode) and `e2e` (Zeabur and Zeabur Identity in a cluster,
 `scripts/e2e.sh`) only in the merge queue, nightly and by hand; `fuzz`, `canary` (Zeabur Proxy
 against VictoriaLogs, `scripts/e2e-proxy.sh`) and `e2e-full` (`scripts/e2e.sh` on the full profile) only

@@ -94,6 +94,22 @@ jobs:
       - name: Check web UI
         run: nix develop -c scripts/ci/ui.sh
 
+  demo:
+    name: Demo browser tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        with:
+          rust-cache: true
+      - name: Test the demo server in a browser
+        run: nix develop -c scripts/ci/demo.sh
+
   # desktop/, its own Cargo workspace, with the main workspace's rules (scripts/check-desktop.sh).
   desktop:
     name: Desktop app
@@ -285,6 +301,7 @@ jobs:
       - lint
       - test
       - ui
+      - demo
       - desktop
       - no-ui
       - cluster
