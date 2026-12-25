@@ -56,9 +56,13 @@ For services on the node that you didn't select, choose whether they **stay for 
 
 A service that Helm, Argo CD, or Flux manages can't be selected here, because the tool would write its settings back. Add the toleration below to its chart or Git repository instead.
 
-Zeabur OSS writes the taint `dedicated=<node>:NoSchedule` on the node, or `NoExecute` for **move out now**, and a matching toleration on each selected service. If another tool already uses a taint on the node, such as `nvidia.com/gpu`, set it under **Advanced settings**. Selected services can then use every node with that taint.
+Zeabur OSS writes the taint `dedicated=<node>:NoSchedule` on the node, or `NoExecute` for **move out now**, and a matching toleration on each selected service.
 
-When you select **All services** again, Zeabur OSS removes only the taint. The tolerations stay on the services, so nothing restarts.
+Zeabur OSS never changes the taints that other tools set, such as `nvidia.com/gpu`; the drawer lists them. A selected service gets a toleration for those too, so it can also run on other nodes with the same taint.
+
+When you select **All services** again, Zeabur OSS removes only its own taint. The tolerations stay on the services, so nothing restarts. If another tool's taint is still on the node, only services that tolerate it can start there.
+
+If someone already set another `dedicated` taint on the node with the same effect, remove it with kubectl before you reserve the node here.
 
 ## Label a node
 

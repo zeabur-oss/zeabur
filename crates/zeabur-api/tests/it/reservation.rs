@@ -198,7 +198,7 @@ mod tests {
     #[tokio::test]
     async fn an_open_node_lists_what_a_person_can_choose() {
         let body = get(&app(&cluster())).await;
-        assert_eq!(body.get("taint"), None, "{body}");
+        assert_eq!(body["reserved"], false, "{body}");
         assert_eq!(with(&body, "here"), ["api", "chart", "web", "orders"]);
         assert_eq!(with(&body, "allowed"), Vec::<&str>::new());
         let fixed = |name: &str| {
@@ -243,10 +243,8 @@ mod tests {
         );
 
         let body = get(&app).await;
-        assert_eq!(
-            body["taint"],
-            json!({"key": "dedicated", "value": "vps-3", "now": false, "own": true})
-        );
+        assert_eq!(body["reserved"], true);
+        assert_eq!(body["now"], false);
         assert_eq!(with(&body, "allowed"), ["api", "orders"]);
         let again = self::plan(&app, request).await;
         assert_eq!(
@@ -380,30 +378,66 @@ mod tests {
         assert_eq!(taints(&cluster), Value::Null);
     }
 
+    /// vps-3 with `taints` that someone else set.
+    fn with_taints(cluster: MemoryCluster, taints: Value) -> MemoryCluster {
+        cluster.update(|s| s.nodes[1].spec.as_mut().unwrap().taints = Some(read(taints)));
+        cluster
+    }
+
     #[tokio::test]
-    async fn the_taint_of_another_tool_is_used_and_the_rest_are_kept() {
-        let cluster = cluster();
-        cluster.update(|s| {
-            s.nodes[1].spec.as_mut().unwrap().taints = Some(read(json!([
-                {"key": "spot", "value": "true", "effect": "PreferNoSchedule"},
-                {"key": "nvidia.com/gpu", "value": "present", "effect": "NoSchedule"}
-            ])));
-        });
+    async fn the_taints_of_other_tools_stay_and_the_chosen_services_get_past_them() {
+        let theirs = json!([
+            {"key": "spot", "value": "true", "effect": "PreferNoSchedule"},
+            {"key": "nvidia.com/gpu", "value": "present", "effect": "NoSchedule"},
+            {"key": "disk", "value": "ssd", "effect": "NoSchedule"}
+        ]);
+        let cluster = with_taints(cluster(), theirs.clone());
         let app = app(&cluster);
         let body = get(&app).await;
-        assert_eq!(body["taint"]["key"], "nvidia.com/gpu");
-        assert_eq!(body["taint"]["own"], false);
-        assert_eq!(body["others"][0]["key"], "spot");
+        assert_eq!(
+            body["reserved"], false,
+            "another tool's taint is not a reservation"
+        );
+        assert_eq!(body["limited"], true);
+        assert_eq!(body["others"], theirs);
 
-        let mark = json!({"key": "nvidia.com/gpu", "value": "present"});
-        let request = json!({"type": "chosen", "services": [service("Deployment", "api")],
-                             "taint": mark});
-        assert_eq!(written(&reserve(&app, request).await), ["Deployment/api"]);
-        assert_eq!(with(&get(&app).await, "allowed"), ["api"]);
+        let api = service("Deployment", "api");
+        let request = json!({"type": "chosen", "services": [api]});
+        let plan = reserve(&app, request).await;
+        assert_eq!(written(&plan), ["Deployment/api", "Node/vps-3"]);
+        let body = get(&app).await;
+        assert_eq!(body["reserved"], true);
+        assert_eq!(body["others"], theirs);
+        assert_eq!(with(&body, "allowed"), ["api"]);
 
         reserve(&app, json!({"type": "all"})).await;
-        assert_eq!(taints(&cluster)[0]["key"], "spot");
-        assert_eq!(taints(&cluster).get(1), None);
+        assert_eq!(taints(&cluster), theirs);
+        assert_eq!(get(&app).await["limited"], true);
+    }
+
+    #[tokio::test]
+    async fn a_preference_limits_nothing() {
+        let soft = json!([{"key": "spot", "value": "true", "effect": "PreferNoSchedule"}]);
+        let body = get(&app(&with_taints(cluster(), soft.clone()))).await;
+        assert_eq!(body["limited"], false);
+        assert_eq!(body["others"], soft);
+    }
+
+    #[tokio::test]
+    async fn a_node_someone_dedicated_with_kubectl_is_not_taken_over() {
+        let theirs = json!([{"key": "dedicated", "value": "team", "effect": "NoSchedule"}]);
+        let cluster = with_taints(cluster(), theirs.clone());
+        let app = app(&cluster);
+        let path = format!("{NODE}/reservation/plan");
+        let request = json!({"type": "chosen", "services": []});
+        let (status, body) = send(&app, "POST", &path, Some(&request)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(
+            body["detail"].as_str().unwrap().contains("dedicated=team"),
+            "{body}"
+        );
+        reserve(&app, json!({"type": "all"})).await;
+        assert_eq!(taints(&cluster), theirs);
     }
 
     #[tokio::test]
@@ -423,7 +457,7 @@ mod tests {
     /// Its toleration covers the taint only while the others stay for now.
     #[tokio::test]
     async fn a_service_of_another_tool_follows_its_own_tolerations() {
-        let tolerations = json!([{"key": "gpu", "value": "a", "effect": "NoSchedule"}]);
+        let tolerations = json!([{"key": "dedicated", "value": "vps-3", "effect": "NoSchedule"}]);
         let cluster = cluster_with(|shop| {
             let chart = shop.deployments.iter_mut();
             for chart in chart.filter(|d| d.metadata.name.as_deref() == Some("chart")) {
@@ -432,10 +466,7 @@ mod tests {
             }
         });
         let app = app(&cluster);
-        let chosen = |now: bool| {
-            json!({"type": "chosen", "services": [], "now": now,
-                   "taint": {"key": "gpu", "value": "a"}})
-        };
+        let chosen = |now: bool| json!({"type": "chosen", "services": [], "now": now});
         let chart = service("Deployment", "chart");
         let here = reserve(&app, chosen(false)).await;
         assert_eq!(here["stillAllowed"], json!([chart]));

@@ -1,9 +1,9 @@
 //! Reserving a node for chosen services: a taint on the node, and a toleration on each service that
 //! may use it [dedicated-nodes].
 //!
-//! The taint is `dedicated=<node>`, or one another tool uses already, such as `nvidia.com/gpu`.
-//! Other taints of the node stay, and a chosen service gets a toleration for each that would keep
-//! it off.
+//! The taint is `dedicated=<node>`. It is the only one Zeabur adds or removes: those of other
+//! tools, such as `nvidia.com/gpu`, stay, and a chosen service gets a toleration for each that
+//! would keep it off.
 //!
 //! [dedicated-nodes]: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#example-use-cases
 
@@ -35,36 +35,28 @@ pub fn own_taint(name: &str, uid: &str) -> Taint {
     }
 }
 
-/// Whether two taints have the same key and value, whatever their effects.
+/// Whether `taint` reserves the node: it is `own`, with an effect that keeps pods off.
 #[must_use]
-pub fn same_mark(a: &Taint, b: &Taint) -> bool {
-    let value = |t: &Taint| t.value.clone().unwrap_or_default();
-    a.key == b.key && value(a) == value(b)
+pub fn reserves(taint: &Taint, own: &Taint) -> bool {
+    restricts(taint) && taint.key == own.key && taint.value == own.value
 }
 
-/// The taint of `taints` that reserves the node: `own` when it is there, else the first that
-/// restricts, the control plane's last.
+/// `taints` with the node reserved by `own` with `effect`, or not reserved without one.
 #[must_use]
-pub fn reserving<'a>(taints: &'a [Taint], own: &Taint) -> Option<&'a Taint> {
-    taints.iter().filter(|t| restricts(t)).min_by_key(|t| {
-        (
-            !same_mark(t, own),
-            t.key.starts_with("node-role.kubernetes.io/"),
-        )
-    })
-}
-
-/// `taints` with `wanted` in place of `current`. Those `wanted` replaces by key and effect go too,
-/// since a node has one taint of a key and effect.
-#[must_use]
-pub fn with_taint(taints: &[Taint], current: Option<&Taint>, wanted: Option<&Taint>) -> Vec<Taint> {
+pub fn with_reservation(taints: &[Taint], own: &Taint, effect: Option<&str>) -> Vec<Taint> {
     let mut out: Vec<Taint> = taints
         .iter()
-        .filter(|t| current != Some(*t))
-        .filter(|t| wanted.is_none_or(|w| (&w.key, &w.effect) != (&t.key, &t.effect)))
+        .filter(|t| !reserves(t, own) || effect == Some(t.effect.as_str()))
         .cloned()
         .collect();
-    out.extend(wanted.cloned());
+    if let Some(effect) = effect
+        && !out.iter().any(|t| reserves(t, own))
+    {
+        out.push(Taint {
+            effect: effect.to_owned(),
+            ..own.clone()
+        });
+    }
     out
 }
 
@@ -259,16 +251,21 @@ mod tests {
     }
 
     #[test]
-    fn the_taint_zeabur_wrote_reserves_the_node_before_any_other() {
+    fn only_the_taint_zeabur_wrote_changes() {
         let own = own_taint("vps-3", "u");
         let role = taint("node-role.kubernetes.io/control-plane", "", "NoSchedule");
         let gpu = taint("nvidia.com/gpu", "present", "NoSchedule");
-        let soft = taint("spot", "true", "PreferNoSchedule");
-        let all = [soft, role.clone(), gpu.clone(), own.clone()];
-        assert_eq!(reserving(&all, &own), Some(&own));
-        assert_eq!(reserving(&all[..3], &own), Some(&gpu));
-        assert_eq!(reserving(&all[..2], &own), Some(&role));
-        assert_eq!(reserving(&all[..1], &own), None);
+        let team = taint("dedicated", "team", "NoExecute");
+        let others = [role, gpu.clone(), team];
+        assert_eq!(with_reservation(&others, &own, None), others);
+
+        let before = [own.clone(), gpu.clone()];
+        assert_eq!(
+            with_reservation(&before, &own, Some("NoSchedule")),
+            before,
+            "a node already reserved so keeps the order of its taints"
+        );
+        assert_eq!(with_reservation(&before, &own, None), [gpu]);
     }
 
     #[test]
@@ -278,12 +275,12 @@ mod tests {
         let node = json!({"metadata": {"uid": "u"}, "spec": {"podCIDR": "10.0.0.0/24",
                           "taints": [soft]}});
         let read = std::slice::from_ref(&soft);
-        let reserved = with_taint(read, None, Some(&own));
+        let reserved = with_reservation(read, &own, Some("NoSchedule"));
         let patched = apply_patch(&node, &taint_node(&node, &reserved).unwrap()).unwrap();
         assert_eq!(patched["spec"]["taints"], json!([soft, own]));
         assert_eq!(patched["spec"]["podCIDR"], "10.0.0.0/24");
 
-        let open = with_taint(&reserved, Some(&own), None);
+        let open = with_reservation(&reserved, &own, None);
         let back = apply_patch(&patched, &taint_node(&patched, &open).unwrap()).unwrap();
         assert_eq!(back, node);
         assert_eq!(taint_node(&node, read), None, "nothing to write");
@@ -297,7 +294,7 @@ mod tests {
             ..own.clone()
         };
         assert_eq!(
-            with_taint(std::slice::from_ref(&own), Some(&own), Some(&now)),
+            with_reservation(std::slice::from_ref(&own), &own, Some("NoExecute")),
             [now]
         );
     }

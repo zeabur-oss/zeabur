@@ -13286,30 +13286,21 @@ export type ReservationService = {
 }
 
 /**
- * The taint that reserves a node.
- */
-export type ReservationTaint = {
-  /** Its key. */
-  key: string
-  /** It also evicts running pods that do not tolerate it (`NoExecute`). */
-  now: boolean
-  /** It is the one Zeabur derives from the node's name. */
-  own: boolean
-  /** Its value; may be empty. */
-  value: string
-}
-
-/**
  * Who can use a node.
  */
 export type Reservation = {
   /** `cluster/nodes/<node>/reservation`. */
   id: string
-  /** The other taints someone set. A plan keeps them. */
+  /** One of `others` keeps off the services that do not tolerate it, reserved or not. */
+  limited: boolean
+  /** The reservation also evicts running pods of the other services. */
+  now: boolean
+  /** The taints someone else set. A plan keeps them. */
   others: Taint[]
+  /** Only the services that are `allowed` may use the node. */
+  reserved: boolean
   /** The services of every project, those on the node first. */
   services: ReservationService[]
-  taint?: ReservationTaint | null
 }
 
 /**
@@ -13328,16 +13319,6 @@ export type ReservationEffect = {
   stops: boolean
   /** The service. */
   workload: NodeWorkload
-}
-
-/**
- * The key and value of a taint.
- */
-export type ReservationMark = {
-  /** Its key, such as `nvidia.com/gpu`. */
-  key: string
-  /** Its value; may be empty. */
-  value?: string
 }
 
 /**
@@ -13379,7 +13360,6 @@ export type ReservationRequest =
       now?: boolean
       /** The services. */
       services: NodeWorkload[]
-      taint?: ReservationMark | null
       type: "chosen"
     }
 

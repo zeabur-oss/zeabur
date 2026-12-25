@@ -63,7 +63,7 @@ fn is_word(text: &str) -> bool {
 /// # Errors
 ///
 /// `400` naming the key or the value.
-pub(super) fn checked(key: &str, value: &str) -> Result<(), ApiError> {
+fn checked(key: &str, value: &str) -> Result<(), ApiError> {
     let is_key = key.split_once('/').map_or_else(
         || is_word(key),
         |(domain, name)| is_dns_subdomain(domain) && is_word(name),

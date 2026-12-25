@@ -56,9 +56,13 @@ etcd 需要過半數負責管理叢集的伺服器才能運作。要在少一台
 
 由 Helm、Argo CD 或 Flux 管理的服務無法在這裡勾選，因為這些工具會把設定改回去。請改在 chart 或 Git 儲存庫加入下面的 toleration。
 
-Zeabur 開源版會在節點上加入 taint `dedicated=<node>:NoSchedule`，選「立即移走」時則是 `NoExecute`，並在每個勾選的服務加入對應的 toleration。如果節點上已經有其他工具使用的 taint，例如 `nvidia.com/gpu`，可以在「進階設定」填入。這時勾選的服務也能使用其他有相同 taint 的節點。
+Zeabur 開源版會在節點上加入 taint `dedicated=<node>:NoSchedule`，選「立即移走」時則是 `NoExecute`，並在每個勾選的服務加入對應的 toleration。
 
-改回「所有服務」時，Zeabur 開源版只會移除 taint。服務上的 toleration 會留著，所以不需要重新啟動服務。
+其他工具設定的 taint，例如 `nvidia.com/gpu`，Zeabur 開源版不會更動，只會列在畫面上。勾選的服務也會加入這些 taint 的 toleration，所以也能在其他有相同 taint 的節點上執行。
+
+改回「所有服務」時，Zeabur 開源版只會移除自己加入的 taint。服務上的 toleration 會留著，所以不需要重新啟動服務。如果節點上還有其他工具的 taint，只有設定了對應 toleration 的服務才能在這裡啟動。
+
+如果有人已經在節點上設定了效果相同的另一個 `dedicated` taint，請先用 kubectl 移除，再到這裡保留節點。
 
 ## 為節點加上標籤
 

@@ -1,8 +1,5 @@
 // The fields of the form that says who can use a server.
-import { useState } from "react"
-
 import type { Schemas } from "@/api/client"
-import { FormField, TrimmedInput } from "@/components/form-field"
 import { FoldedRows, Sheet } from "@/components/section"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
@@ -13,12 +10,9 @@ import {
   listed,
   tick,
   unticked,
-  validKey,
-  validValue,
   workloadKey,
   type ReservationForm,
 } from "@/model/reservation"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
   Combobox,
@@ -37,12 +31,10 @@ interface FormProps {
 }
 
 export function ReserveFields({
-  services,
-  others,
+  now: { services, others, limited },
   form,
-  tried,
   onChange,
-}: FormProps & { services: Service[]; others: Schemas.Taint[]; tried: boolean }) {
+}: FormProps & { now: Schemas.Reservation }) {
   const t = useT()
   return (
     <>
@@ -66,8 +58,15 @@ export function ReserveFields({
             now={form.now}
             onChange={(now) => onChange({ ...form, now })}
           />
-          <Advanced others={others} form={form} tried={tried} onChange={onChange} />
         </>
+      ) : null}
+      {others.length > 0 ? (
+        <div className="flex flex-col gap-1 type-meta text-secondary">
+          <p className="text-pretty">{t(limited ? "reserve.limited.hint" : "reserve.others")}</p>
+          <p className="type-mono wrap-anywhere" translate="no">
+            {others.map(taintText).join(", ")}
+          </p>
+        </div>
       ) : null}
     </>
   )
@@ -227,98 +226,3 @@ function Unticked({
 
 const taintText = ({ key, value, effect }: Schemas.Taint) =>
   `${key}${value ? `=${value}` : ""}:${effect}`
-
-/** The taint itself, for a server where another tool already uses one. */
-function Advanced({
-  others,
-  form: { mark, ...form },
-  tried,
-  onChange,
-}: FormProps & { others: Schemas.Taint[]; tried: boolean }) {
-  const t = useT()
-  const [open, setOpen] = useState(mark !== undefined || others.length > 0)
-  const set = (next: ReservationForm["mark"]) => onChange({ ...form, mark: next })
-  if (!open)
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="-ml-2 self-start"
-        onClick={() => setOpen(true)}
-      >
-        {t("reserve.advanced")}
-      </Button>
-    )
-  return (
-    <section aria-label={t("reserve.advanced")} className="flex flex-col gap-3">
-      <div className="flex min-h-8 items-center justify-between gap-3">
-        <h3 className="text-sm font-medium text-main">{t("reserve.advanced")}</h3>
-        {mark ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => set(undefined)}>
-            {t("reserve.taint.auto")}
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => set({ key: "", value: "" })}
-          >
-            {t("reserve.taint.custom")}
-          </Button>
-        )}
-      </div>
-      {mark ? <Mark mark={mark} tried={tried} onChange={set} /> : null}
-      {others.length > 0 ? (
-        <div className="flex flex-col gap-1 type-meta text-secondary">
-          <p>{t("reserve.taint.others")}</p>
-          <p className="type-mono wrap-anywhere" translate="no">
-            {others.map(taintText).join(", ")}
-          </p>
-        </div>
-      ) : null}
-    </section>
-  )
-}
-
-function Mark({
-  mark,
-  tried,
-  onChange,
-}: {
-  mark: NonNullable<ReservationForm["mark"]>
-  tried: boolean
-  onChange: (mark: ReservationForm["mark"]) => void
-}) {
-  const t = useT()
-  const badKey = (tried || mark.key !== "") && !validKey(mark.key)
-  const badValue = !validValue(mark.value)
-  const field = { mono: true, size: "sm", autoComplete: "off", spellCheck: false } as const
-  return (
-    <>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label={t("reserve.taint.key")} errors={badKey ? [t("labels.problem.key")] : []}>
-          <TrimmedInput
-            {...field}
-            placeholder="nvidia.com/gpu"
-            value={mark.key}
-            onValue={(key) => onChange({ ...mark, key })}
-          />
-        </FormField>
-        <FormField
-          label={t("reserve.taint.value")}
-          errors={badValue ? [t("labels.problem.value")] : []}
-        >
-          <TrimmedInput
-            {...field}
-            placeholder="present"
-            value={mark.value}
-            onValue={(value) => onChange({ ...mark, value })}
-          />
-        </FormField>
-      </div>
-      <p className="type-meta text-pretty text-secondary">{t("reserve.taint.hint")}</p>
-    </>
-  )
-}

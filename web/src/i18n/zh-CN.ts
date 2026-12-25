@@ -426,16 +426,14 @@ export const zhCN: Messages = {
   "reserve.stay.hint": "下次更换副本时，才会移到其他服务器",
   "reserve.now": "立即移走",
   "reserve.now.hint": "会立即停止，再到有空间的其他服务器启动",
-  "reserve.advanced": "高级设置",
-  "reserve.taint.custom": "使用其他污点",
-  "reserve.taint.auto": "改回自动处理",
-  "reserve.taint.key": "污点名称",
-  "reserve.taint.value": "值（可选）",
-  "reserve.taint.hint":
-    "这台已经有其他工具使用的污点（taint）时才需要，例如 GPU 服务器的 nvidia.com/gpu。勾选的服务也能使用其他有相同污点的服务器。",
-  "reserve.taint.others": "这台还有其他污点（taint），会保持不变：",
+  "reserve.limited": "其他工具限制了可以使用的服务",
+  "reserve.limited.hint":
+    "其他工具也限制了这台服务器，Zeabur 不会改动这些设置。勾选的服务不受这些限制；选择“所有服务”时，只有自身设置允许的服务才能在这台启动。",
+  "reserve.others": "其他工具在这台设置了偏好，Zeabur 不会改动这些设置。",
   "reserve.open": (node) =>
     `所有服务都可以使用 ${node}。这项更改不会重启任何服务，之后有空间就会放入新的副本。`,
+  "reserve.open.limited": (node) =>
+    `${node} 不再保留给指定的服务，也不会重启任何服务。其他工具的限制还在，只有自身设置允许的服务才能在这台启动。`,
   "reserve.quiet": (node) => `不会影响运行中的服务，之后未勾选的服务无法在 ${node} 启动。`,
   "reserve.lost": (n) => `${n} 个副本会永久移除`,
   "reserve.lost.why": "这些副本不属于任何服务，移除后不会重新启动。",

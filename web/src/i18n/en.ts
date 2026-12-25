@@ -464,16 +464,15 @@ export const en = {
   "reserve.stay.hint": "They move to other servers the next time their replicas are replaced.",
   "reserve.now": "Move out now",
   "reserve.now.hint": "They stop here at once and start on other servers with room.",
-  "reserve.advanced": "Advanced settings",
-  "reserve.taint.custom": "Use another taint",
-  "reserve.taint.auto": "Back to automatic",
-  "reserve.taint.key": "Taint name",
-  "reserve.taint.value": "Value (optional)",
-  "reserve.taint.hint":
-    "Needed only when another tool already uses a taint here, such as nvidia.com/gpu on a GPU server. The chosen services can then use every server that has the same taint.",
-  "reserve.taint.others": "Other taints on this server, which stay as they are:",
+  "reserve.limited": "Another tool limits which services can use it",
+  "reserve.limited.hint":
+    "Another tool also limits this server, and Zeabur leaves these settings as they are. Services you choose are allowed past them. With “All services”, only services that already allow them can start here.",
+  "reserve.others":
+    "Another tool set these preferences on this server. Zeabur leaves them as they are.",
   "reserve.open": (node: string) =>
     `Every service can use ${node}. Nothing restarts, and new replicas start there when there is room.`,
+  "reserve.open.limited": (node: string) =>
+    `The reservation of ${node} is removed, and nothing restarts. Another tool still limits which services can start there.`,
   "reserve.quiet": (node: string) =>
     `No running service is affected. Services you did not choose cannot start on ${node}.`,
   "reserve.lost": (n: number) =>

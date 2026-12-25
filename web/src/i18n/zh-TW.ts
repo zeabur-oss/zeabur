@@ -427,16 +427,14 @@ export const zhTW: Messages = {
   "reserve.stay.hint": "下次更換副本時，才會移到其他伺服器",
   "reserve.now": "立即移走",
   "reserve.now.hint": "會立即停止，再到有空間的其他伺服器啟動",
-  "reserve.advanced": "進階設定",
-  "reserve.taint.custom": "使用其他 taint",
-  "reserve.taint.auto": "改回自動處理",
-  "reserve.taint.key": "taint 名稱",
-  "reserve.taint.value": "值（選填）",
-  "reserve.taint.hint":
-    "這台已經有其他工具使用的 taint 時才需要，例如 GPU 伺服器的 nvidia.com/gpu。勾選的服務也能使用其他有相同 taint 的伺服器。",
-  "reserve.taint.others": "這台還有其他 taint，會維持不變：",
+  "reserve.limited": "其他工具限制了可以使用的服務",
+  "reserve.limited.hint":
+    "其他工具也限制了這台伺服器，Zeabur 不會更動這些設定。勾選的服務不受這些限制；選「所有服務」時，只有本身設定允許的服務才能在這台啟動。",
+  "reserve.others": "其他工具在這台設定了偏好，Zeabur 不會更動這些設定。",
   "reserve.open": (node) =>
     `所有服務都可以使用 ${node}。這項變更不會重新啟動任何服務，之後有空間就會放入新的副本。`,
+  "reserve.open.limited": (node) =>
+    `${node} 不再保留給指定的服務，也不會重新啟動任何服務。其他工具的限制還在，只有本身設定允許的服務才能在這台啟動。`,
   "reserve.quiet": (node) => `不會影響執行中的服務，之後未勾選的服務無法在 ${node} 啟動。`,
   "reserve.lost": (n) => `${n} 個副本會永久移除`,
   "reserve.lost.why": "這些副本不屬於任何服務，移除後不會重新啟動。",

@@ -15,19 +15,16 @@ export interface ReservationForm {
   added: ReadonlySet<string>
   /** The replicas of the others leave at once. */
   now: boolean
-  /** A taint of the person's own; absent for the one Zeabur names after the server. */
-  mark: { key: string; value: string } | undefined
 }
 
 /** The form as the server is now. One that is open starts with what runs on it ticked. */
-export function reservationForm({ taint, services }: Schemas.Reservation): ReservationForm {
-  const ticked = services.filter((s) => s.allowed || (!taint && s.here && !s.fixed))
+export function reservationForm({ reserved, now, services }: Schemas.Reservation): ReservationForm {
+  const ticked = services.filter((s) => s.allowed || (!reserved && s.here && !s.fixed))
   return {
-    who: taint ? "chosen" : "all",
+    who: reserved ? "chosen" : "all",
     ticked: new Set(ticked.map((s) => workloadKey(s.workload))),
     added: new Set(),
-    now: taint?.now ?? false,
-    mark: taint && !taint.own ? { key: taint.key, value: taint.value } : undefined,
+    now,
   }
 }
 
@@ -77,7 +74,6 @@ export function reservationRequest(
     type: "chosen",
     services: services.filter((s) => !s.fixed && isTicked(s, form)).map((s) => s.workload),
     now: form.now,
-    taint: form.mark,
   }
 }
 
@@ -86,7 +82,7 @@ export const isChanged = (now: Schemas.Reservation, form: ReservationForm) =>
   JSON.stringify(reservationRequest(now.services, form)) !==
   JSON.stringify(reservationRequest(now.services, reservationForm(now)))
 
-/** What a label or a taint may be called, and its value, as Kubernetes accepts them. */
+/** What a label may be called, and its value, as Kubernetes accepts them. */
 const WORD = /^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$/
 const DOMAIN = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/
 
@@ -97,10 +93,7 @@ export function validKey(key: string): boolean {
   return domain.length <= 253 && DOMAIN.test(domain) && WORD.test(key.slice(slash + 1))
 }
 
-export const validValue = (value: string) => value === "" || WORD.test(value)
-
-export const validForm = ({ who, mark }: ReservationForm) =>
-  who === "all" || !mark || (validKey(mark.key) && validValue(mark.value))
+const validValue = (value: string) => value === "" || WORD.test(value)
 
 export const labelText = (key: string, value: string) => (value ? `${key}=${value}` : key)
 

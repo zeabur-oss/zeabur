@@ -16,7 +16,6 @@ import {
   isChanged,
   reservationForm,
   reservationRequest,
-  validForm,
   workloadName,
   type ReservationForm,
 } from "@/model/reservation"
@@ -56,14 +55,16 @@ function Reserve({
   const [now] = useState(data)
   const [form, setForm] = useState<ReservationForm>(() => reservationForm(now))
   const [asked, setAsked] = useState<Schemas.ReservationRequest>()
-  const [tried, setTried] = useState(false)
-  const review = () => {
-    if (!validForm(form)) return setTried(true)
-    setAsked(reservationRequest(now.services, form))
-  }
+  const review = () => setAsked(reservationRequest(now.services, form))
   if (asked)
     return (
-      <Review node={node} request={asked} onBack={() => setAsked(undefined)} onClose={onClose} />
+      <Review
+        node={node}
+        limited={now.limited}
+        request={asked}
+        onBack={() => setAsked(undefined)}
+        onClose={onClose}
+      />
     )
   return (
     <FormDrawer
@@ -74,13 +75,7 @@ function Reserve({
       }
     >
       <ReviewForm onReview={review}>
-        <ReserveFields
-          services={now.services}
-          others={now.others}
-          form={form}
-          tried={tried}
-          onChange={setForm}
-        />
+        <ReserveFields now={now} form={form} onChange={setForm} />
       </ReviewForm>
     </FormDrawer>
   )
@@ -88,11 +83,13 @@ function Reserve({
 
 function Review({
   node,
+  limited,
   request,
   onBack,
   onClose,
 }: {
   node: string
+  limited: boolean
   request: Schemas.ReservationRequest
   onBack: () => void
   onClose: () => void
@@ -135,7 +132,9 @@ function Review({
         ) : (
           <PlanDiffs
             writes={plan.data.writes}
-            describe={<Consequences node={node} request={request} plan={plan.data} />}
+            describe={
+              <Consequences node={node} limited={limited} request={request} plan={plan.data} />
+            }
           />
         )}
         {apply.isError ? <Problem error={apply.error} /> : null}
@@ -147,15 +146,20 @@ function Review({
 /** Each service once: under a stop when it stops, else under what happens to its replicas. */
 function Consequences({
   node,
+  limited,
   request,
   plan: { replaced, leaving, lost, stillAllowed, staying, system },
 }: {
   node: string
+  limited: boolean
   request: Schemas.ReservationRequest
   plan: Schemas.ReservationPlan
 }) {
   const t = useT()
-  if (request.type === "all") return <p className="text-pretty">{t("reserve.open", node)}</p>
+  if (request.type === "all")
+    return (
+      <p className="text-pretty">{t(limited ? "reserve.open.limited" : "reserve.open", node)}</p>
+    )
   const stops = [...replaced, ...leaving].filter((effect) => effect.stops)
   const names = (effects: Schemas.ReservationEffect[]) => effects.map((e) => e.workload)
   const steady = (effects: Schemas.ReservationEffect[]) => names(effects.filter((e) => !e.stops))

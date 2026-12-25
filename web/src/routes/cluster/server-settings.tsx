@@ -64,12 +64,13 @@ export function ServerSettings({ node, servers }: { node: NodeView; servers: Nod
 
 const NAMES_SHOWN = 4
 
-/** The services a reserved server is for. Which ones is read only for such a server. */
+/** Who can use the server. What is behind a limit is read only for a server that has one. */
 function Who({ node }: { node: NodeView }) {
   const t = useT()
   const { data } = useQuery({ ...reservationQuery(node.name), enabled: node.restricted })
   if (!node.restricted) return t("reserve.all")
   if (!data) return t("node.restricted")
+  if (!data.reserved) return t("reserve.limited")
   const names = data.services.filter((s) => s.allowed).map((s) => s.workload.name)
   if (names.length === 0) return t("reserve.nobody")
   const more = names.length - NAMES_SHOWN

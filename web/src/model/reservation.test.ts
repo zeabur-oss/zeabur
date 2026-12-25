@@ -14,7 +14,6 @@ import {
   reservationRequest,
   tick,
   unticked,
-  validForm,
   validKey,
 } from "@/model/reservation"
 
@@ -32,12 +31,15 @@ const helm = { type: "tool", tool: "Helm" } as const
 
 const reservation = (
   services: Schemas.ReservationService[],
-  taint?: Schemas.ReservationTaint,
+  state: Partial<Schemas.Reservation> = {},
 ): Schemas.Reservation => ({
   id: "cluster/nodes/vps-3/reservation",
+  reserved: false,
+  now: false,
+  limited: false,
   services,
   others: [],
-  taint,
+  ...state,
 })
 
 const names = (services: Schemas.ReservationService[]) => services.map((s) => s.workload.name)
@@ -57,30 +59,23 @@ describe("who can use a server", () => {
       type: "chosen",
       services: [{ namespace: "shop", kind: "Deployment", name: "api" }],
       now: false,
-      taint: undefined,
     })
   })
 
-  it("starts with the permitted services of a reserved one, and keeps another tool's taint", () => {
-    const taint = { key: "nvidia.com/gpu", value: "present", now: true, own: false }
-    const data = reservation(
-      [service("api", { allowed: true }), service("web", { here: true })],
-      taint,
-    )
-    const form = reservationForm(data)
-    expect(form).toMatchObject({
-      who: "chosen",
+  it("starts with the permitted services of a reserved one", () => {
+    const data = reservation([service("api", { allowed: true }), service("web", { here: true })], {
+      reserved: true,
       now: true,
-      mark: { key: "nvidia.com/gpu", value: "present" },
     })
+    const form = reservationForm(data)
+    expect(form).toMatchObject({ who: "chosen", now: true })
     expect(names(unticked(data.services, form))).toStrictEqual(["web"])
   })
 
   it("lists the permitted services first, and has nothing to review until one changes", () => {
-    const taint = { key: "dedicated", value: "vps-3", now: false, own: true }
     const data = reservation(
       [service("api", { here: true }), service("web", { here: true, allowed: true })],
-      taint,
+      { reserved: true },
     )
     const form = reservationForm(data)
     expect(names(listed(data.services, form))).toStrictEqual(["web", "api"])
@@ -100,24 +95,15 @@ describe("who can use a server", () => {
     expect(reservationRequest(services, { ...form, who: "all" })).toStrictEqual({ type: "all" })
   })
 
-  it("shows what another tool writes as it is, and never asks for it", () => {
-    const taint = { key: "gpu", value: "a", now: false, own: false }
-    const services = [service("chart", { allowed: true, fixed: helm }), service("web")]
-    const form = reservationForm(reservation(services, taint))
-    expect(names(services.filter((s) => isTicked(s, form)))).toStrictEqual(["chart"])
-    expect(reservationRequest(services, form)).toMatchObject({ services: [] })
+  it("shows a server only another tool limits as open", () => {
+    expect(reservationForm(reservation([], { limited: true })).who).toBe("all")
   })
 
-  it("refuses a taint Kubernetes refuses, only while it is used", () => {
-    const form = {
-      ...reservationForm(reservation([])),
-      who: "chosen" as const,
-      mark: { key: "", value: "" },
-    }
-    expect(validForm(form)).toBe(false)
-    expect(validForm({ ...form, who: "all" })).toBe(true)
-    expect(validForm({ ...form, mark: { key: "nvidia.com/gpu", value: "present" } })).toBe(true)
-    expect(validForm({ ...form, mark: { key: "gpu", value: "a b" } })).toBe(false)
+  it("shows what another tool writes as it is, and never asks for it", () => {
+    const services = [service("chart", { allowed: true, fixed: helm }), service("web")]
+    const form = reservationForm(reservation(services, { reserved: true }))
+    expect(names(services.filter((s) => isTicked(s, form)))).toStrictEqual(["chart"])
+    expect(reservationRequest(services, form)).toMatchObject({ services: [] })
   })
 })
 
