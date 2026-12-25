@@ -266,7 +266,7 @@ fn version(template: &Template, image: &str) -> (String, bool) {
         .map_or("", |(_, tag)| tag);
     let names = |version: &str| {
         tag.strip_prefix(version)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']))
     };
     // The version input of MariaDB and MongoDB is a pinned image.
     let choices = input(template, "version")
@@ -331,7 +331,7 @@ impl Target {
         } = self;
         let store = matches!(self.counterpart, Counterpart::ObjectStorage);
         Some(match part {
-            Part::Url => self.url(name),
+            Part::Url => self.url(name, &variable.value),
             Part::Host => {
                 // The value's own port, which a pooler in the file can differ in; the gateway of
                 // object storage has one port.
@@ -370,15 +370,37 @@ impl Target {
         }
     }
 
-    /// The connection URL as the variable `name`: PostgreSQL's from its Secret; for the others,
-    /// the password before the URL that reads it.
-    fn url(&self, name: &str) -> Vec<ServiceVariable> {
+    /// The connection URL as the variable `name`, in place of `written`: PostgreSQL's from its
+    /// Secret; for the others, the password before the URL that reads it. It keeps the number of
+    /// a Redis database, and the options. MongoDB's options are the operator's, because those
+    /// written name the file's own user and replica set.
+    fn url(&self, name: &str, written: &str) -> Vec<ServiceVariable> {
+        let after_host = written
+            .split_once("://")
+            .and_then(|(_, rest)| Some(rest.get(rest.find(['/', '?'])?..)?.replace('$', "$$")))
+            .unwrap_or_default();
+        let options = after_host
+            .find('?')
+            .and_then(|at| after_host.get(at..))
+            .unwrap_or_default();
         let HostPort { host, port } = self.address();
         let user = &self.app.username;
         let database = self.app.database.as_deref().unwrap_or_default();
         // The usual name of the main variable, and of the password beside it, then the URL.
         let (password, url) = match self.counterpart {
-            Counterpart::Postgresql => return vec![self.secret(name, "uri")],
+            Counterpart::Postgresql if options.is_empty() => {
+                return vec![self.secret(name, "uri")];
+            }
+            Counterpart::Postgresql => {
+                let uri = beside(name, "DATABASE_URL", "POSTGRES_URI");
+                return vec![
+                    self.secret(&uri, "uri"),
+                    ServiceVariable {
+                        expands: true,
+                        ..literal(name, format!("$({uri}){options}"))
+                    },
+                ];
+            }
             Counterpart::ObjectStorage => {
                 return vec![literal(name, format!("http://{host}:{port}"))];
             }
@@ -396,12 +418,12 @@ impl Target {
             }
             Counterpart::Mysql | Counterpart::Mariadb => {
                 let password = beside(name, "DATABASE_URL", "MYSQLPASSWORD");
-                let url = format!("mysql://{user}:$({password})@{host}:{port}/{database}");
+                let url = format!("mysql://{user}:$({password})@{host}:{port}/{database}{options}");
                 (password, url)
             }
             Counterpart::Dragonfly => {
                 let password = beside(name, "REDIS_URL", "REDIS_PASSWORD");
-                let url = format!("redis://:$({password})@{host}:{port}");
+                let url = format!("redis://:$({password})@{host}:{port}{after_host}");
                 (password, url)
             }
         };

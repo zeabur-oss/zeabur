@@ -21,7 +21,12 @@ pub(crate) async fn read(
         zeabur_http::Reach::Any,
         &tls,
     )));
-    let catalog = Catalog::new(DEFAULT_URL.to_owned(), Ok(fetch), None, templates);
+    let catalog = Arc::new(Catalog::new(
+        DEFAULT_URL.to_owned(),
+        Ok(fetch),
+        None,
+        templates,
+    ));
     let current = catalog.current(Instant::now(), Timestamp::now()).await;
     match current.snapshot {
         Some(snapshot) => Ok((snapshot, current.templates)),

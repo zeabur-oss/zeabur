@@ -237,13 +237,13 @@ fn image_service(
 }
 
 /// The variables of a service; the first of each name, because a later one would come after a
-/// `$(…)` that reads it.
+/// `$(…)` that reads it. An empty one gives way to one with a value, such as the password a
+/// database gets.
 fn variables(
     variables: &[ComposeVariable],
     targets: &BTreeMap<&str, Target>,
 ) -> Vec<ServiceVariable> {
-    let mut seen = BTreeSet::new();
-    variables
+    let rewritten: Vec<ServiceVariable> = variables
         .iter()
         .flat_map(|variable| {
             let refers = variable.refers.as_ref();
@@ -258,7 +258,18 @@ fn variables(
                     }]
                 })
         })
-        .filter(|variable| seen.insert(variable.name.clone()))
+        .collect();
+    let filled = |v: &ServiceVariable| v.value_from.is_some() || !v.value.is_empty();
+    let with_value: BTreeSet<String> = rewritten
+        .iter()
+        .filter(|v| filled(v))
+        .map(|v| v.name.clone())
+        .collect();
+    let mut seen = BTreeSet::new();
+    rewritten
+        .into_iter()
+        .filter(|v| filled(v) || !with_value.contains(&v.name))
+        .filter(|v| seen.insert(v.name.clone()))
         .collect()
 }
 

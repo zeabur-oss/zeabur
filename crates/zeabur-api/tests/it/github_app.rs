@@ -515,6 +515,40 @@ mod tests {
         assert!(refused.get("formUrl").is_none(), "{refused}");
     }
 
+    /// Given a cluster without Zeabur Builder, when someone starts or ends making the App, then
+    /// they are told so before GitHub makes it, and before GitHub's code is spent.
+    #[tokio::test]
+    async fn without_builder_the_app_is_not_made_and_its_code_not_spent() {
+        let (cluster, app, fake) = setup().await;
+        let state = form_urlencoded::parse(format!("s={}", start(&app).await).as_bytes())
+            .next()
+            .unwrap()
+            .1
+            .into_owned();
+        cluster.update(|s| {
+            s.namespaces
+                .retain(|n| n.metadata.name.as_deref() == Some("shop"))
+        });
+        let request = json!({"name": "Zeabur shop", "redirectUrl":
+            "https://zeabur.example.com/settings/github-app"});
+        let code = json!({"code": "good-code", "state": state});
+        for (path, body) in [("manifest", request), ("conversion", code)] {
+            let (status, refused) =
+                send(&app, "POST", &format!("{BASE}/{path}"), Some(&body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert!(
+                refused["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Zeabur Builder")
+            );
+        }
+        assert!(
+            !fake.converted.load(Ordering::SeqCst),
+            "the code is not spent"
+        );
+    }
+
     #[tokio::test]
     async fn someone_who_may_not_read_builder_system_is_told_which_read() {
         let (cluster, app, fake) = setup().await;

@@ -16897,7 +16897,8 @@ export const getStartGitHubAppManifestUrl = () => {
 /**
  * @summary Starts GitHub's manifest flow: a `state` sealed for the person, valid for an hour, and the
 page that sends the manifest to GitHub. Writes nothing. A person who may not write Builder's
-Secret is refused here, before GitHub makes an App that Zeabur could not store.
+Secret, and a cluster without Zeabur Builder, are refused here, before GitHub makes an App
+that Zeabur could not store.
  */
 export const startGitHubAppManifest = async (
   gitHubManifestRequest: GitHubManifestRequest,

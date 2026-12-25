@@ -6,7 +6,9 @@
 //! - a `buildOptions` change for the paths and for the variables that read from the `Build`'s
 //!   Secret, `<build>-build-env`;
 //! - the values go in that Secret, as a `data` change when the `Build` already reads it and as a
-//!   new Secret when it does not. A value is never in the `Build`.
+//!   new Secret when it does not. A value is never in the `Build`;
+//! - a `delete` of that Secret when the `Build` was its only reader and reads it no more, so the
+//!   next variable can make it again.
 //!
 //! Nothing is written.
 
@@ -19,10 +21,10 @@ use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_modules::Reading;
-use zeabur_modules::zeabur_builder::{self, BUILDS, ZeaburBuilderBuild};
+use zeabur_modules::zeabur_builder::{self, BUILDS, ZeaburBuilderBuild, ZeaburBuilderEnv};
 use zeabur_plan::{
     BuildOptionsChange, Change, DataEdit, DataKind, Draft, EnvEdit, EnvValueFrom, NameValue,
-    service_labels, variables_name,
+    ResourceRef, service_labels, variables_name,
 };
 
 use crate::error::{ApiError, Problems, project_read, read_problem};
@@ -92,9 +94,10 @@ fn secret_object(build: &str, secret: &str, set: &[NameValue]) -> Result<Change,
     })
 }
 
-/// The changes that give `build` the options of `form`.
+/// The changes that give `build` the options of `form`; `others` are the project's other `Build`s.
 pub(crate) fn changes_for(
     build: &ZeaburBuilderBuild,
+    others: &[ZeaburBuilderBuild],
     form: &BuildOptionsForm,
 ) -> Result<Vec<Change>, ApiError> {
     let secret = variables_name(&build.name);
@@ -144,21 +147,35 @@ pub(crate) fn changes_for(
             fresh_plan: None,
         }));
     }
-    let exists = build
-        .env
-        .iter()
-        .any(|e| e.secret_name.as_deref() == Some(secret.as_str()));
-    let dropped: Vec<&String> =
-        form.removed
+    let from_secret = |e: &ZeaburBuilderEnv| e.secret_name.as_deref() == Some(secret.as_str());
+    let exists = build.env.iter().any(from_secret);
+    let unread = form.set.is_empty()
+        && build
+            .env
             .iter()
-            .filter(|name| {
-                removable(name)
-                    && build.env.iter().any(|e| {
-                        e.name == **name && e.secret_name.as_deref() == Some(secret.as_str())
-                    })
-            })
-            .collect();
-    if exists && (!form.set.is_empty() || !dropped.is_empty()) {
+            .filter(|e| from_secret(e))
+            .all(|e| form.removed.contains(&e.name))
+        && !others.iter().flat_map(|b| &b.env).any(from_secret);
+    let dropped: Vec<&String> = form
+        .removed
+        .iter()
+        .filter(|name| {
+            removable(name) && build.env.iter().any(|e| e.name == **name && from_secret(e))
+        })
+        .collect();
+    if exists && unread {
+        changes.push(Change::Delete {
+            resource: ResourceRef {
+                group: String::new(),
+                version: "v1".to_owned(),
+                resource: "secrets".to_owned(),
+            },
+            name: secret,
+            resource_version: None,
+            owned: false,
+            with: None,
+        });
+    } else if exists && (!form.set.is_empty() || !dropped.is_empty()) {
         let edits = dropped
             .into_iter()
             .map(|key| DataEdit {
@@ -212,11 +229,13 @@ pub(crate) async fn options(
     };
     let parsed = zeabur_modules::try_parsed_all(&objects)
         .map_err(|e| ApiError::from(e.into_problem(&format!("project {project}"))))?;
-    let build = zeabur_builder::builds(&parsed, Some((state.clock)()))
-        .into_iter()
-        .find(|b| b.name == name)
+    let mut builds = zeabur_builder::builds(&parsed, Some((state.clock)()));
+    let at = builds
+        .iter()
+        .position(|b| b.name == name)
         .ok_or_else(missing)?;
-    Ok(Json(Draft::of(changes_for(&build, &form)?)))
+    let build = builds.swap_remove(at);
+    Ok(Json(Draft::of(changes_for(&build, &builds, &form)?)))
 }
 
 #[cfg(test)]
@@ -265,14 +284,14 @@ mod tests {
     #[test]
     fn a_form_that_changes_nothing_makes_no_change() {
         let build = build(&json!([]), Some("apps/web"));
-        let changes = changes_for(&build, &form(&[], &[], "./apps/web/")).unwrap();
+        let changes = changes_for(&build, &[], &form(&[], &[], "./apps/web/")).unwrap();
         assert_eq!(changes.len(), 0, "{changes:?}");
     }
 
     #[test]
     fn the_first_variables_make_the_secret_and_wire_the_build_to_it() {
         let build = build(&json!([]), None);
-        let changes = changes_for(&build, &form(&[("NPM_TOKEN", "x")], &[], "apps")).unwrap();
+        let changes = changes_for(&build, &[], &form(&[("NPM_TOKEN", "x")], &[], "apps")).unwrap();
         let [Change::BuildOptions(options), Change::Create { object, .. }] = &changes[..] else {
             panic!("{changes:?}");
         };
@@ -293,6 +312,45 @@ mod tests {
         assert_eq!(object["stringData"]["NPM_TOKEN"], "x");
     }
 
+    /// Given a build that reads its variables from its Secret, when the last one is removed, then
+    /// the Secret goes too, so the next variable makes it again.
+    #[test]
+    fn the_secret_goes_with_its_last_variable() {
+        let build = build(
+            &json!([
+                {"name": "A", "valueFrom": {"secretKeyRef": {"name": "web-build-env", "key": "A"}}},
+                {"name": "C", "value": "plain"},
+            ]),
+            None,
+        );
+        let last = form(&[], &["A"], "");
+        let changes = changes_for(&build, &[], &last).unwrap();
+        let [
+            Change::BuildOptions(_),
+            Change::Delete { resource, name, .. },
+        ] = &changes[..]
+        else {
+            panic!("{changes:?}");
+        };
+        assert_eq!(
+            (resource.resource.as_str(), name.as_str()),
+            ("secrets", "web-build-env")
+        );
+
+        // Another `Build` that reads the Secret keeps it.
+        let changes = changes_for(&build, std::slice::from_ref(&build), &last).unwrap();
+        assert!(
+            matches!(&changes[..], [_, Change::Data { .. }]),
+            "{changes:?}"
+        );
+        // So does a variable that takes the place of the last one.
+        let changes = changes_for(&build, &[], &form(&[("B", "x")], &["A"], "")).unwrap();
+        assert!(
+            matches!(&changes[..], [_, Change::Data { .. }]),
+            "{changes:?}"
+        );
+    }
+
     #[test]
     fn a_secret_the_build_reads_gets_the_values_and_drops_the_removed_keys() {
         let build = build(
@@ -303,7 +361,8 @@ mod tests {
             ]),
             None,
         );
-        let changes = changes_for(&build, &form(&[("A", "new")], &["B", "C", "Z"], "")).unwrap();
+        let changes =
+            changes_for(&build, &[], &form(&[("A", "new")], &["B", "C", "Z"], "")).unwrap();
         let [
             Change::BuildOptions(options),
             Change::Data {

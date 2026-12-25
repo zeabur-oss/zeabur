@@ -8,7 +8,9 @@ mod tests {
     use std::sync::Arc;
 
     use axum::http::StatusCode;
+    use futures_util::future::BoxFuture;
     use serde_json::{Value, json};
+    use zeabur_api::cluster::catalog::{Fetch, Fetched};
     use zeabur_api::settings::{DomainSettings, Settings};
     use zeabur_core::problem::{Status, StatusCause, StatusDetails};
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
@@ -954,6 +956,40 @@ mod tests {
         serde_json::from_value(json!({"metadata": {"name": name,
             "labels": {"kubernetes.io/arch": arch}}}))
         .unwrap()
+    }
+
+    /// Given a Zeabur Catalog that was never read, when its templates are asked for, then the
+    /// answer says so, not that there are none.
+    #[tokio::test]
+    async fn a_catalog_that_was_not_read_is_not_a_catalog_without_templates() {
+        /// Without internet.
+        struct Offline;
+        impl Fetch for Offline {
+            fn get(&self, _: String, _: Option<String>) -> BoxFuture<'_, Result<Fetched, String>> {
+                Box::pin(async { Err("connection refused".to_owned()) })
+            }
+        }
+        let app = TestApi::new(&cluster())
+            .with_catalog(Arc::new(Offline))
+            .router();
+        let preview = json!({"template": "ghost", "revision": "1", "inputs": {}});
+        for (method, path, body) in [
+            ("GET", "/api/v1/cluster/templates", None),
+            ("GET", "/api/v1/cluster/templates/ghost", None),
+            ("GET", "/api/v1/cluster/templates/ghost/readme", None),
+            (
+                "POST",
+                "/api/v1/projects/shop/templates/preview",
+                Some(&preview),
+            ),
+        ] {
+            let (status, answer) = send(&app, method, path, body).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}: {answer}");
+            assert!(
+                answer.to_string().contains("connection refused"),
+                "{answer}"
+            );
+        }
     }
 
     #[tokio::test]

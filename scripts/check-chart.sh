@@ -224,6 +224,18 @@ expect minimal "$(render -f "$chart/ci/minimal-values.yaml")" "$image" "ghcr.io/
 digest="sha256:$(printf '%064d' 0)"
 expect digest "$(render -f "$chart/ci/minimal-values.yaml" --set image.tag=ignored --set image.digest="$digest")" \
   "$image" "ghcr.io/zeabur-oss/zeabur@$digest"
+# A label cannot hold the `+` that build metadata adds to a version.
+metadata_chart=$(mktemp -d)
+helm package "$chart" --version "$chart_version+build.1" --destination "$metadata_chart" >/dev/null
+rendered=$(helm template zeabur "$metadata_chart/zeabur-$chart_version+build.1.tgz" --namespace zeabur \
+  -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=true --set helmController.enabled=true)
+rm -r "$metadata_chart"
+expect "version with build metadata" "$rendered" \
+  '[.. | select(tag == "!!map" and has("helm.sh/chart")) | .[] | select(contains("+"))] | length' 0
+expect "version with build metadata" "$rendered" \
+  'select(.kind == "Deployment" and .metadata.name == "zeabur") | .metadata.labels["app.kubernetes.io/version", "helm.sh/chart"]' \
+  "${chart_version}_build.1
+zeabur-${chart_version}_build.1"
 # The release publishes only these two images, so a chart that runs any other cannot install.
 expected_images="ghcr.io/zeabur-oss/proxy:$chart_version
 ghcr.io/zeabur-oss/zeabur:$chart_version"

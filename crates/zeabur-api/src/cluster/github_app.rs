@@ -684,7 +684,8 @@ struct HookAttributes<'a> {
 
 /// Starts GitHub's manifest flow: a `state` sealed for the person, valid for an hour, and the
 /// page that sends the manifest to GitHub. Writes nothing. A person who may not write Builder's
-/// Secret is refused here, before GitHub makes an App that Zeabur could not store.
+/// Secret, and a cluster without Zeabur Builder, are refused here, before GitHub makes an App
+/// that Zeabur could not store.
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/manifest", tag = "cluster",
     operation_id = "startGitHubAppManifest", request_body = GitHubManifestRequest,
     responses((status = 200, body = GitHubManifest),
@@ -710,6 +711,7 @@ pub(crate) async fn manifest(
             ),
         ));
     }
+    builder_installed(cluster.as_ref()).await?;
     let identity = cluster
         .whoami()
         .await
@@ -792,6 +794,8 @@ pub(crate) async fn conversion(
     {
         return Err(person_mismatch());
     }
+    // GitHub takes the code only once.
+    builder_installed(cluster.as_ref()).await?;
     let api = state.settings.github.api_url.clone();
     let app = GitHub {
         http: client(&state)?,
@@ -930,12 +934,8 @@ fn put(
     })
 }
 
-async fn save(
-    cluster: &dyn Cluster,
-    sealer: &Sealer,
-    app: &Conversion,
-    api_url: &str,
-) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
+/// Refuses a cluster without Zeabur Builder's namespace, where the App is kept.
+async fn builder_installed(cluster: &dyn Cluster) -> Result<(), ApiError> {
     let namespace = ResourceRef::new("", "v1", "namespaces", "Namespace");
     if find(cluster, &namespace, "", NAMESPACE).await?.is_none() {
         return Err(problem(
@@ -943,6 +943,15 @@ async fn save(
             format!("Zeabur Builder is not installed: the cluster has no namespace {NAMESPACE}."),
         ));
     }
+    Ok(())
+}
+
+async fn save(
+    cluster: &dyn Cluster,
+    sealer: &Sealer,
+    app: &Conversion,
+    api_url: &str,
+) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
     let before = find(cluster, &secrets(), NAMESPACE, SECRET).await?;
     // The private key and the webhook secret were never shown, so they travel sealed.
     let mut unseen = BTreeMap::from([("private-key", app.pem.clone())]);
