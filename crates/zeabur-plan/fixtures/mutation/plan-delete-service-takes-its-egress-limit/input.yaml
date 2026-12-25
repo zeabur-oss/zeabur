@@ -22,6 +22,7 @@ metadata:
   name: web-egress-limit
   namespace: demo
   uid: np-web
+  labels: {app.kubernetes.io/managed-by: zeabur}
   resourceVersion: "52"
 spec:
   podSelector: {matchLabels: {app: web}}

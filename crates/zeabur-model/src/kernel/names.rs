@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 
+use crate::network::TransportProtocol;
+
 /// The domain every Zeabur label and annotation key lives under: Zeabur's own, `zeabur.com`.
 pub const DOMAIN: &str = "zeabur.com";
 
@@ -201,20 +203,34 @@ pub fn never_a_project(namespace: &str) -> bool {
     is_system_namespace(namespace) || admin_only_namespace(namespace).is_some()
 }
 
-/// The name of the `LoadBalancer` Service that opens port `port` of Service `service` to the
-/// internet.
+/// The name of the `LoadBalancer` Service that opens a port of Service `service` to the internet.
+///
+/// The protocol is in the name unless it is TCP, as one port number can be open on each.
 #[must_use]
-pub fn public_service_name(service: &str, port: i32) -> String {
-    format!("{service}-public-{port}")
+pub fn public_service_name(service: &str, port: i32, protocol: TransportProtocol) -> String {
+    let suffix = match protocol {
+        TransportProtocol::Tcp => "",
+        TransportProtocol::Udp => "-udp",
+        TransportProtocol::Sctp => "-sctp",
+    };
+    format!("{service}-public-{port}{suffix}")
 }
 
-/// The Service and port that a Service named by [`public_service_name`] opens; `None` for any
-/// other name.
+/// The Service and port that a Service named by [`public_service_name`] opens.
+///
+/// `None` for any other name. The port's protocol is in the Service itself.
 #[must_use]
 pub fn public_port_of(name: &str) -> Option<(&str, i32)> {
     let (service, port) = name.rsplit_once("-public-")?;
-    let port = port.parse().ok().filter(|p| (1..=65535).contains(p))?;
-    (!service.is_empty() && public_service_name(service, port) == name).then_some((service, port))
+    let digits = port
+        .strip_suffix("-udp")
+        .or_else(|| port.strip_suffix("-sctp"))
+        .unwrap_or(port);
+    let port = digits
+        .parse::<i32>()
+        .ok()
+        .filter(|p| (1..=65535).contains(p) && p.to_string() == digits)?;
+    (!service.is_empty()).then_some((service, port))
 }
 
 /// A Gateway API `Gateway`, by namespace and name: one a new `HTTPRoute` can attach to.
@@ -228,15 +244,25 @@ pub struct GatewayRef {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_system_namespace, public_port_of, public_service_name};
+    use super::{TransportProtocol, is_system_namespace, public_port_of, public_service_name};
 
     #[test]
     fn a_public_service_name_gives_back_the_service_and_port() {
-        for (service, port) in [("web", 8080), ("api-public-1", 443)] {
-            assert_eq!(
-                public_port_of(&public_service_name(service, port)),
-                Some((service, port))
-            );
+        for (service, port) in [
+            ("web", 8080),
+            ("api-public-1", 443),
+            ("x-public-53-udp", 53),
+        ] {
+            for protocol in [
+                TransportProtocol::Tcp,
+                TransportProtocol::Udp,
+                TransportProtocol::Sctp,
+            ] {
+                assert_eq!(
+                    public_port_of(&public_service_name(service, port, protocol)),
+                    Some((service, port))
+                );
+            }
         }
         for name in [
             "web",
@@ -244,6 +270,8 @@ mod tests {
             "-public-80",
             "web-public-080",
             "web-public-0",
+            "web-public-80-http",
+            "web-public-080-udp",
         ] {
             assert_eq!(public_port_of(name), None, "{name}");
         }

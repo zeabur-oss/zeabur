@@ -91,7 +91,7 @@ Wait for **Succeeded** or **Failed** in **Runs**. If you have permission to read
 
 When you create a scheduled job, it copies the source container’s image, environment variable configuration, working directory, resources, security settings, and volume mounts. It also keeps the execution identity, image pull secrets, and node placement settings. Ports and health checks aren’t copied.
 
-If the source service later changes its image, the scheduled job still uses the image copied when it was created. To update the job too, open the scheduled job’s **Settings**, select **Open YAML** under **How it runs**, then click **Edit**. Update `image` for the corresponding container in `spec.jobTemplate.spec.template.spec.containers`, then click **Review changes**.
+If the source service later changes its image, the scheduled job still uses the image copied when it was created. To update the job too, open the scheduled job’s **Settings**, select **Open YAML** under **How it runs**, then open **Run settings**. Update `image` for the corresponding container in `spec.jobTemplate.spec.template.spec.containers`, then click **Review changes**.
 
 Plaintext environment variable values are also copies made at creation time. References to secrets or config files still point to the original objects and read their current values each time a new container starts. Before you change a shared object, remember that scheduled jobs use it too.
 

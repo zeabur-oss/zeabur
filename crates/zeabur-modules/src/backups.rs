@@ -159,6 +159,10 @@ pub struct Schedule {
     pub paused: bool,
     /// What it covers in the project.
     pub targets: Vec<Target>,
+    /// The one volume it backs up, when it was made for that volume alone: stopping it stops the
+    /// backups of no other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_volume: Option<String>,
     /// What else to know about the coverage (an i18n key), such as `velero.volumesNeedSnapshots`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,

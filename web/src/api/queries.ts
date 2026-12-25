@@ -71,6 +71,7 @@ const changed = new Map<string, number>()
 /** Reads a project again after a change to it, and lets its pages follow what comes of it. */
 export const projectChanged = (project: string) => {
   changed.set(project, Date.now())
+  void refresh(clusterDisksQuery)
   return refreshProject(project)
 }
 
@@ -673,12 +674,6 @@ export async function applyNodeMaintenance(node: string, body: Schemas.Maintenan
   return await zeabur.applyNodeMaintenance(node, body)
 }
 
-/** A Secret's values, read as the person; never cached. */
-export async function revealSecret(project: string, name: string): Promise<Record<string, string>> {
-  const answer = await zeabur.revealSecret(project, name, { cache: "no-store" })
-  return Object.fromEntries(Object.entries(answer.values).map(([key, value]) => [key, value.value]))
-}
-
 /** `kinds` are `<group>/<resource>` (`core` for the core group); `all` reads every kind controllers
  * do not generate. */
 export interface ObjectsRead {
@@ -717,6 +712,18 @@ export const placementQuery = (project: string) =>
     queryFn: async ({ signal }) => await zeabur.getProjectPlacement(project, { signal }),
     staleTime: 45_000,
   })
+
+/** How the cluster describes a kind: it changes only when the cluster or the kind's operator is
+ * upgraded. */
+export const kindSchemaQuery = (apiVersion: string, kind: string) => {
+  const [version = "", group = "core"] = apiVersion.split("/").toReversed()
+  return queryOptions({
+    queryKey: ["kind-schema", apiVersion, kind],
+    queryFn: async ({ signal }) => await zeabur.getKindSchema(group, version, kind, { signal }),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  })
+}
 
 /** The kinds the person may create in the project, and the cluster-scoped ones Create refuses. */
 export const creatableQuery = (project: string) =>
@@ -860,11 +867,14 @@ export const projectProblemsQuery = (project: string) =>
     refetchInterval: (query) => soon(query, false, query.state.data?.errors),
   })
 
-/** Which namespaces have disks: every claim of the cluster, by name. */
-export const clusterClaimsQuery = queryOptions({
-  queryKey: ["cluster", "claims"],
-  queryFn: async ({ signal }) => await zeabur.listClusterClaims({ signal }),
+/** Every disk of the cluster, whose it is, where and how full. The server reads the whole cluster
+ * for it, so it is read when the page opens and when the person comes back to the tab, not on a
+ * timer. */
+export const clusterDisksQuery = queryOptions({
+  queryKey: ["cluster", "disks"],
+  queryFn: async ({ signal }) => await zeabur.listClusterDisks({ signal }),
   staleTime: 30_000,
+  refetchOnWindowFocus: true,
 })
 
 /** What is wrong in the cluster and in every project the person may read. The server reads every

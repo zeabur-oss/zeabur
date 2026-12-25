@@ -5,6 +5,7 @@ use k8s_openapi::api::networking::v1::{Ingress, IngressServiceBackend};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::{
     Endpoint, ObjectReference, Port, PortAddress, PortAddressKind, PortProtocol, RouteRule,
+    TransportProtocol,
 };
 
 use crate::pods::ready;
@@ -77,6 +78,7 @@ pub fn ports(service: &KubeService) -> Vec<Port> {
             }),
             node_port: port.node_port,
             protocol: port_protocol(port),
+            transport: TransportProtocol::of(port.protocol.as_deref()),
             addresses: addresses(service, port.port),
             origin: ObjectReference::field(
                 "Service",

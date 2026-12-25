@@ -24,6 +24,7 @@
 // https://www.dragonflydb.io/docs/managing-dragonfly/backups
 import type { Schemas } from "@/api/client"
 import type { ObjectAddress } from "@/api/queries"
+import type { Ref } from "@/lib/objects"
 import { rules } from "@/api/rules"
 import { parseQuantity } from "@/lib/amount"
 import { getExportDatabaseUrl } from "@/api/zeabur"
@@ -678,6 +679,12 @@ export function databaseAddress(database: Database): ObjectAddress {
     name: database.name,
   }
 }
+
+export const databaseRef = ({ apiGroup, kind, name }: Database): Ref => ({
+  group: apiGroup,
+  kind,
+  name,
+})
 
 /** The tool an export runs in the primary; Dragonfly has none. */
 export const exportTool: Partial<Record<Engine, string>> = {

@@ -4397,6 +4397,7 @@ dependencies = [
  "zeabur-model",
  "zeabur-plan",
  "zeabur-telemetry",
+ "zeabur-test-support",
 ]
 
 [[package]]

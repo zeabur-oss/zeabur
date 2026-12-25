@@ -19,6 +19,7 @@ import {
   workloadName,
   type ReservationForm,
 } from "@/model/reservation"
+import { ConfirmEffects } from "@/routes/cluster/confirm-effects"
 import { ReserveFields } from "@/routes/cluster/server-reserve-fields"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -81,6 +82,12 @@ function Reserve({
   )
 }
 
+/** A plan with services that cannot start elsewhere is applied only once that is confirmed. */
+export const canApply = (
+  { writes, stuck }: Pick<Schemas.ReservationPlan, "writes" | "stuck">,
+  confirmed: boolean,
+) => writes.length > 0 && (confirmed || stuck.length === 0)
+
 function Review({
   node,
   limited,
@@ -101,7 +108,8 @@ function Review({
     onSuccess: onClose,
     onSettled: () => void refresh(nodesQuery),
   })
-  const ready = !plan.isFetching && (plan.data?.writes.length ?? 0) > 0
+  const [confirmed, setConfirmed] = useState(false)
+  const ready = !plan.isFetching && plan.data !== undefined && canApply(plan.data, confirmed)
   return (
     <FormDrawer
       title={t("reserve.review", node)}
@@ -133,7 +141,10 @@ function Review({
           <PlanDiffs
             writes={plan.data.writes}
             describe={
-              <Consequences node={node} limited={limited} request={request} plan={plan.data} />
+              <>
+                <Consequences node={node} limited={limited} request={request} plan={plan.data} />
+                <ConfirmStuck plan={plan.data} confirmed={confirmed} onConfirm={setConfirmed} />
+              </>
             }
           />
         )}
@@ -143,12 +154,33 @@ function Review({
   )
 }
 
+function ConfirmStuck({
+  plan,
+  confirmed,
+  onConfirm,
+}: {
+  plan: Schemas.ReservationPlan
+  confirmed: boolean
+  onConfirm: (confirmed: boolean) => void
+}) {
+  const t = useT()
+  if (plan.stuck.length === 0) return null
+  return (
+    <ConfirmEffects
+      id="confirm-reserve"
+      text={t("reserve.stuck.confirm")}
+      confirmed={confirmed}
+      onConfirm={onConfirm}
+    />
+  )
+}
+
 /** Each service once: under a stop when it stops, else under what happens to its replicas. */
 function Consequences({
   node,
   limited,
   request,
-  plan: { replaced, leaving, lost, stillAllowed, staying, system, zeabur },
+  plan: { replaced, leaving, lost, stillAllowed, staying, stuck, system, zeabur },
 }: {
   node: string
   limited: boolean
@@ -163,7 +195,7 @@ function Consequences({
   const stops = [...replaced, ...leaving].filter((effect) => effect.stops)
   const names = (effects: Schemas.ReservationEffect[]) => effects.map((e) => e.workload)
   const steady = (effects: Schemas.ReservationEffect[]) => names(effects.filter((e) => !e.stops))
-  const affected = [replaced, leaving, lost, stillAllowed, staying, system]
+  const affected = [replaced, leaving, lost, stillAllowed, staying, stuck, system]
   if (affected.every((group) => group.length === 0))
     return <p className="text-pretty">{t("reserve.quiet", node)}</p>
   return (
@@ -174,6 +206,13 @@ function Consequences({
         services={lost}
         title={(n) => t("reserve.lost", n)}
         why={t("reserve.lost.why")}
+      />
+      <Effect
+        warn
+        every
+        services={stuck}
+        title={(n) => t("reserve.stuck", n)}
+        why={t("reserve.stuck.why", node)}
       />
       <Effect
         warn
@@ -229,7 +268,7 @@ function Effect({
   title: (n: number) => string
   why: ReactNode
   warn?: boolean
-  /** Shows every name, for what is gone for good. */
+  /** Shows every name, for what does not come back. */
   every?: boolean
 }) {
   const t = useT()

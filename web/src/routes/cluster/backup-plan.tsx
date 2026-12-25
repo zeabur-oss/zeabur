@@ -11,7 +11,7 @@ import {
 import { ClusterWriteLines, PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 import { writeThing } from "@/model/cluster-backups"
-import { AttachFacts, CopyFacts, MoveFacts } from "@/routes/cluster/backup-facts"
+import { AttachFacts, CopyFacts } from "@/routes/cluster/backup-facts"
 
 type Request = Schemas.BackupsPlanRequest
 export type OnPlan = (request: Request, title: string, action?: string) => void
@@ -33,12 +33,8 @@ export function PlanDialog({
   title,
   action,
   applied,
-  onPlan,
   onClose,
-}: Planning & {
-  onPlan: OnPlan
-  onClose: () => void
-}) {
+}: Planning & { onClose: () => void }) {
   const t = useT()
   const plan = useQuery(clusterBackupsPlanQuery(request))
   const apply = useMutation({
@@ -64,21 +60,8 @@ export function PlanDialog({
         <>
           {(data.held?.length ?? 0) > 0 ? null : <Planned writes={data.writes} />}
           {data.copy ? <CopyFacts copy={data.copy} /> : null}
-          {request.op === "moveDomains" ? (
-            <MoveFacts plan={data} from={request.from} to={request.to} />
-          ) : null}
           {request.op === "attachDomains" ? (
-            <AttachFacts
-              plan={data}
-              to={request.to}
-              onMove={(from) =>
-                onPlan(
-                  { op: "moveDomains", from, to: request.to },
-                  t("clusterBackups.move.title", request.to),
-                  t("clusterBackups.move.action"),
-                )
-              }
-            />
+            <AttachFacts plan={data} project={request.namespace} />
           ) : null}
         </>
       )}

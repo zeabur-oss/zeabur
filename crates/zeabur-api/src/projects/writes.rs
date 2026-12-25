@@ -51,7 +51,7 @@ use axum::extract::State;
 use creations::served_kinds;
 use deletions::{
     deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
-    still_deleted, takes_dependents, with_plurals,
+    still_deleted, takes_dependents, unread_users, with_plurals,
 };
 use edits::edited_objects;
 use namespace::compute_namespace;
@@ -124,7 +124,8 @@ pub struct ReviewedWrite {
     /// The Secret values the apply fills in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<Fill>,
-    /// For an object a `create` makes, the index of that change in the request.
+    /// For an object a `create` makes or an `edit` writes, the index of that change in the
+    /// request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<usize>,
 }
@@ -341,6 +342,7 @@ async fn compute_changes(
                 reloader,
                 kinds: &kinds,
                 platform_namespaces: Some(false),
+                users_unread: !unread_users(&unreadable).is_empty(),
                 node_capacity: None,
                 servers: servers.as_deref(),
             },
@@ -562,7 +564,7 @@ async fn build_plan(
     creations::warnings_without_secret_values(&mut plan);
     let from_yaml = creations::from_yaml(&opened);
     let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
-    let risk = risk::weigh(&request.changes, &preview.interrupted());
+    let risk = risk::weigh_plan(&request.changes, &plan.objects, &preview);
     let gaps = if from_yaml {
         creations::gaps(project, &plan)
     } else {

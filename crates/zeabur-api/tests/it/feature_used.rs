@@ -190,7 +190,8 @@ mod tests {
     async fn a_suggestion_fix_is_sent_with_what_its_changes_used() {
         let (app, seen) = api(&cluster());
         let open = json!([{"op": "publicPort",
-            "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080}]);
+            "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080,
+            "protocol": "TCP"}]);
         applied_via(&app, &open, Some("suggestion")).await;
         assert_eq!(
             taken(&seen),

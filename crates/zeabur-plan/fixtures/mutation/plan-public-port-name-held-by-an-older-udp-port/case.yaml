@@ -1,0 +1,10 @@
+description: "UDP 53 is open under the name that v0.3 gave it, which is the name TCP 53 needs. The refusal names the port to close."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: publicPort
+        workload: {kind: Deployment, name: dns}
+        service: dns
+        port: 53
+        protocol: TCP

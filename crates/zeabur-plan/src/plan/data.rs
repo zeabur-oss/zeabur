@@ -225,7 +225,8 @@ impl Planner<'_> {
                 | RelationKind::Route
                 | RelationKind::ScaleTarget
                 | RelationKind::Owner
-                | RelationKind::ThroughOwner => continue,
+                | RelationKind::ThroughOwner
+                | RelationKind::Declared => continue,
             };
             *readers.entry(relation.workload.clone()).or_default() |= environment;
         }

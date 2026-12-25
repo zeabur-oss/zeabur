@@ -138,7 +138,7 @@ The object storage page has **Overview**, **Logs**, **Connection**, **Files**, a
 
 When Zeabur Catalog has a newer SeaweedFS release of the same major version, **Settings** shows **Update to**, followed by the version. The update restarts each part, so applications can't reach the files while it does. A new release can change how files are stored, and an older one may then not read them. Copy the buckets you need to another place before you update.
 
-For other operator settings, click **Open YAML** under **Advanced** in **Settings**, make your changes, then review and apply them.
+For other operator settings, click **Open YAML** under **Advanced** in **Settings**, open **Object storage settings**, make your changes, then review and apply them.
 
 To keep files in another location, use an application or S3 client that can reach the private endpoint to copy the bucket's contents to another S3 service, then confirm that you can read the copy. That tool manages the copy schedule and restores. This page doesn't have a **Backups** tab or restore button like a database does.
 

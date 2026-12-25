@@ -1387,6 +1387,28 @@ mod tests {
         assert!(deployment["metadata"]["annotations"]["keel.sh/policy"].is_null());
     }
 
+    /// Given a `Build` with variables, when it stops, then their Secret goes too, so the service
+    /// can be built with variables again.
+    #[test]
+    fn stopping_a_build_deletes_the_variables_only_it_reads() {
+        let mut input = repository("https://github.com/acme/site", GitAccess::Public);
+        input.build_variables = vec![NameValue {
+            name: "NPM_TOKEN".to_owned(),
+            value: "npm_1".to_owned(),
+        }];
+        let site = served(build_of(input), "site", Some(LATEST));
+        let mut worker = served(site.clone(), "worker", None);
+        worker["spec"]["output"]["image"] = json!("zot:5000/shop/worker");
+        let variables = [secret("site-build-env", "Opaque")];
+        let stop =
+            |builds| on_cluster(remove_build(), running(LATEST, true), builds, &variables).unwrap();
+        assert!(matches!(
+            write(&stop(vec![site.clone()]), "Secret", "site-build-env"),
+            Some(Write::Delete { .. })
+        ));
+        assert!(write(&stop(vec![site, worker]), "Secret", "site-build-env").is_none());
+    }
+
     /// A container on a digest keeps it, and Keel and the credentials stay while another
     /// `Build` makes an image of the service or reads the Secret.
     #[test]

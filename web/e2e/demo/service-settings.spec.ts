@@ -85,10 +85,10 @@ test("a disk turns read-only or is unmounted, and Undo brings it back", async ({
 
 test("YAML opens from its row and comes back", async ({ page }) => {
   const settings = await open(page)
-  await settings.getByRole("button", { name: "Open YAML" }).click()
-  await expect(page).toHaveURL(/mode=yaml/)
-  await expect(page.getByRole("figure", { name: "YAML of web" })).toContainText("kind: Deployment")
-  await settings.getByRole("button", { name: "Back to settings" }).click()
+  await settings.getByRole("link", { name: "Open YAML" }).click()
+  await expect(page).toHaveURL(/of=apps(%2F|\/)Deployment(%2F|\/)web/)
+  await expect(page.getByRole("heading", { level: 1, name: "Kubernetes objects" })).toBeVisible()
+  await page.goBack()
   await expect(settings.getByRole("textbox", { name: "Replicas" })).toBeVisible()
 })
 
@@ -111,7 +111,7 @@ test("settings that Argo CD manages are text, and a card says where to change th
   await expect(settings.getByRole("textbox")).toHaveCount(0)
   await expect(settings.getByRole("switch")).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Delete service" })).toHaveCount(0)
-  await expect(settings.getByRole("button", { name: "Open YAML" })).toBeVisible()
+  await expect(settings.getByRole("link", { name: "Open YAML" })).toBeVisible()
 })
 
 test("a link to one setting opens the page there", async ({ page }) => {
@@ -190,6 +190,19 @@ test("a security setting put back follows the cluster again", async ({ page }) =
   await comeBack(page)
   await expect(security).toHaveText(/Strict/)
   await expect(review(page)).toBeHidden()
+})
+
+test("a service that can access its server says so, and takes no other profile", async ({
+  page,
+}) => {
+  await changing(page, "shop", (s) =>
+    s.name === "web" ? { ...s, podSecurity: undefined, reachesHost: true } : s,
+  )
+  const settings = await open(page)
+  await expect(settings).toContainText("It can access the server it runs on.")
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  await expect(security).toHaveText(/Set in YAML/)
+  await expect(security).toBeDisabled()
 })
 
 test("the edit of a disk that is gone goes with it", async ({ page }) => {

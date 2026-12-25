@@ -139,6 +139,9 @@ pub struct ClusterInputs<'a> {
     /// Some namespace carries [`zeabur_model::kernel::isolation::PLATFORM_LABEL`]: a new project
     /// gets its `NetworkPolicy`. `None` when the namespaces could not be read.
     pub platform_namespaces: Option<bool>,
+    /// Whether a list of what may use an object of the project (its pods and workloads) could not
+    /// be read: an object that seems unused may be in use.
+    pub users_unread: bool,
     /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
     /// `None` when the nodes could not be read.
     pub node_capacity: Option<&'a NodeCapacity>,
@@ -155,6 +158,7 @@ impl Default for ClusterInputs<'_> {
             reloader: None,
             kinds: &[],
             platform_namespaces: Some(false),
+            users_unread: false,
             node_capacity: None,
             servers: None,
         }
@@ -351,8 +355,8 @@ pub(crate) struct Planner<'a> {
     pub(crate) restarts: BTreeSet<WorkloadRef>,
     pub(crate) impact: BTreeSet<WorkloadRef>,
     pub(crate) warnings: Vec<Warning>,
-    /// The objects `create` changes make, with the index of their change.
-    pub(crate) created: Vec<(Target, usize)>,
+    /// The objects `create` changes make and `edit` changes write, with the index of their change.
+    pub(crate) made_by: Vec<(Target, usize)>,
     /// The objects the request's `create` changes give, read before any change is planned.
     pub(crate) requested: Vec<Value>,
     /// The merge patch of a Secret a copy writes, by object index: the `stringData` keys the apply
@@ -605,7 +609,7 @@ fn plan_of(
         restarts: BTreeSet::new(),
         impact: BTreeSet::new(),
         warnings: Vec::new(),
-        created: Vec::new(),
+        made_by: Vec::new(),
         requested: request
             .changes
             .iter()
@@ -762,8 +766,13 @@ impl<'a> Planner<'a> {
                 resource,
                 name,
                 yaml,
+                base,
                 spec_only,
-            } => self.edit(resource, name, yaml, *spec_only),
+            } => {
+                let target = self.edit(resource, name, yaml, base.as_deref(), *spec_only)?;
+                self.made_by.push((target, index));
+                Ok(())
+            }
             Change::Delete {
                 resource,
                 name,
@@ -1080,7 +1089,7 @@ impl<'a> Planner<'a> {
                 Write::patch(uid.as_deref(), operations)
             };
             let change = self
-                .created
+                .made_by
                 .iter()
                 .find(|(target, _)| *target == working.target)
                 .map(|(_, index)| *index);
@@ -1395,6 +1404,7 @@ mod class_tests {
             resource,
             name: "web".to_owned(),
             yaml: String::new(),
+            base: None,
             spec_only: false,
         };
         assert!(edit(resource("", "secrets")).reads().config_reload);

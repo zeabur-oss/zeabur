@@ -9,6 +9,9 @@
 //! project endpoints and the identity from `GET /whoami`. A read the cluster refuses is skipped
 //! with the rule the API names in `denied`; it is not a failure.
 //!
+//! The one exception is `setup-rights`, which reads the cluster itself: no page shows the
+//! `ClusterRoleBinding` of the chart's set-up Job, so the API has no answer about it.
+//!
 //! Only the Zeabur dashboard running in the cluster signs people in through Zeabur Identity. When
 //! the projects the person can see hold no Deployment with the chart's selector label, the Zeabur
 //! Identity checks are skipped; when that cannot be read, they run.
@@ -37,6 +40,8 @@ use zeabur_api::views::{CapabilityList, ProjectList, Upgrades, WhoAmI};
 use zeabur_catalog::ComponentUpgrade;
 use zeabur_catalog::versions::UpgradeState;
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::k8s_openapi::api::batch::v1::Job;
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef, UserClient};
 use zeabur_model::kernel::denied::Denied;
 use zeabur_model::{Fix, Gap, Health};
 
@@ -58,6 +63,8 @@ const ZEABUR_IDENTITY_GET_STARTED: &str =
     "https://github.com/zeabur-oss/identity/blob/main/docs/get-started.md";
 /// The chart's selector label on the Zeabur dashboard's Deployment (`deploy/chart/zeabur`).
 const ZEABUR_DASHBOARD_LABEL: &str = "app.kubernetes.io/name=zeabur";
+/// The longest name the chart gives an object.
+const CHART_NAME_MAX: usize = 63;
 /// Projects read at once while looking for the Zeabur dashboard.
 const PROJECT_READS: usize = 8;
 const VERSION_SKEW_POLICY: &str = "https://kubernetes.io/releases/version-skew-policy/";
@@ -214,12 +221,11 @@ impl Report {
 /// Runs the checks and prints the report in `format`. Its exit code is the report's; a cluster
 /// that cannot be reached is a failure.
 pub(crate) async fn run(args: &DoctorArgs, format: Format) -> Result<ExitCode, Failure> {
-    let api = InProcess::from_kubeconfig(args.context.as_deref(), zeabur_api::Settings::default())
+    let cluster = UserClient::from_kubeconfig(args.context.as_deref())
         .await
-        .map_err(|message| {
-            Failure::cannot_check(format!("cannot use the kubeconfig: {message}"))
-        })?;
-    let report = examine(&api)
+        .map_err(|error| Failure::cannot_check(format!("cannot use the kubeconfig: {error}")))?;
+    let api = InProcess::with_client(cluster.clone(), zeabur_api::Settings::default());
+    let report = examine(&api, &cluster, &kubectl(args.context.as_deref()))
         .await
         .map_err(|problem| examine_failure(&problem))?;
     match format {
@@ -233,22 +239,36 @@ pub(crate) async fn run(args: &DoctorArgs, format: Format) -> Result<ExitCode, F
     Ok(ExitCode::from(report.exit_code()))
 }
 
+/// `kubectl` for the cluster of `context`, in single quotes for a shell. Without a context it is
+/// the current one, as for this command.
+fn kubectl(context: Option<&str>) -> String {
+    context.map_or_else(
+        || "kubectl".to_owned(),
+        |context| format!("kubectl --context '{}'", context.replace('\'', r"'\''")),
+    )
+}
+
 /// Every check; `Err` with the API's problem when the cluster does not even say who the person
-/// is.
-async fn examine(api: &InProcess) -> Result<Report, Box<Problem>> {
+/// is. The commands of a fix start with `kubectl`.
+async fn examine(
+    api: &InProcess,
+    cluster: &dyn Cluster,
+    kubectl: &str,
+) -> Result<Report, Box<Problem>> {
     let whoami: WhoAmI = api.get("/api/v1/whoami").await?;
     let zeabur_identity_kinds = format!(
         "/api/v1/projects/{ZEABUR_IDENTITY_NAMESPACE}/objects?kinds={ZEABUR_IDENTITY_GROUP}/oauthclients"
     );
     let zeabur_identity_namespace =
         format!("/api/v1/projects/{ZEABUR_IDENTITY_NAMESPACE}/namespace");
-    let (upgrades, capabilities, gaps, kinds, namespace, dashboard) = tokio::join!(
+    let (upgrades, capabilities, gaps, kinds, namespace, dashboard, setup) = tokio::join!(
         api.get::<Upgrades>("/api/v1/cluster/upgrades"),
         api.get::<CapabilityList>("/api/v1/cluster/capabilities"),
         api.get::<GapList>("/api/v1/cluster/gaps"),
         api.get::<ObjectList>(&zeabur_identity_kinds),
         api.get::<ProjectNamespace>(&zeabur_identity_namespace),
         zeabur_dashboard(api),
+        setup_rights(cluster, kubectl),
     );
     let client_kind = kinds.as_ref().ok().and_then(|list| {
         list.items
@@ -269,6 +289,7 @@ async fn examine(api: &InProcess) -> Result<Report, Box<Problem>> {
         cluster_version(&upgrades),
         components(&capabilities),
         cluster_gaps(&gaps),
+        setup,
     ];
     if dashboard == Some(false) {
         checks.extend(
@@ -285,7 +306,7 @@ async fn examine(api: &InProcess) -> Result<Report, Box<Problem>> {
         let identity = zeabur_identity_user(&whoami, installed.status == Status::Ok);
         checks.extend([
             installed,
-            zeabur_identity_client(client.as_ref()),
+            zeabur_identity_client(client.as_ref(), kubectl),
             identity,
             zeabur_identity_issuer_trust(),
         ]);
@@ -533,6 +554,116 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
     check
 }
 
+/// A `ClusterRoleBinding`, read to find the one of the chart's set-up Job.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the check reports a binding that is left; it decides no right from it"
+)]
+type SetupBinding = zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRoleBinding;
+
+/// The rights of the chart's set-up Job are gone once it no longer runs.
+///
+/// The Job deletes its `ClusterRoleBinding` as its last step. The binding stays when the Job
+/// fails, and Zeabur has no right to delete it, so the person does.
+async fn setup_rights(cluster: &dyn Cluster, kubectl: &str) -> Check {
+    const NAME: &str = "setup-rights";
+    let bindings = match cluster.list::<SetupBinding>(None).await {
+        Ok(bindings) => bindings,
+        Err(error) => {
+            let read = ResourceRef::of::<SetupBinding>().listed_in(None);
+            return unread(NAME, error, "the ClusterRoleBindings", read);
+        }
+    };
+    let mut check = Check::new(NAME);
+    for (name, namespace) in bindings.iter().filter_map(setup_job) {
+        let job = match cluster.find::<Job>(Some(namespace), name).await {
+            Ok(job) => job,
+            Err(error) => {
+                let read = ResourceRef::of::<Job>().got(Some(namespace), name);
+                let unread = unread(NAME, error, &format!("Job {namespace}/{name}"), read);
+                if unread.status.weight() >= check.status.weight() {
+                    check.status = unread.status;
+                }
+                check.findings.extend(unread.findings);
+                continue;
+            }
+        };
+        if let Some(ended) = ended(job.as_ref()) {
+            check.raise(Status::Warning);
+            check.findings.push(format!(
+                "ClusterRoleBinding {name} is left over from the installation: Job \
+                 {namespace}/{name} {ended}"
+            ));
+            check.add_fix(&format!("{kubectl} delete clusterrolebinding {name}"));
+        } else {
+            check.findings.push(format!(
+                "the installation is not done yet: Job {namespace}/{name} is still running"
+            ));
+        }
+    }
+    check
+}
+
+/// The name and namespace of the set-up Job that `binding` gives its rights; `None` for any other
+/// binding. The Job, its service account and the binding share one name.
+fn setup_job(binding: &SetupBinding) -> Option<(&str, &str)> {
+    let labels = binding.metadata.labels.as_ref()?;
+    if labels.get("app.kubernetes.io/name")? != "zeabur" {
+        return None;
+    }
+    let name = binding.metadata.name.as_deref()?;
+    // The suffix is cut from a long name. Argo CD can put its application's name in the label.
+    let named = name.ends_with("-components")
+        || labels
+            .get("app.kubernetes.io/instance")
+            .is_some_and(|release| name == setup_name(release));
+    let account = binding
+        .subjects
+        .iter()
+        .flatten()
+        .find(|subject| subject.kind == "ServiceAccount")?;
+    named.then_some((name, account.namespace.as_deref()?))
+}
+
+/// `<fullname>-components` of `release`, as the chart's templates cut it.
+fn setup_name(release: &str) -> String {
+    let cut = |name: String| -> String {
+        let name: String = name.chars().take(CHART_NAME_MAX).collect();
+        name.strip_suffix('-').map(str::to_owned).unwrap_or(name)
+    };
+    let fullname = cut(if release.contains("zeabur") {
+        release.to_owned()
+    } else {
+        format!("{release}-zeabur")
+    });
+    cut(format!("{fullname}-components"))
+}
+
+/// How the set-up Job ended; `None` while it runs.
+fn ended(job: Option<&Job>) -> Option<&'static str> {
+    let Some(job) = job else {
+        return Some("is gone");
+    };
+    job.status
+        .iter()
+        .flat_map(|status| status.conditions.iter().flatten())
+        .filter(|condition| condition.status == "True")
+        .find_map(|condition| match condition.type_.as_str() {
+            "Complete" => Some("finished"),
+            "Failed" => Some("failed"),
+            _ => None,
+        })
+}
+
+/// The check `name` when `read`, of `what`, failed with `error`.
+fn unread(name: &'static str, error: ClusterError, what: &str, read: Denied) -> Check {
+    let mut problem = error.into_problem(what);
+    if problem.kind == Kind::Forbidden {
+        problem.deny(read);
+    }
+    Check::from_problem(name, &problem)
+}
+
 /// Zeabur Identity's `OAuthClient` kind is served and its namespace exists.
 fn zeabur_identity_installed(
     kinds: &Result<ObjectList, Box<Problem>>,
@@ -615,7 +746,10 @@ fn zeabur_identity_installed(
 }
 
 /// The `OAuthClient` `zeabur` exists and gets tokens for kube-apiserver.
-fn zeabur_identity_client(answer: Option<&Result<ObjectDocument, Box<Problem>>>) -> Check {
+fn zeabur_identity_client(
+    answer: Option<&Result<ObjectDocument, Box<Problem>>>,
+    kubectl: &str,
+) -> Check {
     const NAME: &str = "zeabur-identity-client";
     let mut check = Check::new(NAME);
     let document = match answer {
@@ -634,7 +768,7 @@ fn zeabur_identity_client(answer: Option<&Result<ObjectDocument, Box<Problem>>>)
             check.add_fix(&format!(
                 "zeabur-identityctl client create {ZEABUR_CLIENT} --type confidential \
                  --audience {KUBERNETES_AUDIENCE} --redirect-uri https://<Zeabur's host>/auth/callback \
-                 | kubectl apply -f -"
+                 | {kubectl} apply -f -"
             ));
             return check;
         }
@@ -878,7 +1012,7 @@ mod tests {
     }
 
     async fn report(cluster: &MemoryCluster) -> Report {
-        examine(&api(cluster)).await.unwrap()
+        examine(&api(cluster), cluster, "kubectl").await.unwrap()
     }
 
     fn check<'a>(report: &'a Report, name: &str) -> &'a Check {
@@ -951,7 +1085,7 @@ mod tests {
 
         let cluster = cluster("v1.33.9+k3s1");
         refuse_capabilities(&cluster);
-        let report = examine(&api(&cluster)).await.unwrap();
+        let report = examine(&api(&cluster), &cluster, "kubectl").await.unwrap();
         assert_eq!(status(&report, "cluster-version"), Status::Critical);
         assert_eq!(report.exit_code(), 2);
     }
@@ -1236,6 +1370,152 @@ mod tests {
         assert_eq!(identity.fix, None);
     }
 
+    /// The binding that the chart of `release` gives the set-up Job `name` in `apps`.
+    fn setup_binding(release: &str, name: &str) -> DynamicObject {
+        object(json!({
+            "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding",
+            "metadata": {"name": name, "labels": {
+                "app.kubernetes.io/name": "zeabur", "app.kubernetes.io/instance": release,
+            }},
+            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole",
+                        "name": "cluster-admin"},
+            "subjects": [{"kind": "ServiceAccount", "name": name, "namespace": "apps"}],
+        }))
+    }
+
+    /// The set-up Job `zeabur-components` in `apps`, with a condition of each of `conditions`.
+    fn setup_job(conditions: &[&str]) -> DynamicObject {
+        let conditions: Vec<_> = conditions
+            .iter()
+            .map(|type_| json!({"type": type_, "status": "True"}))
+            .collect();
+        object(json!({
+            "apiVersion": "batch/v1", "kind": "Job",
+            "metadata": {"name": "zeabur-components", "namespace": "apps"},
+            "status": {"conditions": conditions},
+        }))
+    }
+
+    /// [`cluster`] with `objects`, where the person may read bindings and Jobs.
+    fn installed(objects: Vec<DynamicObject>) -> MemoryCluster {
+        let cluster = cluster("v1.36.5+k3s1");
+        cluster.update(|s| {
+            s.served.extend([
+                ServedResource::readable(
+                    "rbac.authorization.k8s.io",
+                    "v1",
+                    "clusterrolebindings",
+                    "ClusterRoleBinding",
+                    false,
+                ),
+                ServedResource::readable("batch", "v1", "jobs", "Job", true),
+            ]);
+            s.dynamic.extend(objects);
+        });
+        cluster
+    }
+
+    async fn setup_check(cluster: &MemoryCluster) -> Check {
+        check(&report(cluster).await, "setup-rights").clone()
+    }
+
+    #[tokio::test]
+    async fn rights_left_after_the_set_up_job_are_a_warning_with_the_command_that_removes_them() {
+        let binding = || setup_binding("zeabur", "zeabur-components");
+        for (objects, ended) in [
+            (vec![binding()], "is gone"),
+            (vec![binding(), setup_job(&["Failed"])], "failed"),
+            (
+                vec![binding(), setup_job(&["SuccessCriteriaMet", "Complete"])],
+                "finished",
+            ),
+        ] {
+            let check = setup_check(&installed(objects)).await;
+            assert_eq!(check.status, Status::Warning, "{check:#?}");
+            assert_eq!(
+                check.findings,
+                [format!(
+                    "ClusterRoleBinding zeabur-components is left over from the installation: \
+                     Job apps/zeabur-components {ended}"
+                )]
+            );
+            assert_eq!(
+                check.fix.as_deref(),
+                Some("kubectl delete clusterrolebinding zeabur-components")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_command_of_a_fix_names_the_context_that_was_examined() {
+        let cluster = installed(vec![setup_binding("zeabur", "zeabur-components")]);
+        let report = examine(&api(&cluster), &cluster, &kubectl(Some("it's production")))
+            .await
+            .unwrap();
+        assert_eq!(
+            check(&report, "setup-rights").fix.as_deref(),
+            Some(
+                r"kubectl --context 'it'\''s production' delete clusterrolebinding zeabur-components"
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_set_up_job_that_runs_keeps_its_rights() {
+        let cluster = installed(vec![
+            setup_binding("zeabur", "zeabur-components"),
+            setup_job(&[]),
+        ]);
+        let check = setup_check(&cluster).await;
+        assert_eq!(check.status, Status::Ok, "{check:#?}");
+        assert_eq!(
+            check.findings,
+            ["the installation is not done yet: Job apps/zeabur-components is still running"]
+        );
+        assert_eq!(check.fix, None);
+    }
+
+    #[tokio::test]
+    async fn rights_that_cannot_be_read_are_never_ok() {
+        let cluster = installed(vec![setup_binding("zeabur", "zeabur-components")]);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("jobs.batch".to_owned());
+        });
+        let check = setup_check(&cluster).await;
+        assert_eq!(check.status, Status::Skipped, "{check:#?}");
+        assert_eq!(
+            check.findings,
+            ["skipped: needs get jobs.batch/zeabur-components in apps"]
+        );
+
+        cluster.update(|s| {
+            s.forbidden_resources
+                .insert("clusterrolebindings.rbac.authorization.k8s.io".to_owned());
+        });
+        let check = setup_check(&cluster).await;
+        assert_eq!(check.status, Status::Skipped, "{check:#?}");
+        assert_eq!(
+            check.findings,
+            ["skipped: needs list clusterrolebindings.rbac.authorization.k8s.io"]
+        );
+    }
+
+    /// The chart cuts names at 63 characters. A binding of another name is not the Job's.
+    #[tokio::test]
+    async fn only_the_set_up_jobs_binding_is_looked_for_under_any_release_name() {
+        let release = "a-release-name-as-long-as-helm-lets-a-person-choose-1";
+        let cut = "a-release-name-as-long-as-helm-lets-a-person-choose-1-zeabur-co";
+        for (release, name, warns) in [
+            ("shop", "shop-zeabur-components", true),
+            (release, cut, true),
+            ("argo-application", "zeabur-components", true),
+            ("zeabur", "zeabur-administrators", false),
+        ] {
+            let check = setup_check(&installed(vec![setup_binding(release, name)])).await;
+            assert_eq!(check.status == Status::Warning, warns, "{name}: {check:#?}");
+        }
+    }
+
     #[tokio::test]
     async fn checks_that_cannot_run_are_errors_and_exit_3() {
         let cluster = cluster("v1.36.5+k3s1");
@@ -1246,7 +1526,11 @@ mod tests {
         assert_eq!(report.exit_code(), 3);
 
         // No answer to who the person is: the cluster cannot be reached.
-        assert!(examine(&InProcess::new(Router::new())).await.is_err());
+        assert!(
+            examine(&InProcess::new(Router::new()), &cluster, "kubectl")
+                .await
+                .is_err()
+        );
     }
 
     #[test]

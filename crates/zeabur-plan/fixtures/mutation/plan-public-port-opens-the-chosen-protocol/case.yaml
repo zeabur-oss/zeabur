@@ -1,0 +1,10 @@
+description: "A Service has port 53 on TCP and on UDP, and TCP is open. Opening UDP makes a LoadBalancer Service for the UDP port only."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: publicPort
+        workload: {kind: Deployment, name: dns}
+        service: dns
+        port: 53
+        protocol: UDP

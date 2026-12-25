@@ -27,6 +27,7 @@ import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
 import {
   backsUp,
+  databaseRef,
   deleteDatabase,
   databaseEventObjects,
   exportTool,
@@ -49,6 +50,7 @@ import {
   useStoreKind,
   useStorePage,
   type ShellTab,
+  YamlItem,
 } from "@/routes/store/shell"
 import { MemberLogs } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -103,6 +105,7 @@ export function DatabasePage() {
   const operator = query.data.operators.find((o) => o.module === database.provider)
   return (
     <Body
+      key={`${engine}/${name}`}
       project={project}
       database={database}
       operator={operator?.component ?? undefined}
@@ -131,7 +134,7 @@ function Body({
   const go = route.useNavigate()
   const tabs = tabsOf(database)
   const page = useStorePage(project, search.tab, tabs)
-  const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious, setMode, logsOf } = page
+  const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious, logsOf } = page
   const about = databaseEventObjects(database)
   const events = useEventsAbout(project, about)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
@@ -154,6 +157,7 @@ function Body({
     id,
     icon: tabIcons[id],
     label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
+    keepMounted: page.keepMounted(id),
     when: tabs.includes(id),
     render,
   })
@@ -213,13 +217,7 @@ function Body({
           />
         )),
         entry("settings", () => (
-          <DatabaseSettings
-            project={project}
-            database={database}
-            mode={search.mode}
-            onMode={setMode}
-            onDelete={planDelete}
-          />
+          <DatabaseSettings project={project} database={database} onDelete={planDelete} />
         )),
       ]}
       tabsLabel={t("db.tabs")}
@@ -310,11 +308,19 @@ function DatabaseMenu({
       {t("tab.terminal")}
     </GatedMenuItem>
   )
-  if (database.unmanaged) return <StoreMenu {...menu}>{terminal}</StoreMenu>
+  const yaml = <YamlItem project={project} root={databaseRef(database)} />
+  if (database.unmanaged)
+    return (
+      <StoreMenu {...menu}>
+        {terminal}
+        {yaml}
+      </StoreMenu>
+    )
   return (
     <StoreMenu {...menu} deleteGate={deleteGate} deleteLabel={t("db.delete")} onDelete={onDelete}>
       {terminal}
       <ExportItem project={project} database={database} />
+      {yaml}
     </StoreMenu>
   )
 }
