@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use super::cluster::REGISTRY_HOST;
 use super::{DevCluster, ZOT_CA, ZOT_HOST, ZOT_IP, catalog, cluster, images};
-use crate::process::wait_for;
+use crate::process::{BUILD, INSTALL, QUICK, wait_for};
 
 const BUILDER_IMAGES: [&str; 3] = ["builder", "builder-job", "builder-railpack"];
 
@@ -123,7 +123,7 @@ fn test_s3(dev: &DevCluster) -> Result<(), String> {
 /// zot, whose CA goes where the node's mirror reads it; containerd reads it on each pull.
 fn zot(dev: &DevCluster, script: &catalog::Script) -> Result<(), String> {
     catalog::install(dev, script)?;
-    dev.kubectl()
+    dev.cmd("kubectl", INSTALL)
         .args([
             "-n",
             "zot",
@@ -144,7 +144,7 @@ fn zot(dev: &DevCluster, script: &catalog::Script) -> Result<(), String> {
         .arg(r#"go-template={{index .data "ca.crt" | base64decode}}"#)
         .read()?;
     dev.write("zot-ca.crt", &ca)?;
-    dev.cmd("docker")
+    dev.cmd("docker", QUICK)
         .args(["exec", "-i", cluster::NODE, "sh", "-c"])
         .arg(format!("cat >{ZOT_CA}.tmp && mv {ZOT_CA}.tmp {ZOT_CA}"))
         .input(ca)
@@ -168,7 +168,7 @@ fn build_builder(dev: &DevCluster, builder_src: Option<&Path>) -> Result<Builder
     };
     let src = fs::canonicalize(&src)
         .map_err(|e| format!("Zeabur Builder's source {}: {e}", src.display()))?;
-    dev.cmd("nix")
+    dev.cmd("nix", BUILD)
         .arg("develop")
         .arg(&src)
         .args([
@@ -212,7 +212,7 @@ fn builder(dev: &DevCluster, builder: &Builder) -> Result<(), String> {
     images::push(dev, built)?;
     // Helm installs the CRDs only on the first install.
     if dev
-        .cmd("helm")
+        .cmd("helm", QUICK)
         .args(["-n", "builder-system", "status", "builder"])
         .attempt()
     {
@@ -224,7 +224,7 @@ fn builder(dev: &DevCluster, builder: &Builder) -> Result<(), String> {
     // zot takes pushes only with a token that Builder signs with the key of zot-token-signer.
     // Builder follows zot-tls and gives its CA to buildkitd.
     let mut helm = dev
-        .cmd("helm")
+        .cmd("helm", INSTALL)
         .args(["upgrade", "--install", "builder"])
         .arg(chart)
         .args(["-n", "builder-system", "--create-namespace"]);

@@ -6,6 +6,7 @@ import {
   freeName,
   goingTo,
   idOf,
+  placed,
   sorted,
   stemOf,
   toLineFeeds,
@@ -89,4 +90,47 @@ test("an edited file keeps its line ends", () => {
 
 test("an object and a folder at one path are two rows", () => {
   expect(idOf(entry("/logs"))).not.toBe(idOf(entry("/logs", { folder: true })))
+})
+
+describe("where things go in a folder", () => {
+  const there: Record<string, "file" | "folder"> = { "a.txt": "file", data: "folder" }
+  const going = async (names: string[], answer: "skip" | "both" | "replace", own = false) => {
+    const places = placed(
+      names,
+      "/c",
+      async (name) => there[name],
+      answer,
+      (name) => ({
+        name,
+        folder: false,
+        own,
+      }),
+    )
+    const all: [string, boolean][] = []
+    for await (const { to, replace } of places) all.push([to, replace])
+    return all
+  }
+
+  test("two things of one name never replace each other", async () => {
+    expect(await going(["a.txt", "a.txt"], "replace")).toEqual([
+      ["/c/a.txt", true],
+      ["/c/a-2.txt", false],
+    ])
+    expect(await going(["a.txt", "a-2.txt"], "both")).toEqual([
+      ["/c/a-2.txt", false],
+      ["/c/a-2-2.txt", false],
+    ])
+    expect(await going(["b", "b"], "skip")).toEqual([
+      ["/c/b", false],
+      ["/c/b-2", false],
+    ])
+  })
+
+  test("a folder is never replaced", async () => {
+    expect(await going(["data"], "replace")).toEqual([["/c/data-2", false]])
+  })
+
+  test("what is copied in its own folder gets a free name", async () => {
+    expect(await going(["a.txt"], "skip", true)).toEqual([["/c/a-2.txt", false]])
+  })
 })

@@ -205,9 +205,9 @@ async fn plan_object(
             remove_field(&mut body, &conflict.field);
         }
     }
-    let resource_version = found
+    let (resource_version, uid) = found
         .as_ref()
-        .and_then(|f| f.metadata.resource_version.clone());
+        .map_or_default(|f| (f.metadata.resource_version.clone(), f.metadata.uid.clone()));
     Ok(PlannedObject {
         target: Target {
             api_version: target.api_version,
@@ -222,6 +222,7 @@ async fn plan_object(
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version,
+        uid,
         write: Write::Apply {
             body,
             field_manager: FieldManager::Catalog,
@@ -249,7 +250,8 @@ fn generated_write(
     fills: Vec<Fill>,
 ) -> PlannedObject {
     let exists = found.is_some();
-    let resource_version = found.and_then(|f| f.metadata.resource_version);
+    let (resource_version, uid) =
+        found.map_or_default(|f| (f.metadata.resource_version, f.metadata.uid));
     if !fills.is_empty()
         && let Some(version) = &resource_version
         && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)
@@ -270,6 +272,7 @@ fn generated_write(
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version,
+        uid,
         write: if exists {
             Write::MergePatch { body }
         } else {

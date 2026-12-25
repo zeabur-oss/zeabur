@@ -85,7 +85,9 @@ zeabur.com/icon
 開發者能讀專案的 Secret，也能建立 Pod、修改工作負載、在容器裡執行指令，因此拿得到工作負載掛載的機密，也能以專案裡任何 ServiceAccount 的權限執行。權限比團隊該有的更大的 ServiceAccount 或管理員認證資訊，不要放進專案。
 </Callout>
 
-開發者角色不能寫入 RBAC 物件和 ServiceAccount，也沒有 `bind`、`escalate`、`impersonate`、`nodes/proxy` 或 service／pod proxy 權限，所以不能自己擴大權限。
+開發者角色可以寫入 ServiceAccount，因為新的資料庫和物件儲存各有自己的 ServiceAccount。開發者角色不能寫入 RBAC 物件，也沒有 `bind`、`escalate`、`impersonate`、`nodes/proxy` 或 service／pod proxy 權限，所以不能自己擴大權限。
+
+開發者建立的 ServiceAccount 會得到這個名稱原本就有的權限，例如管理員先前建立的角色綁定，或雲端平台依名稱或註記給的權限。管理員應該限制雲端平台只信任開發者無法建立的 ServiceAccount，例如放在非專案 Namespace 裡的。
 
 檢視者讀不到 Secret 和日誌，但讀得到 ConfigMap 和工作負載的設定。直接寫在這些地方的密碼，檢視者也看得到。
 

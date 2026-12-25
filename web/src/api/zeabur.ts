@@ -1234,6 +1234,52 @@ export type Update =
     }
 
 /**
+ * What a pod does when none of the chosen nodes can take it.
+ */
+export type Otherwise = (typeof Otherwise)[keyof typeof Otherwise]
+
+export const Otherwise = {
+  wait: "wait",
+  useAnother: "useAnother",
+} as const
+
+/**
+ * The nodes a service may use.
+ */
+export type ServerChoice =
+  | {
+      /** The nodes with a taint of someone's choice that it may use too. */
+      reserved?: string[]
+      type: "all"
+    }
+  | {
+      /** What happens when none of them can take a pod. */
+      otherwise: Otherwise
+      /** The nodes. One the cluster no longer has keeps its host name. */
+      servers: string[]
+      type: "servers"
+    }
+  | {
+      /** The labels. */
+      labels: { [key: string]: string }
+      /** What happens when none of them can take a pod. */
+      otherwise: Otherwise
+      type: "labels"
+    }
+
+/**
+ * The nodes of a service that chooses them.
+ */
+export type ServersChange = {
+  /** The nodes it may use. */
+  choice: ServerChoice
+  /** Its name. */
+  name: string
+  /** The kind of the service: a workload, or a database of an operator. */
+  resource: ResourceRef
+}
+
+/**
  * A Pod Security Standards level, from the least to the most restrictive.
  */
 export type PodSecurityLevel = (typeof PodSecurityLevel)[keyof typeof PodSecurityLevel]
@@ -2038,6 +2084,9 @@ export type Change =
       /** The workload. */
       workload: WorkloadRef
     }
+  | (ServersChange & {
+      op: "servers"
+    })
   | {
       op: "securityProfile"
       /** `restricted` or `baseline`. */
@@ -2273,6 +2322,24 @@ export type Change =
     }
 
 /**
+ * An object of a plan whose apply stopped.
+ */
+export type ResumedObject = {
+  /** The plan deletes it. */
+  deletes?: boolean
+  /** Its write is done, and is not planned again. */
+  done?: boolean
+  /** The object, as the plan names it. */
+  target: PlanTarget
+  /**
+   * Its `uid`: of the object the plan read, or, once written, of the object kube-apiserver
+   * answered. Without it, a creation that is done counts for any object of that name.
+   * @nullable
+   */
+  uid?: string | null
+}
+
+/**
  * The form that made a plan.
  */
 export type Via = (typeof Via)[keyof typeof Via]
@@ -2425,6 +2492,8 @@ export type ApplyRequest = {
    * project's deletion waits for its databases.
    */
   changes: Change[]
+  /** The `resume` the plan was made with. */
+  resume?: ResumedObject[]
   via?: Via | null
   /** The writes of the plan's `objects`, unchanged and in order. */
   writes: ReviewedWrite[]
@@ -2460,6 +2529,38 @@ export type Attribution = {
   owners: WorkloadRef[]
   /** Owned, shared or orphan. */
   ownership: Ownership
+}
+
+/**
+ * Whether the operator updates the database on its own.
+ */
+export type AutomaticUpdatesForm = {
+  /** On or off. */
+  enabled: boolean
+}
+
+/**
+ * The object that a step or check waits for.
+ */
+export type Awaited = {
+  /** Its kind. */
+  kind: string
+  /**
+   * Its name; absent for a check that selects its objects by label and finds none.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * Its namespace, where it has one and exists.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The kstatus reason, such as `JobRunning`; absent while nothing can be judged, as for a
+   * `HelmChart` whose Job helm-controller has not created.
+   * @nullable
+   */
+  reason?: string | null
 }
 
 /**
@@ -4204,6 +4305,17 @@ export type Classification = {
 }
 
 /**
+ * The address you come from.
+ */
+export type ClientAddress = {
+  /**
+   * The IP address the ingress saw; absent when you did not come through one.
+   * @nullable
+   */
+  address?: string | null
+}
+
+/**
  * A control frame from the browser.
  */
 export type ClientFrame = {
@@ -5504,7 +5616,7 @@ export type NamespaceUsage = {
   pods: number
   /** What those pods reserve. */
   requests: ResourceList
-  /** A namespace Kubernetes keeps for itself (`kube-` prefix). */
+  /** A namespace Kubernetes (`kube-` prefix) or Zeabur keeps for itself. */
   system: boolean
   /** Pods that set no limit. */
   unlimited: Unlimited
@@ -5658,6 +5770,7 @@ export type ComponentCheck = {
   state: StepState
   /** How long it may take once every step is ready, in seconds. */
   timeoutSeconds: number
+  waitsFor?: Awaited | null
 }
 
 /**
@@ -6046,6 +6159,8 @@ export type ComponentStep = {
   chart?: ChartState | null
   /** The component. */
   component: string
+  /** Names the step in `next` and in `apply`. It stays the same while the plan is carried out. */
+  id: string
   /**
    * Why it failed.
    * @nullable
@@ -6055,6 +6170,7 @@ export type ComponentStep = {
   release: string
   /** How far it has come. */
   state: StepState
+  waitsFor?: Awaited | null
   /** What it writes or deletes. */
   writes: ObjectWrite[]
 }
@@ -6133,6 +6249,12 @@ export type ComponentPlan = {
    * `secrets/<name>`).
    */
   leftovers: string[]
+  /**
+   * The `id` of the step that `apply` may write now. Absent while the plan is done, waits,
+   * needs a value or has failed.
+   * @nullable
+   */
+  next?: string | null
   /** The chart releases of the components it installs, in order; none for a removal. */
   releases: ComponentRelease[]
   /**
@@ -6147,43 +6269,13 @@ export type ComponentPlan = {
 }
 
 /**
- * What one write of `apply` left on the cluster.
- */
-export type ObjectWritten = {
-  /**
-   * `metadata.generation` after the write, for the kinds that keep one.
-   * @nullable
-   */
-  generation?: number | null
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /**
-   * Its namespace, for a namespaced object.
-   * @nullable
-   */
-  namespace?: string | null
-  /**
-   * `metadata.resourceVersion` after the write, when the cluster answered with the object.
-   * @nullable
-   */
-  resourceVersion?: string | null
-  /**
-   * `metadata.uid` after the write; absent for a deletion.
-   * @nullable
-   */
-  uid?: string | null
-}
-
-/**
  * What `apply` wrote, and the plan as it is after the writes.
  */
 export type ComponentApplied = {
   /** The plan after the writes, as `plan` answers it. */
   plan: ComponentPlan
-  /** Each object written, in order; empty when no step was due. */
-  written: ObjectWritten[]
+  /** Each object written, in order; empty when the step was not the next one. */
+  written: AppliedObject[]
 }
 
 /**
@@ -6245,12 +6337,6 @@ export type ComponentRequest = {
   /** Install or remove. */
   action: ComponentAction
   /**
-   * For `apply`: the catalog release the plan was made from; `409` when Zeabur has read
-   * another since.
-   * @nullable
-   */
-  catalogVersion?: string | null
-  /**
    * The fields Zeabur takes over from other field managers, by object: a write whose
    * `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
    */
@@ -6260,6 +6346,43 @@ export type ComponentRequest = {
    * `apply`. A release or Secret key left out keeps what is on the cluster.
    */
   values?: ComponentRequestValues
+}
+
+/**
+ * An object that a step writes, as the person reviewed it.
+ */
+export type ReviewedObject = {
+  /** The object's kind. */
+  kind: string
+  /** Its name. */
+  name: string
+  /**
+   * Its namespace, as the plan showed it.
+   * @nullable
+   */
+  namespace?: string | null
+  /** What the write does. */
+  op: WriteOp
+}
+
+/**
+ * A step as the person reviewed it.
+ */
+export type ReviewedStep = {
+  /** The step's `id`. */
+  id: string
+  /** The writes the reviewed plan listed for it; `409` when it now has another. */
+  writes: ReviewedObject[]
+}
+
+/**
+ * Which step of a reviewed plan to write.
+ */
+export type ComponentStepRequest = ComponentRequest & {
+  /** The catalog release the plan was made from; `409` when Zeabur has read another since. */
+  catalogVersion: string
+  /** The step to write. */
+  step: ReviewedStep
 }
 
 /**
@@ -7544,6 +7667,12 @@ export type Database = {
   /** The object's `apiVersion`. */
   apiVersion: string
   app?: DatabaseAppUser | null
+  /**
+   * Whether its operator moves it to newer patch releases on its own; absent for an operator
+   * that has no such setting.
+   * @nullable
+   */
+  automaticUpdates?: boolean | null
   backupAbilities?: DatabaseBackupAbilities | null
   /** Its backups. */
   backups: DatabaseBackups
@@ -8384,16 +8513,6 @@ export type UptimeCheck = {
 }
 
 /**
- * One step of a check's history.
- */
-export type UptimeStep = {
-  /** The end of the step. */
-  timestamp: string
-  /** Whether every check in it got a 2xx. */
-  up: boolean
-}
-
-/**
  * What the checks of a URL measured.
  */
 export type UptimeMeasured = {
@@ -8407,15 +8526,6 @@ export type UptimeMeasured = {
    * @nullable
    */
   duration?: number | null
-  /** The steps of the last 24 hours in which a check ran, oldest first. */
-  history: UptimeStep[]
-  /**
-   * When a check last did not get a 2xx, in the last 7 days.
-   * @nullable
-   */
-  lastFailure?: string | null
-  /** Seconds between two steps of `history`. */
-  step: number
   /**
    * Whether the last check got a 2xx; absent when none ran in the last 5 minutes.
    * @nullable
@@ -8552,17 +8662,22 @@ export type DrainEffect =
       type: "noOtherNode"
     }
   | {
-      /** The `PodDisruptionBudget`. */
-      budget: string
-      /** The budget's `status.disruptionsAllowed`. */
-      disruptionsAllowed: number
-      type: "held"
-    }
-  | {
       type: "unmanaged"
     }
   | {
       type: "interrupted"
+    }
+  | {
+      /** The `PodDisruptionBudget`. */
+      budget: string
+      /** The budget's `status.disruptionsAllowed`; zero when no pod may stop now. */
+      disruptionsAllowed: number
+      /**
+       * No replica on another node is ready. With no disruption allowed either, the drain does
+       * not go on until the service has another replica.
+       */
+      onlyHere: boolean
+      type: "held"
     }
 
 /**
@@ -9135,66 +9250,152 @@ export type Files = {
 }
 
 /**
- * What the template or component is filled in with.
+ * Limits, the same way.
  */
-export type FixParams = { [key: string]: string }
+export type ResourceValuesLimits = { [key: string]: string }
 
 /**
- * How a gap is closed.
+ * Requests, by resource (`cpu`, `memory`).
  */
-export type FixKind = (typeof FixKind)[keyof typeof FixKind]
-
-export const FixKind = {
-  plan: "plan",
-  install: "install",
-  manual: "manual",
-} as const
+export type ResourceValuesRequests = { [key: string]: string }
 
 /**
- * The values a fix's plan sets in one container.
+ * CPU and memory requests and limits: what the container sets, and starting values for what it
+ * does not.
  */
-export type FixValues =
-  | {
-      /** The container. */
-      container: string
-      /** Limits, the same way. */
-      limits: { [key: string]: string }
-      /** Requests, by resource (`cpu`, `memory`). */
-      requests: { [key: string]: string }
-      type: "resources"
-    }
-  | {
-      /** The container. */
-      container: string
-      /** Seconds between checks. */
-      periodSeconds: number
-      /** The port. */
-      port: number
-      type: "tcpReadiness"
-    }
-  | {
-      /** The container. */
-      container: string
-      /** Where the container sees the disk. */
-      mountPath: string
-      /** The disk's size, a Kubernetes quantity. */
-      size: string
-      type: "volume"
-    }
-
-/**
- * The fix of a gap.
- */
-export type Fix = {
-  /** The plan template, component or manual action. */
-  id: string
-  /** How it is closed. */
-  kind: FixKind
-  /** What the template or component is filled in with. */
-  params?: FixParams
-  values?: FixValues | null
-  workload?: WorkloadRef | null
+export type ResourceValues = {
+  /** The container. */
+  container: string
+  /** Limits, the same way. */
+  limits: ResourceValuesLimits
+  /** Requests, by resource (`cpu`, `memory`). */
+  requests: ResourceValuesRequests
 }
+
+/**
+ * A TCP readiness check on the port the Service sends traffic to.
+ */
+export type ReadinessValues = {
+  /** The container. */
+  container: string
+  /** Seconds between checks. */
+  periodSeconds: number
+  /** The port. */
+  port: number
+}
+
+/**
+ * A new disk mounted at a directory.
+ */
+export type VolumeValues = {
+  /** The container. */
+  container: string
+  /** Where the container sees the disk. */
+  mountPath: string
+  /** The disk's size, a Kubernetes quantity. */
+  size: string
+}
+
+/**
+ * How a gap is closed, and what it is closed on.
+ *
+ * A case that changes a container carries the values its plan sets. They are absent when a person
+ * must choose them on the workload's page.
+ */
+export type Fix =
+  | {
+      type: "setResources"
+      /** What the plan sets. */
+      values: ResourceValues
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      type: "addReadinessCheck"
+      values?: ReadinessValues | null
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      type: "addVolume"
+      values?: VolumeValues | null
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The id of the service that connects. */
+      from: string
+      /** The policy to create. */
+      policy: KubeObject
+      /** The id of the service it connects to. */
+      to: string
+      type: "allowConnection"
+      /** The workload the policy selects, on the side that blocks the connection. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The policies to create. */
+      policies: KubeObject[]
+      type: "createPolicies"
+    }
+  | {
+      type: "warnRestricted"
+    }
+  | {
+      /** The store, by the name of its policy. */
+      store: string
+      type: "fenceStore"
+    }
+  | {
+      /** The component of Zeabur Catalog that runs it. */
+      component: string
+      /** The engine, as the create form names it. */
+      engine: string
+      type: "createDatabase"
+    }
+  | {
+      /** The database's `Cluster`. */
+      database: string
+      type: "backUpDatabase"
+    }
+  | {
+      /** The claim. */
+      claim: string
+      type: "backUpVolume"
+      workload?: WorkloadRef | null
+    }
+  | {
+      type: "backUpCluster"
+    }
+  | {
+      /** The claim. */
+      claim: string
+      type: "seeVolumeHealth"
+      workload?: WorkloadRef | null
+    }
+  | {
+      /** The component's id. */
+      component: string
+      type: "installComponent"
+    }
+  | {
+      /** The Ingress. */
+      ingress: string
+      type: "moveToHttpRoute"
+    }
+  | {
+      /** `Ingress` or `HTTPRoute`. */
+      kind: string
+      /** The route's name. */
+      route: string
+      type: "editRoute"
+    }
+  | {
+      type: "enforceNetworkPolicies"
+    }
+  | {
+      type: "manual"
+    }
 
 /**
  * How much a gap matters.
@@ -9914,6 +10115,140 @@ export type ListedLogHistoryLine =
     }
 
 /**
+ * What the person asking may do to a member.
+ */
+export type MemberActions = {
+  /**
+   * Change their access: never your own, and not when their project roles could not be read,
+   * since saving would replace roles nobody saw.
+   */
+  canChangeAccess: boolean
+  /** Remove them: never yourself. */
+  canRemove: boolean
+}
+
+/**
+ * A passkey: a way to sign in that lives on a device or in a password manager.
+ */
+export type PasskeyView = {
+  /**
+   * The authenticator model (AAGUID), when it reported one.
+   * @nullable
+   */
+  authenticator?: string | null
+  /**
+   * When it was added.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** The `Credential` object's name. */
+  id: string
+  /**
+   * The name its owner gave it, at enrolment or since.
+   * @nullable
+   */
+  label?: string | null
+  /**
+   * When it last signed in, where Zeabur Identity records it.
+   * @nullable
+   */
+  lastUsedAt?: string | null
+  /** The `Credential`. */
+  origin: ObjectReference
+  /** Whether it may be synced to the owner's other devices (the authenticator's BE flag). */
+  synced: boolean
+}
+
+/**
+ * A password, with or without a second factor. A member has at most one.
+ */
+export type PasswordView = {
+  /**
+   * When it was set.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** The `Credential` object's name. */
+  id: string
+  /**
+   * When it last signed in, where recorded.
+   * @nullable
+   */
+  lastUsedAt?: string | null
+  /** The `Credential`. */
+  origin: ObjectReference
+  /** Whether sign-in asks for an authenticator code after the password. */
+  secondFactor: boolean
+}
+
+/**
+ * What a member may do in the cluster, as far as Zeabur Identity grants it.
+ */
+export type MemberRole = (typeof MemberRole)[keyof typeof MemberRole]
+
+export const MemberRole = {
+  admin: "admin",
+  member: "member",
+} as const
+
+/**
+ * A person who can sign in.
+ */
+export type MemberView = MemberActions & {
+  /** A disabled member cannot sign in. */
+  disabled: boolean
+  /**
+   * Name shown in the interface.
+   * @nullable
+   */
+  displayName?: string | null
+  /** Groups; Kubernetes sees each as `zeabur:<group>`. */
+  groups: string[]
+  /** `members/<username>`. */
+  id: string
+  /**
+   * The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
+   * @nullable
+   */
+  lastSignInAt?: string | null
+  /** Linked GitHub or Google accounts. */
+  linked: LinkedAccountView[]
+  /** The `User`. */
+  origin: ObjectReference
+  /** Passkeys, oldest first. */
+  passkeys: PasskeyView[]
+  password?: PasswordView | null
+  /**
+   * A member's roles in projects, by project; `None` when Zeabur could not read them. An
+   * admin's are left out: their rights cover every project.
+   * @nullable
+   */
+  projects?: ProjectGrant[] | null
+  /** Admin or member. */
+  role: MemberRole
+  /**
+   * Signed-in sessions (grants) that can still renew.
+   * @minimum 0
+   */
+  sessions: number
+  /** Login name; Kubernetes sees `zeabur:<username>`. */
+  username: string
+  /** Whether this is the person asking. */
+  you: boolean
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedMemberView =
+  | {
+      items: MemberView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * CPU and memory.
  */
 export type Resources = {
@@ -10275,6 +10610,55 @@ export type ListedS3Destination =
     }
 
 /**
+ * One request Traefik sent to a service.
+ */
+export type ServiceRequest = {
+  /** The address it came from: the visitor's, or that of a proxy before Traefik. */
+  clientAddress: string
+  /** Seconds between the two. */
+  duration: number
+  /** When its answer was sent, or its connection closed. */
+  endedAt: string
+  /** The domain. */
+  host: string
+  /** The method (`GET`). */
+  method: string
+  /** The path, without the query string: Traefik does not log it. */
+  path: string
+  /** The protocol (`HTTP/2.0`). */
+  protocol: string
+  /**
+   * The size of the request's body, in bytes.
+   * @minimum 0
+   */
+  requestBytes: number
+  /**
+   * The size of the answer's body, in bytes.
+   * @minimum 0
+   */
+  responseBytes: number
+  /** When it reached Traefik. */
+  startedAt: string
+  /**
+   * The status code of the answer. Absent for a WebSocket connection.
+   * @minimum 0
+   * @nullable
+   */
+  status?: number | null
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedServiceRequest =
+  | {
+      items: ServiceRequest[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
  */
 export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
@@ -10524,8 +10908,7 @@ export type LogHistory = {
    * log store's `services/proxy`), else what did not answer.
    */
   lines: ListedLogHistoryLine
-  /** The range. */
-  range: PrometheusRange
+  range?: PrometheusRange | null
   /** The log store. */
   source: HistorySource
   /** Whether there were more lines in the range than returned. */
@@ -10668,19 +11051,6 @@ export type MeasuredWorkload = {
 }
 
 /**
- * What the person asking may do to a member.
- */
-export type MemberActions = {
-  /**
-   * Change their access: never your own, and not when their project roles could not be read,
-   * since saving would replace roles nobody saw.
-   */
-  canChangeAccess: boolean
-  /** Remove them: never yourself. */
-  canRemove: boolean
-}
-
-/**
  * What an applied member plan made.
  */
 export type MemberApplied = {
@@ -10796,116 +11166,6 @@ export type MemberPlan = {
 }
 
 /**
- * What a member may do in the cluster, as far as Zeabur Identity grants it.
- */
-export type MemberRole = (typeof MemberRole)[keyof typeof MemberRole]
-
-export const MemberRole = {
-  admin: "admin",
-  member: "member",
-} as const
-
-/**
- * A passkey: a way to sign in that lives on a device or in a password manager.
- */
-export type PasskeyView = {
-  /**
-   * The authenticator model (AAGUID), when it reported one.
-   * @nullable
-   */
-  authenticator?: string | null
-  /**
-   * When it was added.
-   * @nullable
-   */
-  createdAt?: string | null
-  /** The `Credential` object's name. */
-  id: string
-  /**
-   * The name its owner gave it, at enrolment or since.
-   * @nullable
-   */
-  label?: string | null
-  /**
-   * When it last signed in, where Zeabur Identity records it.
-   * @nullable
-   */
-  lastUsedAt?: string | null
-  /** The `Credential`. */
-  origin: ObjectReference
-  /** Whether it may be synced to the owner's other devices (the authenticator's BE flag). */
-  synced: boolean
-}
-
-/**
- * A password, with or without a second factor. A member has at most one.
- */
-export type PasswordView = {
-  /**
-   * When it was set.
-   * @nullable
-   */
-  createdAt?: string | null
-  /** The `Credential` object's name. */
-  id: string
-  /**
-   * When it last signed in, where recorded.
-   * @nullable
-   */
-  lastUsedAt?: string | null
-  /** The `Credential`. */
-  origin: ObjectReference
-  /** Whether sign-in asks for an authenticator code after the password. */
-  secondFactor: boolean
-}
-
-/**
- * A person who can sign in.
- */
-export type MemberView = MemberActions & {
-  /** A disabled member cannot sign in. */
-  disabled: boolean
-  /**
-   * Name shown in the interface.
-   * @nullable
-   */
-  displayName?: string | null
-  /** Groups; Kubernetes sees each as `zeabur:<group>`. */
-  groups: string[]
-  /** `members/<username>`. */
-  id: string
-  /**
-   * The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
-   * @nullable
-   */
-  lastSignInAt?: string | null
-  /** Linked GitHub or Google accounts. */
-  linked: LinkedAccountView[]
-  /** The `User`. */
-  origin: ObjectReference
-  /** Passkeys, oldest first. */
-  passkeys: PasskeyView[]
-  password?: PasswordView | null
-  /**
-   * A member's roles in projects, by project; `None` when Zeabur could not read them. An
-   * admin's are left out: their rights cover every project.
-   * @nullable
-   */
-  projects?: ProjectGrant[] | null
-  /** Admin or member. */
-  role: MemberRole
-  /**
-   * Signed-in sessions (grants) that can still renew.
-   * @minimum 0
-   */
-  sessions: number
-  /** Login name; Kubernetes sees `zeabur:<username>`. */
-  username: string
-  /** Whether this is the person asking. */
-  you: boolean
-}
-
-/**
  * Whether setup links can be made and redeemed here.
  */
 export type SetupLinks = {
@@ -10953,7 +11213,7 @@ export type MembersView = {
   /** Pending invitations, soonest to expire first. */
   invitations: ListedInvitationView
   /** Members, by user name. */
-  items: MemberView[]
+  items: ListedMemberView
   /**
    * Whether members can be given Developer or Viewer in chosen projects (the chart's member
    * roles are installed).
@@ -11220,6 +11480,37 @@ export type NodeIssueGroup = {
 }
 
 /**
+ * The writes of a plan.
+ */
+export type NodeLabelsApply = {
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * The write that changes the labels.
+ */
+export type NodeLabelsPlan = {
+  /** The write; empty when the node already has the labels as asked. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * The labels to set, by name.
+ */
+export type NodeLabelsRequestSet = { [key: string]: string }
+
+/**
+ * A change of the labels people gave a node. It keeps every label it does not name.
+ */
+export type NodeLabelsRequest = {
+  /** The names of the labels to remove. */
+  remove?: string[]
+  /** The labels to set, by name. */
+  set?: NodeLabelsRequestSet
+}
+
+/**
  * A node taint.
  */
 export type Taint = {
@@ -11233,6 +11524,11 @@ export type Taint = {
    */
   value?: string | null
 }
+
+/**
+ * The labels people gave it. Those of Kubernetes and its distribution are left out.
+ */
+export type NodeViewLabels = { [key: string]: string }
 
 /**
  * A node: its roles, health, versions and capacity.
@@ -11269,6 +11565,8 @@ export type NodeView = {
   kernelVersion: string
   /** The kubelet's version. */
   kubeletVersion: string
+  /** The labels people gave it. Those of Kubernetes and its distribution are left out. */
+  labels: NodeViewLabels
   /**
    * How many of those are being deleted; absent when `movablePods` is.
    * @minimum 0
@@ -11828,6 +12126,22 @@ export type OtherResource = {
 }
 
 /**
+ * Why a check failed.
+ */
+export type OutageReason =
+  | {
+      /**
+       * Its HTTP status.
+       * @minimum 0
+       */
+      status: number
+      type: "status"
+    }
+  | {
+      type: "timeout"
+    }
+
+/**
  * What a custom object does for its project. Zeabur owns this list.
  */
 export type PlacementCapability = (typeof PlacementCapability)[keyof typeof PlacementCapability]
@@ -11972,6 +12286,12 @@ export type PlannedObject = {
   resourceVersion?: string | null
   /** The object. */
   target: PlanTarget
+  /**
+   * The `uid` of the object the plan read, which tells an object from a later one of the same
+   * name; absent for a creation.
+   * @nullable
+   */
+  uid?: string | null
   /**
    * What kube-apiserver warned about when the plan dry-ran the write, or a Pod the write
    * starts, as the text of its `Warning` headers: Pod Security admission, a deprecated API, a
@@ -12971,7 +13291,7 @@ export type ProjectSummary = ProjectDetails & {
    * it only adds the label.
    */
   adopted: boolean
-  canAdopt?: AccessReview | null
+  canRead?: AccessReview | null
   /** Its namespace is being deleted (`Terminating`). */
   deleting?: boolean
   /** `projects/<name>`. */
@@ -12981,8 +13301,8 @@ export type ProjectSummary = ProjectDetails & {
   /** The namespace. */
   origin: ObjectReference
   /**
-   * The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
-   * adopted.
+   * It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+   * platform component's (label `zeabur.com/platform`).
    */
   system: boolean
   workloads?: LoadedProjectWorkloads | null
@@ -13058,12 +13378,15 @@ export type ProjectNamespace = ProjectDetails &
      * @nullable
      */
     readOnly?: boolean | null
-    /** Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted. */
+    /**
+     * It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+     * platform component's (label `zeabur.com/platform`).
+     */
     system: boolean
   }
 
 /**
- * One statement of an `S3Policy`, in the AWS policy shape.
+ * One statement of a policy, in the AWS policy shape.
  */
 export type SeaweedPolicyStatement = {
   /** S3 actions such as `s3:GetObject`, or `*` and `s3:*`. */
@@ -13075,9 +13398,50 @@ export type SeaweedPolicyStatement = {
 }
 
 /**
+ * What an access key may do.
+ */
+export type SeaweedKeyAccess =
+  | {
+      /** Its statements; the gateway refuses everything else. */
+      statements: SeaweedPolicyStatement[]
+      type: "policy"
+    }
+  | {
+      type: "applying"
+    }
+  | {
+      type: "outside"
+    }
+
+/**
+ * Whether deleting an access key's objects revokes it.
+ */
+export type SeaweedKeyRevocation =
+  | {
+      /**
+       * The `S3Credentials` first, which stops the key, then the binding, policy and identity
+       * of the same name that nothing else uses.
+       */
+      objects: ObjectReference[]
+      type: "deletes"
+    }
+  | {
+      type: "retained"
+    }
+  | {
+      /** Its name. */
+      by: string
+      type: "shared"
+    }
+  | {
+      type: "unread"
+    }
+
+/**
  * An access key of the store, from an `S3Credentials`.
  */
 export type SeaweedAccessKey = {
+  access?: SeaweedKeyAccess | null
   /**
    * The access key ID, once the operator made it; it is not secret.
    * @nullable
@@ -13085,12 +13449,6 @@ export type SeaweedAccessKey = {
   id?: string | null
   /** The Secret's key holding the access key ID. */
   idField: string
-  /**
-   * Whether Zeabur made it: its user, policy, binding and `S3Credentials` all have its name and
-   * the label `zeabur.com/access-key=<name>`, the binding gives that policy to that user alone,
-   * and deleting the `S3Credentials` deletes the key. Zeabur shows and revokes only these.
-   */
-  managed: boolean
   /** The `S3Credentials` object's name. */
   name: string
   /**
@@ -13098,17 +13456,15 @@ export type SeaweedAccessKey = {
    * @nullable
    */
   phase?: string | null
-  /** The Secret the operator writes the key to. */
-  secret: string
-  /** The Secret's key holding the secret access key. */
-  secretField: string
+  /** Whether it can be revoked, and what that deletes. */
+  revocation: SeaweedKeyRevocation
   /**
-   * The statements of the policy of a key Zeabur made, which the gateway alone decides by once
-   * a user has a policy. Absent for any other key, and when another binding also gives its user
-   * a policy or its own is a raw policy document.
+   * The project's Secret that holds the key; absent when it is in another namespace.
    * @nullable
    */
-  statements?: SeaweedPolicyStatement[] | null
+  secret?: string | null
+  /** The Secret's key holding the secret access key. */
+  secretField: string
   /** The IAM user it belongs to. */
   user: string
 }
@@ -13206,6 +13562,11 @@ export type SeaweedObjectStorage = {
   /** The `Seaweed` object. */
   origin: ObjectReference
   /**
+   * A newer release of this line available from the catalog, on request.
+   * @nullable
+   */
+  patchVersion?: string | null
+  /**
    * The pods it owns, by name, along owner references; empty when they
    * cannot be read.
    */
@@ -13246,6 +13607,19 @@ export type ProjectObjectStorage = {
   items: SeaweedObjectStorage[]
   /** The operator's module (`seaweedfs-operator`). */
   module: string
+}
+
+/**
+ * What a person asks to change in a project, as one plan.
+ */
+export type ProjectPlanRequest = {
+  /** The changes, applied in order. */
+  changes: Change[]
+  /**
+   * The objects of the plan that an earlier apply of the same changes stopped in, to plan
+   * only what is left; empty for a first plan.
+   */
+  resume?: ResumedObject[]
 }
 
 /**
@@ -13615,6 +13989,37 @@ export type ReleaseRef = {
 }
 
 /**
+ * How many requests there were, by class of status code.
+ */
+export type RequestCounts = {
+  /**
+   * Answered with a 2xx.
+   * @minimum 0
+   */
+  "2xx": number
+  /**
+   * Answered with a 3xx.
+   * @minimum 0
+   */
+  "3xx": number
+  /**
+   * Answered with a 4xx.
+   * @minimum 0
+   */
+  "4xx": number
+  /**
+   * Answered with a 5xx.
+   * @minimum 0
+   */
+  "5xx": number
+  /**
+   * All of them, also WebSocket connections.
+   * @minimum 0
+   */
+  all: number
+}
+
+/**
  * Whether a component a template needs is there.
  */
 export type RequirementState = (typeof RequirementState)[keyof typeof RequirementState]
@@ -13641,6 +14046,119 @@ export type Requirement = {
   /** Whether it is there. */
   state: RequirementState
 }
+
+/**
+ * Why Zeabur does not change the tolerations of a service. An open set.
+ */
+export type ReservationFixed =
+  | {
+      /** The tool. */
+      tool: Tool
+      type: "tool"
+    }
+  | {
+      /** The kind of that resource. */
+      kind: string
+      /** Its name. */
+      name: string
+      type: "owner"
+    }
+  | {
+      type: "everywhere"
+    }
+
+/**
+ * A service a person can choose.
+ */
+export type ReservationService = {
+  /** It may use the node while the node is reserved. */
+  allowed: boolean
+  fixed?: ReservationFixed | null
+  /** It has a replica on the node. */
+  here: boolean
+  /** The service. */
+  workload: NodeWorkload
+}
+
+/**
+ * Who can use a node.
+ */
+export type Reservation = {
+  /** `cluster/nodes/<node>/reservation`. */
+  id: string
+  /** One of `others` keeps off the services that do not tolerate it, reserved or not. */
+  limited: boolean
+  /** The reservation also evicts running pods of the other services. */
+  now: boolean
+  /** The taints someone else set. A plan keeps them. */
+  others: Taint[]
+  /** Only the services that are `allowed` may use the node. */
+  reserved: boolean
+  /** The services of every project, those on the node first. */
+  services: ReservationService[]
+}
+
+/**
+ * The request of a plan, and its writes.
+ */
+export type ReservationApply = {
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * What happens to a service.
+ */
+export type ReservationEffect = {
+  /** It stops for a short time. */
+  stops: boolean
+  /** The service. */
+  workload: NodeWorkload
+}
+
+/**
+ * What a plan writes, and what happens to the services.
+ */
+export type ReservationPlan = {
+  /** The services whose replicas on the node leave at once. */
+  leaving: ReservationEffect[]
+  /** The pods on the node that go at once and that nothing starts again. */
+  lost: NodeWorkload[]
+  /** The services whose replicas are replaced. */
+  replaced: ReservationEffect[]
+  /**
+   * The services that lose the node but whose running pods stay on it until they end, such as
+   * those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
+   * template replaces none.
+   */
+  staying: NodeWorkload[]
+  /** The services not chosen that may still use the node, because of their own tolerations. */
+  stillAllowed: NodeWorkload[]
+  /**
+   * What runs on the node outside the projects and does not tolerate the taint: it leaves at
+   * once with `now`, else it does not start here again.
+   */
+  system: NodeWorkload[]
+  /** The writes, in order; empty when the node already is as asked. */
+  writes: ClusterWrite[]
+  /** Zeabur is one of `system`. */
+  zeabur: boolean
+}
+
+/**
+ * Who may use the node from now on.
+ */
+export type ReservationRequest =
+  | {
+      type: "all"
+    }
+  | {
+      /** The replicas of the others leave at once; else they stay until they are replaced. */
+      now?: boolean
+      /** The services. */
+      services: NodeWorkload[]
+      type: "chosen"
+    }
 
 /**
  * Where a restore writes the files.
@@ -14015,6 +14533,34 @@ export type ServiceMetrics = {
 }
 
 /**
+ * The requests Traefik sent to a service. Requests that do not pass Traefik, such as those
+ * between services of a project, are not among them.
+ */
+export type ServiceRequestLog = {
+  counts?: RequestCounts | null
+  /** Its end. */
+  end: string
+  /** `projects/{project}/services/{kind}/{name}/logs/requests`. */
+  id: string
+  /**
+   * The most requests returned.
+   * @minimum 0
+   */
+  limit: number
+  /**
+   * The requests, the last to end first. Not read: `404` when there is no log store, a refusal
+   * when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+   */
+  requests: ListedServiceRequest
+  /** The log store. */
+  source: HistorySource
+  /** The start of the time read. */
+  start: string
+  /** Whether there may be more than returned. */
+  truncated: boolean
+}
+
+/**
  * The requests Traefik sent to a service over a range. Connections from inside the cluster do
  * not pass Traefik and are not counted; neither are WebSocket connections.
  */
@@ -14046,6 +14592,62 @@ export type ServiceRequests = {
   source: HistorySource
   /** Seconds between two points. */
   step: number
+}
+
+/**
+ * The labels people gave it, and those the service's choice names.
+ */
+export type ServiceServerLabels = { [key: string]: string }
+
+/**
+ * A node a service may use.
+ */
+export type ServiceServer = {
+  /** It takes no new pods (`spec.unschedulable`). */
+  cordoned: boolean
+  /**
+   * The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+   * @minimum 0
+   * @nullable
+   */
+  freeMemory?: number | null
+  /** A replica runs here now. */
+  here: boolean
+  /** The labels people gave it, and those the service's choice names. */
+  labels: ServiceServerLabels
+  /** Its name. */
+  name: string
+  /** Its kubelet reports that it can run pods. */
+  ready: boolean
+  /** It takes only services that tolerate a taint someone set. */
+  reserved: boolean
+  /**
+   * Whether another replica fits in what no pod reserves; never when that is nothing. Absent
+   * when `freeMemory` is.
+   * @nullable
+   */
+  room?: boolean | null
+}
+
+/**
+ * The nodes a service may use.
+ */
+export type ServiceServers = {
+  choice?: ServerChoice | null
+  /**
+   * The one node that has its data, so it cannot run on another. Absent when the data can move,
+   * is on several nodes, or could not be read.
+   * @nullable
+   */
+  dataOn?: string | null
+  /** Its replicas tolerate every taint, so it may use every reserved node whatever the choice. */
+  everywhere: boolean
+  /** `projects/{project}/servers/{resource}/{name}`. */
+  id: string
+  /** The kind of the service, for the plan's `servers`. */
+  resource: ResourceRef
+  /** The nodes, by name. */
+  servers: ServiceServer[]
 }
 
 /**
@@ -14268,6 +14870,14 @@ export type StoreFencePlan = {
 export type StoreStorageForm = {
   /** Each volume server's disk, a quantity such as `20Gi`; it only grows. */
   storage: string
+}
+
+/**
+ * The version the person saw in settings.
+ */
+export type StoreUpdateForm = {
+  /** The requested release. */
+  version: string
 }
 
 /**
@@ -14536,6 +15146,56 @@ export type Timeline = {
 }
 
 /**
+ * Something an API token may do, and the requests of which any one lets it.
+ */
+export type TokenAct = (typeof TokenAct)[keyof typeof TokenAct]
+
+export const TokenAct = {
+  see: "see",
+  deploy: "deploy",
+  readLogs: "readLogs",
+  readSecrets: "readSecrets",
+  runCommands: "runCommands",
+  giveRights: "giveRights",
+} as const
+
+/**
+ * How an API token's rights in one place differ from its role there.
+ */
+export type TokenPlace = {
+  /** What its role gives and it cannot do. */
+  missing: TokenAct[]
+  /**
+   * What it can do there that its role does not give. A namespace leaves out what it can do in
+   * the whole cluster.
+   */
+  more: TokenAct[]
+  /**
+   * The namespace; absent for the whole cluster.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The bindings there that give it rights and that Zeabur did not make, or that were changed
+   * since.
+   */
+  outside: ObjectReference[]
+}
+
+/**
+ * Where an API token's rights differ from its roles in Zeabur.
+ */
+export type TokenRightsView = {
+  /**
+   * How many more namespaces have a binding for it and were not asked about.
+   * @minimum 0
+   */
+  notChecked: number
+  /** The places with a difference: the whole cluster first, then each namespace by name. */
+  places: TokenPlace[]
+}
+
+/**
  * A tools pod of the person's.
  */
 export type ToolsPodStatus = {
@@ -14679,6 +15339,68 @@ export type UploadedSource = {
   size: number
   /** The tag it was pushed under. */
   tag: string
+}
+
+/**
+ * A time in which every check failed. A single failed check makes one of a minute.
+ */
+export type UptimeOutage = {
+  /**
+   * When a check got a 2xx again, or the checks stopped; absent while it lasts.
+   * @nullable
+   */
+  end?: string | null
+  reason?: OutageReason | null
+  /**
+   * When a check first failed; absent when that was more than 7 days ago.
+   * @nullable
+   */
+  start?: string | null
+}
+
+/**
+ * How fast a URL answered in one step.
+ */
+export type UptimeResponse = {
+  /**
+   * The average seconds of the checks that got a 2xx; absent when none did.
+   * @nullable
+   */
+  seconds?: number | null
+  /** The end of the step. */
+  timestamp: string
+}
+
+/**
+ * A time in which no check ran.
+ */
+export type UptimeUnchecked = {
+  /** Its end. */
+  end: string
+  /** Its start. */
+  start: string
+}
+
+/**
+ * What the checks of a URL measured over a range.
+ */
+export type UptimeHistory = {
+  /** `projects/{project}/uptime/history`. */
+  id: string
+  metricsError?: Status | null
+  /** The outages in the range, newest first. One that began before the range has its own start. */
+  outages: UptimeOutage[]
+  /** One for each step of the range, oldest first. */
+  responses: UptimeResponse[]
+  /** Seconds between two of `responses`. */
+  step: number
+  /**
+   * The times in the range in which no check ran, newest first; not the time before the first
+   * check.
+   */
+  unchecked: UptimeUnchecked[]
+  /** The URL. */
+  url: string
 }
 
 export type Value = unknown
@@ -15268,10 +15990,37 @@ export type FollowPodLogsParams = {
 export type GetServiceLogHistoryParams = {
   /** `1h` (the default), `6h`, `24h` or `7d`. */
   range?: string
+  /** Lines from this time, with `to`, instead of `range`. */
+  from?: string
+  /** Lines before this time. */
+  to?: string
   /** Only this container's lines. */
   container?: string
   /**
    * The most lines, 1,000 at most (the default).
+   * @minimum 0
+   */
+  limit?: number
+}
+
+export type GetServiceRequestLogParams = {
+  /** `1h` (the default), `6h`, `24h` or `7d`. */
+  range?: string
+  /** Requests that ended from this time, with `to`, instead of `range`. */
+  from?: string
+  /** Requests that ended before this time. */
+  to?: string
+  /** Only those answered with this class of status code: `1xx`, `2xx`, `3xx`, `4xx` or `5xx`. */
+  status?: string
+  /** Only those whose method and path (`POST /api/checkout`) contain this text, in any case. */
+  search?: string
+  /**
+   * Only those that took longer than this many milliseconds, without WebSocket connections.
+   * @minimum 0
+   */
+  slowerThan?: number
+  /**
+   * The most requests, 100 by default and 1,000 at most.
    * @minimum 0
    */
   limit?: number
@@ -15308,6 +16057,13 @@ export type GetProjectUptimeParams = {
    * repeat it for more, up to 64.
    */
   url: string[]
+}
+
+export type GetDomainUptimeHistoryParams = {
+  /** The address of a domain, such as `https://shop.example.com`, without a path. */
+  url: string
+  /** `24h` (the default, a response every 5 min) or `7d` (30 min). */
+  range?: string
 }
 
 const getHeaders = (
@@ -15366,6 +16122,24 @@ export const getAccount = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<AccountView> => {
   return zeaburFetch<AccountView>(getGetAccountUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetClientAddressUrl = () => {
+  return `/api/v1/client-address`
+}
+
+/**
+ * @summary The IP address the ingress saw you come from, to suggest it when a domain allows only some
+addresses. Traefik compares the same one with its `ipAllowList` by default. Without an ingress
+that sets `X-Forwarded-For` anyone can write the header, but the answer is only shown to you.
+ */
+export const getClientAddress = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClientAddress> => {
+  return zeaburFetch<ClientAddress>(getGetClientAddressUrl(), {
     ...options,
     method: "GET",
   })
@@ -15673,19 +16447,19 @@ export const getApplyComponentUrl = (id: string) => {
 }
 
 /**
- * @summary Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
-each write's result and the plan after it. `409` when Zeabur has read another catalog release
-than the plan's; `422` while a required Secret key has no value or a release's values fail its
-schema.
+ * @summary Writes the step the request names, dry run first, and answers with each object written and the
+plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
+read another catalog release than the plan's, or the step has a write the review did not list;
+`422` while a required Secret key has no value or a release's values fail its schema.
  */
 export const applyComponent = async (
   id: string,
-  componentRequest: ComponentRequest,
+  componentStepRequest: ComponentStepRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ComponentApplied> => {
   return zeaburFetch<ComponentApplied>(getApplyComponentUrl(id), {
     ...options,
-    ...jsonRequestOptions("POST", componentRequest, options?.headers),
+    ...jsonRequestOptions("POST", componentStepRequest, options?.headers),
   })
 }
 
@@ -16118,6 +16892,42 @@ export const previewNodeDrain = async (
   })
 }
 
+export const getApplyNodeLabelsUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/labels/apply`
+}
+
+/**
+ * @summary Sends the write of a plan.
+ */
+export const applyNodeLabels = async (
+  node: string,
+  nodeLabelsApply: NodeLabelsApply,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getApplyNodeLabelsUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", nodeLabelsApply, options?.headers),
+  })
+}
+
+export const getPlanNodeLabelsUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/labels/plan`
+}
+
+/**
+ * @summary Works out the write that changes the labels of the node; writes nothing.
+ */
+export const planNodeLabels = async (
+  node: string,
+  nodeLabelsRequest: NodeLabelsRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<NodeLabelsPlan> => {
+  return zeaburFetch<NodeLabelsPlan>(getPlanNodeLabelsUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", nodeLabelsRequest, options?.headers),
+  })
+}
+
 export const getApplyNodeMaintenanceUrl = (node: string) => {
   return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/maintenance/apply`
 }
@@ -16169,6 +16979,63 @@ export const getNodeManifest = async (
   return zeaburFetch<NodeManifest>(getGetNodeManifestUrl(node), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getGetNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation`
+}
+
+/**
+ * Reads the workloads of every project, up to 5,000 of each kind, with only what says where their
+ * pods may run.
+ * @summary Who can use the node, and the services a person can choose for it.
+ */
+export const getNodeReservation = async (
+  node: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Reservation> => {
+  return zeaburFetch<Reservation>(getGetNodeReservationUrl(node), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getApplyNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation/apply`
+}
+
+/**
+ * @summary Sends the writes of a plan in order. When one fails, the ones before it stay: the tolerations
+come first, and without the taint they change nothing about where pods run.
+ */
+export const applyNodeReservation = async (
+  node: string,
+  reservationApply: ReservationApply,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getApplyNodeReservationUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", reservationApply, options?.headers),
+  })
+}
+
+export const getPlanNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation/plan`
+}
+
+/**
+ * @summary Works out the writes that reserve the node for the chosen services or open it to all, and what
+they do to the services; writes nothing.
+ */
+export const planNodeReservation = async (
+  node: string,
+  reservationRequest: ReservationRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ReservationPlan> => {
+  return zeaburFetch<ReservationPlan>(getPlanNodeReservationUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", reservationRequest, options?.headers),
   })
 }
 
@@ -16781,6 +17648,24 @@ export const planMemberChange = async (
   })
 }
 
+export const getGetTokenRightsUrl = (name: string) => {
+  return `/api/v1/members/tokens/${encodeURIComponent(String(name))}/rights`
+}
+
+/**
+ * @summary Where the token can do more or less than its roles say, from kube-apiserver. Only a person who
+may create a `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
+ */
+export const getTokenRights = async (
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TokenRightsView> => {
+  return zeaburFetch<TokenRightsView>(getGetTokenRightsUrl(name), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getRemoveMemberCredentialUrl = (username: string, id: string) => {
   return `/api/v1/members/${encodeURIComponent(String(username))}/credentials/${encodeURIComponent(String(id))}`
 }
@@ -16806,6 +17691,7 @@ export const getCreateSetupLinkUrl = (username: string) => {
 
 /**
  * @summary A new setup link for a member: to add a passkey, or (`reset`) to start over after a lost one.
+It lasts 7 days for someone who has no way to sign in yet, and 24 hours for anyone else.
  */
 export const createSetupLink = async (
   username: string,
@@ -17110,6 +17996,27 @@ export const getProjectDatabases = async (
   return zeaburFetch<ProjectDatabases>(getGetProjectDatabasesUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPlanAutomaticUpdatesUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/automatic-updates/plan`
+}
+
+/**
+ * @summary The edit that turns a MongoDB's automatic updates on or off, read as the person. When on, they
+stay on its release line.
+ */
+export const planAutomaticUpdates = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  automaticUpdatesForm: AutomaticUpdatesForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanAutomaticUpdatesUrl(project, engine, name), {
+    ...options,
+    ...jsonRequestOptions("POST", automaticUpdatesForm, options?.headers),
   })
 }
 
@@ -18058,6 +18965,26 @@ export const planStoreStorage = async (
   })
 }
 
+export const getPlanStoreUpdateUrl = (project: ProjectName, store: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/update/plan`
+}
+
+/**
+ * @summary The edit that gives the store `store` the image of the catalog's newer release, read as the
+person. Nothing is written.
+ */
+export const planStoreUpdate = async (
+  project: ProjectName,
+  store: string,
+  storeUpdateForm: StoreUpdateForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanStoreUpdateUrl(project, store), {
+    ...options,
+    ...jsonRequestOptions("POST", storeUpdateForm, options?.headers),
+  })
+}
+
 export const getListObjectsUrl = (project: ProjectName, params?: ListObjectsParams) => {
   const normalizedParams = new URLSearchParams()
 
@@ -18146,12 +19073,12 @@ export const getPlanProjectUrl = (project: ProjectName) => {
  */
 export const planProject = async (
   project: ProjectName,
-  planRequest: PlanRequest,
+  projectPlanRequest: ProjectPlanRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<PlanResponse> => {
   return zeaburFetch<PlanResponse>(getPlanProjectUrl(project), {
     ...options,
-    ...jsonRequestOptions("POST", planRequest, options?.headers),
+    ...jsonRequestOptions("POST", projectPlanRequest, options?.headers),
   })
 }
 
@@ -18752,6 +19679,25 @@ export const revealSecret = async (
   })
 }
 
+export const getGetServiceServersUrl = (project: ProjectName, resource: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/servers/${encodeURIComponent(String(resource))}/${encodeURIComponent(String(name))}`
+}
+
+/**
+ * @summary The nodes a service may use, with the free memory of each and where its data is.
+ */
+export const getServiceServers = async (
+  project: ProjectName,
+  resource: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceServers> => {
+  return zeaburFetch<ServiceServers>(getGetServiceServersUrl(project, resource, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetServiceEvidenceUrl = (project: ProjectName, kind: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/evidence`
 }
@@ -18815,12 +19761,12 @@ export const getGetServiceLogHistoryUrl = (
 }
 
 /**
- * @summary What a service's pods logged over the last hour, 6 hours, day or week, also pods replaced
-since, as you, from the cluster's VictoriaLogs. Always `200` once the parameters are valid:
-`state` says when there is no log store, you may not read the history (`unreadable` names the
-right), or it did not answer. With Zeabur Proxy, the right is `get` on `logs.proxy.zeabur.com`
-in the project's namespace, which project developers have; otherwise it is `get` on the log
-store's `services/proxy`, which is reading every project's logs.
+ * @summary What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
+also pods replaced since, as you, from the cluster's VictoriaLogs. Always `200` once the
+parameters are valid: `state` says when there is no log store, you may not read the history
+(`unreadable` names the right), or it did not answer. With Zeabur Proxy, the right is `get` on
+`logs.proxy.zeabur.com` in the project's namespace, which project developers have; otherwise it
+is `get` on the log store's `services/proxy`, which is reading every project's logs.
  */
 export const getServiceLogHistory = async (
   project: ProjectName,
@@ -18830,6 +19776,48 @@ export const getServiceLogHistory = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<LogHistory> => {
   return zeaburFetch<LogHistory>(getGetServiceLogHistoryUrl(project, kind, name, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceRequestLogUrl = (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestLogParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/logs/requests?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/logs/requests`
+}
+
+/**
+ * @summary The requests Traefik sent to a service, one by one, as you, from its access log in the
+cluster's VictoriaLogs. The requests are those to the Kubernetes Services that select the
+workload, so two workloads behind one Service have the same. Always `200` once the parameters
+are valid: `requests` says when there is no log store, you may not read it, or it did not
+answer. The rights are those of `GET
+/api/v1/projects/{project}/services/{kind}/{name}/logs/history`.
+ */
+export const getServiceRequestLog = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestLogParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceRequestLog> => {
+  return zeaburFetch<ServiceRequestLog>(getGetServiceRequestLogUrl(project, kind, name, params), {
     ...options,
     method: "GET",
   })
@@ -19272,8 +20260,8 @@ export const getGetProjectUptimeUrl = (project: ProjectName, params: GetProjectU
 
 /**
  * @summary Whether each URL answers, as Prometheus Blackbox Exporter sees it from inside the cluster: the
-`VMProbe` that checks it, or the one to create, the last check, the last 24 hours, and the
-share that answered over 7 days. Always `200` once the parameters are valid. Who may read the
+`VMProbe` that checks it, or the one to create, the last check, and the share that
+answered over 7 days. Always `200` once the parameters are valid. Who may read the
 measurements: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
  */
 export const getProjectUptime = async (
@@ -19282,6 +20270,42 @@ export const getProjectUptime = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectUptime> => {
   return zeaburFetch<ProjectUptime>(getGetProjectUptimeUrl(project, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetDomainUptimeHistoryUrl = (
+  project: ProjectName,
+  params: GetDomainUptimeHistoryParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/uptime/history?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/uptime/history`
+}
+
+/**
+ * @summary When a URL did not answer and how fast it did over the last day or week, as Prometheus
+Blackbox Exporter sees it from inside the cluster, once a minute. Always `200` once the
+parameters are valid. Who may read the measurements: see
+`GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+ */
+export const getDomainUptimeHistory = async (
+  project: ProjectName,
+  params: GetDomainUptimeHistoryParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<UptimeHistory> => {
+  return zeaburFetch<UptimeHistory>(getGetDomainUptimeHistoryUrl(project, params), {
     ...options,
     method: "GET",
   })

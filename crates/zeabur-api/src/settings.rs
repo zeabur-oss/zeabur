@@ -153,6 +153,18 @@ impl Default for GitHubSettings {
     }
 }
 
+impl Settings {
+    /// Zeabur's own namespaces: its own, its members', its terminals'. None is deleted as a
+    /// project.
+    #[must_use]
+    pub fn own_namespaces(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.namespace.iter().cloned().collect();
+        out.push(self.identity.namespace.clone());
+        out.push(self.terminal.namespace.clone());
+        out
+    }
+}
+
 /// How a new service's public URL is made, as an administrator installed Zeabur (the chart's
 /// `domains`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]

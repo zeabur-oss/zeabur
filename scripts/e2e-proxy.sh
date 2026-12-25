@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Zeabur Proxy's canary against the real VictoriaLogs and VictoriaMetrics: no person reads another
-# namespace's log lines or series, however the request is put (`cargo xtask e2e-proxy`,
+# namespace's log lines, requests or series, however the request is put (`cargo xtask e2e-proxy`,
 # xtask/src/e2e_proxy.rs).
 #
 # Needs a cluster where the chart runs with `proxy.enabled`, the catalog's logs capability

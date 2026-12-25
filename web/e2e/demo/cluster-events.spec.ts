@@ -69,6 +69,10 @@ test("without the right to list events, the tab names it and the other tabs stay
   )
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Events" }).click()
+  // The overview has a "Details" button too.
+  await expect(page.getByRole("main")).toContainText(
+    "Seeing the cluster's events needs more rights",
+  )
   await page.getByRole("button", { name: "Details" }).click()
   await expect(page.getByRole("main")).toContainText("list events.events.k8s.io")
   await expect(page.getByRole("button", { name: "Copy ClusterRole" })).toBeEnabled()

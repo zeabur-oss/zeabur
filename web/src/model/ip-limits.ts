@@ -21,6 +21,34 @@ export function isAddress(entry: string): boolean {
   return /^\d{1,3}$/.test(prefix) && Number(prefix) <= (v4 ? 32 : 128)
 }
 
+/** An address as bits: 32 for IPv4, 128 for IPv6. */
+function bitsOf(address: string): string | undefined {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1]
+  const v4 = mapped ?? address
+  if (V4.test(v4))
+    return v4
+      .split(".")
+      .map((part) => Number(part).toString(2).padStart(8, "0"))
+      .join("")
+  if (!URL.canParse(`http://[${address}]`)) return undefined
+  // The URL parser writes IPv6 in one way: lower-case hex, with at most one `::`.
+  const [head = "", tail] = new URL(`http://[${address}]`).hostname.slice(1, -1).split("::")
+  const groups = (text: string) => text.split(":").filter(Boolean)
+  const [before, after] = [groups(head), groups(tail ?? "")]
+  const zeros = Array.from({ length: 8 - before.length - after.length }, () => "0")
+  return [...before, ...zeros, ...after]
+    .map((group) => Number.parseInt(group, 16).toString(2).padStart(16, "0"))
+    .join("")
+}
+
+/** Whether the IP address or CIDR range `cidr` includes `address`. */
+export function includesAddress(cidr: string, address: string): boolean {
+  const [network = "", prefix] = cidr.split("/")
+  const [range, bits] = [bitsOf(network), bitsOf(address)]
+  if (!range || range.length !== bits?.length) return false
+  return bits.startsWith(range.slice(0, prefix === undefined ? undefined : Number(prefix)))
+}
+
 /** The entries of `cidrs` that are neither an IP address nor a CIDR range. */
 export const badAddresses = (cidrs: string[]) => cidrs.filter((c) => !isAddress(c))
 

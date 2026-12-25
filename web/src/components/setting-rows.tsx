@@ -172,6 +172,7 @@ export function SettingDrawer<T>({
   description,
   initial,
   invalid,
+  fixed = false,
   saveLabel,
   onSave,
   onClose,
@@ -181,6 +182,8 @@ export function SettingDrawer<T>({
   description?: ReactNode
   initial: T
   invalid: (value: T) => boolean
+  /** Nothing here can change: the footer only closes the drawer. */
+  fixed?: boolean
   /** The footer button, when the value does not wait in a draft. */
   saveLabel?: string
   onSave: (value: T) => void
@@ -202,7 +205,13 @@ export function SettingDrawer<T>({
       description={description}
       onClose={onClose}
       footer={
-        <ReviewFooter onCancel={onClose} onReview={save} label={saveLabel ?? t("draft.add")} />
+        fixed ? (
+          <Button variant="outline" size="sm" className="ml-auto" onClick={onClose}>
+            {t("common.close")}
+          </Button>
+        ) : (
+          <ReviewFooter onCancel={onClose} onReview={save} label={saveLabel ?? t("draft.add")} />
+        )
       }
     >
       <ReviewForm onReview={save}>

@@ -105,6 +105,8 @@ kind: Node
 metadata:
   creationTimestamp: now-31d
   labels:
+    disk: ssd
+    gpu: "true"
     kubernetes.io/arch: amd64
     kubernetes.io/hostname: vps-3
   name: vps-3

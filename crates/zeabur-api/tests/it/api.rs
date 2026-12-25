@@ -2557,8 +2557,7 @@ mod tests {
                 .unwrap()
                 .starts_with("https://")
         );
-        assert_eq!(limits["fix"]["kind"], "plan");
-        assert_eq!(limits["fix"]["id"], "compute.resources");
+        assert_eq!(limits["fix"]["type"], "setResources");
         let cluster_gaps = get(&cluster(), "/api/v1/cluster/gaps").await;
         assert_eq!(cluster_gaps["items"], json!([]));
     }
@@ -2580,7 +2579,7 @@ mod tests {
             .expect("shop has no warn label");
         assert_eq!(gap["severity"], "advice");
         assert_eq!(gap["subject"]["kind"], "Namespace");
-        assert_eq!(gap["fix"]["id"], "podSecurity.warnRestricted");
+        assert_eq!(gap["fix"]["type"], "warnRestricted");
 
         cluster.update(|s| {
             let shop = s
@@ -2702,12 +2701,10 @@ mod tests {
         };
         let gap = find(&get(&cluster, "/api/v1/projects/shop/gaps").await).unwrap();
         assert_eq!(gap["severity"], "advice");
-        assert_eq!(gap["fix"]["id"], "networkPolicy.isolateProject");
-        let objects: Value =
-            serde_json::from_str(gap["fix"]["params"]["objects"].as_str().unwrap()).unwrap();
         assert_eq!(
-            objects,
-            json!([zeabur_core::isolation::project_policy("shop")])
+            gap["fix"],
+            json!({"type": "createPolicies",
+                "policies": [zeabur_core::isolation::project_policy("shop")]})
         );
         // An HTTPRoute sending traffic to web.
         cluster.update(|s| {
@@ -2732,10 +2729,7 @@ mod tests {
         assert_eq!(routed["severity"], "advice");
         assert_eq!(routed["subject"]["name"], "shop");
         assert_eq!(routed["message"]["params"]["services"], "web");
-        assert_eq!(
-            routed["fix"]["params"]["objects"],
-            gap["fix"]["params"]["objects"]
-        );
+        assert_eq!(routed["fix"], gap["fix"]);
         cluster.update(|s| {
             s.dynamic.push(
                 serde_json::from_value(json!({

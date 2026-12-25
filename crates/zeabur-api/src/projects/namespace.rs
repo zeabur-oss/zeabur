@@ -43,8 +43,9 @@ pub(crate) use deleting::held_objects;
 pub use deleting::{HeldObject, ProjectDeleting, RemainingContent, RemainingFinalizer};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, is_system_namespace};
+use zeabur_core::names::{LABEL_BASELINE, LABEL_PROJECT, MANAGE_VERB, never_a_project};
 use zeabur_core::problem::{Denied, Problem};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{AccessRules, Cluster, ResourceRef};
 use zeabur_model::{
     AccessReview, ObjectReference, PodSecurityLevel, ProjectBuildLimits, ProjectDetails,
@@ -53,6 +54,7 @@ use zeabur_model::{
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
+use crate::settings::Settings;
 
 /// A project's Namespace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -64,7 +66,8 @@ pub struct ProjectNamespace {
     pub name: String,
     /// It carries Zeabur's project label.
     pub adopted: bool,
-    /// Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted.
+    /// It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+    /// platform component's (label `zeabur.com/platform`).
     pub system: bool,
     /// The name, description and icon given to it.
     #[serde(flatten)]
@@ -107,6 +110,17 @@ pub struct ProjectNamespace {
     pub deleting: Option<ProjectDeleting>,
 }
 
+/// Whether the Namespace holds the cluster's own components and not a team's services.
+pub(super) fn holds_components(settings: &Settings, namespace: &ObjectMeta) -> bool {
+    let name = namespace.name.as_deref().unwrap_or_default();
+    never_a_project(name)
+        || settings.own_namespaces().iter().any(|own| own == name)
+        || namespace
+            .labels
+            .as_ref()
+            .is_some_and(|l| l.get(LABEL_BASELINE).is_some_and(|v| v == "true"))
+}
+
 /// A project's Namespace: adopted or not, its details, and whether you may change them.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/namespace", tag = "projects",
     operation_id = "getProjectNamespace",
@@ -137,12 +151,13 @@ pub(crate) async fn get(
     let deleting = deleting::read(cluster.as_ref(), &project, &namespace, (state.clock)()).await;
     let capacity = super::writes::node_capacity(cluster.as_ref()).await;
     let metadata = namespace.metadata;
+    let system = holds_components(&state.settings, &metadata);
     let guarded = state.settings.identity.project_roles;
     let read_only = rules.as_ref().ok().and_then(AccessRules::read_only);
     let get = |resource: &str| Denied::new("get", "", resource, Some(&project), None);
     let (logs, secrets) = (get("pods/log"), get("secrets"));
     let ((can_change, can_adopt), logs, secrets) = futures_util::join!(
-        rights(cluster.as_ref(), Some(&project), guarded),
+        rights(cluster.as_ref(), &project, guarded),
         cluster.review_access(&logs),
         cluster.review_access(&secrets),
     );
@@ -152,7 +167,7 @@ pub(crate) async fn get(
             .labels
             .as_ref()
             .is_some_and(|labels| labels.contains_key(LABEL_PROJECT)),
-        system: is_system_namespace(&project),
+        system,
         details: ProjectDetails::from_annotations(metadata.annotations.as_ref()),
         build_limits: ProjectBuildLimits::from_annotations(metadata.annotations.as_ref()),
         max_build_memory_bytes: capacity.map(|c| c.memory_bytes),
@@ -174,14 +189,13 @@ pub(crate) async fn get(
 }
 
 /// Whether the person may patch the Namespace `project` (change its details), and whether they
-/// may adopt it or let it go: patch it, and where `guarded`, also [`MANAGE_VERB`] it. Without a
-/// `project`, whether they may do so to every Namespace.
-pub(crate) async fn rights(
+/// may adopt it or let it go: patch it, and where `guarded`, also [`MANAGE_VERB`] it.
+async fn rights(
     cluster: &dyn Cluster,
-    project: Option<&str>,
+    project: &str,
     guarded: bool,
 ) -> (AccessReview, AccessReview) {
-    let review = |verb: &str| Denied::new(verb, "", "namespaces", project, project);
+    let review = |verb: &str| Denied::new(verb, "", "namespaces", Some(project), Some(project));
     let patch = review("patch");
     let (patch, manage) = futures_util::join!(cluster.review_access(&patch), async {
         if guarded {

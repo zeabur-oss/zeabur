@@ -4,6 +4,7 @@
 
 - `zeaburctl ui`: the web interface on this machine, with the current kubeconfig context.
 - `zeaburctl doctor`: checks the cluster version, the Zeabur Identity setup and components behind their tested version.
+- `zeaburctl lint`: lists what a namespace and the cluster are missing, and why services fail.
 
 ## `zeaburctl doctor`
 

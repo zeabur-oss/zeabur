@@ -16,7 +16,7 @@ use super::identity::identityctl;
 use super::images::split_tag;
 use super::{DevCluster, IDENTITY_HOST, Profile, ZEABUR_HOST, cluster, snapshot};
 use crate::output;
-use crate::process::{random_hex, wait_for};
+use crate::process::{INSTALL, QUICK, random_hex, wait_for};
 
 /// What Zeabur is installed from.
 #[derive(Debug)]
@@ -38,7 +38,7 @@ pub(crate) fn install(dev: &DevCluster, install: &Install<'_>) -> Result<(), Str
         .arg(dev.root.join("web/e2e/manifests/second-project.yaml"))
         .quiet()?;
     let installed = dev
-        .cmd("helm")
+        .cmd("helm", QUICK)
         .args(["-n", "zeabur", "status", "zeabur"])
         .attempt();
     if !installed {
@@ -54,7 +54,7 @@ pub(crate) fn install(dev: &DevCluster, install: &Install<'_>) -> Result<(), Str
         "values.json",
         &values(install.zeabur_image, install.proxy_image).to_string(),
     )?;
-    dev.cmd("helm")
+    dev.cmd("helm", INSTALL)
         .args(["upgrade", "--install", "zeabur"])
         .arg(install.chart)
         .args(["-n", "zeabur", "-f"])
@@ -81,7 +81,7 @@ pub(crate) fn dependencies(dev: &DevCluster, chart: &Path) -> Result<(), String>
     if !needs_dependency_build(chart) {
         return Ok(());
     }
-    dev.cmd("helm")
+    dev.cmd("helm", INSTALL)
         .args(["dependency", "build"])
         .arg(chart)
         .quiet()
@@ -275,7 +275,8 @@ fn running(dev: &DevCluster, image: &str) -> Result<(), String> {
             "--timeout=10s",
         ])
         .probe()?;
-    dev.cmd("curl")
+    dev.cmd("curl", QUICK)
+        .args(["--max-time", "10"])
         .arg("-sSf")
         .arg("--cacert")
         .arg(dev.tls().join("ca.crt"))

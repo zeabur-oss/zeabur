@@ -318,7 +318,7 @@ mod tests {
         };
         assert_eq!(gap["severity"], "advice");
         assert_eq!(gap["subject"]["name"], "files");
-        assert_eq!(gap["fix"]["id"], "storage.volumeHealth");
+        assert_eq!(gap["fix"]["type"], "seeVolumeHealth");
         assert_eq!(gap["fix"]["workload"]["name"], "web");
     }
 

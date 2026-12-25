@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::output;
-use crate::process::{Cmd, on_path};
+use crate::process::{Cmd, INSTALL, QUICK, on_path};
 
 /// Zeabur Identity's host name.
 pub(crate) const IDENTITY_HOST: &str = "identity.localhost";
@@ -107,14 +107,14 @@ impl DevCluster {
 
     /// A tool pointed at this cluster's kubeconfig. No attestation manifests in built images: one
     /// plain image per tag.
-    fn cmd(&self, program: impl AsRef<std::ffi::OsStr>) -> Cmd {
-        Cmd::new(program)
+    fn cmd(&self, program: impl AsRef<std::ffi::OsStr>, limit: Duration) -> Cmd {
+        Cmd::new(program, limit)
             .env("KUBECONFIG", self.kubeconfig())
             .env("BUILDX_NO_DEFAULT_ATTESTATIONS", "1")
     }
 
     fn kubectl(&self) -> Cmd {
-        self.cmd("kubectl")
+        self.cmd("kubectl", QUICK)
     }
 
     fn apply(&self, manifest: impl Into<Vec<u8>>) -> Result<(), String> {
@@ -150,7 +150,7 @@ impl DevCluster {
     }
 
     fn rollout(&self, namespace: &str, workload: &str, timeout: Duration) -> Result<(), String> {
-        self.kubectl()
+        self.cmd("kubectl", timeout + QUICK)
             .args(["-n", namespace, "rollout", "status", workload])
             .arg(format!("--timeout={}s", timeout.as_secs()))
             .run()
@@ -162,15 +162,15 @@ impl DevCluster {
     /// pod that is not Ready, and the node's k3s and containerd logs with the host's memory and
     /// disk, for a pod sandbox that never starts.
     fn diagnose(&self, namespace: &str) {
-        self.cmd("docker")
+        self.cmd("docker", QUICK)
             .args(["logs", "--tail=200", cluster::NODE])
             .report();
-        self.cmd("docker")
+        self.cmd("docker", QUICK)
             .args(["exec", cluster::NODE, "tail", "-n", "200"])
             .arg("/var/lib/rancher/k3s/agent/containerd/containerd.log")
             .report();
-        self.cmd("free").arg("-m").report();
-        self.cmd("df").args(["-h", "/"]).report();
+        self.cmd("free", QUICK).arg("-m").report();
+        self.cmd("df", QUICK).args(["-h", "/"]).report();
         self.kubectl()
             .args(["-n", namespace, "get", "pods", "-o", "wide"])
             .report();
@@ -348,7 +348,7 @@ fn pull_chart(dev: &DevCluster, chart: &str, args: &[&str], dir: &Path) -> Resul
         fs::remove_dir_all(dir).map_err(|e| format!("removing {}: {e}", dir.display()))?;
     }
     fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
-    dev.cmd("helm")
+    dev.cmd("helm", INSTALL)
         .args(["pull", chart])
         .args(args)
         .arg("--destination")
@@ -365,16 +365,16 @@ fn pull_chart(dev: &DevCluster, chart: &str, args: &[&str], dir: &Path) -> Resul
 /// Deletes the cluster, its volume, the images it tagged and its state, but not the checkouts.
 pub(crate) fn down() -> Result<(), String> {
     let dev = DevCluster::new();
-    dev.cmd("k3d")
+    dev.cmd("k3d", INSTALL)
         .args(["cluster", "delete", cluster::NAME])
         .attempt();
-    dev.cmd("docker")
+    dev.cmd("docker", INSTALL)
         .args(["volume", "rm", "-f", cluster::AUTHN_VOLUME])
         .attempt();
     if let Ok(images) = fs::read_to_string(dev.state.join("images")) {
         let images: Vec<&str> = images.lines().filter(|line| !line.is_empty()).collect();
         if !images.is_empty() {
-            dev.cmd("docker")
+            dev.cmd("docker", INSTALL)
                 .args(["image", "rm", "-f"])
                 .args(images)
                 .attempt();

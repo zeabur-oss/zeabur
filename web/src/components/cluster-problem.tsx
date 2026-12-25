@@ -23,16 +23,12 @@ type ListedProblem = Schemas.ListedProblem
 /** Up to this many services are named in the row; more go behind a disclosure. */
 const NAMED = 3
 
+type On = "home" | "project" | "cluster" | "server"
+
 /** One cause in the cluster, once: what follows from it, what to do, and what it reaches. A
  * project's page leaves out the project's name, and the cluster's pages who can act: their reader
  * can. A server's page names no server. */
-export function ClusterProblem({
-  problem,
-  on,
-}: {
-  problem: ListedProblem
-  on: "home" | "project" | "cluster" | "server"
-}) {
+export function ClusterProblem({ problem, on }: { problem: ListedProblem; on: On }) {
   const t = useT()
   const write = useSentence()
   const { percent } = useQuantityFormat()
@@ -80,12 +76,13 @@ export function ClusterProblem({
 /** Freeing a disk takes steps on the node, which the docs have. */
 const DISK = new Set<Schemas.DiagnosisKind>(["nodeDiskFull", "nodeDiskPressure"])
 
+/** Where it is fixed. Home has one button for each problem, so the docs are a step further. */
 function Place({
   problem: { diagnosis, nodes = [], also = [] },
   on,
 }: {
   problem: ListedProblem
-  on: "home" | "project" | "cluster" | "server"
+  on: On
 }) {
   const t = useT()
   const names = nodes.map((node) => node.name)
@@ -100,7 +97,7 @@ function Place({
     )
   return (
     <>
-      {DISK.has(diagnosis.kind) ? (
+      {on !== "home" && DISK.has(diagnosis.kind) ? (
         <span className="flex">
           <DocsLink page="cluster/nodes" anchor={t("node.diskDocsAnchor")}>
             {t("node.diskDocs")}

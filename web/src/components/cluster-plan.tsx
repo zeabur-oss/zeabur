@@ -189,7 +189,14 @@ export function ClusterWriteLines({
 }
 
 /** Each object a plan writes, as a diff from what is there now. */
-export function PlanDiffs({ writes }: { writes: Schemas.ClusterWrite[] }) {
+export function PlanDiffs({
+  writes,
+  describe,
+}: {
+  writes: Schemas.ClusterWrite[]
+  /** What the plan does in the page's own words, in place of the list of objects. */
+  describe?: ReactNode
+}) {
   const t = useT()
   const state = {
     create: "plan.create",
@@ -200,14 +207,16 @@ export function PlanDiffs({ writes }: { writes: Schemas.ClusterWrite[] }) {
   return (
     <DescribeYaml
       describe={
-        <WrittenList
-          items={byObject(writes).map((write) => ({
-            kind: write.target.kind,
-            name: write.target.name,
-            state: stateOf(write),
-            place: write.target.namespace,
-          }))}
-        />
+        describe ?? (
+          <WrittenList
+            items={byObject(writes).map((write) => ({
+              kind: write.target.kind,
+              name: write.target.name,
+              state: stateOf(write),
+              place: write.target.namespace,
+            }))}
+          />
+        )
       }
       yaml={
         <div className="flex flex-col gap-4">

@@ -96,21 +96,19 @@ export function Entry({
   children?: ReactNode
 }) {
   return (
-    <div className="flex min-w-0 gap-3 px-5 py-4">
-      <span className="flex h-5 shrink-0 items-center">
-        <StatusDot health={health} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-3 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5 type-body">
-          <p className="text-sm font-medium break-words text-main">{title}</p>
-          {children}
-        </div>
-        {action ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:flex-row-reverse max-sm:justify-end">
-            {action}
-          </div>
-        ) : null}
+    <div className="flex min-w-0 flex-col gap-x-6 gap-y-3 px-5 py-4 sm:flex-row sm:items-center">
+      <div className="relative flex min-w-0 flex-1 flex-col gap-1.5 pl-4.75 type-body">
+        <span className="absolute left-0 flex h-5 items-center">
+          <StatusDot health={health} />
+        </span>
+        <p className="text-sm font-medium break-words text-main">{title}</p>
+        {children}
       </div>
+      {action ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:flex-row-reverse max-sm:justify-end max-sm:pl-4.75">
+          {action}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -187,6 +185,44 @@ export function FoldedRows<Item>({
         </button>
       ) : null}
     </>
+  )
+}
+
+const NAMES_SHOWN = 5
+
+/** Names in one sentence. The first five show, and a button has the others; with `shown` at zero the
+ * names stay behind it. */
+export function FoldedNames({
+  names,
+  shown = NAMES_SHOWN,
+}: {
+  names: readonly string[]
+  shown?: number
+}) {
+  const t = useT()
+  const [all, setAll] = useState(false)
+  const more = names.length - shown
+  return (
+    <p className="type-meta wrap-anywhere text-secondary">
+      <span translate="no">
+        {more > 0 && !all
+          ? names.slice(0, shown).join(t("common.dot"))
+          : t("common.list", [...names])}
+      </span>
+      {more > 0 ? (
+        <>
+          {" "}
+          <button
+            type="button"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+            className="font-medium text-main underline-offset-4 hover:underline"
+          >
+            {all ? t("services.showFewer") : shown === 0 ? t("names.show") : t("common.more", more)}
+          </button>
+        </>
+      ) : null}
+    </p>
   )
 }
 

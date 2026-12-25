@@ -22,7 +22,7 @@ mod contract;
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use k8s_openapi::api::authentication::v1::SelfSubjectReview;
     use k8s_openapi::api::core::v1::{ConfigMap, Namespace, Node, Pod, ResourceQuota};
@@ -31,10 +31,11 @@ mod tests {
     use kube::api::{Api, ListParams, Patch, PatchParams, PostParams};
     use serde_json::json;
     use zeabur_kube::{
-        Cluster as _, ClusterError, ClusterExt as _, ExecRequest, ExitStatus, ObjectTarget,
-        ResourceRef, TerminalSize, WriteBody, WriteRequest,
+        Cluster as _, ClusterError, ClusterExt as _, ExecRequest, ExitStatus, Identity,
+        ObjectTarget, ResourceRef, TerminalSize, WriteBody, WriteRequest,
     };
-    use zeabur_test_support::sandbox::{PERSON, Sandbox};
+    use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
+    use zeabur_test_support::wait::until;
 
     use super::contract;
 
@@ -113,19 +114,24 @@ mod tests {
             .expect("custom resource definition");
         }
 
-        let deadline = Instant::now() + Duration::from_secs(60);
-        let ours = loop {
-            let served = sandbox.user().served_resources().await.expect("discovery");
-            let ours: Vec<(String, String)> = served
-                .into_iter()
-                .filter(|r| r.group == group)
-                .map(|r| (r.kind, r.version))
-                .collect();
-            if ours.len() == 2 || Instant::now() >= deadline {
-                break ours;
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        };
+        let ours = until(
+            "both kinds to be served",
+            Duration::from_secs(60),
+            async || {
+                let served = sandbox.user().served_resources().await.expect("discovery");
+                let ours: Vec<(String, String)> = served
+                    .into_iter()
+                    .filter(|r| r.group == group)
+                    .map(|r| (r.kind, r.version))
+                    .collect();
+                if ours.len() == 2 {
+                    Ok(ours)
+                } else {
+                    Err(format!("{ours:?}"))
+                }
+            },
+        )
+        .await;
         assert_eq!(
             ours,
             [
@@ -601,23 +607,25 @@ mod tests {
             .await
             .expect("quota");
         // Quota admission refuses everything until the quota controller has filled the status.
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while quotas
-            .get("objects")
-            .await
-            .expect("read the quota")
-            .status
-            .and_then(|s| s.used)
-            .and_then(|used| used.get("count/configmaps").map(|q| q.0.clone()))
-            .as_deref()
-            != Some("1")
-        {
-            assert!(
-                Instant::now() < deadline,
-                "the quota never counted kube-root-ca.crt"
-            );
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+        until(
+            "the quota to count kube-root-ca.crt",
+            Duration::from_secs(60),
+            async || {
+                let used = quotas
+                    .get("objects")
+                    .await
+                    .expect("read the quota")
+                    .status
+                    .and_then(|s| s.used)
+                    .unwrap_or_default();
+                if used.get("count/configmaps").is_some_and(|q| q.0 == "1") {
+                    Ok(())
+                } else {
+                    Err(format!("{used:?}"))
+                }
+            },
+        )
+        .await;
         let create = WriteRequest {
             target: configmap(&sandbox, "extra"),
             body: WriteBody::Create(json!({"apiVersion": "v1", "kind": "ConfigMap",
@@ -695,14 +703,15 @@ mod tests {
             .await
             .expect("role binding");
         // RBAC bindings take effect within moments.
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while read_only().await != Some(false) {
-            assert!(
-                Instant::now() < deadline,
-                "still read-only 10 s after the binding"
-            );
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        }
+        until(
+            "the binding to count",
+            Duration::from_secs(10),
+            async || match read_only().await {
+                Some(false) => Ok(()),
+                seen => Err(format!("read-only: {seen:?}")),
+            },
+        )
+        .await;
 
         let cluster_wide = |verb: &str, group: &str, resource: &str| {
             zeabur_core::problem::Denied::new(verb, group, resource, None, None)
@@ -713,6 +722,71 @@ mod tests {
         ] {
             assert!(!user.review_access(&request).await.unwrap(), "{request:?}");
         }
+    }
+
+    /// What another account may do is asked with a `SubjectAccessReview`: refused to a person
+    /// without the right to create one, and answered with the account's groups counted.
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn what_an_account_may_do_is_told_only_to_who_may_review_access() {
+        let sandbox = Sandbox::new("zeabur-review", rules()).await;
+        let (user, ns) = (sandbox.user(), sandbox.namespace());
+        let account = Identity {
+            username: format!("system:serviceaccount:{ns}:bot"),
+            groups: vec![format!("system:serviceaccounts:{ns}")],
+            ..Identity::default()
+        };
+        let request =
+            |resource: &str| zeabur_core::problem::Denied::new("get", "", resource, Some(ns), None);
+        assert!(refused(
+            user.review_access_of(&account, &request("secrets")).await
+        ));
+
+        sandbox.delete_cluster_role(ns);
+        create(
+            &Api::<ClusterRole>::all(sandbox.admin().clone()),
+            json!({"metadata": {"name": ns}, "rules": [{
+                "apiGroups": ["authorization.k8s.io"],
+                "resources": ["subjectaccessreviews"], "verbs": ["create"]}]}),
+        )
+        .await;
+        create(
+            &Api::<ClusterRoleBinding>::all(sandbox.admin().clone()),
+            json!({"metadata": {"name": ns},
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": ns},
+                "subjects": [{"kind": "ServiceAccount", "name": PERSON, "namespace": ns}]}),
+        )
+        .await;
+        create(
+            &sandbox.admin_api::<Role>(),
+            json!({"metadata": {"name": "bots"}, "rules": [{
+                "apiGroups": [""], "resources": ["secrets"], "verbs": ["get"]}]}),
+        )
+        .await;
+        create(
+            &sandbox.admin_api::<RoleBinding>(),
+            json!({"metadata": {"name": "bots"},
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "bots"},
+                "subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group",
+                    "name": format!("system:serviceaccounts:{ns}")}]}),
+        )
+        .await;
+        // The authorizer sees a new binding a moment later.
+        until(
+            "the account's right to count",
+            Duration::from_secs(30),
+            async || match user.review_access_of(&account, &request("secrets")).await {
+                Ok(true) => Ok(()),
+                seen => Err(format!("{seen:?}")),
+            },
+        )
+        .await;
+        assert!(
+            !user
+                .review_access_of(&account, &request("pods/log"))
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -726,19 +800,17 @@ mod tests {
         assert!(refused(user.cluster_events(5_000).await));
         // k3s ships metrics-server, so node metrics are there and refused, once its APIService
         // is available (it is not for a while after the cluster starts).
-        let deadline = Instant::now() + Duration::from_secs(180);
-        while sandbox
-            .admin()
-            .list_api_group_resources("metrics.k8s.io/v1beta1")
-            .await
-            .is_err()
-        {
-            assert!(
-                Instant::now() < deadline,
-                "metrics-server did not become available"
-            );
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
+        until(
+            "metrics-server to be served",
+            Duration::from_secs(180),
+            async || {
+                sandbox
+                    .admin()
+                    .list_api_group_resources("metrics.k8s.io/v1beta1")
+                    .await
+            },
+        )
+        .await;
         let node_metrics = ResourceRef::new("metrics.k8s.io", "v1beta1", "nodes", "NodeMetrics");
         let plans = ResourceRef::new("upgrade.cattle.io", "v1", "plans", "Plan");
         assert!(refused(user.list_objects(&node_metrics, None).await));
@@ -787,17 +859,12 @@ mod tests {
 
         // kube-apiserver's RBAC authorizer reads bindings from a watch cache, so a new binding
         // takes effect within moments rather than on the very next request.
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let nodes = loop {
-            match user.list::<Node>(None).await {
-                Ok(nodes) => break nodes,
-                Err(error) => assert!(
-                    Instant::now() < deadline,
-                    "nodes still refused 10 s after the binding: {error:?}"
-                ),
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        };
+        let nodes = until(
+            "the binding to count",
+            Duration::from_secs(10),
+            async || user.list::<Node>(None).await,
+        )
+        .await;
         assert_ne!(nodes.len(), 0);
         let pods = user.cluster_pods(5_000).await.expect("pods");
         assert!(!pods.truncated);
@@ -846,15 +913,19 @@ mod tests {
         )
         .await
         .expect("pod");
-        let deadline = Instant::now() + Duration::from_secs(120);
-        loop {
-            let pod = pods.get("shell").await.expect("pod");
-            if pod.status.and_then(|s| s.phase).as_deref() == Some("Running") {
-                break;
+        until("the pod to run", Duration::from_secs(120), async || {
+            let phase = pods
+                .get("shell")
+                .await
+                .expect("pod")
+                .status
+                .and_then(|s| s.phase);
+            match phase.as_deref() {
+                Some("Running") => Ok(()),
+                other => Err(format!("{other:?}")),
             }
-            assert!(Instant::now() < deadline, "the pod did not start");
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
+        })
+        .await;
         let request = ExecRequest {
             container: "web".to_owned(),
             command: vec![
@@ -894,21 +965,17 @@ mod tests {
             .await
             .expect("role binding");
         // RBAC bindings take effect within moments (see above).
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut session = loop {
-            match sandbox
-                .user()
-                .exec(sandbox.namespace(), "shell", &request)
-                .await
-            {
-                Ok(session) => break session,
-                Err(error) => assert!(
-                    Instant::now() < deadline,
-                    "exec still refused 10 s after the binding: {error:?}"
-                ),
-            }
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        };
+        let mut session = until(
+            "the binding to count",
+            Duration::from_secs(10),
+            async || {
+                sandbox
+                    .user()
+                    .exec(sandbox.namespace(), "shell", &request)
+                    .await
+            },
+        )
+        .await;
         (session.resize)(TerminalSize {
             cols: 100,
             rows: 30,

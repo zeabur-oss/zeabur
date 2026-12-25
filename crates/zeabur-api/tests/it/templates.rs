@@ -287,6 +287,64 @@ mod tests {
         plan_and_apply(&app, &request).await;
     }
 
+    /// What is left of `request`, planned as `planned`, after an apply that answered `problem`.
+    fn left_of(request: &Value, planned: &Value, problem: &Value) -> Value {
+        let applied = problem["applied"].as_array().unwrap();
+        let resume: Vec<Value> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(index, o)| {
+                let done = applied.get(index);
+                json!({"target": o["target"], "done": done.is_some(),
+                    "uid": done.map_or(&o["uid"], |a| &a["uid"])})
+            })
+            .collect();
+        json!({"changes": request["changes"], "resume": resume})
+    }
+
+    /// Given an install, an upgrade and a rollback that each stop after their record, when what is
+    /// left is planned and applied, then it is of the version that was recorded.
+    #[tokio::test]
+    async fn what_is_left_of_a_recorded_version_is_of_that_version() {
+        let mut second = next_release(1);
+        second["changes"][0]["domain"] = json!("new.example.com");
+        let mut rollback = next_release(2);
+        rollback["changes"][0]["restoreRevision"] = json!(1);
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        for (number, request) in [(1, recording()), (2, second), (3, rollback)] {
+            let path = "/api/v1/projects/shop/plan";
+            let (_, planned) = send(&app, "POST", path, Some(&request)).await;
+            refuse_writes_of(&cluster, "Deployment/miniflux");
+            let (_, problem) = try_apply(&app, &request).await;
+            assert_eq!(problem["failed"]["object"]["kind"], "Deployment");
+            cluster.update(|s| s.write_refusals.clear());
+
+            let left = left_of(&request, &planned, &problem);
+            let (status, again) = send(&app, "POST", path, Some(&left)).await;
+            assert_eq!(status, StatusCode::OK, "{again}");
+            let mut body = apply_body(&request["changes"], &again);
+            body["resume"] = left["resume"].clone();
+            let apply = "/api/v1/projects/shop/apply";
+            let (status, applied) = send(&app, "POST", apply, Some(&body)).await;
+            assert_eq!(status, StatusCode::OK, "{applied}");
+
+            let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+            assert_eq!(installed["items"][0]["releaseRevision"], number);
+            let mark = &again["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["target"]["kind"] == "Deployment")
+                .unwrap()["write"]["body"]["metadata"]["annotations"]["templates.zeabur.com/release"];
+            assert_eq!(*mark, json!(number.to_string()));
+            assert_eq!(replicas(&cluster).await, json!(3));
+        }
+    }
+
     #[tokio::test]
     async fn of_two_upgrades_planned_from_one_version_the_second_writes_nothing() {
         let cluster = cluster();

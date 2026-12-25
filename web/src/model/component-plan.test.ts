@@ -31,7 +31,7 @@ const step = (
   state: Schemas.StepState,
   writes: Schemas.ObjectWrite[] = [],
   component = "keel",
-): Schemas.ComponentStep => ({ component, release: component, state, writes })
+): Schemas.ComponentStep => ({ id: component, component, release: component, state, writes })
 
 const installed = (patch: Partial<Schemas.Installation> = {}) =>
   ({

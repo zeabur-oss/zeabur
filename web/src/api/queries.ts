@@ -91,11 +91,11 @@ export const refreshHistories = () =>
   })
 
 /** The plan of a change to a project; writes nothing. */
-export const projectPlanQuery = (project: string, ask: { changes: Schemas.Change[] }) =>
+export const projectPlanQuery = (project: string, ask: Schemas.ProjectPlanRequest) =>
   queryOptions({
     queryKey: ["plan", project, ask],
     queryFn: async ({ signal }) =>
-      await zeabur.planProject(project, { changes: ask.changes }, { signal }),
+      await zeabur.planProject(project, { changes: ask.changes, resume: ask.resume }, { signal }),
     ...reviewOnce,
   })
 
@@ -940,6 +940,25 @@ export const uptimeQuery = (project: string, url: string[]) =>
     refetchIntervalInBackground: false,
   })
 
+/** What the regular check of one URL measured over a range. */
+export const uptimeHistoryQuery = (project: string, url: string, range: "24h" | "7d") =>
+  queryOptions({
+    queryKey: ["project", project, "uptime-history", url, range],
+    queryFn: async ({ signal }) =>
+      await zeabur.getDomainUptimeHistory(project, { url, range }, { signal }),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  })
+
+/** The address the ingress sees this browser come from. */
+export const clientAddressQuery = queryOptions({
+  queryKey: ["client-address"],
+  queryFn: async ({ signal }) => await zeabur.getClientAddress({ signal }),
+  staleTime: 60_000,
+})
+
 export const recommendationsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "recommendations"],
@@ -1009,21 +1028,37 @@ export const requestsQuery = (
     refetchIntervalInBackground: false,
   })
 
+/** The requests Traefik sent to a service, one by one. Read again only when asked, so the list does
+ * not move while someone reads it. */
+export const requestLogQuery = (
+  project: string,
+  kind: string,
+  name: string,
+  params: Schemas.GetServiceRequestLogParams,
+) =>
+  queryOptions({
+    queryKey: ["project", project, "request-log", kind, name, params],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceRequestLog(project, kind.toLowerCase(), name, params, { signal }),
+    staleTime: 10_000,
+    refetchOnWindowFocus: false,
+  })
+
 export const logHistoryQuery = (
   project: string,
   kind: string,
   name: string,
-  range: Schemas.PrometheusRange,
+  time: { range: Schemas.PrometheusRange } | { from: string; to: string },
   container: string | undefined,
 ) =>
   queryOptions({
-    queryKey: ["project", project, "log-history", kind, name, range, container],
+    queryKey: ["project", project, "log-history", kind, name, time, container],
     queryFn: async ({ signal }) =>
       await zeabur.getServiceLogHistory(
         project,
         kind.toLowerCase(),
         name,
-        { range, container },
+        { ...time, container },
         { signal },
       ),
     staleTime: 10_000,

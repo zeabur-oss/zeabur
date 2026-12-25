@@ -4,6 +4,7 @@ import WarningCircleIcon from "~icons/ph/warning-circle"
 
 import { ApiError, toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
 import { Ago } from "@/components/bits"
+import { Effects } from "@/components/effects"
 import { isRefusal, permission, Refused } from "@/components/refused"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import {
@@ -12,6 +13,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useI18n, useT } from "@/i18n"
+import { effectsOf } from "@/model/effects"
 import { isKind, problemText } from "@/model/problem"
 
 export function Problem({
@@ -26,9 +28,19 @@ export function Problem({
   action?: ReactNode
 }) {
   const body = problem ?? toProblem(error)
-  if (isRefusal(body)) return <Refused refusal={body} what={what} />
   const retryAfter = error instanceof ApiError ? error.retryAfter : undefined
-  return <Failure problem={body} retryAfter={retryAfter} action={action} />
+  const said = isRefusal(body) ? (
+    <Refused refusal={body} what={what} />
+  ) : (
+    <Failure problem={body} retryAfter={retryAfter} action={action} />
+  )
+  if (!effectsOf(body)) return said
+  return (
+    <div className="flex flex-col gap-3">
+      {said}
+      <Effects problem={body} />
+    </div>
+  )
 }
 
 function Failure({

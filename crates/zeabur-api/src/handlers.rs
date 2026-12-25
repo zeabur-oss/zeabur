@@ -24,6 +24,8 @@ pub struct AppState {
     /// Zeabur Catalog from its API, with its components and templates (see
     /// [`crate::cluster::catalog`]).
     pub catalog: Arc<crate::cluster::catalog::Catalog>,
+    /// Held while a component's step is planned and written, so one step is written at a time.
+    pub component_step: Arc<tokio::sync::Mutex<()>>,
     /// The key values a plan carries are sealed with; `None` when none could be made.
     pub plan_key: Option<Arc<crate::sealing::PlanKey>>,
     /// The time now: `Timestamp::now`, or a fixed time in tests, so answers that depend on the

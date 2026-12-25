@@ -6,7 +6,7 @@
 //! half-way names what it created, and deleting exactly that is a plan like any other. A Secret's
 //! value never shows in a plan, a problem or the log.
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Router;
 use axum::http::StatusCode;
@@ -17,8 +17,10 @@ use serde_json::{Value, json};
 use tracing_subscriber::util::SubscriberInitExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::ResourceQuota;
 use zeabur_test_support::sandbox::{Sandbox, create};
+use zeabur_test_support::wait::until;
 
 use crate::common::{app, apply_body, send};
+use crate::waits::served;
 
 const SECRET_VALUE: &str = "s3cr3t-t0ken-that-must-not-leak";
 /// The value's base64, as `data` holds it.
@@ -172,20 +174,7 @@ async fn widgets(admin: &Client) {
     }))
     .unwrap();
     let _exists = crds.create(&PostParams::default(), &crd).await;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while discovery_lacks_widgets(admin).await {
-        assert!(Instant::now() < deadline, "the CRD is not served");
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-}
-
-async fn discovery_lacks_widgets(admin: &Client) -> bool {
-    admin
-        .list_api_group_resources(&format!("{GROUP}/v1"))
-        .await
-        .map_or(true, |list| {
-            list.resources.iter().all(|r| r.name != "widgets")
-        })
+    served(admin, GROUP, "widgets").await;
 }
 
 /// A policy on the namespace: a Deployment needs a `team` label, and a Secret called `leaky` is
@@ -389,15 +378,15 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
         "  name: hello\n  labels: {team: web}\n",
         "  name: unlabelled\n",
     );
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let problem = loop {
+    let problem = until("the policy to apply", Duration::from_secs(60), async || {
         let (status, problem) = plan(&app, &ns, &creates(&[&other, &unlabelled])).await;
-        if status != StatusCode::OK {
-            break problem;
+        if status == StatusCode::OK {
+            Err("a plan nothing refused")
+        } else {
+            Ok(problem)
         }
-        assert!(Instant::now() < deadline, "the policy never applied");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    };
+    })
+    .await;
     assert_eq!(problem["kind"], "policy-denied", "{problem}");
     assert_eq!(problem["at"]["change"], 1, "{problem}");
     assert!(problem.to_string().contains("team label"), "{problem}");
@@ -465,15 +454,19 @@ async fn a_webhooks_refusal_blocks_the_plan_and_names_the_webhook() {
     let (ns, admin) = (sandbox.namespace().to_owned(), sandbox.admin().clone());
     let app = app(sandbox.user());
     let webhooks = webhook(&admin, &ns).await;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let (status, problem) = loop {
-        let (status, problem) = plan(&app, &ns, &creates(&[CONFIG])).await;
-        if status != StatusCode::OK {
-            break (status, problem);
-        }
-        assert!(Instant::now() < deadline, "the webhook never applied");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    };
+    let (status, problem) = until(
+        "the webhook to apply",
+        Duration::from_secs(60),
+        async || {
+            let (status, problem) = plan(&app, &ns, &creates(&[CONFIG])).await;
+            if status == StatusCode::OK {
+                Err("a plan nothing refused")
+            } else {
+                Ok((status, problem))
+            }
+        },
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
     assert_eq!(problem["kind"], "policy-denied", "{problem}");
     assert_eq!(problem["why"]["params"]["policy"], WEBHOOK, "{problem}");
@@ -502,19 +495,19 @@ async fn a_quota_refuses_at_the_plan_or_part_way_with_a_cleanup() {
                "spec": {"hard": {"count/configmaps": "2", "persistentvolumeclaims": "0"}}}),
     )
     .await;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let quota = quotas.get("limits").await.unwrap().data;
-        if quota.pointer("/status/used/count~1configmaps") == Some(&json!("1")) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no quota status; last seen: {}",
-            quota.get("status").unwrap_or(&Value::Null)
-        );
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    until(
+        "the quota to count kube-root-ca.crt",
+        Duration::from_secs(60),
+        async || {
+            let quota = quotas.get("limits").await.unwrap().data;
+            if quota.pointer("/status/used/count~1configmaps") == Some(&json!("1")) {
+                Ok(())
+            } else {
+                Err(quota)
+            }
+        },
+    )
+    .await;
     let app = app(sandbox.user());
 
     let claim = "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: data\nspec:\n  \
@@ -552,11 +545,15 @@ async fn a_quota_refuses_at_the_plan_or_part_way_with_a_cleanup() {
     assert_eq!(status, StatusCode::OK, "{planned}");
     let (status, deleted) = apply(&app, &ns, &cleanup, &planned).await;
     assert_eq!(status, StatusCode::OK, "{deleted}");
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while configs.get_opt("hello-config").await.unwrap().is_some() {
-        assert!(Instant::now() < deadline, "not deleted");
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    until(
+        "hello-config to be gone",
+        Duration::from_secs(30),
+        async || match configs.get_opt("hello-config").await.unwrap() {
+            None => Ok(()),
+            Some(left) => Err(format!("{:?}", left.metadata)),
+        },
+    )
+    .await;
 }
 
 /// A Deployment without requests, in a namespace whose `LimitRange` defaults each container to
@@ -585,18 +582,28 @@ async fn the_pods_a_plan_starts_carry_the_limit_range_defaults_into_the_quota() 
     )
     .await;
     let quota = Api::<ResourceQuota>::namespaced(admin.clone(), &ns);
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while quota
-        .get("memory")
-        .await
-        .unwrap()
-        .status
-        .and_then(|status| status.used)
-        .is_none_or(|used| !used.contains_key("requests.memory"))
-    {
-        assert!(Instant::now() < deadline, "no quota status");
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    until(
+        "the quota to count memory",
+        Duration::from_secs(60),
+        async || {
+            let status = quota
+                .get("memory")
+                .await
+                .unwrap()
+                .status
+                .unwrap_or_default();
+            if status
+                .used
+                .as_ref()
+                .is_some_and(|used| used.contains_key("requests.memory"))
+            {
+                Ok(())
+            } else {
+                Err(format!("{status:?}"))
+            }
+        },
+    )
+    .await;
     let app = app(sandbox.user());
     let deployment = |replicas: u32| {
         DEPLOYMENT

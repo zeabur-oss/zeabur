@@ -146,28 +146,3 @@ function NotePill({ note }: { note: Note }) {
       return pill("plain", t("usage.note.noSample"), t("usage.note.noSampleHint"))
   }
 }
-
-export function TemplateLine({
-  requests,
-  limits,
-  replicas,
-}: {
-  requests: Amount
-  limits: Amount
-  replicas: number
-}) {
-  const t = useT()
-  const f = useFormat()
-  const cell = (value: number | undefined, fmt: (v: number) => string) =>
-    value !== undefined ? fmt(value) : "—"
-  return (
-    <p className="type-meta text-secondary tabular-nums">
-      {t(
-        "usage.perPodTemplate",
-        replicas,
-        `${cell(requests.cpu, f.millicores)} / ${cell(limits.cpu, f.millicores)}`,
-        `${cell(requests.memory, f.memory)} / ${cell(limits.memory, f.memory)}`,
-      )}
-    </p>
-  )
-}

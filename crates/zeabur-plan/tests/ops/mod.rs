@@ -461,7 +461,7 @@ fn made_reads(objects: &[Fetched], unlisted: Vec<ResourceRef>) -> MadeReads {
     };
     MadeReads {
         objects: objects.iter().filter(labelled).cloned().collect(),
-        databases: objects.iter().filter(database).cloned().collect(),
+        roots: objects.iter().filter(database).cloned().collect(),
         unlisted,
     }
 }
@@ -562,6 +562,7 @@ impl FixtureOp for Plan {
                     kinds: &kinds,
                     platform_namespaces: false,
                     node_capacity: None,
+                    servers: None,
                 },
                 settings: PlanSettings {
                     cluster_issuer: params.cluster_issuer.as_deref(),

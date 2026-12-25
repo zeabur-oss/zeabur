@@ -1,6 +1,5 @@
 // The first thing on a service's Overview: how it stands, why, and what to do about it.
 import { useState, type ReactNode } from "react"
-import InfoIcon from "~icons/ph/info"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
@@ -17,14 +16,7 @@ import { formatAgo, formatTime } from "@/lib/format"
 import { routeOf } from "@/model/address-reach"
 import type { Overview } from "@/model/overview"
 import { sinceOf } from "@/model/recent"
-import {
-  isHealthy,
-  replicaCounts,
-  restartsOf,
-  statusOf,
-  type Health,
-  type Service,
-} from "@/model/service"
+import { isHealthy, replicaCounts, restartsOf, statusOf, type Service } from "@/model/service"
 import { saidNothing } from "@/model/failure"
 import type { ServicePlace } from "@/routes/search"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
@@ -50,14 +42,11 @@ interface Standing {
 export function StatusCard({
   routes,
   problems,
-  domainTrouble,
   ...standing
 }: Standing & {
   routes: Schemas.RouteTraceView[]
   /** What is wrong with the service, worst first; a domain's trouble is shown with the domain. */
   problems: Schemas.Diagnosis[]
-  /** A domain below does not work. */
-  domainTrouble: boolean
 }) {
   const { project, service, said, onTab } = standing
   const word = useStatusWord()
@@ -69,9 +58,8 @@ export function StatusCard({
   const open = opened && (service.diagnoses?.find((d) => sameProblem(d, opened)) ?? opened)
   return (
     <OverviewState
-      health={healthWith(status.health, others.length > 0 || domainTrouble)}
+      health={status.health}
       word={word(status)}
-      beside={status.unchecked ? <Unchecked /> : null}
       {...(cause
         ? {
             since: <Why cause={cause} service={service} onMore={() => setOpened(cause)} />,
@@ -107,10 +95,6 @@ function useCause(project: string, service: Service) {
   const cause = isHealthy(statusOf(service)) ? undefined : service.diagnoses?.[0]
   return { cause, failure: useFailure(project, service, cause?.causeUnknown === true) }
 }
-
-/** A service that works shows a warning while something beside it does not. */
-const healthWith = (health: Health, trouble: boolean) =>
-  health === "ok" && trouble ? "warn" : health
 
 /** A diagnosis beside the page, with what is known where its cause is not. */
 function Opened({
@@ -149,18 +133,6 @@ function Opened({
       }
       onClose={onClose}
     />
-  )
-}
-
-/** The service runs and nothing checks that it answers. */
-function Unchecked() {
-  const t = useT()
-  return (
-    <Tooltip content={t("status.uncheckedHint")}>
-      <Button variant="muted" size="icon-xs" aria-label={t("status.uncheckedHint")}>
-        <InfoIcon aria-hidden="true" />
-      </Button>
-    </Tooltip>
   )
 }
 

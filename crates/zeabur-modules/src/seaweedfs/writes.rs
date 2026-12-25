@@ -56,6 +56,9 @@ pub fn volume_limits(storage: &str) -> Option<(u64, u64)> {
 /// The fields of a `Seaweed`'s spec Zeabur edits; the others stay as they are.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreEdit {
+    /// The image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     /// The master.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master: Option<MasterEdit>,

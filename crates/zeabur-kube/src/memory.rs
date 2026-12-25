@@ -31,15 +31,16 @@ use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::{Table, TableColumnDefinition};
 
 mod files;
+mod rbac;
 
 pub use files::{MemoryFiles, MemoryNode};
 
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
     Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods,
-    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary,
-    ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    ClusterWorkloads, ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken,
+    LogLines, LogOptions, NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList,
+    SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
 };
 
 /// What the in-memory cluster holds.
@@ -1440,6 +1441,28 @@ impl Cluster for MemoryCluster {
         })
     }
 
+    fn cluster_workloads<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        limit: usize,
+    ) -> Answer<'a, Option<ClusterWorkloads>> {
+        Box::pin(async move {
+            let Some(objects) = self.stored("list", resource, None).await? else {
+                return Ok(None);
+            };
+            let truncated = objects.len() > limit;
+            let workloads = objects
+                .into_iter()
+                .take(limit)
+                .map(|o| crate::wide::cluster_workload(resource, o.metadata, &o.data))
+                .collect();
+            Ok(Some(ClusterWorkloads {
+                workloads,
+                truncated,
+            }))
+        })
+    }
+
     fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
         Box::pin(async move {
             let mut claims: Vec<ClaimName> = self
@@ -2031,6 +2054,20 @@ impl Cluster for MemoryCluster {
                 || (namespace.is_none() && state.cluster_wide_denied)
                 || namespace.is_some_and(|n| state.forbidden_namespaces.contains(n))
                 || refused_object))
+        })
+    }
+
+    /// Answered from the RBAC objects among [`State::dynamic`]; refused when
+    /// [`State::refused_rights`] has `create subjectaccessreviews`.
+    fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool> {
+        Box::pin(async move {
+            let state = self.lock()?;
+            if state.forbid_everything
+                || state.refused_rights.contains("create subjectaccessreviews")
+            {
+                return Err(forbidden("subjectaccessreviews"));
+            }
+            Ok(rbac::allows(&state.dynamic, who, request))
         })
     }
 

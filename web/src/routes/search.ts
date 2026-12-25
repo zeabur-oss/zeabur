@@ -1,5 +1,6 @@
 import * as z from "zod/mini"
 
+import { requestClasses, slowerThan, type RequestSearch } from "@/model/request-log"
 import { ranges, splits, type Range, type Split } from "@/model/usage"
 
 /** A service's tabs, in their order. */
@@ -84,6 +85,8 @@ const flag = z.catch(
   undefined,
 )
 
+const instant = z.iso.datetime()
+
 /** What Files shows of a replica. */
 interface FilesSearch {
   /** The container whose files or logs show; the replica's first when absent. */
@@ -94,7 +97,8 @@ interface FilesSearch {
   file?: string
 }
 
-interface ServiceSearch extends FilesSearch {
+/** On Logs: the service's requests, or with `request` what the service wrote around one. */
+interface ServiceSearch extends FilesSearch, RequestSearch {
   /** Overview when absent. */
   tab?: ServiceTab
   /** The tab's own view when absent. */
@@ -107,10 +111,17 @@ interface ServiceSearch extends FilesSearch {
   range?: Range
   /** Per replica when absent. */
   split?: Split
+  /** Networking's page of one domain; `*` is an Ingress's rules for any host. */
+  domain?: string
+  /** The route that serves it, where more than one does. */
+  route?: string
 }
 
 const openFile = ({ container, path, file }: FilesSearch): FilesSearch =>
   path?.startsWith("/") ? { container, path, file } : { container }
+
+const openDomain = ({ domain, route }: Pick<ServiceSearch, "domain" | "route">) =>
+  domain ? { domain, route } : undefined
 
 export const serviceSearch = z.pipe(
   z.object({
@@ -123,17 +134,54 @@ export const serviceSearch = z.pipe(
     container: text,
     path: text,
     file: text,
+    domain: text,
+    route: text,
+    source: choice(["requests"]),
+    status: choice(requestClasses),
+    search: text,
+    slowerThan: z.catch(z.optional(z.literal(slowerThan)), undefined),
+    from: z.catch(z.optional(instant), undefined),
+    to: z.catch(z.optional(instant), undefined),
+    request: z.catch(
+      z.optional(
+        z.object({
+          startedAt: instant,
+          endedAt: instant,
+          status: z.optional(z.number()),
+          method: z.string(),
+          path: z.string(),
+        }),
+      ),
+      undefined,
+    ),
   }),
-  z.transform(({ tab, mode, pod, previous, range, split, ...files }): ServiceSearch => ({
-    tab: tab === "overview" ? undefined : tab,
-    mode: mode && tab === serviceModes[mode] ? mode : undefined,
-    pod,
-    previous: tab === "logs" ? previous : undefined,
-    container: tab === "logs" ? files.container : undefined,
-    range,
-    split,
-    ...(tab === "files" ? openFile(files) : undefined),
-  })),
+  z.transform(
+    ({
+      tab,
+      mode,
+      pod,
+      previous,
+      container,
+      path,
+      file,
+      range,
+      split,
+      domain,
+      route,
+      ...list
+    }): ServiceSearch => ({
+      ...(tab === "logs" ? list : undefined),
+      tab: tab === "overview" ? undefined : tab,
+      mode: mode && tab === serviceModes[mode] ? mode : undefined,
+      pod,
+      previous: tab === "logs" ? previous : undefined,
+      container: tab === "logs" ? container : undefined,
+      range,
+      split,
+      ...(tab === "files" ? openFile({ container, path, file }) : undefined),
+      ...(tab === "networking" ? openDomain({ domain, route }) : undefined),
+    }),
+  ),
 )
 
 /** The search of a project's data page: Disks when `tab` is absent. */
@@ -224,8 +272,10 @@ export const objectStorageSearch = z.pipe(
 
 export const objectsSearch = z.object({
   q: text,
-  /** `group/version/resource/name` of the object whose YAML is open. */
+  /** `group/version/resource/name` of the open object. */
   object: text,
+  /** Opens the object on its YAML. */
+  view: z.catch(z.optional(z.literal("yaml")), undefined),
   generated: flag,
   empty: flag,
 })

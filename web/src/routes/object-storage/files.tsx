@@ -50,7 +50,7 @@ export function BucketFilesTab({
   const place: BucketPlace = { project, store: store.name, bucket }
   return (
     <FileManager
-      key={bucket}
+      key={`${store.name}/${bucket}`}
       source={bucketSource(place, why)}
       at={{ folder: pathOf(prefix), file }}
       places={store.buckets.map((b) => ({

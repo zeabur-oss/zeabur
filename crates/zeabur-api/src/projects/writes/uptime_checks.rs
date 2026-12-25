@@ -13,7 +13,7 @@ use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_modules::Reading;
 use zeabur_modules::blackbox_exporter::crd::VMProbe;
 use zeabur_modules::blackbox_exporter::{PROBES, is_ours, probe, targets};
-use zeabur_plan::{Change, Plan, PlanRequest, ResourceRef};
+use zeabur_plan::{Change, Plan, PlanRequest, ResourceRef, ResumedObject, Write};
 
 use super::plan_problem;
 use crate::cluster::modules;
@@ -90,6 +90,43 @@ pub(super) async fn follow(
         }
     }
     Ok(out)
+}
+
+/// The checks of renamed domains that a stopped apply was still to create. [`follow`] finds them
+/// from the rename, which is no longer planned once it is done.
+pub(super) async fn left(
+    cluster: &dyn Cluster,
+    project: &str,
+    request: &PlanRequest,
+    resume: &[ResumedObject],
+) -> Result<Vec<Change>, ApiError> {
+    let left = |name: &str| {
+        resume
+            .iter()
+            .any(|o| !o.deletes && !o.done && o.target.kind == PROBES.kind && o.target.name == name)
+    };
+    if !resume.iter().any(|o| left(&o.target.name)) {
+        return Ok(Vec::new());
+    }
+    let probes = match modules::read_in(cluster, &PROBES, Some(project)).await {
+        Ok(Reading::Objects(objects)) => objects,
+        Ok(Reading::NotInstalled(_) | Reading::Refused(_)) => return Ok(Vec::new()),
+        Err(error) => return Err(ApiError::from(error.into_problem("the VMProbes"))),
+    };
+    probes
+        .iter()
+        .filter_map(|object| zeabur_modules::try_parsed(object).ok())
+        .filter_map(|probe| Check::of(&probe)?.renamed(request))
+        .filter(|(_, name)| left(name))
+        .map(|(url, name)| created(project, &name, &url))
+        .collect()
+}
+
+/// Deletes the checks of `plan` last: the old check says what the new one is to check, so an
+/// apply that stops between the two can still make the new one.
+pub(super) fn delete_last(plan: &mut Plan) {
+    plan.objects
+        .sort_by_key(|o| o.target.kind == PROBES.kind && matches!(o.write, Write::Delete { .. }));
 }
 
 /// A probe Zeabur made, for one URL.

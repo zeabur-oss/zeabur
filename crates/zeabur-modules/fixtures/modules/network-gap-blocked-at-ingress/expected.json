@@ -9,12 +9,10 @@
       "params": { "from": "worker", "to": "api", "at": "ingress" }
     },
     "fix": {
-      "kind": "plan",
-      "id": "networkPolicy.allowFrom",
-      "params": {
-        "from": "projects/shop/services/deployment/worker",
-        "to": "projects/shop/services/deployment/api"
-      }
+      "type": "allowConnection",
+      "from": "projects/shop/services/deployment/worker",
+      "to": "projects/shop/services/deployment/api",
+      "workload": { "kind": "Deployment", "name": "api" }
     },
     "citations": [
       {

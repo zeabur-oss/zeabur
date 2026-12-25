@@ -175,6 +175,20 @@ test("a name that is taken is asked about before anything is written", async ({ 
   await expect(dialog(page, "report.txt")).toContainText("third")
 })
 
+test("a folder that is there is never replaced, so nothing in it goes unseen", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`)
+  await panel(page).getByRole("button", { name: "New", exact: true }).click()
+  await item(page, "New folder").click()
+  await page.getByRole("textbox", { name: "New name" }).press("Enter")
+  await filesIdle(page)
+  await drop(page, ["new-folder"], "a file")
+  const asked = dialog(page, "new-folder is already here")
+  await expect(asked).toContainText("To replace a folder, delete it first.")
+  await expect(asked.getByRole("button", { name: "Replace" })).toHaveCount(0)
+  await asked.getByRole("button", { name: "Keep both" }).click()
+  await expect(row(page, "new-folder-2")).toBeVisible()
+})
+
 test("a new folder is renamed from its menu", async ({ page }) => {
   await scratch(page, `${web}?tab=files&path=/tmp`)
   await panel(page).getByRole("button", { name: "New", exact: true }).click()
@@ -369,7 +383,7 @@ test("a replica that is not running offers its config files and a running replic
 
 test("an image without tar says so, and an empty folder says something else", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/error-pages?tab=files")
-  await expect(panel(page).getByText("This image has no tar")).toBeVisible()
+  await expect(panel(page).getByText("The files of this image can't be shown")).toBeVisible()
   await expect(panel(page).getByRole("button", { name: "Add a debug container" })).toBeEnabled()
   await page.goto(`${web}?tab=files&path=/app/node_modules`)
   await expect(panel(page).getByRole("button", { name: "Choose files" })).toBeVisible()

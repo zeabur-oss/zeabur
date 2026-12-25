@@ -361,7 +361,8 @@ fn claim_template_relations(
 ///
 /// The rest after the prefix must be the ordinal alone, or a set named `db` would claim the PVCs
 /// of one named `db-replica`.
-pub(crate) fn created_by_claim_template(claim: &str, template: &str, set: &str) -> bool {
+#[must_use]
+pub fn created_by_claim_template(claim: &str, template: &str, set: &str) -> bool {
     claim
         .strip_prefix(template)
         .and_then(|rest| rest.strip_prefix('-'))

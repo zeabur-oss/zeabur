@@ -15,3 +15,5 @@ pub mod sandbox;
 pub mod scene;
 #[cfg(feature = "tls")]
 pub mod tls;
+#[cfg(feature = "sandbox")]
+pub mod wait;

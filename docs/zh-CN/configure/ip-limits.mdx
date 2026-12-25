@@ -3,11 +3,11 @@ title: 限制入站和出站 IP
 description: 只允许指定的 IP 访问服务的域名，并限制服务的副本能连接哪些 IP。
 ---
 
-两项设置都在服务的**网络**中：域名 **⋯** 菜单中的**密码和 IP 限制**可以只让指定 IP 或 CIDR 范围打开某个 Ingress 上的域名，**连接规则**中的**限制此服务能连到哪里**则限制服务的副本能主动连接哪些 IP。两项配置相互独立，检查并应用后才会写入集群。
+两项设置都从服务的**网络**进入：域名页面的**允许的 IP** 可以只让指定 IP 或 CIDR 范围打开某个 Ingress 上的域名，**连接规则**中的**限制此服务能连到哪里**则限制服务的副本能主动连接哪些 IP。两项配置相互独立，检查后应用，Zeabur 开源版才会把配置写入集群。
 
 ## 开始前
 
-- 只让部分 IP 打开域名：域名必须使用 Traefik 提供的 Ingress。Gateway 域名（HTTPRoute）没有对应的配置，**⋯** 菜单中也没有**密码和 IP 限制**。
+- 只让部分 IP 打开域名：域名必须使用 Traefik 提供的 Ingress。Gateway 域名（HTTPRoute）没有对应的配置，**允许的 IP** 那一行没有**编辑**。
 - 限制能连到哪里：集群的网络插件需要支持 NetworkPolicy，K3s 内置的控制器就支持。插件不支持时，对象仍然能创建，但不会阻止任何连接。
 - 需要有修改项目域名和 NetworkPolicy 的权限。服务由 Helm、Argo CD 或 Flux 管理时，需要在原来的 values 或 Git 仓库中修改。
 - 这与项目设置中的**来自其他项目的连接**不同。那项设置控制其他项目能否连接进来，IP 限制针对单个服务，不会修改项目的 `zeabur-project` 规则。
@@ -19,9 +19,9 @@ description: 只允许指定的 IP 访问服务的域名，并限制服务的副
 
 ### 输入允许的 IP
 
-打开 Ingress 任一域名的 **⋯** 菜单，点击**密码和 IP 限制**，开启**只让这些 IP 打开域名**，每行输入一个 IP 或 CIDR 范围，例如 `203.0.113.0/24`。支持 IPv4 和 IPv6。
+打开 Ingress 任一域名的页面，点击**允许的 IP** 那一行的**编辑**。选择**只限这些 IP**，每个输入框填写一个 IP 或 CIDR 范围，例如 `203.0.113.0/24`，点击**添加 IP** 增加输入框。支持 IPv4 和 IPv6。面板会标出你当前的 IP，列表会把你挡在外面时也会提醒。
 
-![密码和 IP 限制面板，已开启只让这些 IP 打开域名，并输入两行 IP 范围](../images/shots/ip-limit-form.avif)
+![Ingress 的允许的 IP 面板，已选择只限这些 IP，并输入两个 IP 范围](../images/shots/ip-limit-form.avif)
 
 </Step>
 <Step>
@@ -35,13 +35,13 @@ description: 只允许指定的 IP 访问服务的域名，并限制服务的副
 </Step>
 </Steps>
 
-要取消限制，回到同一个面板关闭开关。每次修改都会用完整列表替换原来的列表。设置了列表的 Ingress，那一行会标出**仅限部分 IP**。Zeabur 开源版读取不到列表时，面板会在开关的位置显示错误，原来的列表保持不变。
+要取消限制，回到同一个面板改选**所有人**。每次修改都会用完整列表替换原来的列表。设置了列表的 Ingress，那一行会标出**仅限部分 IP**。Zeabur 开源版读取不到列表时，面板会在选项的位置显示错误，原来的列表保持不变。
 
 ### Traefik 看到的 IP
 
 Traefik 默认按连接的源地址匹配。集群入口会修改源地址时，匹配的就不再是访客的 IP，限制可能会阻止所有人，也可能放行所有人。
 
-- 使用 Zeabur Catalog 安装的 Traefik，其 Service 的 `externalTrafficPolicy` 为 `Local`，连接到 Traefik 所在节点的请求会保留访客地址。这项配置来自 Zeabur Catalog 的 Traefik 模板。ServiceLB 从其他节点转发请求时是否保留地址，尚未验证。
+- 使用 Zeabur Catalog 安装的 Traefik，其 Service 的 `externalTrafficPolicy` 为 `Local`，连接到 Traefik 所在节点的请求会保留访客地址。这项配置来自 Zeabur Catalog 的 Traefik 模板。如果请求连接到 K3s 的其他节点，ServiceLB 转发时会换成集群内部的地址，列表中的访客也会被拦截。请将域名指向 Traefik 所在的节点，或在组件设置的**在哪些节点上运行**中选择 **DaemonSet**，让每个节点都运行 Traefik。
 - 前面还有 CDN、反向代理或云负载均衡器时，Traefik 看到的是这些代理的地址。这时需要在 Middleware 中配置 `ipStrategy`，读取 `X-Forwarded-For`，并让 Traefik 的 entry point 信任该层代理的地址（`forwardedHeaders.trustedIPs`）。Zeabur 开源版不会替你修改这些配置。
 - 后续修改列表时，Zeabur 开源版只修改 `sourceRange`，你在 Middleware 上添加的 `ipStrategy` 会保留。
 

@@ -4,6 +4,7 @@ import ListIcon from "~icons/ph/list"
 import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 import XIcon from "~icons/ph/x"
 
+import { AddedOnly } from "@/components/shell/added-only"
 import { GatedPage } from "@/components/shell/admin-only"
 import { RouteProgress } from "@/components/shell/route-progress"
 import { PlanFallback } from "@/components/plan/fallback"
@@ -72,7 +73,9 @@ export function AppShell() {
               className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain outline-none page-transition"
             >
               <GatedPage route={place.route}>
-                <Outlet />
+                <AddedOnly place={place}>
+                  <Outlet />
+                </AddedOnly>
               </GatedPage>
             </main>
             <DockSlot />

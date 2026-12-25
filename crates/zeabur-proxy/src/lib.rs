@@ -15,6 +15,7 @@ pub mod logs;
 pub mod metrics;
 pub mod namespace;
 pub mod reject;
+pub mod requests;
 pub mod rules;
 pub mod server;
 pub mod tls;
