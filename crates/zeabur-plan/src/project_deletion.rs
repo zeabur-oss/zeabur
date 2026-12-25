@@ -43,8 +43,6 @@
 //! [k8s-reclaim]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming
 //! [k8s-ns-controller]: https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/namespace/namespace_controller.go
 
-use std::collections::BTreeMap;
-
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -80,10 +78,6 @@ pub struct DeletionInput {
     pub zeabur_namespaces: Vec<String>,
     /// The project's database objects.
     pub databases: Vec<ProjectObject>,
-    /// The `reclaimPolicy` of each `StorageClass` the person could read, by name.
-    pub class_reclaim: BTreeMap<String, String>,
-    /// The cluster's default `StorageClass`, when known.
-    pub default_class: Option<String>,
     /// The namespace of tools pods.
     pub tools_namespace: String,
     /// The person's tools pods for the project, by name.
@@ -93,6 +87,8 @@ pub struct DeletionInput {
     pub held: Vec<ProjectObject>,
     /// The project's backups.
     pub backups: Vec<ProjectBackup>,
+    /// No Velero backup is known to hold the project, and one that does not read may.
+    pub project_backup_unknown: bool,
     /// Whether listing the project's Services was refused: an endpoint that names no Service
     /// read is then unknown, not outside.
     pub services_unread: bool,
@@ -183,6 +179,9 @@ pub struct ProjectDeletion {
     pub tools_pods: Vec<String>,
     /// The project's backups, and where each is kept.
     pub backups: Vec<BackupDeletion>,
+    /// Whether a cluster backup holds the project is not known: one could not be read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_backup_unknown: bool,
 }
 
 /// A backup of the project, and whether it goes with it.
@@ -236,12 +235,8 @@ pub struct VolumeDeletion {
     /// Its PersistentVolume; absent while the claim is not bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<String>,
-    /// Its `StorageClass`; absent when it names none and no default is known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub storage_class: Option<String>,
-    /// What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy` when the
-    /// person could read it, else the `StorageClass`'s `reclaimPolicy` (`Delete` when it sets
-    /// none); absent when neither could be read.
+    /// What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy`; absent
+    /// when the person could not read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reclaim_policy: Option<String>,
 }
@@ -286,23 +281,12 @@ impl<'a> Planner<'a> {
             .iter()
             .map(|claim| {
                 let volume = claim.spec.as_ref().and_then(|s| s.volume_name.clone());
-                let storage_class = claim
-                    .spec
-                    .as_ref()
-                    .and_then(|s| s.storage_class_name.clone())
-                    .or_else(|| deletion.default_class.clone());
                 let reclaim_policy = volume
                     .as_ref()
-                    .and_then(|v| self.input.reads.reclaim_policies.get(v).cloned())
-                    .or_else(|| {
-                        storage_class
-                            .as_ref()
-                            .and_then(|c| deletion.class_reclaim.get(c).cloned())
-                    });
+                    .and_then(|v| self.input.reads.reclaim_policies.get(v).cloned());
                 VolumeDeletion {
                     claim: claim.metadata.name.clone().unwrap_or_default(),
                     volume,
-                    storage_class,
                     reclaim_policy,
                 }
             })
@@ -344,6 +328,7 @@ impl<'a> Planner<'a> {
             tools_namespace: deletion.tools_namespace.clone(),
             tools_pods: deletion.tools_pods.clone(),
             backups,
+            project_backup_unknown: deletion.project_backup_unknown,
         }));
         self.warnings.extend(recreated(&meta, snapshot, deletion)?);
         Ok(())

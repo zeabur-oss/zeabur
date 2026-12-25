@@ -278,6 +278,26 @@ mod tests {
         assert!(cluster.to_string().contains("pg-backups"), "{cluster}");
     }
 
+    /// A schedule of an earlier version records no place.
+    #[tokio::test]
+    async fn a_save_without_changes_makes_later_postgresql_backups_record_their_place() {
+        let mut form = backups();
+        form.as_object_mut().unwrap().remove("keys");
+        let plan = planned(
+            &pg_with_keys(),
+            "databases/postgresql/pg/backups/plan",
+            &form,
+        )
+        .await;
+        assert_eq!(
+            patched(&plan, "ScheduledBackup", "pg-scheduled"),
+            BTreeMap::from([(
+                "/spec/pluginConfiguration/parameters".to_owned(),
+                json!({"destinationPath": "s3://backups/pg", "endpointURL": "https://s3.test"})
+            )])
+        );
+    }
+
     /// Kept keys and an unchanged region leave the Secret; a new bucket moves only the store.
     #[tokio::test]
     async fn an_edit_of_postgresql_backups_changes_only_what_the_form_changes() {
@@ -297,9 +317,19 @@ mod tests {
                 json!("s3://other/pg")
             )])
         );
-        let written: Vec<&Value> = writes(&plan).iter().map(|o| &o["target"]["kind"]).collect();
-        assert!(!written.contains(&&json!("Secret")), "{plan}");
-        assert!(!written.contains(&&json!("ScheduledBackup")), "{plan}");
+        assert!(
+            writes(&plan)
+                .iter()
+                .all(|o| o["target"]["kind"] != "Secret"),
+            "{plan}"
+        );
+        assert_eq!(
+            patched(&plan, "ScheduledBackup", "pg-scheduled"),
+            BTreeMap::from([(
+                "/spec/pluginConfiguration/parameters".to_owned(),
+                json!({"destinationPath": "s3://other/pg", "endpointURL": "https://s3.test"})
+            )])
+        );
     }
 
     #[tokio::test]

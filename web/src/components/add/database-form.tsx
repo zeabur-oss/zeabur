@@ -12,7 +12,7 @@ import { useNewConnections } from "@/components/connect"
 import { PlaceField } from "@/components/disks/place-field"
 import { FormField } from "@/components/form-field"
 import { SwitchField } from "@/components/input-field"
-import { useDeployOf } from "@/components/plan/deploy"
+import { useDeploy } from "@/components/plan/deploy"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT, type Translate } from "@/i18n"
 import { databaseLink } from "@/lib/place"
@@ -94,11 +94,7 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
   const nameIssue = nameProblem(form.name, taken)
   const storageIssue = storageBad(form, templates)
   const check = useCheck(!!(nameIssue || storageIssue || connections.problem))
-  const deployment = useDeployOf(
-    project,
-    form,
-    (made) => void navigate(databaseLink(project, made)),
-  )
+  const deployment = useDeploy(project, () => void navigate(databaseLink(project, form)))
   const ask = () => ({
     title: t("db.planCreate", form.name),
     changes: [...createDatabase(form, templates), ...connections.changes()],

@@ -12,7 +12,7 @@ import {
 import { useCheck } from "@/components/add/check"
 import { CreateForm, madeDomain } from "@/components/add/create-form"
 import { FolderDrop, useFolder } from "@/components/add/folder-drop"
-import { useDeployOf } from "@/components/plan/deploy"
+import { useDeploy } from "@/components/plan/deploy"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { dockerfileAt } from "@/model/git-service"
@@ -46,12 +46,11 @@ export function UploadForm({ project }: { project: string }) {
   })
   const check = useCheck(Object.values(problems).some(Boolean))
   const place = (service: string) => serviceLink(project, { kind: "Deployment", name: service })
-  const deployment = useDeployOf(
+  const deployment = useDeploy(
     project,
-    name,
-    (service) => void navigate(place(service)),
-    (build) => {
-      if (ready) void startUpload({ project, build, blob: ready.packed.blob, request, t })
+    () => void navigate(place(name)),
+    () => {
+      if (ready) void startUpload({ project, build: name, blob: ready.packed.blob, request, t })
     },
   )
   const ask = () => ({
