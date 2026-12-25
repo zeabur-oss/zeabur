@@ -859,6 +859,8 @@ export const en = {
     `Backups of ${names} are kept in ${place}, which is deleted with the project. Copy them elsewhere or move the backups to another S3 destination first.`,
   "deletion.backupsUnknown": (names: string) =>
     `Can't tell where the backups of ${names} are kept, so they may be deleted with the project. Check their S3 destination first.`,
+  "deletion.projectBackupUnknown":
+    "Can't tell whether a cluster backup has this project. One of them couldn't be read.",
   "deletion.staysBackups": (names: string) => `Backups of ${names} in S3 stay.`,
   "deletion.thisProject": "the project",
   "deletion.resticPassword":

@@ -5305,17 +5305,11 @@ export type VolumeDeletion = {
   /** The PersistentVolumeClaim. */
   claim: string
   /**
-   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy` when the
-   * person could read it, else the `StorageClass`'s `reclaimPolicy` (`Delete` when it sets
-   * none); absent when neither could be read.
+   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy`; absent
+   * when the person could not read it.
    * @nullable
    */
   reclaimPolicy?: string | null
-  /**
-   * Its `StorageClass`; absent when it names none and no default is known.
-   * @nullable
-   */
-  storageClass?: string | null
   /**
    * Its PersistentVolume; absent while the claim is not bound.
    * @nullable
@@ -5333,6 +5327,8 @@ export type ProjectDeletion = {
   databases: DatabaseDeletion[]
   /** The project's Namespace. */
   namespace: string
+  /** Whether a cluster backup holds the project is not known: one could not be read. */
+  projectBackupUnknown?: boolean
   /** Its services: workloads no other object controls. */
   services: WorkloadRef[]
   /** The namespace of tools pods. */

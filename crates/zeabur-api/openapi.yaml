@@ -23473,6 +23473,9 @@ components:
         namespace:
           type: string
           description: The project's Namespace.
+        projectBackupUnknown:
+          type: boolean
+          description: "Whether a cluster backup holds the project is not known: one could not be read."
         services:
           type: array
           items:
@@ -30165,14 +30168,8 @@ components:
           - string
           - "null"
           description: |-
-            What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy` when the
-            person could read it, else the `StorageClass`'s `reclaimPolicy` (`Delete` when it sets
-            none); absent when neither could be read.
-        storageClass:
-          type:
-          - string
-          - "null"
-          description: Its `StorageClass`; absent when it names none and no default is known.
+            What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy`; absent
+            when the person could not read it.
         volume:
           type:
           - string

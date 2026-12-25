@@ -75,9 +75,9 @@ function Alert({ children }: { children: ReactNode }) {
   )
 }
 
-function BackupAlerts({ backups }: { backups: Schemas.BackupDeletion[] }) {
+function BackupAlerts({ deletion }: { deletion: DeletesProject }) {
   const t = useT()
-  const { going, unknown } = backupFates(backups)
+  const { going, unknown } = backupFates(deletion.backups)
   return (
     <>
       {going.map((g) => (
@@ -86,6 +86,7 @@ function BackupAlerts({ backups }: { backups: Schemas.BackupDeletion[] }) {
       {unknown.length > 0 ? (
         <Alert>{t("deletion.backupsUnknown", backupNames(t, unknown))}</Alert>
       ) : null}
+      {deletion.projectBackupUnknown ? <Alert>{t("deletion.projectBackupUnknown")}</Alert> : null}
     </>
   )
 }
@@ -243,7 +244,7 @@ export function ProjectDeletion({
         </SettingsGroup>
       ) : null}
       {failure ? <Problem error={failure} /> : null}
-      <BackupAlerts backups={deletion.backups} />
+      <BackupAlerts deletion={deletion} />
       <StayingBackups staying={staying} />
       <p className="type-meta text-muted-foreground">{t("deletion.addedLater")}</p>
     </div>

@@ -68,3 +68,24 @@ test("the page says the project is deleted when it has left the list", async ({ 
     timeout: 20_000,
   })
 })
+
+test("a cluster backup that couldn't be read is not offered to restore the project", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/lab/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = (await response.json()) as Schemas.Plan
+    for (const warning of plan.warnings)
+      if (warning.type === "deletesProject")
+        Object.assign(warning, {
+          backups: warning.backups.filter((b) => b.kind !== "project"),
+          projectBackupUnknown: true,
+        })
+    await route.fulfill({ response, json: plan })
+  })
+  await page.goto("/projects/lab/settings")
+  await page.getByRole("main").getByRole("button", { name: "Delete", exact: true }).click()
+  const review = page.getByRole("dialog")
+  await expect(review).toContainText("Can't tell whether a cluster backup has this project")
+  await expect(review).not.toContainText("Can be restored")
+})

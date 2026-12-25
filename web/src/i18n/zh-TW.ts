@@ -792,6 +792,7 @@ export const zhTW: Messages = {
     `${names}${latinEnd(names)}的備份存在 ${place}，刪除專案時 ${place} 也會一起刪除。請先把備份複製到別處，或改用其他 S3 目的地。`,
   "deletion.backupsUnknown": (names) =>
     `無法判斷${latinStart(names)}${names}${latinEnd(names)}的備份存放位置，備份可能會隨專案一起刪除。請先確認備份的 S3 目的地。`,
+  "deletion.projectBackupUnknown": "有叢集備份讀不到，無法確認裡面有沒有這個專案。",
   "deletion.staysBackups": (names) => `${names}${latinEnd(names)}在 S3 的備份會留下。`,
   "deletion.thisProject": "此專案",
   "deletion.resticPassword":

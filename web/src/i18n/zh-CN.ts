@@ -791,6 +791,7 @@ export const zhCN: Messages = {
     `${names}${latinEnd(names)}的备份存在 ${place}，删除项目时 ${place} 也会一起删除。请先把备份复制到别处，或改用其他 S3 目的地。`,
   "deletion.backupsUnknown": (names) =>
     `无法判断${latinStart(names)}${names}${latinEnd(names)}的备份存放位置，备份可能会随项目一起删除。请先确认备份的 S3 目的地。`,
+  "deletion.projectBackupUnknown": "有集群备份读不到，无法确认里面有没有这个项目。",
   "deletion.staysBackups": (names) => `${names}${latinEnd(names)}在 S3 的备份会留下。`,
   "deletion.thisProject": "此项目",
   "deletion.resticPassword":

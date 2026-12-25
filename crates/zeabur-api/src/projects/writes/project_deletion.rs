@@ -2,11 +2,10 @@
 //! See `zeabur_plan::ProjectDeletion` for what the plan says.
 //!
 //! The plan reads as the person: the Namespace, the objects in it, the database objects of each
-//! operator this build knows, and the `StorageClass`es and the bound PersistentVolumes (for what
-//! happens to the data), and the backups a store holds of the project, with the S3 endpoint of
-//! each store: the `databases` route's read, K8up's `Snapshot`s and Velero's `Backup`s.
-//! A read the person may not make leaves its part out; a refused read of database objects is told
-//! as a right the person lacks.
+//! operator this build knows, the bound PersistentVolumes (for what happens to the data), and the
+//! backups a store holds of the project, with the S3 endpoint of each store: the `databases`
+//! route's read, K8up's `Snapshot`s and Velero's `Backup`s. A read the person may not make leaves
+//! its part out; a refused read of database objects is told as a right the person lacks.
 //!
 //! The apply deletes the Namespace, as any other plan's write, then the person's tools pods for the
 //! project with Zeabur's service account.
@@ -19,9 +18,8 @@ use std::collections::BTreeMap;
 
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeSpec, Pod};
-use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ResourceRef};
 use zeabur_modules::databases::PROVIDERS;
 use zeabur_modules::{Reading, k8up, velero};
 use zeabur_plan::json::read_at;
@@ -70,7 +68,6 @@ pub(super) async fn compute(
             .map(|u| refused_list(u, Some(project))),
     );
     let databases = databases(cluster, project, &mut unreadable).await?;
-    let (class_reclaim, default_class) = classes(cluster).await?;
     let reclaim_policies = volume_reclaim(cluster, &snapshot).await?;
     let tools_namespace = planner.settings.namespace.clone();
     let tools_pods = tools_pods(planner, cluster, project)
@@ -78,15 +75,15 @@ pub(super) async fn compute(
         .into_iter()
         .filter_map(|p| p.metadata.name)
         .collect();
-    let backups = backups(cluster, project, read_at, &mut unreadable).await?;
+    let (backups, project_backup_unknown) =
+        backups(cluster, project, read_at, &mut unreadable).await?;
     let deletion = DeletionInput {
         zeabur_namespaces,
         databases,
-        class_reclaim,
-        default_class,
         tools_namespace,
         tools_pods,
         backups,
+        project_backup_unknown,
         services_unread,
         ..DeletionInput::default()
     };
@@ -318,8 +315,8 @@ fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<Pr
 /// it may be in (none when no store could be read, so an unread store never counts as kept
 /// outside); a volume's, from K8up's `Snapshot`s, once per claim and endpoint, also when its
 /// schedule is gone ([`k8up::stored`]); the project's own, from every Velero `Backup` that covers
-/// it, or that does not read and so may ([`velero::stored`]). A refused read leaves its backups
-/// out, and its right is named in `unreadable`.
+/// it ([`velero::stored`]). When none does, also whether one that does not read may. A refused
+/// read leaves its backups out, and its right is named in `unreadable`.
 ///
 /// [`Backups::stored`]: zeabur_modules::databases::Backups::stored
 async fn backups(
@@ -327,8 +324,9 @@ async fn backups(
     project: &str,
     now: Timestamp,
     unreadable: &mut Vec<Denied>,
-) -> Result<Vec<ProjectBackup>, ApiError> {
+) -> Result<(Vec<ProjectBackup>, bool), ApiError> {
     let mut out = Vec::new();
+    let mut project_backup_unknown = false;
     if let Some(databases) = allowed(
         crate::projects::databases::read(cluster, &[], project, now).await,
         unreadable,
@@ -372,18 +370,20 @@ async fn backups(
     match velero {
         Reading::Objects(backups) => {
             let mut unread = Vec::new();
-            if velero::stored(project, &backups, &mut unread) || !unread.is_empty() {
+            if velero::stored(project, &backups, &mut unread) {
                 out.push(ProjectBackup {
                     kind: BackupKind::Project,
                     name: project.to_owned(),
                     store: BackupStore::Unknown,
                 });
+            } else {
+                project_backup_unknown = !unread.is_empty();
             }
         }
         Reading::NotInstalled(_) => {}
         Reading::Refused(refusal) => unreadable.push(refused_list(&refusal, None)),
     }
-    Ok(out)
+    Ok((out, project_backup_unknown))
 }
 
 /// The `list` right a partial read was refused, from its resource
@@ -407,32 +407,6 @@ fn allowed<T>(
         }
         Err(other) => Err(other),
     }
-}
-
-/// The `reclaimPolicy` of each `StorageClass` (`Delete` when it sets none, as kube-apiserver
-/// defaults it), and the default class; nothing when the person may not list them.
-async fn classes(
-    cluster: &dyn Cluster,
-) -> Result<(BTreeMap<String, String>, Option<String>), ApiError> {
-    let classes = match cluster.list::<StorageClass>(None).await {
-        Ok(classes) => classes,
-        Err(error) if error.is_refused() => return Ok((BTreeMap::new(), None)),
-        Err(error) => return Err(ApiError::from(error.into_problem("the StorageClasses"))),
-    };
-    let default = classes
-        .iter()
-        .find(|c| crate::projects::storage::is_default(c))
-        .and_then(|c| c.metadata.name.clone());
-    let reclaim = classes
-        .iter()
-        .filter_map(|c| {
-            c.metadata.name.clone().map(|name| {
-                let policy = c.reclaim_policy.clone().unwrap_or_else(|| "Delete".into());
-                (name, policy)
-            })
-        })
-        .collect();
-    Ok((reclaim, default))
 }
 
 /// The `persistentVolumeReclaimPolicy` of each bound PersistentVolume the person may read.
