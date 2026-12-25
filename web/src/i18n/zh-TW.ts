@@ -4937,7 +4937,7 @@ export const zhTW: Messages = {
   "fixer.clusterAdmin": "這需要叢集管理員處理。",
   "fixer.clusterAdmin.lead": "這需要叢集管理員處理：",
   "diagnosis.copy": "複製診斷",
-  "diagnosis.copied": "已複製診斷。日誌會照原樣複製，貼上前先看一遍。",
+  "diagnosis.copied": "已複製診斷。日誌是照原樣複製的，貼上前先看一遍。",
   "diagnosis.copyFailed": "無法複製診斷，請再試一次。",
   "wrongPort.use": (port) => `改用連接埠 ${port}`,
   "wrongPort.plan": (service, port) => `${service} 改用連接埠 ${port}`,
