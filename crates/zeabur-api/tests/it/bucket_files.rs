@@ -45,6 +45,9 @@ mod tests {
         aborted: Vec<String>,
         /// The `Host` of each request.
         hosts: std::collections::BTreeSet<String>,
+        /// Once a request of this method is answered, another client writes these bytes to this
+        /// key.
+        meanwhile: Option<(Method, &'static str, &'static [u8])>,
         /// Wakes [`until`] after each request.
         answered: Arc<tokio::sync::Notify>,
     }
@@ -82,7 +85,22 @@ mod tests {
         headers: HeaderMap,
         body: Bytes,
     ) -> Response {
-        let response = answer(&held, method, &path, raw.as_deref(), &headers, &body);
+        let response = answer(
+            &held,
+            method.clone(),
+            &path,
+            raw.as_deref(),
+            &headers,
+            &body,
+        );
+        let meanwhile = {
+            let mut held = held.lock().unwrap();
+            held.meanwhile.take_if(|(after, ..)| *after == method)
+        };
+        if let Some((_, key, bytes)) = meanwhile {
+            let object = (bytes.to_vec(), "text/plain".to_owned());
+            held.lock().unwrap().objects.insert(key.to_owned(), object);
+        }
         if let Some(host) = headers.get("host").and_then(|h| h.to_str().ok()) {
             held.lock().unwrap().hosts.insert(host.to_owned());
         }
@@ -108,6 +126,21 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(30), wait)
             .await
             .expect("the gateway reached the state");
+    }
+
+    fn tag_of(bytes: &[u8]) -> String {
+        use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+        let mut hasher = DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        format!("\"{:x}\"", hasher.finish())
+    }
+
+    /// Whether `object`, at the key a request writes or deletes, passes the request's conditions.
+    fn holds(headers: &HeaderMap, object: Option<&(Vec<u8>, String)>) -> bool {
+        let wanted = headers.get("if-match").map(|v| v.to_str().unwrap());
+        let new = headers.get("if-none-match").is_some_and(|v| v == "*");
+        let tag = object.map(|(bytes, _)| tag_of(bytes));
+        !(new && object.is_some()) && (wanted.is_none() || tag.as_deref() == wanted)
     }
 
     /// Plays a path-style S3 gateway for bucket `uploads`, refusing a request that does not carry
@@ -143,6 +176,13 @@ mod tests {
         assert_eq!(bucket, "uploads");
         let mut held = held.lock().unwrap();
         let aborts = method == Method::DELETE;
+        if !holds(headers, held.objects.get(key)) {
+            return (
+                StatusCode::PRECONDITION_FAILED,
+                "<Error><Code>PreconditionFailed</Code></Error>",
+            )
+                .into_response();
+        }
         match (method, key) {
             (Method::GET, "") => held.oversized_listing.map_or_else(
                 || xml(list(&held, &query)),
@@ -203,7 +243,7 @@ mod tests {
             }
             (Method::GET | Method::HEAD, key) => match held.objects.get(key) {
                 Some((bytes, kind)) => (
-                    [("content-type", kind.clone()), ("etag", "\"x\"".to_owned())],
+                    [("content-type", kind.clone()), ("etag", tag_of(bytes))],
                     bytes.clone(),
                 )
                     .into_response(),
@@ -757,6 +797,63 @@ mod tests {
             "{moved}"
         );
         assert!(held.lock().unwrap().objects.contains_key("docs/readme.txt"));
+    }
+
+    /// Two people upload one name at the same time, and Zeabur saw it free for both.
+    #[tokio::test]
+    async fn of_two_uploads_of_one_new_name_the_first_stays() {
+        let part = zeabur_api::projects::bucket_files::PART;
+        for size in [5, part + 1] {
+            let (held, app) = filled().await;
+            held.lock().unwrap().meanwhile = Some((Method::HEAD, "notes.txt", b"first"));
+            let uri = format!("{BASE}/object?key=notes.txt");
+            for _ in 0..2 {
+                let (status, _, answer) =
+                    call(&app, "PUT", &uri, Body::from(vec![b'a'; size]), &[]).await;
+                let problem: Value = serde_json::from_slice(&answer).unwrap();
+                assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+                assert_eq!(problem["summary"]["key"], "files.exists");
+                assert_eq!(held.lock().unwrap().objects["notes.txt"].0, b"first");
+            }
+            assert!(held.lock().unwrap().uploads.is_empty(), "no parts are left");
+
+            let uri = format!("{uri}&replace=true");
+            let (status, ..) = call(&app, "PUT", &uri, Body::from("second"), &[]).await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            assert_eq!(held.lock().unwrap().objects["notes.txt"].0, b"second");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_copy_never_takes_the_place_of_an_object_written_meanwhile() {
+        let (held, app) = filled().await;
+        let (status, problem) = {
+            held.lock().unwrap().meanwhile = Some((Method::HEAD, "docs/b.txt", b"first"));
+            let body = json!({"from": "docs/readme.txt", "to": "docs/b.txt"});
+            json_of(&app, "POST", &format!("{BASE}/copies"), Some(body)).await
+        };
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "files.exists");
+        assert_eq!(held.lock().unwrap().objects["docs/b.txt"].0, b"first");
+    }
+
+    #[tokio::test]
+    async fn a_move_keeps_a_version_written_after_the_copy() {
+        let (held, app) = filled().await;
+        held.lock().unwrap().meanwhile = Some((Method::PUT, "docs/readme.txt", b"newer"));
+        let (status, problem) = json_of(
+            &app,
+            "POST",
+            &format!("{BASE}/moves"),
+            Some(json!({"from": "docs/readme.txt", "to": "docs/README.md"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "files.changed");
+        let held = held.lock().unwrap();
+        assert_eq!(held.objects["docs/readme.txt"].0, b"newer");
+        assert_eq!(held.objects["docs/README.md"].0, b"hello");
+        drop(held);
     }
 
     #[tokio::test]

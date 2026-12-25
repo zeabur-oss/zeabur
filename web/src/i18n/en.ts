@@ -6603,6 +6603,15 @@ export const en = {
   "sentence.files.tooLong": (p: P) => `The container is still working on ${p.path}.`,
   "sentence.files.tooLong.fix": () =>
     "It goes on in the container. Refresh the folder in a while to see the result.",
+  "sentence.files.stillWriting": (p: P) => `${p.path} isn't replaced yet.`,
+  "sentence.files.stillWriting.fix": (p: P) =>
+    `The container is still writing the new one to ${p.left}. Once it's complete, delete the old one and rename the new one.`,
+  "sentence.files.left": (p: P) => `Couldn't finish replacing ${p.path}.`,
+  "sentence.files.left.fix": (p: P) =>
+    `Some files are still at ${p.left}. The container said: ${p.message}`,
+  "sentence.files.changed": (p: P) => `${p.path} changed during the move.`,
+  "sentence.files.changed.fix": (p: P) =>
+    `What is there now was left alone. The version that was moved is at ${p.to}.`,
   // files:end
 }
 

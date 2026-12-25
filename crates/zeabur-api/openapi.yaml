@@ -4092,8 +4092,8 @@ paths:
       tags:
       - projects
       summary: |-
-        Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
-        with `replace`.
+        Copies one object inside its bucket. An object that has the key `to` is a `409`
+        (`files.exists`), or is replaced with `replace`.
       operationId: copyBucketObject
       parameters:
       - name: project
@@ -4245,7 +4245,8 @@ paths:
       - projects
       summary: |-
         Moves or renames one object: copies it to the new key, then deletes the old one. An object that
-        has the key `to` is a `409`, or is replaced with `replace`.
+        has the key `to` is a `409` (`files.exists`), or is replaced with `replace`. One that changes
+        during the move stays, and is a `409` (`files.changed`).
       description: It answers when both are done.
       operationId: moveBucketObject
       parameters:
@@ -4344,6 +4345,12 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
+        required: false
+        schema:
+          type: boolean
       responses:
         "200":
           description: The object's bytes
@@ -4368,8 +4375,9 @@ paths:
       tags:
       - projects
       summary: |-
-        Uploads an object, replacing one with its key. An object larger than [`PART`] bytes goes to
-        the gateway in parts.
+        Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
+        `replace=true`.
+      description: An object larger than [`PART`] bytes goes to the gateway in parts.
       operationId: uploadBucketObject
       parameters:
       - name: project
@@ -4411,6 +4419,12 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
+        required: false
+        schema:
+          type: boolean
       requestBody:
         content:
           application/octet-stream:
@@ -4435,6 +4449,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
           content:
             application/problem+json:
               schema:
@@ -4489,6 +4508,12 @@ paths:
       - name: inline
         in: query
         description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
         required: false
         schema:
           type: boolean
@@ -4559,6 +4584,12 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
+        required: false
+        schema:
+          type: boolean
       responses:
         "200":
           content:
@@ -4622,6 +4653,12 @@ paths:
       - name: inline
         in: query
         description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
         required: false
         schema:
           type: boolean
@@ -4694,6 +4731,12 @@ paths:
       - name: inline
         in: query
         description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
         required: false
         schema:
           type: boolean
@@ -5517,7 +5560,9 @@ paths:
     delete:
       tags:
       - pods
-      summary: Deletes a file, or a folder with everything in it.
+      summary: >-
+        Deletes a file, or a folder with everything in it. One that is already gone
+        counts as deleted.
       operationId: deleteFile
       parameters:
       - name: project
