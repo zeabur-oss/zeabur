@@ -144,6 +144,7 @@ mod tests {
                     object,
                     yaml,
                     generate,
+                    ..
                 } = change
                 else {
                     panic!()

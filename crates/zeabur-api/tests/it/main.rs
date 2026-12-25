@@ -28,6 +28,7 @@ mod components;
 mod creations;
 mod crowdsec;
 mod database_changes;
+mod database_restores;
 mod databases;
 mod deploy_from_git;
 mod domains;

@@ -27,6 +27,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_modules::database_backups::Time;
 use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
     Retention, S3, Schedule, ScheduleBackup, ScheduleSpec,
@@ -51,9 +52,6 @@ const REGION: &str = "AWS_DEFAULT_REGION";
 /// The longest label value, which the claim's name is.
 const LABEL_VALUE_MAX: usize = 63;
 
-const DAY: u32 = 24 * 60;
-const WEEK: u32 = 7 * DAY;
-
 /// A schedule of backups of one claim, to an S3 bucket.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -71,7 +69,7 @@ pub struct VolumeBackupForm {
     /// The bucket's keys.
     pub keys: BackupKeys,
     /// When the backups run.
-    pub time: BackupTime,
+    pub time: Time,
     /// One backup a day, for this many days.
     #[schema(minimum = 1, maximum = 365)]
     pub keep_days: u32,
@@ -103,41 +101,6 @@ pub enum BackupKeys {
         /// The destination's name.
         name: String,
     },
-}
-
-/// When a backup runs, in UTC: daily, or weekly on `day`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
-pub struct BackupTime {
-    /// Weekly on `day`; daily when false.
-    pub weekly: bool,
-    /// The day of a weekly backup, Sunday 0.
-    #[schema(maximum = 6)]
-    pub day: u32,
-    /// Minutes past midnight.
-    #[schema(maximum = 1439)]
-    pub minute: u32,
-}
-
-impl BackupTime {
-    /// The time as five cron fields.
-    fn cron(self) -> String {
-        let day = if self.weekly {
-            self.day.to_string()
-        } else {
-            "*".to_owned()
-        };
-        format!("{} {} * * {day}", self.minute % 60, self.minute / 60)
-    }
-
-    /// The time `minutes` later, onto the next day after midnight.
-    const fn later(self, minutes: u32) -> Self {
-        let at = (self.day * DAY + self.minute + minutes) % WEEK;
-        Self {
-            weekly: self.weekly,
-            day: at / DAY,
-            minute: at % DAY,
-        }
-    }
 }
 
 /// Who K8up's backup and prune pods run as: the service's own user.
@@ -179,6 +142,7 @@ pub(super) fn created(object: &impl Serialize, what: &str) -> Result<Change, Api
             object,
             yaml: None,
             generate: BTreeMap::new(),
+            copy_from: None,
         })
         .map_err(|e| internal(what, &e))
 }
@@ -209,7 +173,7 @@ fn check(claim: &str, form: &VolumeBackupForm) -> Result<(), ApiError> {
             "The backups need both keys of the bucket.".to_owned(),
         ));
     }
-    if form.time.day > 6 || form.time.minute >= DAY {
+    if form.time.day > 6 || form.time.minute >= 24 * 60 {
         return Err(refused(
             "The time is a day from 0 to 6 and a minute before midnight.".to_owned(),
         ));
@@ -282,6 +246,7 @@ fn keys_secret(name: &str, form: &VolumeBackupForm) -> Result<Change, ApiError> 
             object,
             yaml: None,
             generate,
+            copy_from: None,
         },
         Some(destination) => Change::CopyS3Keys(CopyS3KeysChange {
             destination,
@@ -372,7 +337,7 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
                 name: name.to_owned(),
             }),
             backup: Some(ScheduleBackup {
-                schedule: Some(form.time.cron()),
+                schedule: Some(form.time.cron(false)),
                 run: BackupSpec {
                     label_selectors: vec![LabelSelector {
                         match_labels: Some(BTreeMap::from([(
@@ -385,7 +350,7 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
                 },
             }),
             prune: Some(Prune {
-                schedule: Some(form.time.later(60).cron()),
+                schedule: Some(form.time.later(60).cron(false)),
                 retention: Some(Retention {
                     keep_last: Some(i64::from(form.keep_last)),
                     keep_hourly: None,
@@ -555,19 +520,19 @@ mod tests {
 
     #[test]
     fn a_prune_runs_an_hour_after_the_backup_across_midnight() {
-        let late = BackupTime {
+        let late = Time {
             weekly: true,
             day: 6,
             minute: 23 * 60 + 30,
         };
-        assert_eq!(late.cron(), "30 23 * * 6");
-        assert_eq!(late.later(60).cron(), "30 0 * * 0");
-        let daily = BackupTime {
+        assert_eq!(late.cron(false), "30 23 * * 6");
+        assert_eq!(late.later(60).cron(false), "30 0 * * 0");
+        let daily = Time {
             weekly: false,
             day: 0,
             minute: 3 * 60,
         };
-        assert_eq!(daily.later(60).cron(), "0 4 * * *");
+        assert_eq!(daily.later(60).cron(false), "0 4 * * *");
     }
 
     #[test]

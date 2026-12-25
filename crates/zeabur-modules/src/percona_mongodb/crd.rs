@@ -61,11 +61,24 @@ pub struct Replset {
     /// Where each member's data lives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_spec: Option<VolumeSpec>,
+    /// The variables of `mongod`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<EnvVar>,
     /// The members' resources, shown as they are.
     ///
     /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<StoredResources>,
+}
+
+/// A variable of a container.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct EnvVar {
+    /// Its name.
+    pub name: String,
+    /// Its value, when it is not taken from elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// Where a member's data lives.
@@ -350,6 +363,23 @@ pub struct RestoreSpec {
     /// The cluster it fills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cluster_name: Option<String>,
+    /// Where the backup is, when no `PerconaServerMongoDBBackup` of the cluster names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_source: Option<BackupSource>,
+}
+
+/// A backup by where it is.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct BackupSource {
+    /// `logical` or `physical`.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    /// The bucket and path of the backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    /// The bucket and its keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3: Option<S3>,
 }
 
 /// A restore's status.
