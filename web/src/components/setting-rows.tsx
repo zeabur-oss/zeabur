@@ -73,7 +73,7 @@ export function SettingRow({
   )
   return (
     <CardRow
-      className="max-sm:*:last:w-full"
+      className="*:last:empty:hidden max-sm:*:last:w-full"
       label={
         container ? (
           <>
@@ -88,7 +88,13 @@ export function SettingRow({
       }
       description={description || undefined}
     >
-      {readOnly ? <span className="type-body wrap-anywhere text-main">{value}</span> : children}
+      {readOnly ? (
+        value === undefined ? null : (
+          <span className="type-body wrap-anywhere text-main">{value}</span>
+        )
+      ) : (
+        children
+      )}
     </CardRow>
   )
 }

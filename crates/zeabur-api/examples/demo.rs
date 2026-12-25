@@ -1889,6 +1889,13 @@ fn state() -> State {
                     ),
                 ]),
             ),
+            (
+                "lab/pg-app".to_owned(),
+                BTreeMap::from([
+                    ("username".to_owned(), b"app".to_vec()),
+                    ("password".to_owned(), b"k7mQ/2vX".to_vec()),
+                ]),
+            ),
             ("shop/web-certs".to_owned(), demo_certificate()),
             ("shop/worker-certs".to_owned(), demo_certificate()),
             (

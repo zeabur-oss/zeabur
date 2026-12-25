@@ -9,9 +9,9 @@ import * as zeabur from "@/api/zeabur"
 import { AmountInput } from "@/components/amount-input"
 import { CopyText } from "@/components/copy-text"
 import { FormField } from "@/components/form-field"
-import { GateNote, useGate } from "@/components/gate"
+import { useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
-import { ManagedNote, type Renaming } from "@/components/rename"
+import type { Renaming } from "@/components/rename"
 import {
   ReadOnlySettings,
   SettingButton,
@@ -52,7 +52,9 @@ import {
   EditBar,
   NameAndDeletion,
   SettingsOrYaml,
+  summaryOf,
   useEdits,
+  WhyFixed,
 } from "@/routes/store/settings"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -122,6 +124,7 @@ function Settings({
   const planner = useDraftPlanner(project, reset)
   const problems = useProblems(project, database, before, value)
   const said = useSaid(database, before, value)
+  const blocked = Object.values(problems).some(Boolean) ? t("form.computeBlocked") : undefined
   const fixed = !!renaming.tool || !gate.open
   // Its operator is another's: Zeabur changes its name, and the rest only as YAML.
   const inYaml = database.unmanaged === true
@@ -129,10 +132,11 @@ function Settings({
   const review = () =>
     planner.ask(planOf(project, database, before, value), {
       title: t("draft.title", database.name),
+      summary: summaryOf(t, said),
     })
   return (
     <ReadOnlySettings value={fixed}>
-      {renaming.tool ? <ManagedNote tool={renaming.tool} /> : <GateNote gate={gate} />}
+      <WhyFixed tool={renaming.tool} gate={gate} />
       {inYaml && !fixed ? <ManagedByOperator database={database} onYaml={onYaml} /> : null}
       {unread ? null : (
         <ReadOnlySettings value={fixed || inYaml}>
@@ -144,18 +148,7 @@ function Settings({
             problems={problems}
             onChange={change}
           />
-          <DiskGroup
-            project={project}
-            owned={database}
-            label={t("db.field.storage")}
-            fixed={
-              storageFixed(database.engine)
-                ? t("db.storage.operatorFixed", engineName(database.engine))
-                : undefined
-            }
-            value={value.storage}
-            onChange={(storage) => change({ storage })}
-          />
+          <Disk project={project} database={database} values={value} onChange={change} />
         </ReadOnlySettings>
       )}
       <SettingsGroup title={t("settings.group.advanced")}>
@@ -173,12 +166,37 @@ function Settings({
       <EditBar
         said={said}
         effect={shapeChanged(before, value) ? undefined : t("draft.noRestart")}
-        blocked={Object.values(problems).some(Boolean) ? t("form.computeBlocked") : undefined}
+        blocked={blocked}
         onDiscard={reset}
         onReview={review}
       />
       {planner.dialog}
     </ReadOnlySettings>
+  )
+}
+
+function Disk({
+  project,
+  database,
+  values,
+  onChange,
+}: {
+  project: string
+  database: Database
+  values: Values
+  onChange: (patch: Partial<Values>) => void
+}) {
+  const t = useT()
+  const fixed = storageFixed(database.engine)
+  return (
+    <DiskGroup
+      project={project}
+      owned={database}
+      label={t("db.field.storage")}
+      fixed={fixed ? t("db.storage.operatorFixed", engineName(database.engine)) : undefined}
+      value={values.storage}
+      onChange={(storage) => onChange({ storage })}
+    />
   )
 }
 

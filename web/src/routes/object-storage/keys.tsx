@@ -269,37 +269,54 @@ function accessNote(access: AccessKey["access"]) {
   return access ? "s3.keyCustom" : undefined
 }
 
-/** A key's access, why it cannot be revoked here, and the way to its YAML when that is where
- * either is set. */
+/** A key's access, and a line for what is not set in Zeabur. */
 function KeyAccess({ project, accessKey }: { project: string; accessKey: AccessKey }) {
-  const t = useT()
-  const { access, name, revocation } = accessKey
+  const { access } = accessKey
   const grants = access?.type === "policy" ? keyGrants(access.statements) : undefined
-  const note = grants ? undefined : accessNote(access)
-  const kept = keptWords(t, revocation)
-  const inYaml = note === "s3.keyCustom" || revocation.type === "retained"
   return (
     <>
       {grants ? <Grants grants={grants} /> : null}
-      {note || kept || inYaml ? (
-        <span className="text-xs text-secondary">
-          {[note && t(note), kept].filter(Boolean).join(t("common.sep"))}
-          {inYaml ? (
-            <>
-              {" "}
-              <Link
-                to="/projects/$project/objects"
-                params={{ project }}
-                search={{ object: objectKey(keyAddress(name)), view: "yaml" }}
-                className="underline underline-offset-2 hover:text-main"
-              >
-                {t("s3.keyYaml")}
-              </Link>
-            </>
-          ) : null}
-        </span>
-      ) : null}
+      <KeyNote
+        project={project}
+        accessKey={accessKey}
+        note={grants ? undefined : accessNote(access)}
+      />
     </>
+  )
+}
+
+/** What to know of its access, why it cannot be revoked here, and the way to its YAML when that is
+ * where either is set. */
+function KeyNote({
+  project,
+  accessKey: { name, revocation },
+  note,
+}: {
+  project: string
+  accessKey: AccessKey
+  note?: ReturnType<typeof accessNote>
+}) {
+  const t = useT()
+  const said = [note && t(note), keptWords(t, revocation)].filter(Boolean)
+  const inYaml = note === "s3.keyCustom" || revocation.type === "retained"
+  if (said.length === 0 && !inYaml) return null
+  return (
+    <span className="text-xs text-secondary">
+      {said.join(t("common.sep"))}
+      {inYaml ? (
+        <>
+          {" "}
+          <Link
+            to="/projects/$project/objects"
+            params={{ project }}
+            search={{ object: objectKey(keyAddress(name)), view: "yaml" }}
+            className="underline underline-offset-2 hover:text-main"
+          >
+            {t("s3.keyYaml")}
+          </Link>
+        </>
+      ) : null}
+    </span>
   )
 }
 

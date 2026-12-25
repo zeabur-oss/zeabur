@@ -9,8 +9,9 @@ import { volumesQuery } from "@/api/queries"
 import { AmountInput } from "@/components/amount-input"
 import { placeWords, useRoom } from "@/components/disks/words"
 import { FormField } from "@/components/form-field"
+import { GateNote, type Gate } from "@/components/gate"
 import { useEdit } from "@/components/plan/use-edit"
-import { NameRow, type Renaming } from "@/components/rename"
+import { ManagedNote, NameRow, type Renaming } from "@/components/rename"
 import {
   ReadOnlySettings,
   SettingButton,
@@ -21,12 +22,13 @@ import {
   useReadOnly,
 } from "@/components/setting-rows"
 import { kindWord, useGrowth, useStorage } from "@/components/storage-class"
-import { useI18n, useT } from "@/i18n"
+import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDate } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
 import { listItems } from "@/lib/status"
 import { storageProblem } from "@/model/databases"
 import { ownedDisk } from "@/model/project-disks"
+import type { StorageClass } from "@/model/storage"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
 
@@ -74,6 +76,16 @@ export function SettingsOrYaml({
   )
 }
 
+/** Why the settings show as text: another tool manages them, or the person may not change them. */
+export const WhyFixed = ({ tool, gate }: { tool: Renaming["tool"]; gate: Gate }) =>
+  tool ? <ManagedNote tool={tool} /> : <GateNote gate={gate} />
+
+/** What the review says: the bar's lines, as the draft itself may write the whole object. */
+export const summaryOf = (t: Translate, said: string[]) => ({
+  lines: said,
+  action: said.length > 1 ? t("action.applyMany", said.length) : t("plan.apply"),
+})
+
 interface Owned {
   claims: string[]
   storageClass?: string | null
@@ -108,37 +120,30 @@ export function DiskGroup({
 }) {
   const t = useT()
   const readOnly = useReadOnly()
-  const { amount } = useQuantityFormat()
   const disk = useOwnedDisk(project, owned)
-  const { room, note } = useRoom()(disk)
+  const { room, detail, note } = useRoom()(disk)
   const growth = useGrowth(project, owned.storageClass)
   const [open, setOpen] = useState(false)
   const place = disk.place && placeWords(t, disk.place)
+  // A disk without a limit already names its server, with how full that is.
+  const said = [room, disk.unlimited ? detail : place].filter((part) => part !== undefined)
   const reason = fixed ?? (growth.fixed ? growth.description : undefined)
-  const lines = [reason, note].filter(Boolean)
+  const lines = [t("disk.about", said), reason, note].filter(Boolean)
   return (
     <SettingsGroup title={t("disk.title")}>
       <SettingRows id="storage">
         <SettingRow
           label={t("disk.fact.room")}
           hint={
-            <>
-              {readOnly
-                ? place
-                : t(
-                    "disk.about",
-                    [room, place].filter((p) => p !== undefined),
-                  )}
-              {readOnly
-                ? null
-                : lines.map((line) => (
-                    <span key={line} className="block">
-                      {line}
-                    </span>
-                  ))}
-            </>
+            readOnly
+              ? undefined
+              : lines.map((line) => (
+                  <span key={line} className="block">
+                    {line}
+                  </span>
+                ))
           }
-          value={room}
+          value={t("disk.about", said)}
         >
           {reason ? null : (
             <SettingButton
@@ -151,48 +156,66 @@ export function DiskGroup({
         </SettingRow>
       </SettingRows>
       {open ? (
-        <SettingDrawer
-          title={t("disk.title")}
-          initial={{ size: value }}
-          invalid={({ size }) => storageProblem(owned.storage, size) !== undefined}
-          onSave={({ size }) => onChange(size.trim())}
+        <SizeDrawer
+          label={label}
+          asked={owned.storage}
+          storageClass={growth.storageClass}
+          value={value}
+          onChange={onChange}
           onClose={() => setOpen(false)}
-        >
-          {({ size }, set, tried) => {
-            const problem = storageProblem(owned.storage, size)
-            return (
-              <FormField
-                label={label}
-                hint={t("common.sentences", [
-                  growth.storageClass &&
-                    t(
-                      "storage.option",
-                      kindWord(t, growth.storageClass),
-                      growth.storageClass.name,
-                      false,
-                    ),
-                ])}
-                errors={
-                  tried && problem
-                    ? [
-                        problem === "shrink"
-                          ? t("db.storage.shrink", amount(owned.storage, "bytes"))
-                          : t("db.storage.invalid"),
-                      ]
-                    : []
-                }
-              >
-                <AmountInput
-                  dimension="bytes"
-                  value={size}
-                  onChange={(next) => set({ size: next })}
-                />
-              </FormField>
-            )
-          }}
-        </SettingDrawer>
+        />
       ) : null}
     </SettingsGroup>
+  )
+}
+
+function SizeDrawer({
+  label,
+  asked,
+  storageClass,
+  value,
+  onChange,
+  onClose,
+}: {
+  label: string
+  /** The size each disk asks for now. */
+  asked?: string | null
+  storageClass?: StorageClass
+  value: string
+  onChange: (value: string) => void
+  onClose: () => void
+}) {
+  const t = useT()
+  const { amount } = useQuantityFormat()
+  const wordOf = {
+    shrink: t("db.storage.shrink", amount(asked, "bytes")),
+    invalid: t("db.storage.invalid"),
+  }
+  return (
+    <SettingDrawer
+      title={t("disk.title")}
+      initial={{ size: value }}
+      invalid={({ size }) => storageProblem(asked, size) !== undefined}
+      onSave={({ size }) => onChange(size.trim())}
+      onClose={onClose}
+    >
+      {({ size }, set, tried) => {
+        const problem = tried ? storageProblem(asked, size) : undefined
+        return (
+          <FormField
+            label={label}
+            hint={
+              storageClass
+                ? t("storage.option", kindWord(t, storageClass), storageClass.name, false)
+                : undefined
+            }
+            errors={[problem && wordOf[problem]]}
+          >
+            <AmountInput dimension="bytes" value={size} onChange={(next) => set({ size: next })} />
+          </FormField>
+        )
+      }}
+    </SettingDrawer>
   )
 }
 

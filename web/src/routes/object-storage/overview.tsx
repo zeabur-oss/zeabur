@@ -3,6 +3,7 @@ import WarningIcon from "~icons/ph/warning"
 
 import { CopyButton } from "@/components/bits"
 import { useReaders } from "@/components/connection"
+import { useRoom } from "@/components/disks/words"
 import {
   FactValue,
   LineButton,
@@ -15,9 +16,8 @@ import { Unusable } from "@/components/refused"
 import { Mono } from "@/components/reveal"
 import { StatusDot } from "@/components/status"
 import { Warnings } from "@/components/store-detail"
-import { VolumeFullNote } from "@/components/volume-use"
+import { useGrowth } from "@/components/storage-class"
 import { useT } from "@/i18n"
-import { useQuantityFormat } from "@/lib/quantity"
 import { dbWord } from "@/model/databases"
 import { connectable, endpointOf, type ObjectStorage } from "@/model/object-storage"
 import { serviceTitle, type Event } from "@/model/service"
@@ -69,37 +69,44 @@ export function StoreOverview({
   )
 }
 
-/** The state in words, and what to do next. A full disk stops uploads while every part runs. */
-function Standing({ project, store, onTab }: Shown) {
+/** The state in words. A full disk stops uploads while every part runs. */
+function Standing(shown: Shown) {
   const t = useT()
-  const logs = useLogsReadable(project)
+  const { project, store } = shown
   const { fill } = useOwnedDisk(project, store)
   const ready = store.status.word === "ready"
   const full = ready && fill !== undefined && isFull(fill)
+  const since = !ready && store.message ? store.message : <Since of={store} />
   return (
     <OverviewState
       health={full ? "fail" : store.status.health}
-      word={full ? t("s3.full") : t(dbWord(store.status))}
-      since={
-        full ? t("s3.fullHint") : !ready && store.message ? store.message : <Since of={store} />
-      }
-      actions={
-        <>
-          {logs ? (
-            <Button variant="secondary" onClick={() => onTab("logs")}>
-              {t("deployments.seeLogs")}
-            </Button>
-          ) : null}
-          {full ? (
-            <Button onClick={() => onTab("settings")}>{t("data.expand")}</Button>
-          ) : (
-            <Button variant="secondary" onClick={() => onTab("files")}>
-              {t("s3.browse")}
-            </Button>
-          )}
-        </>
-      }
+      word={t(full ? "s3.full" : dbWord(store.status))}
+      since={full ? t("s3.fullHint") : since}
+      actions={<NextStep {...shown} full={full} />}
     />
+  )
+}
+
+/** Logs, and more room for a full disk that can grow, else the files. */
+function NextStep({ project, store, onTab, full }: Shown & { full: boolean }) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  const { fixed } = useGrowth(project, store.storageClass)
+  return (
+    <>
+      {logs ? (
+        <Button variant="secondary" onClick={() => onTab("logs")}>
+          {t("deployments.seeLogs")}
+        </Button>
+      ) : null}
+      {full && !fixed ? (
+        <Button onClick={() => onTab("settings")}>{t("data.expand")}</Button>
+      ) : (
+        <Button variant="secondary" onClick={() => onTab("files")}>
+          {t("s3.browse")}
+        </Button>
+      )}
+    </>
   )
 }
 
@@ -120,18 +127,14 @@ function Endpoint({ store: { connection } }: { store: ObjectStorage }) {
 /** How full its disk is, or its size while that is not measured. */
 function Space({ project, store, onTab }: Shown) {
   const t = useT()
-  const { memory, amount } = useQuantityFormat()
-  const { fill } = useOwnedDisk(project, store)
-  const size = store.storage ? amount(store.storage, "bytes") : "—"
+  const { room, health, detail, note } = useRoom()(useOwnedDisk(project, store))
   return (
     <OverviewFact label={t("disk.fact.room")}>
       <LineButton onClick={() => onTab("settings")}>
-        {fill ? <StatusDot health={fill.health} /> : null}
-        <span className="tabular-nums">
-          {fill ? t("disk.room.used", memory(fill.takenBytes), memory(fill.capacityBytes)) : size}
-        </span>
+        {health === "idle" ? null : <StatusDot health={health} />}
+        <span className="tabular-nums">{detail ?? room}</span>
       </LineButton>
-      {fill && !isFull(fill) ? <VolumeFullNote fill={fill} /> : null}
+      {note ? <p className="type-meta text-warn-strong">{note}</p> : null}
     </OverviewFact>
   )
 }
@@ -141,7 +144,7 @@ function UsedBy({ project, store, onTab }: Shown) {
   const t = useT()
   const readers = useReaders(project, connectable(store))
   return (
-    <OverviewFact label={t("connect.used")}>
+    <OverviewFact label={t("disk.fact.usedBy")}>
       <LineButton onClick={() => onTab("connection")}>
         {readers.length > 0
           ? t(

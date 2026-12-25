@@ -1,9 +1,9 @@
 // An object store's settings on one page: its version, its disk, its YAML, its name and deletion.
 import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { GateNote, useGate } from "@/components/gate"
+import { useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
-import { ManagedNote, type Renaming } from "@/components/rename"
+import type { Renaming } from "@/components/rename"
 import {
   ReadOnlySettings,
   SettingButton,
@@ -23,7 +23,9 @@ import {
   EditBar,
   NameAndDeletion,
   SettingsOrYaml,
+  summaryOf,
   useEdits,
+  WhyFixed,
 } from "@/routes/store/settings"
 
 export const storeRenaming = (store: ObjectStorage): Renaming => ({
@@ -55,6 +57,33 @@ export function ObjectStorageSettings({ mode, onMode, ...props }: Props) {
   )
 }
 
+/** The size and the name as the person edits them, in words and as one draft. */
+function useStoreEdit(project: string, store: ObjectStorage) {
+  const t = useT()
+  const { amount } = useQuantityFormat()
+  const renaming = storeRenaming(store)
+  const { before, value, change, reset } = useEdits({
+    storage: store.storage ?? "",
+    name: store.displayName ?? "",
+  })
+  const grown = value.storage !== before.storage
+  const named = value.name !== before.name
+  const size = (raw: string) => (raw ? amount(raw, "bytes") : t("form.notSet"))
+  const nameOf = (name: string) => name.trim() || store.name
+  const said = [
+    grown && t("draft.fromTo", t("disk.title"), size(before.storage), size(value.storage)),
+    named && t("draft.fromTo", t("part.display-name"), nameOf(before.name), nameOf(value.name)),
+  ].filter((line) => line !== false)
+  const plan = async (): Promise<Schemas.Draft> => {
+    const disk = grown
+      ? await zeabur.planStoreStorage(project, store.name, { storage: value.storage })
+      : { changes: [], notes: [] }
+    const name = named ? [renaming.change(renamed(value.name, renaming))] : []
+    return { ...disk, changes: [...disk.changes, ...name] }
+  }
+  return { value, change, reset, said, plan }
+}
+
 function Settings({
   project,
   store,
@@ -62,38 +91,13 @@ function Settings({
   onDelete,
 }: Pick<Props, "project" | "store" | "onDelete"> & { onYaml: () => void }) {
   const t = useT()
-  const { amount } = useQuantityFormat()
   const gate = useGate(project, "changeObjectStorage")
   const renaming = storeRenaming(store)
-  const { before, value, change, reset } = useEdits({
-    storage: store.storage ?? "",
-    name: store.displayName ?? "",
-  })
+  const { value, change, reset, said, plan } = useStoreEdit(project, store)
   const planner = useDraftPlanner(project, reset)
-  const grown = value.storage !== before.storage
-  const name = renamed(value.name, renaming)
-  const named = name !== (renaming.displayName ?? undefined)
-  const plan = async (): Promise<Schemas.Draft> => {
-    const disk = grown
-      ? await zeabur.planStoreStorage(project, store.name, { storage: value.storage })
-      : undefined
-    return {
-      changes: [...(disk?.changes ?? []), ...(named ? [renaming.change(name)] : [])],
-      notes: disk?.notes ?? [],
-    }
-  }
-  const size = (raw: string) => (raw ? amount(raw, "bytes") : t("form.notSet"))
-  const said = [
-    ...(grown
-      ? [t("draft.fromTo", t("disk.title"), size(before.storage), size(value.storage))]
-      : []),
-    ...(named
-      ? [t("draft.fromTo", t("part.display-name"), before.name || store.name, name ?? store.name)]
-      : []),
-  ]
   return (
     <ReadOnlySettings value={!!renaming.tool || !gate.open}>
-      {renaming.tool ? <ManagedNote tool={renaming.tool} /> : <GateNote gate={gate} />}
+      <WhyFixed tool={renaming.tool} gate={gate} />
       <Version project={project} store={store} />
       <DiskGroup
         project={project}
@@ -109,13 +113,18 @@ function Settings({
         renaming={renaming}
         createdAt={store.createdAt}
         name={value.name}
-        onName={(next) => change({ name: next })}
+        onName={(name) => change({ name })}
         remove={{ label: t("s3.delete"), hint: t("settings.deleteHint"), onDelete }}
       />
       <EditBar
         said={said}
         onDiscard={reset}
-        onReview={() => planner.ask(plan(), { title: t("draft.title", store.name) })}
+        onReview={() =>
+          planner.ask(plan(), {
+            title: t("draft.title", store.name),
+            summary: summaryOf(t, said),
+          })
+        }
       />
       {planner.dialog}
     </ReadOnlySettings>

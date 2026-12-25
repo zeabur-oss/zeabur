@@ -10,7 +10,7 @@ import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
+import { databasesQuery, projectQuery } from "@/api/queries"
 import { CopyButton, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
 import { DocsLink } from "@/components/docs-link"
@@ -21,6 +21,7 @@ import type { useReveal } from "@/components/reveal"
 import { ServiceIcon } from "@/components/service-icon"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
+import { listItems } from "@/lib/status"
 import {
   connected,
   disconnectReader,
@@ -36,7 +37,10 @@ const MASK = "••••••••"
 
 /** The services that read a database or store. */
 export function useReaders(project: string, database: Connectable): Reader[] {
-  return readersOf(useQuery(projectQuery(project)).data?.services ?? [], database)
+  const services = useQuery(projectQuery(project)).data?.services ?? []
+  const databases = listItems(useQuery(databasesQuery(project)).data) ?? []
+  const others = databases.filter((d) => d.engine !== database.engine || d.name !== database.name)
+  return readersOf(services, database, others)
 }
 
 /** The services that use a database or store, each with its variables, and connecting another. */
@@ -247,6 +251,9 @@ export const Plain = ({ label, value }: { label: string; value: string }) => (
 
 type Values = Schemas.RevealedSecret["values"]
 
+/** What stands for a password in a text without the Secret's values. */
+const BLANK = "<password>"
+
 export interface SecretText {
   label: string
   reveal: ReturnType<typeof useReveal>
@@ -260,14 +267,20 @@ function useSecretText({ label, reveal, text }: SecretText) {
   const t = useT()
   const { secret, read, hide, revealGate } = reveal
   const values = secret?.values
+  // Undefined when the Secret does not have the key.
+  const filled = (found: Values) => {
+    const full = text(found)
+    return full.includes(BLANK) ? undefined : full
+  }
   if (!revealGate.open) return { shown: text(), actions: <CopyButton value={text()} of={label} /> }
   const copied = async () => {
     const found = await read()
-    return found && text(found)
+    if (found && filled(found) === undefined) await reveal.reveal()
+    return found && filled(found)
   }
   const word = t(values ? "db.hide" : "db.reveal")
   return {
-    shown: values ? text(values) : text().replaceAll("<password>", MASK),
+    shown: values ? (filled(values) ?? t("db.revealFailed")) : text().replaceAll(BLANK, MASK),
     actions: (
       <>
         <Button

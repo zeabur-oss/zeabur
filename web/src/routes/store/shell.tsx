@@ -107,22 +107,16 @@ export function StoreShell<Tab extends string>({
     >
       <header className="shrink-0">
         <PageColumn width="content">
-          <div className="flex items-center gap-3 py-4 md:py-6">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-main bg-card">
-              {icon}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                <PageName project={project} renaming={renaming} />
-                {kind ? (
-                  <span className="min-w-0 truncate text-sm text-secondary">{kind}</span>
-                ) : null}
-                {tab === "overview" ? null : state}
-              </div>
-              {failed ? <Freshness project={project} updatedAt={updatedAt} failed /> : null}
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
-          </div>
+          <TitleRow
+            project={project}
+            icon={icon}
+            renaming={renaming}
+            kind={kind}
+            state={tab === "overview" ? null : state}
+            updatedAt={updatedAt}
+            failed={failed}
+            actions={actions}
+          />
           {banner}
           <ShellTabList tabs={shown} label={tabsLabel} />
         </PageColumn>
@@ -135,6 +129,43 @@ export function StoreShell<Tab extends string>({
         {children}
       </PageColumn>
     </Tabs>
+  )
+}
+
+function TitleRow({
+  project,
+  icon,
+  renaming,
+  kind,
+  state,
+  updatedAt,
+  failed,
+  actions,
+}: {
+  project: string
+  icon: ReactNode
+  renaming: Renaming
+  kind?: ReactNode
+  state: ReactNode
+  updatedAt: number
+  failed: boolean
+  actions: ReactNode
+}) {
+  return (
+    <div className="flex items-center gap-3 py-4 md:py-6">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-main bg-card">
+        {icon}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <PageName project={project} renaming={renaming} />
+          {kind ? <span className="min-w-0 truncate text-sm text-secondary">{kind}</span> : null}
+          {state}
+        </div>
+        {failed ? <Freshness project={project} updatedAt={updatedAt} failed /> : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
+    </div>
   )
 }
 

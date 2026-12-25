@@ -1232,7 +1232,6 @@ export const en = {
   "overview.managed": (tool: string) => `Managed by ${tool}`,
   "overview.seeAll": "See all",
   "overview.updateImage": "Update image",
-  "overview.inCluster": "In the cluster",
   "overview.updates": "Its state updates by itself",
   "overview.seeConnection": "See connection details",
   "overview.connection": "Connection details",
@@ -4261,7 +4260,7 @@ export const en = {
   "db.name.empty": "Give it a name.",
   "db.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "db.name.long": "At most 30 characters.",
-  "db.name.taken": "A database of this name exists.",
+  "db.name.taken": "A database or object storage in this project already has this name.",
   "db.updateSingle":
     "This database has one replica. It is unavailable while the update restarts it.",
   "db.updateRolling": "The update restarts one replica at a time.",
@@ -4294,8 +4293,6 @@ export const en = {
   "db.membersReady": (ready: number, total: number) => `${ready}/${total} ready`,
   "db.tab.backups": "Backups",
   "db.delete": "Delete database",
-  "db.settings": "Database settings",
-  "db.computeHint": "How many replicas run, and the CPU and memory each one gets.",
   "db.componentUnfinished": (name: string) =>
     `${name} is not fully installed, so a new database would not start. Apply its changes first.`,
   "db.openComponent": (name: string) => `Open ${name}`,
@@ -4305,19 +4302,11 @@ export const en = {
   "db.storage.shrink": (current: string) => `It can grow, not go below ${current}.`,
   "db.storage.operatorFixed": (engine: string) =>
     `The ${engine} operator does not grow its snapshot volume. Set the size when you create it.`,
-  "db.reshape": (name: string) => `Change ${name}`,
   "db.tabs": "Database sections",
   "db.fact.engine": "Engine",
-  "db.seeVolumes": (n: number): string => (n === 1 ? "See the volume" : "See the volumes"),
   "db.fact.storage": "Storage",
   "db.fact.created": "Created",
   "db.fact.operator": "Operator says",
-  "db.connect": "Connect",
-  "db.inCluster": "These work only inside the cluster.",
-  "db.outside.title": "Connect from outside the cluster",
-  "db.outside.steps":
-    "Run these commands on your computer with kubectl and your kubeconfig for this cluster. Leave port-forward running, then connect your client to the connection string.",
-  "db.outside.forward": "Forward a port",
   "db.outside.username": "Read the username",
   "db.outside.password": "Read the password",
   "db.outside.refused": (reason: string) =>
@@ -4325,8 +4314,6 @@ export const en = {
   "db.outside.docs": "Steps to connect from your computer",
   "db.noDatabase":
     "This cluster has no app database. Services connect as moco-writable, which can create one.",
-  "db.noAuth": (engine: string) =>
-    `This ${engine} has no password: anything in the cluster can connect to it.`,
   "db.export": "Export",
   "db.exportHint": (tool: string) =>
     `Runs ${tool} on the primary with your terminal access and downloads the dump it makes.`,
@@ -4377,7 +4364,7 @@ export const en = {
   "connection.pasteUri": "Connect with this connection string",
   "connection.fillS3": "Enter these in your S3 tool",
   "connection.needsKubectl": "Set up kubectl first.",
-  "connect.none": "Not connected to a service yet.",
+  "connect.none": "Not connected to a service yet",
   "connect.bucket": "Bucket",
   "connect.note.s3": (secret: string) =>
     `The keys stay in secret ${secret}; the service only points to them.`,
@@ -4391,11 +4378,7 @@ export const en = {
   "s3.name.empty": "Give it a name.",
   "s3.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "s3.name.long": "At most 30 characters.",
-  "s3.name.taken": "Object storage of this name exists.",
-  "s3.field.storage": "Storage",
-  "s3.grow": (name: string) => `Grow the storage of ${name}`,
-  "s3.growSentence": (name: string, from: string, to: string) =>
-    `Grow the volume of ${name} from ${from} to ${to}. The operator grows it in place, and its files stay.`,
+  "s3.name.taken": "A database or object storage in this project already has this name.",
   "s3.field.bucket": "Bucket",
   "s3.bucketHint": "Optional. Add more later.",
   "s3.bucketRule": "3 to 63 lowercase letters, digits, dots and hyphens.",
@@ -4414,7 +4397,6 @@ export const en = {
   "s3.notFound": "This object storage isn't in the project",
   "s3.bucketCount": (count: number) => (count === 1 ? "1 bucket" : `${count} buckets`),
   "s3.delete": "Delete object storage",
-  "s3.fact.parts": "Parts",
   "s3.endpoint": "Endpoint",
   "s3.region": "Region",
   "s3.accessKey": "Access key ID",
@@ -6553,7 +6535,6 @@ export const en = {
     "This object store has no buckets. Make one on Overview, then upload files to it here.",
   "bucketFiles.openOverview": "Open Overview",
   "bucketFiles.refusedWhat": (bucket: string) => `browse the files in ${bucket}`,
-  "bucketFiles.browse": (bucket: string) => `Browse the files in ${bucket}`,
   "sentence.files.kernel": () => "/proc, /sys and /dev are kernel interfaces, not ordinary files.",
   "sentence.files.kernel.fix": () => "Read them in the terminal.",
   "sentence.files.imageUnreachable": (p: P) =>
