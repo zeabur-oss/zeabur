@@ -1,9 +1,17 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useState,
+  type ReactNode,
+} from "react"
 
 import type { Schemas } from "@/api/client"
 import type { PlanAsk } from "@/components/plan/planner"
 import { useT } from "@/i18n"
-import { draftable, dropChanges, editCount, mergeChanges, partOf } from "@/model/draft"
+import { draftable, dropChanges, editCount, leftAfter, mergeChanges, partOf } from "@/model/draft"
 import type { DraftPart } from "@/routes/search"
 
 /** Which staged changes a form's edits stand in for: these ops, of this workload (and probe). */
@@ -25,6 +33,8 @@ export interface Held {
   said?: string[]
   /** Sentences for the plan that the changes cannot say themselves. */
   notes?: string[]
+  /** These edits are applied: the form keeps only what was typed since. */
+  applied: () => void
 }
 
 export function covers(scope: Scope, change: Schemas.Change): boolean {
@@ -42,13 +52,14 @@ export interface Draft {
   /** The edits in words, and the parts whose edits have none. */
   said: string[]
   unsaid: DraftPart[]
-  /** Changes when the draft is applied or discarded, so forms start again from the cluster. */
+  /** Changes when the draft is discarded, so forms start again from the cluster. */
   generation: number
   /** Whether the ask waited in the draft; otherwise the caller plans it at once. */
   stage: (ask: PlanAsk) => boolean
   /** Takes staged changes back out. */
   unstage: (changes: Schemas.Change[]) => void
   discard: () => void
+  /** The changes of this draft are applied; edits made since it was reviewed stay. */
   applied: () => void
   /** Why the held edits cannot be saved yet, the first form's reason. */
   blocked?: string
@@ -87,11 +98,6 @@ export function useDraftState(): Draft {
     [...kept, ...held.flatMap((h) => h.changes)].toSorted(
       (a, b) => Number(b.op === "edit") - Number(a.op === "edit"),
     )
-  const reset = () => {
-    setHolds({})
-    setChanges([])
-    setGeneration((g) => g + 1)
-  }
   const partsIn = (forms: Held[]) => [
     ...new Set(
       [
@@ -116,8 +122,15 @@ export function useDraftState(): Draft {
       return true
     },
     unstage: (dropped) => setChanges((staged) => dropChanges(staged, dropped)),
-    discard: reset,
-    applied: reset,
+    discard: () => {
+      setHolds({})
+      setChanges([])
+      setGeneration((g) => g + 1)
+    },
+    applied: () => {
+      setChanges((staged) => leftAfter(staged, changes))
+      for (const { applied } of held) applied()
+    },
     blocked: held.find((h) => h.blocked)?.blocked,
     notes: held.flatMap((h) => h.notes ?? []),
     hold,
@@ -129,9 +142,8 @@ export function useDraftState(): Draft {
 export function useHold(key: string, held: Held | undefined) {
   const hold = useDraft()?.hold
   const value = JSON.stringify(held ?? null)
-  useEffect(() => {
-    hold?.(key, (JSON.parse(value) as Held | null) ?? undefined)
-  }, [hold, key, value])
+  const send = useEffectEvent(() => hold?.(key, held))
+  useEffect(() => send(), [hold, key, value])
   useEffect(() => () => hold?.(key, undefined), [hold, key])
 }
 

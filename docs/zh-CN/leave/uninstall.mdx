@@ -14,7 +14,7 @@ description: 移除 Zeabur 开源版管理界面，保留应用、数据和仍�
 1. 用 kubectl 连接目标集群，确认 context 和当前权限。K3s 或 RKE2 服务器可使用 root 保管的 `/etc/rancher/k3s/k3s.yaml`（K3s）或 `/etc/rancher/rke2/rke2.yaml`（RKE2），不要把这份管理员凭证交给普通成员。
 2. 记下 Zeabur 开源版的安装方式、release 名称和 Namespace。下文 Helm 示例使用 release `zeabur`、Namespace `zeabur`，自行安装时要替换为实际名称。
 3. 关闭已打开的容器终端、kubectl 终端和服务器终端，并应用或放弃已检查的变更。移除后，这些连接会中断，尚未应用的变更也会失效。
-4. 移除时，chart 安装的 Zeabur Identity 也会停止，之后没有人能用 Identity 的账号登录。如果成员仍需要访问集群，先安排其他登录方式和[替代 RBAC 和准入策略](#成员权限和准入策略)。Chart 提供的成员角色和 Zeabur 开源版创建的成员 binding 都会在移除时删除。
+4. 移除时，chart 安装的 Zeabur Identity 也会停止，之后没有人能用 Identity 的账号登录。如果成员仍需要访问集群，先安排其他登录方式和[替代 RBAC 和准入策略](#成员权限和准入策略)。Chart 提供的成员角色会在移除时删除，Zeabur 开源版创建的成员 binding 会保留，但不再授予任何权限。
 5. 用原来的备份工具备份重要数据，确认还原所需的机密变量、目标位置和控制器都在。此流程不会删除应用的卷。
 
 在自己的电脑上确认连接并记下服务现状：
@@ -130,10 +130,9 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 
 ### 终端对象
 
-关闭终端后，先列出仍保留的 tools 副本和服务器终端副本。tools 副本都在 `zeabur-terminals` Namespace，移除 chart 时会随 Namespace 一起删除：
+移除 chart 时，`zeabur-terminals` Namespace 和其中的 tools 副本会一起删除，服务器终端副本则会保留。关闭终端后，列出仍在的服务器终端副本：
 
 ```sh
-kubectl get pods --namespace zeabur-terminals -l zeabur.com/tools
 kubectl get pods --all-namespaces -l zeabur.com/node-shell=true
 ```
 
@@ -143,7 +142,7 @@ kubectl get pods --all-namespaces -l zeabur.com/node-shell=true
 kubectl delete pod <pod-name> --namespace <namespace>
 ```
 
-tools 副本达到最长运行时间后会自行结束，但移除 Zeabur 开源版后就没有组件负责删除这些对象。调试容器会保留到原副本替换为止。仅为移除调试容器而重启应用会中断该副本，可以等下次部署时一起处理。
+服务器终端副本达到最长运行时间后会自行结束，但移除 Zeabur 开源版后就没有组件负责删除这些对象。调试容器会保留到原副本替换为止。仅为移除调试容器而重启应用会中断该副本，可以等下次部署时一起处理。
 
 删除终端副本不会自动还原在服务器终端中对主机所做的修改。
 
@@ -216,6 +215,6 @@ sudo zeatend uninstall
 - Zeabur 开源版再次出现：检查 Flux、Argo CD、K3s/RKE2 HelmChart 或自动化中是否仍有安装来源。先移除来源，再用原管理工具卸载。
 - Namespace 卡在 `Terminating`：查看 Namespace 状态和残留对象的 finalizers，先恢复对应的控制器，或让控制器完成清理，不要直接移除存储或数据库 finalizer。
 - 服务网址在移除后失效：对比 Ingress／HTTPRoute、ingress controller、Gateway、证书和后端副本，确认没有一起删除共同依赖的组件。
-- 成员无法操作，但服务正常：chart 的成员角色和 binding 已移除，按替代 RBAC 重新授权。
+- 成员无法操作，但服务正常：chart 的成员角色已移除，保留的 binding 不再授予任何权限。请按替代 RBAC 重新授权。
 
 需要重新安装管理界面时，使用[已有集群流程](../install/existing-cluster.mdx)，不要删除现有项目后再重新创建。

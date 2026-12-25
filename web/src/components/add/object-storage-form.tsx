@@ -10,7 +10,7 @@ import { useCheck } from "@/components/add/check"
 import { CreateForm } from "@/components/add/create-form"
 import { useNewConnections } from "@/components/connect"
 import { NameField } from "@/components/form-field"
-import { useDeployOf } from "@/components/plan/deploy"
+import { useDeploy } from "@/components/plan/deploy"
 import type { PlanAsk } from "@/components/plan/planner"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
@@ -52,11 +52,7 @@ export function ObjectStorageForm({ project }: { project: string }) {
   const copied = survivesOne(placeOf([], classNamed(storage, form.storageClass)))
   const connections = useNewConnections(project, pendingObjectStorage(form, project))
   const check = useCheck(Object.values(problems).some(Boolean) || !!connections.problem)
-  const deployment = useDeployOf(
-    project,
-    form,
-    (made) => void navigate(objectStorageLink(project, made)),
-  )
+  const deployment = useDeploy(project, () => void navigate(objectStorageLink(project, form)))
   const ask = (): PlanAsk => ({
     title: t("s3.planCreate", form.name),
     changes: [{ op: "createObjectStorage", ...form }, ...connections.changes()],

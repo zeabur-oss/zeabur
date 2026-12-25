@@ -14,7 +14,7 @@ For a hands-on example, see [How Zeabur OSS manages services](../get-started/how
 | `zeaburctl ui` | A web page on the local `127.0.0.1` address | The kubeconfig context selected at startup |
 | In-cluster `zeabur` | The Zeabur OSS address exposed through an Ingress or HTTPRoute | A token issued to the user by Zeabur Identity. Admin account tokens include the `admins` group |
 
-`zeabur` serves both the API under `/api` and the web interface. The ServiceAccount created by the chart has no Role bindings, and replicas don't mount a ServiceAccount token. Every read and write uses the signed-in user's token.
+`zeabur` serves both the API under `/api` and the web interface. It reads and writes projects and the cluster with the signed-in user's token. It uses the ServiceAccount created by the chart only to manage the kubectl terminal's replicas and to store the last Zeabur Catalog content it read. See [Security](./security.mdx#sign-in-and-credentials).
 
 Zeabur Identity handles sign-in, passkeys, and short-lived tokens. Zeabur OSS is its OAuth client and stores the client secret. kube-apiserver accepts these tokens only after you configure it to trust Zeabur Identity's issuer. For the job of each project, see the [overview](https://oss.zeabur.com/docs/overview/).
 
