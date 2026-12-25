@@ -2403,7 +2403,8 @@ export type PlannedWrite =
  */
 export type ReviewedWrite = {
   /**
-   * For an object a `create` makes, the index of that change in the request.
+   * For an object a `create` makes or an `edit` writes, the index of that change in the
+   * request.
    * @minimum 0
    * @nullable
    */
@@ -9209,6 +9210,21 @@ export type GatewayView = {
 }
 
 /**
+ * How many objects of one kind a controller generates.
+ */
+export type GeneratedObjects = {
+  /**
+   * How many there are.
+   * @minimum 0
+   */
+  count: number
+  /** Their API group, empty for the core group. */
+  group: string
+  /** Their kind. */
+  kind: string
+}
+
+/**
  * The App, without its keys.
  */
 export type GitHubAppView = {
@@ -9705,6 +9721,22 @@ export type KindColumns = {
   /** The kind. */
   kind: string
 }
+
+/**
+ * A kind and its API group.
+ */
+export type KindRef = {
+  /** The API group, empty for the core group. */
+  group: string
+  /** The kind. */
+  kind: string
+}
+
+/**
+ * The JSON Schema of a kind: its `type`, `properties`, `required` and the other keywords at the
+ * top, and the schemas it refers to (`#/$defs/<name>`) in `$defs`.
+ */
+export type KindSchemaDocument = { [key: string]: unknown }
 
 /**
  * What set a machine up. An open set.
@@ -11754,6 +11786,56 @@ export type ObjectList = {
 }
 
 /**
+ * How a workload uses a resource.
+ */
+export type RelationKind = (typeof RelationKind)[keyof typeof RelationKind]
+
+export const RelationKind = {
+  envReference: "envReference",
+  envImport: "envImport",
+  volume: "volume",
+  claimTemplate: "claimTemplate",
+  imagePullSecret: "imagePullSecret",
+  selector: "selector",
+  route: "route",
+  scaleTarget: "scaleTarget",
+  owner: "owner",
+  throughOwner: "throughOwner",
+  declared: "declared",
+} as const
+
+/**
+ * Whether the object a relation names exists.
+ */
+export type RelationTarget = (typeof RelationTarget)[keyof typeof RelationTarget]
+
+export const RelationTarget = {
+  found: "found",
+  missing: "missing",
+  unknown: "unknown",
+} as const
+
+/**
+ * A relation between two objects of a project, read from fields of `from`.
+ */
+export type ObjectRelation = {
+  /**
+   * The fields of `from`, or of [`ObjectRelation::held_by`]. Empty when `from`'s kind selects
+   * without a field.
+   */
+  fieldPaths: string[]
+  /** The object that holds the fields. */
+  from: LocalObjectRef
+  heldBy?: LocalObjectRef | null
+  /** How `from` relates to `to`. */
+  kind: RelationKind
+  /** Whether `to` exists. */
+  target: RelationTarget
+  /** The object they name or select. */
+  to: LocalObjectRef
+}
+
+/**
  * An object that belongs to no service, database or volume.
  */
 export type OtherResource = {
@@ -11829,7 +11911,129 @@ export type PageServer = {
 }
 
 /**
- * The Other resources of a project.
+ * What a project's objects belong to.
+ */
+export type PlacementRootKind = (typeof PlacementRootKind)[keyof typeof PlacementRootKind]
+
+export const PlacementRootKind = {
+  service: "service",
+  database: "database",
+  objectStore: "objectStore",
+  volume: "volume",
+  owner: "owner",
+} as const
+
+/**
+ * One thing an object belongs to, and the relation that puts it there.
+ */
+export type PlacementRoot = {
+  /** What it is. */
+  kind: PlacementRootKind
+  /** Its object. */
+  object: LocalObjectRef
+  rule?: RelationKind | null
+  through?: LocalObjectRef | null
+}
+
+/**
+ * Why an object belongs to nothing.
+ */
+export type UnplacedReason =
+  | {
+      type: "notReferenced"
+    }
+  | {
+      type: "namesNothing"
+    }
+  | {
+      /**
+       * The selector's field path; absent when its kind selects without one.
+       * @nullable
+       */
+      field_path?: string | null
+      type: "selectsNothing"
+    }
+  | {
+      /** The field that names it. */
+      field_path: string
+      /** The object it names. */
+      object: LocalObjectRef
+      type: "missing"
+    }
+  | {
+      /** That object. */
+      object: LocalObjectRef
+      type: "onlyTiedTo"
+    }
+  | {
+      /** The field that names it. */
+      field_path: string
+      /** The object it names. */
+      object: LocalObjectRef
+      type: "unreadParent"
+    }
+  | {
+      /** The kinds. */
+      kinds: KindRef[]
+      type: "unreadKinds"
+    }
+
+/**
+ * A relation that would tie an object to another.
+ */
+export type PlacementTie = {
+  /**
+   * The object's own field that makes it; absent when the field is in the other object.
+   * @nullable
+   */
+  fieldPath?: string | null
+  /** The relation. */
+  kind: RelationKind
+}
+
+/**
+ * Why an object has no place, and what would give it one.
+ */
+export type Unplaced = {
+  /** Why. */
+  reason: UnplacedReason
+  /** The relations that would give it a place. */
+  tiedBy: PlacementTie[]
+}
+
+/**
+ * An object of a project and what it belongs to.
+ */
+export type PlacedObject = {
+  /** Its `apiVersion`. */
+  apiVersion: string
+  /**
+   * `metadata.creationTimestamp`; absent for an object that was not read.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** The objects its controller generates, by kind. */
+  generated?: GeneratedObjects[]
+  madeBy?: LocalObjectRef | null
+  /** The object. */
+  object: LocalObjectRef
+  /**
+   * Its plural resource name (`deployments`); absent when the cluster does not serve its kind.
+   * @nullable
+   */
+  resource?: string | null
+  /** What it belongs to: several for a shared object, itself for a root such as a service. */
+  roots: PlacementRoot[]
+  unplaced?: Unplaced | null
+  /**
+   * Another object names it as its owner, but it could not be read: it is gone, or the person
+   * may not read it.
+   */
+  unread?: boolean
+}
+
+/**
+ * The objects of a project: what each belongs to, how they relate, and which belong to nothing.
  */
 export type ProjectPlacement = {
   /**
@@ -11837,12 +12041,22 @@ export type ProjectPlacement = {
    * was not read as a Table has none.
    */
   columns: KindColumns[]
+  /**
+   * Every object of the project, in object order. Generated objects are left out and counted
+   * in [`PlacedObject::generated`] of the object that makes them.
+   */
+  objects: PlacedObject[]
   /** The objects that belong to no root, in object order. */
   other: OtherResource[]
+  /**
+   * The relations between the objects, each once, in the order of the object that holds the
+   * field.
+   */
+  relations: ObjectRelation[]
 }
 
 /**
- * A project's Other resources.
+ * A project's objects, their relations, and its Other resources.
  */
 export type PlacementDocument = ProjectPlacement & {
   /** The kinds the person could not read; their objects are missing. */
@@ -11890,7 +12104,8 @@ export type PlannedObject = {
    */
   beforeYaml?: string | null
   /**
-   * For an object a `create` makes, the index of that change in the request.
+   * For an object a `create` makes or an `edit` writes, the index of that change in the
+   * request.
    * @minimum 0
    * @nullable
    */
@@ -17977,7 +18192,8 @@ export const getGetProjectPlacementUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary The custom objects of a project that belong to no service, database or volume.
+ * @summary What each object of a project belongs to, the relations between the objects, and the custom
+objects that belong to nothing.
  */
 export const getProjectPlacement = async (
   project: ProjectName,
@@ -19254,6 +19470,25 @@ export const planVolumeRestore = async (
   return zeaburFetch<Draft>(getPlanVolumeRestoreUrl(project, claim), {
     ...options,
     ...jsonRequestOptions("POST", restoreForm, options?.headers),
+  })
+}
+
+export const getGetKindSchemaUrl = (group: string, version: string, kind: string) => {
+  return `/api/v1/schemas/${encodeURIComponent(String(group))}/${encodeURIComponent(String(version))}/${encodeURIComponent(String(kind))}`
+}
+
+/**
+ * @summary The JSON Schema of one kind, as the cluster describes it.
+ */
+export const getKindSchema = async (
+  group: string,
+  version: string,
+  kind: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<KindSchemaDocument> => {
+  return zeaburFetch<KindSchemaDocument>(getGetKindSchemaUrl(group, version, kind), {
+    ...options,
+    method: "GET",
   })
 }
 

@@ -4562,7 +4562,9 @@ paths:
     get:
       tags:
       - projects
-      summary: The custom objects of a project that belong to no service, database or volume.
+      summary: |-
+        What each object of a project belongs to, the relations between the objects, and the custom
+        objects that belong to nothing.
       operationId: getProjectPlacement
       parameters:
       - name: project
@@ -6730,6 +6732,47 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/schemas/{group}/{version}/{kind}":
+    get:
+      tags:
+      - resources
+      summary: The JSON Schema of one kind, as the cluster describes it.
+      operationId: getKindSchema
+      parameters:
+      - name: group
+        in: path
+        description: The API group, `core` for the core group
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        description: The version
+        required: true
+        schema:
+          type: string
+      - name: kind
+        in: path
+        description: The kind (`Deployment`)
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KindSchemaDocument"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
           content:
             application/problem+json:
               schema:
@@ -15515,6 +15558,24 @@ components:
         encoding:
           $ref: "#/components/schemas/Encoding"
           description: How to encode them.
+    GeneratedObjects:
+      type: object
+      description: How many objects of one kind a controller generates.
+      required:
+      - group
+      - kind
+      - count
+      properties:
+        count:
+          type: integer
+          description: How many there are.
+          minimum: 0
+        group:
+          type: string
+          description: Their API group, empty for the core group.
+        kind:
+          type: string
+          description: Their kind.
     GitAccess:
       oneOf:
       - type: object
@@ -16776,6 +16837,24 @@ components:
         kind:
           type: string
           description: The kind.
+    KindRef:
+      type: object
+      description: A kind and its API group.
+      required:
+      - group
+      - kind
+      properties:
+        group:
+          type: string
+          description: The API group, empty for the core group.
+        kind:
+          type: string
+          description: The kind.
+    KindSchemaDocument:
+      type: object
+      description: |-
+        The JSON Schema of a kind: its `type`, `properties`, `required` and the other keywords at the
+        top, and the schemas it refers to (`#/$defs/<name>`) in `$defs`.
     KubeObject:
       type: object
       description: "A Kubernetes object: its `apiVersion`, `kind`, `metadata` and the other fields of its kind."
@@ -19713,6 +19792,42 @@ components:
           description: |-
             The object's `metadata.uid`, where the response names one object instance, such as an
             object an apply wrote.
+    ObjectRelation:
+      type: object
+      description: A relation between two objects of a project, read from fields of `from`.
+      required:
+      - from
+      - to
+      - kind
+      - fieldPaths
+      - target
+      properties:
+        fieldPaths:
+          type: array
+          items:
+            type: string
+          description: |-
+            The fields of `from`, or of [`ObjectRelation::held_by`]. Empty when `from`'s kind selects
+            without a field.
+        from:
+          $ref: "#/components/schemas/LocalObjectRef"
+          description: The object that holds the fields.
+        heldBy:
+          oneOf:
+          - $ref: "#/components/schemas/LocalObjectRef"
+            description: |-
+              The object that `from` generated and that holds the fields, when `from` does not have them
+              itself: a database operator's pod, or a pod that an unfinished rollout still runs.
+          - type: "null"
+        kind:
+          $ref: "#/components/schemas/RelationKind"
+          description: How `from` relates to `to`.
+        target:
+          $ref: "#/components/schemas/RelationTarget"
+          description: Whether `to` exists.
+        to:
+          $ref: "#/components/schemas/LocalObjectRef"
+          description: The object they name or select.
     ObjectSummary:
       type: object
       description: One object in a listing.
@@ -20112,6 +20227,58 @@ components:
       - succeeded
       - failed
       - skipped
+    PlacedObject:
+      type: object
+      description: An object of a project and what it belongs to.
+      required:
+      - object
+      - apiVersion
+      - roots
+      properties:
+        apiVersion:
+          type: string
+          description: Its `apiVersion`.
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: "`metadata.creationTimestamp`; absent for an object that was not read."
+        generated:
+          type: array
+          items:
+            $ref: "#/components/schemas/GeneratedObjects"
+          description: The objects its controller generates, by kind.
+        madeBy:
+          oneOf:
+          - $ref: "#/components/schemas/LocalObjectRef"
+            description: The object that controls it (`metadata.ownerReferences`) and may write it back.
+          - type: "null"
+        object:
+          $ref: "#/components/schemas/LocalObjectRef"
+          description: The object.
+        resource:
+          type:
+          - string
+          - "null"
+          description: >-
+            Its plural resource name (`deployments`); absent when the cluster does not
+            serve its kind.
+        roots:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlacementRoot"
+          description: "What it belongs to: several for a shared object, itself for a root such as a service."
+        unplaced:
+          oneOf:
+          - $ref: "#/components/schemas/Unplaced"
+            description: Why it has no place; absent when it belongs to anything but itself as a volume.
+          - type: "null"
+        unread:
+          type: boolean
+          description: |-
+            Another object names it as its owner, but it could not be read: it is gone, or the person
+            may not read it.
     PlacementCapability:
       type: string
       description: What a custom object does for its project. Zeabur owns this list.
@@ -20124,7 +20291,7 @@ components:
     PlacementDocument:
       allOf:
       - $ref: "#/components/schemas/ProjectPlacement"
-        description: The resources and the columns of their kinds.
+        description: The objects, their relations and the Other resources.
       - type: object
         required:
         - errors
@@ -20134,7 +20301,57 @@ components:
             items:
               $ref: "#/components/schemas/Status"
             description: The kinds the person could not read; their objects are missing.
-      description: A project's Other resources.
+      description: A project's objects, their relations, and its Other resources.
+    PlacementRoot:
+      type: object
+      description: One thing an object belongs to, and the relation that puts it there.
+      required:
+      - kind
+      - object
+      properties:
+        kind:
+          $ref: "#/components/schemas/PlacementRootKind"
+          description: What it is.
+        object:
+          $ref: "#/components/schemas/LocalObjectRef"
+          description: Its object.
+        rule:
+          oneOf:
+          - $ref: "#/components/schemas/RelationKind"
+            description: The relation that puts the object there; absent for the root itself.
+          - type: "null"
+        through:
+          oneOf:
+          - $ref: "#/components/schemas/LocalObjectRef"
+            description: |-
+              The object at the other end of that relation, when it is not the root: an Ingress belongs
+              to a service through a Service.
+          - type: "null"
+    PlacementRootKind:
+      type: string
+      description: What a project's objects belong to.
+      enum:
+      - service
+      - database
+      - objectStore
+      - volume
+      - owner
+    PlacementTie:
+      type: object
+      description: A relation that would tie an object to another.
+      required:
+      - kind
+      properties:
+        fieldPath:
+          type:
+          - string
+          - "null"
+          description: >-
+            The object's own field that makes it; absent when the field is in the other
+            object.
+        kind:
+          $ref: "#/components/schemas/RelationKind"
+          description: The relation.
     Plan:
       type: object
       description: What a plan will do.
@@ -21130,7 +21347,9 @@ components:
           type:
           - integer
           - "null"
-          description: For an object a `create` makes, the index of that change in the request.
+          description: |-
+            For an object a `create` makes or an `edit` writes, the index of that change in the
+            request.
           minimum: 0
         changes:
           type: array
@@ -22703,8 +22922,10 @@ components:
           description: The operator's module (`seaweedfs-operator`).
     ProjectPlacement:
       type: object
-      description: The Other resources of a project.
+      description: "The objects of a project: what each belongs to, how they relate, and which belong to nothing."
       required:
+      - objects
+      - relations
       - other
       - columns
       properties:
@@ -22715,11 +22936,25 @@ components:
           description: |-
             The columns `kubectl get` prints for each kind in [`ProjectPlacement::other`]; a kind that
             was not read as a Table has none.
+        objects:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlacedObject"
+          description: |-
+            Every object of the project, in object order. Generated objects are left out and counted
+            in [`PlacedObject::generated`] of the object that makes them.
         other:
           type: array
           items:
             $ref: "#/components/schemas/OtherResource"
           description: The objects that belong to no root, in object order.
+        relations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectRelation"
+          description: |-
+            The relations between the objects, each once, in the order of the object that holds the
+            field.
     ProjectRecommendations:
       type: object
       description: What the recommender suggests for a project's workloads.
@@ -23483,6 +23718,28 @@ components:
       enum:
       - deployKey
       - token
+    RelationKind:
+      type: string
+      description: How a workload uses a resource.
+      enum:
+      - envReference
+      - envImport
+      - volume
+      - claimTemplate
+      - imagePullSecret
+      - selector
+      - route
+      - scaleTarget
+      - owner
+      - throughOwner
+      - declared
+    RelationTarget:
+      type: string
+      description: Whether the object a relation names exists.
+      enum:
+      - found
+      - missing
+      - unknown
     Release:
       type: object
       description: One Kubernetes minor release and its support window. Dates are `YYYY-MM-DD`.
@@ -23971,7 +24228,9 @@ components:
           type:
           - integer
           - "null"
-          description: For an object a `create` makes, the index of that change in the request.
+          description: |-
+            For an object a `create` makes or an `edit` writes, the index of that change in the
+            request.
           minimum: 0
         fills:
           type: array
@@ -27003,6 +27262,120 @@ components:
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
+    Unplaced:
+      type: object
+      description: Why an object has no place, and what would give it one.
+      required:
+      - reason
+      - tiedBy
+      properties:
+        reason:
+          $ref: "#/components/schemas/UnplacedReason"
+          description: Why.
+        tiedBy:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlacementTie"
+          description: The relations that would give it a place.
+    UnplacedReason:
+      oneOf:
+      - type: object
+        description: No other object names it.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - notReferenced
+      - type: object
+        description: >-
+          The field that ties it to another object is not set, such as a Service without
+          a selector.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - namesNothing
+      - type: object
+        description: Its selector matches no object.
+        required:
+        - type
+        properties:
+          field_path:
+            type:
+            - string
+            - "null"
+            description: The selector's field path; absent when its kind selects without one.
+          type:
+            type: string
+            enum:
+            - selectsNothing
+      - type: object
+        description: The object it names does not exist.
+        required:
+        - object
+        - field_path
+        - type
+        properties:
+          field_path:
+            type: string
+            description: The field that names it.
+          object:
+            $ref: "#/components/schemas/LocalObjectRef"
+            description: The object it names.
+          type:
+            type: string
+            enum:
+            - missing
+      - type: object
+        description: It is tied only to an object that belongs to nothing.
+        required:
+        - object
+        - type
+        properties:
+          object:
+            $ref: "#/components/schemas/LocalObjectRef"
+            description: That object.
+          type:
+            type: string
+            enum:
+            - onlyTiedTo
+      - type: object
+        description: The object it names was not read, so it is not known whether it has a place.
+        required:
+        - object
+        - field_path
+        - type
+        properties:
+          field_path:
+            type: string
+            description: The field that names it.
+          object:
+            $ref: "#/components/schemas/LocalObjectRef"
+            description: The object it names.
+          type:
+            type: string
+            enum:
+            - unreadParent
+      - type: object
+        description: Kinds that could name it were not read, so it is not known whether one does.
+        required:
+        - kinds
+        - type
+        properties:
+          kinds:
+            type: array
+            items:
+              $ref: "#/components/schemas/KindRef"
+            description: The kinds.
+          type:
+            type: string
+            enum:
+            - unreadKinds
+      description: Why an object belongs to nothing.
     UnreadableReason:
       type: string
       description: Why an image's configuration could not be read.
