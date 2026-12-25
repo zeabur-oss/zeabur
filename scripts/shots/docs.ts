@@ -87,7 +87,7 @@ test("cluster-components", async ({ page, shot }) => {
   await expect(page.locator("#components-available li").first()).toBeVisible()
   await shot({
     clip: "main",
-    until: "#components-available section:nth-of-type(2)",
+    until: "#components-available li:nth-of-type(4)",
   })
 })
 // Notification channels (docs/zh-TW/cluster/notifications.mdx).

@@ -6,15 +6,17 @@ import { expect, test } from "../fixtures"
 const installed = (page: Page) =>
   page.getByRole("list", { name: "Installed" }).getByRole("listitem")
 
-test("the installed components say what they do and how they are", async ({ page }) => {
+test("the installed components have the catalog's names and summaries, with their state", async ({
+  page,
+}) => {
   await page.goto("/cluster/components")
-  await expect(installed(page).filter({ hasText: "Domain traffic" })).toContainText("Running")
+  await expect(installed(page).filter({ hasText: "Traefik Proxy" })).toContainText("Running")
   await expect(installed(page).filter({ hasText: "cert-manager" })).toContainText(
-    "Automatic HTTPS certificates",
+    "Issues TLS certificates for your domains",
   )
 })
 
-test("a component that is down comes first, with what stops working and its logs", async ({
+test("a component that is down comes first, with the workload to blame and its logs", async ({
   page,
 }) => {
   await page.route("**/api/v1/cluster/components/health", (route) =>
@@ -37,24 +39,26 @@ test("a component that is down comes first, with what stops working and its logs
   await page.goto("/cluster/components")
   const first = installed(page).first()
   await expect(first).toContainText("Stopped working")
-  await expect(first).toContainText("Sites can't be opened at their domains.")
+  await expect(first).toContainText("Deployment traefik has no ready Pod")
   await first.getByRole("link", { name: "View logs" }).click()
   await expect(page).toHaveURL(/kube-system.*traefik.*logs/)
 })
 
-test("a search finds a component by what it does, and its details open from the row", async ({
+test("a search finds a component by its summary or its id, and its details open from the row", async ({
   page,
 }) => {
   await page.goto("/cluster/components")
-  const search = page.getByRole("searchbox", { name: "Search by function or component name" })
+  const search = page.getByRole("searchbox", { name: "Search components" })
   await search.fill("nothing like this")
   await expect(page.getByText("No component matches")).toBeVisible()
   await page.getByRole("button", { name: "Clear search" }).click()
 
+  await search.fill("keda-http")
+  await expect(page.getByRole("button", { name: "KEDA HTTP Add-on" })).toBeVisible()
   await search.fill("postgres")
-  await page.getByRole("button", { name: "PostgreSQL databases" }).click()
-  const drawer = page.getByRole("dialog", { name: "PostgreSQL databases" })
-  await expect(drawer).toContainText("CloudNativePG")
+  await page.getByRole("button", { name: "CloudNativePG" }).click()
+  const drawer = page.getByRole("dialog", { name: "CloudNativePG" })
+  await expect(drawer).toContainText("Runs PostgreSQL databases")
   await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled()
 })
 
@@ -69,7 +73,7 @@ async function installPlan(page: Page, id: string): Promise<Plan> {
   return (await response.json()) as Plan
 }
 
-/** Search past logs, open to install. Every plan and apply of it answers as `changed` says; the
+/** VictoriaLogs, open to install. Every plan and apply of it answers as `changed` says; the
  * applies are kept. */
 async function openLogs(page: Page, changed: (plan: Plan, request: Request) => Plan = (p) => p) {
   const plan = await installPlan(page, "victoria-logs")
@@ -82,8 +86,8 @@ async function openLogs(page: Page, changed: (plan: Plan, request: Request) => P
     return route.fulfill({ json: { plan: changed(plan, route.request()), writes: [] } })
   })
   await page.goto("/cluster/components")
-  await page.getByRole("button", { name: "Search past logs" }).click()
-  return { drawer: page.getByRole("dialog", { name: "Search past logs" }), applied }
+  await page.getByRole("button", { name: "VictoriaLogs" }).click()
+  return { drawer: page.getByRole("dialog", { name: "VictoriaLogs" }), applied }
 }
 
 /** The plan with the state of its last step. */
@@ -200,14 +204,16 @@ test("a component that K3s installed says who updates it, without a button to ch
   page,
 }) => {
   await page.goto("/cluster/components")
-  await page.getByRole("button", { name: "Domain traffic" }).click()
-  const drawer = page.getByRole("dialog", { name: "Domain traffic" })
+  await page.getByRole("button", { name: "Traefik Proxy" }).click()
+  const drawer = page.getByRole("dialog", { name: "Traefik Proxy" })
   await expect(drawer).toContainText("Installed and updated by K3s")
   await expect(drawer.getByRole("link", { name: /How to change it/ })).toBeVisible()
   await expect(drawer.getByRole("button", { name: "Remove" })).toHaveCount(0)
 })
 
-test("a removal says what stops and which databases use the component", async ({ page }) => {
+test("a removal says what the component is for and which databases use the component", async ({
+  page,
+}) => {
   const response = await page.request.get("/api/v1/cluster/capabilities")
   const list = (await response.json()) as Schemas.CapabilityList
   await page.route("**/api/v1/cluster/capabilities", (route) =>
@@ -248,8 +254,8 @@ test("a removal says what stops and which databases use the component", async ({
     await route.continue()
   })
   await page.goto("/cluster/components")
-  await page.getByRole("button", { name: "PostgreSQL databases" }).click()
-  const drawer = page.getByRole("dialog", { name: "PostgreSQL databases" })
+  await page.getByRole("button", { name: "CloudNativePG" }).click()
+  const drawer = page.getByRole("dialog", { name: "CloudNativePG" })
   const planned = page.waitForResponse(
     (response) => response.request().postData()?.includes('"remove"') ?? false,
   )
@@ -258,7 +264,7 @@ test("a removal says what stops and which databases use the component", async ({
   const question = page.getByRole("dialog", { name: "Remove CloudNativePG" })
   await expect(question.getByRole("button", { name: "Remove", exact: true })).toBeDisabled()
   answerUsers()
-  await expect(question).toContainText("Databases keep running")
+  await expect(question).toContainText("Runs PostgreSQL databases")
   await expect(question).toContainText("databases use it")
   await expect(question.getByRole("button", { name: "Remove", exact: true })).toBeEnabled()
 })
@@ -279,11 +285,9 @@ test("a chart's own setting has a field, and the field and the YAML edit one val
   page,
 }) => {
   await page.goto("/cluster/components")
-  await page
-    .getByRole("searchbox", { name: "Search by function or component name" })
-    .fill("Longhorn")
-  await page.getByRole("button", { name: "Disks copied to several servers" }).click()
-  const drawer = page.getByRole("dialog", { name: "Disks copied to several servers" })
+  await page.getByRole("searchbox", { name: "Search components" }).fill("Longhorn")
+  await page.getByRole("button", { name: "Longhorn" }).click()
+  const drawer = page.getByRole("dialog", { name: "Longhorn" })
   await drawer.getByRole("button", { name: "Other settings and YAML" }).click()
   const attacher = drawer.getByRole("textbox", { name: "csi.attacherReplicaCount" })
   const yaml = drawer.locator(".cm-content")

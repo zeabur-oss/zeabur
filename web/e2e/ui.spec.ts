@@ -1024,7 +1024,7 @@ test("a component's drawer lists its install steps before anything is written", 
     .filter({ hasText: "Reloader" })
     .getByRole("button", { name: "Install" })
     .click()
-  const drawer = page.getByRole("dialog", { name: "Restart after a settings change" })
+  const drawer = page.getByRole("dialog", { name: "Reloader" })
   await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled({
     timeout: 30_000,
   })

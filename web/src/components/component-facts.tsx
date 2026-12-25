@@ -16,23 +16,14 @@ const sources = {
   other: "cluster.sourceOther",
 } as const
 
-/** `parts`: the components installed with it. */
-export function ComponentFacts({ entry, parts }: { entry: ComponentEntry; parts: string[] }) {
+export function ComponentFacts({ entry }: { entry: ComponentEntry }) {
   const t = useT()
   const { component, installed } = entry
   const installation = installed?.installation
   return (
     <Sheet>
       <Facts>
-        <Fact label={t("components.column.component")}>
-          <span translate="no">{component.displayName}</span>
-        </Fact>
         {installation ? <InstallationFacts installation={installation} /> : null}
-        {parts.length > 0 ? (
-          <Fact label={t(installation ? "components.detail.also" : "components.detail.willAlso")}>
-            <span translate="no">{t("common.list", parts)}</span>
-          </Fact>
-        ) : null}
         {component.memory ? (
           <Fact label={t("components.column.memory")}>
             <Memory memory={component.memory} />
