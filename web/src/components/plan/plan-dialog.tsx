@@ -893,6 +893,8 @@ function warningText(
       )
     case "nodeCapacityUnknown":
       return { text: t("warn.nodeCapacityUnknown"), health: "warn" }
+    case "networkPolicyUnknown":
+      return { text: t("warn.networkPolicyUnknown"), health: "warn" }
     default:
       return { text: warningSentence(t, warning), health: healthOf(warning) }
   }
@@ -950,6 +952,7 @@ function warningSentence(
         | "deletesProject"
         | "removesFinalizers"
         | "nodeCapacityUnknown"
+        | "networkPolicyUnknown"
     }
   >,
 ): string {

@@ -212,7 +212,7 @@ fn is_close(at: Timestamp, since: Since, oldest_replica: Option<Timestamp>) -> b
 }
 
 /// The ConfigMaps and Secrets the containers of `service` read.
-fn read_by(service: &Service) -> Vec<(&'static str, &str)> {
+pub(crate) fn read_by(service: &Service) -> Vec<(&'static str, &str)> {
     let mut names: Vec<(&'static str, &str)> = service
         .containers
         .iter()

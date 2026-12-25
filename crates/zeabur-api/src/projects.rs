@@ -280,6 +280,10 @@ async fn workloads_of(
             (Vec::new(), None)
         }
     };
+    let domains = domains.map(|found| {
+        errors.extend(found.unread);
+        found.items
+    });
     let services = projection
         .services
         .iter()
@@ -300,7 +304,7 @@ async fn workloads_of(
         health,
         paused,
         services: services.map(service_summary).collect(),
-        domains: domains.map_err(crate::views::status_of).into(),
+        domains: domains.into(),
         changed_at: changed.max(database_changed),
         errors,
     })
@@ -543,7 +547,7 @@ async fn exists(cluster: &dyn Cluster, project: &str) -> Result<(), ApiError> {
 
 /// Adds the node addresses of every node port, read with the person's own credential. Members may
 /// list nodes (`zeabur-member`), so this asks for no new right. Without a node port nothing is
-/// read. A refused list is returned, and the node ports stay without addresses.
+/// read. Why the list did not read is returned, and the node ports stay without addresses.
 async fn node_addresses(
     cluster: &dyn Cluster,
     snapshot: &Snapshot,
@@ -561,10 +565,7 @@ async fn node_addresses(
             zeabur_graph::with_node_addresses(endpoints, &nodes, snapshot);
             None
         }
-        Err(zeabur_kube::ClusterError::Status(status)) => {
-            Some(crate::views::refused(list_read("", "nodes", None), status))
-        }
-        Err(_) => None,
+        Err(error) => Some(crate::views::unread(list_read("", "nodes", None), error)),
     }
 }
 

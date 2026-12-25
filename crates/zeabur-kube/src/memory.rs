@@ -118,6 +118,10 @@ pub struct State {
     /// namespace's objects leave them out and name them in `unreadable`. `secrets` also refuses
     /// a Secret's values.
     pub forbidden_in_namespaces: BTreeSet<String>,
+    /// Reads that kube-apiserver answers with `503 Service Unavailable`, as `verb resource`
+    /// (`list pods`, `get persistentvolumes`). A namespace's objects leave out a broken `list`
+    /// and name it in `unreadable`.
+    pub broken: BTreeSet<String>,
     /// When set, a list and a read of one object are refused with `403 Forbidden` unless their
     /// right is here, as `verb resource` (`get
     /// customresourcedefinitions.apiextensions.k8s.io`).
@@ -365,6 +369,10 @@ pub struct MemoryCluster {
     state: Arc<Mutex<State>>,
     /// Sent after every write and [`MemoryCluster::update`], for [`Cluster::watch_object`].
     changed: tokio::sync::watch::Sender<()>,
+}
+
+fn unavailable() -> Status {
+    Status::new(503, "ServiceUnavailable", "etcdserver: leader changed")
 }
 
 fn forbidden(what: &str) -> ClusterError {
@@ -893,12 +901,11 @@ impl MemoryCluster {
 
     /// The state, unless the cluster-wide read of `resource` is refused.
     fn wide(&self, resource: &str) -> Result<MutexGuard<'_, State>, ClusterError> {
-        self.granted(&format!("list {resource}"))?;
-        let state = self.allowed(None)?;
-        if state.forbidden_resources.contains(resource) {
+        if self.allowed(None)?.forbidden_resources.contains(resource) {
             return Err(forbidden(resource));
         }
-        Ok(state)
+        self.granted(&format!("list {resource}"))?;
+        self.lock()
     }
 
     /// The state, unless reading `resource` in `namespace` (cluster-wide when `None`) is refused.
@@ -919,9 +926,14 @@ impl MemoryCluster {
         Ok(state)
     }
 
-    /// Refuses `right`, a `verb resource`, when [`State::granted_reads`] leaves it out.
+    /// Refuses `right`, a `verb resource`, when [`State::granted_reads`] leaves it out, and fails
+    /// it when [`State::broken`] has it.
     fn granted(&self, right: &str) -> Result<(), ClusterError> {
-        match &self.lock()?.granted_reads {
+        let state = self.lock()?;
+        if state.broken.contains(right) {
+            return Err(ClusterError::Status(unavailable()));
+        }
+        match &state.granted_reads {
             Some(granted) if !granted.contains(right) => Err(forbidden(right)),
             _ => Ok(()),
         }
@@ -1010,8 +1022,14 @@ impl Cluster for MemoryCluster {
                 .flatten()
                 .map(|set| set.metadata.clone())
                 .collect();
-            for resource in &state.forbidden_in_namespaces {
-                match resource.as_str() {
+            let broken: BTreeSet<&str> = state
+                .broken
+                .iter()
+                .filter_map(|read| read.strip_prefix("list "))
+                .collect();
+            let refused = state.forbidden_in_namespaces.iter().map(String::as_str);
+            for resource in refused.chain(broken.iter().copied()) {
+                match resource {
                     "deployments.apps" => objects.deployments.clear(),
                     "statefulsets.apps" => objects.stateful_sets.clear(),
                     "daemonsets.apps" => objects.daemon_sets.clear(),
@@ -1037,7 +1055,11 @@ impl Cluster for MemoryCluster {
                         let (plural, group) = resource.split_once('.').unwrap_or((resource, ""));
                         Denied::new("list", group, plural, Some(namespace), None)
                     },
-                    status: Status::new(403, "Forbidden", format!("{resource} is forbidden")),
+                    status: if broken.contains(resource) {
+                        unavailable()
+                    } else {
+                        Status::new(403, "Forbidden", format!("{resource} is forbidden"))
+                    },
                 });
             }
             drop(state);
