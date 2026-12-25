@@ -84,6 +84,7 @@ stdin 或 stderr 不是终端时，例如在脚本、CI 或 coding agent 中运�
 | `--no-browser` | 不自动打开浏览器，仍会输出链接 |
 | `--metrics-service <namespace/name:port>` | 指定支持 Prometheus HTTP API 的 Kubernetes Service，也可使用 `ZEABUR_METRICS_SERVICE` 环境变量 |
 | `--logs-service <namespace/name:port>` | 指定提供 VictoriaLogs HTTP API 的 Kubernetes Service，也可使用 `ZEABUR_LOGS_SERVICE` 环境变量 |
+| `--cluster-issuer <name>` | 指定为新域名签发证书的 cert-manager ClusterIssuer，也可使用 `ZEABUR_CLUSTER_ISSUER` 环境变量。未指定时，新域名只有 HTTP，需要 HTTPS 的模板无法部署 |
 
 例如，改为从已有的 Prometheus 读取历史用量：
 

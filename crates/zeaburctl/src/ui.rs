@@ -24,14 +24,42 @@ pub(crate) struct UiArgs {
     /// `namespace/name:port` (default: where Zeabur Catalog installs VictoriaLogs).
     #[arg(long, env = "ZEABUR_LOGS_SERVICE")]
     logs_service: Option<String>,
+    /// The cert-manager `ClusterIssuer` that signs the certificates of new domains (default: none,
+    /// so a new domain is HTTP only and a template that needs HTTPS cannot be deployed).
+    #[arg(long, env = "ZEABUR_CLUSTER_ISSUER")]
+    cluster_issuer: Option<String>,
+}
+
+impl UiArgs {
+    /// The settings of Zeabur on this machine. It keeps none of its own (no namespace), so they
+    /// cannot be changed in it. The interface checks for a newer zeaburctl unless the environment
+    /// turns update checks off.
+    fn settings(&self) -> Result<Settings, String> {
+        let mut settings = Settings {
+            update_check: crate::update::allowed(),
+            ..Settings::default()
+        };
+        if let Some(service) = self.metrics_service.as_deref().filter(|s| !s.is_empty()) {
+            settings.metrics_store = zeabur_api::settings::parse_service_port(service)
+                .map_err(|e| format!("--metrics-service: {e}"))?;
+        }
+        if let Some(service) = self.logs_service.as_deref().filter(|s| !s.is_empty()) {
+            settings.logs_store = zeabur_api::settings::parse_service_port(service)
+                .map_err(|e| format!("--logs-service: {e}"))?;
+        }
+        if let Some(issuer) = &self.cluster_issuer {
+            settings.domains.cluster_issuer =
+                zeabur_api::settings::domains::parse_cluster_issuer(issuer)
+                    .map_err(|e| format!("--cluster-issuer: {e}"))?;
+        }
+        Ok(settings)
+    }
 }
 
 pub(crate) async fn run(args: &UiArgs) -> Result<(), Failure> {
-    let settings = crate::in_process::settings(
-        args.metrics_service.as_deref(),
-        args.logs_service.as_deref(),
-    )
-    .map_err(|message| Failure::new(Kind::InvalidCommandLine, message))?;
+    let settings = args
+        .settings()
+        .map_err(|message| Failure::new(Kind::InvalidCommandLine, message))?;
     let telemetry = crate::telemetry::local();
     let served = serve(args, settings, &telemetry).await;
     telemetry.close().await;
@@ -84,5 +112,35 @@ fn open_browser(url: &str) {
         .is_ok();
     if !opened {
         output::info("Could not open a browser. Open the link above.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use super::*;
+
+    #[derive(Debug, Parser)]
+    struct Cli {
+        #[command(flatten)]
+        ui: UiArgs,
+    }
+
+    fn settings(options: &[&str]) -> Result<Settings, String> {
+        Cli::try_parse_from(["ui"].iter().chain(options))
+            .unwrap()
+            .ui
+            .settings()
+    }
+
+    #[test]
+    fn new_domains_get_their_certificates_from_the_named_issuer() {
+        let named = settings(&["--cluster-issuer", "letsencrypt"]).unwrap();
+        assert_eq!(named.domains.cluster_issuer.as_deref(), Some("letsencrypt"));
+        let empty = settings(&["--cluster-issuer", ""]).unwrap();
+        assert_eq!(empty.domains.cluster_issuer, None);
+        let error = settings(&["--cluster-issuer", "Let's Encrypt"]).unwrap_err();
+        assert!(error.starts_with("--cluster-issuer:"), "{error}");
     }
 }

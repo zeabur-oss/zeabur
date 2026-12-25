@@ -84,6 +84,7 @@ stdin 或 stderr 不是終端機時，例如在腳本、CI 或 coding agent 裡�
 | `--no-browser` | 不自動開啟瀏覽器，仍會印出連結 |
 | `--metrics-service <namespace/name:port>` | 指定支援 Prometheus HTTP API 的 Kubernetes Service，也可用 `ZEABUR_METRICS_SERVICE` 環境變數 |
 | `--logs-service <namespace/name:port>` | 指定提供 VictoriaLogs HTTP API 的 Kubernetes Service，也可用 `ZEABUR_LOGS_SERVICE` 環境變數 |
+| `--cluster-issuer <name>` | 指定替新網域簽發憑證的 cert-manager ClusterIssuer，也可用 `ZEABUR_CLUSTER_ISSUER` 環境變數。沒有指定時，新網域只有 HTTP，需要 HTTPS 的範本無法部署 |
 
 例如改從既有的 Prometheus 讀取用量歷史：
 

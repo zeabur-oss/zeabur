@@ -84,6 +84,7 @@ When stdin or stderr isn't a terminal, such as in a script, CI or a coding agent
 | `--no-browser` | Doesn't open a browser automatically; still prints the link |
 | `--metrics-service <namespace/name:port>` | Specifies a Kubernetes Service that supports the Prometheus HTTP API. You can also use the `ZEABUR_METRICS_SERVICE` environment variable |
 | `--logs-service <namespace/name:port>` | Specifies a Kubernetes Service that serves the VictoriaLogs HTTP API. You can also use the `ZEABUR_LOGS_SERVICE` environment variable |
+| `--cluster-issuer <name>` | The cert-manager ClusterIssuer that signs the certificates of new domains. You can also use the `ZEABUR_CLUSTER_ISSUER` environment variable. Without it, new domains use HTTP only, and templates that need HTTPS can't be deployed |
 
 For example, to read usage history from an existing Prometheus installation:
 
