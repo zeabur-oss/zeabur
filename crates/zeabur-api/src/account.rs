@@ -39,7 +39,7 @@ use axum::extract::State;
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::names::{LABEL_PROJECT, admin_only_namespace, is_system_namespace};
+use zeabur_core::names::{LABEL_PROJECT, never_a_project};
 use zeabur_core::problem::Denied;
 use zeabur_kube::{AccessRules, Cluster};
 use zeabur_model::ProjectDetails;
@@ -163,7 +163,7 @@ async fn adopted(cluster: &dyn Cluster) -> Option<Vec<(String, ProjectDetails)>>
             let details = ProjectDetails::from_annotations(n.metadata.annotations.as_ref());
             n.metadata
                 .name
-                .filter(|name| !is_system_namespace(name) && admin_only_namespace(name).is_none())
+                .filter(|name| !never_a_project(name))
                 .map(|name| (name, details))
         })
         .collect();

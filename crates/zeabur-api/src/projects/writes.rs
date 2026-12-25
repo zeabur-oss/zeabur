@@ -371,7 +371,7 @@ async fn compute_any(
                 project,
                 request,
                 now,
-                project_deletion::zeabur_namespaces(settings),
+                settings.own_namespaces(),
             )
             .await
         }
@@ -383,7 +383,7 @@ async fn compute_any(
                 request,
                 now,
                 read_at,
-                project_deletion::zeabur_namespaces(settings),
+                settings.own_namespaces(),
             )
             .await
         }

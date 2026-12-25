@@ -75,6 +75,10 @@ pub const NODE_SHELL_NAMESPACE: &str = "zeabur-node-shell";
 /// who could run a pod there could run it as a token.
 pub const API_TOKENS_NAMESPACE: &str = "zeabur-api-tokens";
 
+/// The namespace of the S3 destinations of the cluster, with their keys in Secrets. It is never a
+/// project: a member who may read its Secrets has the keys of every destination.
+pub const S3_DESTINATIONS_NAMESPACE: &str = "zeabur-s3-destinations";
+
 /// What a namespace kept for cluster administrators holds, such as `"node shells"`; `None` for any
 /// other namespace. Such a namespace is never a project.
 #[must_use]
@@ -82,6 +86,7 @@ pub fn admin_only_namespace(namespace: &str) -> Option<&'static str> {
     match namespace {
         NODE_SHELL_NAMESPACE => Some("node shells"),
         API_TOKENS_NAMESPACE => Some("API tokens"),
+        S3_DESTINATIONS_NAMESPACE => Some("the keys of S3 destinations"),
         _ => None,
     }
 }
@@ -178,6 +183,13 @@ impl Default for Conventions {
 #[must_use]
 pub fn is_system_namespace(namespace: &str) -> bool {
     namespace.starts_with("kube-")
+}
+
+/// Whether `namespace` can never be a project: one of Kubernetes ([`is_system_namespace`]), or one
+/// Zeabur keeps for cluster administrators ([`admin_only_namespace`]).
+#[must_use]
+pub fn never_a_project(namespace: &str) -> bool {
+    is_system_namespace(namespace) || admin_only_namespace(namespace).is_some()
 }
 
 /// The name of the `LoadBalancer` Service that opens port `port` of Service `service` to the

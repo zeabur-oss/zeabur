@@ -41,11 +41,11 @@ description: 创建项目、将已有的 Namespace 加入 Zeabur 开源版、修
 
 集群中已经有应用时，可以把应用所在的 Namespace 变成项目，不用重新部署。这需要该 Namespace 的 `zeabur-manage` 权限，通常只有管理员具备，见[项目 Namespace 的保护](../reference/permissions.mdx#项目-namespace-的保护)。
 
-1. 在**项目**页展开最下面的**其他 Namespace**，找到那个 Namespace。
+1. 在**项目**页的**集群里的其他服务**找到那个 Namespace，点进去。加入之前就能看里面的服务、日志和用量。
 
-   ![项目页的其他 Namespace 列出集群中尚未作为项目的 Namespace](../images/shots/existing-namespaces.avif)
+   ![项目页的“集群里的其他服务”列出还不是项目的 Namespace](../images/shots/existing-namespaces.avif)
 
-2. 在对应行打开菜单，选择**使用这个 Namespace**，检查后应用。
+2. 点击页面最上面的**加入 Zeabur**，检查后应用。
 
 Zeabur 开源版只会为 Namespace 添加项目标签 `zeabur.com/project: "true"`。其中的服务、数据和安全配置都不会改变。
 
@@ -99,9 +99,9 @@ Zeabur 开源版只会为 Namespace 添加项目标签 `zeabur.com/project: "tru
 
 | 界面或结果 | 处理方法 |
 | --- | --- |
-| **已经有同名的 Namespace，可以改用已有的 Namespace。** | 换一个名称，或在**其他 Namespace** 中将那个 Namespace 加入 Zeabur 开源版。 |
+| **已经有同名的 Namespace，可以改用已有的 Namespace。** | 换一个名称，或在**集群里的其他服务**中将那个 Namespace 加入 Zeabur 开源版。 |
 | 加入或移除项目时，集群返回 **Only an admin can change the namespace's labels** | 只有管理员能修改 Namespace 的标签，请管理员操作。 |
-| **这是 Kubernetes 为自身组件保留的 Namespace，不能作为项目。** | 以 `kube-` 开头的 Namespace 和服务器终端使用的 `zeabur-node-shell` 都不能作为项目。 |
+| **这是 Kubernetes 为自身组件保留的 Namespace，不能作为项目。** | 以 `kube-` 开头的 Namespace 不能作为项目。`zeabur-node-shell`、`zeabur-api-tokens` 和 `zeabur-s3-destinations` 只有管理员能使用，也不能作为项目。 |
 | 创建项目时，检查页面没有隔离这一项 | 集群中没有带 `zeabur.com/platform: "true"` 标签的 Namespace。Zeabur 开源版无法判断 Ingress controller 在哪里，所以不隔离，以免公开域名打不开。Ingress controller 是把域名的流量转给服务的组件。请管理员为 Ingress controller 所在的 Namespace 添加标签，再到**网络**点击**隔离**。 |
 | 隔离后公开域名无法打开 | Ingress controller 所在的 Namespace 没有 `zeabur.com/platform: "true"` 标签。为那个 Namespace 添加标签，或在 `zeabur-project` 中添加一条允许连入的规则。 |
 

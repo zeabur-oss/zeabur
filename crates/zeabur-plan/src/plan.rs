@@ -35,7 +35,7 @@ use crate::checks::ResourceRef;
 use crate::create::ServedKind;
 use crate::json::{add, apply_patch, meta_of, pointer, remove, replace, test};
 use crate::releases::Release;
-use crate::rules::{diff, managed_code, tool_name};
+use crate::rules::{diff, managed_code};
 use crate::servers::Server;
 
 #[expect(
@@ -916,7 +916,7 @@ impl<'a> Planner<'a> {
                     format!(
                         "{kind} {name} is managed by {}, which would undo this edit on its next \
                          sync; change it in {place} instead.",
-                        tool_name(tool),
+                        tool.name(),
                     ),
                 )
             })

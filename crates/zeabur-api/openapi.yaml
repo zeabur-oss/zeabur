@@ -23175,7 +23175,9 @@ components:
               Absent when the review failed or is incomplete.
           system:
             type: boolean
-            description: Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted.
+            description: |-
+              It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+              platform component's (label `zeabur.com/platform`).
       description: A project's Namespace.
     ProjectObjectStorage:
       type: object
@@ -23387,12 +23389,12 @@ components:
             description: |-
               Whether the namespace carries Zeabur's project label. Any namespace can be opened; adopting
               it only adds the label.
-          canAdopt:
+          canRead:
             oneOf:
             - $ref: "#/components/schemas/AccessReview"
               description: |-
-                Whether the person may adopt it, as `canAdopt` of the namespace. Only for namespaces that
-                are not projects yet, not deleted and not kept by Kubernetes.
+                Whether the person may list its pods, so that its page has something to show. Only for
+                namespaces that are not projects: those say in `workloads` what could not be read.
             - type: "null"
           deleting:
             type: boolean
@@ -23409,8 +23411,8 @@ components:
           system:
             type: boolean
             description: |-
-              The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
-              adopted.
+              It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+              platform component's (label `zeabur.com/platform`).
           workloads:
             oneOf:
             - $ref: "#/components/schemas/Loaded_ProjectWorkloads"

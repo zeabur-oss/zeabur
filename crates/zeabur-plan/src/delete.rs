@@ -70,7 +70,7 @@ use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
 use crate::json::{ReadError, list_at, meta_of, read, read_at};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, shown, to_json, yaml};
-use crate::rules::{managed_code, tool_name};
+use crate::rules::managed_code;
 
 /// Why `resource` is never deleted here, if it is not.
 fn refused(resource: &ResourceRef) -> Option<&'static str> {
@@ -789,7 +789,7 @@ fn refuse_managed_deletion(meta: &ObjectMeta, kind: &str, name: &str) -> Result<
                 format!(
                     "{kind} {name} is managed by {}, which would make it again or still list it; \
                      remove it from {place} instead.",
-                    tool_name(tool),
+                    tool.name(),
                 ),
             )
         })

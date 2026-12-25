@@ -3,13 +3,15 @@ title: Understand status, warnings, and diagnoses
 description: When a service is down or the cluster has a problem, where to look for the cause, which Kubernetes data each screen reads, and how to query the same content with kubectl.
 ---
 
-When a service has a problem, start with **Needs attention** on **Home**, then open the service and read the first block of its **Overview**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
+When a service has a problem, start with the list at the top of **Home**, then open the service and read the first block of its **Overview**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
 
 The sections below say where each screen is, what it reads, and how to query the same data with kubectl. Zeabur OSS reads with your rights. Anything it can't read is explained on the screen, for example **Some checks need rights you don't have.**
 
 ## Home: which services are down
 
-**Needs attention** on **Home** lists every current problem, worst first, each with its cause and the next step. Services in one project that fail for the same reason share one row. The project page and **Cluster** → **Overview** show the same problems, limited to that project or to the cluster.
+The line at the top of **Home** says how many problems affect services and how many other things need attention. The list below it starts with the problems that affect services. Each row gives the cause and the next step. Services in one project that fail for the same reason share one row. The project page and **Cluster** → **Overview** show the same problems, limited to that project or to the cluster.
+
+Some things on this list don't affect a service, but someone has to act on them: a cluster backup that failed, a member with no sign-in method and no valid invitation, an expired API token, a security update for Zeabur OSS, and a Kubernetes version that is no longer supported. You see the backup only if you can open the backups, and members and tokens only if you can manage them.
 
 Addresses that don't work are listed too. When the cluster finds no DNS record for a domain, or one that points elsewhere, your browser tries the domain over HTTPS first: it may be behind a CDN or proxy, or only your own network may know the name. The domain is listed only if your browser can't reach it either.
 

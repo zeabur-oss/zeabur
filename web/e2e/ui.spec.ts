@@ -52,7 +52,7 @@ test("Home names the failing service across projects and lists the project", asy
   const nav = page.getByRole("navigation", { name: "Main" })
   await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page")
   const status = page.getByRole("region", { name: "Status" })
-  await expect(status).toContainText(/[1-9]\d* problems? needs? attention/)
+  await expect(status).toContainText(/[1-9]\d* problems? affects? services/)
 
   const attention = page.getByRole("region", { name: "Needs attention" })
   // The list folds after its first problems.
@@ -69,7 +69,7 @@ test("Home names the failing service across projects and lists the project", asy
   )
   // Who fixes it is said only when it is not the reader.
   await expect(row).not.toContainText("cluster administrator")
-  const projects = page.getByRole("region", { name: "Projects", exact: true })
+  const projects = page.getByRole("region", { name: "Recent projects" })
   await expect(projects.getByRole("link").first()).toBeVisible()
   const problemsTop = present(await attention.boundingBox(), "Problems section").y
   const projectsTop = present(await projects.boundingBox(), "Projects section").y
@@ -82,8 +82,7 @@ test("Home names the failing service across projects and lists the project", asy
 
   await page.goto("/projects")
   if (namespace.startsWith("kube-")) {
-    await openOthers(page)
-    await page.getByRole("switch", { name: "Show system namespaces" }).click()
+    await page.getByRole("switch", { name: "Show system components" }).click()
   }
   await expect(
     page.getByRole("link", { name: new RegExp(`^${namespace}\\b`) }).first(),
@@ -1130,30 +1129,18 @@ test("a ready-made policy is undone from its toast, and deleted from Objects onc
   expect(gone.status()).toBe(404)
 })
 
-/** The namespaces that are no projects are folded once there are projects. */
-async function openOthers(page: Page) {
-  const fold = page.getByRole("button", { name: /^Other namespaces/ })
-  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click()
-}
-
 test("a namespace is adopted, named, and let go, through plans", async ({ page }) => {
   // Set by scripts/e2e-ui.sh; the demo server has no such namespace.
   const other = env("ZEABUR_E2E_ADOPT")
   test.skip(!other, "ZEABUR_E2E_ADOPT is not set")
   await page.goto("/projects")
-  await openOthers(page)
-  const row = page.getByRole("listitem").filter({ hasText: other })
-  await row.getByRole("button", { name: `More for ${other}` }).click()
-  await page.getByRole("menuitem", { name: "Use this namespace" }).click()
-  await confirmPlan(
-    page,
-    `Use the existing namespace ${other}`,
-    "Use this namespace",
-    "Nothing in it changes.",
-  )
-  await expect(row.getByRole("button", { name: `More for ${other}` })).toHaveCount(0, {
-    timeout: 15_000,
-  })
+  const others = page.getByRole("list", { name: "Other services in the cluster" })
+  await others.getByRole("link", { name: other }).click()
+  const sections = page.getByRole("navigation", { name: "Project sections" })
+  await expect(sections).toContainText("Not added")
+  await page.getByRole("button", { name: "Add to Zeabur" }).click()
+  await confirmPlan(page, `Add ${other} to Zeabur`, "Add to Zeabur", "Nothing in it changes.")
+  await expect(sections).not.toContainText("Not added", { timeout: 15_000 })
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Edit", exact: true }).click()
@@ -1172,13 +1159,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   await page.getByRole("button", { name: "Remove", exact: true }).click()
   await confirmPlan(page, `Remove ${other} from Zeabur`, "Remove", "Services keep running")
   await page.goto("/projects")
-  await openOthers(page)
-  await expect(
-    page
-      .getByRole("listitem")
-      .filter({ hasText: other })
-      .getByRole("button", { name: `More for ${other}` }),
-  ).toBeVisible({ timeout: 15_000 })
+  await expect(others.getByRole("link", { name: other })).toBeVisible({ timeout: 15_000 })
 })
 
 test("a Deployment and a Service are created from templates and drawn on the map", async ({
