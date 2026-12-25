@@ -4880,6 +4880,10 @@ export const zhTW: Messages = {
     "在你自己的終端機執行 kubectl 和 helm，用的是和 Zeabur 同一份 kubeconfig。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已經有名為 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "請重新整理頁面，此連接埠可能已經開放。",
+  "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
+    `連接埠 ${p.port} 已經開放，而且用了這個連接埠需要的名稱。`,
+  "sentence.problem.publicPort.fix.otherProtocolOpen": (p) =>
+    `請先關閉連接埠 ${p.port}，再重新開放兩者，名稱就會分開。`,
   "sentence.problem.summary.publicPort.nameTooLong": (p) =>
     `${p.name} 超過 Service 名稱的 63 個字元上限。`,
   "sentence.problem.publicPort.fix.nameTooLong": () => "改用名稱較短的 Service，再試一次。",

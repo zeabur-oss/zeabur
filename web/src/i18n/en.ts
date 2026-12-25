@@ -5360,6 +5360,10 @@ export const en = {
     `A Service named ${p.name} already exists.`,
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
     "Reload the page: this port may already be open.",
+  "sentence.problem.summary.publicPort.otherProtocolOpen": (p: P) =>
+    `Port ${p.port} is open and has the name that this port needs.`,
+  "sentence.problem.publicPort.fix.otherProtocolOpen": (p: P) =>
+    `Close port ${p.port} first. Then open both: each gets a name of its own.`,
   "sentence.problem.summary.publicPort.nameTooLong": (p: P) =>
     `${p.name} is longer than the 63 characters a Service name can have.`,
   "sentence.problem.publicPort.fix.nameTooLong": () =>

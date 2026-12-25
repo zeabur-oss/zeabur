@@ -129,6 +129,9 @@ impl<'a> Planner<'a> {
             return Err(refused("invalid_port", "A port is 1 to 65535.", "external"));
         }
         if let Some(existing) = opened.or_else(|| self.kube_service(&name)) {
+            if let Some(refused) = Self::other_protocol_open(change, existing) {
+                return Err(refused);
+            }
             let existing = existing.metadata.name.clone().unwrap_or_default();
             return Err(refusal(
                 ErrorKind::Conflict,
@@ -236,6 +239,23 @@ impl<'a> Planner<'a> {
             Message::new("problem.summary.publicPort.portTaken").with("port", port),
             Message::new("problem.publicPort.fix.portTaken"),
         ))
+    }
+
+    /// The refusal while `existing`, which has the name of the port of `change`, opens the same
+    /// number on another protocol: v0.3 named the ports of every protocol alike.
+    fn other_protocol_open(change: &PublicPortChange, existing: &KubeService) -> Option<PlanError> {
+        let opened = zeabur_graph::opened_port(existing)?;
+        (opened.protocol != change.protocol).then(|| {
+            let port = opened.protocol.label(opened.port);
+            refusal(
+                ErrorKind::Conflict,
+                "other_protocol_open",
+                format!("Port {port} is open and has the name that this port needs."),
+                Message::new("problem.summary.publicPort.otherProtocolOpen")
+                    .with("port", port.clone()),
+                Message::new("problem.publicPort.fix.otherProtocolOpen").with("port", port),
+            )
+        })
     }
 
     /// The Service that opens the port of `change` on its protocol.
