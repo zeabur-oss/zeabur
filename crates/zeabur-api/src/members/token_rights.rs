@@ -64,20 +64,16 @@ impl TokenAct {
     ];
 
     fn requests(self, namespace: Option<&str>) -> Vec<Denied> {
-        let (verb, group, resource) = match self {
-            Self::See => ("list", "", "pods"),
-            Self::Deploy => ("patch", "apps", "deployments"),
-            Self::ReadLogs => ("get", "", "pods/log"),
-            Self::ReadSecrets => ("get", "", "secrets"),
-            Self::RunCommands => ("create", "", "pods/exec"),
-            Self::GiveRights => ("create", "rbac.authorization.k8s.io", "rolebindings"),
+        let (verbs, group, resource): (&[&str], _, _) = match self {
+            Self::See => (&["list"], "", "pods"),
+            Self::Deploy => (&["patch"], "apps", "deployments"),
+            Self::ReadLogs => (&["get"], "", "pods/log"),
+            Self::ReadSecrets => (&["get", "list", "watch"], "", "secrets"),
+            Self::RunCommands => (&["create"], "", "pods/exec"),
+            Self::GiveRights => (&["create"], "rbac.authorization.k8s.io", "rolebindings"),
         };
-        let others: &[&str] = match self {
-            Self::ReadSecrets => &["list", "watch"],
-            _ => &[],
-        };
-        std::iter::once(&verb)
-            .chain(others)
+        verbs
+            .iter()
             .map(|verb| Denied::new(verb, group, resource, namespace, None))
             .collect()
     }
