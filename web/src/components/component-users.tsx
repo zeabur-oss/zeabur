@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { componentUsersQuery } from "@/api/queries"
 import { Entry, FoldedRows, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
@@ -99,8 +99,10 @@ const wordOf = ({ kind, database }: User) =>
 /** Who uses the component, before it goes; or that nothing tells. */
 export function UsedBy({ id }: { id: string }) {
   const t = useT()
-  const { data, isError } = useQuery(componentUsersQuery(id))
-  if (isError) return <p className="type-body text-secondary">{t("components.usersUnread")}</p>
+  const users = useQuery(componentUsersQuery(id))
+  const { data } = users
+  if (isUnread(users))
+    return <p className="type-body text-secondary">{t("components.usersUnread")}</p>
   if (!data) return null
   if (!data.known) return <p className="type-body text-secondary">{t("components.usersUnknown")}</p>
   const [first] = data.items

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { nodeManifestQuery } from "@/api/node-manifest"
 import { Frame } from "@/components/members/frame"
 import { NodeShells } from "@/components/node-shell"
@@ -94,7 +94,7 @@ function ServerYaml({ server, onClose }: { server: string; onClose: () => void }
     >
       {read.isPending ? (
         <LoadingRows label={t("common.loading")} rows={4} />
-      ) : read.isError ? (
+      ) : isUnread(read) ? (
         <Problem error={read.error} />
       ) : (
         <YamlBlock yaml={read.data.yaml} label={t("node.yamlOf", server)} />

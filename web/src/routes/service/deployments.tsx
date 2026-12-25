@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import type { Schemas } from "@/api/client"
+import { unreadWhy, type Schemas } from "@/api/client"
 import { EmptyLine } from "@/components/empty-page"
 import { Ago } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
@@ -84,7 +84,7 @@ export function DeploymentsTab({
           <p className="px-4 py-3 text-xs text-secondary">{t("timeline.truncated")}</p>
         ) : null}
         <NoReleases
-          error={releases.error}
+          error={unreadWhy(releases)}
           empty={!builds.incomplete && rows.length === 0}
           kind={service.kind}
         />
@@ -105,7 +105,7 @@ export function DeploymentsTab({
         </FoldedRows>
       </Group>
       <UnreadHistory
-        error={builds.error ?? timeline.error}
+        error={builds.error ?? unreadWhy(timeline)}
         errors={mergeErrors(builds.errors, historyErrors(timeline.data?.errors))}
       />
       {planner.dialog}

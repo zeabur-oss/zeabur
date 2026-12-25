@@ -7,7 +7,7 @@ import GlobeIcon from "~icons/ph/globe"
 import ListIcon from "~icons/ph/list-bullets"
 import WarningIcon from "~icons/ph/warning"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { isUnread, toProblem, type Schemas } from "@/api/client"
 import { capabilitiesQuery, refresh, requestLogQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
@@ -86,8 +86,8 @@ export function RequestLog({
   onSearch: Change
 }) {
   const { log, more, newest } = useRequestList(project, service, search)
-  const error = log.isError ? undefined : unreadError(log.data?.requests)
-  const unread = log.isError || error !== undefined
+  const error = unreadError(log.data?.requests)
+  const unread = isUnread(log) || error !== undefined
   const { data: capabilities } = useQuery(capabilitiesQuery)
   const why = whyNoRequests(search, service, capabilities)
   const unrecorded = isUnrecorded(log.data, why)
@@ -97,7 +97,7 @@ export function RequestLog({
         {picker}
         {unread || unrecorded ? null : <Filters search={search} onSearch={onSearch} />}
       </div>
-      {log.isError ? (
+      {isUnread(log) ? (
         <div className="flex-1 p-4">
           <Problem problem={toProblem(log.error)} />
         </div>

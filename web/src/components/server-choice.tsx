@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { isUnread, isStatus, type Schemas } from "@/api/client"
 import { serviceServersQuery, type PlacedResource } from "@/api/service-servers"
 import { PlannedYaml } from "@/components/plan/planned-objects"
 import { FormField } from "@/components/form-field"
@@ -65,10 +65,13 @@ export function ServersRow({
   const readOnly = useReadOnly()
   const [open, setOpen] = useState(false)
   const { project, resource, name } = placed
-  const { data, error } = useQuery(serviceServersQuery(project, resource, name))
+  const read = useQuery(serviceServersQuery(project, resource, name))
+  const { data } = read
   const label = t("runsOn.title")
-  if (error)
-    return isStatus(error, 403) ? <SettingRow label={label} hint={t("runsOn.forbidden")} /> : null
+  if (isUnread(read))
+    return isStatus(read.error, 403) ? (
+      <SettingRow label={label} hint={t("runsOn.forbidden")} />
+    ) : null
   if (!data) return null
   if (!data.choice) return <SettingRow label={label} hint={t("runsOn.custom")} />
   const { choice: now, servers } = data

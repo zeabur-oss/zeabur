@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, type UseInfiniteQueryResult } from "@tanstack/react-query"
 import { useDeferredValue } from "react"
 
+import { unreadWhy } from "@/api/client"
 import { nothingFound, type Listed } from "@/api/file-pages"
 import { nameOf } from "@/api/paths"
 import { idOf } from "@/components/files/entries"
@@ -46,14 +47,14 @@ export function useEntries(source: FileSource, folder: string, { find, made, dra
   const partial = list.hasNextPage || total !== undefined
   const added = [...(partial ? made : []), ...(draft ? [draft] : [])]
   const here = [...read, ...added.filter((e) => !known.has(idOf(e))).map(asListed)]
-  const whole = { list, entries: here, pending: list.isPending, error: list.error }
+  const whole = { list, entries: here, pending: list.isPending, error: unreadWhy(list) }
   if (!text) return { ...whole, searching: false, total }
   if (source.find)
     return {
       list,
       entries: below.data?.items ?? [],
       pending: below.isPending,
-      error: below.error,
+      error: unreadWhy(below),
       searching: true,
       cut: below.data?.more,
     }

@@ -5,7 +5,7 @@ import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 
 import { inspectImage } from "@/api/zeabur"
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { creatableQuery, objectQuery, type ObjectAddress } from "@/api/queries"
 import { useSettled } from "@/components/add/image-port"
 import { TrimmedInput } from "@/components/form-field"
@@ -49,7 +49,7 @@ function ImageObject({ project, service, address }: Props & { address: ObjectAdd
   const readOnly = useReadOnly()
   if (object.isPending)
     return <SettingRow label={t("add.field.image")} hint={t("common.loading")} />
-  if (object.isError)
+  if (isUnread(object))
     return (
       <div className="px-5 py-4">
         <Problem error={object.error} />

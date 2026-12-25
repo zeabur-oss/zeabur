@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
+import { isUnread } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { useT, type Translate } from "@/i18n"
 import type { KeyRef } from "@/model/env-edit"
@@ -151,7 +152,7 @@ function useHeldKeys(project: string, name: string | undefined) {
   })
   const waiting = name !== undefined && query.data === undefined
   const note = waiting
-    ? query.isError
+    ? isUnread(query)
       ? { failed: true, text: "vars.moveUnread" as const }
       : { failed: false, text: "vars.moveReading" as const }
     : undefined

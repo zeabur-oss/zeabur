@@ -5,7 +5,7 @@ import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import RocketLaunchIcon from "~icons/ph/rocket-launch"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
-import { isStatus, toProblem } from "@/api/client"
+import { unreadWhy, isUnread, toProblem } from "@/api/client"
 import { buildsQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { CopyField } from "@/components/copy-field"
@@ -43,14 +43,12 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
 export function useServiceBuilds(project: string, service: Service) {
   const query = useQuery(buildsQuery(project))
-  const { error, isError } = query
-  const data = isStatus(error, 401) || isStatus(error, 403) ? undefined : query.data
+  const { data } = query
   const built = data ? builtContainers(service, data.builds) : []
   const errors = buildErrors(data)
   const runs = listItems(data?.runs) ?? []
-  const stale = isError && !!data
-  const incomplete = isError || incompleteBuilds(errors)
-  return { builds: { data, runs, error, errors, stale, incomplete }, built }
+  const incomplete = isUnread(query) || incompleteBuilds(errors)
+  return { builds: { data, runs, error: unreadWhy(query), errors, incomplete }, built }
 }
 
 /** Where one of the service's images is built from, and the actions on that build. */

@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { nodeServicesQuery } from "@/api/node-services"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -42,7 +42,7 @@ export function RunningServices({ server }: { server: string }) {
     >
       {read.isPending ? (
         <LoadingRows label={t("common.loading")} rows={3} />
-      ) : read.isError ? (
+      ) : isUnread(read) ? (
         <Problem error={read.error} />
       ) : (
         <Services data={read.data} />

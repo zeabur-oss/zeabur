@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
+import { isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { releasesQuery, usageQuery } from "@/api/queries"
 import { More } from "@/components/bits"
@@ -97,7 +98,7 @@ export function ServiceHistory({
             : undefined,
         since: releases.data?.knownSince,
         sinceNote: (date) => t("recent.deploymentsSince", date),
-        failed: releases.isError ? t("recent.deploymentsFailed") : undefined,
+        failed: isUnread(releases) ? t("recent.deploymentsFailed") : undefined,
       }}
       stops={useStops(project, service, service.pods)}
       limits={templateAmounts(service).limits}

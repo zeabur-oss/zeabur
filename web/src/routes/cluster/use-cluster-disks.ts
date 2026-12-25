@@ -2,7 +2,7 @@
 // then read as its project's disks page reads it.
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas } from "@/api/client"
 import {
   clusterClaimsQuery,
   databasesQuery,
@@ -25,24 +25,25 @@ export type ClusterDisk = ProjectDisk & {
 }
 
 const nothing = { services: [], resources: [] }
-const unasked = { data: undefined, error: null, isError: false, isPending: false }
+const unasked = { data: undefined, error: null, isLoadingError: false, isPending: false }
 
 type View = Pick<
   UseQueryResult<Schemas.ProjectDocument>,
-  "data" | "error" | "isError" | "isPending"
+  "data" | "error" | "isLoadingError" | "isPending"
 >
 
 /** A component's namespace has no project to read. */
-const noProject: View = { data: undefined, error: null, isError: false, isPending: false }
+const noProject: View = { data: undefined, error: null, isLoadingError: false, isPending: false }
 
-function readProject({ data, error, isError, isPending }: View) {
+function readProject(view: View) {
+  const { data, isPending } = view
   return {
     whole: data ?? nothing,
     data: data ? withoutDatabases(data) : nothing,
     unreadable: data?.errors ?? [],
     pending: isPending,
-    failed: isError,
-    error,
+    failed: isUnread(view),
+    error: unreadWhy(view),
   }
 }
 
@@ -103,9 +104,9 @@ export function useClusterDisks() {
       .flatMap((r) => r.disks)
       .toSorted((a, b) => Number(a.component) - Number(b.component) || diskOrder(a, b)),
     of: (project: string) => reads.find((r) => r.project === project),
-    error: claims.error ? toProblem(claims.error) : reads.find((r) => r.error)?.error,
+    error: isUnread(claims) ? claims.error : reads.find((r) => r.error)?.error,
     refusals: [...(claims.data?.errors ?? []), ...reads.flatMap((r) => r.refusals)],
-    complete: !claims.isError && !claims.data?.errors.length && reads.every((r) => r.complete),
+    complete: !isUnread(claims) && !claims.data?.errors.length && reads.every((r) => r.complete),
     /** The bound cut the list of claims. */
     partial: claims.data?.partial === true,
     missing: reads.find((r) => r.missing)?.missing,

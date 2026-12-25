@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import type { Schemas } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import { useBackups } from "@/components/backups"
 import { backupRows } from "@/model/project-backups"
@@ -19,12 +19,12 @@ export function useBackupRows(project: string, data: Project, unreadable: Schema
     disks: disks.disks,
     startable,
   })
-  const complete = disks.complete && !backups.isError && (backups.data?.errors.length ?? 0) === 0
+  const complete = disks.complete && !isUnread(backups) && (backups.data?.errors.length ?? 0) === 0
   return {
     rows,
     data: backups.data,
     pending: disks.pending || backups.isPending,
     complete,
-    error: backups.error ?? disks.error,
+    error: unreadWhy(backups) ?? disks.error,
   }
 }
