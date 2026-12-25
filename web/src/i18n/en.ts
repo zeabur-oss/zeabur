@@ -859,6 +859,8 @@ export const en = {
     `Backups of ${names} are kept in ${place}, which is deleted with the project. Copy them elsewhere or move the backups to another S3 destination first.`,
   "deletion.backupsUnknown": (names: string) =>
     `Can't tell where the backups of ${names} are kept, so they may be deleted with the project. Check their S3 destination first.`,
+  "deletion.projectBackupUnknown":
+    "A cluster backup couldn't be read. Can't tell whether it has this project.",
   "deletion.staysBackups": (names: string) => `Backups of ${names} in S3 stay.`,
   "deletion.thisProject": "the project",
   "deletion.resticPassword":
@@ -1779,8 +1781,7 @@ export const en = {
   "disk.serverFull": (server: string | undefined, share: string) =>
     `The disk of ${server ?? "its server"} is ${share} full. When no space is left, the app's writes fail.`,
   "disk.place.copiesOn": (servers: string) => `A copy on each of ${servers}`,
-  "disk.place.copies": (n?: number) =>
-    n === undefined ? "A copy on several servers" : `A copy on each of ${n} servers`,
+  "disk.place.copies": (n?: number) => `Set to keep ${n ?? "several"} copies`,
   "disk.place.servers": (servers: string, n: number) =>
     n === 1 ? `Only on ${servers}` : `Each replica's on its own server (${servers})`,
   "disk.place.oneServer": "Only on one server",
@@ -1845,7 +1846,7 @@ export const en = {
     `${service} no longer has the files in ${path}.`,
   "disk.delete.restorable": (at: string) =>
     `Its latest backup is from ${at}, and the files can be restored from it.`,
-  "disk.delete.noBackup": "This disk has no backup.",
+  "disk.delete.noBackup": "This disk has no backup to restore from.",
   "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept
@@ -2352,7 +2353,7 @@ export const en = {
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
   "projectSettings.pauseAll": "Pause all services",
-  "projectSettings.pauseAllHint": "Services stop. Data and settings stay.",
+  "projectSettings.pauseAllHint": "Services stop until you resume them",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -3224,7 +3225,6 @@ export const en = {
   "gap.createDatabase": "Create a database",
   "fix.resources": (container: string) => `Set CPU and memory for ${container}`,
   "fix.readiness": (container: string) => `Add a traffic check to ${container}`,
-  "fix.addVolume": (container: string, path: string) => `Keep ${path} of ${container} on a volume`,
   "fix.isolateProject": (project: string) => `Isolate the services of ${project}`,
   "fix.warnRestricted": (project: string) => `Add the warn label to ${project}`,
   "gap.unreadable": "Some checks need rights you don't have.",
@@ -3438,12 +3438,13 @@ export const en = {
   "clusterBackups.verdict.noSchedule":
     "A backup location is set, but no schedule runs backups yet.",
   "clusterBackups.verdict.paused": "Backups are paused.",
+  "clusterBackups.verdict.scheduleRefused": "The backup schedule isn't valid, so no backups run.",
+  "clusterBackups.verdict.missed": "Scheduled backups have stopped.",
   "clusterBackups.verdict.waiting": "Backups are set up. None has run yet.",
   "clusterBackups.verdict.failed": "The last backup didn't finish.",
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
-  "clusterBackups.verdict.unknown":
-    "Some Velero objects could not be read, so Zeabur can't tell how backups are doing.",
+  "clusterBackups.verdict.unknown": "Can't tell whether backups are running.",
   "clusterBackups.sizeUnknown": "Can't tell the size: a volume backup couldn't be read",
   "clusterBackups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
   "clusterBackups.lastGood": "Last complete backup",
@@ -3635,6 +3636,10 @@ export const en = {
   "clusterBackups.cause.failed": "The last backup failed",
   "clusterBackups.cause.partial": "The last backup left some items out",
   "clusterBackups.cause.paused": "The schedule is paused",
+  "clusterBackups.cause.scheduleRefused": "The schedule isn't valid, so no backups run",
+  "clusterBackups.cause.missed": "Scheduled backups have stopped",
+  "clusterBackups.cause.timesUnknown": (schedule: string) =>
+    `Can't tell whether ${schedule} runs on time`,
   "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
   "clusterBackups.cause.unknown": "Some backups couldn't be read, so what is safe isn't known",
   "clusterBackups.cause.waiting": "No backup has finished yet",
@@ -3718,6 +3723,8 @@ export const en = {
   "clusterBackups.history.allProjects": "all projects",
   "clusterBackups.history.backedUp": (what: string) => `Backed up ${what}`,
   "clusterBackups.history.partial": "Some items weren't backed up",
+  "clusterBackups.history.restoredPartly": (backup: string, into: string) =>
+    `Restored part of ${into} from the backup of ${backup}`,
   "clusterBackups.history.unreadable": "Couldn't read this backup",
   "clusterBackups.history.unknown": "Can't tell whether it worked",
   "clusterBackups.history.restored": (backup: string, into: string) =>
@@ -4528,6 +4535,8 @@ export const en = {
   "dbBackups.logFailedSince": (at: string) => `Changes aren't recorded since ${at}`,
   "dbBackups.logFailed": "Changes aren't recorded",
   "dbBackups.runUnread": "This backup couldn't be read, so whether it succeeded isn't known.",
+  "dbBackups.elsewhere":
+    "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",
@@ -4566,13 +4575,28 @@ export const en = {
   "restore.db.check": "You check the data, then decide whether to switch",
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
+  "restore.db.placeUnknown":
+    "Can't tell where the backup is stored. If the storage location was changed after it was taken, the restore won't find it.",
   "restore.db.open": "Open database",
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,
   "restore.db.done": (name: string) => `${name} is restored. Check its data`,
   "restore.volume.fixed": "This service always uses its own disk and can't switch to a new one",
   "restore.volume.cannotStop": "This kind of service can't be stopped for a restore",
-  "restore.volume.stop": (service: string) => `${service} stops and can't be used meanwhile`,
+  "restore.volume.stop": (service: string) => `${service} stays stopped until you start it`,
+  "restore.volume.checkingUse": "Checking whether the disk is in use",
+  "restore.volume.inUse": (name: string) => `${name} uses this disk. Stop it before you restore.`,
+  "restore.volume.stopTitle": (name: string) => `Stop ${name}`,
+  "restore.volume.stopping": (name: string) =>
+    `${name} is stopping. You can restore once it has stopped.`,
+  "restore.volume.inUseByOther": (name: string) =>
+    `${name} is using this disk. You can restore once it no longer does.`,
+  "restore.volume.useUnread":
+    "Couldn't check whether the disk is in use, so you can't restore to it now.",
+  "restore.volume.startAfter": (service: string) =>
+    `${service} is stopped. Start it when the restore is done`,
+  "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
+  "restore.db.unknownHint": "It may be empty. Check its data before you use it",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}`,
   "restore.volume.checkStart": (service: string) => `You check the files, then start ${service}`,
@@ -4763,6 +4787,7 @@ export const en = {
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
   "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
   "db.restored.noReaders": (name: string) => `No service reads ${name}.`,
+  "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 
   // Usage and history
@@ -5269,6 +5294,8 @@ export const en = {
     "Add a passkey from your account instead, or ask another admin.",
   "sentence.members.removeSelf": () => "You can't remove yourself",
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
+  "sentence.members.notAllRead": (p: P) =>
+    `Couldn't read everything ${p.name} can sign in with, so nothing was removed`,
   "sentence.members.olderLink": (p: P) =>
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
@@ -6376,6 +6403,8 @@ export const en = {
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
+  "preview.loss.container": (name: string, paths: string) =>
+    `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
   "preview.loss.statefulSet": (name: string, claim: string) =>
     `${name} deletes the disks it made from ${claim}, with their data.`,
   "preview.removals": "Settings this removes",
@@ -6615,6 +6644,15 @@ export const en = {
   "sentence.files.tooLong": (p: P) => `The container is still working on ${p.path}.`,
   "sentence.files.tooLong.fix": () =>
     "It goes on in the container. Refresh the folder in a while to see the result.",
+  "sentence.files.stillWriting": (p: P) => `${p.path} isn't replaced yet.`,
+  "sentence.files.stillWriting.fix": (p: P) =>
+    `The container is still writing the new one to ${p.left}. Once it's complete, delete the old one and rename the new one.`,
+  "sentence.files.left": (p: P) => `Couldn't finish replacing ${p.path}.`,
+  "sentence.files.left.fix": (p: P) =>
+    `Some files are still at ${p.left}. The container said: ${p.message}`,
+  "sentence.files.changed": (p: P) => `${p.path} changed during the move.`,
+  "sentence.files.changed.fix": (p: P) =>
+    `What is there now was left alone. The version that was moved is at ${p.to}.`,
   // files:end
 }
 

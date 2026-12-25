@@ -268,7 +268,7 @@ Zeabur OSS writes these objects with the admin's own permissions:
 | Object | Contents |
 |---|---|
 | `ServiceAccount <name>` in the `zeabur-api-tokens` namespace | Labels `zeabur.com/api-token: <name>` and `app.kubernetes.io/managed-by: zeabur`. Annotations record who created it and when the latest token expires |
-| `RoleBinding zeabur-api-token-<name>` in each project | Binds `zeabur-project-developer` or `zeabur-project-viewer` to the ServiceAccount |
+| `RoleBinding zeabur-api-token-<name>:<role>` in each project | Binds `zeabur-project-developer` or `zeabur-project-viewer` to the ServiceAccount |
 | `ClusterRoleBinding zeabur-api-token-<name>` | Binds `zeabur-member`, like a member's |
 
 The token itself comes from a TokenRequest for the ServiceAccount. Zeabur OSS doesn't store it in a secret or anywhere else. Deleting the token deletes its bindings and the ServiceAccount.

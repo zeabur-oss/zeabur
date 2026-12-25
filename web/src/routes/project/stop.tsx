@@ -48,8 +48,10 @@ function PauseRow({ project }: { project: string }) {
           t(view?.routes.length ? "pauseAll.stopsDomains" : "pauseAll.stops", pausable.length),
         ],
         action: t("projectSettings.pauseAll"),
-        rows: [
-          { title: t("pauseAll.keeps"), hint: t("pauseAll.keepsHint") },
+        rows: ({ dataLoss }) => [
+          ...(dataLoss.length === 0
+            ? [{ title: t("pauseAll.keeps"), hint: t("pauseAll.keepsHint") }]
+            : []),
           ...(scheduled.length > 0
             ? [
                 {

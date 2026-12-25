@@ -268,7 +268,7 @@ Zeabur 开源版用管理员自己的权限写入这些对象：
 | 对象 | 内容 |
 |---|---|
 | `zeabur-api-tokens` Namespace 中的 `ServiceAccount <name>` | 标签 `zeabur.com/api-token: <name>` 和 `app.kubernetes.io/managed-by: zeabur`。annotation 记录创建者，以及最新令牌的过期时间 |
-| 各项目中的 `RoleBinding zeabur-api-token-<name>` | 将 `zeabur-project-developer` 或 `zeabur-project-viewer` 绑定给该 ServiceAccount |
+| 各项目中的 `RoleBinding zeabur-api-token-<name>:<role>` | 将 `zeabur-project-developer` 或 `zeabur-project-viewer` 绑定给该 ServiceAccount |
 | `ClusterRoleBinding zeabur-api-token-<name>` | 和成员一样绑定 `zeabur-member` |
 
 令牌本身来自对该 ServiceAccount 的 TokenRequest，Zeabur 开源版不会存进 Secret 或其他地方。删除令牌会删除对应的 binding 和 ServiceAccount。

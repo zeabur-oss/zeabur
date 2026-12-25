@@ -20,7 +20,8 @@ pub use diagnose::{
     Namespace, Owner, RECENT, diagnose, failed_job_owners, missing_claim, refused_port, shortage,
 };
 pub use durability::{
-    DATABASE_WITHOUT_OPERATOR, EphemeralData, OPERATORS, Operator, databases_without_operator,
+    DATABASE_WITHOUT_OPERATOR, EphemeralData, OPERATORS, Operator, data_in_container,
+    databases_without_operator,
 };
 pub use event::Event;
 pub use problem::{

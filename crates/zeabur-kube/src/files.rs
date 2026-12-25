@@ -301,6 +301,14 @@ pub enum FileError {
     /// The command still runs after the time Zeabur waits for it.
     #[error("still running after {} seconds", .0.as_secs())]
     TooLong(Duration),
+    /// A replacement did not end, and `at` may hold files that belong elsewhere.
+    #[error("{error}")]
+    Left {
+        /// Why it did not end.
+        error: Box<Self>,
+        /// Where to look for them.
+        at: Vec<FilePath>,
+    },
     /// The stream did not carry what the command writes.
     #[error("unexpected output: {0}")]
     Protocol(String),
@@ -1164,6 +1172,7 @@ pub async fn resolve(target: Target<'_>, path: &FilePath) -> Result<FilePath, Fi
             | FileError::NotAFile(_)
             | FileError::TooLarge { .. }
             | FileError::TooLong(_)
+            | FileError::Left { .. }
             | FileError::Protocol(_) => e,
         })?;
     let text = String::from_utf8_lossy(&output);
@@ -1506,13 +1515,14 @@ pub enum Transfer {
     Copy,
 }
 
-/// Moves or copies `from` to `to`. What is at `to` is refused, or replaced with `replace`: it is
-/// put aside first, so it is back in its place when the command fails.
+/// Moves or copies `from` to `to`. What is at `to` is refused, or replaced with `replace`: it
+/// stays until all of `from` is beside it.
 ///
 /// # Errors
 ///
 /// When `to` exists and is not to be replaced, `from` does not exist, the command fails, or it
-/// still runs after `MOVE_TIME` ([`FileError::TooLong`]).
+/// still runs after `MOVE_TIME` ([`FileError::TooLong`]). [`FileError::Left`] names the files a
+/// replacement left beside `to`.
 pub async fn transfer(
     target: Target<'_>,
     how: Transfer,
@@ -1520,10 +1530,6 @@ pub async fn transfer(
     to: &FilePath,
     replace: bool,
 ) -> Result<(), FileError> {
-    let command = match how {
-        Transfer::Move => rename_command(from, to),
-        Transfer::Copy => copy_command(from, to),
-    };
     let taken = stat(target, to).await?.is_some();
     if taken && !replace {
         return Err(FileError::Failed {
@@ -1537,30 +1543,77 @@ pub async fn transfer(
             message: format!("{from}: No such file or directory"),
         });
     }
-    let aside = if taken {
-        let aside = beside(to, "replaced")?;
-        succeed(target, &rename_command(to, &aside), 0).await?;
-        Some(aside)
+    if !taken {
+        return put(target, how, from, to).await;
+    }
+    let new = beside(to, "new")?;
+    let old = beside(to, "replaced")?;
+    let replaced = async {
+        put(target, how, from, &new).await?;
+        succeed(target, &rename_command(to, &old), 0).await?;
+        succeed(target, &rename_command(&new, to), 0).await?;
+        remove(target, &old).await
+    };
+    let error = match replaced.await {
+        Ok(()) => return Ok(()),
+        // The container still writes `new`, and `to` is as it was.
+        Err(error @ FileError::TooLong(_)) => {
+            return Err(FileError::Left {
+                error: Box::new(error),
+                at: vec![new],
+            });
+        }
+        Err(error) => error,
+    };
+    // The command's own error says more than a failed clean-up.
+    match how {
+        Transfer::Copy => {
+            let _cleaned = remove(target, &new).await;
+        }
+        Transfer::Move => {
+            if matches!(stat(target, from).await, Ok(None)) {
+                let _back = put(target, how, &new, from).await;
+            }
+        }
+    }
+    if matches!(stat(target, to).await, Ok(None)) {
+        let _back = succeed(target, &rename_command(&old, to), 0).await;
+    }
+    let mut at = Vec::new();
+    for path in [new, old] {
+        if !matches!(stat(target, &path).await, Ok(None)) {
+            at.push(path);
+        }
+    }
+    Err(if at.is_empty() {
+        error
     } else {
-        None
+        FileError::Left {
+            error: Box::new(error),
+            at,
+        }
+    })
+}
+
+/// Moves or copies `from` to `to`, where nothing is.
+async fn put(
+    target: Target<'_>,
+    how: Transfer,
+    from: &FilePath,
+    to: &FilePath,
+) -> Result<(), FileError> {
+    let command = match how {
+        Transfer::Move => rename_command(from, to),
+        Transfer::Copy => copy_command(from, to),
     };
     let done = tokio::time::timeout(MOVE_TIME, succeed(target, &command, 0))
         .await
         .unwrap_or(Err(FileError::TooLong(MOVE_TIME)));
-    match (&done, aside) {
-        (Ok(_), Some(aside)) => remove(target, &aside).await?,
-        (Ok(_), None) | (Err(FileError::TooLong(_)), _) => {}
-        (Err(_), aside) => {
-            // The command's own error says more than a failed clean-up. A move between file
-            // systems can fail after it has copied everything and deleted a part of `from`, so
-            // what a move left at `to` stays.
-            if how == Transfer::Copy {
-                let _cleaned = remove(target, to).await;
-            }
-            if let (Some(aside), Ok(None)) = (aside, stat(target, to).await) {
-                let _back = succeed(target, &rename_command(&aside, to), 0).await;
-            }
-        }
+    let failed = |error: &FileError| !matches!(error, FileError::TooLong(_));
+    // A move between file systems can fail after it has copied everything and deleted a part of
+    // `from`, so what a move left at `to` stays.
+    if how == Transfer::Copy && done.as_ref().is_err_and(failed) {
+        let _cleaned = remove(target, to).await;
     }
     done.map(drop)
 }

@@ -1,4 +1,5 @@
 import { expect, test } from "../fixtures"
+import { changeMember } from "./change-member"
 
 test.beforeEach(async ({ page }) => {
   // The demo's time: later, every link in it has expired.
@@ -15,6 +16,23 @@ test("someone who has not joined is listed once, with the state of their link", 
   await expect(dan).toContainText("Sign-in not set up")
   await expect(dan).toContainText("Link expires")
   await expect(main).toContainText("Frank Wu can't sign in yet and has no working link")
+})
+
+test("the review of all access names a project that another admin gave meanwhile", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Bob Chen" }).click()
+  const bob = page.getByRole("dialog", { name: "Bob Chen" })
+  await bob.getByRole("combobox", { name: "Role in shop" }).click()
+  await page.getByRole("option", { name: "Viewer" }).click()
+  await changeMember(page.request, {
+    op: "project",
+    username: "bob",
+    project: "lab",
+    role: "viewer",
+  })
+  await bob.getByRole("button", { name: "Review changes" }).click()
+  await expect(bob).toContainText("Bob Chen loses access to lab")
 })
 
 test("a role changes in the drawer and is reviewed there", async ({ page }) => {

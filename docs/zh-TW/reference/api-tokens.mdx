@@ -268,7 +268,7 @@ Zeabur 開源版用管理員自己的權限寫入這些物件：
 | 物件 | 內容 |
 |---|---|
 | `zeabur-api-tokens` Namespace 中的 `ServiceAccount <name>` | 標籤 `zeabur.com/api-token: <name>` 和 `app.kubernetes.io/managed-by: zeabur`。annotation 記錄誰建立的，以及最新權杖什麼時候到期 |
-| 各專案中的 `RoleBinding zeabur-api-token-<name>` | 綁定 `zeabur-project-developer` 或 `zeabur-project-viewer` 給該 ServiceAccount |
+| 各專案中的 `RoleBinding zeabur-api-token-<name>:<role>` | 綁定 `zeabur-project-developer` 或 `zeabur-project-viewer` 給該 ServiceAccount |
 | `ClusterRoleBinding zeabur-api-token-<name>` | 跟成員一樣綁定 `zeabur-member` |
 
 權杖本身來自對該 ServiceAccount 的 TokenRequest，Zeabur 開源版不會存進 Secret 或其他地方。刪除權杖會刪掉對應的 binding 和 ServiceAccount。

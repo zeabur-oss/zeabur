@@ -236,6 +236,67 @@ mod tests {
         assert_eq!(body["schedule"], "data-backup");
     }
 
+    /// The claim's row in the project's backups.
+    async fn coverage(cluster: &MemoryCluster) -> Value {
+        let (status, body) =
+            send(&app(cluster), "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["target"] == json!({"kind": "volume", "name": "data"}))
+            .unwrap_or_else(|| panic!("no row of data in {body}"))
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn a_claim_is_restorable_only_to_a_snapshot_that_is_there() {
+        let endpoint = "http://seaweedfs:8333";
+        let backup = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "data-backup-1", "namespace": "shop"},
+            "spec": {"backend": {"s3": {"endpoint": endpoint, "bucket": "backups/shop/data"}}},
+            "status": {"conditions": [{"type": "Completed", "status": "True", "reason": "Succeeded",
+                "message": "", "lastTransitionTime": "2026-10-26T03:01:00Z"}]}
+        }));
+        let snapshot = snapshot(
+            "aaaaaaaa1111",
+            "2026-10-25T03:00:00Z",
+            &format!("s3:{endpoint}/backups/shop/data"),
+            "/data/data",
+        );
+        let cluster = |dynamic: Vec<DynamicObject>| {
+            let cluster = k8up(dynamic);
+            cluster.update(|s| {
+                let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+                claims[0].metadata.annotations =
+                    Some([("k8up.io/backup".to_owned(), "true".to_owned())].into());
+                claims[0].metadata.labels =
+                    Some([("zeabur.com/backup-volume".to_owned(), "data".to_owned())].into());
+            });
+            cluster
+        };
+        let without = coverage(&cluster(vec![schedule(endpoint), backup.clone()])).await;
+        assert_eq!(without["backedUp"], true, "{without}");
+        assert_eq!(without["restorableTo"], Value::Null, "{without}");
+
+        let all = cluster(vec![schedule(endpoint), backup, snapshot]);
+        let found = coverage(&all).await;
+        assert_eq!(found["restorableTo"], "2026-10-25T03:00:00Z", "{found}");
+        assert_eq!(found["state"], "ok", "{found}");
+
+        all.update(|s| {
+            s.forbidden_resources.insert("snapshots.k8up.io".to_owned());
+            s.forbidden_in_namespaces
+                .insert("snapshots.k8up.io".to_owned());
+        });
+        let refused = coverage(&all).await;
+        assert_eq!(refused["restorableTo"], Value::Null, "{refused}");
+        assert_eq!(refused["state"], "unknown", "{refused}");
+        assert_eq!(refused["errors"][0]["reason"], "Forbidden", "{refused}");
+    }
+
     fn with_snapshot() -> MemoryCluster {
         let endpoint = "http://seaweedfs:8333";
         k8up(vec![
@@ -306,21 +367,59 @@ mod tests {
         assert_eq!(restore["spec"].get("delete"), None);
     }
 
-    #[tokio::test]
-    async fn a_restore_into_the_claim_stops_the_workload_and_notes_its_replicas() {
+    /// `web` with `replicas`, mounting the claim.
+    fn mounting(replicas: i32) -> MemoryCluster {
         let cluster = with_snapshot();
-        let (status, body) = draft(
+        cluster.update(|s| {
+            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let spec = web.spec.as_mut().unwrap();
+            spec.replicas = Some(replicas);
+            spec.template.spec.as_mut().unwrap().volumes =
+                serde_json::from_value(volumes("data")).unwrap();
+        });
+        cluster
+    }
+
+    fn volumes(claim: &str) -> Value {
+        json!([{"name": "data", "persistentVolumeClaim": {"claimName": claim}}])
+    }
+
+    fn add_pod(cluster: &MemoryCluster, metadata: &Value, phase: &str) {
+        let pod = json!({
+            "metadata": metadata,
+            "spec": {"containers": [{"name": "app", "image": "web"}], "volumes": volumes("data")},
+            "status": {"phase": phase}
+        });
+        cluster.update(|s| {
+            let pods = &mut s.objects.get_mut("shop").unwrap().pods;
+            pods.push(serde_json::from_value(pod).unwrap());
+        });
+    }
+
+    /// The plan of a restore into the claim itself, and what the claim's users are said to be.
+    async fn in_place(cluster: &MemoryCluster) -> (StatusCode, Value, Value) {
+        let form = json!({"snapshot": "aaaaaaaa1111", "into": {"type": "claim", "replicas": 3}});
+        let (status, body) = draft(cluster, &form).await;
+        let url = "/api/v1/projects/shop/volumes/data/users";
+        let (read, users) = send(&app(cluster), "GET", url, None).await;
+        assert_eq!(read, StatusCode::OK, "{users}");
+        (status, body, users)
+    }
+
+    #[tokio::test]
+    async fn a_restore_into_an_unused_claim_is_the_restore_alone_and_notes_the_replicas() {
+        let cluster = mounting(0);
+        add_pod(
             &cluster,
-            &json!({"snapshot": "aaaaaaaa1111",
-                    "into": {"type": "claim", "workload": {"kind": "Deployment", "name": "web"}}}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(
-            body["changes"][0],
-            json!({"op": "scale", "workload": {"kind": "Deployment", "name": "web"}, "replicas": 0})
+            &json!({"name": "ended", "namespace": "shop"}),
+            "Succeeded",
         );
-        let restore = &body["changes"][1]["object"];
+        let (status, body, users) = in_place(&cluster).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(users, json!({"items": [], "errors": []}));
+        assert_eq!(body["changes"].as_array().unwrap().len(), 1, "{body}");
+        let restore = &body["changes"][0]["object"];
+        assert_eq!(restore["kind"], "Restore");
         assert_eq!(
             restore["metadata"]["annotations"]["zeabur.com/replicas"],
             "3"
@@ -338,33 +437,97 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_claim_another_running_service_uses_is_not_cleared() {
-        let cluster = with_snapshot();
-        let other = |replicas: i32| {
-            cluster.update(|s| {
-                s.objects.get_mut("shop").unwrap().deployments.truncate(1);
-                s.objects.get_mut("shop").unwrap().deployments.push(
-                    serde_json::from_value(json!({
-                        "metadata": {"name": "worker", "namespace": "shop"},
-                        "spec": {"replicas": replicas, "selector": {"matchLabels": {"app": "worker"}},
-                                 "template": {"metadata": {"labels": {"app": "worker"}},
-                                              "spec": {"containers": [{"name": "app", "image": "w"}],
-                                                       "volumes": [{"name": "data",
-                                                                    "persistentVolumeClaim": {"claimName": "data"}}]}}}
-                    }))
-                    .unwrap(),
-                );
-            });
-        };
-        let form = json!({"snapshot": "aaaaaaaa1111",
-                          "into": {"type": "claim", "workload": {"kind": "Deployment", "name": "web"}}});
-        other(1);
-        let (status, body) = draft(&cluster, &form).await;
+    async fn a_claim_whose_service_runs_or_still_ends_is_not_restored_in_place() {
+        let (status, body, users) = in_place(&mounting(2)).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert!(body["detail"].as_str().unwrap().contains("worker"));
-        other(0);
-        let (status, body) = draft(&cluster, &form).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["detail"].as_str().unwrap().contains("web"), "{body}");
+        assert_eq!(
+            users["items"],
+            json!([{"kind": "Deployment", "name": "web", "replicas": 2}])
+        );
+
+        // Scaled to zero, and its last pod still has the claim mounted.
+        let stopped = mounting(0);
+        stopped.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.deployments[0].metadata.uid = Some("u-web".to_owned());
+            let set = json!({"metadata": {
+                "name": "web-1", "namespace": "shop", "uid": "u-web-1", "ownerReferences": [
+                    {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web",
+                     "uid": "u-web", "controller": true}]
+            }});
+            s.replica_sets.insert(
+                "shop".to_owned(),
+                vec![serde_json::from_value(set).unwrap()],
+            );
+        });
+        add_pod(
+            &stopped,
+            &json!({"name": "web-1-x", "namespace": "shop",
+                    "deletionTimestamp": "2026-10-24T03:00:00Z",
+                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                        "name": "web-1", "uid": "u-web-1", "controller": true}]}),
+            "Running",
+        );
+        let (status, body, users) = in_place(&stopped).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(
+            users["items"],
+            json!([{"kind": "Deployment", "name": "web", "replicas": 0}])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_claim_a_pod_of_no_service_or_a_stateful_sets_template_mounts_is_not_restored_in_place()
+     {
+        let cluster = mounting(0);
+        add_pod(
+            &cluster,
+            &json!({"name": "shell", "namespace": "shop"}),
+            "Running",
+        );
+        let (status, body, users) = in_place(&cluster).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(users["items"], json!([{"kind": "Pod", "name": "shell"}]));
+
+        // Its pods are about to start: none is there yet.
+        let cluster = with_snapshot();
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let mut claim = objects.persistent_volume_claims[0].clone();
+            claim.metadata.name = Some("files-db-0".to_owned());
+            objects.persistent_volume_claims.push(claim);
+            objects.stateful_sets = vec![
+                serde_json::from_value(json!({
+                    "metadata": {"name": "db", "namespace": "shop"},
+                    "spec": {"replicas": 1, "serviceName": "db",
+                             "selector": {"matchLabels": {"app": "db"}},
+                             "template": {"spec": {"containers": [{"name": "db", "image": "db"}]}},
+                             "volumeClaimTemplates": [{"metadata": {"name": "files"}, "spec": {}}]}
+                }))
+                .unwrap(),
+            ];
+        });
+        let url = "/api/v1/projects/shop/volumes/files-db-0/users";
+        let (_, users) = send(&app(&cluster), "GET", url, None).await;
+        assert_eq!(
+            users["items"],
+            json!([{"kind": "StatefulSet", "name": "db", "replicas": 1}])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_claim_whose_users_cannot_all_be_read_is_not_restored_in_place() {
+        for refused in ["pods", "statefulsets.apps"] {
+            let cluster = mounting(0);
+            cluster.update(|s| {
+                s.forbidden_resources.insert(refused.to_owned());
+                s.forbidden_in_namespaces.insert(refused.to_owned());
+            });
+            let (status, body, users) = in_place(&cluster).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{refused}: {body}");
+            assert_eq!(users["errors"][0]["reason"], "Forbidden", "{users}");
+        }
     }
 
     #[tokio::test]

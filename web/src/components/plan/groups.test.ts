@@ -222,6 +222,20 @@ group("outcomeGroups", () => {
     expect(groups[1]?.rows[0]?.effect).toBe(undefined)
   })
 
+  test("a disk that goes when its service scales down is not said to stay", () => {
+    const db: Schemas.WorkloadRef = { kind: "StatefulSet", name: "db" }
+    const effect = (dataLoss: Schemas.DataLoss[]) =>
+      outcomeGroups(
+        t,
+        [{ op: "scale", workload: db, replicas: 0 }],
+        plan({ preview: preview({ dataLoss }) }),
+        pods({}),
+        () => ["/data"],
+      )[0]?.rows[0]?.effect
+    expect(effect([])).toBe("plan.effect.dataStays")
+    expect(effect([{ kind: "claimsOfStatefulSet", workload: db, claim: "data" }])).toBe(undefined)
+  })
+
   test("pausing every service stops them all", () => {
     const groups = outcomeGroups(
       t,
