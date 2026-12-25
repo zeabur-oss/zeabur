@@ -27,13 +27,8 @@ export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
         <h3 className="type-body font-medium text-main">{t("components.steps")}</h3>
         <Sheet>
           <ol className="divide-y divide-v2-border">
-            {plan.steps.map((step, i) => (
-              <Step
-                // A removal can write a release again first and delete it last.
-                key={`${i}/${step.component}/${step.release}`}
-                step={step}
-                removal={plan.action === "remove"}
-              />
+            {plan.steps.map((step) => (
+              <Step key={step.id} step={step} removal={plan.action === "remove"} />
             ))}
           </ol>
         </Sheet>
@@ -70,6 +65,7 @@ function Step({ step, removal }: { step: Schemas.ComponentStep; removal: boolean
       {step.message ? (
         <p className="type-meta text-pretty break-words text-destructive">{step.message}</p>
       ) : null}
+      <WaitsFor awaited={step.waitsFor} />
       {step.chart ? <ChartState chart={step.chart} /> : null}
       <ul className="flex flex-col gap-1 text-secondary">
         {step.writes.map((write) => (
@@ -82,6 +78,14 @@ function Step({ step, removal }: { step: Schemas.ComponentStep; removal: boolean
       </ul>
     </li>
   )
+}
+
+/** The object that a step or check in progress waits for. */
+function WaitsFor({ awaited }: { awaited?: Schemas.Awaited | null }) {
+  const t = useT()
+  if (!awaited) return null
+  const what = [kindName(t, awaited.kind), awaited.name].filter(Boolean).join(" ")
+  return <p className="type-meta break-words text-secondary">{t("components.waitsFor", what)}</p>
 }
 
 function StepWrite({ write, removal }: { write: Schemas.ObjectWrite; removal: boolean }) {
@@ -208,6 +212,7 @@ function Check({ check }: { check: Schemas.ComponentCheck }) {
           {check.message}
         </p>
       ) : null}
+      <WaitsFor awaited={check.waitsFor} />
       {late || check.state === "failed" ? (
         <p className="type-meta text-pretty text-secondary">{check.advice}</p>
       ) : null}

@@ -1794,6 +1794,7 @@ export const en = {
   "components.state.waiting": "In progress",
   "components.state.ready": "Ready",
   "components.state.failed": "Failed",
+  "components.waitsFor": (what: string) => `Waiting for ${what}`,
   "components.chart.failure.imagePull": "The installer could not pull its image",
   "components.chart.failure.fieldConflict":
     "Another tool manages a field the installer needs to change",

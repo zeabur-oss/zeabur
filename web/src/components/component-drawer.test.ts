@@ -99,6 +99,7 @@ function failedInstall(deployedOutside: boolean) {
     componentPlan({
       steps: [
         {
+          id: "velero/velero",
           component: "velero",
           release: "velero",
           state: "failed",
@@ -133,11 +134,21 @@ describe("The drawer", () => {
   test("shows the steps of a running install and that it can be closed", () => {
     ended(
       componentPlan({
-        steps: [{ component: "velero", release: "velero", state: "waiting", writes: [] }],
+        steps: [
+          {
+            id: "velero/velero",
+            component: "velero",
+            release: "velero",
+            state: "waiting",
+            waitsFor: { kind: "Job", namespace: "kube-system", name: "helm-install-velero" },
+            writes: [],
+          },
+        ],
       }),
       true,
     )
     const markup = render()
+    expect(markup).toContain("Waiting for Job helm-install-velero")
     expect(markup).toContain("Steps")
     expect(markup).toContain("You can close this")
     expect(markup).not.toContain("Remove")

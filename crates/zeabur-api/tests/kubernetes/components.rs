@@ -53,12 +53,12 @@ async fn administrator() -> Sandbox {
     sandbox
 }
 
-async fn call(app: &Router, verb: &str, action: &str, version: &str) -> (StatusCode, Value) {
+async fn call(app: &Router, verb: &str, request: &Value) -> (StatusCode, Value) {
     send(
         app,
         "POST",
         &format!("/api/v1/cluster/components/cert-manager/{verb}"),
-        Some(&json!({"action": action, "catalogVersion": version})),
+        Some(request),
     )
     .await
 }
@@ -67,17 +67,29 @@ async fn call(app: &Router, verb: &str, action: &str, version: &str) -> (StatusC
 async fn apply_all(app: &Router, action: &str) -> Value {
     let started = Instant::now();
     // The ClusterRoleBinding takes a moment to take effect.
-    let (mut status, mut plan) = call(app, "plan", action, "").await;
+    let request = json!({"action": action});
+    let (mut status, mut plan) = call(app, "plan", &request).await;
     while status == StatusCode::FORBIDDEN && started.elapsed() < Duration::from_secs(30) {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        (status, plan) = call(app, "plan", action, "").await;
+        (status, plan) = call(app, "plan", &request).await;
     }
     assert_eq!(status, StatusCode::OK, "{plan}");
-    let version = plan["catalogVersion"].as_str().unwrap().to_owned();
     loop {
-        let (status, applied) = call(app, "apply", action, &version).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        let plan = &applied["plan"];
+        let steps = plan["steps"].as_array().unwrap();
+        if let Some(next) = steps.iter().find(|s| s["id"] == plan["next"]) {
+            let apply = json!({
+                "action": action,
+                "catalogVersion": plan["catalogVersion"],
+                "step": {"id": next["id"], "writes": next["writes"]},
+            });
+            let (status, applied) = call(app, "apply", &apply).await;
+            assert_eq!(status, StatusCode::OK, "{applied}");
+            plan = applied["plan"].clone();
+        } else {
+            let (status, read) = call(app, "plan", &request).await;
+            assert_eq!(status, StatusCode::OK, "{read}");
+            plan = read;
+        }
         let failed = plan["steps"]
             .as_array()
             .unwrap()
@@ -85,7 +97,7 @@ async fn apply_all(app: &Router, action: &str) -> Value {
             .any(|s| s["state"] == "failed");
         assert!(!failed, "{plan}");
         if plan["done"] == true {
-            return plan.clone();
+            return plan;
         }
         assert!(started.elapsed() < WAIT, "not done in time: {plan}");
         tokio::time::sleep(Duration::from_secs(5)).await;

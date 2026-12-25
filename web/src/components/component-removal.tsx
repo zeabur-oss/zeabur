@@ -54,7 +54,7 @@ export function RemovalDialog({
   const conflicts = plan ? conflictsOf(plan) : []
   const remove = () => {
     if (!plan) return
-    startInstall({ id, name, action: "remove", values: {}, takeOver }, plan.catalogVersion)
+    startInstall({ id, name, action: "remove", values: {}, takeOver }, plan)
     onStart()
   }
   return (

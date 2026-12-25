@@ -135,7 +135,7 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
     onSuccess: (next, request) => {
       setChecked({ plan: next, takeOver: request.takeOver })
       if (!needsDecision(next, plan))
-        startInstall({ id, name, action: "install", ...request }, next.catalogVersion)
+        startInstall({ id, name, action: "install", ...request }, next)
     },
   })
   /** Plans with the values as they are, and starts when the plan asks for nothing new. */
