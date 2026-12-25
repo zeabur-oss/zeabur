@@ -9,6 +9,9 @@
 //! - **A deletion whose object is gone.** What went with it can no longer be found from it: a
 //!   Deployment that is gone selects no Service. The plan then deletes the other objects that the
 //!   stopped plan was to delete, each only while it has the same `uid` and nothing else uses it.
+//! - **A change that cannot be planned twice.** A hostname that is renamed is no longer there to
+//!   rename. Such a change counts as done when every other object of the stopped plan is planned
+//!   ([`made_before`], [`all_planned`]). Otherwise its refusal stands.
 
 use std::collections::BTreeSet;
 
@@ -71,6 +74,25 @@ impl ResumedObject {
 /// The deletions of `resume` that are still to do.
 pub fn left_deletions(resume: &[ResumedObject]) -> impl Iterator<Item = &ResumedObject> {
     resume.iter().filter(|o| o.deletes && !o.done)
+}
+
+/// Whether `refusal` of `change` can mean that the stopped apply already made it. A refused
+/// deletion never does: its checks are what protects the object.
+pub(crate) fn made_before(resume: &[ResumedObject], change: &Change, refusal: &PlanError) -> bool {
+    matches!(refusal.kind, ErrorKind::Conflict | ErrorKind::NotFound)
+        && !matches!(
+            change,
+            Change::Delete { .. } | Change::DeleteProject | Change::ForceDeleteProject
+        )
+        && resume.iter().any(|o| o.done && !o.deletes)
+}
+
+/// Whether `plan` has every creation and change of `resume` that is still to do.
+pub(crate) fn all_planned(plan: &Plan, resume: &[ResumedObject]) -> bool {
+    resume
+        .iter()
+        .filter(|o| !o.deletes && !o.done)
+        .all(|o| plan.objects.iter().any(|p| p.target == o.target))
 }
 
 /// Takes the deletions `resume` says are done out of `plan`, with what its warnings say of them.
@@ -166,7 +188,8 @@ impl Planner<'_> {
     }
 
     /// What uses `target` and does not go: the workloads, but those of an object of `gone`,
-    /// which its garbage collection has not reached yet, and the pods of no workload.
+    /// which its garbage collection has not reached yet, and the pods of no workload or of one
+    /// that cannot be told.
     fn other_users(&self, target: &Target, gone: &[String]) -> (Vec<WorkloadRef>, Vec<String>) {
         let object = LocalObjectRef::new(group_of(&target.api_version), &target.kind, &target.name);
         let goes = |workload: &WorkloadRef| {
@@ -187,11 +210,11 @@ impl Planner<'_> {
                 Controller::Workload(workload) => {
                     workloads.insert(workload.clone());
                 }
-                Controller::NoWorkload => {
+                // A pod of what is gone, until the garbage collector deletes it.
+                Controller::Absent(uid) if gone.contains(uid) => {}
+                Controller::NoWorkload | Controller::Absent(_) | Controller::Unresolved => {
                     pods.insert(used.pod.clone());
                 }
-                // A pod of what is gone, until the garbage collector deletes it.
-                Controller::Unresolved => {}
             }
         }
         workloads.retain(|w| !goes(w));

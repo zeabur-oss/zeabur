@@ -12,7 +12,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, WriteBody};
+    use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
     use crate::common::{app, apply_body, send};
     use crate::support::TestApi;
@@ -194,7 +194,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
         cluster.update(|s| {
-            s.served.push(zeabur_kube::ServedResource::readable(
+            s.served.push(ServedResource::readable(
                 "builder.zeabur.com",
                 "v1alpha1",
                 "builds",
@@ -371,17 +371,11 @@ mod tests {
     async fn a_create_at_another_served_version_applies() {
         let cluster = cluster();
         cluster.update(|s| {
-            s.served.push(zeabur_kube::ServedResource {
+            s.served.push(ServedResource {
                 verbs: ["create", "get", "list", "patch"]
                     .map(str::to_owned)
                     .to_vec(),
-                ..zeabur_kube::ServedResource::readable(
-                    "example.com",
-                    "v1",
-                    "widgets",
-                    "Widget",
-                    true,
-                )
+                ..ServedResource::readable("example.com", "v1", "widgets", "Widget", true)
             });
         });
         let app = app(&cluster);
@@ -406,7 +400,7 @@ mod tests {
         let cluster = cluster();
         // A cluster-scoped kind of another group that is also called Namespace.
         cluster.update(|s| {
-            s.served.push(zeabur_kube::ServedResource::readable(
+            s.served.push(ServedResource::readable(
                 "example.com",
                 "v1",
                 "namespaces",
@@ -900,7 +894,7 @@ mod tests {
     async fn a_public_port_behind_an_isolating_policy_is_warned_about() {
         let cluster = cluster();
         cluster.update(|s| {
-            s.served.push(zeabur_kube::ServedResource::readable(
+            s.served.push(ServedResource::readable(
                 "networking.k8s.io",
                 "v1",
                 "networkpolicies",
@@ -999,7 +993,7 @@ mod tests {
     async fn a_created_policy_is_undone_by_deleting_the_version_it_was_created_at() {
         let cluster = cluster();
         cluster.update(|s| {
-            s.served.push(zeabur_kube::ServedResource::readable(
+            s.served.push(ServedResource::readable(
                 "networking.k8s.io",
                 "v1",
                 "networkpolicies",
@@ -1125,7 +1119,7 @@ mod tests {
 
     fn with_mongodb(cluster: &MemoryCluster, finalizers: &Value) {
         cluster.update(|s| {
-            s.served.push(zeabur_kube::ServedResource::readable(
+            s.served.push(ServedResource::readable(
                 "psmdb.percona.com",
                 "v1",
                 "perconaservermongodbs",
@@ -1296,7 +1290,7 @@ mod tests {
                 ),
                 ("k8s.mariadb.com", "v1alpha1", "backups", "Backup"),
             ] {
-                s.served.push(zeabur_kube::ServedResource::readable(
+                s.served.push(ServedResource::readable(
                     group, version, resource, kind, true,
                 ));
             }
@@ -1686,6 +1680,128 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{applied}");
             assert_eq!(deleted_names(&cluster), ["flags"]);
         }
+    }
+
+    /// Given web gone with a pod of it still there, when what is left is planned, then flags is
+    /// deleted while the pod's ReplicaSet leads to web, and stays when that cannot be read.
+    #[tokio::test]
+    async fn only_a_pod_known_to_be_of_the_deleted_service_does_not_keep_what_it_used() {
+        for read in [true, false] {
+            let cluster = cluster();
+            with_flags(&cluster);
+            let app = app(&cluster);
+            let request = delete_web_with_flags();
+            let planned = plan(&app, &request).await;
+            cluster.update(|s| {
+                let objects = s.objects.get_mut("shop").unwrap();
+                objects
+                    .deployments
+                    .retain(|d| d.metadata.name.as_deref() != Some("web"));
+                objects.pods.push(
+                    serde_json::from_value(json!({"metadata": {"name": "web-5d8f-a",
+                            "namespace": "shop",
+                            "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                                "name": "web-5d8f", "uid": "u-web-5d8f", "controller": true}]},
+                        "spec": {"containers": [{"name": "app",
+                            "envFrom": [{"configMapRef": {"name": "flags"}}]}]}}))
+                    .unwrap(),
+                );
+            });
+            if read {
+                let set = json!({"metadata": {"name": "web-5d8f", "namespace": "shop",
+                    "uid": "u-web-5d8f", "ownerReferences": [{"apiVersion": "apps/v1",
+                        "kind": "Deployment", "name": "web", "uid": "u-web",
+                        "controller": true}]}});
+                cluster.update(|s| {
+                    s.replica_sets.insert(
+                        "shop".to_owned(),
+                        vec![serde_json::from_value(set).unwrap()],
+                    );
+                });
+            }
+            let again = plan(&app, &resumed(&request, &planned, &["web"])).await;
+            if read {
+                assert_eq!(planned_names(&again), ["flags"]);
+            } else {
+                assert_eq!(planned_names(&again), Vec::<&str>::new());
+                assert_eq!(again["warnings"][0]["pods"], json!(["web-5d8f-a"]));
+            }
+        }
+    }
+
+    /// Given a domain renamed while its maintenance page is still to be deleted, when what is left
+    /// is planned, then the page is deleted. When the rename itself is not known to be done, the
+    /// plan is refused: the new name is taken.
+    #[tokio::test]
+    async fn what_a_renamed_domain_leaves_behind_is_still_deleted() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "traefik.io",
+                "v1alpha1",
+                "middlewares",
+                "Middleware",
+                true,
+            ));
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.services.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "error-pages", "namespace": "shop",
+                        "labels": {"zeabur.com/page-server": "true"}},
+                    "spec": {"ports": [{"name": "pages", "port": 8080},
+                        {"name": "maintenance", "port": 8081}]}
+                }))
+                .unwrap(),
+            );
+            objects.ingresses.clear();
+            objects.ingresses.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "site", "namespace": "shop", "uid": "u-site"},
+                    "spec": {"ingressClassName": "traefik", "rules": [{"host": "old.example.com",
+                        "http": {"paths": [{"path": "/", "pathType": "Prefix",
+                            "backend": {"service": {"name": "web", "port": {"number": 80}}}}]}}]}
+                }))
+                .unwrap(),
+            );
+        });
+        let app = app(&cluster);
+        let route = json!({"kind": "Ingress", "name": "site"});
+        crate::common::planned_and_applied(
+            &app,
+            "shop",
+            json!([{"op": "maintenance", "route": route, "hostname": "old.example.com",
+                "enabled": true}]),
+        )
+        .await;
+        let request = json!({"changes": [{"op": "renameDomain", "route": route,
+            "from": "old.example.com", "to": "new.example.com"}]});
+        let planned = plan(&app, &request).await;
+        let page: Vec<&str> = planned_names(&planned)
+            .into_iter()
+            .filter(|name| *name != "site")
+            .collect();
+        assert_eq!(page.len(), 1, "{planned}");
+        cluster.update(|s| {
+            let ingresses = &mut s.objects.get_mut("shop").unwrap().ingresses;
+            let site = ingresses
+                .iter_mut()
+                .find(|i| i.metadata.name.as_deref() == Some("site"))
+                .unwrap();
+            let rules = site.spec.as_mut().and_then(|s| s.rules.as_mut()).unwrap();
+            rules[0].host = Some("new.example.com".to_owned());
+        });
+        let again = plan(&app, &resumed(&request, &planned, &["site"])).await;
+        assert_eq!(planned_names(&again), page);
+
+        let unknown = resumed(&request, &planned, &[]);
+        let (status, problem) = post(app, "/api/v1/projects/shop/plan", &unknown).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["detail"]
+                .as_str()
+                .unwrap()
+                .contains("new.example.com")
+        );
     }
 
     /// Given web changed as asked and worker's change not sent, when what is left is planned, then

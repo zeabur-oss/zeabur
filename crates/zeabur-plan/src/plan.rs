@@ -529,7 +529,7 @@ pub fn plan_with(
     request: &PlanRequest,
     conventions: &Conventions,
 ) -> Result<Plan, PlanError> {
-    plan_of(input, request, &[], conventions)
+    plan_of(input, request, &[], &BTreeSet::new(), conventions)
 }
 
 /// The [`plan`] of what is left of `request` after an apply of it stopped: `resume` holds the
@@ -543,21 +543,48 @@ pub fn plan_left(
     request: &PlanRequest,
     resume: &[ResumedObject],
 ) -> Result<Plan, PlanError> {
-    plan_of(input, request, resume, &Conventions::ZEABUR)
+    let mut made = BTreeSet::new();
+    let mut refused = None;
+    loop {
+        let refusal = match plan_of(input, request, resume, &made, &Conventions::ZEABUR) {
+            Ok(plan) if made.is_empty() || crate::resume::all_planned(&plan, resume) => {
+                return Ok(plan);
+            }
+            Ok(_) => return Err(refused.unwrap_or_else(no_changes)),
+            Err(refusal) => refusal,
+        };
+        let change = refusal
+            .change
+            .and_then(|index| Some((index, request.changes.get(index)?)));
+        match change {
+            Some((index, change))
+                if crate::resume::made_before(resume, change, &refusal) && made.insert(index) =>
+            {
+                refused.get_or_insert(refusal);
+            }
+            _ => return Err(refused.unwrap_or(refusal)),
+        }
+    }
 }
 
+fn no_changes() -> PlanError {
+    error(
+        ErrorKind::BadRequest,
+        "no_changes",
+        "The plan has no changes.",
+    )
+}
+
+/// Plans the changes of `request`, but those of `made` (by index), which are done.
 fn plan_of(
     input: Input<'_>,
     request: &PlanRequest,
     resume: &[ResumedObject],
+    made: &BTreeSet<usize>,
     conventions: &Conventions,
 ) -> Result<Plan, PlanError> {
     if request.changes.is_empty() {
-        return Err(error(
-            ErrorKind::BadRequest,
-            "no_changes",
-            "The plan has no changes.",
-        ));
+        return Err(no_changes());
     }
     class_of(&request.changes)?;
     let mut planner = Planner {
@@ -586,6 +613,9 @@ fn plan_of(
         let Some(change) = request.changes.get(index) else {
             continue;
         };
+        if made.contains(&index) {
+            continue;
+        }
         if let Some(uid) = planner.deleted_before(change)? {
             gone.push(uid);
             continue;
@@ -595,7 +625,7 @@ fn plan_of(
             ..e
         })?;
     }
-    if !gone.is_empty() {
+    if !gone.is_empty() || !made.is_empty() {
         planner.delete_left(&gone)?;
     }
     let mut plan = planner.finish()?;
