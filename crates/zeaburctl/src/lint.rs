@@ -334,8 +334,8 @@ mod tests {
 
     use serde_json::{Value, from_value, json, to_value};
     use zeabur_api::access::SingleCluster;
+    use zeabur_kube::NamespaceObjects;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{NamespaceObjects, ServedResource};
     use zeabur_model::GapRule;
 
     use super::*;
