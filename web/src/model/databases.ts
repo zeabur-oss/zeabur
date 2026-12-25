@@ -34,6 +34,7 @@ import { type BackupTime, newTime, timeWords } from "@/lib/backup-time"
 import { fits, textProblem } from "@/model/rules"
 import { AWS_KEYS, needsKeys, type S3Target } from "@/model/s3-destinations"
 import type { Event } from "@/model/service"
+import { joinWords } from "@/lib/shell-words"
 import { unreadAsWhole } from "@/lib/status"
 
 export type Database = Schemas.Database
@@ -748,17 +749,15 @@ export function eventsOf(events: Event[], database: Database): Event[] {
   })
 }
 
-const q = (word: string) => (/^[\w./:=@-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`)
-
 /** kubectl commands for the tools terminal: the object, and a shell in the database. */
 export function commands(project: string, database: Database) {
-  const ns = q(project)
-  const name = q(database.name)
+  const ns = joinWords([project])
+  const name = joinWords([database.name])
   const resource = `${database.resource}.${databaseAddress(database).group}`
   const describe = `kubectl get ${resource} ${name} -n ${ns} -o wide`
-  const pod = q(shellPod(database))
+  const pod = joinWords([shellPod(database)])
   const container = serverContainer[database.engine]
-  const command = shellCommand(database).map(q).join(" ")
+  const command = joinWords(shellCommand(database))
   return { describe, shell: `kubectl exec -it -n ${ns} ${pod} -c ${container} -- ${command}` }
 }
 

@@ -283,6 +283,7 @@ function sentencesOf(
   return ask.changes
     .filter((change) => !(edits && grouped.has(partOf(change))))
     .map((change) => sentenceOf(t, change, podsOf, plan))
+    .filter(Boolean)
 }
 
 /** Whether the changes create objects a person wrote as YAML. */

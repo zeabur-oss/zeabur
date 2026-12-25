@@ -53,25 +53,31 @@ export const computeValid = ({ replicas, containers }: Compute) =>
   (replicas === undefined || !replicasProblem(replicas)) &&
   containers.every((c) => amountKeys.every((key) => !amountProblem(c, key)))
 
-const list = (cpu: string, memory: string) =>
-  Object.fromEntries(
-    Object.entries({ cpu: cpu.trim(), memory: memory.trim() }).filter(([, value]) => value),
-  )
+const boundOf = {
+  cpuRequest: ["requests", "cpu"],
+  memoryRequest: ["requests", "memory"],
+  cpuLimit: ["limits", "cpu"],
+  memoryLimit: ["limits", "memory"],
+} as const satisfies Record<AmountKey, unknown>
 
 export function computeChanges(
   workload: Schemas.WorkloadRef,
   before: Compute,
   after: Compute,
 ): Change[] {
-  const resources = after.containers
-    .filter((c, i) => amountKeys.some((key) => c[key].trim() !== before.containers[i]?.[key]))
-    .map((c): Change => ({
-      op: "resources",
-      workload,
-      container: c.name,
-      requests: list(c.cpuRequest, c.memoryRequest),
-      limits: list(c.cpuLimit, c.memoryLimit),
-    }))
+  const resources = after.containers.flatMap((c, i): Change[] => {
+    const edited = amountKeys.filter((key) => c[key].trim() !== before.containers[i]?.[key])
+    if (edited.length === 0) return []
+    const amounts: Record<"requests" | "limits", Record<string, string | null>> = {
+      requests: {},
+      limits: {},
+    }
+    for (const key of edited) {
+      const [bound, resource] = boundOf[key]
+      amounts[bound][resource] = c[key].trim() || null
+    }
+    return [{ op: "resources", workload, container: c.name, ...amounts }]
+  })
   return after.replicas === undefined || after.replicas === before.replicas
     ? resources
     : [{ op: "scale", workload, replicas: Number(after.replicas) }, ...resources]

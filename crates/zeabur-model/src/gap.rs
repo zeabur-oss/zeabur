@@ -141,8 +141,7 @@ pub enum Fix {
     Manual,
 }
 
-/// CPU and memory requests and limits: what the container sets, and starting values for what it
-/// does not.
+/// Starting values for the CPU and memory requests and limits that a container does not set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]

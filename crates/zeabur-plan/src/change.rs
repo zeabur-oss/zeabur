@@ -235,7 +235,7 @@ pub enum Change {
         /// Where it is mounted.
         mount_path: String,
     },
-    /// Set or remove a liveness, readiness or startup probe of a container.
+    /// Set, change or remove a liveness, readiness or startup probe of a container.
     #[serde(rename_all = "camelCase")]
     Probe {
         /// The workload.
@@ -245,7 +245,7 @@ pub enum Change {
         container: Option<String>,
         /// Which probe.
         probe: ProbeKind,
-        /// The probe; absent to remove it.
+        /// The fields to change; absent to remove the probe.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         set: Option<ProbeRequest>,
     },
@@ -364,8 +364,8 @@ pub enum Change {
         /// The replicas.
         replicas: i32,
     },
-    /// Set a container's CPU, memory and ephemeral storage requests and limits; those left out
-    /// are removed, other resources (such as GPUs) are kept.
+    /// Change a container's CPU, memory and ephemeral storage requests and limits. `null` removes
+    /// an amount, and each amount left out stays as it is.
     #[serde(rename_all = "camelCase")]
     Resources {
         /// The workload.
@@ -375,10 +375,10 @@ pub enum Change {
         container: Option<String>,
         /// Requests, by resource (`cpu`, `memory`, `ephemeral-storage`).
         #[serde(default)]
-        requests: BTreeMap<String, String>,
+        requests: BTreeMap<String, Option<String>>,
         /// Limits, the same way.
         #[serde(default)]
-        limits: BTreeMap<String, String>,
+        limits: BTreeMap<String, Option<String>>,
     },
     /// Choose the nodes a service may use. Its pods are replaced.
     Servers(ServersChange),
