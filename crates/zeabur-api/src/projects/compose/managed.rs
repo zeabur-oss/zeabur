@@ -453,16 +453,29 @@ fn literal(name: &str, value: String) -> ServiceVariable {
     }
 }
 
-/// The name of the variable beside the URL `variable`: [`beside`], with a number when the service
-/// uses that name for something else than the same password.
+/// The name of the variable beside the URL `variable`: [`beside`], or with the URL's whole name
+/// when the URL of another database has the same one. It gets a number when the service uses the
+/// name for something else than the same password.
 fn free_beside(
     variable: &ComposeVariable,
     all: &[ComposeVariable],
     main: &str,
     companion: &str,
 ) -> String {
-    let usual = beside(&variable.name, main, companion);
+    let short = beside(&variable.name, main, companion);
     let service = variable.refers.as_ref().map(|r| &r.service);
+    // `DB_URL` and `DB_URI` of two databases.
+    let shared = all.iter().any(|v| {
+        v.refers
+            .as_ref()
+            .is_some_and(|r| r.part == Part::Url && Some(&r.service) != service)
+            && beside(&v.name, main, companion) == short
+    });
+    let usual = if shared {
+        format!("{}_{companion}", variable.name)
+    } else {
+        short
+    };
     let taken = |name: &str| {
         all.iter().any(|v| {
             let same = v

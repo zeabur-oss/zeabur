@@ -211,6 +211,36 @@ services:
     );
 }
 
+/// Given two addresses whose names differ only in their end, when they lead to two databases, then
+/// each reads the Secret of its own.
+#[tokio::test]
+async fn two_databases_never_share_an_added_variable() {
+    let file = r#"
+services:
+  web:
+    image: ghcr.io/acme/web:1.4
+    environment:
+      DB_URI: postgres://acme:s3cret@db/acme?schema=shop
+      DB_URL: postgres://acme:s3cret@reports/acme?schema=all
+  db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: acme, POSTGRES_PASSWORD: s3cret}
+  reports:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: acme, POSTGRES_PASSWORD: s3cret}
+"#;
+    let changes = opened(file, &["db", "reports"], &json!({})).await.unwrap();
+    assert_eq!(
+        image(&changes, "web")["variables"],
+        json!([
+            from_secret("DB_URI_POSTGRES_URI", "db-app", "uri"),
+            {"name": "DB_URI", "expands": true, "value": "$(DB_URI_POSTGRES_URI)?schema=shop"},
+            from_secret("DB_URL_POSTGRES_URI", "reports-app", "uri"),
+            {"name": "DB_URL", "expands": true, "value": "$(DB_URL_POSTGRES_URI)?schema=all"},
+        ])
+    );
+}
+
 /// Given an empty `REDIS_PASSWORD` in the file, when an operator makes the database with a
 /// password, then the service gets that password, before the address that reads it.
 #[tokio::test]
