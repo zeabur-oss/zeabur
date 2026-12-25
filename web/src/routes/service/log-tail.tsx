@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import CaretRightIcon from "~icons/ph/caret-right"
 
+import { isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { logsQuery } from "@/api/queries"
 import { EmptyLine } from "@/components/empty-page"
@@ -74,7 +75,7 @@ function Lines({
         <LoadingRows label={t("common.loading")} rows={2} />
       </div>
     )
-  if (logs.isError)
+  if (isUnread(logs))
     return (
       <p className="flex items-center gap-2 px-4 py-3 type-body text-secondary">
         <StatusDot health="warn" />

@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { backupHoldsQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { FormField, NameField } from "@/components/form-field"
@@ -149,7 +149,7 @@ type Restoring = ReturnType<typeof useRestore>
 function ProjectOfBackup(form: Restoring) {
   const t = useT()
   const { one, choices } = form
-  if (one.isError) return <Problem error={one.error} />
+  if (isUnread(one)) return <Problem error={one.error} />
   if (one.isLoading) return <LoadingRows label={t("clusterBackups.restoreFrom")} rows={1} />
   return (
     <>

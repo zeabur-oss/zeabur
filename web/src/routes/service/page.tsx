@@ -16,7 +16,7 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import CopyIcon from "~icons/ph/copy"
 import TrashIcon from "~icons/ph/trash"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { isStatus, type Schemas, isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
@@ -26,7 +26,13 @@ import { RefreshItem } from "@/components/freshness"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
+import {
+  BuildWarning,
+  refusedAmong,
+  refusedElsewhere,
+  RefusedSome,
+  UnreadKinds,
+} from "@/components/refused"
 import type { Renaming } from "@/components/rename"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
@@ -140,7 +146,7 @@ export function ServicePage() {
         <LoadingRows label={t("common.loading")} rows={6} />
       </Column>
     )
-  if (view.isError)
+  if (isUnread(view))
     return (
       <Column>
         {isStatus(view.error, 404) ? (
@@ -150,12 +156,19 @@ export function ServicePage() {
         )}
       </Column>
     )
-  if (!service)
+  if (!service) {
+    const plural = workloadResource[kind as Service["kind"]]?.resource
+    const unread = view.data.errors.filter((e) => e.details?.kind === plural)
     return (
       <Column>
-        <MissingIn project={project} title={t("service.notFound")} />
+        {unread.length > 0 ? (
+          <UnreadKinds errors={unread} />
+        ) : (
+          <MissingIn project={project} title={t("service.notFound")} />
+        )}
       </Column>
     )
+  }
   return <ServiceView project={project} service={service} data={view.data} />
 }
 
@@ -394,8 +407,6 @@ function ServiceView({
         renaming={renamingOf(service)}
         kind={kindOf(service)}
         state={<ServiceStatus status={statusOf(service)} swap />}
-        updatedAt={fresh.dataUpdatedAt}
-        failed={fresh.isRefetchError}
         actions={
           <>
             <ReplicasMenu project={project} service={service} onTab={go} />
@@ -412,10 +423,7 @@ function ServiceView({
         }
         banner={
           <>
-            <BuildWarning
-              stale={serviceBuilds.builds.stale}
-              errors={[...unreadable, ...serviceBuilds.builds.errors]}
-            />
+            <BuildWarning errors={[...unreadable, ...serviceBuilds.builds.errors]} />
             <RefusedSome errors={refusedElsewhere(unreadable, inServiceTabs)} />
           </>
         }

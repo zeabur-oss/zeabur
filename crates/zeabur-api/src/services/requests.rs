@@ -50,7 +50,8 @@ pub struct ServiceRequests {
     pub latency: RequestLatency,
     /// One point per step in which requests were counted, oldest first. A counted step without a
     /// request has a point with 0; one that was not counted has none. Not read: `404` when there
-    /// is no store, a refusal, else that it did not answer.
+    /// is no store, a refusal, else that it did not answer; or why the project's Services, which
+    /// tell whose requests they are, could not be read.
     pub points: Listed<RequestPoint>,
     /// The settings ConfigMap, when it could not be read.
     pub errors: Vec<Status>,
@@ -238,6 +239,10 @@ pub(crate) async fn get(
         points: Listed::Items(Vec::new()),
         errors: store.stored.errors.clone().into_iter().collect(),
     };
+    if let Some(unread) = document.document.unread("services") {
+        answer.points = Listed::Error(unread.clone());
+        return Ok(Json(answer));
+    }
     let queries = requests::queries(&project, &service.endpoint_names, range);
     let direct = Source::Store(store.read(cluster.as_ref(), state.store_http.as_ref()));
     let through_proxy = through_proxy(&state, handoff.as_ref(), store.source, &project);

@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  uid: deployment-api
+  namespace: demo
+  generation: 1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: api
+          image: example/api:2.0
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: web
+status:
+  observedGeneration: 1
+  replicas: 1
+  updatedReplicas: 1
+  readyReplicas: 1
+  availableReplicas: 1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-7d9f8c6b5
+  namespace: demo
+  uid: replicaset-api-7d9f8c6b5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: api
+      uid: deployment-api
+      controller: true
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api-7d9f8c6b5-1
+  namespace: demo
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-7d9f8c6b5
+      uid: replicaset-api-7d9f8c6b5
+      controller: true
+  labels:
+    app: api
+spec:
+  containers:
+    - name: api
+      image: example/api:2.0
+      ports:
+        - name: http
+          containerPort: 8080
+      livenessProbe:
+        httpGet:
+          path: /healthz
+          port: web
+status:
+  phase: Running
+  conditions:
+    - type: Ready
+      status: "True"
+  containerStatuses:
+    - name: api
+      image: example/api:2.0
+      imageID: ""
+      ready: true
+      restartCount: 0
+      state:
+        running:
+          startedAt: "2026-10-15T11:40:00Z"
+---
+apiVersion: events.k8s.io/v1
+kind: Event
+metadata:
+  name: api-7d9f8c6b5-1.unhealthy
+  namespace: demo
+eventTime: null
+reportingController: kubelet
+reportingInstance: node-1
+action: Probing
+type: Warning
+reason: Unhealthy
+note: 'Liveness probe errored and resulted in unknown state: strconv.Atoi: parsing "web": invalid syntax'
+regarding:
+  kind: Pod
+  name: api-7d9f8c6b5-1
+  namespace: demo
+  fieldPath: spec.containers{api}
+deprecatedCount: 12
+deprecatedLastTimestamp: "2026-10-15T11:58:00Z"

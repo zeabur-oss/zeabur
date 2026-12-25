@@ -25,7 +25,9 @@ use utoipa::ToSchema;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
-use zeabur_model::{Citation, Fix, Gap, Message, ObjectReference, Severity, Status, WorkloadRef};
+use zeabur_model::{
+    Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
+};
 
 pub use self::crd::Robustness;
 use crate::{Module, Read, try_parsed};
@@ -69,9 +71,6 @@ const VOLUME_LABEL: &str = "longhornvolume";
 /// Where Longhorn sets `status.robustness`.
 const VOLUME_CONTROLLER: &str =
     "https://github.com/longhorn/longhorn-manager/blob/v1.13.0/controller/volume_controller.go";
-
-/// The id of the rule for volumes with fewer healthy copies than they ask for.
-pub const DEGRADED_VOLUME: &str = "degraded-volume";
 
 /// A Longhorn volume and its copies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -233,7 +232,7 @@ pub fn claim_owners(project: &zeabur_model::Project, name: &str) -> Vec<Workload
         .map_or_default(|r| r.attribution.owners.clone())
 }
 
-/// The rule `degraded-volume`, once for each workload that mounts the claim.
+/// The rules `degraded-volume` and `faulted-volume`, once for each workload that mounts the claim.
 ///
 /// A `degraded` volume is advice: the data is still there, on fewer nodes than asked for. A
 /// `faulted` volume is a warning: it cannot be attached. The fix opens the workload's storage,
@@ -242,13 +241,21 @@ pub fn claim_owners(project: &zeabur_model::Project, name: &str) -> Vec<Workload
 pub fn gaps(namespace: &str, claims: &[ClaimVolume]) -> Vec<Gap> {
     let mut gaps = Vec::new();
     for claim in claims {
-        let (severity, key) = match claim.volume.robustness {
-            Robustness::Degraded => (Severity::Advice, "gap.degradedVolume.degraded"),
-            Robustness::Faulted => (Severity::Warning, "gap.degradedVolume.faulted"),
+        let (rule, severity, key) = match claim.volume.robustness {
+            Robustness::Degraded => (
+                GapRule::DegradedVolume,
+                Severity::Advice,
+                "gap.degradedVolume.degraded",
+            ),
+            Robustness::Faulted => (
+                GapRule::FaultedVolume,
+                Severity::Warning,
+                "gap.degradedVolume.faulted",
+            ),
             Robustness::Healthy | Robustness::Unknown => continue,
         };
         let gap = |owner: Option<&WorkloadRef>| Gap {
-            rule: DEGRADED_VOLUME.to_owned(),
+            rule,
             severity,
             subject: ObjectReference::object("PersistentVolumeClaim", &claim.claim),
             service: owner.map(|o| zeabur_model::id::service(namespace, o.kind, &o.name)),

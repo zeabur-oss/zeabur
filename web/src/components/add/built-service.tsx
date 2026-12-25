@@ -2,7 +2,7 @@
 // Build makes. The hook keeps the form and what is derived from it; the pieces draw a field each,
 // so each form lays them out around its own source.
 import { useQuery } from "@tanstack/react-query"
-import { useId, useState, type ReactNode } from "react"
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import { buildsQuery, clusterQuery, creatableQuery } from "@/api/queries"
 import { SecurityProfileField } from "@/components/security-profile"
@@ -266,15 +266,26 @@ export function PortField({
   error: string[]
 }) {
   const t = useT()
+  const field = useRef<HTMLInputElement>(null)
+  const typed = useRef(value)
+  // The port read from the image can arrive while the person is in the field. It is selected then,
+  // so what they type replaces it.
+  useLayoutEffect(() => {
+    if (typed.current !== value && field.current === document.activeElement) field.current?.select()
+  }, [value])
   return (
     <FormField label={t("add.field.port")} hint={hint} errors={error}>
       <Input
+        ref={field}
         size="sm"
         mono
         inputMode="numeric"
         value={value}
         placeholder="8080"
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          typed.current = event.target.value
+          onChange(event.target.value)
+        }}
       />
     </FormField>
   )

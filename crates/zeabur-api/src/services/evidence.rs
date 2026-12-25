@@ -70,7 +70,7 @@ pub struct EvidenceBundle {
     pub generated_at: Timestamp,
     /// The text to copy.
     pub markdown: String,
-    /// Reads the person was refused; the text names them too.
+    /// What could not be read; the text names it too.
     pub errors: Vec<Status>,
 }
 
@@ -155,10 +155,26 @@ fn section<K: Metadata<Ty = ObjectMeta> + Serialize>(out: &mut Doc, object: &K) 
     out.push_str(&fenced(&yaml, "yaml"));
 }
 
-fn problems(out: &mut Doc, service: &Service) {
+/// `none`, for a list with nothing in it, or which of the `resources` it is made of could not be
+/// read.
+fn nothing(out: &mut Doc, errors: &[Status], resources: &[&str], none: &str) {
+    let unread: Vec<String> = errors
+        .iter()
+        .filter_map(|error| error.details.as_ref())
+        .filter(|details| resources.contains(&details.kind.as_str()))
+        .map(|details| format!("`{}`", details.kind))
+        .collect();
+    if unread.is_empty() {
+        out.line(none);
+    } else {
+        out.line(format!("Not known: could not read {}.", unread.join(", ")));
+    }
+}
+
+fn problems(out: &mut Doc, service: &Service, errors: &[Status]) {
     out.push_str("\n## Problems\n\n");
     if service.diagnoses.is_empty() {
-        out.push_str("None found.\n");
+        nothing(out, errors, &["pods", "events"], "None found.");
     }
     for d in &service.diagnoses {
         out.line(format!(
@@ -194,13 +210,21 @@ fn problems(out: &mut Doc, service: &Service) {
 }
 
 /// What is known of a failure whose cause is not.
-fn before(out: &mut Doc, failure: &ServiceFailure) {
+fn before(out: &mut Doc, service: &Service, failure: &ServiceFailure) {
     out.push_str("\n## Before it failed\n\n");
     if let Some(since) = failure.since {
         out.line(format!("The first failure on record: {since}."));
     }
     if failure.changes.is_empty() {
-        out.push_str("No change is on record.\n");
+        let mut sources = vec!["replicasets", "controllerrevisions"];
+        for (kind, _) in failure::read_by(service) {
+            sources.push(if kind == "Secret" {
+                "secrets"
+            } else {
+                "configmaps"
+            });
+        }
+        nothing(out, &failure.errors, &sources, "No change is on record.");
     }
     for change in &failure.changes {
         let changed: Vec<String> = change.changed.iter().map(sentence).collect();
@@ -233,7 +257,14 @@ fn before(out: &mut Doc, failure: &ServiceFailure) {
 fn routes(out: &mut Doc, trace: &ServiceTrace) {
     out.push_str("\n## The way to it\n");
     if trace.routes.is_empty() {
-        out.push_str("\nNo domain or private address.\n");
+        out.push_str("\n");
+        let sources = ["services", "ingresses", "httproutes"];
+        nothing(
+            out,
+            &trace.errors,
+            &sources,
+            "No domain or private address.",
+        );
     }
     for route in &trace.routes {
         out.line(format!("\n### {} `{}` via {}: {}\n\n| Hop | Status | Expected | Saw | What was seen |\n|---|---|---|---|---|",
@@ -272,7 +303,8 @@ fn events(out: &mut Doc, read: &ProjectRead, service: &Service) {
     mine.sort_by_key(|e| std::cmp::Reverse(e.last_seen));
     out.push_str("\n## Recent events\n\n");
     if mine.is_empty() {
-        out.push_str("None kept (events last about an hour).\n");
+        let none = "None kept (events last about an hour).";
+        nothing(out, &read.document.errors, &["events"], none);
     }
     for e in mine.into_iter().take(EVENTS) {
         out.line(format!(
@@ -287,7 +319,8 @@ fn events(out: &mut Doc, read: &ProjectRead, service: &Service) {
     }
 }
 
-async fn logs(out: &mut Doc, cluster: &dyn Cluster, project: &str, service: &Service) {
+async fn logs(out: &mut Doc, cluster: &dyn Cluster, read: &ProjectRead, service: &Service) {
+    let project = &read.document.project.namespace;
     out.push_str("\n## Previous run logs\n");
     let restarted: Vec<(&str, &str)> = service
         .pods
@@ -332,7 +365,13 @@ async fn logs(out: &mut Doc, cluster: &dyn Cluster, project: &str, service: &Ser
         }
     }
     if !any {
-        out.push_str("\nNo container restarted.\n");
+        out.push_str("\n");
+        nothing(
+            out,
+            &read.document.errors,
+            &["pods"],
+            "No container restarted.",
+        );
     }
 }
 
@@ -392,6 +431,7 @@ pub(crate) async fn bundle(
     service: &Service,
     trace: &ServiceTrace,
     failure: Option<&ServiceFailure>,
+    errors: &[Status],
     generated_at: Timestamp,
 ) -> String {
     let project = &read.document.project.namespace;
@@ -411,18 +451,18 @@ pub(crate) async fn bundle(
                 r.ready, r.desired
             )),
     ));
-    problems(&mut out, service);
+    problems(&mut out, service, &read.document.errors);
     if let Some(failure) = failure {
-        before(&mut out, failure);
+        before(&mut out, service, failure);
     }
     routes(&mut out, trace);
     events(&mut out, read, service);
-    logs(&mut out, cluster, project, service).await;
+    logs(&mut out, cluster, read, service).await;
     objects(&mut out, read, service);
-    if !trace.errors.is_empty() {
-        out.push_str("\n## Not readable with your rights\n\n");
-        for u in &trace.errors {
-            out.line(format!("- `{}`: {}", u.resource(), u.message));
+    if !errors.is_empty() {
+        out.push_str("\n## Not read\n\n");
+        for error in errors {
+            out.line(format!("- `{}`: {}", error.resource(), error.message));
         }
     }
     out.0
@@ -461,12 +501,19 @@ pub(crate) async fn evidence(
     } else {
         None
     };
+    let mut errors = trace.errors.clone();
+    for error in failure.iter().flat_map(|failure| &failure.errors) {
+        if !errors.contains(error) {
+            errors.push(error.clone());
+        }
+    }
     let markdown = bundle(
         cluster,
         &read,
         service,
         &trace,
         failure.as_ref(),
+        &errors,
         generated_at,
     )
     .await;
@@ -475,7 +522,7 @@ pub(crate) async fn evidence(
         id: format!("{}/evidence", id::service(&project, workload_kind, &name)),
         generated_at,
         markdown,
-        errors: trace.errors,
+        errors,
     }))
 }
 

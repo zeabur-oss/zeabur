@@ -10483,7 +10483,7 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
       - type: object
-        description: Set or remove a liveness, readiness or startup probe of a container.
+        description: Set, change or remove a liveness, readiness or startup probe of a container.
         required:
         - workload
         - probe
@@ -10504,7 +10504,7 @@ components:
           set:
             oneOf:
             - $ref: "#/components/schemas/ProbeRequest"
-              description: The probe; absent to remove it.
+              description: The fields to change; absent to remove the probe.
             - type: "null"
           workload:
             $ref: "#/components/schemas/WorkloadRef"
@@ -10759,8 +10759,8 @@ components:
             description: The workload.
       - type: object
         description: |-
-          Set a container's CPU, memory and ephemeral storage requests and limits; those left out
-          are removed, other resources (such as GPUs) are kept.
+          Change a container's CPU, memory and ephemeral storage requests and limits. `null` removes
+          an amount, and each amount left out stays as it is.
         required:
         - workload
         - op
@@ -10774,7 +10774,9 @@ components:
             type: object
             description: Limits, the same way.
             additionalProperties:
-              type: string
+              type:
+              - string
+              - "null"
             propertyNames:
               type: string
           op:
@@ -10785,7 +10787,9 @@ components:
             type: object
             description: Requests, by resource (`cpu`, `memory`, `ephemeral-storage`).
             additionalProperties:
-              type: string
+              type:
+              - string
+              - "null"
             propertyNames:
               type: string
           workload:
@@ -11200,6 +11204,31 @@ components:
             type: string
             enum:
             - warnRestricted
+      - type: object
+        description: |-
+          Skip a suggestion for some services of the project, or list it again: the Namespace's
+          `zeabur.com/skipped-suggestions` annotation. Refused for a rule that finds what is broken.
+        required:
+        - rule
+        - about
+        - skipped
+        - op
+        properties:
+          about:
+            type: array
+            items:
+              type: string
+            description: The services or objects, as `Kind/name` (`about` in the project's gaps).
+          op:
+            type: string
+            enum:
+            - skipSuggestion
+          rule:
+            $ref: "#/components/schemas/GapRule"
+            description: The rule.
+          skipped:
+            type: boolean
+            description: "`false` lists it again."
       - type: object
         description: |-
           Make a scheduled task from a service: a CronJob that runs a command in a copy of one of
@@ -15501,7 +15530,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: Reads the person was refused; the text names them too.
+          description: What could not be read; the text names it too.
         generatedAt:
           type: string
           format: date-time
@@ -16319,55 +16348,16 @@ components:
     Fix:
       oneOf:
       - type: object
-        description: Set a container's CPU and memory.
-        required:
-        - workload
-        - values
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - setResources
-          values:
-            $ref: "#/components/schemas/ResourceValues"
-            description: What the plan sets.
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The container's workload.
-      - type: object
-        description: Add a readiness check to a container.
-        required:
-        - workload
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - addReadinessCheck
-          values:
-            oneOf:
-            - $ref: "#/components/schemas/ReadinessValues"
-              description: What the plan sets.
-            - type: "null"
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The container's workload.
-      - type: object
-        description: Create a NetworkPolicy that lets one service reach another.
+        description: Let one service reach another, where the connection rules of `workload` are.
         required:
         - from
         - to
         - workload
-        - policy
         - type
         properties:
           from:
             type: string
             description: The id of the service that connects.
-          policy:
-            $ref: "#/components/schemas/KubeObject"
-            description: The policy to create.
           to:
             type: string
             description: The id of the service it connects to.
@@ -16379,20 +16369,14 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload the policy selects, on the side that blocks the connection.
       - type: object
-        description: Create the NetworkPolicies the project lacks.
+        description: Choose who can connect to the project, in its settings.
         required:
-        - policies
         - type
         properties:
-          policies:
-            type: array
-            items:
-              $ref: "#/components/schemas/KubeObject"
-            description: The policies to create.
           type:
             type: string
             enum:
-            - createPolicies
+            - limitConnections
       - type: object
         description: Set the Pod Security `warn` label on the project's Namespace.
         required:
@@ -16415,25 +16399,6 @@ components:
             type: string
             enum:
             - fenceStore
-      - type: object
-        description: >-
-          Create a database that an operator runs, for the data of one that no operator
-          runs.
-        required:
-        - engine
-        - component
-        - type
-        properties:
-          component:
-            type: string
-            description: The component of Zeabur Catalog that runs it.
-          engine:
-            type: string
-            description: The engine, as the create form names it.
-          type:
-            type: string
-            enum:
-            - createDatabase
       - type: object
         description: Schedule backups of a database.
         required:
@@ -16506,19 +16471,6 @@ components:
             enum:
             - installComponent
       - type: object
-        description: Replace an Ingress with an `HTTPRoute`.
-        required:
-        - ingress
-        - type
-        properties:
-          ingress:
-            type: string
-            description: The Ingress.
-          type:
-            type: string
-            enum:
-            - moveToHttpRoute
-      - type: object
         description: Change where a route leads.
         required:
         - kind
@@ -16554,10 +16506,8 @@ components:
             enum:
             - manual
       description: |-
-        How a gap is closed, and what it is closed on.
-
-        A case that changes a container carries the values its plan sets. They are absent when a person
-        must choose them on the workload's page.
+        Where a gap is closed, and on which object. It holds no value that a person would have to
+        check: the form that it opens asks for those.
     Fixer:
       type: string
       description: Who can remove the cause.
@@ -16588,8 +16538,8 @@ components:
           $ref: "#/components/schemas/Message"
           description: What is missing, in one sentence.
         rule:
-          type: string
-          description: The rule's stable id, such as `resource-limits`.
+          $ref: "#/components/schemas/GapRule"
+          description: The rule that found it.
         service:
           type:
           - string
@@ -16601,6 +16551,13 @@ components:
         subject:
           $ref: "#/components/schemas/ObjectReference"
           description: The object, or field of it, the finding is about.
+    GapGroup:
+      type: string
+      description: What a person avoids by acting on a gap, or that it already happened.
+      enum:
+      - broken
+      - dataLoss
+      - security
     GapList:
       type: object
       description: What a project or the cluster is missing.
@@ -16616,8 +16573,31 @@ components:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/Gap"
+            $ref: "#/components/schemas/ListedGap"
           description: "The findings: warnings first, then by rule and subject."
+    GapRule:
+      type: string
+      description: The rule a gap comes from. It is in the API by its name in kebab case.
+      enum:
+      - blocked-connection
+      - claim-lost
+      - dangling-route
+      - database-without-backup
+      - degraded-volume
+      - dns-egress
+      - ephemeral-data
+      - faulted-volume
+      - hpa-metric
+      - network-policy-not-enforced
+      - no-network-policy
+      - paused-rollout
+      - pod-security-warn
+      - project-without-network-policy
+      - retired-ingress-controller
+      - service-selector
+      - stateful-service
+      - store-open
+      - volume-without-backup
     GapSeverity:
       type: string
       description: How much a gap matters.
@@ -17910,7 +17890,6 @@ components:
       - expired
       - changed
       - managed
-      - plan-expired
       - system-namespace
       - invalid
       - refused
@@ -18058,6 +18037,26 @@ components:
         provider:
           type: string
           description: "`GitHub`, `Google`, or the upstream issuer of another provider."
+    ListedGap:
+      allOf:
+      - $ref: "#/components/schemas/Gap"
+        description: The finding.
+      - type: object
+        required:
+        - group
+        - about
+        - skipped
+        properties:
+          about:
+            type: string
+            description: "What a person skips the rule for, as `Kind/name`: the service, else the object."
+          group:
+            $ref: "#/components/schemas/GapGroup"
+            description: What acting on it avoids, or `broken` when it is a problem of now.
+          skipped:
+            type: boolean
+            description: A person skipped it for the project.
+      description: One finding, and where it is listed.
     ListedProblem:
       type: object
       description: "One line of a list of what is wrong: one cause, once, with everything it reaches."
@@ -20053,7 +20052,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: What else could not be read.
+          description: >-
+            What else could not be read, such as a project whose services are then missing
+            here.
         id:
           type: string
           description: "`cluster/nodes/<node>/services`."
@@ -21592,7 +21593,7 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/Gap"
-            description: "What the workloads it creates miss: resource requests and limits, health checks."
+            description: The databases it creates whose data goes with their container.
           preview:
             $ref: "#/components/schemas/Preview"
             description: |-
@@ -21804,6 +21805,17 @@ components:
             type: string
             enum:
             - nodeCapacityUnknown
+      - type: object
+        description: |-
+          The namespaces could not be read, so whether the cluster's own ones are marked is not
+          known. The new project gets no `NetworkPolicy`.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - networkPolicyUnknown
       - type: object
         description: |-
           A rollback returns the pod template only; the ConfigMaps and Secrets the workload reads
@@ -23016,9 +23028,9 @@ components:
       - startup
     ProbeRequest:
       type: object
-      description: A probe as a person asks for it.
-      required:
-      - handler
+      description: >-
+        The fields of a probe that a person changes. The probe keeps each field left
+        out.
       properties:
         command:
           type:
@@ -23026,7 +23038,7 @@ components:
           - "null"
           items:
             type: string
-          description: The command, for exec.
+          description: The command and its arguments, for exec. No shell reads them.
         failureThreshold:
           type:
           - integer
@@ -23034,8 +23046,12 @@ components:
           format: int32
           description: Failures in a row that count.
         handler:
-          $ref: "#/components/schemas/ProbeHandler"
-          description: How it checks.
+          oneOf:
+          - $ref: "#/components/schemas/ProbeHandler"
+            description: |-
+              How it checks. A new probe needs it. Another handler than the present one replaces it and
+              keeps the timings.
+          - type: "null"
         initialDelaySeconds:
           type:
           - integer
@@ -23046,7 +23062,7 @@ components:
           type:
           - string
           - "null"
-          description: The path, for HTTP.
+          description: The path, for HTTP; `/` for a new handler.
         periodSeconds:
           type:
           - integer
@@ -23058,7 +23074,7 @@ components:
           - integer
           - "null"
           format: int32
-          description: The port, for HTTP and TCP.
+          description: The port, for HTTP, TCP and gRPC. A new handler of these needs it.
         scheme:
           type:
           - string
@@ -23927,7 +23943,8 @@ components:
             description: |-
               Whether the person may adopt it or let it go: patch it, and where the admission policy
               guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
-              limits needs the same.
+              limits needs the same. Nobody may adopt a namespace that never is a project, such as
+              `kube-system`.
           canChange:
             $ref: "#/components/schemas/AccessReview"
             description: "Whether the person may patch the Namespace: change its details."
@@ -24347,14 +24364,16 @@ components:
           $ref: "#/components/schemas/Listed_ProjectDomain"
           description: |-
             The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
-            labels, then the shortest. A wildcard is not listed.
+            labels, then the shortest. A wildcard is not listed. Not read: none was found, and the
+            Ingresses or the `HTTPRoute`s could not be read.
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
           description: |-
-            What `health` does not count, because it could not be read: a kind of workload, the
-            pods, the builds or the databases.
+            What could not be read. `health` does not count it: a kind of workload, the pods, the
+            builds or the databases. Or `domains` has only the others: the Ingresses, the
+            `HTTPRoute`s.
         health:
           $ref: "#/components/schemas/ProjectHealth"
           description: >-
@@ -24605,25 +24624,6 @@ components:
       - current
       - inProgress
       - failed
-    ReadinessValues:
-      type: object
-      description: A TCP readiness check on the port the Service sends traffic to.
-      required:
-      - container
-      - port
-      - periodSeconds
-      properties:
-        container:
-          type: string
-          description: The container.
-        periodSeconds:
-          type: integer
-          format: int32
-          description: Seconds between checks.
-        port:
-          type: integer
-          format: int32
-          description: The port.
     ReadmeBlock:
       oneOf:
       - type: object
@@ -25481,33 +25481,6 @@ components:
         version:
           type: string
           description: The version.
-    ResourceValues:
-      type: object
-      description: |-
-        CPU and memory requests and limits: what the container sets, and starting values for what it
-        does not.
-      required:
-      - container
-      - requests
-      - limits
-      properties:
-        container:
-          type: string
-          description: The container.
-        limits:
-          type: object
-          description: Limits, the same way.
-          additionalProperties:
-            type: string
-          propertyNames:
-            type: string
-        requests:
-          type: object
-          description: Requests, by resource (`cpu`, `memory`).
-          additionalProperties:
-            type: string
-          propertyNames:
-            type: string
     Resources:
       type: object
       description: CPU and memory.
@@ -27425,7 +27398,8 @@ components:
           $ref: "#/components/schemas/Listed_ServiceRequest"
           description: |-
             The requests, the last to end first. Not read: `404` when there is no log store, a refusal
-            when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+            when the person may not read it (as in `GET …/logs/history`), else what did not answer; or
+            why the project's Services, which tell whose requests they are, could not be read.
         source:
           $ref: "#/components/schemas/HistorySource"
           description: The log store.
@@ -27480,7 +27454,8 @@ components:
           description: |-
             One point per step in which requests were counted, oldest first. A counted step without a
             request has a point with 0; one that was not counted has none. Not read: `404` when there
-            is no store, a refusal, else that it did not answer.
+            is no store, a refusal, else that it did not answer; or why the project's Services, which
+            tell whose requests they are, could not be read.
         range:
           $ref: "#/components/schemas/PrometheusRange"
           description: The range.
@@ -27555,6 +27530,7 @@ components:
       - resource
       - everywhere
       - servers
+      - errors
       properties:
         choice:
           oneOf:
@@ -27568,8 +27544,13 @@ components:
           - string
           - "null"
           description: |-
-            The one node that has its data, so it cannot run on another. Absent when the data can move,
-            is on several nodes, or could not be read.
+            The one node that has its data, so it cannot run on another. Absent when the data can move
+            or is on several nodes, and when `errors` says that it is not known.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: "What could not be read: its replicas, or the volumes that tell where its data is."
         everywhere:
           type: boolean
           description: >-

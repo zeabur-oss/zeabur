@@ -48,8 +48,8 @@ place to say what the feature is for and how to start [A1][N1].
   not apply.
 - **A result is not an empty state.** "No warnings in the last hour." reports a check that
   passed; keep it as a line of text, without an illustration.
-- Use the design system's `Empty` (`size="inline"` inside a section, the default size for a whole
-  page) so every empty state has the same shape.
+- Use the shared empty page and empty line (`web/src/components/empty-page.tsx`; `web/DESIGN.md`
+  says which) so every empty state has the same shape.
 
 ### Section titles and terms
 

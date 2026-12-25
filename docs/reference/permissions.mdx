@@ -67,12 +67,13 @@ When `memberRoles.enabled` is off, the chart doesn't create these roles or the n
 
 ## Protecting project namespaces
 
-Developers need `patch namespaces` to change a project's name, description, and icon. RBAC can't restrict a patch to individual fields, so the chart uses the `zeabur-project-namespace` policy to limit developers to three annotations:
+Developers need `patch namespaces` to change a project's name, description, and icon, and to skip a suggestion. RBAC can't restrict a patch to individual fields, so the chart uses the `zeabur-project-namespace` policy to limit developers to these annotations:
 
 ```text
 zeabur.com/display-name
 zeabur.com/description
 zeabur.com/icon
+zeabur.com/skipped-suggestions
 ```
 
 Developers can't change other annotations, any labels, finalizers, ownerReferences, or spec. This includes labels that control Pod Security levels and NetworkPolicy selection.
