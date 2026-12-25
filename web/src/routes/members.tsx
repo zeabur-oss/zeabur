@@ -265,7 +265,7 @@ function MemberList({
             </FoldedRows>
           </Sheet>
         ) : query ? (
-          <NothingFound title={t("members.noMatch")} query={query} onClear={() => setQuery("")} />
+          <NothingFound title={t("members.noMatch", query.trim())} onClear={() => setQuery("")} />
         ) : (
           <EmptyPage icon={UsersThreeIcon} title={t("members.none")} />
         )}
