@@ -5,7 +5,8 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest};
 
-use crate::{admission, redact};
+use crate::admission;
+use crate::redact::SecretValues;
 
 /// The problem for a refused `write` of the object `what`, reading the object again when
 /// kube-apiserver answers `422`.
@@ -17,12 +18,16 @@ use crate::{admission, redact};
 /// (`write_problem`). A refusal from admission, a policy's `422` too, becomes `quota-exceeded` or
 /// `policy-denied` ([`crate::admission`]).
 ///
+/// What the refusal is about is read from the answer as it came; each of `values` is hidden in what
+/// the problem quotes of it.
+///
 /// [k8s-patch-handler]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
 pub async fn refused(
     cluster: &dyn Cluster,
     what: &str,
     write: &WriteRequest,
     error: ClusterError,
+    values: &SecretValues,
 ) -> Problem {
     if matches!(write.body, WriteBody::EphemeralContainers(_)) && error.is_not_found() {
         return ephemeral_containers_off(cluster, what, write).await;
@@ -40,12 +45,19 @@ pub async fn refused(
     {
         return replaced(what);
     }
+    let answered = match &error {
+        ClusterError::Status(status) => status.message.clone(),
+        ClusterError::Transport(_) | ClusterError::Decode(_) | ClusterError::InvalidName(_) => {
+            String::new()
+        }
+    };
+    let error = values.hidden_in(error, &write.target);
     if let (
         ClusterError::Status(status),
         WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations),
     ) = (&error, &write.body)
         && status.code == 422
-        && !admission::denies(&status.message)
+        && !admission::denies(&answered)
     {
         let target = &write.target;
         let resource = target.resource();
@@ -65,7 +77,9 @@ pub async fn refused(
         cluster,
         &write.target.namespace,
         what,
-        write_problem(error, what, write),
+        write_problem(error, what, write, &answered),
+        &answered,
+        values,
     )
     .await
 }
@@ -123,7 +137,8 @@ fn replaced(what: &str) -> Problem {
     problem
 }
 
-/// The problem for a refused `write` of the object `what`.
+/// The problem for a refused `write` of the object `what`. `answered` is the message of `error` as
+/// it came, before values were hidden in it.
 ///
 /// A create whose name is taken is answered `409 AlreadyExists`, or `409 Conflict` when it is sent
 /// as an apply ([`WriteBody::CreateAs`]): the object is named as existing,
@@ -135,7 +150,7 @@ fn replaced(what: &str) -> Problem {
 /// that was refused ([`denied`]).
 ///
 /// [k8s-patch]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
-fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Problem {
+fn write_problem(error: ClusterError, what: &str, write: &WriteRequest, answered: &str) -> Problem {
     if let ClusterError::Status(status) = &error
         && status.code == 409
         && (status.reason == "AlreadyExists" || matches!(write.body, WriteBody::CreateAs { .. }))
@@ -154,7 +169,7 @@ fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Probl
                         WriteBody::JsonPatch(_) | WriteBody::EphemeralContainers(_)
                     )
                     && !status.names_invalid_field()
-                    && !admission::denies(&status.message))
+                    && !admission::denies(answered))
         }
         ClusterError::Transport(_) | ClusterError::Decode(_) | ClusterError::InvalidName(_) => {
             false
@@ -254,21 +269,6 @@ fn strict_field(message: &str) -> Option<&str> {
     field.split_once('"').map(|(field, _)| field)
 }
 
-/// `problem` without any value a Secret of `writes` holds once written, as written or base64.
-#[must_use]
-pub fn without_values<'w>(
-    problem: Problem,
-    writes: impl Iterator<Item = &'w WriteRequest>,
-) -> Problem {
-    let mut values = Vec::new();
-    for write in writes {
-        if redact::is_secret(&write.target.api_version, &write.target.kind) {
-            redact::written_values(&write.body, &mut values);
-        }
-    }
-    redact::scrubbed(problem, values)
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -290,7 +290,7 @@ mod tests {
     }
 
     fn write_problem(error: ClusterError) -> zeabur_core::problem::Problem {
-        super::write_problem(error, WEB, &patch())
+        super::write_problem(error, WEB, &patch(), "")
     }
 
     fn answer(code: u16, reason: &str, message: &str) -> ClusterError {
@@ -334,6 +334,7 @@ mod tests {
             answer(409, "AlreadyExists", "deployments \"web\" already exists"),
             WEB,
             &create,
+            "",
         );
         assert_eq!(problem.kind, Kind::AlreadyExists);
         assert_eq!(problem.summary.key, "problem.summary.already-exists");
@@ -353,6 +354,15 @@ mod tests {
         let busy = write_problem(answer(429, "TooManyRequests", "too many requests"));
         assert_eq!(busy.kind, Kind::TooManyRequests);
         assert_eq!(busy.denied, None);
+    }
+
+    #[test]
+    fn a_policys_refusal_stays_one_when_a_hidden_value_is_a_word_of_it() {
+        let answered = "admission webhook \"images.example.com\" denied the request: no";
+        let hidden = answered.replace("admission", "<hidden>");
+        let problem =
+            super::write_problem(answer(422, "Invalid", &hidden), WEB, &patch(), answered);
+        assert_eq!(problem.kind, Kind::Invalid);
     }
 
     /// The refused request comes from what Zeabur sent, whatever kube-apiserver's message says.
@@ -375,7 +385,7 @@ mod tests {
             body: WriteBody::Create(json!({})),
             ..patch()
         };
-        let denied = super::write_problem(forbidden(), WEB, &create)
+        let denied = super::write_problem(forbidden(), WEB, &create, "")
             .denied
             .unwrap();
         assert_eq!((denied.verb.as_str(), denied.name), ("create", None));
@@ -383,7 +393,7 @@ mod tests {
             target: ResourceRef::of::<Pod>().target("shop", "web"),
             ..patch()
         };
-        let denied = super::write_problem(forbidden(), WEB, &core)
+        let denied = super::write_problem(forbidden(), WEB, &core, "")
             .denied
             .unwrap();
         assert_eq!(denied.group, "");
@@ -392,7 +402,7 @@ mod tests {
             target: ResourceRef::of::<Namespace>().target("", "shop"),
             ..patch()
         };
-        let denied = super::write_problem(forbidden(), WEB, &namespace)
+        let denied = super::write_problem(forbidden(), WEB, &namespace, "")
             .denied
             .unwrap();
         assert_eq!(

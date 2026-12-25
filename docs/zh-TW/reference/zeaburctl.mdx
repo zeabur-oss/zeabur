@@ -137,7 +137,7 @@ zeaburctl lint --namespace shop
 zeaburctl lint --namespace shop --context production --output json
 ```
 
-`lint` 印出網頁介面上的建議和診斷，讓腳本和 coding agent 也讀得到。指令用你的 kubeconfig 讀取，不會改動叢集，也只需要你原有的讀取權限。任何 Kubernetes 叢集都能用，不必安裝 Zeabur 開源版，Namespace 也不必是專案。
+`lint` 印出網頁介面上的建議和問題，用詞也相同（英文），讓腳本和 coding agent 也讀得到。指令用你的 kubeconfig 讀取，不會改動叢集，也只需要你原有的讀取權限。任何 Kubernetes 叢集都能用，不必安裝 Zeabur 開源版，Namespace 也不必是專案。
 
 | 選項 | 預設值與用途 |
 |---|---|
@@ -147,7 +147,7 @@ zeaburctl lint --namespace shop --context production --output json
 
 JSON 有這些欄位：
 
-- `findings`：最嚴重的排在最前面。每一項有 `level`（`fail`、`warning` 或 `advice`）、`gap` 或 `diagnosis`，屬於某個 Namespace 或服務時還有 `namespace` 和 `service`。`gap` 是少了什麼，附上 `rule`、物件（`subject`）、`message`、`fix` 和依據的 `citations`。`diagnosis` 說明服務為什麼出問題，附上 `cause`、`fix` 和從叢集讀到的 `evidence`。沒有 `namespace` 的項目屬於整個叢集。
+- `findings`：最嚴重的排在最前面。每一項有 `level`（`fail`、`warning` 或 `advice`）、`gap` 或 `problem`，屬於某個 Namespace 或服務時還有 `namespace` 和 `service`。`gap` 是少了什麼，附上 `rule`、物件（`subject`）、`message`、`fix` 和依據的 `citations`。`problem` 是一個原因和受影響的所有對象：`diagnosis` 裡有 `cause`、`fix` 和從叢集讀到的 `evidence`，`services` 列出服務。沒有 `namespace` 的項目屬於整個叢集。
 - `omitted`：省略了幾項。指令最多印出 500 項。
 - `skipped`：哪些資料讀不到，以及原因。需要這些資料的項目不會列出。
 
@@ -156,10 +156,11 @@ JSON 有這些欄位：
 | `0` | 沒有找到問題，或只有建議 |
 | `1` | 有警告 |
 | `2` | 有服務出問題、Namespace 不存在，或指令參數錯誤 |
-| `3` | 連不到叢集，或讀取失敗 |
+| `3` | 連不到叢集，或指定的 Namespace 什麼都讀不到 |
 | `4` | 沒有權限列出 Namespace，也沒有指定 |
+| `5` | 沒有比建議更嚴重的結果，但有些項目沒檢查到。`skipped` 會列出缺了什麼 |
 
-多種結果同時出現時，依服務出問題、警告、讀取失敗的順序決定結束代碼。權限不足而讀不到的資料會列在 `skipped`，不影響結束代碼；但指定的 Namespace 什麼都讀不到時，結束代碼是 `3`。
+多種結果同時出現時，依服務出問題、警告、`5` 的順序決定結束代碼。如果你只有一個專案的權限，就讀不到叢集的節點和元件，結束代碼會是 `5` 而不是 `0`。在 CI 裡，如果這樣就夠了，把 `5` 也當成通過。
 
 ## `up`
 

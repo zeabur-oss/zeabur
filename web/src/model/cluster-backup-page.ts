@@ -201,11 +201,12 @@ function kindOf(data: Data, failing: ProjectRow[], unread: boolean): CauseKind {
   return unread ? "unknown" : kind
 }
 
-/** The one thing to say first: what stops backups, else whose data fails, else how it goes. */
-export function causeOf(data: Data, rows: readonly ProjectRow[]): Cause {
+/** The one thing to say first: what stops backups, else whose data fails, else how it goes.
+ * `read` when the last read of the projects worked. */
+export function causeOf(data: Data, rows: readonly ProjectRow[], read: boolean): Cause {
   const live = rows.filter((r) => !r.deleted)
   const failing = live.filter((r) => r.failed || r.failing.length > 0)
-  const unread = live.some((r) => r.unread)
+  const unread = !read || live.some((r) => r.unread)
   const kind = kindOf(data, failing, unread)
   const schedule = mainSchedule(data)
   const stopped = live.filter((r) => !schedule || covers(schedule, r.project))

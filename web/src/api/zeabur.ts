@@ -226,9 +226,24 @@ export type AffectedNode = {
 }
 
 /**
+ * A service's health, from worst to best: what a status dot shows.
+ */
+export type Health = (typeof Health)[keyof typeof Health]
+
+export const Health = {
+  fail: "fail",
+  warn: "warn",
+  progress: "progress",
+  ok: "ok",
+  idle: "idle",
+} as const
+
+/**
  * A service a problem reaches.
  */
 export type AffectedService = {
+  /** Its health. One that is `ok` or `idle` had the problem and runs again. */
+  health: Health
   /** Its id, `projects/<project>/services/<kind>/<name>`. */
   id: string
   /** The workload's kind. */
@@ -282,19 +297,6 @@ export type AgentCredential =
       name: string
       type: "serviceAccount"
     }
-
-/**
- * A service's health, from worst to best: what a status dot shows.
- */
-export type Health = (typeof Health)[keyof typeof Health]
-
-export const Health = {
-  fail: "fail",
-  warn: "warn",
-  progress: "progress",
-  ok: "ok",
-  idle: "idle",
-} as const
 
 /**
  * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
@@ -2280,7 +2282,8 @@ export type Change =
        * With `owned`, for a workload: the objects to delete with it, from those the plan
        * offers. When left out, the offered objects Zeabur made for the service, but a
        * PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-       * plan names it.
+       * plan names it. For a MongoDB or an object store: the claims to delete with it, from
+       * those that only have the name of one of its data claims.
        * @nullable
        */
       with?: ObjectName[] | null
@@ -3161,6 +3164,12 @@ export type BackupSchedule = {
    */
   note?: string | null
   object?: ObjectReference | null
+  /**
+   * The one volume it backs up, when it was made for that volume alone: stopping it stops the
+   * backups of no other.
+   * @nullable
+   */
+  onlyVolume?: string | null
   /** The schedule is paused or suspended. */
   paused: boolean
   /** The provider (module id). */
@@ -4407,8 +4416,8 @@ export type ClaimStorage = {
   ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
-   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
-   * person may not list the project's Pods.
+   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when none is
+   * known to and not every Pod could be read.
    * @nullable
    */
   mounted?: boolean | null
@@ -5017,25 +5026,6 @@ export type ClusterBackups = {
 }
 
 /**
- * The claims of the cluster.
- */
-export type ClusterClaimList = {
-  /**
-   * Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
-   * catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
-   */
-  components: string[]
-  /** What could not be read. */
-  errors: Status[]
-  /** `cluster/claims`. */
-  id: string
-  /** Each claim, by namespace and name. */
-  items: ObjectReference[]
-  /** The list stopped at 5,000 claims: there are more. */
-  partial: boolean
-}
-
-/**
  * What the cluster's Velero backups do for one project.
  */
 export type ClusterCoverage =
@@ -5058,6 +5048,202 @@ export type ClusterCoverage =
       outcome: BackupOutcome
       type: "last"
     }
+
+/**
+ * How full one claim's volume is.
+ */
+export type VolumeUsage = {
+  /**
+   * Free to use.
+   * @minimum 0
+   */
+  availableBytes: number
+  /**
+   * Its filesystem's size. It can differ a little from the claim's.
+   * @minimum 0
+   */
+  capacityBytes: number
+  /** The PersistentVolumeClaim. */
+  claim: string
+  /** How full it shows: amber from 85% taken, red from 95%. */
+  health: Health
+  /**
+   * In use.
+   * @minimum 0
+   */
+  usedBytes: number
+}
+
+/**
+ * What kind of data store a service is, as far as its image's name tells.
+ */
+export type DataStore = (typeof DataStore)[keyof typeof DataStore]
+
+export const DataStore = {
+  postgres: "postgres",
+  mysql: "mysql",
+  redis: "redis",
+  mongo: "mongo",
+  queue: "queue",
+  search: "search",
+  other: "other",
+} as const
+
+/**
+ * A service that uses a disk, with the fields of `Service`.
+ */
+export type DiskUser = {
+  /**
+   * The app it says it is.
+   * @nullable
+   */
+  appName?: string | null
+  dataStore?: DataStore | null
+  /**
+   * The name to show instead.
+   * @nullable
+   */
+  displayName?: string | null
+  /** Its kind. */
+  kind: WorkloadKind
+  /** Its name. */
+  name: string
+}
+
+/**
+ * What uses a disk.
+ */
+export type DiskUse =
+  | {
+      /** The folder the first of them keeps on it. */
+      mountPath: string
+      type: "service"
+      /** The services, by kind and name. */
+      users: DiskUser[]
+    }
+  | {
+      /** Its engine. */
+      engine: DatabaseEngine
+      /** Its name. */
+      name: string
+      /** The provider (module id). */
+      provider: string
+      type: "database"
+      /** Zeabur shows it and cannot create or change it. */
+      unmanaged: boolean
+    }
+  | {
+      type: "other"
+    }
+
+/**
+ * One disk.
+ */
+export type ClusterDisk = {
+  /** The names of its claims: one, or one for each replica of a StatefulSet. */
+  claims: string[]
+  /** Its namespace. */
+  namespace: string
+  /**
+   * A node one of the replicas that share it runs on.
+   * @nullable
+   */
+  node?: string | null
+  /** Its namespace is a project. Without `list` on namespaces, each one may be. */
+  project: boolean
+  /**
+   * Its size, a Kubernetes quantity.
+   * @nullable
+   */
+  size?: string | null
+  /** Where the data of each claim that exists is. */
+  storage: ClaimStorage[]
+  /**
+   * The class it asks for; absent for the default.
+   * @nullable
+   */
+  storageClass?: string | null
+  /**
+   * The project or namespace as people know it; absent for one that holds cluster components:
+   * Kubernetes' own and the ones Zeabur's catalogue installs into.
+   * @nullable
+   */
+  title?: string | null
+  /** How full each claim is that the metrics store has values for. */
+  usage: VolumeUsage[]
+  /** What uses it. */
+  usedBy: DiskUse
+}
+
+/**
+ * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
+ */
+export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
+
+export const StorageKind = {
+  local: "local",
+  replicated: "replicated",
+  other: "other",
+} as const
+
+/**
+ * A `StorageClass`.
+ */
+export type StorageClassView = {
+  /** `allowVolumeExpansion`: its claims may grow. */
+  allowExpansion: boolean
+  /**
+   * How many nodes keep a copy of a volume's data, when the class says so.
+   * @minimum 0
+   * @nullable
+   */
+  copies?: number | null
+  /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
+  default: boolean
+  /**
+   * The provisioner is known to ignore the size a claim asks for: its volumes have no limit of
+   * their own and share the free space of their node. `false` says only that this is not known.
+   */
+  ignoresSize: boolean
+  /** What kind of disk it gives. */
+  kind: StorageKind
+  /** Its name. */
+  name: string
+  /** The `StorageClass`. */
+  origin: ObjectReference
+  /** `provisioner`. */
+  provisioner: string
+  /** `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`). */
+  reclaimPolicy: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedClusterDisk =
+  | {
+      items: ClusterDisk[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * The disks of the cluster.
+ */
+export type ClusterDisks = {
+  /** The cluster's `StorageClasses`, the default first. */
+  classes: StorageClassView[]
+  /** Each disk, by namespace. Not read: the refusal of `list` on the claims of every namespace. */
+  disks: ListedClusterDisk
+  /** The other lists that were refused, or cut at 5,000. */
+  errors: Status[]
+  /** `cluster/disks`. */
+  id: string
+  /** The list of claims stopped at 5,000: there are more. */
+  partial: boolean
+  usageError?: Status | null
+}
 
 /**
  * What an event says went wrong, from its reason. An open set.
@@ -5354,21 +5540,6 @@ export type ConnectionRef = {
 }
 
 /**
- * What kind of data store a service is, as far as its image's name tells.
- */
-export type DataStore = (typeof DataStore)[keyof typeof DataStore]
-
-export const DataStore = {
-  postgres: "postgres",
-  mysql: "mysql",
-  redis: "redis",
-  mongo: "mongo",
-  queue: "queue",
-  search: "search",
-  other: "other",
-} as const
-
-/**
  * A database that goes with the project.
  */
 export type DatabaseDeletion = {
@@ -5569,7 +5740,7 @@ export type PlanWarning =
   | {
       /** The objects, in the order they are deleted. */
       objects: ObjectName[]
-      /** The deleted workload. */
+      /** The deleted workload, database or object store. */
       target: ObjectName
       type: "deletesOwned"
     }
@@ -8577,7 +8748,7 @@ export const DiagnosisKind = {
 } as const
 
 /**
- * The port a container should use instead: the lowest its image declares.
+ * The port a container should use instead: the only one its image declares.
  */
 export type PortFix = {
   /** The container. */
@@ -8917,6 +9088,9 @@ export type DrainEffect =
       type: "noOtherNode"
     }
   | {
+      type: "notChecked"
+    }
+  | {
       type: "unmanaged"
     }
   | {
@@ -8960,6 +9134,8 @@ export type DrainedService = {
   effects: DrainEffect[]
   /** Its pods on the node. */
   pods: string[]
+  /** Those of `pods` with an `emptyDir` on disk, whose files the drain deletes. */
+  scratchPods: string[]
   /** What the pods run for. */
   workload: NodeWorkload
 }
@@ -10888,48 +11064,6 @@ export type ListedServiceRequest =
     }
 
 /**
- * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
- */
-export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
-
-export const StorageKind = {
-  local: "local",
-  replicated: "replicated",
-  other: "other",
-} as const
-
-/**
- * A `StorageClass`.
- */
-export type StorageClassView = {
-  /** `allowVolumeExpansion`: its claims may grow. */
-  allowExpansion: boolean
-  /**
-   * How many nodes keep a copy of a volume's data, when the class says so.
-   * @minimum 0
-   * @nullable
-   */
-  copies?: number | null
-  /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
-  default: boolean
-  /**
-   * The provisioner is known to ignore the size a claim asks for: its volumes have no limit of
-   * their own and share the free space of their node. `false` says only that this is not known.
-   */
-  ignoresSize: boolean
-  /** What kind of disk it gives. */
-  kind: StorageKind
-  /** Its name. */
-  name: string
-  /** The `StorageClass`. */
-  origin: ObjectReference
-  /** `provisioner`. */
-  provisioner: string
-  /** `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`). */
-  reclaimPolicy: string
-}
-
-/**
  * A list that comes from one read: its items, or why it was not read.
  */
 export type ListedStorageClassView =
@@ -10939,31 +11073,6 @@ export type ListedStorageClassView =
   | {
       error: Status
     }
-
-/**
- * How full one claim's volume is.
- */
-export type VolumeUsage = {
-  /**
-   * Free to use.
-   * @minimum 0
-   */
-  availableBytes: number
-  /**
-   * Its filesystem's size. It can differ a little from the claim's.
-   * @minimum 0
-   */
-  capacityBytes: number
-  /** The PersistentVolumeClaim. */
-  claim: string
-  /** How full it shows: amber from 85% taken, red from 95%. */
-  health: Health
-  /**
-   * In use.
-   * @minimum 0
-   */
-  usedBytes: number
-}
 
 /**
  * A list that comes from one read: its items, or why it was not read.
@@ -11229,6 +11338,12 @@ export type MaintenanceWarning =
       /** What they run for. */
       workloads: NodeWorkload[]
     }
+  | {
+      type: "serversNotChecked"
+    }
+  | {
+      type: "dataNotChecked"
+    }
 
 /**
  * What a plan changes: the write to send to `apply`.
@@ -11238,6 +11353,8 @@ export type MaintenancePlan = {
   action: NodeAction
   /** Whether the node is cordoned now. */
   cordoned: boolean
+  /** The reads that failed, which leave `warnings` incomplete. */
+  errors: Status[]
   /**
    * For `remove`, what to run on the machine afterwards; empty when the distribution is not
    * one Zeabur knows, and for the other actions.
@@ -14579,6 +14696,12 @@ export type ReservationPlan = {
   /** The services not chosen that may still use the node, because of their own tolerations. */
   stillAllowed: NodeWorkload[]
   /**
+   * The services that lose the node while a replica on it cannot start on another one: its
+   * volume is only here, or no other node takes it now. The write can end that replica, and a
+   * service without a replica on another node stops with it. In none of the lists above.
+   */
+  stuck: NodeWorkload[]
+  /**
    * What runs on the node outside the projects and does not tolerate the taint: it leaves at
    * once with `now`, else it does not start here again.
    */
@@ -16833,23 +16956,6 @@ export const getCatalog = async (
   })
 }
 
-export const getListClusterClaimsUrl = () => {
-  return `/api/v1/cluster/claims`
-}
-
-/**
- * @summary The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
-all namespaces, else namespace by namespace; what is refused is named in `errors`.
- */
-export const listClusterClaims = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ClusterClaimList> => {
-  return zeaburFetch<ClusterClaimList>(getListClusterClaimsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getAllowAddressUrl = () => {
   return `/api/v1/cluster/components/crowdsec/allow`
 }
@@ -16975,6 +17081,23 @@ export const getConfigReload = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ConfigReloadView> => {
   return zeaburFetch<ConfigReloadView>(getGetConfigReloadUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListClusterDisksUrl = () => {
+  return `/api/v1/cluster/disks`
+}
+
+/**
+ * @summary Every disk of the cluster, read as you. The answer has no rows when you may not list the claims
+of every namespace, and names in `errors` what else could not be read.
+ */
+export const listClusterDisks = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterDisks> => {
+  return zeaburFetch<ClusterDisks>(getListClusterDisksUrl(), {
     ...options,
     method: "GET",
   })
@@ -17339,7 +17462,7 @@ export const getPreviewNodeDrainUrl = (node: string) => {
 
 /**
  * @summary What draining the node would do to each service on it: which one stops, waits or cannot start
-elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
+elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
  */
 export const previewNodeDrain = async (
   node: string,
@@ -20878,9 +21001,9 @@ export const getPlanStopVolumeBackupsUrl = (project: ProjectName, claim: string)
 }
 
 /**
- * @summary The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-`Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-backups taken. Nothing is written.
+ * @summary The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
+that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
+uses it. The Secret stays: its password restores the backups taken. Nothing is written.
  */
 export const planStopVolumeBackups = async (
   project: ProjectName,

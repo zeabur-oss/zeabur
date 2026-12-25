@@ -1305,6 +1305,22 @@ mod tests {
                 .unwrap(),
             );
             let objects = s.objects.get_mut("shop").unwrap();
+            objects.stateful_sets.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "mongo-rs0", "namespace": "shop", "uid": "u-mongo-rs0",
+                        "ownerReferences": [{"apiVersion": "psmdb.percona.com/v1",
+                            "kind": "PerconaServerMongoDB", "name": "mongo", "uid": "u-mongo",
+                            "controller": true}]},
+                    "spec": {"replicas": 2, "serviceName": "mongo-rs0",
+                        "selector": {"matchLabels": {"app": "mongo-rs0"}},
+                        "template": {"metadata": {"labels": {"app": "mongo-rs0"}},
+                            "spec": {"containers": [{"name": "mongod", "image": "mongod:8"}]}},
+                        "volumeClaimTemplates": [{"metadata": {"name": "mongod-data"},
+                            "spec": {"accessModes": ["ReadWriteOnce"],
+                                "resources": {"requests": {"storage": "1Gi"}}}}]}
+                }))
+                .unwrap(),
+            );
             for (i, name) in [
                 "mongod-data-mongo-rs0-0",
                 "mongod-data-mongo-rs0-1",
@@ -1406,6 +1422,38 @@ mod tests {
         );
     }
 
+    /// A claim of a third member, from before the MongoDB had two, stays and is offered.
+    #[tokio::test]
+    async fn a_claim_no_member_of_the_mongodb_uses_goes_only_when_chosen() {
+        let cluster = cluster();
+        with_mongodb(&cluster, &json!([]));
+        cluster.update(|s| {
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            let mut older = claims[0].clone();
+            older.metadata.name = Some("mongod-data-mongo-rs0-2".to_owned());
+            older.metadata.uid = Some("u-older".to_owned());
+            claims.push(older);
+        });
+        let app = app(&cluster);
+        let mut request = delete(&mongodbs(), "mongo", None);
+        request["changes"][0]["owned"] = json!(true);
+        let older = json!({"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-2"});
+        let goes = |planned: &Value| {
+            let mut objects = planned["objects"].as_array().unwrap().iter();
+            objects.any(|o| o["target"]["name"] == older["name"])
+        };
+        let planned = plan(&app, &request).await;
+        assert!(!goes(&planned), "{planned}");
+        let stays = json!({"type": "stays", "object": older, "reason": "notSelected"});
+        assert!(
+            planned["warnings"].as_array().unwrap().contains(&stays),
+            "{planned}"
+        );
+        request["changes"][0]["with"] = json!([older]);
+        let planned = plan(&app, &request).await;
+        assert!(goes(&planned), "{planned}");
+    }
+
     /// Given a MongoDB with the finalizer, when it is deleted, then the plan deletes only the
     /// MongoDB and says its data claims go with it: the operator deletes them.
     #[tokio::test]
@@ -1420,6 +1468,7 @@ mod tests {
             json!([{"type": "deletesDependents",
                 "target": {"kind": "PerconaServerMongoDB", "name": "mongo"},
                 "dependents": [
+                    {"kind": "StatefulSet", "name": "mongo-rs0"},
                     {"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-0"},
                     {"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-1"}]}])
         );

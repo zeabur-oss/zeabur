@@ -137,7 +137,7 @@ zeaburctl lint --namespace shop
 zeaburctl lint --namespace shop --context production --output json
 ```
 
-`lint` prints the suggestions and diagnoses that the web interface shows, so a script or a coding agent can read them. It reads with your kubeconfig, changes nothing, and needs only the read rights you already have. It works on any Kubernetes cluster. Zeabur OSS doesn't need to be installed, and the namespace doesn't need to be a project.
+`lint` prints the suggestions and problems that the web interface shows, in the same words, so a script or a coding agent can read them. It reads with your kubeconfig, changes nothing, and needs only the read rights you already have. It works on any Kubernetes cluster. Zeabur OSS doesn't need to be installed, and the namespace doesn't need to be a project.
 
 | Option | Default and purpose |
 |---|---|
@@ -147,7 +147,7 @@ zeaburctl lint --namespace shop --context production --output json
 
 The JSON output has these fields:
 
-- `findings`: The most serious come first. Each has a `level` (`fail`, `warning` or `advice`), its `namespace` and `service` when it has them, and either `gap` or `diagnosis`. A `gap` is something missing, with the `rule`, the object (`subject`), the `message`, the `fix` and the `citations` it rests on. A `diagnosis` says why a service fails, with the `cause`, the `fix` and the `evidence` from the cluster. A finding without a `namespace` is about the cluster.
+- `findings`: The most serious come first. Each has a `level` (`fail`, `warning` or `advice`), its `namespace` and `service` when it has them, and either `gap` or `problem`. A `gap` is something missing, with the `rule`, the object (`subject`), the `message`, the `fix` and the `citations` it rests on. A `problem` is one cause with everything it reaches: its `diagnosis` holds the `cause`, the `fix` and the `evidence` from the cluster, and `services` lists the services. A finding without a `namespace` is about the cluster.
 - `omitted`: How many findings were left out. The command prints at most 500.
 - `skipped`: What it couldn't read, and why. Findings that need those reads are missing.
 
@@ -156,10 +156,11 @@ The JSON output has these fields:
 | `0` | Nothing found, or only advice |
 | `1` | There are warnings |
 | `2` | A service fails, the namespace doesn't exist, or the command arguments are incorrect |
-| `3` | The command can't connect to the cluster, or a read failed |
+| `3` | The command can't connect to the cluster, or can't read anything in the namespace you named |
 | `4` | You can't list namespaces, and named none |
+| `5` | Nothing worse than advice was found, but not everything was checked. `skipped` says what is missing |
 
-A failing service takes precedence over warnings, which take precedence over reads that failed. Reads that the cluster forbids are in `skipped` and don't affect the exit code, unless you name a namespace and can read nothing in it: then it is `3`.
+A failing service takes precedence over warnings, which take precedence over `5`. If you only have rights in one project, the cluster refuses the reads about its nodes and components, so expect `5` instead of `0`. In CI, accept `5` if that's enough for you.
 
 ## `up`
 
