@@ -204,7 +204,7 @@ fn refuse_move(
         format!("Stop asking for a password on {ingress}")
     } else if listed.contains(&traefik::ip_allow_name(ingress)) {
         format!("Stop limiting the client addresses of {ingress}")
-    } else if listed.contains(&traefik::redirect_name(ingress, hostname)) {
+    } else if traefik::listed_redirect(&listed, ingress, hostname).is_some() {
         format!("Stop redirecting {hostname}")
     } else if in_maintenance {
         format!("End maintenance on {hostname}")

@@ -173,7 +173,8 @@ async fn middlewares(
     let mut reads = Vec::new();
     for change in &request.changes {
         reads.extend(zeabur_plan::access::policy_read(change).map(|read| ("NetworkPolicy", read)));
-        reads.extend(zeabur_plan::access::middleware_read(change).map(|read| ("Middleware", read)));
+        let middlewares = zeabur_plan::access::middleware_reads(change);
+        reads.extend(middlewares.into_iter().map(|read| ("Middleware", read)));
     }
     for (kind, (resource, name)) in reads {
         let reference = zeabur_kube::ResourceRef::new(

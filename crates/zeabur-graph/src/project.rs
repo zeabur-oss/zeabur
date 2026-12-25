@@ -332,13 +332,14 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
         .collect();
     let mut redirects: Vec<RouteMiddleware> = hostnames
         .iter()
-        .map(|host| RouteMiddleware {
-            host: Some(host.clone()),
-            middleware: traefik::redirect_name(name, host),
-            to: None,
-            permanent: None,
+        .filter_map(|host| {
+            Some(RouteMiddleware {
+                host: Some(host.clone()),
+                middleware: traefik::listed_redirect(&middlewares, name, host)?,
+                to: None,
+                permanent: None,
+            })
         })
-        .filter(|r| middlewares.contains(&r.middleware))
         .collect();
     redirects.sort_by(|a, b| a.host.cmp(&b.host));
     redirects.dedup();
