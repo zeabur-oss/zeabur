@@ -922,11 +922,10 @@ async fn fill(
                 Fill::Random { values: random } => {
                     // A merge is into a Secret that exists. A value it has stays: the password
                     // of a backup repository opens the backups taken with it.
-                    let mut held = match reviewed.write {
-                        Write::MergePatch { .. } => {
-                            read_values(cluster, project, &reviewed.target.name).await?
-                        }
-                        _ => std::collections::BTreeMap::new(),
+                    let mut held = if matches!(reviewed.write, Write::MergePatch { .. }) {
+                        read_values(cluster, project, &reviewed.target.name).await?
+                    } else {
+                        std::collections::BTreeMap::new()
                     };
                     for (key, how) in random {
                         let value = match held.remove(key) {
