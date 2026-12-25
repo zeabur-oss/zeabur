@@ -248,7 +248,11 @@ fn variables(
         .flat_map(|variable| {
             let refers = variable.refers.as_ref();
             refers
-                .and_then(|r| targets.get(r.service.as_str())?.rewrite(variable, r.part))
+                .and_then(|r| {
+                    targets
+                        .get(r.service.as_str())?
+                        .rewrite(variable, variables, r.part)
+                })
                 .unwrap_or_else(|| {
                     vec![ServiceVariable {
                         name: variable.name.clone(),

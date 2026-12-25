@@ -173,6 +173,44 @@ services:
     assert!(mysql.ends_with("?charset=utf8mb4"), "{mysql}");
 }
 
+/// Given variables of the service's own with the names that Zeabur would add, when an operator
+/// makes the databases, then those variables stay as written and the new addresses read others.
+#[tokio::test]
+async fn an_added_variable_never_takes_the_place_of_one_in_the_file() {
+    let file = r#"
+services:
+  web:
+    image: ghcr.io/acme/web:1.4
+    environment:
+      DATABASE_URL: postgres://acme:s3cret@db/acme?schema=shop
+      POSTGRES_URI: postgres://reports.example.org/reports
+      REDIS_URL: redis://cache:6379
+      REDIS_PASSWORD: of-another-server
+  db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: acme, POSTGRES_PASSWORD: s3cret}
+  cache: {image: "valkey/valkey:8"}
+"#;
+    let changes = opened(file, &["cache", "db"], &json!({})).await.unwrap();
+    let web = image(&changes, "web");
+    let variables = web["variables"].as_array().unwrap();
+    let of = |name: &str| variables.iter().find(|v| v["name"] == name).unwrap();
+    assert_eq!(
+        of("POSTGRES_URI")["value"],
+        "postgres://reports.example.org/reports"
+    );
+    assert_eq!(of("REDIS_PASSWORD")["value"], "of-another-server");
+    assert_eq!(
+        *of("POSTGRES_URI_2"),
+        from_secret("POSTGRES_URI_2", "db-app", "uri")
+    );
+    assert_eq!(of("DATABASE_URL")["value"], "$(POSTGRES_URI_2)?schema=shop");
+    assert_eq!(
+        of("REDIS_URL")["value"],
+        "redis://:$(REDIS_PASSWORD_2)@cache.shop.svc:6379"
+    );
+}
+
 /// Given an empty `REDIS_PASSWORD` in the file, when an operator makes the database with a
 /// password, then the service gets that password, before the address that reads it.
 #[tokio::test]
