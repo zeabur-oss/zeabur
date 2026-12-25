@@ -130,7 +130,7 @@ test("a refused read of live usage is a quiet line with the missing right", asyn
   await stubHistory(page, history({ error: missing }))
   await page.goto(page_)
   const panel = page.getByRole("main")
-  await expect(panel).toContainText("Seeing live usage")
+  await expect(panel).toContainText("Seeing usage needs more rights")
   await panel.getByRole("button", { name: "Details" }).click()
   await expect(panel).toContainText("list pods.metrics.k8s.io")
 })

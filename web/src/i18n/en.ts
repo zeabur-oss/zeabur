@@ -4643,7 +4643,7 @@ export const en = {
   "usage.label": "Usage",
   "usage.why.not-installed": "Metrics Server is not installed",
   "usage.why.failed": "Usage can't be read now",
-  "usage.why.refused": "You don't have permission to see usage",
+  "usage.why.refused": "Seeing usage needs more rights",
   "usage.whatMetricsServer":
     "Once it is installed, this page shows how much CPU and memory each replica uses.",
   "usage.stillRuns": "Metrics Server did not respond. Your services keep running.",
@@ -4653,7 +4653,7 @@ export const en = {
   "usage.eachReplica": (n: number) =>
     n === 1 ? "Set for the replica" : `Set for each of the ${n} replicas`,
   "usage.install": "Install",
-  "usage.whatLive": "Seeing live usage",
+  "usage.whatLive": "Seeing usage",
   "usage.note.oom": "Out of memory",
   "usage.note.oomHint":
     "Last stopped with OOMKilled: it went over its memory limit and was restarted.",
