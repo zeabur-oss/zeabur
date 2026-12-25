@@ -890,6 +890,7 @@ impl Change {
                 ..
             } => ChangeReads {
                 made: *owned && crate::owned::workload_of(resource, name).is_none(),
+                builds: *owned && crate::owned::workload_of(resource, name).is_some(),
                 ..none
             },
             Self::Env { .. }

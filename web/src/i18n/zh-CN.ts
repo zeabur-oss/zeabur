@@ -2521,7 +2521,7 @@ export const zhCN: Messages = {
   "confirm.imageUpdates": (service, policy, when) =>
     `${service} 会自动更新到${imageTakeZhCN[policy]}，${when ? `${when}检查` : "每小时检查一次"}。每次更新都会重启服务。`,
   "confirm.renameDomain": (from) => `指向 ${from} 的链接会失效。`,
-  "confirm.removeDomain": (host) => `访问 ${host} 的请求不会再进入此项目。`,
+  "confirm.removeDomain": (host, route) => `访问 ${host} 的请求不会再经过路由 ${route}。`,
   "confirm.rollback": (revision) =>
     `修订版本 ${revision} 之后对镜像、变量、资源等设置的更改都会撤销。`,
   "confirm.notRolledBack": "回滚不会改动配置文件和机密变量的内容。",
@@ -3402,6 +3402,8 @@ export const zhCN: Messages = {
   "clusterBackups.table.searched": (n, total) =>
     `只在最新的 ${n} 份备份里查找已删除的项目，共 ${total} 份。`,
   "clusterBackups.table.empty": "还没有项目。",
+  "clusterBackups.form.backupGone": "这份备份已经不在了，请选择另一份。",
+  "clusterBackups.form.chooseBackup": "选择备份",
   "clusterBackups.form.noProjects": "这份备份里没有可以还原的项目。",
   "clusterBackups.form.aProject": "项目",
   "clusterBackups.form.create": (into, source) => `创建新项目 ${into}，${source} 照常运行`,
@@ -5978,6 +5980,9 @@ export const zhCN: Messages = {
   "files.outOfReach": "无法读取这里的文件",
   "files.uploadsOver": "上传结束",
   "files.uploadsDone": (n, folder) => `已上传 ${n} 个文件到 ${folder}`,
+  "bucketFiles.gone": (bucket) => `存储桶 ${bucket} 已经不在了`,
+  "bucketFiles.goneText": "请选择另一个存储桶来查看文件。",
+  "bucketFiles.choose": "选择存储桶",
   "bucketFiles.buckets": "存储桶",
   "files.stoppedContainer": (c) => `容器 ${c} 未运行`,
   "files.replica": "副本",
@@ -6000,6 +6005,12 @@ export const zhCN: Messages = {
   "files.note.claim": (name) => `来自磁盘 ${name}，更换副本后，这里的文件仍会保留`,
   "files.note.configMap": (name) => `来自配置文件 ${name}，所有副本共用这些文件`,
   "files.note.secret": (name) => `来自机密变量 ${name}，所有副本共用这些文件`,
+  "files.gone": "这个副本已经不在了",
+  "files.goneBody": "请选择另一个副本来查看文件。",
+  "files.goneContainer": "这个容器已经不在了",
+  "files.goneContainerBody": "请选择另一个容器来查看文件。",
+  "files.chooseReplica": "选择副本",
+  "files.chooseContainer": "选择容器",
   "files.notRunningTitle": "没有正在运行的副本",
   "files.notRunningBody":
     "文件需由正在运行的副本读取。请启动一个副本，或等待部署完成，卷中的文件会保留。",

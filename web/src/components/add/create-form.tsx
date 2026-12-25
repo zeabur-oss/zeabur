@@ -69,13 +69,24 @@ export function Refusal({ problem }: { problem: Deployment["refusal"] }) {
   )
 }
 
+/** What a form reads before it goes on. */
+export interface Read {
+  /** It is still being read; Deploy waits for it. */
+  pending: boolean
+  /** What the person typed and chose, without what the read fills in: a change of it drops the
+   * waiting click. */
+  typed: readonly unknown[]
+}
+
+const NOTHING_READ: Read = { pending: false, typed: [] }
+
 /** `ask` is what the fields ask for; it is read only once `check` lets the form go on. */
 export function CreateForm({
   project,
   check,
   ask,
   deployment,
-  reading = false,
+  read = NOTHING_READ,
   blocked = false,
   action,
   made,
@@ -88,8 +99,7 @@ export function CreateForm({
   check: Check
   ask: () => PlanAsk
   deployment: Deployment
-  /** Something the form depends on is being read; Deploy waits for it. */
-  reading?: boolean
+  read?: Read
   blocked?: boolean
   action: string
   made: readonly Made[]
@@ -103,7 +113,7 @@ export function CreateForm({
 }) {
   const t = useT()
   const [viewed, setViewed] = useState<PlanAsk>()
-  const { run: deploy, waiting } = useAfterRead(reading, () => {
+  const { run: deploy, waiting } = useAfterRead(read, () => {
     if (check.check()) void deployment.deploy(ask())
   })
   return (
@@ -246,20 +256,24 @@ export const madeDomain = (t: Translate, host: string, domains: Domains): Made[]
       ]
     : []
 
-/** `run`, and again once `reading` ends when it was asked for meanwhile: a click before an answer
- * the form depends on is kept, not dropped. */
-export function useAfterRead(reading: boolean, run: () => void) {
-  const [waiting, setWaiting] = useState(false)
+/** `run`, and again once the read ends when it was asked for meanwhile: a click before an answer
+ * the form depends on is kept, not dropped. An edit by the person drops it. */
+export function useAfterRead({ pending, typed }: Read, run: () => void) {
+  // What was typed at the click that waits.
+  const [clicked, setClicked] = useState<readonly unknown[]>()
+  const edited = clicked?.some((value, i) => !Object.is(value, typed[i])) ?? false
+  if (edited) setClicked(undefined)
+  const waiting = clicked !== undefined && !edited
   const rerun = useEffectEvent(run)
   useEffect(() => {
-    if (!waiting || reading) return
-    setWaiting(false)
+    if (!waiting || pending) return
+    setClicked(undefined)
     rerun()
-  }, [waiting, reading])
+  }, [waiting, pending])
   return {
     waiting,
     run: () => {
-      if (reading) setWaiting(true)
+      if (pending) setClicked(typed)
       run()
     },
   }

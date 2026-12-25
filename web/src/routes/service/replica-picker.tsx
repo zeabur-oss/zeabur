@@ -20,16 +20,17 @@ export function ReplicaPicker({
   /** The short name of a replica. */
   nameOf: (pod: Pod) => string
   pods: Pod[]
-  pod: Pod
+  /** None when the one in the address is gone. */
+  pod: Pod | undefined
   containers: string[]
-  container: string
+  container: string | undefined
   onPod: (pod: string) => void
   onContainer: (container: string) => void
 }) {
   const t = useT()
   return (
     <div className="flex max-w-full min-w-0 items-center gap-1 @2xl:flex-col @2xl:items-stretch">
-      {pods.length > 1 ? (
+      {pods.length > 1 || !pod ? (
         <Menu>
           <MenuTrigger
             render={
@@ -37,15 +38,21 @@ export function ReplicaPicker({
                 variant="ghost"
                 size="sm"
                 className="@2xl:justify-start"
-                aria-label={`${t("files.replica")} ${pod.name}`}
-                title={pod.name}
+                aria-label={pod ? `${t("files.replica")} ${pod.name}` : undefined}
+                title={pod?.name}
               />
             }
           >
-            <StatusDot health={pod.health} />
-            <span className="truncate type-mono" translate="no">
-              {nameOf(pod)}
-            </span>
+            {pod ? (
+              <>
+                <StatusDot health={pod.health} />
+                <span className="truncate type-mono" translate="no">
+                  {nameOf(pod)}
+                </span>
+              </>
+            ) : (
+              t("files.chooseReplica")
+            )}
             <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
           </MenuTrigger>
           <MenuContent align="start">
@@ -63,16 +70,34 @@ export function ReplicaPicker({
           </MenuContent>
         </Menu>
       ) : null}
-      {containers.length > 1 ? (
-        <Select
-          size="sm"
-          value={container}
-          items={containers.map((c) => ({ value: c, label: c }))}
-          onValueChange={onContainer}
-          aria-label={t("files.container")}
-          translate="no"
-        />
+      {containers.length > 1 || (pod && !container && containers.length > 0) ? (
+        <ContainerSelect containers={containers} container={container} onContainer={onContainer} />
       ) : null}
     </div>
+  )
+}
+
+function ContainerSelect({
+  containers,
+  container,
+  onContainer,
+}: {
+  containers: string[]
+  container: string | undefined
+  onContainer: (container: string) => void
+}) {
+  const t = useT()
+  return (
+    <Select
+      size="sm"
+      value={container ?? ""}
+      items={[
+        ...(container ? [] : [{ value: "", label: t("files.chooseContainer") }]),
+        ...containers.map((c) => ({ value: c, label: c })),
+      ]}
+      onValueChange={onContainer}
+      aria-label={t("files.container")}
+      translate="no"
+    />
   )
 }
