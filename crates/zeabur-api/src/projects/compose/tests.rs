@@ -215,7 +215,7 @@ services:
 /// each reads the Secret of its own.
 #[tokio::test]
 async fn two_databases_never_share_an_added_variable() {
-    let file = r#"
+    let file = r"
 services:
   web:
     image: ghcr.io/acme/web:1.4
@@ -228,7 +228,7 @@ services:
   reports:
     image: postgres:16-alpine
     environment: {POSTGRES_USER: acme, POSTGRES_PASSWORD: s3cret}
-"#;
+";
     let changes = opened(file, &["db", "reports"], &json!({})).await.unwrap();
     assert_eq!(
         image(&changes, "web")["variables"],
