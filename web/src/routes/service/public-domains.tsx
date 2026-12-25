@@ -22,6 +22,8 @@ import { Managed } from "@/routes/service/managed"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 interface Props {
+  /** Whether the page is the open one: only then the domains are followed. */
+  shown: boolean
   project: string
   service: Service
   network: Network
@@ -38,12 +40,13 @@ interface Props {
 }
 
 export function PublicDomains(props: Props) {
-  const { project, service, network, staged, suffixes, refused, adding, onAdded, plan } = props
+  const { shown, project, service, network, staged, suffixes, refused, adding } = props
+  const { onAdded, plan } = props
   const t = useT()
   const entries = domainEntries(publicRoutesOf(network, service))
   const listed = entries.length + staged.added.length
   const idle = listed === 0 && adding === undefined
-  const states = useDomainStates(project, service, entries, entries.length > 0 || !idle)
+  const states = useDomainStates(project, service, entries, shown && !idle)
   const { trace } = states
   const hint = (host: string) => (
     <DnsHint host={host} records={trace.data?.ingressRecords ?? []} suffixes={suffixes} />
