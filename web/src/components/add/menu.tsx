@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import PlusIcon from "~icons/ph/plus"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Reading, type Schemas } from "@/api/client"
 import {
   buildsQuery,
   capabilitiesQuery,
@@ -12,7 +12,7 @@ import {
   objectStorageQuery,
 } from "@/api/queries"
 import { useOpenAdd } from "@/components/add/open-add"
-import { GateTip, useGates } from "@/components/gate"
+import { GateTip, useGate, useGates } from "@/components/gate"
 import { useT, type Translate } from "@/i18n"
 import type { AddWhat } from "@/lib/adding"
 import { creatable, engineName, engines, type Engine } from "@/model/databases"
@@ -41,6 +41,8 @@ export interface AddChoices {
   yaml: boolean
   /** Whether databases and object storage are still read, so either may be offered yet. */
   reading: boolean
+  /** Why it is not known whether databases or object storage can be offered. */
+  unread?: Error
   /** Nothing to offer: the person may only look. */
   none: boolean
   /** Why a service, or a database, cannot be added. */
@@ -68,15 +70,33 @@ function knownEngines(operators: Schemas.DatabaseOperator[] = []) {
   })
 }
 
+const errorIn = (read: Reading<unknown>) => (read.state === "failed" ? read.error : undefined)
+
 /** Object storage, when the role allows it and whether the operator is installed is known. */
 function useObjectStorageChoice(project: string | undefined) {
   const gate = useGates(project)("changeObjectStorage")
-  const { data, isPending } = useQuery({ ...objectStorageQuery(project ?? ""), enabled: !!project })
+  const read = reading(useQuery({ ...objectStorageQuery(project ?? ""), enabled: !!project }))
   const choice =
-    gate.open && data && known(data.error)
-      ? { installed: !data.error, operator: data.component ?? undefined }
+    gate.open && read.state === "known" && known(read.data.error)
+      ? { installed: !read.data.error, operator: read.data.component ?? undefined }
       : undefined
-  return { choice, isPending }
+  return {
+    choice,
+    loading: read.state === "loading",
+    unread: gate.open ? errorIn(read) : undefined,
+  }
+}
+
+/** The engines the role allows and whose operator is known. */
+function useDatabaseChoices(project: string | undefined) {
+  const gate = useGates(project)("changeDatabases")
+  const read = reading(useQuery({ ...databasesQuery(project ?? ""), enabled: !!project }))
+  return {
+    gate,
+    choices: gate.open && read.state === "known" ? knownEngines(read.data.operators) : [],
+    loading: read.state === "loading",
+    unread: gate.open ? errorIn(read) : undefined,
+  }
 }
 
 /** "Deploy from Git": open, or closed by the person's role or by what the cluster lacks. */
@@ -107,27 +127,27 @@ function gitChoice(gate: Gate, needs: ReturnType<typeof gitNeeds>): AddChoices["
 /** What the person can deploy in the project: a kind the person's role cannot add is closed, one unknown
  * is offered and the plan's dry run decides. */
 export function useAddChoices(project: string | undefined): AddChoices | undefined {
-  const creatable = useQuery({ ...creatableQuery(project ?? ""), enabled: !!project })
-  const databases = useQuery({ ...databasesQuery(project ?? ""), enabled: !!project })
-  const gates = useGates(project)
+  const creatable = reading(useQuery({ ...creatableQuery(project ?? ""), enabled: !!project }))
+  const databases = useDatabaseChoices(project)
+  const imageGate = useGate(project, "deploy")
   const store = useObjectStorageChoice(project)
   const git = useGitChoice(project)
   const open = useOpenAdd()
-  if (!project || creatable.isPending) return undefined
-  const imageGate = gates("deploy")
-  const databaseGate = gates("changeDatabases")
-  const offered = databaseGate.open ? knownEngines(databases.data?.operators) : []
-  const yaml = (creatable.data?.items ?? []).some((k) => !k.access.denied)
+  if (!project || creatable.state === "loading") return undefined
+  const yaml = creatable.state === "failed" || creatable.data.items.some((k) => !k.access.denied)
+  const unread = databases.unread ?? store.unread
+  const nothingElse = databases.choices.length === 0 && !store.choice && !unread && !yaml
   return {
     open,
     image: imageGate.open,
     git,
-    databases: offered,
+    databases: databases.choices,
     objectStorage: store.choice,
-    reading: databases.isPending || store.isPending,
+    reading: databases.loading || store.loading,
+    unread,
     yaml,
-    none: !imageGate.open && offered.length === 0 && !store.choice && !yaml,
-    gates: { image: imageGate, database: databaseGate },
+    none: !imageGate.open && nothingElse,
+    gates: { image: imageGate, database: databases.gate },
   }
 }
 

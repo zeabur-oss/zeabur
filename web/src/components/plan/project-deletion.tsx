@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import WarningIcon from "~icons/ph/warning"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { CoverageState, lastOf, useBackups, type Coverage } from "@/components/backups"
@@ -150,8 +150,11 @@ export function ProjectDeletion({
   reopen: (ask: PlanAsk) => void
 }) {
   const t = useT()
-  const backups = useBackups(project).data
-  const databases = useQuery(databasesQuery(project)).data?.items ?? []
+  const backupsRead = reading(useBackups(project))
+  const databasesRead = reading(useQuery(databasesQuery(project)))
+  const backups = backupsRead.state === "known" ? backupsRead.data : undefined
+  const databases = databasesRead.state === "known" ? databasesRead.data.items : []
+  const unread = [backupsRead, databasesRead].find((read) => read.state === "failed")
   const { staying } = backupFates(deletion.backups)
   const [failure, setFailure] = useState<unknown>(undefined)
   const backUpButton = (onClick: () => void) => (
@@ -234,7 +237,8 @@ export function ProjectDeletion({
         ) : null}
         <RestoreRow project={project} backups={deletion.backups} />
       </Card>
-      {stores.length > 0 ? (
+      {unread ? <Problem error={unread.error} /> : null}
+      {backups && stores.length > 0 ? (
         <SettingsGroup title={t("deletion.notBackedUp")}>
           {stores.map(({ key, name, coverage, action }) => (
             <GroupRow key={key} title={name} mono>
