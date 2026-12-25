@@ -243,8 +243,7 @@ pub(crate) fn uid_in(body: &WriteBody) -> Option<&str> {
     }
 }
 
-/// Whether a later Zeabur version applies `object` again as a whole: it carries the digest of the
-/// file it comes from.
+/// Whether a later Zeabur version applies `object` again: it carries the digest of its file.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -257,9 +256,11 @@ fn of_zeabur_version(object: &Value) -> bool {
         .is_some()
 }
 
-/// What `write` sends. A new object that a later version applies again is created with an apply,
-/// so that the manager that applies it later owns its fields: `zeabur-catalog` for an object of a
-/// Zeabur Catalog template, `zeabur` for one that Zeabur brings itself.
+/// What `write` sends.
+///
+/// A new object that a later version applies again is created with an apply, so that the manager
+/// that applies it later owns its fields: `zeabur-catalog` for an object of a Zeabur Catalog
+/// template, `zeabur` for one that Zeabur brings itself.
 #[must_use]
 pub fn body(write: &Write) -> WriteBody {
     match write {
