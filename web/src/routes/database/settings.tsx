@@ -10,6 +10,7 @@ import { AmountInput } from "@/components/amount-input"
 import { CopyText } from "@/components/copy-text"
 import { FormField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
+import { sentenceOf } from "@/components/plan/ops"
 import { useDraftPlanner } from "@/components/plan/planner"
 import type { Renaming } from "@/components/rename"
 import { serversChange, ServersRow } from "@/components/server-choice"
@@ -268,7 +269,7 @@ function useSaid(database: Database, before: Values, value: Values): string[] {
     ...said(t("form.replicas"), String(before.members), String(value.members)),
     ...amounts,
     ...said(t("disk.title"), size(before.storage), size(value.storage)),
-    ...(value.servers ? [t("runsOn.title")] : []),
+    ...(value.servers ? [sentenceOf(t, value.servers.change, () => undefined)] : []),
     ...said(
       t("part.display-name"),
       before.name || database.name,

@@ -70,11 +70,16 @@ test("a person who cannot view servers reads why there is no choice", async ({ p
   await expect(page.getByRole("button", { name: "Edit Where it runs" })).toHaveCount(0)
 })
 
-test("a database reviews its servers at once", async ({ page }) => {
+test("a database's servers are reviewed with its other settings", async ({ page }) => {
   const drawer = await openDrawer(page, "/projects/shop/databases/postgresql/orders?tab=settings")
   await drawer.getByRole("checkbox", { name: "All servers" }).click()
   await drawer.getByRole("checkbox", { name: "vps-3" }).click()
-  await drawer.getByRole("button", { name: "Review changes" }).click()
-  await expect(page.getByText("orders will run only on vps-3.")).toBeVisible()
-  await expect(page.getByText("it is unavailable while it restarts")).toBeVisible()
+  await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(page.getByText("Runs only on vps-3")).toBeVisible()
+  await page.getByRole("textbox", { name: "Display name" }).fill("Order book")
+  await page.getByRole("button", { name: "Review changes" }).click()
+  const review = page.getByRole("dialog")
+  await expect(review.getByText("orders will run only on vps-3.")).toBeVisible()
+  await expect(review.getByText("it is unavailable while it restarts")).toBeVisible()
+  await expect(review.getByText("Order book").first()).toBeVisible()
 })
