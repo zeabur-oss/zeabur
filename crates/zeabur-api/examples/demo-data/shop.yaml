@@ -396,7 +396,7 @@ spec:
               cpu: 250m
               memory: 512Mi
           volumeMounts:
-            - mountPath: /data
+            - mountPath: /var/lib/postgresql
               name: data
         - env:
             - name: BACKUP_SCHEDULE
@@ -971,6 +971,10 @@ spec:
     - image: example
       name: postgres
   nodeName: vps-1
+  volumes:
+    - name: pgdata
+      persistentVolumeClaim:
+        claimName: orders-1
 status:
   containerStatuses:
     - image: example

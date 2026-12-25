@@ -1,14 +1,15 @@
 //! Members' rights in projects, and the changes to members, as the rules.
 //!
 //! An admin is a member whose `User` is an admin account. Everyone else gets, per project, a
-//! `RoleBinding` named `zeabur-member-<username>` in that project's namespace to the
+//! `RoleBinding` named `zeabur-member-<username>:<role>` in that project's namespace to the
 //! `ClusterRole` `zeabur-project-developer` or `zeabur-project-viewer`, for the user
-//! `zeabur:<username>`, and one `ClusterRoleBinding` of the same name to `zeabur-member`. The
-//! baseline is bound per user because Zeabur Identity gives no group to every user.
+//! `zeabur:<username>`, and one `ClusterRoleBinding` named `zeabur-member-<username>` to
+//! `zeabur-member`. The baseline is bound per user because Zeabur Identity gives no group to
+//! every user.
 //!
 //! Each binding carries the label [`MEMBER_LABEL`] with the user name, which is how Zeabur finds
-//! them again: a role change replaces the binding (its `roleRef` cannot change), and removing a
-//! member deletes them.
+//! them again, whatever their names. A `roleRef` cannot change, so a role change creates the new
+//! binding, then deletes the old one: a refused create leaves the old role.
 //!
 //! An API token gets the same bindings as a member ([`Holder::Token`]), named
 //! `zeabur-api-token-<name>`, labelled [`TOKEN_LABEL`]. A token is never an admin.
@@ -16,7 +17,7 @@
 //! A holder who is a Developer in at least one project also gets a `RoleBinding` named
 //! `zeabur-registry-<binding>` in the build registry's namespace to [`REGISTRY_ROLE`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -54,6 +55,7 @@ pub const REGISTRY_ROLE: &str = "zeabur-registry-client";
 /// The API group of the RBAC objects.
 pub const RBAC_GROUP: &str = "rbac.authorization.k8s.io";
 const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
+const ZEABUR: &str = "zeabur";
 
 /// What a member may do in one project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -82,12 +84,20 @@ impl ProjectRole {
         }
     }
 
-    /// The role whose `ClusterRole` is `name`.
+    /// The role a binding to `role` gives, `None` when Zeabur does not offer it.
     #[must_use]
-    pub fn of_cluster_role(name: &str) -> Option<Self> {
+    pub fn of(role: &RoleRef) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .find(|role| role.cluster_role() == name)
+            .find(|offered| role.kind == "ClusterRole" && offered.cluster_role() == role.name)
+    }
+
+    /// The end of a project binding's name. A user name has no `:`.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Developer => "developer",
+            Self::Viewer => "viewer",
+        }
     }
 }
 
@@ -124,7 +134,20 @@ impl Holder {
         Self::Token(name.to_owned())
     }
 
-    /// The name of every binding Zeabur makes for this holder.
+    /// Whom Zeabur made the object of `metadata` for, from its labels.
+    #[must_use]
+    pub fn of(metadata: &ObjectMeta) -> Option<Self> {
+        let labels = metadata.labels.as_ref()?;
+        if labels.get(MANAGED_BY).is_none_or(|by| by != ZEABUR) {
+            return None;
+        }
+        labels
+            .get(MEMBER_LABEL)
+            .map(|username| Self::member(username))
+            .or_else(|| labels.get(TOKEN_LABEL).map(|name| Self::token(name)))
+    }
+
+    /// The name of the holder's `ClusterRoleBinding`, and the start of their other bindings'.
     #[must_use]
     pub fn binding_name(&self) -> String {
         match self {
@@ -133,8 +156,14 @@ impl Holder {
         }
     }
 
-    /// The name of the holder's binding in the build registry's namespace. Its prefix is not one
-    /// of [`Self::binding_name`]'s, so it is never read as a project binding.
+    /// The name of the holder's binding to `role` in a project.
+    #[must_use]
+    pub fn project_binding_name(&self, role: ProjectRole) -> String {
+        format!("{}:{}", self.binding_name(), role.name())
+    }
+
+    /// The name of the holder's binding in the build registry's namespace, which is not a
+    /// project binding.
     #[must_use]
     pub fn registry_binding_name(&self) -> String {
         format!("zeabur-registry-{}", self.binding_name())
@@ -149,7 +178,7 @@ impl Holder {
             name: Some(name),
             namespace: namespace.map(str::to_owned),
             labels: Some(BTreeMap::from([
-                (MANAGED_BY.to_owned(), "zeabur".to_owned()),
+                (MANAGED_BY.to_owned(), ZEABUR.to_owned()),
                 (label.to_owned(), value.clone()),
             ])),
             ..ObjectMeta::default()
@@ -189,7 +218,7 @@ fn role_ref(name: &str) -> RoleRef {
 #[must_use]
 pub fn role_binding(project: &str, holder: &Holder, role: ProjectRole) -> RoleBinding {
     RoleBinding {
-        metadata: holder.metadata(holder.binding_name(), Some(project)),
+        metadata: holder.metadata(holder.project_binding_name(role), Some(project)),
         role_ref: role_ref(role.cluster_role()),
         subjects: Some(holder.subjects()),
     }
@@ -228,6 +257,8 @@ pub fn reaches_registry(wanted: &[ProjectGrant]) -> bool {
 pub struct Binding {
     /// Whom it is for.
     pub holder: Holder,
+    /// Its name.
+    pub name: String,
     /// The project (its namespace).
     pub project: String,
     /// `None`: it names another role (edited by hand), so it is replaced like a changed one.
@@ -236,66 +267,65 @@ pub struct Binding {
     pub uid: Option<String>,
 }
 
-/// The bindings among `objects` that Zeabur made for a member: labelled and named as it names
-/// them, so a binding someone else labels is not taken for one.
+/// The project bindings among `objects` that Zeabur made, whatever their names.
 #[must_use]
 pub fn bindings_of(objects: Vec<RoleBinding>) -> Vec<Binding> {
     let mut bindings: Vec<Binding> = objects
         .into_iter()
         .filter_map(|object| {
-            let labels = object.metadata.labels.as_ref()?;
-            let holder = if let Some(username) = labels.get(MEMBER_LABEL) {
-                Holder::member(username)
-            } else {
-                Holder::token(labels.get(TOKEN_LABEL)?)
-            };
-            if object.metadata.name.as_deref() != Some(holder.binding_name().as_str()) {
+            let holder = Holder::of(&object.metadata)?;
+            let name = object.metadata.name?;
+            if name == holder.registry_binding_name() {
                 return None;
             }
-            let role = Some(&object.role_ref)
-                .filter(|r| r.kind == "ClusterRole")
-                .and_then(|r| ProjectRole::of_cluster_role(&r.name));
             Some(Binding {
                 project: object.metadata.namespace?,
+                role: ProjectRole::of(&object.role_ref),
                 uid: object.metadata.uid,
                 holder,
-                role,
+                name,
             })
         })
         .collect();
-    bindings.sort_by(|a, b| (&a.holder, &a.project).cmp(&(&b.holder, &b.project)));
+    bindings
+        .sort_by(|a, b| (&a.holder, &a.project, &a.name).cmp(&(&b.holder, &b.project, &b.name)));
     bindings
 }
 
 /// Each member's projects, from `bindings`; a binding to another role is left out.
 #[must_use]
 pub fn grants_by_member(bindings: &[Binding]) -> BTreeMap<String, Vec<ProjectGrant>> {
-    let mut grants: BTreeMap<String, Vec<ProjectGrant>> = BTreeMap::new();
-    for binding in bindings {
-        if let (Holder::Member(username), Some(role)) = (&binding.holder, binding.role) {
-            grants
-                .entry(username.clone())
-                .or_default()
-                .push(ProjectGrant {
-                    project: binding.project.clone(),
-                    role,
-                });
-        }
-    }
-    grants
+    let members: BTreeSet<&Holder> = bindings.iter().map(|binding| &binding.holder).collect();
+    members
+        .into_iter()
+        .filter_map(|holder| {
+            let Holder::Member(username) = holder else {
+                return None;
+            };
+            let grants = grants_of(bindings, holder);
+            (!grants.is_empty()).then(|| (username.clone(), grants))
+        })
+        .collect()
 }
 
-/// `holder`'s projects, from `bindings`; a binding to another role is left out.
+/// `holder`'s projects, from `bindings`; a binding to another role is left out. A project with
+/// two bindings, as while a role changes, gives the larger role.
 #[must_use]
 pub fn grants_of(bindings: &[Binding], holder: &Holder) -> Vec<ProjectGrant> {
-    bindings
-        .iter()
-        .filter(|binding| binding.holder == *holder)
-        .filter_map(|binding| {
-            Some(ProjectGrant {
-                project: binding.project.clone(),
-                role: binding.role?,
-            })
+    let mut roles: BTreeMap<&str, ProjectRole> = BTreeMap::new();
+    for binding in bindings.iter().filter(|b| b.holder == *holder) {
+        if let Some(role) = binding.role {
+            let held = roles.entry(&binding.project).or_insert(role);
+            if role == ProjectRole::Developer {
+                *held = role;
+            }
+        }
+    }
+    roles
+        .into_iter()
+        .map(|(project, role)| ProjectGrant {
+            project: project.to_owned(),
+            role,
         })
         .collect()
 }
@@ -309,28 +339,23 @@ pub enum Step {
     Create(ProjectGrant),
 }
 
-/// The writes that take `holder`'s `current` bindings to `wanted`: deletions first, so a failure
-/// half-way leaves fewer rights, never more.
+/// The writes that take `holder`'s `current` bindings to `wanted`. Creates come first, so a
+/// refused one leaves the member what they had.
 #[must_use]
 pub fn steps(holder: &Holder, current: &[Binding], wanted: &[ProjectGrant]) -> Vec<Step> {
     let mine: Vec<&Binding> = current.iter().filter(|b| b.holder == *holder).collect();
-    let deletes = mine
-        .iter()
-        .filter(|binding| {
-            !wanted
-                .iter()
-                .any(|w| w.project == binding.project && Some(w.role) == binding.role)
-        })
-        .map(|binding| Step::Delete((*binding).clone()));
+    let gives = |binding: &Binding, grant: &ProjectGrant| {
+        binding.project == grant.project && binding.role == Some(grant.role)
+    };
     let creates = wanted
         .iter()
-        .filter(|grant| {
-            !mine
-                .iter()
-                .any(|b| b.project == grant.project && b.role == Some(grant.role))
-        })
+        .filter(|grant| !mine.iter().any(|binding| gives(binding, grant)))
         .map(|grant| Step::Create(grant.clone()));
-    deletes.chain(creates).collect()
+    let deletes = mine
+        .iter()
+        .filter(|binding| !wanted.iter().any(|grant| gives(binding, grant)))
+        .map(|binding| Step::Delete((*binding).clone()));
+    creates.chain(deletes).collect()
 }
 
 /// The wanted projects, checked: each a namespace name, each once.
@@ -427,6 +452,7 @@ pub fn own_change(person: &str, change: &MemberChange) -> Result<(), Refusal> {
         }),
         MemberChange::Invite { .. }
         | MemberChange::Access { .. }
+        | MemberChange::Project { .. }
         | MemberChange::Remove { .. }
         | MemberChange::CreateToken { .. }
         | MemberChange::TokenAccess { .. }
@@ -474,6 +500,17 @@ pub enum MemberChange {
         /// Roles in projects; empty for an admin.
         #[serde(default)]
         projects: Vec<ProjectGrant>,
+    },
+    /// Change a member's role in one project. Their other projects stay as they are.
+    #[serde(rename_all = "camelCase")]
+    Project {
+        /// The member, not an admin.
+        username: String,
+        /// The project (its namespace).
+        project: String,
+        /// The role there; left out, the member loses the project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<ProjectRole>,
     },
     /// Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked
     /// accounts and sessions, then the member. Nobody removes themselves.
@@ -531,6 +568,7 @@ mod tests {
     fn binding(username: &str, project: &str, role: Option<ProjectRole>) -> Binding {
         Binding {
             holder: Holder::member(username),
+            name: format!("zeabur-member-{username}"),
             project: project.to_owned(),
             role,
             uid: Some(format!("uid-{project}")),
@@ -555,7 +593,7 @@ mod tests {
             &Holder::member("ada"),
             ProjectRole::Viewer,
         ));
-        assert_eq!(object["metadata"]["name"], "zeabur-member-ada");
+        assert_eq!(object["metadata"]["name"], "zeabur-member-ada:viewer");
         assert_eq!(object["metadata"]["namespace"], "shop");
         assert_eq!(object["metadata"]["labels"][MEMBER_LABEL], "ada");
         assert_eq!(object["roleRef"]["name"], "zeabur-project-viewer");
@@ -571,7 +609,7 @@ mod tests {
     fn a_token_binding_names_its_service_account_in_the_token_namespace() {
         let token = Holder::token("ci");
         let object = value(role_binding("shop", &token, ProjectRole::Developer));
-        assert_eq!(object["metadata"]["name"], "zeabur-api-token-ci");
+        assert_eq!(object["metadata"]["name"], "zeabur-api-token-ci:developer");
         assert_eq!(object["metadata"]["labels"][TOKEN_LABEL], "ci");
         assert_eq!(object["metadata"]["labels"].get(MEMBER_LABEL), None);
         assert_eq!(
@@ -596,37 +634,68 @@ mod tests {
     }
 
     #[test]
-    fn only_bindings_named_and_labelled_as_zeabur_makes_them_are_read() {
-        let object = |name: &str, label: &str, role: &str| -> RoleBinding {
+    fn a_binding_zeabur_labelled_is_read_whatever_its_name_and_the_larger_of_two_roles_counts() {
+        let object = |name: &str, by: &str, label: &str, role: &str| -> RoleBinding {
             serde_json::from_value(json!({
                 "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
-                "metadata": {"name": name, "namespace": "shop", "labels": {MEMBER_LABEL: label}},
+                "metadata": {"name": name, "namespace": "shop",
+                             "labels": {MANAGED_BY: by, MEMBER_LABEL: label}},
                 "roleRef": {"apiGroup": RBAC_GROUP, "kind": "ClusterRole", "name": role},
                 "subjects": [],
             }))
             .unwrap()
         };
         let read = bindings_of(vec![
-            object("zeabur-member-ada", "ada", "zeabur-project-developer"),
-            object("someone-elses", "ada", "zeabur-project-developer"),
-            object("zeabur-member-bob", "bob", "admin"),
+            object(
+                "zeabur-member-ada",
+                "zeabur",
+                "ada",
+                "zeabur-project-developer",
+            ),
+            object(
+                "zeabur-member-ada:viewer",
+                "zeabur",
+                "ada",
+                "zeabur-project-viewer",
+            ),
+            object("someone-elses", "helm", "cy", "zeabur-project-developer"),
+            object("zeabur-member-bob", "zeabur", "bob", "admin"),
+            object(
+                "zeabur-registry-zeabur-member-bob",
+                "zeabur",
+                "bob",
+                REGISTRY_ROLE,
+            ),
         ]);
         assert_eq!(
             read.iter()
-                .map(|b| (b.holder.clone(), b.role))
+                .map(|b| (b.holder.clone(), b.name.as_str(), b.role))
                 .collect::<Vec<_>>(),
             [
-                (Holder::member("ada"), Some(ProjectRole::Developer)),
-                (Holder::member("bob"), None)
+                (
+                    Holder::member("ada"),
+                    "zeabur-member-ada",
+                    Some(ProjectRole::Developer)
+                ),
+                (
+                    Holder::member("ada"),
+                    "zeabur-member-ada:viewer",
+                    Some(ProjectRole::Viewer)
+                ),
+                (Holder::member("bob"), "zeabur-member-bob", None)
             ]
         );
-        let grants = grants_by_member(&read);
-        assert_eq!(grants["ada"], [grant("shop", ProjectRole::Developer)]);
-        assert!(!grants.contains_key("bob"));
+        assert_eq!(
+            grants_by_member(&read),
+            BTreeMap::from([(
+                "ada".to_owned(),
+                vec![grant("shop", ProjectRole::Developer)]
+            )])
+        );
     }
 
     #[test]
-    fn a_changed_role_is_deleted_and_created_again_and_deletions_come_first() {
+    fn a_changed_role_is_created_before_the_old_one_is_deleted() {
         let current = [
             binding("ada", "shop", Some(ProjectRole::Viewer)),
             binding("ada", "blog", Some(ProjectRole::Developer)),
@@ -641,10 +710,10 @@ mod tests {
         assert_eq!(
             steps(&Holder::member("ada"), &current, &wanted),
             [
-                Step::Delete(binding("ada", "shop", Some(ProjectRole::Viewer))),
-                Step::Delete(binding("ada", "old", Some(ProjectRole::Viewer))),
                 Step::Create(grant("new", ProjectRole::Viewer)),
                 Step::Create(grant("shop", ProjectRole::Developer)),
+                Step::Delete(binding("ada", "shop", Some(ProjectRole::Viewer))),
+                Step::Delete(binding("ada", "old", Some(ProjectRole::Viewer))),
             ]
         );
         assert_eq!(

@@ -35,6 +35,25 @@ function rolloutText(t: Translate, rollout: Rollout): string {
   return t("common.sentences", parts)
 }
 
+/** What each kind of loss says; `disk` is the claim or the volume. */
+const LOSSES: Record<
+  Schemas.DataLoss["kind"],
+  (t: Translate, name: string, disk: string, paths: string) => string
+> = {
+  claimDeleted: (t, _, disk, paths) => t("preview.loss.claimDeleted", disk, paths),
+  emptyDir: (t, name, disk, paths) => t("preview.loss.emptyDir", name, disk, paths),
+  container: (t, name, _, paths) => t("preview.loss.container", name, paths),
+  claimsOfStatefulSet: (t, name, disk) => t("preview.loss.statefulSet", name, disk),
+}
+
+const lossText = (t: Translate, loss: Schemas.DataLoss) =>
+  LOSSES[loss.kind](
+    t,
+    loss.workload?.name ?? "",
+    loss.claim ?? loss.volume ?? "",
+    (loss.mountPaths ?? []).join(t("common.sep")),
+  )
+
 function Line({ health, children }: { health: Health; children: ReactNode }) {
   return (
     <li className="flex items-start gap-2 text-sm">
@@ -44,17 +63,42 @@ function Line({ health, children }: { health: Health; children: ReactNode }) {
   )
 }
 
+/** The data the plan loses. */
+export function DataLosses({
+  preview,
+  warnedClaims = [],
+}: {
+  preview?: Preview | null
+  /** Deleted claims a plan warning already describes, with the volume's reclaim policy. */
+  warnedClaims?: string[]
+}) {
+  const t = useT()
+  const losses = (preview?.dataLoss ?? []).filter(
+    (loss) => !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
+  )
+  if (losses.length === 0) return null
+  return (
+    <ul className="flex flex-col gap-1.5" aria-label={t("preview.dataLoss")}>
+      {losses.map((loss) => (
+        <Line key={JSON.stringify(loss)} health="fail">
+          {lossText(t, loss)}
+        </Line>
+      ))}
+    </ul>
+  )
+}
+
 /** What the plan does to running pods beyond what its sentences or rows already say. */
 export function PlanPreview({
   preview,
-  warnedClaims = [],
+  warnedClaims,
   said = [],
   rollouts: showRollouts = true,
   removals: showRemovals = true,
   saidIn = [],
 }: {
   preview: Preview
-  /** Deleted claims a plan warning already describes, with the volume's reclaim policy. */
+  /** See {@link DataLosses}. */
   warnedClaims?: string[]
   /** Workloads the sentences already speak of; their rollout is not said again. */
   said?: readonly Schemas.WorkloadRef[]
@@ -89,9 +133,6 @@ export function PlanPreview({
       ]
     : []
   const removals = showRemovals ? preview.removals : []
-  const dataLoss = preview.dataLoss.filter(
-    (loss) => !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
-  )
   return (
     <div className="flex flex-col gap-3 empty:hidden">
       {(
@@ -130,27 +171,7 @@ export function PlanPreview({
           </section>
         ) : null,
       )}
-      {dataLoss.length > 0 ? (
-        <ul className="flex flex-col gap-1.5" aria-label={t("preview.dataLoss")}>
-          {dataLoss.map((loss, i) => {
-            const paths = (loss.mountPaths ?? []).join(t("common.sep"))
-            return (
-              <Line key={`${loss.kind}/${loss.claim ?? loss.volume ?? i}`} health="fail">
-                {loss.kind === "claimDeleted"
-                  ? t("preview.loss.claimDeleted", loss.claim ?? "", paths)
-                  : loss.kind === "emptyDir"
-                    ? t(
-                        "preview.loss.emptyDir",
-                        loss.workload?.name ?? "",
-                        loss.volume ?? "",
-                        paths,
-                      )
-                    : t("preview.loss.statefulSet", loss.workload?.name ?? "", loss.claim ?? "")}
-              </Line>
-            )
-          })}
-        </ul>
-      ) : null}
+      <DataLosses preview={preview} warnedClaims={warnedClaims} />
       {removals.length > 0 ? (
         <ul className="flex flex-col gap-1.5" aria-label={t("preview.removals")}>
           {removals.map((r) => (

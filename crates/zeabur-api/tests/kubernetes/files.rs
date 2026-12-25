@@ -12,8 +12,11 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use kube::api::Api;
 use serde_json::{Value, json};
+use tokio::io::AsyncReadExt as _;
 use tower::ServiceExt as _;
 use zeabur_api::access::SingleCluster;
+use zeabur_kube::Cluster as _;
+use zeabur_kube::files::{self, FilePath};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod, Secret};
 use zeabur_test_support::sandbox::{Sandbox, create};
 use zeabur_test_support::wait::until;
@@ -23,6 +26,9 @@ use crate::waits::answered;
 
 /// Long enough for a node to pull an image and provision a volume.
 const WAIT: Duration = Duration::from_secs(180);
+
+/// A group of the container's user that no file has unless it is given to it.
+const GROUP: u32 = 3000;
 
 const SECRET_VALUE: &str = "s3cr3t-file-that-must-not-leak";
 
@@ -42,6 +48,11 @@ fn rules(exec: bool) -> Value {
     }
     Value::Array(rules)
 }
+
+const SCRIPT: &str = "i=0; while [ $i -lt 256 ]; do printf \"\\\\$(printf %o $i)\"; i=$((i+1)); \
+    done > /tmp/b; j=0; while [ $j -lt 300 ]; do cat /tmp/b; j=$((j+1)); done \
+    > /data/bytes.bin; mkdir -p /data/reports; echo hello > /data/hello.txt; \
+    ln -s /run/secrets/db/password /data/shortcut; exec sleep 3600";
 
 /// Every byte value, 300 times: what the pod writes to `/data/bytes.bin`.
 fn bytes() -> Vec<u8> {
@@ -81,7 +92,8 @@ async fn pod(sandbox: &Sandbox, name: &str, image: &str, command: Option<Value>,
         &pods,
         json!({"metadata": {"name": name},
                "spec": {"securityContext": {"runAsUser": 65535, "runAsGroup": 65535,
-                                            "fsGroup": 65535, "runAsNonRoot": true},
+                                            "fsGroup": 65535, "supplementalGroups": [GROUP],
+                                            "runAsNonRoot": true},
                         "containers": [container], "volumes": volumes}}),
     )
     .await;
@@ -157,10 +169,10 @@ async fn a_claims_files_are_listed_and_come_back_byte_for_byte() {
         json!({"metadata": {"name": "db"}, "stringData": {"password": SECRET_VALUE}}),
     )
     .await;
-    let script = "i=0; while [ $i -lt 256 ]; do printf \"\\\\$(printf %o $i)\"; i=$((i+1)); \
-                  done > /tmp/b; j=0; while [ $j -lt 300 ]; do cat /tmp/b; j=$((j+1)); done \
-                  > /data/bytes.bin; mkdir -p /data/reports; echo hello > /data/hello.txt; \
-                  ln -s /run/secrets/db/password /data/shortcut; exec sleep 3600";
+    let script = format!(
+        "echo owned > /data/owned.txt; chgrp {GROUP} /data/owned.txt; chmod 640 /data/owned.txt; \
+         {SCRIPT}"
+    );
     pod(
         &sandbox,
         "store",
@@ -226,7 +238,48 @@ async fn a_claims_files_are_listed_and_come_back_byte_for_byte() {
     assert_eq!(preview["text"], "hello\n");
 
     odd_names_stay_whole(&app, &base).await;
+    a_replaced_file_has_its_owner_and_mode(&sandbox, &app, &base).await;
     secret_files_are_never_read(&app, &base).await;
+}
+
+/// An upload keeps the owner, group and mode of the file it replaces; a copy brings those of the
+/// file it copies.
+async fn a_replaced_file_has_its_owner_and_mode(sandbox: &Sandbox, app: &Router, base: &str) {
+    let rights = async |path: &str| {
+        let command = files::rights_command(&FilePath::parse(path).unwrap());
+        let mut run = sandbox
+            .user()
+            .stream(sandbox.namespace(), "store", "app", &command)
+            .await
+            .unwrap();
+        let mut printed = String::new();
+        run.output.read_to_string(&mut printed).await.unwrap();
+        printed.trim().to_owned()
+    };
+    let owned = format!("65535:{GROUP} 640");
+    let pairs = [("path", "/data/owned.txt"), ("replace", "true")];
+    upload(app, base, &pairs, b"new").await;
+    assert_eq!(rights("/data/owned.txt").await, owned);
+    let copy = json!({"path": "/data/owned.txt", "to": "/data/hello.txt", "replace": true});
+    let (status, answer) = send(app, "POST", &format!("{base}/copies"), Some(&copy)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    assert_eq!(rights("/data/hello.txt").await, owned);
+    for path in ["/data/owned.txt", "/data/hello.txt"] {
+        assert_eq!(download(app, base, &[("path", path)]).await.1, b"new");
+    }
+    let (_, listing) = send(
+        app,
+        "GET",
+        &format!("{base}/entries?{}", query(&[("path", "/data")])),
+        None,
+    )
+    .await;
+    assert!(
+        !names(&listing)
+            .iter()
+            .any(|name| name.starts_with(".zeabur-")),
+        "{listing}"
+    );
 }
 
 /// Odd names: each stays one name, and none runs anything.

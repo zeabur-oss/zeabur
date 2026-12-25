@@ -73,7 +73,7 @@ export function SettingRow({
   )
   return (
     <CardRow
-      className="max-sm:*:last:w-full"
+      className="*:last:empty:hidden max-sm:*:last:w-full"
       label={
         container ? (
           <>
@@ -88,7 +88,13 @@ export function SettingRow({
       }
       description={description || undefined}
     >
-      {readOnly ? <span className="type-body wrap-anywhere text-main">{value}</span> : children}
+      {readOnly ? (
+        value === undefined ? null : (
+          <span className="type-body wrap-anywhere text-main">{value}</span>
+        )
+      ) : (
+        children
+      )}
     </CardRow>
   )
 }
@@ -163,6 +169,18 @@ export function SettingButton({
     <Button variant="outline" size="sm" aria-label={label} onClick={onClick}>
       {children}
     </Button>
+  )
+}
+
+/** The way to the settings as Kubernetes keeps them. */
+export function YamlRow({ onOpen }: { onOpen: () => void }) {
+  const t = useT()
+  return (
+    <ReadOnlySettings value={false}>
+      <SettingRow label="YAML" hint={t("yaml.rowHint")}>
+        <SettingButton onClick={onOpen}>{t("yaml.open")}</SettingButton>
+      </SettingRow>
+    </ReadOnlySettings>
   )
 }
 

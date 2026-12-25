@@ -41,7 +41,7 @@ use zeabur_modules::database_backups::{
     KeysSecret, Names, Target, Time, check_target, current_target, own_backups, own_schedule,
     region_entry, region_in_secret, secret_keys,
 };
-use zeabur_modules::databases::{Database, Engine, check_storage};
+use zeabur_modules::databases::{Database, Engine, Store, check_storage};
 use zeabur_modules::merge_patch::{Json as Value, Object, diff, object, spec_of};
 use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb};
 use zeabur_plan::{Change, CopyS3KeysChange, DataEdit, DataKind, Draft, ResourceRef};
@@ -487,7 +487,13 @@ pub(crate) async fn backups(
             let scheduled = current
                 .as_ref()
                 .filter(|_| own_schedule(&database).is_some())
-                .map(|c| cloudnative_pg::writes::scheduled_backup(name, c, paused(&database)));
+                .map(|c| {
+                    let mut now =
+                        cloudnative_pg::writes::scheduled_backup(name, c, paused(&database));
+                    // It may not say where its backups go, so every save writes the whole place.
+                    now.spec.plugin_configuration = None;
+                    now
+                });
             changes.extend(write(
                 &database,
                 cloudnative_pg::writes::scheduled_backup(name, &target, false),
@@ -634,7 +640,14 @@ pub(crate) async fn now(
     let store = database.backups.store.as_ref();
     let change = match database.engine {
         Engine::Postgresql => created(
-            &labelled(cloudnative_pg::writes::backup(name, &backup), name),
+            &labelled(
+                cloudnative_pg::writes::backup(
+                    name,
+                    &backup,
+                    store.and_then(Store::location).as_ref(),
+                ),
+                name,
+            ),
             "Backup",
         ),
         Engine::Mariadb => created(

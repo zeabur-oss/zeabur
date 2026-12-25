@@ -4,7 +4,13 @@ import { useState, type ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { More } from "@/components/bits"
-import { DiagnosisDrawer, diagnosisAction, diagnosisKey, NextFix } from "@/components/diagnoses"
+import {
+  DiagnosisDrawer,
+  DiagnosisLine,
+  diagnosisAction,
+  diagnosisKey,
+  NextFix,
+} from "@/components/diagnoses"
 import { GateTip, useGate, useHereGate } from "@/components/gate"
 import { LineButton, OverviewState } from "@/components/overview-card"
 import { usePlanner } from "@/components/plan/planner"
@@ -178,17 +184,13 @@ function Others({
   onTab: OnTab
 }) {
   const t = useT()
-  const write = useSentence()
   const [all, setAll] = useState(false)
   if (problems.length === 0 && warnings === 0) return null
   const shown = all ? problems : problems.slice(0, SHOWN)
   return (
     <div className="mt-3 flex flex-col items-start gap-0.5">
       {shown.map((d) => (
-        <LineButton key={diagnosisKey(d)} onClick={() => onOpen(d)}>
-          <StatusDot health={d.severity} />
-          <span className="min-w-0 font-medium break-words">{write(d.cause)}</span>
-        </LineButton>
+        <DiagnosisLine key={diagnosisKey(d)} diagnosis={d} onOpen={onOpen} />
       ))}
       {problems.length > shown.length ? (
         <More onClick={() => setAll(true)}>{t("common.more", problems.length - shown.length)}</More>

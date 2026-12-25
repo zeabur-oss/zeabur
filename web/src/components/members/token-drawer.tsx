@@ -2,7 +2,7 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
-import type { MemberChange } from "@/api/members"
+import { refreshMembers, type MemberChange } from "@/api/members"
 import { GateTip, type Gate } from "@/components/gate"
 import { ProjectRoles, useAccessWords, type Chosen } from "@/components/members/access"
 import { StepDrawer } from "@/components/members/frame"
@@ -92,6 +92,11 @@ export function TokenDrawer({
     },
     onClose,
   )
+  // The review says what the token loses, so it needs its access as it is now.
+  const reviewAccess = () => {
+    refreshMembers()
+    setReview("access")
+  }
   // A change of access not yet saved is still there once the new token is copied.
   const shown = useTokenShown(issued, () => {
     setIssued(undefined)
@@ -104,11 +109,7 @@ export function TokenDrawer({
       description={token.createdBy ? t("apiTokens.by", token.createdBy) : undefined}
       step={shown ?? plan}
       onClose={onClose}
-      footer={
-        changed ? (
-          <ReviewFooter onCancel={onClose} onReview={() => setReview("access")} />
-        ) : undefined
-      }
+      footer={changed ? <ReviewFooter onCancel={onClose} onReview={reviewAccess} /> : undefined}
     >
       <div className="flex flex-col gap-8">
         <Renewal

@@ -11,7 +11,6 @@ import { openShell } from "@/lib/dock"
 import { isTask, type Event, type Service } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
 import type { RequestSearch } from "@/model/request-log"
-import type { ServiceMode } from "@/routes/search"
 import type { LogSource } from "@/routes/service/log-toolbar"
 
 const RequestLog = lazy(() =>
@@ -24,33 +23,6 @@ const frame = (child: ReactNode) => (
     {child}
   </Suspense>
 )
-
-/** Settings as fields, or as YAML for people who know Kubernetes. */
-export function ModeSwitch({
-  mode,
-  onMode,
-  children,
-}: {
-  mode?: ServiceMode
-  onMode: (mode?: ServiceMode) => void
-  children?: ReactNode
-}) {
-  const t = useT()
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <Segmented<"settings" | "yaml">
-        label={t("service.views")}
-        value={mode ?? "settings"}
-        onChange={(value) => onMode(value === "yaml" ? value : undefined)}
-        options={[
-          { value: "settings", label: t("tab.settings") },
-          { value: "yaml", label: t("tab.yaml") },
-        ]}
-      />
-      {children}
-    </div>
-  )
-}
 
 type Source = "app" | "requests" | "events"
 

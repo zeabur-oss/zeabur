@@ -882,6 +882,8 @@ export const en = {
     `Backups of ${names} are kept in ${place}, which is deleted with the project. Copy them elsewhere or move the backups to another S3 destination first.`,
   "deletion.backupsUnknown": (names: string) =>
     `Can't tell where the backups of ${names} are kept, so they may be deleted with the project. Check their S3 destination first.`,
+  "deletion.projectBackupUnknown":
+    "A cluster backup couldn't be read. Can't tell whether it has this project.",
   "deletion.staysBackups": (names: string) => `Backups of ${names} in S3 stay.`,
   "deletion.thisProject": "the project",
   "deletion.resticPassword":
@@ -1019,7 +1021,6 @@ export const en = {
   "service.copyName": "Copy name for kubectl",
   "service.more": "More",
   "service.moreTabs": "Show more tabs",
-  "service.views": "Views",
   "service.delete": "Delete service",
   "service.notFound": "This service doesn't exist",
   "service.created": (date: string) => `Created ${date}`,
@@ -1033,6 +1034,7 @@ export const en = {
   "tab.storage": "Storage",
   "tab.events": "Events",
   "tab.usage": "Usage",
+  "tab.connection": "Connection",
   "tab.files": "Files",
   "ops.restart": "Restart",
   "ops.later": "Arrives in a later version.",
@@ -1263,7 +1265,6 @@ export const en = {
   "overview.managed": (tool: string) => `Managed by ${tool}`,
   "overview.seeAll": "See all",
   "overview.updateImage": "Update image",
-  "overview.inCluster": "In the cluster",
   "overview.updates": "Its state updates by itself",
   "overview.seeConnection": "See connection details",
   "overview.connection": "Connection details",
@@ -1803,8 +1804,7 @@ export const en = {
   "disk.serverFull": (server: string | undefined, share: string) =>
     `The disk of ${server ?? "its server"} is ${share} full. When no space is left, the app's writes fail.`,
   "disk.place.copiesOn": (servers: string) => `A copy on each of ${servers}`,
-  "disk.place.copies": (n?: number) =>
-    n === undefined ? "A copy on several servers" : `A copy on each of ${n} servers`,
+  "disk.place.copies": (n?: number) => `Set to keep ${n ?? "several"} copies`,
   "disk.place.servers": (servers: string, n: number) =>
     n === 1 ? `Only on ${servers}` : `Each replica's on its own server (${servers})`,
   "disk.place.oneServer": "Only on one server",
@@ -1865,7 +1865,7 @@ export const en = {
     `${service} no longer has the files in ${path}.`,
   "disk.delete.restorable": (at: string) =>
     `Its latest backup is from ${at}, and the files can be restored from it.`,
-  "disk.delete.noBackup": "This disk has no backup.",
+  "disk.delete.noBackup": "This disk has no backup to restore from.",
   "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept
@@ -1969,8 +1969,8 @@ export const en = {
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
       : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
   "components.restarts": (name: string) =>
-    `${name} moves these databases to a new image. Each one restarts, one member at a time.`,
-  "components.restartStops": "one member, so it stops for a short time",
+    `${name} moves these databases to a new image. Each one restarts, one replica at a time.`,
+  "components.restartStops": "one replica, so it is unavailable for a short time",
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.conflicts": (n: number) =>
@@ -2372,7 +2372,7 @@ export const en = {
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
   "projectSettings.pauseAll": "Pause all services",
-  "projectSettings.pauseAllHint": "Services stop. Data and settings stay.",
+  "projectSettings.pauseAllHint": "Services stop until you resume them",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -3244,7 +3244,6 @@ export const en = {
   "gap.createDatabase": "Create a database",
   "fix.resources": (container: string) => `Set CPU and memory for ${container}`,
   "fix.readiness": (container: string) => `Add a traffic check to ${container}`,
-  "fix.addVolume": (container: string, path: string) => `Keep ${path} of ${container} on a volume`,
   "fix.isolateProject": (project: string) => `Isolate the services of ${project}`,
   "fix.warnRestricted": (project: string) => `Add the warn label to ${project}`,
   "gap.unreadable": "Some checks need rights you don't have.",
@@ -3458,12 +3457,13 @@ export const en = {
   "clusterBackups.verdict.noSchedule":
     "A backup location is set, but no schedule runs backups yet.",
   "clusterBackups.verdict.paused": "Backups are paused.",
+  "clusterBackups.verdict.scheduleRefused": "The backup schedule isn't valid, so no backups run.",
+  "clusterBackups.verdict.missed": "Scheduled backups have stopped.",
   "clusterBackups.verdict.waiting": "Backups are set up. None has run yet.",
   "clusterBackups.verdict.failed": "The last backup didn't finish.",
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
-  "clusterBackups.verdict.unknown":
-    "Some Velero objects could not be read, so Zeabur can't tell how backups are doing.",
+  "clusterBackups.verdict.unknown": "Can't tell whether backups are running.",
   "clusterBackups.sizeUnknown": "Can't tell the size: a volume backup couldn't be read",
   "clusterBackups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
   "clusterBackups.lastGood": "Last complete backup",
@@ -3655,6 +3655,10 @@ export const en = {
   "clusterBackups.cause.failed": "The last backup failed",
   "clusterBackups.cause.partial": "The last backup left some items out",
   "clusterBackups.cause.paused": "The schedule is paused",
+  "clusterBackups.cause.scheduleRefused": "The schedule isn't valid, so no backups run",
+  "clusterBackups.cause.missed": "Scheduled backups have stopped",
+  "clusterBackups.cause.timesUnknown": (schedule: string) =>
+    `Can't tell whether ${schedule} runs on time`,
   "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
   "clusterBackups.cause.unknown": "Some backups couldn't be read, so what is safe isn't known",
   "clusterBackups.cause.waiting": "No backup has finished yet",
@@ -3738,6 +3742,8 @@ export const en = {
   "clusterBackups.history.allProjects": "all projects",
   "clusterBackups.history.backedUp": (what: string) => `Backed up ${what}`,
   "clusterBackups.history.partial": "Some items weren't backed up",
+  "clusterBackups.history.restoredPartly": (backup: string, into: string) =>
+    `Restored part of ${into} from the backup of ${backup}`,
   "clusterBackups.history.unreadable": "Couldn't read this backup",
   "clusterBackups.history.unknown": "Can't tell whether it worked",
   "clusterBackups.history.restored": (backup: string, into: string) =>
@@ -4296,7 +4302,7 @@ export const en = {
   "db.name.empty": "Give it a name.",
   "db.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "db.name.long": "At most 30 characters.",
-  "db.name.taken": "A database of this name exists.",
+  "db.name.taken": "A database or object storage in this project already has this name.",
   "db.updateSingle":
     "This database has one replica. It is unavailable while the update restarts it.",
   "db.updateRolling": "The update restarts one replica at a time.",
@@ -4329,8 +4335,6 @@ export const en = {
   "db.membersReady": (ready: number, total: number) => `${ready}/${total} ready`,
   "db.tab.backups": "Backups",
   "db.delete": "Delete database",
-  "db.settings": "Database settings",
-  "db.computeHint": "How many replicas run, and the CPU and memory each one gets.",
   "db.componentUnfinished": (name: string) =>
     `${name} is not fully installed, so a new database would not start. Apply its changes first.`,
   "db.openComponent": (name: string) => `Open ${name}`,
@@ -4340,19 +4344,10 @@ export const en = {
   "db.storage.shrink": (current: string) => `It can grow, not go below ${current}.`,
   "db.storage.operatorFixed": (engine: string) =>
     `The ${engine} operator does not grow its snapshot volume. Set the size when you create it.`,
-  "db.reshape": (name: string) => `Change ${name}`,
   "db.tabs": "Database sections",
   "db.fact.engine": "Engine",
-  "db.seeVolumes": (n: number): string => (n === 1 ? "See the volume" : "See the volumes"),
-  "db.fact.storage": "Storage",
   "db.fact.created": "Created",
   "db.fact.operator": "Operator says",
-  "db.connect": "Connect",
-  "db.inCluster": "These work only inside the cluster.",
-  "db.outside.title": "Connect from outside the cluster",
-  "db.outside.steps":
-    "Run these commands on your computer with kubectl and your kubeconfig for this cluster. Leave port-forward running, then connect your client to the connection string.",
-  "db.outside.forward": "Forward a port",
   "db.outside.username": "Read the username",
   "db.outside.password": "Read the password",
   "db.outside.refused": (reason: string) =>
@@ -4360,8 +4355,6 @@ export const en = {
   "db.outside.docs": "Steps to connect from your computer",
   "db.noDatabase":
     "This cluster has no app database. Services connect as moco-writable, which can create one.",
-  "db.noAuth": (engine: string) =>
-    `This ${engine} has no password: anything in the cluster can connect to it.`,
   "db.export": "Export",
   "db.exportHint": (tool: string) =>
     `Runs ${tool} on the primary with your terminal access and downloads the dump it makes.`,
@@ -4399,7 +4392,19 @@ export const en = {
   "connect.waitsReady": (services: string, database: string) =>
     `${services} switch to the new version once ${database} is ready; the old version keeps running until then.`,
   "connect.readBy": (services: string) => `Connected to ${services}.`,
-  "connect.none": "Not connected to a service yet.",
+  "connect.used": "Services that use it",
+  "connect.cannot": "Can't connect a service automatically",
+  "connect.viewVariables": "View variables",
+  "connect.s3Variables": (n: number) => plural(n, "S3 variable", "S3 variables"),
+  "connection.from": "Connect from",
+  "connection.fromCluster": "In the cluster",
+  "connection.fromComputer": "Your computer",
+  "connection.needsRole": "Only the Developer role and above can see it.",
+  "connection.forward": "Run this in a terminal and leave it running",
+  "connection.pasteUri": "Connect with this connection string",
+  "connection.fillS3": "Enter these in your S3 tool",
+  "connection.needsKubectl": "Set up kubectl first.",
+  "connect.none": "Not connected to a service yet",
   "connect.bucket": "Bucket",
   "connect.note.s3": (secret: string) =>
     `The keys stay in secret ${secret}; the service only points to them.`,
@@ -4413,11 +4418,7 @@ export const en = {
   "s3.name.empty": "Give it a name.",
   "s3.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "s3.name.long": "At most 30 characters.",
-  "s3.name.taken": "Object storage of this name exists.",
-  "s3.field.storage": "Storage",
-  "s3.grow": (name: string) => `Grow the storage of ${name}`,
-  "s3.growSentence": (name: string, from: string, to: string) =>
-    `Grow the volume of ${name} from ${from} to ${to}. The operator grows it in place, and its files stay.`,
+  "s3.name.taken": "A database or object storage in this project already has this name.",
   "s3.field.bucket": "Bucket",
   "s3.bucketHint": "Optional. Add more later.",
   "s3.bucketRule": "3 to 63 lowercase letters, digits, dots and hyphens.",
@@ -4428,19 +4429,21 @@ export const en = {
   "s3.updateRestarts": "The update restarts each part. You can't reach the files while it does.",
   "s3.updateNoReturn": (version: string) =>
     `After the update, you may not be able to go back to ${version}. Back up important files first.`,
-  "s3.oneCopy":
-    "One copy: each part runs once and the files are on one volume. Nothing takes over if its node fails.",
+  "s3.oneCopy": (server?: string) =>
+    `The files are only on ${server ?? "one server"}. If that server fails, they are unavailable until it is back.`,
   "s3.noOperator": "To create object storage, install the SeaweedFS Operator.",
   "s3.refused": "You don't have permission to read object storage.",
   "s3.empty": "No object storage yet.",
   "s3.notFound": "This object storage isn't in the project",
   "s3.bucketCount": (count: number) => (count === 1 ? "1 bucket" : `${count} buckets`),
   "s3.delete": "Delete object storage",
-  "s3.fact.parts": "Parts",
   "s3.endpoint": "Endpoint",
   "s3.region": "Region",
   "s3.accessKey": "Access key ID",
   "s3.secretKey": "Secret access key",
+  "s3.browse": "Browse files",
+  "s3.full": "Disk full",
+  "s3.fullHint": "New files can't be uploaded. Existing files can still be downloaded.",
   "s3.buckets": "Buckets",
   "s3.newBucket": "New bucket",
   "s3.noBuckets": "No buckets yet",
@@ -4498,6 +4501,17 @@ export const en = {
   "db.database": "Database",
   "db.username": "Username",
   "db.password": "Password",
+  "db.noPassword": "No password",
+  "db.noPasswordHint": "Any program in the cluster can read and write its data.",
+  "db.credentials": "Username and password",
+  "db.credentialsIn": (operator: string) => `Set where ${operator} is configured`,
+  "db.managed": "Management",
+  "db.managedBy": (operator: string) => `Managed by ${operator}`,
+  "db.managedHint": "Change the replicas, resources and disk in the YAML.",
+  "db.editYaml": "Edit YAML",
+  "db.singleReplica": "One replica. While it is down, the database is unavailable.",
+  "db.usesNow": (amount: string) => `Uses ${amount} now.`,
+  "db.memoryBelowUse": (used: string) => `It uses ${used} now. Set the maximum higher than that.`,
   "db.uri": "Connection string",
   "db.reveal": "Reveal",
   "db.hide": "Hide",
@@ -4540,6 +4554,8 @@ export const en = {
   "dbBackups.logFailedSince": (at: string) => `Changes aren't recorded since ${at}`,
   "dbBackups.logFailed": "Changes aren't recorded",
   "dbBackups.runUnread": "This backup couldn't be read, so whether it succeeded isn't known.",
+  "dbBackups.elsewhere":
+    "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",
@@ -4578,13 +4594,28 @@ export const en = {
   "restore.db.check": "You check the data, then decide whether to switch",
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
+  "restore.db.placeUnknown":
+    "Can't tell where the backup is stored. If the storage location was changed after it was taken, the restore won't find it.",
   "restore.db.open": "Open database",
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,
   "restore.db.done": (name: string) => `${name} is restored. Check its data`,
   "restore.volume.fixed": "This service always uses its own disk and can't switch to a new one",
   "restore.volume.cannotStop": "This kind of service can't be stopped for a restore",
-  "restore.volume.stop": (service: string) => `${service} stops and can't be used meanwhile`,
+  "restore.volume.stop": (service: string) => `${service} stays stopped until you start it`,
+  "restore.volume.checkingUse": "Checking whether the disk is in use",
+  "restore.volume.inUse": (name: string) => `${name} uses this disk. Stop it before you restore.`,
+  "restore.volume.stopTitle": (name: string) => `Stop ${name}`,
+  "restore.volume.stopping": (name: string) =>
+    `${name} is stopping. You can restore once it has stopped.`,
+  "restore.volume.inUseByOther": (name: string) =>
+    `${name} is using this disk. You can restore once it no longer does.`,
+  "restore.volume.useUnread":
+    "Couldn't check whether the disk is in use, so you can't restore to it now.",
+  "restore.volume.startAfter": (service: string) =>
+    `${service} is stopped. Start it when the restore is done`,
+  "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
+  "restore.db.unknownHint": "It may be empty. Check its data before you use it",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}`,
   "restore.volume.checkStart": (service: string) => `You check the files, then start ${service}`,
@@ -4775,6 +4806,7 @@ export const en = {
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
   "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
   "db.restored.noReaders": (name: string) => `No service reads ${name}.`,
+  "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 
   // Usage and history
@@ -5281,6 +5313,8 @@ export const en = {
     "Add a passkey from your account instead, or ask another admin.",
   "sentence.members.removeSelf": () => "You can't remove yourself",
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
+  "sentence.members.notAllRead": (p: P) =>
+    `Couldn't read everything ${p.name} can sign in with, so nothing was removed`,
   "sentence.members.olderLink": (p: P) =>
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
@@ -5532,6 +5566,7 @@ export const en = {
   "settings.group.storage": "Disks and schedules",
   "settings.group.run": "How it runs",
   "settings.group.name": "Name",
+  "settings.group.advanced": "Advanced",
   "settings.group.nameAndDelete": "Name and deletion",
   "settings.createdAt": "Created",
   "settings.deleteHint": "A review shows what goes with it before anything is deleted.",
@@ -5703,7 +5738,8 @@ export const en = {
   "runsOn.yaml": "View YAML",
   "runsOn.yaml.hide": "Hide YAML",
   "runsOn.custom": "The current rules are set in YAML. Change them there",
-  "runsOn.database.single": "This database has one member, so it is unavailable while it restarts.",
+  "runsOn.database.single":
+    "This database has one replica, so it is unavailable for a short time while it restarts.",
   "runsOn.forbidden": "You need permission to view servers to change this",
   "confirm.servers.all": (service: string) => `${service} can run on any server with room.`,
   "confirm.servers.wait": (service: string, servers: string) =>
@@ -6386,6 +6422,8 @@ export const en = {
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
+  "preview.loss.container": (name: string, paths: string) =>
+    `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
   "preview.loss.statefulSet": (name: string, claim: string) =>
     `${name} deletes the disks it made from ${claim}, with their data.`,
   "preview.removals": "Settings this removes",
@@ -6571,7 +6609,6 @@ export const en = {
   "bucketFiles.noBuckets": "Create one on Overview, then upload files to it here.",
   "bucketFiles.openOverview": "Open Overview",
   "bucketFiles.refusedWhat": (bucket: string) => `browse the files in ${bucket}`,
-  "bucketFiles.browse": (bucket: string) => `Browse the files in ${bucket}`,
   "sentence.files.kernel": () => "/proc, /sys and /dev are kernel interfaces, not ordinary files.",
   "sentence.files.kernel.fix": () => "Read them in the terminal.",
   "sentence.files.imageUnreachable": (p: P) =>
@@ -6626,6 +6663,15 @@ export const en = {
   "sentence.files.tooLong": (p: P) => `The container is still working on ${p.path}.`,
   "sentence.files.tooLong.fix": () =>
     "It goes on in the container. Refresh the folder in a while to see the result.",
+  "sentence.files.stillWriting": (p: P) => `${p.path} isn't replaced yet.`,
+  "sentence.files.stillWriting.fix": (p: P) =>
+    `The container is still writing the new one to ${p.left}. Once it's complete, delete the old one and rename the new one.`,
+  "sentence.files.left": (p: P) => `Couldn't finish replacing ${p.path}.`,
+  "sentence.files.left.fix": (p: P) =>
+    `Some files are still at ${p.left}. The container said: ${p.message}`,
+  "sentence.files.changed": (p: P) => `${p.path} changed during the move.`,
+  "sentence.files.changed.fix": (p: P) =>
+    `What is there now was left alone. The version that was moved is at ${p.to}.`,
   // files:end
 }
 

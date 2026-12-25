@@ -1,5 +1,5 @@
 // One database an operator runs, with a service's tabs: how it is and how to reach it, its
-// members' logs, backups, events, and its settings with the operator's object as YAML.
+// members' logs and events, its backups, and its settings with the operator's object as YAML.
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import type { ReactNode } from "react"
@@ -10,6 +10,7 @@ import DownloadSimpleIcon from "~icons/ph/download-simple"
 import GearSixIcon from "~icons/ph/gear-six"
 import InfoIcon from "~icons/ph/info"
 import FolderIcon from "~icons/ph/folder"
+import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
@@ -36,6 +37,7 @@ import {
 import type { Gate } from "@/components/gate"
 import { useProjectEvents } from "@/routes/project/data"
 import { DatabaseBackups } from "@/routes/database/backups"
+import { DatabaseConnection } from "@/routes/database/connection"
 import { DatabaseFiles } from "@/routes/database/files"
 import { DatabaseOverview } from "@/routes/database/overview"
 import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
@@ -60,6 +62,7 @@ const tabsOf = (database: Database): readonly DatabaseTab[] =>
 const tabIcons: Record<DatabaseTab, Icon> = {
   overview: InfoIcon,
   logs: TextAlignLeftIcon,
+  connection: PlugsConnectedIcon,
   backups: ArchiveIcon,
   files: FolderIcon,
   settings: GearSixIcon,
@@ -68,6 +71,7 @@ const tabIcons: Record<DatabaseTab, Icon> = {
 const tabLabel = {
   overview: "tab.overview",
   logs: "tab.logs",
+  connection: "tab.connection",
   backups: "db.tab.backups",
   files: "tab.files",
   settings: "tab.settings",
@@ -190,6 +194,7 @@ function Body({
             onSource={page.setSource}
           />
         )),
+        entry("connection", () => <DatabaseConnection project={project} database={database} />),
         entry("backups", () => (
           <DatabaseBackups project={project} database={database} operator={operator} />
         )),
@@ -212,6 +217,7 @@ function Body({
             database={database}
             mode={search.mode}
             onMode={setMode}
+            onDelete={planDelete}
           />
         )),
       ]}

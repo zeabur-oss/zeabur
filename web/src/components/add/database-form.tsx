@@ -6,9 +6,9 @@ import { StoreFields } from "@/components/add/store-fields"
 import { TemplateProblem, useTemplateProblem } from "@/components/add/template-problem"
 import { useCheck } from "@/components/add/check"
 import { CreateForm } from "@/components/add/create-form"
+import { useStoreNames } from "@/components/add/taken"
 import { SizeDetail } from "@/components/amount-input"
 import { useNewConnections } from "@/components/connect"
-import { useDatabases } from "@/components/databases"
 import { PlaceField } from "@/components/disks/place-field"
 import { FormField } from "@/components/form-field"
 import { SwitchField } from "@/components/input-field"
@@ -86,7 +86,7 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
   const navigate = useNavigate()
   const router = useRouter()
   const { exact } = useQuantityFormat()
-  const taken = useDatabases(project).data?.items.map((d) => d.name) ?? []
+  const taken = useStoreNames(project)
   const database = useNewDatabase(project, engine, taken)
   const { form, set, templates } = database
   const templateProblem = useTemplateProblem(engine, templates)

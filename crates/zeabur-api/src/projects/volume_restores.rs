@@ -3,14 +3,17 @@
 //! - `GET /projects/{p}/volumes/{claim}/restores`: the snapshots of the claim and its restores.
 //! - `POST /projects/{p}/volumes/{claim}/restores/plan`: the changes that restore one snapshot,
 //!   into a new claim or into the claim itself. Nothing is written.
+//! - `GET /projects/{p}/volumes/{claim}/users`: what a restore into the claim itself waits for. The
+//!   plan of one is refused while a pod mounts the claim, also a pod that is ending, or a workload
+//!   can start one: it would write while the restore replaces and deletes files.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_graph::{Stage, Workload};
+use zeabur_graph::{Controller, Stage, Workload};
 use zeabur_kube::k8s_openapi::api::core::v1::{
     PersistentVolumeClaim, PersistentVolumeClaimSpec, VolumeResourceRequirements,
 };
@@ -18,7 +21,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
-use zeabur_model::{WorkloadRef, readiness};
+use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
 use zeabur_modules::NotReadable;
 use zeabur_modules::k8up::{self, RestoreInto, RestoreView, SnapshotView};
 use zeabur_plan::{Change, Draft};
@@ -157,11 +160,11 @@ pub enum RestoreTarget {
         /// The new claim's name.
         name: String,
     },
-    /// The claim itself. `workload` mounts it: it stops while the restore runs, and the files
-    /// the snapshot does not have are deleted.
+    /// The claim itself, which nothing may use ([`ClaimUsers`]). The files the snapshot does not
+    /// have are deleted.
     Claim {
-        /// The workload that mounts the claim.
-        workload: WorkloadRef,
+        /// The replicas to start the claim's service again with. The `Restore` notes them.
+        replicas: Option<i32>,
     },
 }
 
@@ -218,26 +221,149 @@ fn new_claim(claim: &PersistentVolumeClaim, name: &str, snapshot: &str) -> Persi
     }
 }
 
-/// A workload other than `workload` that runs and mounts `claim`: it would go on writing to it
-/// while a restore clears it.
-fn other_user(
-    snapshot: &zeabur_graph::Snapshot,
+/// What uses a claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimUsers {
+    /// The workloads and pods that use the claim, or that can start using it on their own.
+    pub items: Vec<ClaimUser>,
+    /// What could not be read: with one, `items` may miss a user.
+    pub errors: Vec<Status>,
+}
+
+/// A workload that uses a claim, or a pod of no workload.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimUser {
+    /// The kind of the workload, or `Pod`.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+    /// The replicas it is set to run: 0 while its last pods end. Absent for a kind that has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replicas: Option<i32>,
+}
+
+fn user(workload: Workload<'_>) -> ClaimUser {
+    ClaimUser {
+        kind: workload.kind().as_str().to_owned(),
+        name: workload.name().to_owned(),
+        replicas: zeabur_graph::replicas(workload).map(|r| r.desired),
+    }
+}
+
+/// The users of `claim` in `snapshot`: the workloads that mount it and may write, and those of
+/// the pods that mount it and have not ended.
+fn users_of(snapshot: &zeabur_graph::Snapshot, claim: &str) -> Vec<ClaimUser> {
+    let disk = LocalObjectRef::of::<PersistentVolumeClaim>(claim);
+    let evidence = zeabur_graph::evidence(snapshot);
+    let workloads = zeabur_graph::workloads(snapshot);
+    let find = |reference: &WorkloadRef| workloads.iter().find(|w| w.reference() == *reference);
+    let ended = |pod: &str| {
+        snapshot
+            .pods
+            .iter()
+            .filter(|p| p.metadata.name.as_deref() == Some(pod))
+            .filter_map(|p| p.status.as_ref()?.phase.as_deref())
+            .any(|phase| matches!(phase, "Succeeded" | "Failed"))
+    };
+    let mounting = evidence
+        .relations_to(&disk)
+        .filter_map(|relation| find(&relation.workload))
+        .filter(|w| may_write(snapshot, **w))
+        .map(|w| user(*w));
+    let running = evidence
+        .pods_using(&disk)
+        .filter(|used| !ended(&used.pod))
+        .map(|used| {
+            let workload = match &used.controller {
+                Controller::Workload(reference) => find(reference),
+                Controller::NoWorkload | Controller::Absent(_) | Controller::Unresolved => None,
+            };
+            workload.map_or_else(
+                || ClaimUser {
+                    kind: "Pod".to_owned(),
+                    name: used.pod.clone(),
+                    replicas: None,
+                },
+                |w| user(*w),
+            )
+        });
+    let all: BTreeSet<ClaimUser> = mounting.chain(running).collect();
+    all.into_iter().collect()
+}
+
+async fn claim_users(
+    cluster: &dyn Cluster,
+    project: &str,
     claim: &str,
-    workload: &WorkloadRef,
-) -> Option<String> {
-    zeabur_graph::workloads(snapshot)
-        .into_iter()
-        .filter(|w| w.kind() != workload.kind || w.name() != workload.name)
-        .filter(|w| may_write(snapshot, *w))
-        .find(|w| {
-            w.pod_spec()
-                .and_then(|spec| spec.volumes.as_ref())
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.persistent_volume_claim.as_ref())
-                .any(|source| source.claim_name == claim)
-        })
-        .map(|w| w.name().to_owned())
+    now: Timestamp,
+) -> Result<ClaimUsers, ApiError> {
+    let mut objects = cluster
+        .namespace_workloads(project)
+        .await
+        .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
+    // That read holds no claims, and a StatefulSet's template is matched with one by its name.
+    objects.persistent_volume_claims = vec![PersistentVolumeClaim {
+        metadata: ObjectMeta {
+            name: Some(claim.to_owned()),
+            ..ObjectMeta::default()
+        },
+        ..PersistentVolumeClaim::default()
+    }];
+    let (snapshot, errors) = snapshot(objects, now);
+    Ok(ClaimUsers {
+        items: users_of(&snapshot, claim),
+        errors,
+    })
+}
+
+/// What uses `claim`, read as the person. It can be restored into only when nothing does.
+#[utoipa::path(get, path = "/api/v1/projects/{project}/volumes/{claim}/users", tag = "projects",
+    operation_id = "getVolumeUsers",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("claim" = String, Path, description = "The claim")),
+    responses((status = 200, body = ClaimUsers), Problems<403>))]
+pub(crate) async fn users(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+    Path((project, claim)): Path<(String, String)>,
+) -> Result<Json<ClaimUsers>, ApiError> {
+    let now = (state.clock)();
+    claim_users(cluster.as_ref(), &project, &claim, now)
+        .await
+        .map(Json)
+}
+
+/// Refuses a restore into `claim` while something uses it, or when that is not known.
+async fn unused(
+    cluster: &dyn Cluster,
+    project: &str,
+    claim: &str,
+    now: Timestamp,
+) -> Result<(), ApiError> {
+    let users = claim_users(cluster, project, claim, now).await?;
+    if let Some(status) = users.errors.first() {
+        return Err(ApiError::from(Problem::new(
+            Kind::from_status(&status.reason, status.code),
+            format!(
+                "Zeabur OSS couldn't check what uses the disk {claim}: {}",
+                status.message
+            ),
+        )));
+    }
+    if users.items.is_empty() {
+        return Ok(());
+    }
+    let names: Vec<_> = users.items.into_iter().map(|user| user.name).collect();
+    Err(ApiError::from(Problem::new(
+        Kind::Conflict,
+        format!(
+            "The disk {claim} is still in use by {}. Stop it and wait until it has ended, or \
+             restore into a new disk.",
+            names.join(", ")
+        ),
+    )))
 }
 
 /// Whether a pod of `workload` runs or can start on its own. A Job that finished, and a suspended
@@ -264,8 +390,8 @@ fn may_write(snapshot: &zeabur_graph::Snapshot, workload: Workload<'_>) -> bool 
 }
 
 /// The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-/// claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
-/// which notes the replicas to start it again with. Nothing is written.
+/// claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
+/// Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/restores/plan", tag = "projects",
     operation_id = "planVolumeRestore",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -337,33 +463,10 @@ pub(crate) async fn draft(
                 restore(RestoreInto::NewClaim(into))?,
             ]
         }
-        RestoreTarget::Claim { workload } => {
-            let objects = cluster.namespace_workloads(&project).await.map_err(read)?;
-            let (snapshot, _) = snapshot(objects, now);
-            let found = zeabur_graph::workloads(&snapshot)
-                .into_iter()
-                .find(|w| w.kind() == workload.kind && w.name() == workload.name)
-                .ok_or_else(|| missing(format!("{:?} named {}", workload.kind, workload.name)))?;
-            if let Some(other) = other_user(&snapshot, &claim, workload) {
-                return Err(ApiError::from(Problem::new(
-                    Kind::Conflict,
-                    format!(
-                        "{other} uses the disk {claim} too and is not stopped. Restore into a new \
-                         disk, or stop {other} first."
-                    ),
-                )));
-            }
-            let replicas = zeabur_graph::replicas(found)
-                .map(|r| r.desired)
-                .filter(|r| *r > 0)
-                .unwrap_or(1);
-            vec![
-                Change::Scale {
-                    workload: workload.clone(),
-                    replicas: 0,
-                },
-                restore(RestoreInto::Claim { replicas })?,
-            ]
+        RestoreTarget::Claim { replicas } => {
+            unused(cluster.as_ref(), &project, &claim, now).await?;
+            let replicas = replicas.filter(|r| *r > 0).unwrap_or(1);
+            vec![restore(RestoreInto::Claim { replicas })?]
         }
     };
     Ok(Json(Draft::of(changes)))
@@ -372,7 +475,6 @@ pub(crate) async fn draft(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use zeabur_model::WorkloadKind;
 
     use super::*;
 
@@ -402,11 +504,7 @@ mod tests {
             "CronJob" => snapshot.cron_jobs = vec![serde_json::from_value(object).unwrap()],
             _ => snapshot.jobs = vec![serde_json::from_value(object).unwrap()],
         }
-        let web = WorkloadRef {
-            kind: WorkloadKind::Deployment,
-            name: "web".to_owned(),
-        };
-        other_user(&snapshot, "data", &web).is_some()
+        !users_of(&snapshot, "data").is_empty()
     }
 
     #[test]

@@ -55,12 +55,10 @@ export const serversChange = (
 export function ServersRow({
   placed,
   chosen,
-  saveLabel,
   onChoose,
 }: {
   placed: Placed
   chosen?: Choice
-  saveLabel?: string
   onChoose: (servers: Servers, choice?: Choice) => void
 }) {
   const t = useT()
@@ -90,7 +88,6 @@ export function ServersRow({
           initial={form}
           invalid={isEmpty}
           fixed={isSettled(data, form)}
-          saveLabel={saveLabel}
           onSave={(next) => onChoose(data, changedChoice(data, next))}
           onClose={() => setOpen(false)}
         >
