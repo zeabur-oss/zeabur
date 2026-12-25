@@ -1,35 +1,32 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isStatus, isUnreachable } from "@/api/client"
 import { clusterUsageQuery, nodesQuery, projectQuery, usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
-import { Problem } from "@/components/problem"
-import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
+import { FoldedRows, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
-import { NotRead } from "@/components/unreachable"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
   groups,
-  largest,
   lead,
   maximum,
   reserved,
   shownName,
   together,
+  wholeOf,
   type ClusterUsage,
   type NamespaceUsage,
   type Resource,
 } from "@/model/cluster-usage"
 import { serviceId } from "@/model/service"
 import { hasUsage, serviceUsage } from "@/model/usage"
-import { Forbidden } from "@/routes/cluster/forbidden"
+import { Forbidden, NotListed } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -38,8 +35,8 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { Meter } from "@zeabur-oss/design-system/components/meter"
-import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
+import { SegmentedBar } from "@zeabur-oss/design-system/components/segmented-bar"
+import { podsOf } from "@/lib/amount"
 import { providerState, resourceOf } from "@/lib/status"
 
 const ROWS_SHOWN = 8
@@ -48,10 +45,8 @@ const SERVICES_SHOWN = 5
 interface Scale {
   resource: Resource
   measured: boolean
-  /** The largest row's use or reservation; every bar is drawn against it. */
-  top: Record<Resource, number>
-  /** The nodes' allocatable, when known. */
-  cluster: Partial<Record<Resource, number>>
+  /** What the shares are of, when the nodes were read. */
+  size?: number
 }
 
 /** Amounts as the page writes them: measured CPU with two decimals, reserved CPU with one. */
@@ -75,10 +70,11 @@ export function UsageSection() {
     <Section
       id="cluster-usage"
       title={t("clusterUsage.title")}
+      count={data && data.items.length > 0 ? t("clusterUsage.share") : undefined}
       action={
-        data && data.items.length > 1 ? (
+        data && data.items.length > 0 ? (
           <Segmented
-            label={t("clusterUsage.sort")}
+            label={t("clusterUsage.resource")}
             value={resource}
             onChange={setResource}
             options={[
@@ -92,7 +88,7 @@ export function UsageSection() {
       {usage.isPending ? (
         <LoadingRows label={t("common.loading")} rows={2} />
       ) : usage.isError ? (
-        <NotShown error={usage.error} />
+        <NotListed error={usage.error} what={t("clusterUsage.whatPods")} resource="pods" />
       ) : (
         <Usage data={usage.data} resource={resource} />
       )}
@@ -100,97 +96,50 @@ export function UsageSection() {
   )
 }
 
-function NotShown({ error }: { error: Error }) {
-  const t = useT()
-  if (isUnreachable(error)) return <NotRead />
-  if (!isStatus(error, 403)) return <Problem error={error} />
-  return (
-    <Forbidden
-      error={error}
-      what={t("clusterUsage.whatPods")}
-      missing={[{ group: "", resources: ["pods"], verbs: ["list"] }]}
-      role="overview"
-    />
-  )
-}
-
-type Allocatable = Readonly<Record<string, string>> | undefined
-
-function scaleOf(data: ClusterUsage, resource: Resource, allocatable: Allocatable): Scale {
-  const top = (r: Resource) =>
-    Math.max(...data.items.map((i) => Math.max(lead(i, r), reserved(i, r))), 1)
-  return {
-    resource,
-    measured: !data.usageError,
-    top: { cpu: top("cpu"), memory: top("memory") },
-    cluster: {
-      cpu: millicoresOf(allocatable) || undefined,
-      memory: memoryOf(allocatable) || undefined,
-    },
-  }
-}
-
 function Usage({ data, resource }: { data: ClusterUsage; resource: Resource }) {
   const t = useT()
-  const allocatable = useQuery(nodesQuery).data?.totals.allocatable
+  const nodes = useQuery(nodesQuery).data
   if (data.items.length === 0)
     return <p className="text-secondary">{t("clusterUsage.nothingRunning")}</p>
-  const scale = scaleOf(data, resource, allocatable)
-  const { projects, others, system } = groups(data.items, resource)
+  const measured = !data.usageError
+  const parts = groups(data.items, resource)
+  const { size, system, free } = wholeOf(parts, resource, measured, nodes)
+  const scale = { resource, measured, size }
   const known = data.items.some((i) => i.adopted !== undefined)
   return (
     <div className="@container flex flex-col gap-3">
       <Sheet>
-        <Summary data={data} scale={scale} />
-        <Group title={t("clusterUsage.projects")} items={projects} scale={scale} />
-        <Group
-          title={known ? t("clusterUsage.others") : t("clusterUsage.namespaces")}
-          items={others}
-          scale={scale}
-        />
-        {system.length > 0 ? <SystemGroup items={system} scale={scale} /> : null}
+        {parts.projects.length > 0 ? (
+          <FoldedRows items={parts.projects} limit={ROWS_SHOWN} keyOf={(item) => item.namespace}>
+            {(item) => <ProjectRow item={item} scale={scale} />}
+          </FoldedRows>
+        ) : null}
+        {parts.others.length > 0 ? (
+          <NamespacesRow
+            name={known ? t("clusterUsage.others") : t("clusterUsage.namespaces")}
+            amount={together(parts.others, resource)}
+            items={parts.others}
+            scale={scale}
+          />
+        ) : null}
+        {system > 0 ? (
+          <NamespacesRow
+            name={t("clusterUsage.system")}
+            amount={system}
+            items={parts.system}
+            scale={scale}
+          />
+        ) : null}
+        {free === undefined ? null : (
+          <Row
+            name={measured ? t("clusterUsage.free") : t("clusterUsage.notReserved")}
+            amount={free}
+            scale={scale}
+            quiet
+          />
+        )}
       </Sheet>
       <Notes data={data} />
-    </div>
-  )
-}
-
-/** The namespace that uses the most, then what each group uses together. */
-function Summary({ data, scale }: { data: ClusterUsage; scale: Scale }) {
-  const t = useT()
-  const { percent } = useQuantityFormat()
-  const amount = useAmount()
-  const { resource, measured } = scale
-  const first = largest(data.items, resource)
-  const { projects, others, system } = groups(data.items, resource)
-  const say = (items: NamespaceUsage[]) => amount(resource, together(items, resource), measured)
-  const key = measured
-    ? resource === "memory"
-      ? "clusterUsage.mostMemory"
-      : "clusterUsage.mostCpu"
-    : resource === "memory"
-      ? "clusterUsage.reservesMostMemory"
-      : "clusterUsage.reservesMostCpu"
-  const parts = [
-    projects.length > 0 ? t("clusterUsage.projectsTotal", say(projects)) : "",
-    others.length > 0 ? t("clusterUsage.othersTotal", say(others)) : "",
-    system.length > 0 ? t("clusterUsage.systemTotal", say(system)) : "",
-  ].filter(Boolean)
-  return (
-    <div className="flex flex-col gap-1 px-5 py-4">
-      {first ? (
-        <p className="text-sm font-medium text-main">
-          {t(
-            key,
-            shownName(first),
-            amount(resource, lead(first, resource), measured),
-            scale.cluster[resource]
-              ? percent(lead(first, resource) / scale.cluster[resource])
-              : undefined,
-          )}
-        </p>
-      ) : null}
-      <p className="type-meta text-secondary">{parts.join(t("common.sep"))}</p>
     </div>
   )
 }
@@ -230,48 +179,138 @@ function Notes({ data }: { data: ClusterUsage }) {
   )
 }
 
-function Group({ title, items, scale }: { title: string; items: NamespaceUsage[]; scale: Scale }) {
-  const t = useT()
-  if (items.length === 0) return null
+/** One part of the cluster: its bar is its share of the whole. */
+function Row({
+  name,
+  note,
+  amount,
+  details,
+  scale,
+  quiet = false,
+  trigger,
+}: {
+  name: ReactNode
+  note?: string
+  amount: number
+  /** What it reserves and may use at most, on the bar. */
+  details?: string
+  scale: Scale
+  /** Room that is left has no bar. */
+  quiet?: boolean
+  trigger?: ReactNode
+}) {
+  const say = useAmount()
+  const format = useQuantityFormat()
+  const share = scale.size ? amount / scale.size : undefined
+  const bar =
+    share === undefined || quiet ? null : (
+      <SegmentedBar value={share} warning={2} severe={2} label={details} />
+    )
   return (
-    <div className="divide-y divide-v2-border">
-      <ColumnNames className="grid grid-cols-usage-phone @2xl:grid-cols-usage">
-        <h3>
-          {title} <span className="text-tertiary tabular-nums">{items.length}</span>
-        </h3>
-        <span className="@max-2xl:sr-only">{t("cluster.cpu")}</span>
-        <span className="@max-2xl:sr-only">{t("cluster.memory")}</span>
-      </ColumnNames>
-      <FoldedRows items={items} limit={ROWS_SHOWN} keyOf={(item) => item.namespace}>
-        {(item) => <NamespaceRow item={item} scale={scale} />}
-      </FoldedRows>
+    <div className="grid grid-cols-usage-phone items-center gap-x-3 gap-y-2 px-5 py-3 @2xl:grid-cols-usage">
+      <div className="flex min-w-0 flex-col">
+        {name}
+        {note ? <span className="type-meta text-secondary">{note}</span> : null}
+      </div>
+      <div className="@max-2xl:order-last @max-2xl:col-span-full @max-2xl:empty:hidden">
+        {bar && details ? (
+          <Tooltip content={details}>
+            <div className="py-1">{bar}</div>
+          </Tooltip>
+        ) : bar ? (
+          <div className="py-1">{bar}</div>
+        ) : null}
+      </div>
+      <span className="text-right text-sm text-main tabular-nums">
+        {say(scale.resource, amount, scale.measured)}
+      </span>
+      <span className="text-right type-meta text-secondary tabular-nums">
+        {share === undefined ? null : format.share(share)}
+      </span>
+      <span className="flex justify-end">{trigger}</span>
     </div>
   )
 }
 
-/** Kubernetes' own namespaces, folded behind what they use together. */
-function SystemGroup({ items, scale }: { items: NamespaceUsage[]; scale: Scale }) {
+/** Opens what a row is made of; named after the row. */
+function More({ label }: { label: string }) {
+  return (
+    <CollapsibleTrigger variant="disclosure" className="hit-area">
+      <CaretRightIcon aria-hidden="true" />
+      <span className="sr-only">{label}</span>
+    </CollapsibleTrigger>
+  )
+}
+
+function ProjectRow({ item, scale }: { item: NamespaceUsage; scale: Scale }) {
   const t = useT()
-  const amount = useAmount()
   return (
     <Collapsible>
-      <div className="flex min-h-11 items-center px-5">
-        <CollapsibleTrigger variant="disclosure">
-          <CaretRightIcon aria-hidden="true" />
-          {t(
-            "clusterUsage.systemTotal",
-            amount(scale.resource, together(items, scale.resource), scale.measured),
-          )}
-        </CollapsibleTrigger>
-      </div>
+      <Row
+        name={
+          <Link
+            to="/projects/$project"
+            params={{ project: item.namespace }}
+            className="min-w-0 self-start truncate text-sm font-medium text-main hover:underline"
+            translate="no"
+          >
+            {shownName(item)}
+          </Link>
+        }
+        note={useReplicas()(item)}
+        amount={lead(item, scale.resource)}
+        details={useDetails()(item, scale)}
+        scale={scale}
+        trigger={<More label={t("clusterUsage.servicesOf", shownName(item))} />}
+      />
       <CollapsibleContent>
-        <ul
-          aria-label={t("clusterUsage.system")}
-          className="divide-y divide-v2-border border-t border-v2-border"
-        >
+        <div className="px-5 pb-3">
+          <Services project={item.namespace} resource={scale.resource} />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+/** Namespaces that are no project, as one row that opens to each. */
+function NamespacesRow({
+  name,
+  amount,
+  items,
+  scale,
+}: {
+  name: string
+  amount: number
+  items: readonly NamespaceUsage[]
+  scale: Scale
+}) {
+  const t = useT()
+  const say = useAmount()
+  const replicas = useReplicas()
+  return (
+    <Collapsible>
+      <Row
+        name={<span className="text-sm text-main">{name}</span>}
+        amount={amount}
+        scale={scale}
+        trigger={
+          items.length > 0 ? <More label={t("clusterUsage.namespacesOf", name)} /> : undefined
+        }
+      />
+      <CollapsibleContent>
+        <ul aria-label={name} className="mx-5 mb-3 flex flex-col rounded-lg bg-plane px-4 py-1">
           {items.map((item) => (
-            <li key={item.namespace}>
-              <NamespaceRow item={item} scale={scale} />
+            <li
+              key={item.namespace}
+              className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-rule py-2 type-meta first:border-t-0"
+            >
+              <span className="min-w-0 truncate font-medium" translate="no">
+                {item.namespace}
+              </span>
+              <span className="flex-1 text-secondary">{replicas(item)}</span>
+              <span className="tabular-nums">
+                {say(scale.resource, lead(item, scale.resource), scale.measured)}
+              </span>
             </li>
           ))}
         </ul>
@@ -280,118 +319,32 @@ function SystemGroup({ items, scale }: { items: NamespaceUsage[]; scale: Scale }
   )
 }
 
-function NamespaceRow({ item, scale }: { item: NamespaceUsage; scale: Scale }) {
+function useReplicas() {
   const t = useT()
-  const project = item.adopted === true
-  const unmeasured = item.usage ? item.pods - (podsOf(item.usage) ?? 0) : 0
-  const meta = [
-    t("clusterUsage.pods", item.pods),
-    unmeasured > 0 ? t("clusterUsage.notMeasured", unmeasured) : "",
-  ].filter(Boolean)
-  const row = (
-    <div className="grid grid-cols-usage-phone items-center gap-x-6 gap-y-2 @2xl:grid-cols-usage">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 @max-2xl:col-span-2">
-        {project ? (
-          <Link
-            to="/projects/$project"
-            params={{ project: item.namespace }}
-            className="min-w-0 truncate text-sm font-medium text-main hover:underline"
-            translate="no"
-          >
-            {shownName(item)}
-          </Link>
-        ) : (
-          <span className="min-w-0 truncate text-sm font-medium text-main" translate="no">
-            {item.namespace}
-          </span>
-        )}
-        <span className="type-meta text-secondary">{meta.join(t("common.sep"))}</span>
-      </div>
-      <Gauge item={item} resource="cpu" scale={scale} />
-      <Gauge item={item} resource="memory" scale={scale} />
-      {project ? (
-        <CollapsibleTrigger
-          variant="disclosure"
-          className="justify-self-end @max-2xl:justify-self-start"
-        >
-          <CaretRightIcon aria-hidden="true" />
-          {t("project.services")}
-          <span className="sr-only">{shownName(item)}</span>
-        </CollapsibleTrigger>
-      ) : null}
-    </div>
-  )
-  return (
-    <div className="px-5 py-3">
-      {project ? (
-        <Collapsible>
-          {row}
-          <CollapsibleContent>
-            <Services project={item.namespace} resource={scale.resource} />
-          </CollapsibleContent>
-        </Collapsible>
-      ) : (
-        row
-      )}
-    </div>
-  )
+  return (item: NamespaceUsage) => {
+    const unmeasured = item.usage ? item.pods - (podsOf(item.usage) ?? 0) : 0
+    return [
+      t("clusterUsage.pods", item.pods),
+      unmeasured > 0 ? t("clusterUsage.notMeasured", unmeasured) : "",
+    ]
+      .filter(Boolean)
+      .join(t("common.sep"))
+  }
 }
 
-/** A gauge's heading, the line under its bar, and the whole as one label for assistive tech. */
-function useGaugeText(item: NamespaceUsage, resource: Resource, scale: Scale) {
+/** What a project reserves, and the most it may use, of the chosen resource. */
+function useDetails() {
   const t = useT()
-  const { percent } = useQuantityFormat()
   const amount = useAmount()
-  const { measured } = scale
-  const cluster = scale.cluster[resource]
-  const value = lead(item, resource)
-  const asked = reserved(item, resource)
-  const most = maximum(item, resource)
-  const title = resource === "memory" ? t("cluster.memory") : t("cluster.cpu")
-  const details = [
-    cluster ? t("clusterUsage.ofCluster", percent(value / cluster)) : "",
-    measured && asked > 0 ? t("clusterUsage.reserved", amount(resource, asked, false)) : "",
-    most ? t("cluster.limits", amount(resource, most, false)) : "",
-  ].filter(Boolean)
-  const now = measured
-    ? t("cluster.used", amount(resource, value, true))
-    : t("clusterUsage.reserved", amount(resource, value, false))
-  const label = [title, now, ...details].join(t("common.sep"))
-  return { title, details: details.join(t("common.sep")), label }
-}
-
-function Gauge({
-  item,
-  resource,
-  scale,
-}: {
-  item: NamespaceUsage
-  resource: Resource
-  scale: Scale
-}) {
-  const amount = useAmount()
-  const { title, details, label } = useGaugeText(item, resource, scale)
-  const whole = scale.top[resource]
-  const value = lead(item, resource)
-  const asked = reserved(item, resource)
-  return (
-    <Tooltip content={details}>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2 type-meta tabular-nums">
-          <span className="text-secondary @2xl:sr-only">{title}</span>
-          <span className={resource === scale.resource ? "text-main" : "text-secondary"}>
-            {amount(resource, value, scale.measured)}
-          </span>
-        </div>
-        <Meter
-          size="sm"
-          value={value / whole}
-          mark={scale.measured && asked > 0 ? asked / whole : undefined}
-          label={label}
-        />
-      </div>
-    </Tooltip>
-  )
+  return (item: NamespaceUsage, { resource, measured }: Scale) => {
+    const asked = reserved(item, resource)
+    const most = maximum(item, resource)
+    const details = [
+      measured && asked > 0 ? t("clusterUsage.reserved", amount(resource, asked, false)) : "",
+      most ? t("cluster.limits", amount(resource, most, false)) : "",
+    ].filter(Boolean)
+    return details.length > 0 ? details.join(t("common.sep")) : undefined
+  }
 }
 
 /** A project's services with what each uses now, from the project's own usage read. */
@@ -399,7 +352,7 @@ function Services({ project, resource }: { project: string; resource: Resource }
   const t = useT()
   const amount = useAmount()
   const [all, setAll] = useState(false)
-  const read = useQuery(projectQuery(project, { poll: false }))
+  const read = useQuery(projectQuery(project))
   const usage = useQuery(usageQuery(project))
   if (read.isPending || usage.isPending)
     return (

@@ -124,7 +124,7 @@ spec:
 
 幾個要照著寫的地方：
 
-- 第一個 matcher 列出要收的事件，最後要加上 `test`，**傳送測試**才收得到。專案可用的事件有 `build-failed`、`build-succeeded`、`crash-loop`、`out-of-memory`、`database-unhealthy`、`backup-failed`、`volume-almost-full`、`certificate`。叢集的管道可用 `node-not-ready`、`runtime-security`、`crash-loop`、`volume-almost-full`、`certificate`、`backup-failed`。
+- 第一個 matcher 列出要收的事件，最後要加上 `test`，**傳送測試**才收得到。專案可用的事件有 `build-failed`、`build-succeeded`、`crash-loop`、`out-of-memory`、`database-unhealthy`、`backup-failed`、`volume-almost-full`、`certificate`、`domain-down`。叢集的管道可用 `node-not-ready`、`runtime-security`、`crash-loop`、`volume-almost-full`、`certificate`、`backup-failed`。
 - 第二個 matcher 的 `|ops` 讓這個管道收一般警示，也收指名給 `ops` 的測試。
 - `events` 和 `states` 兩個接收設定內容相同，只差 `send_resolved`。狀態類的警示恢復時會再通知一次。
 

@@ -23,6 +23,8 @@ export function PlanFrame<P extends object>({
   destructive,
   ready = (data) => data !== undefined,
   what,
+  wide = true,
+  other,
   onClose,
   children,
 }: {
@@ -34,6 +36,9 @@ export function PlanFrame<P extends object>({
   /** The plan has something to apply. */
   ready?: (data: P | undefined) => boolean
   what?: string
+  wide?: boolean
+  /** Another way to go, beside the action. */
+  other?: ReactNode
   onClose: () => void
   children: (data: P) => ReactNode
 }) {
@@ -41,7 +46,7 @@ export function PlanFrame<P extends object>({
   return (
     <Frame
       title={title}
-      wide
+      wide={wide}
       onClose={onClose}
       footer={
         <PlanFooter
@@ -50,6 +55,7 @@ export function PlanFrame<P extends object>({
           action={action}
           destructive={destructive}
           applying={apply.isPending}
+          other={other}
           onCancel={onClose}
           onReplan={() => void plan.refetch()}
           onApply={() => plan.data && apply.mutate(plan.data)}
@@ -81,6 +87,7 @@ function PlanFooter({
   action,
   destructive = false,
   applying,
+  other,
   onCancel,
   onReplan,
   onApply,
@@ -92,6 +99,7 @@ function PlanFooter({
   action: string
   destructive?: boolean
   applying: boolean
+  other?: ReactNode
   onCancel: () => void
   onReplan: () => void
   onApply: () => void
@@ -105,7 +113,8 @@ function PlanFooter({
         {t("plan.cancel")}
       </Button>
       {ready ? <Expiry left={left} /> : null}
-      <span className="ml-auto">
+      <span className="ml-auto flex flex-wrap justify-end gap-2">
+        {other}
         {expired ? (
           <Button size="sm" variant="outline" onClick={onReplan}>
             {t("plan.replan")}

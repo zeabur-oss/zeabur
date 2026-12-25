@@ -129,24 +129,34 @@ export function InputRow({
   input,
   value,
   fallback,
+  choices,
   problem,
   onChange,
 }: {
   input: TemplateInput
   value: string
   fallback: string
+  /** The values to choose from, for an input that takes any value. */
+  choices?: string[]
   problem?: InputProblem
   onChange: (value: string) => void
 }) {
   const t = useT()
   const { locale } = useI18n()
   const words = inputWords(input, locale)
+  const label = input.label ? (
+    words.label
+  ) : (
+    <span className="type-mono break-all" translate="no">
+      {input.name}
+    </span>
+  )
   const errors = inputErrors(input, value || fallback, problem, t)
   if (input.schema.items?.format === "namespace")
     return (
       <div className="px-5 py-4">
         <NamespacesField
-          label={words.label}
+          label={label}
           description={words.description}
           names={itemsOf(value || fallback) ?? []}
           errors={errors}
@@ -158,7 +168,7 @@ export function InputRow({
     return (
       <div className="px-5 py-4">
         <LinesField
-          label={words.label}
+          label={label}
           description={words.description}
           value={value}
           fallback={fallback}
@@ -169,32 +179,19 @@ export function InputRow({
     )
   return (
     <Row
-      label={words.label}
+      label={label}
       description={words.description}
       errors={errors}
-      wide={input.schema.type === "string"}
+      wide={input.schema.type === "string" && !choices}
       onReset={value !== "" && value !== fallback ? () => onChange("") : undefined}
     >
-      <RowControl input={input} value={value} fallback={fallback} onChange={onChange} />
-    </Row>
-  )
-}
-
-/** A switch as a row, for a setting the catalog gives no words for. */
-export function SwitchRow({
-  label,
-  description,
-  checked,
-  onChange,
-}: {
-  label: ReactNode
-  description?: string
-  checked: boolean
-  onChange: (on: boolean) => void
-}) {
-  return (
-    <Row label={label} description={description}>
-      <Switch size="sm" checked={checked} onCheckedChange={onChange} />
+      <RowControl
+        input={input}
+        value={value}
+        fallback={fallback}
+        offered={choices}
+        onChange={onChange}
+      />
     </Row>
   )
 }
@@ -246,11 +243,13 @@ function RowControl({
   input,
   value,
   fallback,
+  offered,
   onChange,
 }: {
   input: TemplateInput
   value: string
   fallback: string
+  offered?: string[]
   onChange: (value: string) => void
 }) {
   const t = useT()
@@ -261,7 +260,9 @@ function RowControl({
     return (
       <Switch size="sm" checked={held === "true"} onCheckedChange={(on) => onChange(String(on))} />
     )
-  const choices = inputChoices(input, fallback, t)
+  const choices =
+    offered?.map((value) => ({ value, label: amountWords(value, t) })) ??
+    inputChoices(input, fallback, t)
   if (choices) return <Select size="sm" value={held} onValueChange={onChange} items={choices} />
   const integer = input.schema.type === "integer"
   return (
@@ -369,7 +370,7 @@ function LinesField({
 }
 
 /** A checkbox for each project, and for each chosen namespace that is none. */
-export function NamespacesField({
+function NamespacesField({
   label,
   description,
   names,
@@ -415,6 +416,15 @@ export function NamespacesField({
       <Errors errors={errors} />
     </fieldset>
   )
+}
+
+/** A duration (`14d`) or an amount of memory (`512Mi`) in words; any other value as it is. */
+function amountWords(value: string, t: Translate) {
+  const [, count, unit] = /^(\d+)([dwy]|[MG]i)$/.exec(value) ?? []
+  if (!count || !unit) return value
+  if (unit === "d" || unit === "w" || unit === "y")
+    return t(`components.for.${unit}`, Number(count))
+  return `${count} ${unit}B`
 }
 
 /** The select's items for an input with choices; an optional one without a default can be unset. */

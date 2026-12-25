@@ -61,6 +61,8 @@ OSS (`zeabur-api` and the binaries) may depend on it, never the core crates;
 | `seaweedfs-operator` | object-storage | `seaweed.seaweedfs.com/v1` seaweeds, buckets, s3credentials |
 | `zeabur-builder` | builds | `builder.zeabur.com/v1alpha1` builds, buildruns |
 | `alertmanager` | notifications | `operator.victoriametrics.com/v1beta1` vmalertmanagerconfigs (the channels), vmrules (whether Zeabur OSS's rules are installed) |
+| `keda` | event-autoscaling | `keda.sh/v1alpha1` `ScaledObject` of a project: the range of replicas, the triggers and whether the rule works |
+| `blackbox-exporter` | uptime-probes | `operator.victoriametrics.com/v1beta1` vmprobes (the checks of a project's domains), and the exporter's Deployment |
 | `longhorn` | replicated-storage | `longhorn.io/v1beta2` volumes, replicas in `longhorn-system` (healthy copies of each volume) |
 
 The databases capability (`databases`) has six providers: CloudNativePG, the Percona Operator

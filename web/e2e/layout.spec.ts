@@ -85,17 +85,10 @@ for (const width of widths) {
   }
 }
 
-test("a service's tabs fill its column, and its usage goes under the address on a narrow page", async ({
-  page,
-}) => {
-  await page.goto(`${project}/services/Deployment/${healthy}`)
-  const usage = page.getByText(/^Current usage/)
-  const image = page.locator("dt").filter({ hasText: /^Image$/ })
-  const left = async (part: Locator) => Math.round((await part.boundingBox())?.x ?? 0)
-  await page.setViewportSize({ width: 768, height: 900 })
-  await expect.poll(async () => (await left(usage)) - (await left(image))).toBe(0)
+test("a service's tabs fill its column", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await expect.poll(async () => (await left(usage)) > (await left(image))).toBe(true)
+  await page.goto(`${project}/services/Deployment/${healthy}`)
+  await expect(page.getByRole("tab").last()).toBeVisible()
   const tabs = page.getByRole("tab")
   const row = await page.getByRole("tablist").first().boundingBox()
   const last = await tabs.last().boundingBox()
@@ -201,7 +194,7 @@ for (const width of [1440, 390, 1960]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto(`${project}/services/Deployment/${healthy}?tab=settings`)
     const settings = page.getByRole("tabpanel", { name: "Settings" })
-    await expect(settings.getByRole("region", { name: "Volumes and schedules" })).toBeVisible()
+    await expect(settings.getByRole("region", { name: "Disks and schedules" })).toBeVisible()
     const edges = await settings.getByRole("region").evaluateAll((groups) =>
       groups.map((group) => {
         const card = group.querySelector(":scope > :last-child")?.getBoundingClientRect()

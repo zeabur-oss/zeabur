@@ -7,6 +7,14 @@ metadata:
     app.kubernetes.io/name: api
     app.kubernetes.io/part-of: payments
   name: api
+  managedFields:
+    - manager: zeabur
+      operation: Update
+      time: now-1m
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:template: {}
   uid: deployment-api
   namespace: payments
 spec:

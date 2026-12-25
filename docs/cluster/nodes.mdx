@@ -1,19 +1,23 @@
 ---
 title: Add and maintain nodes
-description: Add nodes, stop scheduling, move replicas off with kubectl drain, remove nodes, and safely open a node terminal when needed.
+description: See what runs on a server, add nodes, prepare a server for maintenance, remove nodes, and safely open a server terminal when needed.
 ---
 
-Go to **Cluster** → **Overview** → **Nodes** to check each host's status. To run services on another host, see [Add a node](#add-a-node). Before taking a host down for maintenance, select **Stop scheduling** from the node's action menu. When you also need to move replicas off the node, select **Move replicas off**.
+Go to **Cluster** → **Overview** → **Servers** to see how each server is and how full its CPU, memory, and disk are. Kubernetes calls a server a node, and so do the commands on this page. To run services on another host, see [Add a node](#add-a-node). Before taking a host down, open the server and click **Maintain**.
 
-![Node list in the cluster overview](../images/shots/cluster-nodes.avif)
+![Servers in the cluster overview](../images/shots/cluster-nodes.avif)
 
-With metrics-server installed, each node shows its memory in four parts: **System** (the operating system, the kubelet, and the container runtime), **Zeabur components** (replicas outside projects), **Services** (replicas in projects), and **Not in use**. They add up to the machine's memory, and the percentage is measured against it too, because the system's part counts. The hatched start of the bar is the **System reserve**, which replicas cannot get; the system's own use is drawn inside it. If **System** runs past the hatched edge, the system uses more than its reserve and takes memory from replicas. The mark after the hatch shows how much memory replicas reserve; at the end of the bar, they reserve all they can get. Hover the bar to see the amounts and how much is left to reserve. When the kubelet reports memory pressure, the node shows **Out of memory**, and the kubelet stops replicas to free memory.
+The percentages are what the server uses now, measured by metrics-server. Without it, CPU and memory show what replicas reserve instead, marked as reserved. Disk use comes from the metrics store. A dash means that the figure could not be read.
+
+Select a server to open its page. It starts with what is wrong with the server and how full it is. **Running services** lists the services with replicas there: `1 / 3` means that one of three replicas is on this server. What the cluster itself needs is under **services outside projects**. If your permissions don't cover the whole cluster, the page lists only the projects you can open.
+
+**Memory by part** splits the machine's memory into **System** (the operating system, the kubelet, and the container runtime), **Zeabur components** (replicas outside projects), **Services** (replicas in projects), and **Not in use**. **Reserved** is the CPU and memory that replicas on the server set aside; new replicas are placed only where enough is left to reserve. When the kubelet reports memory pressure, the server shows **Out of memory**, and the kubelet stops replicas to free memory.
 
 ## Before you begin
 
 - Prepare a new VM with root access. On K3s you can add workers only. On RKE2 you can add workers and servers, and three servers keep the control plane running when one goes down.
 - Keep all nodes with the same hosting provider in the same region. Different availability zones within that region are fine. Across providers or regions, latency slows down etcd, the Kubernetes API, and storage.
-- Stopping and resuming scheduling requires permission to modify Node objects. Run `drain` and `delete node` in the kubectl terminal with your own permissions. Opening a node terminal requires an admin account.
+- Starting and ending maintenance requires permission to modify Node objects. Run `drain` and `delete node` in the kubectl terminal with your own permissions. Opening a server terminal requires an admin account.
 
 Open these firewall ports between nodes:
 
@@ -27,7 +31,7 @@ A K3s cluster that Zeabur OSS 0.2 set up uses Calico, with UDP 4789 in place of 
 
 ## Add a node
 
-Zeabur OSS doesn't add nodes. On a cluster set up with Zeatend, follow Zeatend's [Add nodes](https://oss.zeabur.com/docs/zeatend/operations/add-nodes/): it covers the ports to open, joining the new server, and revoking the token afterwards. On a cluster you set up another way, join the server with your distribution's own steps. When the node shows `Ready` under **Nodes**, new replicas can run on it.
+Zeabur OSS doesn't add nodes. On a cluster set up with Zeatend, follow Zeatend's [Add nodes](https://oss.zeabur.com/docs/zeatend/operations/add-nodes/): it covers the ports to open, joining the new server, and revoking the token afterwards. On a cluster you set up another way, join the server with your distribution's own steps. When the server shows **Running** under **Servers**, new replicas can run on it.
 
 On RKE2, etcd needs a majority of servers to operate. To keep running with one server down, you need at least three servers. With only two, taking either server down stops the entire cluster. A K3s cluster has one server; when it goes down, the control plane stops until it returns.
 
@@ -35,7 +39,7 @@ On RKE2, etcd needs a majority of servers to operate. To keep running with one s
 
 ### Reboot only
 
-Select **Stop scheduling** from the node menu. The node row shows that scheduling has stopped, and no new replicas are scheduled on the node. Existing replicas stay where they are. If you're only rebooting, this is enough. You don't need to run `drain`.
+Open the server, click **Maintain**, keep **Keep the replicas**, and click **Start maintenance**. The server shows **In maintenance** and gets no new replicas. Existing replicas stay where they are, stop while the server is off, and start again with it.
 
 You can also click **Open kubectl terminal** next to the heading on Zeabur OSS's **Cluster** page and run:
 
@@ -43,18 +47,22 @@ You can also click **Open kubectl terminal** next to the heading on Zeabur OSS's
 kubectl cordon <node>
 ```
 
-Replace `<node>` with the node name. Resume scheduling after the reboot.
+Replace `<node>` with the node name. [End the maintenance](#end-maintenance) after the reboot.
 
 ### Move replicas before maintenance
 
-Select **Move replicas off** from the node menu. Before you run the command, the dialog lists the replicas that would hold the move up:
+Click **Maintain** and select **Move the replicas to other servers**. The drawer lists what the move does to the services:
 
-- Replicas whose PodDisruptionBudget allows no disruption now. `drain` waits on them until the budget allows it.
-- Replicas that can be moved but that no other node can run: their volume is only on this node, or no other node that takes new replicas has the node labels they require. They stay `Pending` until a node can take them.
+- A service whose volume is only on this server can't move. It stays stopped until the server is back.
+- A service that needs node labels stays `Pending` when no other server that takes new replicas has them, until one does.
+- A service whose PodDisruptionBudget allows no disruption now holds the move up. `drain` waits until the budget allows it.
+- A replica that isn't managed by a controller doesn't come back. `drain` stops at it unless you allow the deletion in the options.
+- A service with all its replicas on this server stops for a short time.
+- Every other service keeps running on its replicas elsewhere.
 
-The dialog does not check taints or free resources. When your permissions do not let you read PodDisruptionBudgets, PersistentVolumes or nodes, the dialog says which information is missing.
+The drawer doesn't check taints or free resources on the other servers. When your permissions don't let you read PodDisruptionBudgets, PersistentVolumes or nodes, it says which information is missing.
 
-Then choose the options and select **Run in kubectl terminal**. To check the command first, select **Fill in kubectl terminal** instead, then press Enter in the terminal. With the default options, the command is:
+Click **Move replicas** to run the command in the kubectl terminal. **Change options** has the options of `drain` and a time limit, and **Fill in the command without running it** lets you check it in the terminal and press Enter yourself. With the default options, the command is:
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --pod-selector='!zeabur.com/tools'
@@ -72,9 +80,9 @@ If Zeabur OSS itself runs on this node, the page disconnects for about a minute 
 
 Wait for `drain` to finish before taking the node down for maintenance.
 
-## Resume scheduling
+## End maintenance
 
-Once maintenance is complete and the node is running again, select **Resume scheduling** from the node menu.
+Once the work is done and the node is running again, open the server and click **End maintenance**. Replicas that moved to other servers stay there.
 
 You can also click **Open kubectl terminal** next to the heading on Zeabur OSS's **Cluster** page and run:
 
@@ -90,12 +98,14 @@ New replicas can now be scheduled on the node.
 
 First, follow [Move replicas before maintenance](#move-replicas-before-maintenance) to move the replicas off. Data in `local-path` volumes exists only on this VM: after you remove the node, replicas using these volumes have nowhere to start.
 
-Then select **Remove node** from the node menu. Before you apply it, the plan warns when:
+Then select **Remove server** from the server's menu. The dialog warns when:
 
 - the node is the cluster's only node, or its last control plane node;
 - fewer than three control plane nodes are left, so losing one more stops the control plane;
 - replicas still run on the node;
-- replicas use volumes that exist only on the node.
+- services use volumes that exist only on the node.
+
+If the cluster would stop, or a service uses a volume that exists only on this server, select the checkbox to confirm before you click **Remove server**.
 
 Removing a K3s or RKE2 server also removes it from etcd. With your own kubectl, the same steps are:
 
@@ -104,17 +114,17 @@ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
 kubectl delete node <node>
 ```
 
-Next, sign in to the removed VM and run:
+After the removal, the dialog shows the command to run on the VM. If Zeatend set it up, run:
 
 ```sh
 sudo zeatend uninstall
 ```
 
-On a node you joined without Zeatend, run the distribution's uninstall script instead, such as `k3s-agent-uninstall.sh`.
+On a node you joined without Zeatend, run the distribution's uninstall script instead, such as `k3s-agent-uninstall.sh`. The K3s script also deletes the `local-path` volumes on the VM, so copy what you need first.
 
 **After deleting the Kubernetes node, you must also complete the uninstall on the VM.** Until you do, the VM rejoins the cluster whenever `k3s-agent` or RKE2 restarts.
 
-Volumes under `/var/lib/zeabur/storage` remain on the VM. Add `--delete-volumes` only after confirming you no longer need the data.
+`zeatend uninstall` leaves the volumes under `/var/lib/zeabur/storage` on the VM. Add `--delete-volumes` only after confirming you no longer need the data.
 
 If the cluster runs Longhorn, it keeps a node entry for the deleted node. Longhorn won't delete a node that still has replicas. Make sure every volume has a healthy replica on another node, then run:
 
@@ -124,17 +134,17 @@ for r in $(kubectl -n longhorn-system get replicas.longhorn.io -o jsonpath='{ran
 kubectl -n longhorn-system delete nodes.longhorn.io <node>
 ```
 
-## Open a node terminal
+## Open a server terminal
 
-A **Node terminal** opens a shell with full root access on the host. Sign in with an admin account and click **Node terminal** in the node row. Review the terminal replica that will be created and the time limit, then click **Open terminal**.
+A **Server terminal** opens a shell with full root access on the host. Sign in with an admin account and click **Terminal** on the server. Review the terminal replica that will be created and the time limit, then click **Open terminal**.
 
 <Callout type="warn">
-The node terminal can modify every file, process, and network interface on the host. Actions in this terminal bypass Zeabur OSS and Kubernetes permission checks and can't be undone.
+The server terminal can modify every file, process, and network interface on the host. Actions in this terminal bypass Zeabur OSS and Kubernetes permission checks and can't be undone.
 </Callout>
 
 The node records an event with who opened the terminal and when.
 
-When you close the terminal, Zeabur OSS removes the terminal replica. A terminal replica lasts at most 30 minutes. If one remains, click **Remove terminal replica** in the terminal replica list below the node, review the change, and confirm.
+When you close the terminal, Zeabur OSS removes the terminal replica. A terminal replica lasts at most 30 minutes. If one remains, click **Remove terminal replica** in the list of terminal replicas on the server, review the change, and confirm.
 
 ## Common failures
 

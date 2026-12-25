@@ -9,7 +9,8 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RevealValue, type RevealProps } from "@/components/reveal"
 import { YamlView } from "@/components/yaml-view"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
+import { formatDate } from "@/lib/format"
 import { isWarning, type Event } from "@/model/service"
 import { Container } from "@zeabur-oss/design-system/components/container"
 
@@ -39,7 +40,8 @@ export function Warnings({ events, onEvents }: { events: Event[]; onEvents: () =
   )
 }
 
-export function Section({
+/** A heading over a card of rows. */
+export function CardSection({
   id,
   title,
   action,
@@ -79,6 +81,13 @@ export function CardRow({ label, children }: { label: string; children: ReactNod
       <dd className="flex min-h-8 min-w-0 flex-1 items-center gap-2">{children}</dd>
     </div>
   )
+}
+
+export function CreatedAt({ at }: { at?: string | null }) {
+  const t = useT()
+  const { locale } = useI18n()
+  if (!at) return null
+  return <p className="text-xs text-tertiary">{t("service.created", formatDate(at, locale))}</p>
 }
 
 /** A Secret's value: hidden until the person reveals it. */

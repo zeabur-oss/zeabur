@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
+import { comeBack, expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -177,11 +177,12 @@ test("the cluster page shows the cluster itself, and its components on their own
   await expect(page.getByRole("heading", { level: 1, name: "Cluster" })).toBeVisible()
   await expect(page.getByText(/^v1\.\d+\.\d+/).first()).toBeVisible()
   await expect(page.getByRole("region", { name: "Projects" })).toHaveCount(0)
-  const nodes = page.getByRole("region", { name: "Nodes" })
-  await expect(
-    nodes.getByRole("list", { name: "Nodes" }).getByRole("listitem").first(),
-  ).toContainText(/Ready|Not ready|Cordoned|Out of|nearly full|over-reserved|No network|Unknown/)
-  await expect(nodes.getByRole("img", { name: /^CPU/ }).first()).toBeVisible()
+  const servers = page.getByRole("region", { name: "Servers" })
+  const server = servers.getByRole("list", { name: "Servers" }).getByRole("listitem").first()
+  await expect(server).toContainText(
+    /Running|Not ready|Cordoned|Out of|nearly full|Little room|No network|Unknown|maintenance|Moving/,
+  )
+  await expect(server.getByRole("term").filter({ hasText: "CPU" })).toBeVisible()
   // What is set once is in Settings.
   await expect(page.getByRole("region", { name: "Domains" })).toHaveCount(0)
 
@@ -332,6 +333,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await header.getByRole("button", { name: "More", exact: true }).click()
   // The menu holds actions; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
+    /^Refresh/,
     "Copy diagnosis",
     "Copy name for kubectl",
     "Delete service",
@@ -339,7 +341,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await page.keyboard.press("Escape")
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
-  await expect(overview.getByRole("term").filter({ hasText: "Image" })).toBeVisible()
+  await expect(overview.getByRole("term").filter({ hasText: "Last deployment" })).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
@@ -494,6 +496,7 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   const document = new RegExp(`/api/v1/projects/${namespace}$`)
   await page.route(document, (route) => route.abort())
   await page.clock.fastForward("03:00")
+  await comeBack(page)
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)
@@ -881,32 +884,31 @@ test("a readiness probe is set through a plan", async ({ page }) => {
   )
 })
 
-test("volumes are added, changed and removed from their rows in Settings", async ({ page }) => {
+test("disks are added, changed and unmounted from their rows in Settings", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#storage`)
   const part = page.locator("#storage")
-  await expect(part).toContainText("No volumes")
+  await expect(part).toContainText("No disk")
   for (const path of ["/e2e-data", "/e2e-cache"]) {
-    await part.getByRole("button", { name: "Add a volume" }).click()
-    const drawer = page.getByRole("dialog", { name: "Add a volume" })
+    await part.getByRole("button", { name: "Add disk" }).click()
+    const drawer = page.getByRole("dialog", { name: "Add disk" })
     await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
-    await drawer.getByRole("button", { name: "Add to changes" }).click()
-    await expect(drawer).toBeHidden()
+    await drawer.getByRole("button", { name: "Add disk" }).click()
+    await expect(drawer).toBeHidden({ timeout: 15_000 })
+    await expect(part.getByText(path)).toBeVisible({ timeout: 15_000 })
   }
-  await review(page)
-  await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", `${editor} gets a new`)
-  await expect(part.getByText("/e2e-cache")).toBeVisible({ timeout: 15_000 })
 
-  // k3d's local-path class cannot grow a claim, so the kept volume turns read-only instead.
+  // k3d's local-path class cannot grow a claim, so the kept disk turns read-only instead.
   await part.getByRole("button", { name: "Edit /e2e-data" }).click()
   const data = page.getByRole("dialog")
+  await data.getByRole("button", { name: "Advanced" }).click()
   await data.getByRole("switch", { name: "Read-only" }).click()
   await data.getByRole("button", { name: "Add to changes" }).click()
   await part.getByRole("button", { name: "Edit /e2e-cache" }).click()
   const cache = page.getByRole("dialog")
-  await cache.getByRole("button", { name: "Unmount volume" }).click()
+  await cache.getByRole("button", { name: "Unmount disk" }).click()
   await expect(part).toContainText("Unmounts when applied")
   await review(page)
-  await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", "stops mounting /e2e-cache")
+  await confirmPlan(page, `Save changes to ${editor}`, "Save disks", "stops mounting /e2e-cache")
   await expect(part.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
   await expect(part.getByText("/e2e-data")).toBeVisible()
   await expect(part).toContainText("Read-only")
@@ -962,12 +964,14 @@ test("an object's YAML is edited and planned", async ({ page }) => {
 
 test("a crash-looping service says why, with its fix and evidence", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${failing}`)
-  const diagnosis = page
+  const status = page
     .getByRole("tabpanel", { name: "Overview" })
-    .getByRole("region", { name: "Needs attention" })
-  await expect(diagnosis).toContainText(`${failing} keeps crashing and restarting.`, {
+    .getByRole("region", { name: "Status" })
+  await expect(status).toContainText(`${failing} keeps crashing and restarting.`, {
     timeout: 60_000,
   })
+  await status.getByRole("button", { name: "Why and what to do" }).click()
+  const diagnosis = page.getByRole("dialog", { name: `${failing} keeps crashing and restarting.` })
   await expect(diagnosis).toContainText(/It has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
   await diagnosis
@@ -1007,7 +1011,9 @@ test("the project's suggestions list what it misses, and a fix is planned and ap
   await expect(limits).toHaveCount(0, { timeout: 15_000 })
 })
 
-test("a component's install plan lists its steps before anything is written", async ({ page }) => {
+test("a component's drawer lists its install steps before anything is written", async ({
+  page,
+}) => {
   await page.goto("/cluster/components")
   await page
     .getByRole("region", { name: "Can be installed" })
@@ -1015,15 +1021,17 @@ test("a component's install plan lists its steps before anything is written", as
     .filter({ hasText: "Reloader" })
     .getByRole("button", { name: "Install" })
     .click()
-  const sheet = page.getByRole("dialog", { name: /^Install .*Reloader$/ })
-  await expect(sheet.getByText("Steps")).toBeVisible({ timeout: 30_000 })
-  await expect(sheet.getByText("Not started").first()).toBeVisible()
-  await expect(sheet.getByRole("button", { name: "Install" })).toBeEnabled()
-  await expect(sheet.getByRole("link", { name: "Install with Flux or Argo CD" })).toHaveAttribute(
+  const drawer = page.getByRole("dialog", { name: "Restart after a settings change" })
+  await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled({
+    timeout: 30_000,
+  })
+  await drawer.getByRole("button", { name: "Other settings and YAML" }).click()
+  await drawer.getByRole("button", { name: "Install steps" }).click()
+  await expect(drawer.getByText("Not started").first()).toBeVisible()
+  await expect(drawer.getByRole("link", { name: "Install with Flux or Argo CD" })).toHaveAttribute(
     "href",
     /cluster\/components\/#print-the-manifests-and-apply-them$/,
   )
-  await expect(sheet.getByText(/zeaburctl components export/)).toHaveCount(0)
 })
 
 // `<namespace>/<name>` of a Deployment whose container has no shell.

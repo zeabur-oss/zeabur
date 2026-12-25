@@ -41,13 +41,13 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 <Steps>
 <Step>
 
-### 检查步骤
+### 确认设置
 
-在组件旁点击**安装**。有设置的组件会先显示设置和默认值，多数集群用默认值就可以，直接点击**下一步**。接着弹窗会列出每个步骤和各自要写入的对象，点击对象可以查看 YAML。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
+在组件旁点击**安装**，会打开组件的面板，说明它负责什么、会一起安装哪些组件，以及比较常改的设置，例如日志保留多久。多数集群用默认值就可以。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
 
-**高级设置**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。如果你在表单中保存了同一个键，会以表单的值为准。必填的 Secret 值在表单上方各有一个字段，选填的收在这里，下方都有 Zeabur Catalog 的说明。
+其余的设置在**其他设置和 YAML**，例如内存上限；**安装步骤**会列出每个步骤要写入的对象，点击对象可以查看 YAML。组件的每个 chart 也有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur 开源版会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，再次安装组件时会保留。如果你在表单中保存了同一个键，会以表单的值为准。必填的 Secret 值在面板上各有一个字段，选填的收在这里。
 
-**高级设置**上方的设置，修改的是和 YAML 字段同一份设置值。是非设置是开关；Namespace 列表（例如 SeaweedFS Operator 的 `watchNamespaces`）会列出各个 Namespace 供你勾选；其他列表（例如 CrowdSec 永不封禁的地址）是文本框，每行填一个。点击**恢复默认值**会改回 Zeabur Catalog 的值。
+表单中的设置，修改的是和 YAML 字段同一份设置值。很少有人会改的设置，例如 Longhorn 的 `csi.attacherReplicaCount`，放在**其他设置和 YAML**，名称和 chart 中的一样。是非设置是开关；只有几种选择的设置是下拉菜单；Namespace 列表（例如 SeaweedFS Operator 的 `watchNamespaces`）会列出各个 Namespace 供你勾选；其他列表（例如 CrowdSec 永不封禁的地址）是文本框，每行填一个。点击**恢复默认值**会改回 Zeabur Catalog 的值。
 
 组件的命名空间会设置为 Zeabur Catalog 为组件声明的 Pod Security 等级。如果命名空间中已有 Pod 不符合这个等级，例如共享命名空间中其他组件的 Pod，命名空间会保持原来的等级，步骤中的这个对象会显示集群的警告。
 
@@ -56,18 +56,18 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 ### 安装
 
-点击**安装**。Zeabur 开源版用你的账号一次写入一个步骤，上一步就绪后才写入下一步。安装由浏览器标签页推进，请让 Zeabur 开源版一直开着，等每个步骤和健康检查都显示**就绪**。期间可以点击**隐藏**去看其他页面，页面底部会显示进行到第几步，点击后会重新打开弹窗。关闭或刷新标签页前会先询问，因为这会让安装停在两个步骤之间。
+点击**安装**。如果出现你还没看过的情况，例如有数据库会重启，面板会先告诉你，等你再点击一次才开始。Zeabur 开源版用你的账号一次写入一个步骤，上一步就绪后才写入下一步。安装由浏览器标签页推进，请让 Zeabur 开源版一直开着，等每个步骤和健康检查都显示**就绪**。期间可以关闭面板去看其他页面，页面底部会显示进行到第几步，点击后会重新打开面板。关闭或刷新标签页前会先询问，因为这会让安装停在两个步骤之间。
 
-停下的安装会在组件页显示**安装未完成**。任何集群管理员都可以点击**继续安装**，从停下的地方继续。如果弹窗要求填写组件的值，再填一次。健康检查用时比预期长时，弹窗会说明要检查什么。
+停下的安装会在组件页显示**安装未完成**。任何集群管理员都可以点击**继续安装**，从停下的地方继续。如果面板要求填写组件的值，再填一次。安装失败时，面板会写明原因和要检查什么，处理好后点击**重新安装**。
 
 </Step>
 </Steps>
 
-如果弹窗显示组件已经安装、但不是 Zeabur 开源版安装的，Zeabur 开源版不会改动它。升级或移除请用当初安装的工具。
+如果面板显示组件不是通过 Zeabur 开源版安装的，Zeabur 开源版不会改动它。升级或移除请用当初安装的工具。
 
 ## 修改组件的设置值
 
-要修改 Zeabur OSS 安装的组件的设置值，请点击组件，再点击**管理**和**修改设置值**；或用 `kubectl` 修改 `kube-system` 中与 chart 同名的 `HelmChartConfig` 的 `spec.values`：
+要修改 Zeabur 开源版安装的组件的设置值，请点击组件，改好后点击**保存更改**；或用 `kubectl` 修改 `kube-system` 中与 chart 同名的 `HelmChartConfig` 的 `spec.values`：
 
 ```sh
 kubectl edit helmchartconfig <chart> -n kube-system
@@ -75,7 +75,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。Zeabur OSS 不会改掉这个 `HelmChartConfig`：在那里设置的值，Zeabur OSS 安装或升级组件时会保留，表单也会显示它。
 
-不要直接修改组件的 `HelmChart`。下次安装或升级时，Zeabur OSS 会用 Zeabur Catalog 的设置值重新写入它。如果 kubectl 或其他工具改过 Zeabur OSS 要写入的字段，那一步会显示**失败**，对话框会列出每个字段、设置它的工具、当前的值，以及 Zeabur OSS 要写入的值。想保留的修改，请先移到 `HelmChartConfig`。然后点击**接管字段**再安装，Zeabur OSS 会写入自己的值。如果字段是 Flux 或 Argo CD 设置的，它同步时会再写回去，请修改它同步的仓库。
+不要直接修改组件的 `HelmChart`。下次安装或升级时，Zeabur 开源版会用 Zeabur Catalog 的设置值重新写入它。如果 kubectl 或其他工具改过 Zeabur 开源版要写入的字段，面板会列出每个字段、设置它的工具、当前的值和更改后的值。想保留的修改，请先移到 `HelmChartConfig`，再点击**改用 Zeabur 的设置**。如果字段是 Flux 或 Argo CD 设置的，它同步时会再写回去，请修改它同步的仓库。
 
 ## 用 zeaburctl 安装
 
@@ -154,7 +154,7 @@ Agent 会问你 context、格式和每个占位符的值，每个改动都先给
 
 ## 修改内置组件的设置
 
-K3s 和 RKE2 会自己安装一些组件，例如 Traefik。打开这些组件，安装来源是 K3s 或 RKE2，而且没有**管理**按钮，因为 Zeabur 开源版只管理自己安装的组件。不要修改 server 上 manifests 目录里内置组件的 manifest 文件，K3s 每次启动都会重新写入。
+K3s 和 RKE2 会自己安装一些组件，例如 Traefik。这些组件的安装来源是 K3s 或 RKE2，面板上没有修改或移除的按钮，因为 Zeabur 开源版只管理自己安装的组件。不要修改 server 上 manifests 目录里内置组件的 manifest 文件，K3s 每次启动都会重新写入。
 
 发行版用 Helm chart 安装的组件，打开后会写出 `HelmChart` 名称，例如 K3s 上是 `traefik`，RKE2 上是 `rke2-traefik`。要修改 chart 的值，就在 `kube-system` 中写一个同名的 `HelmChartConfig`。helm-controller 会把 `HelmChartConfig` 的 `valuesContent` 作为额外的 values 文件传给 Helm，再升级 chart。K3s 的 metrics-server 是普通 manifest，不是 chart，所以卡片上没有 chart 名称，`HelmChartConfig` 也改不了它。
 
@@ -185,9 +185,17 @@ kubectl delete helmchartconfig traefik -n kube-system
 
 随后 helm-controller 会用发行版原本的值重新升级 chart。
 
+## 解除封禁
+
+如果有访客打不开你的网站，可能是被 CrowdSec 封禁了。在组件页点击“拦截攻击”，面板会显示封禁功能是否正常，也会列出封禁中的地址、封禁原因和解除时间。
+
+点击地址旁的“解除封禁”，再选择多久之内不要再封禁它。访客一分钟内就能连上。
+
+Zeabur OSS 会用你的账号，在 CrowdSec 的 Pod 里运行它的 `cscli` 命令来读取和修改名单，所以你需要在 CrowdSec 的命名空间 `create` `pods/exec` 的权限。
+
 ## 移除组件
 
-要移除 Zeabur 开源版安装的组件，请点击组件，再点击**管理**。所有步骤和健康检查都就绪后，弹窗会改为移除；安装尚未完成时，例如健康检查失败，弹窗会在**安装**旁边显示**移除**。检查步骤后点击**移除**。Zeabur 开源版会按相反的顺序删除组件的对象。删除 Chart 后，helm-controller 会卸载这个 Chart。弹窗会列出会保留的内容，例如 CRD 和密钥。如果还有其他已安装的组件依赖这个组件，或者这个组件的自定义资源仍有对象在使用，Zeabur 开源版会拒绝移除，并列出具体是哪些。在使用的对象包括 Zeabur 开源版为其他组件写入的对象，以及在这个组件自身 Namespace 之外的对象。
+要移除 Zeabur 开源版安装的组件，请点击组件，再点击**移除**。Zeabur 开源版会先列出哪些功能会停用、哪些数据库或服务正在使用它，以及会保留的内容，例如 CRD 和密钥。确认后再点击**移除**。Zeabur 开源版会按相反的顺序删除组件的对象。删除 Chart 后，helm-controller 会卸载这个 Chart。如果还有其他已安装的组件依赖这个组件，或者这个组件的自定义资源仍有对象在使用，Zeabur 开源版会拒绝移除，并列出具体是哪些。在使用的对象包括 Zeabur 开源版为其他组件写入的对象，以及在这个组件自身 Namespace 之外的对象。
 
 不是 Zeabur 开源版安装的组件，请用当初安装的文件或工具移除，例如 `kubectl delete -f`、`helm uninstall`、Flux 或 Argo CD。
 

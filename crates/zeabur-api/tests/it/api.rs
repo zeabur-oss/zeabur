@@ -302,6 +302,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn projects_list_names_the_main_domain_first_and_the_last_change() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.ingresses = serde_json::from_value(json!([
+                {"metadata": {"name": "api", "namespace": "shop"}, "spec": {
+                    "tls": [{"hosts": ["api.shop.example.com"]}],
+                    "rules": [{"host": "api.shop.example.com"}, {"host": "*.shop.example.com"}]}},
+                {"metadata": {"name": "web", "namespace": "shop"}, "spec": {
+                    "rules": [{"host": "shop.example.com"}]}},
+            ]))
+            .unwrap();
+            let web = &mut shop.deployments[0].metadata;
+            web.managed_fields = serde_json::from_value(json!([
+                {"manager": "zeabur", "operation": "Apply", "time": "2026-12-01T09:42:00Z"},
+                {"manager": "kube-controller-manager", "operation": "Update",
+                    "subresource": "status", "time": "2026-12-02T00:00:00Z"},
+            ]))
+            .unwrap();
+        });
+        let list = get(&cluster, "/api/v1/projects").await;
+        let shop = &list["items"][0]["workloads"];
+        assert_eq!(
+            shop["domains"]["items"],
+            json!([
+                {"host": "shop.example.com", "url": "http://shop.example.com"},
+                {"host": "api.shop.example.com", "url": "https://api.shop.example.com"},
+            ])
+        );
+        assert_eq!(shop["changedAt"], "2026-12-01T09:42:00Z");
+
+        // Kubernetes' `view` role does not grant the Gateway API's routes.
+        cluster.update(|s| {
+            s.forbidden_resources
+                .insert("httproutes.gateway.networking.k8s.io".to_owned());
+        });
+        let list = get(&cluster, "/api/v1/projects").await;
+        let domains = &list["items"][0]["workloads"]["domains"];
+        assert_eq!(domains["items"][0]["host"], "shop.example.com", "{list}");
+    }
+
+    #[tokio::test]
+    async fn projects_list_says_a_project_with_nothing_meant_to_run_is_paused() {
+        let cluster = cluster();
+        let paused = async || {
+            let list = get(&cluster, "/api/v1/projects").await;
+            list["items"][0]["workloads"]["paused"].clone()
+        };
+        assert_eq!(paused().await, false);
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.stateful_sets.clear();
+            shop.daemon_sets.clear();
+            shop.jobs.clear();
+            shop.cron_jobs = vec![
+                serde_json::from_value(json!({
+                    "metadata": {"name": "report", "namespace": "shop"},
+                    "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template": {"spec":
+                        {"containers": [{"name": "report", "image": "example/report:1"}]}}}}}
+                }))
+                .unwrap(),
+            ];
+            for web in &mut shop.deployments {
+                web.spec.as_mut().unwrap().replicas = Some(0);
+            }
+        });
+        assert_eq!(paused().await, false, "a task still runs");
+        cluster.update(|s| {
+            for task in &mut s.objects.get_mut("shop").unwrap().cron_jobs {
+                task.spec.as_mut().unwrap().suspend = Some(true);
+            }
+        });
+        assert_eq!(paused().await, true);
+    }
+
+    #[tokio::test]
     async fn projects_list_marks_a_refused_project_unreadable_and_a_failed_one_unread() {
         let cluster = cluster();
         cluster.update(|s| {
@@ -2332,10 +2408,10 @@ mod tests {
         // `list`) must never become one, and two handlers sharing an id would type one path's
         // answer as the other's.
         const VERBS: &[&str] = &[
-            "abort", "apply", "check", "complete", "convert", "count", "create", "delete",
-            "download", "export", "follow", "get", "inspect", "list", "make", "open", "plan",
-            "preview", "remove", "rename", "reveal", "revoke", "send", "set", "start", "trace",
-            "upload",
+            "abort", "allow", "apply", "check", "complete", "convert", "copy", "count", "create",
+            "delete", "download", "export", "follow", "get", "inspect", "list", "make", "move",
+            "open", "plan", "preview", "remove", "reveal", "revoke", "search", "send", "set",
+            "start", "trace", "upload",
         ];
         let description = serde_json::to_value(zeabur_api::openapi()).unwrap();
         let mut seen = BTreeSet::new();

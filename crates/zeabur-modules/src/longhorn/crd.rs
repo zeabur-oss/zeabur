@@ -78,4 +78,7 @@ pub struct ReplicaSpec {
     /// The copy is one of the volume's current copies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<bool>,
+    /// The node that holds the copy.
+    #[serde(default, rename = "nodeID", skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
 }
