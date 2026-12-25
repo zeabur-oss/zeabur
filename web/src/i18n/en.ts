@@ -4621,7 +4621,7 @@ export const en = {
   "usage.requestsAsk":
     "Counting requests needs the Request metrics component. Ask a cluster administrator whether it is installed.",
   "usage.rangeEnds": (time: string) =>
-    `The 7-day chart updates every 30 minutes and now ends at ${time}. Choose a shorter range to see newer data.`,
+    `The 7-day chart updates every 30 minutes and currently ends at ${time}. Choose a shorter range to see newer data.`,
   "usage.viewComponent": "View component",
   "usage.noDomain": "This service has no domain, so there are no requests to count.",
   "usage.noDomainWhat":
