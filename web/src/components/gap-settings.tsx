@@ -13,9 +13,16 @@ import { WhatHappens } from "@/components/plan/what-happens"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
-import { fixLink } from "@/model/fixes"
+import { fixLink, toolOf } from "@/model/fixes"
 import { replaceEffects } from "@/model/replace-effects"
-import { isMib, setAsk, suggestedMib, type Setting, type Step } from "@/model/suggestions"
+import {
+  isMib,
+  lacksMemoryLimit,
+  setAsk,
+  suggestedMib,
+  type Setting,
+  type Step,
+} from "@/model/suggestions"
 import { serviceTitle } from "@/model/service"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -44,12 +51,11 @@ export function SetDrawer({
   const gate = useGate(project.namespace, "changeServices")
   const { deploy, deploying, refusal, dialog } = useDeploy(project.namespace, onClose)
   const what = requests ? "requests" : step.type
-  const asksMemory = what === "setResources"
   const [choices, setChoices] = useState<Record<string, Choice>>(() =>
     Object.fromEntries(
       step.settings.map(({ key, gap }) => [
         key,
-        { on: true, mib: asksMemory ? suggestedMib(gap) : undefined },
+        { on: true, mib: lacksMemoryLimit(gap) ? suggestedMib(gap) : undefined },
       ]),
     ),
   )
@@ -238,13 +244,21 @@ function ByHand({ gaps, project }: { gaps: Schemas.ListedGap[]; project: Schemas
       <Card variant="list">
         {gaps.map((gap) => {
           const form = fixLink(gap, project)
+          const tool = toolOf(gap, project)
           return (
             <div
               key={`${gap.about}/${gap.message.params?.container}`}
               className="flex items-center gap-3 px-4 py-3"
             >
-              <span className="min-w-0 flex-1 wrap-anywhere" translate="no">
-                {titleOf(gap, project)}
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="wrap-anywhere" translate="no">
+                  {titleOf(gap, project)}
+                </span>
+                {tool ? (
+                  <span className="type-meta text-muted-foreground">
+                    {t("common.managedBy", tool)}
+                  </span>
+                ) : null}
               </span>
               {form ? (
                 <Link {...form.link} className={buttonVariants({ variant: "outline", size: "sm" })}>
