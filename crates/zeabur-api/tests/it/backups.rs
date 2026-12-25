@@ -1062,7 +1062,7 @@ mod tests {
         // Velero leaves a namespace that exists as it is, so the plan brings back its labels.
         cluster.update(|s| {
             s.namespaces
-                .retain(|n| n.metadata.name.as_deref() != Some("blog"))
+                .retain(|n| n.metadata.name.as_deref() != Some("blog"));
         });
         applied(&app, &request).await;
         let made = cluster
