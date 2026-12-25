@@ -150,7 +150,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 表格里的命令用到 `kubectl` 和 `zeaburctl`，新的 K3s 服务器上两个都没有。在服务器上，把表格里的 `kubectl` 写成 `k3s kubectl`。`zeaburctl` 见[发行文件与验证](../reference/releases.mdx)。
 
-Zeabur 开源版自己的 ServiceAccount 只能在 `zeabur-terminals` 中使用 kubectl 终端的副本，不会代替登录者读取集群。
+Zeabur 开源版自己的 ServiceAccount 不会代替登录者读取集群，只用来打开 `zeabur-terminals` 中的 kubectl 终端副本，以及保存上次读到的 Zeabur Catalog 内容，见[安全性](../reference/security.mdx#登录与凭证)。
 
 ## 信任私有 CA
 

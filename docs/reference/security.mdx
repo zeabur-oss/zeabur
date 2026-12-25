@@ -9,11 +9,18 @@ For role details, see [Permissions](./permissions.mdx). For installation setting
 
 ## Sign-in and credentials
 
-Zeabur OSS running in the cluster uses Zeabur Identity for sign-in. Every request to Kubernetes carries the user's own token. Zeabur OSS's ServiceAccount has no Role bindings, and its replica doesn't mount the ServiceAccount token. Sign-in sessions exist only in the server process's memory. Users must sign in again after Zeabur OSS restarts.
+Zeabur OSS running in the cluster uses Zeabur Identity for sign-in. Zeabur OSS stores no server SSH keys, and its own account can't read or change projects. Every request runs with the signed-in user's own permissions. Someone who takes over the dashboard can act as anyone signed in at the time, so use a regular account for daily work and your admin account only to manage the cluster.
+
+Zeabur OSS's own account is the ServiceAccount the chart creates, and its replica mounts that account's token. The account has two role bindings, neither of them in a project:
+
+- In the `zeabur-terminals` namespace, it creates, views, and deletes replicas and runs commands in them, to open the [kubectl terminal](#kubectl-terminal). It creates one only after checking that the signed-in user is allowed to.
+- In Zeabur OSS's namespace, it reads and updates the config file `zeabur-catalog`. This holds the last Zeabur Catalog content it read, so that content is still there after a restart or when Zeabur Catalog can't be reached.
+
+Sign-in sessions exist only in the server process's memory. Users must sign in again after Zeabur OSS restarts.
 
 The only secrets Zeabur OSS itself holds are the OAuth client secret and the plan key. The chart only accepts a client secret created in advance as a Kubernetes Secret. It doesn't accept the client secret as a Helm value. Grant permission to read secrets in Zeabur OSS's namespace or exec into its replica only to administrators.
 
-Admin accounts can only sign in with a passkey. Once signed in, they have full access to the entire cluster, with no further confirmation step. Administrators should use a separate regular account for everyday work. By default, sessions end after 1 hour of inactivity, or 15 minutes for admin accounts when set that way or when AAL3 is on. The default maximum session duration is 12 hours. Tokens refresh automatically until then. For account types, timeouts, and AAL3, see [Permissions](./permissions.mdx#admin-accounts-and-regular-accounts).
+By default, admin accounts sign in with a passkey, or with a password and a code from an authenticator app. You can change this in [Sign-in settings](./permissions.mdx#sign-in-settings). Once signed in, they have full access to the entire cluster, with no further confirmation step. By default, sessions end after 1 hour of inactivity, or 15 minutes for admin accounts when set that way or when AAL3 is on. The default maximum session duration is 12 hours. Tokens refresh automatically until then. For account types, timeouts, and AAL3, see [Permissions](./permissions.mdx#admin-accounts-and-regular-accounts).
 
 ### Zeabur Identity's internal certificate
 

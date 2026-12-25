@@ -9,11 +9,18 @@ description: 了解登录、机密、应用变更、终端和主机的权限及�
 
 ## 登录与凭证
 
-集群内的 Zeabur 开源版通过 Zeabur Identity 登录，发往 Kubernetes 的每个请求都携带用户自己的令牌。Zeabur 开源版的 ServiceAccount 没有绑定任何 Role，副本也不挂载这个 ServiceAccount 的 token。登录会话只保存在服务器进程的内存中，Zeabur 开源版重启后需要重新登录。
+集群内的 Zeabur 开源版通过 Zeabur Identity 登录。面板不保存服务器的 SSH 密钥，面板自己的账号也不能读写项目，每个请求都用登录者自己的权限。如果有人控制了面板，就能以当时登录者的身份操作，所以平时请用普通账号，要管理集群时再登录管理员账号。
+
+面板自己的账号是 chart 创建的 ServiceAccount，副本会挂载它的 token。这个账号有两个 RoleBinding，都不在项目里：
+
+- 在 `zeabur-terminals` Namespace 中创建、查看和删除副本，并在其中运行命令，用来打开 [kubectl 终端](#kubectl-终端)。创建前会先确认登录者有权限。
+- 在 Zeabur 开源版的 Namespace 中读取和更新 ConfigMap `zeabur-catalog`。上次读到的 Zeabur Catalog 内容保存在这里，重启后或连不上 Zeabur Catalog 时仍能使用。
+
+登录会话只保存在服务器进程的内存中，Zeabur 开源版重启后需要重新登录。
 
 Zeabur 开源版自身持有的机密只有 OAuth client secret 和 plan key。Chart 只接受预先创建的 client Secret，不接受将 client secret 写成 Helm value。能读取 Zeabur 开源版 Namespace 中的 Secret，或能 exec 进入 Zeabur 开源版副本的权限，只授予管理员。
 
-管理员账号只能用通行密钥登录，登录后就有整个集群的完整权限，没有再次确认的步骤，因此建议管理员日常工作时改用另一个普通账号。会话默认闲置 1 小时后结束，但管理员账号可改为 15 分钟，开启 AAL3 时也是 15 分钟。会话默认最长持续 12 小时，在此之前令牌会自动更新。账号类型、时长和 AAL3 见[权限](./permissions.mdx#管理员账号和普通账号)。
+管理员账号默认用通行密钥登录，或用密码加上身份验证器 App 的验证码登录，可以在[登录设置](./permissions.mdx#登录设置)中调整。登录后就有整个集群的完整权限，没有再次确认的步骤。会话默认闲置 1 小时后结束，但管理员账号可改为 15 分钟，开启 AAL3 时也是 15 分钟。会话默认最长持续 12 小时，在此之前令牌会自动更新。账号类型、时长和 AAL3 见[权限](./permissions.mdx#管理员账号和普通账号)。
 
 ### Zeabur Identity 的内部证书
 

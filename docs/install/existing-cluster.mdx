@@ -150,7 +150,7 @@ You can list multiple application domains separated by commas; the first is the 
 
 The commands in this table use `kubectl` and `zeaburctl`. A new K3s server has neither. On the server, write `k3s kubectl` where the table says `kubectl`. For `zeaburctl`, see [Release files and verification](../reference/releases.mdx).
 
-Zeabur OSS's own ServiceAccount can only use kubectl terminal replicas in `zeabur-terminals`. It doesn't read the cluster on behalf of the signed-in person.
+Zeabur OSS's own ServiceAccount doesn't read the cluster on behalf of the signed-in person. It only opens kubectl terminal replicas in `zeabur-terminals` and stores the last Zeabur Catalog content it read. See [Security](../reference/security.mdx#sign-in-and-credentials).
 
 ## Trust a private CA
 
