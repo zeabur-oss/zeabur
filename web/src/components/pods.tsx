@@ -10,88 +10,9 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
-import { podLogsLink, podObjectLink } from "@/lib/place"
-import { cn } from "@/lib/utils"
-import { podHealth, podReason, type Health, type Pod } from "@/model/service"
-
-const cellColour = {
-  fail: "bg-fail",
-  warn: "bg-hatch bg-warn/30 text-warn",
-  ok: "bg-ok/85",
-  idle: "hairline-ring ring-idle ring-inset",
-  progress: "bg-progress",
-} as const
-
-const cellBox = "size-2 rounded-xs"
-
-function usePodLabel() {
-  const t = useT()
-  return (pod: Pod) => {
-    const reason = podReason(pod)
-    return [
-      pod.name,
-      reason ?? (pod.ready ? t("pod.ready") : t("pod.notReady")),
-      t("pod.restarts", pod.restarts),
-    ].join(t("common.sep"))
-  }
-}
-
-export function PodCells({
-  pods,
-  counts: { ready, desired },
-  logsOf,
-  max = 10,
-}: {
-  pods: Pod[]
-  counts: { ready: number; desired: number }
-  /** Given, each square links to the pod's logs on this service. */
-  logsOf?: { project: string; service: { kind: string; name: string } }
-  max?: number
-}) {
-  const t = useT()
-  const label = usePodLabel()
-  const logs = useLogsReadable(logsOf?.project)
-  if (pods.length === 0 && desired === 0)
-    return <span className="text-xs text-muted-foreground">—</span>
-  return (
-    <span className="flex items-center gap-2">
-      <span className={cn("tabular-nums", ready < desired && "text-warn-strong")}>
-        {ready}/{desired}
-      </span>
-      <ul className="flex items-center gap-0.5" aria-label={t("pod.pods")}>
-        {pods.slice(0, max).map((pod) => {
-          const health = podHealth(pod)
-          const className = cn(
-            "inline-flex items-center justify-center",
-            cellBox,
-            cellColour[health],
-          )
-          return (
-            <li key={pod.name} className="flex">
-              {logsOf && logs ? (
-                <Tooltip content={label(pod)}>
-                  <Link
-                    {...podLogsLink(logsOf.project, logsOf.service, pod.name)}
-                    aria-label={t("pod.logsOf", pod.name)}
-                    className={className}
-                    onClick={(event) => event.stopPropagation()}
-                  />
-                </Tooltip>
-              ) : (
-                <span className={className} title={label(pod)} />
-              )}
-            </li>
-          )
-        })}
-        {pods.length > max ? (
-          <li className="pl-0.5 type-micro text-muted-foreground">+{pods.length - max}</li>
-        ) : null}
-      </ul>
-    </span>
-  )
-}
+import { podObjectLink } from "@/lib/place"
+import { podHealth, type Health, type Pod } from "@/model/service"
 
 /** Each pod with its state, a logs button and a link to its YAML. */
 function PodList({

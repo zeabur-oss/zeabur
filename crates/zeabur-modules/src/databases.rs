@@ -432,6 +432,10 @@ pub struct Backups {
     /// A backup can start now: the database runs with its store. False between setting up
     /// backups and the operator restarting the members with them.
     pub ready: bool,
+    /// Where and when they go, worked out by [`crate::database_backups::Current::of`] when the
+    /// project's databases are listed; absent while there is no store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<crate::database_backups::Current>,
     /// How they stand, worked out by [`crate::database_standing::standing`] when the project's
     /// databases are listed.
     pub standing: Standing,
@@ -489,6 +493,16 @@ pub enum RestoreStage {
     Restored,
     /// The restore or the new database failed.
     Failed,
+}
+
+/// Whether a MongoDB 8 has the per-thread caches it needs to start on Linux 6.19 and later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PerThreadCaches {
+    /// Every replica set has them.
+    Set,
+    /// A replica set does not.
+    Missing,
 }
 
 /// The backup a database was made from, as Zeabur noted it on the object when it planned the
@@ -600,10 +614,14 @@ pub struct Database {
     /// When it was created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<Timestamp>,
+    /// Whether each replica set of a MongoDB 8 that Zeabur manages has per-thread caches; absent
+    /// for another database.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub per_thread_caches: Option<PerThreadCaches>,
     /// The object as written, without `status` and `managedFields`: what an edit (turning
-    /// backups on) starts from, so the edit changes only what it adds.
-    #[schema(value_type = Object)]
-    // Edge: the object of the provider's kind, as written, for the YAML view and edits.
+    /// backups on) and a restored copy start from, so they change only what they name. Not sent.
+    #[serde(skip)]
+    // Edge: the object of the provider's kind, as written, for edits.
     pub object: StoredJson,
     /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
@@ -688,6 +706,7 @@ impl Database {
             backups: Backups::default(),
             backup_abilities: None,
             created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+            per_thread_caches: None,
             object: written(object),
             pods: Vec::new(),
             restored: None,
@@ -733,7 +752,7 @@ impl Database {
         Findings {
             schedules: self.backups.schedules.clone(),
             runs: self.backups.runs.clone(),
-            restores: Vec::new(),
+            restorable: Vec::new(),
             unread: why
                 .map(|error| Unread {
                     provider: self.provider.clone(),
@@ -829,11 +848,11 @@ pub(crate) fn quantity(value: &IntOrString) -> Option<String> {
 
 /// `object` without `status` and `managedFields`.
 ///
-/// Edge: the object of the provider's kind, as written, for the YAML view and edits.
+/// Edge: the object of the provider's kind, as written, for edits.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    reason = "the object of the provider's kind, as written, for the YAML view and edits"
+    reason = "the object of the provider's kind, as written, for edits"
 )]
 pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
     let mut value = serde_json::to_value(object).unwrap_or_default();
