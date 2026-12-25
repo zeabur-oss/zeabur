@@ -4718,6 +4718,10 @@ export const en = {
   "usage.requestsSoon": "No requests have been counted yet.",
   "usage.requestsSoonWhat":
     "The first numbers appear within 5 minutes of installing Request metrics. If they do not, install the component again to update its rules.",
+  "usage.requestsAsk":
+    "Counting requests needs the Request metrics component. Ask a cluster administrator whether it is installed.",
+  "usage.rangeEnds": (time: string) =>
+    `The 7-day chart updates every 30 minutes and currently ends at ${time}. Choose a shorter range to see newer data.`,
   "usage.viewComponent": "View component",
   "usage.noDomain": "This service has no domain, so there are no requests to count.",
   "usage.noDomainWhat":
