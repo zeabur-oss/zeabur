@@ -1186,11 +1186,11 @@ async fn grant(
     let uids = uids(cluster).await?;
     let entries = namespaces
         .iter()
-        .map(|n| match uids.get(n) {
-            Some(uid) => Ok(format!("{n}/{uid}")),
-            None => Err(project_gone(n)),
+        .map(|n| {
+            let uid = uids.get(n).ok_or_else(|| project_gone(n))?;
+            Ok(format!("{n}/{uid}"))
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, ApiError>>()?;
     let key = id.to_string();
     let grants = find(cluster, &config_maps(), NAMESPACE, GRANTS).await?;
     let mut data = data_of(grants.as_ref());
