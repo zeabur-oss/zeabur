@@ -39,13 +39,9 @@ describe("the logs of the previous run", () => {
 })
 
 describe("database places", () => {
-  test("a tab, Settings' YAML view, and a pod where logs and events take one", () => {
+  test("a tab, and a pod where logs and events take one", () => {
     expect(databaseSearch.parse({ tab: "overview" })).toEqual({})
-    expect(databaseSearch.parse({ tab: "settings", mode: "yaml" })).toEqual({
-      tab: "settings",
-      mode: "yaml",
-    })
-    expect(databaseSearch.parse({ tab: "backups", mode: "yaml", pod: "pg-1" })).toEqual({
+    expect(databaseSearch.parse({ tab: "backups", pod: "pg-1" })).toEqual({
       tab: "backups",
     })
     expect(databaseSearch.parse({ tab: "logs", pod: "pg-1" })).toEqual({

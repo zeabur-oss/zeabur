@@ -1,14 +1,9 @@
 // Parts of the pages of what an operator runs: databases and object storage.
-import { useQuery } from "@tanstack/react-query"
 import { type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { objectQuery, type ObjectAddress } from "@/api/queries"
 import { EventList } from "@/components/events"
-import { LoadingRows } from "@/components/page"
-import { Problem } from "@/components/problem"
 import { RevealValue, type RevealProps } from "@/components/reveal"
-import { YamlView } from "@/components/yaml-view"
 import { useI18n, useT } from "@/i18n"
 import { formatDate } from "@/lib/format"
 import { isWarning, type Event } from "@/model/service"
@@ -96,22 +91,5 @@ export function RevealRow({ label, ...props }: { label: string } & RevealProps) 
     <CardRow label={label}>
       <RevealValue {...props} />
     </CardRow>
-  )
-}
-
-/** The operator's object as YAML, editable through a plan. */
-export function ObjectYaml({ project, address }: { project: string; address: ObjectAddress }) {
-  const t = useT()
-  const object = useQuery(objectQuery(project, address))
-  if (object.isPending) return <LoadingRows label={t("common.loading")} rows={8} />
-  if (object.isError) return <Problem error={object.error} />
-  return (
-    <YamlView
-      project={project}
-      address={address}
-      yaml={object.data.yaml}
-      managedBy={object.data.provenance.tool}
-      can={{ edit: object.data.canEdit, delete: object.data.canDelete }}
-    />
   )
 }

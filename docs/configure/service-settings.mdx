@@ -109,7 +109,7 @@ A failed restart check restarts the container. If the app takes a long time to s
 
 ## Startup command
 
-Zeabur OSS doesn't have a startup command field. To change the command a container runs at startup, open the service's **Settings**, select **Open YAML** on the **YAML** row under **How it runs**, and select **Edit**. Change the container's `command` (which replaces the image's `ENTRYPOINT`) and `args` (which replaces `CMD`), then review and apply:
+Zeabur OSS doesn't have a startup command field. To change the command a container runs at startup, open the service's **Settings**, and select **Open YAML** on the **YAML** row under **How it runs**. Open **Run settings**, change the container's `command` (which replaces the image's `ENTRYPOINT`) and `args` (which replaces `CMD`), then review and apply:
 
 ```yaml
 containers:

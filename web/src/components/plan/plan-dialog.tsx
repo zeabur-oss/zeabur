@@ -716,7 +716,16 @@ function PlanBody({
       {grouped ? <PlanGroups edits={description.edits} outcomes={description.outcomes} /> : null}
     </>
   )
-  return <DescribeYaml describe={described} yaml={plannedObjects(plan.objects)} />
+  const yaml = plannedObjects(plan.objects)
+  // A person who wrote YAML reviews the lines that change, not a description of them.
+  if (plan.risk.reasons.some(({ reason }) => reason === "yamlEdit"))
+    return (
+      <div className="flex flex-col gap-3">
+        {described}
+        {yaml}
+      </div>
+    )
+  return <DescribeYaml describe={described} yaml={yaml} />
 }
 
 /** "Type <name> to confirm", where the name is a button that types it. */

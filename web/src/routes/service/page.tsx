@@ -31,12 +31,6 @@ import type { Renaming } from "@/components/rename"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@zeabur-oss/design-system/components/dialog"
 import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
 import { usePresence } from "@zeabur-oss/design-system/components/presence"
 import {
@@ -50,6 +44,8 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT, writeSentence } from "@/i18n"
 import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
+import { workloadRef } from "@/lib/objects"
+import { LeaveDialog } from "@/components/leave-dialog"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import { buildDeletions } from "@/model/builds"
@@ -68,7 +64,6 @@ import {
   previousSearch,
   serviceTabs,
   type DraftPart,
-  type ServiceMode,
   type ServicePlace,
   type ServiceTab as Page,
 } from "@/routes/search"
@@ -82,7 +77,7 @@ import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { VariablesTab } from "@/routes/service/variables"
 import { Events, Logs } from "@/routes/service/views"
-import { StoreShell, type ShellTab } from "@/routes/store/shell"
+import { StoreShell, YamlItem, type ShellTab } from "@/routes/store/shell"
 
 const tabIcons: Record<Page, Icon> = {
   overview: InfoIcon,
@@ -207,11 +202,6 @@ function ServiceView({
       }),
       hash: "",
     })
-  const setMode = (next?: ServiceMode) =>
-    void navigate({
-      search: (previous) => ({ ...previous, mode: next }),
-      hash: "",
-    })
   const setPod = (pod?: string) =>
     void navigate({
       search: podSearch(pod),
@@ -318,7 +308,7 @@ function ServiceView({
           events={mine}
           pod={search.pod}
           unreadable={unreadable}
-          views={<More onClick={() => setMode(undefined)}>{t("deployments.see")}</More>}
+          views={<More onClick={() => setTab("deployments")}>{t("deployments.see")}</More>}
           onPod={setPod}
         />
       ) : (
@@ -357,8 +347,6 @@ function ServiceView({
         service={service}
         network={data}
         unreadable={unreadable}
-        mode={mode}
-        onMode={setMode}
         onDelete={planDeletion}
       />
     ),
@@ -496,6 +484,7 @@ function ServiceActions({
             <CopyIcon aria-hidden="true" />
             {t("service.copyName")}
           </MenuItem>
+          <YamlItem project={project} root={workloadRef(service)} />
           {service.documentation ? (
             <MenuItem
               render={<a href={service.documentation} target="_blank" rel="noreferrer noopener" />}
@@ -578,35 +567,5 @@ function PendingChanges({
         }
       />
     </div>
-  )
-}
-
-function LeaveDialog({
-  count,
-  onStay,
-  onLeave,
-}: {
-  count: number
-  onStay: () => void
-  onLeave: () => void
-}) {
-  const t = useT()
-  return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onStay())}>
-      <DialogContent variant="compact">
-        <div className="flex flex-col gap-2 px-5 pt-4 pb-3">
-          <DialogTitle>{t("draft.leaveTitle")}</DialogTitle>
-          <DialogDescription>{t("draft.leaveBody", count)}</DialogDescription>
-        </div>
-        <div className="flex justify-end gap-2 border-t px-5 py-3">
-          <Button variant="ghost" size="sm" onClick={onStay}>
-            {t("draft.stay")}
-          </Button>
-          <Button variant="destructive" size="sm" onClick={onLeave}>
-            {t("draft.leave")}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }

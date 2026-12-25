@@ -1,8 +1,9 @@
 // The page of something an operator runs, a database or object storage, with a service's tabs.
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
+import CodeIcon from "~icons/ph/code"
 import CopyIcon from "~icons/ph/copy"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import TrashIcon from "~icons/ph/trash"
@@ -17,16 +18,16 @@ import { Freshness, RefreshItem } from "@/components/freshness"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { copyText } from "@/lib/copy"
+import type { Ref } from "@/lib/objects"
+import { objectsLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Gate } from "@/components/gate"
 import {
-  modeSearch,
   podSearch,
   previousSearch,
   tabSearch,
   type DatabaseTab,
   type ObjectStorageTab,
-  type ServiceMode,
 } from "@/routes/search"
 import { TabRow } from "@/routes/service/tab-row"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -165,7 +166,6 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
     setPrevious: (previous?: boolean) =>
       void go({ to: ".", search: previousSearch(previous), replace: true }),
     logsOf: (pod: string) => void go({ to: ".", search: { tab: "logs", pod }, hash: "" }),
-    setMode: (mode?: ServiceMode) => void go({ to: ".", search: modeSearch(mode), hash: "" }),
     tab: asked !== undefined && shown.includes(asked) ? asked : ("overview" as Tab),
     shown,
     gates: useGates(project),
@@ -268,3 +268,11 @@ function ShellPanels<Tab extends string>({ tab, tabs }: { tab: Tab; tabs: ShellT
     </TabsContent>
   ))
 }
+
+/** To the objects that a service, database or object store is made of. */
+export const YamlItem = ({ project, root }: { project: string; root: Ref }) => (
+  <MenuItem render={<Link {...objectsLink(project, root)} />}>
+    <CodeIcon aria-hidden="true" />
+    YAML
+  </MenuItem>
+)

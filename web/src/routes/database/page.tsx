@@ -25,6 +25,7 @@ import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
 import {
   backsUp,
+  databaseRef,
   deleteDatabase,
   eventsOf,
   exportTool,
@@ -45,6 +46,7 @@ import {
   useStoreKind,
   useStorePage,
   type ShellTab,
+  YamlItem,
 } from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -121,7 +123,7 @@ function Body({
 }) {
   const t = useT()
   const search = route.useSearch()
-  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious, setMode, logsOf } =
+  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious, logsOf } =
     useStorePage(project, search.tab, tabsOf(database))
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
@@ -188,14 +190,7 @@ function Body({
         entry("events", () => (
           <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
         )),
-        entry("settings", () => (
-          <DatabaseSettings
-            project={project}
-            database={database}
-            mode={search.mode}
-            onMode={setMode}
-          />
-        )),
+        entry("settings", () => <DatabaseSettings project={project} database={database} />),
       ]}
       tabsLabel={t("db.tabs")}
       onTab={setTab}
@@ -285,11 +280,19 @@ function DatabaseMenu({
       {t("tab.terminal")}
     </GatedMenuItem>
   )
-  if (database.unmanaged) return <StoreMenu {...menu}>{terminal}</StoreMenu>
+  const yaml = <YamlItem project={project} root={databaseRef(database)} />
+  if (database.unmanaged)
+    return (
+      <StoreMenu {...menu}>
+        {terminal}
+        {yaml}
+      </StoreMenu>
+    )
   return (
     <StoreMenu {...menu} deleteGate={deleteGate} deleteLabel={t("db.delete")} onDelete={onDelete}>
       {terminal}
       <ExportItem project={project} database={database} />
+      {yaml}
     </StoreMenu>
   )
 }

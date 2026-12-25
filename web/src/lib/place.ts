@@ -2,7 +2,7 @@
 // every page uses to reach a project entry or a place on a service.
 import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/react-router"
 
-import { objectKey } from "@/lib/objects"
+import { objectKey, parseRefKey, refKey, type Ref } from "@/lib/objects"
 import { servicePlace, type ServicePlace } from "@/routes/search"
 
 export type ProjectEntry = "overview" | "data" | "changes" | "create" | "objects" | "settings"
@@ -22,6 +22,8 @@ export interface Place {
   database?: string
   /** The object store on its page. */
   objectStorage?: string
+  /** On the Objects page, what the objects shown belong to: a service, database or object store. */
+  root?: Ref
   /** The server on its page. */
   server?: string
 }
@@ -55,6 +57,10 @@ function thingAt(match: Match): Place | undefined {
   if (match.routeId === "/projects/$project/object-storage/$name") {
     const { project, name } = match.params
     return { route, project, objectStorage: name }
+  }
+  if (match.routeId === "/projects/$project/objects") {
+    const root = match.search.of ? parseRefKey(match.search.of) : undefined
+    return root && { route, project: match.params.project, root }
   }
   if (match.routeId === "/cluster/servers/$server") return { route, server: match.params.server }
   return undefined
@@ -143,6 +149,20 @@ export const podLogsLink = (
   pod: string,
   { previous, container }: { previous?: true; container?: string } = {},
 ) => serviceLink(project, service, { tab: "logs", pod, previous, container })
+
+/** The objects that a service, database or object store is made of. */
+export const objectsLink = (project: string, root: Ref) => ({
+  to: "/projects/$project/objects" as const,
+  params: { project },
+  search: { of: refKey(root) },
+})
+
+/** One object's YAML, beside the others of `root`. */
+export const objectLink = (project: string, object: string, root?: Ref) => ({
+  to: "/projects/$project/objects" as const,
+  params: { project },
+  search: { of: root && refKey(root), object },
+})
 
 /** The pod's YAML on the Objects page. */
 export const podObjectLink = (project: string, pod: string) => ({

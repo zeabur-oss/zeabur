@@ -243,7 +243,7 @@ curl -sI https://app.example.com/
 
 关闭**维护模式**会让域名转回原服务。关闭**显示错误页面**会移除该 Ingress 的错误页面规则。页面服务器和 HTML 都会保留，以后可以直接复用。
 
-整个项目都不再需要这些页面时，先关闭每个域名的维护模式和错误页面，确认流量都已恢复，再到项目的**对象**页面删除 `error-pages` 的 Deployment、Service 和 NetworkPolicy，以及 ConfigMap `error-pages` 和 `error-pages-nginx`。对每个对象，在 **YAML** 中点击**删除**，检查后应用。
+整个项目都不再需要这些页面时，先关闭每个域名的维护模式和错误页面，确认流量都已恢复，再到项目的 **Kubernetes 对象**删除 `error-pages` 的 Deployment、Service 和 NetworkPolicy，以及 ConfigMap `error-pages` 和 `error-pages-nginx`。每个对象都是打开后从 **⋯** 菜单选择**删除**，检查后应用。
 
 <Callout type="warn">
 仍有域名处于维护状态或开启了错误页面时删除页面服务器，这些域名的访客会直接看到错误，无法看到你设置的页面。

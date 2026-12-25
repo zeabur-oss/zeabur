@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { lazy, Suspense } from "react"
-import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import type { Schemas } from "@/api/client"
 import { buildsQuery } from "@/api/queries"
@@ -12,21 +11,20 @@ import { ManagedNote } from "@/components/rename"
 import {
   GatedSettings,
   ReadOnlySettings,
-  SettingButton,
   SettingRow,
   SettingRows,
   SettingsGroup,
   useReadOnly,
 } from "@/components/setting-rows"
+import { YamlRow } from "@/components/yaml-row"
 import { useI18n, useT } from "@/i18n"
 import { formatDate } from "@/lib/format"
+import { workloadRef } from "@/lib/objects"
 import { cn } from "@/lib/utils"
 import { buildsOf } from "@/model/builds"
 import { isTask, type Network, type Service } from "@/model/service"
 import { serviceSettingsSections } from "@/modules/service-settings"
 import { refusedPlaces } from "@/routes/project/data"
-import type { ServiceMode } from "@/routes/search"
-import { YamlTab } from "@/routes/service/yaml"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 // One chunk for the rows: a chunk of its own for each moves shared code onto the first page load.
@@ -48,38 +46,23 @@ interface Props {
   service: Service
   network: Network
   unreadable: Schemas.Status[]
-  mode?: ServiceMode
-  onMode: (mode?: ServiceMode) => void
   onDelete: () => void
 }
 
-/** Every setting of the service on one page, or its YAML. */
+/** Every setting of the service on one page. */
 export function SettingsTab(props: Props) {
-  const { project, service, mode, onMode } = props
   const t = useT()
   const draft = useDraft()
   return (
-    <>
-      {mode === "yaml" ? (
-        <div className="flex flex-col gap-4">
-          <Button variant="ghost" size="sm" className="self-start" onClick={() => onMode()}>
-            <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
-            {t("yaml.back")}
-          </Button>
-          <YamlTab project={project} service={service} />
-        </div>
-      ) : null}
-      {/* Kept while the YAML shows, so edits typed here stay in the draft. */}
-      <div key={draft?.generation} hidden={mode === "yaml"} className="flex min-w-0 flex-col gap-8">
-        <Suspense fallback={<LoadingRows label={t("common.loading")} rows={4} />}>
-          <Settings {...props} />
-        </Suspense>
-      </div>
-    </>
+    <div key={draft?.generation} className="flex min-w-0 flex-col gap-8">
+      <Suspense fallback={<LoadingRows label={t("common.loading")} rows={4} />}>
+        <Settings {...props} />
+      </Suspense>
+    </div>
   )
 }
 
-function Settings({ project, service, network, unreadable, onMode, onDelete }: Props) {
+function Settings({ project, service, network, unreadable, onDelete }: Props) {
   const t = useT()
   const gate = useGate(project, "changeServices")
   const managed = service.provenance.tool ?? undefined
@@ -122,7 +105,7 @@ function Settings({ project, service, network, unreadable, onMode, onDelete }: P
             <SecurityRow project={project} service={service} />
           </SettingRows>
         )}
-        <YamlRow onOpen={() => onMode("yaml")} />
+        <YamlRow project={project} root={workloadRef(service)} />
       </SettingsGroup>
       <NameAndDeletion service={service} onDelete={onDelete} />
     </ReadOnlySettings>
@@ -182,17 +165,6 @@ function Schedules({ project, service }: { project: string; service: Service }) 
       <SettingRows id="tasks">
         <TaskRows project={project} service={service} />
       </SettingRows>
-    </ReadOnlySettings>
-  )
-}
-
-function YamlRow({ onOpen }: { onOpen: () => void }) {
-  const t = useT()
-  return (
-    <ReadOnlySettings value={false}>
-      <SettingRow label="YAML" hint={t("yaml.rowHint")}>
-        <SettingButton onClick={onOpen}>{t("yaml.open")}</SettingButton>
-      </SettingRow>
     </ReadOnlySettings>
   )
 }

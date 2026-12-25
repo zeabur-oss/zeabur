@@ -243,7 +243,7 @@ During maintenance, `kubectl get ingress` shows an additional Ingress ending in 
 
 Turning off **Maintenance mode** routes the domain back to the original service. Turning off **Show error pages** removes the error page rules from that Ingress. The page server and HTML stay in place for reuse.
 
-When the project no longer needs these pages, first turn off maintenance mode and error pages for every domain and confirm that traffic is restored. Then open the project’s **Objects** page and delete the `error-pages` Deployment, Service, and NetworkPolicy, along with the `error-pages` and `error-pages-nginx` config files. For each object, click **Delete** under **YAML**, then review and apply.
+When the project no longer needs these pages, first turn off maintenance mode and error pages for every domain and confirm that traffic is restored. Then open the project’s **Kubernetes objects** page and delete the `error-pages` Deployment, Service, and NetworkPolicy, along with the `error-pages` and `error-pages-nginx` config files. For each object, open it, choose **Delete** from the **⋯** menu, then review and apply.
 
 <Callout type="warn">
 If you delete the page server while any domains are still under maintenance or have error pages turned on, visitors to those domains see errors instead of your pages.

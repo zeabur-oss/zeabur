@@ -661,6 +661,18 @@ export const placementQuery = (project: string) =>
     staleTime: 45_000,
   })
 
+/** How the cluster describes a kind: it changes only when the cluster or the kind's operator is
+ * upgraded. */
+export const kindSchemaQuery = (apiVersion: string, kind: string) => {
+  const [version = "", group = "core"] = apiVersion.split("/").toReversed()
+  return queryOptions({
+    queryKey: ["kind-schema", apiVersion, kind],
+    queryFn: async ({ signal }) => await zeabur.getKindSchema(group, version, kind, { signal }),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  })
+}
+
 /** The kinds the person may create in the project, and the cluster-scoped ones Create refuses. */
 export const creatableQuery = (project: string) =>
   queryOptions({

@@ -1,7 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { Segmented } from "@/components/bits"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -9,7 +8,6 @@ import { useT } from "@/i18n"
 import { openShell } from "@/lib/dock"
 import { isTask, type Event, type Service } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
-import { serviceModes, type ServiceMode, type ServiceTab } from "@/routes/search"
 import { EventsTab } from "@/routes/service/events"
 import type { LogSource } from "@/routes/service/log-toolbar"
 
@@ -20,49 +18,6 @@ const frame = (child: ReactNode) => (
     {child}
   </Suspense>
 )
-
-type ModeTab = (typeof serviceModes)[ServiceMode]
-
-const modeOf: Record<ModeTab, ServiceMode> = {
-  deployments: "events",
-  settings: "yaml",
-}
-
-/** A tab's two views: its own, and the one for people who know Kubernetes. */
-export function ModeSwitch({
-  tab,
-  mode,
-  onMode,
-  children,
-}: {
-  tab: ModeTab
-  mode?: ServiceMode
-  onMode: (mode?: ServiceMode) => void
-  children?: ReactNode
-}) {
-  const t = useT()
-  const other = modeOf[tab]
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <Segmented
-        label={t("service.views")}
-        value={mode === other ? other : tab}
-        onChange={(value) => onMode(value === other ? other : undefined)}
-        options={[
-          {
-            value: tab as ServiceTab | ServiceMode,
-            label: t(`tab.${tab}`),
-          },
-          {
-            value: other,
-            label: t(`tab.${other}`),
-          },
-        ]}
-      />
-      {children}
-    </div>
-  )
-}
 
 export function Logs({
   project,

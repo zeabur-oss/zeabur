@@ -64,6 +64,7 @@
       "version": "0.3.15",
       "dependencies": {
         "@base-ui/react": "catalog:",
+        "@codemirror/autocomplete": "6.20.4",
         "@codemirror/commands": "6.11.2",
         "@codemirror/lang-yaml": "6.1.4",
         "@codemirror/language": "6.13.1",

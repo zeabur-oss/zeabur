@@ -47,6 +47,7 @@ import {
   type Bucket,
   type BucketAccess,
   type ObjectStorage,
+  storeRef,
 } from "@/model/object-storage"
 import type { Event } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
@@ -70,6 +71,7 @@ import {
   useStoreKind,
   useStorePage,
   type ShellTab,
+  YamlItem,
 } from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -202,14 +204,7 @@ function Body({
         entry("events", () => (
           <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
         )),
-        entry("settings", () => (
-          <ObjectStorageSettings
-            project={project}
-            store={store}
-            mode={search.mode}
-            onMode={page.setMode}
-          />
-        )),
+        entry("settings", () => <ObjectStorageSettings project={project} store={store} />),
       ]}
       tabsLabel={t("s3.tabs")}
       onTab={setTab}
@@ -226,7 +221,9 @@ function Body({
               changes: deleteObjectStorage(store),
             })
           }
-        />
+        >
+          <YamlItem project={project} root={storeRef(store)} />
+        </StoreMenu>
       }
     >
       {deleter.dialog}

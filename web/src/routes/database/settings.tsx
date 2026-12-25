@@ -6,7 +6,7 @@ import { PartNav } from "@/components/part-nav"
 import { CopyText } from "@/components/copy-text"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
-import { CreatedAt, ObjectYaml } from "@/components/store-detail"
+import { CreatedAt } from "@/components/store-detail"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { kindWord, useGrowth } from "@/components/storage-class"
 import { useDraftPlanner } from "@/components/plan/planner"
@@ -28,10 +28,10 @@ import {
   storageProblem,
   type Amounts,
   type Database,
+  databaseRef,
 } from "@/model/databases"
 import { nameRoot } from "@/model/rename"
-import type { ServiceMode } from "@/routes/search"
-import { ModeSwitch } from "@/routes/service/views"
+import { YamlRow } from "@/components/yaml-row"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -48,53 +48,33 @@ export const databaseRenaming = (database: Database): Renaming => ({
   change: (displayName) => nameRoot(databaseAddress(database), displayName),
 })
 
-/** Instances, their CPU and memory, storage and the name; or, in its YAML view, the operator's object
- * and kubectl. A database Zeabur does not create shows only its name and its object's YAML. */
-export function DatabaseSettings({
-  project,
-  database,
-  mode,
-  onMode,
-}: {
-  project: string
-  database: Database
-  mode?: ServiceMode
-  onMode: (mode?: ServiceMode) => void
-}) {
+/** Instances, their CPU and memory, storage, the name, the way to its YAML, and kubectl's
+ * commands. A database Zeabur does not create shows only its name and the way to its YAML. */
+export function DatabaseSettings({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const renaming = databaseRenaming(database)
   const name = <NameGroup project={project} renaming={renaming} />
+  const yaml = <YamlRow project={project} root={databaseRef(database)} />
   if (database.unmanaged || unreadAsWhole(database.errors))
     return (
       <div className="flex flex-col gap-8">
         <ManagedNote tool={renaming.tool} />
         {name}
-        <DatabaseYaml project={project} database={database} />
+        {yaml}
       </div>
     )
   return (
     <div className="flex flex-col gap-6">
-      <ModeSwitch tab="settings" mode={mode} onMode={onMode}>
-        {mode ? null : (
-          <PartNav label={t("db.settings")} parts={parts} name={(part) => t(`part.${part}`)} />
-        )}
-      </ModeSwitch>
-      {mode === "yaml" ? (
-        <div className="flex flex-col gap-8">
-          <DatabaseYaml project={project} database={database} />
-          <Commands project={project} database={database} />
-        </div>
-      ) : (
-        <>
-          <ManagedNote tool={renaming.tool} />
-          {database.patchVersion ? (
-            <PatchUpdate project={project} database={database} version={database.patchVersion} />
-          ) : null}
-          <Shape key={shapeKey(database)} project={project} database={database} />
-          {name}
-          <CreatedAt at={database.createdAt} />
-        </>
-      )}
+      <PartNav label={t("db.settings")} parts={parts} name={(part) => t(`part.${part}`)} />
+      <ManagedNote tool={renaming.tool} />
+      {database.patchVersion ? (
+        <PatchUpdate project={project} database={database} version={database.patchVersion} />
+      ) : null}
+      <Shape key={shapeKey(database)} project={project} database={database} />
+      {name}
+      {yaml}
+      <Commands project={project} database={database} />
+      <CreatedAt at={database.createdAt} />
     </div>
   )
 }
@@ -351,11 +331,6 @@ function Part({
       </div>
     </section>
   )
-}
-
-/** The operator's object as YAML, as a service's workload shows in its YAML view. */
-function DatabaseYaml({ project, database }: { project: string; database: Database }) {
-  return <ObjectYaml project={project} address={databaseAddress(database)} />
 }
 
 function Commands({ project, database }: { project: string; database: Database }) {

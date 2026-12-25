@@ -130,7 +130,7 @@ In Zeabur Desktop and `zeaburctl ui`, Zeabur OSS runs on your computer, where th
 
 The object storage page has **Overview**, **Files**, **Logs**, **Events**, and **Settings** tabs. To expand the space for file data, enter a larger value, such as `20Gi`, under **Settings** → **Storage**. Click **Review changes**, confirm the changes, then click **Expand to 20Gi**. The operator expands the disk directly and keeps all files. Capacity can only increase. The text below the field states whether the current storage class supports expansion.
 
-For other operator settings, switch to **YAML** at the top of **Settings**, make your changes, then review and apply them.
+For other operator settings, select **Open YAML** in **Settings**, open **Object storage settings**, make your changes, then review and apply them.
 
 To keep files in another location, use an application or S3 client that can reach the private endpoint to copy the bucket's contents to another S3 service, then confirm that you can read the copy. That tool manages the copy schedule and restores. This page doesn't have a **Backups** tab or restore button like a database does.
 
