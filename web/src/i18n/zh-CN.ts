@@ -4391,7 +4391,7 @@ export const zhCN: Messages = {
   "db.restore.againFrom": (name, at) =>
     `把${at ? `${latinStart(at)}${at}${latinEnd(at)}的备份` : "同一份备份"}再次还原到 ${name}。`,
   "db.restore.againReplaces": (name) =>
-    `备份会替换其中已有的集合，还原失败后写入 ${name} 的数据可能会丢失。`,
+    `${name} 中和备份同名的集合，会换成备份的内容。上次还原失败后写入的数据可能会丢失。`,
   "db.restore.copiedSecret": (from, into) =>
     `备份里的密码和 ${from} 相同，所以新数据库会有自己的机密变量 ${into}，内容和原来的一样。之后删除原来的数据库也不受影响。`,
   "db.restored.incomplete": "这个数据库可能是空的，或数据不完整，请先不要把服务指向这里。",

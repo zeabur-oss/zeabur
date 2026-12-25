@@ -4408,7 +4408,7 @@ export const zhTW: Messages = {
   "db.restore.againFrom": (name, at) =>
     `把${at ? `${latinStart(at)}${at}${latinEnd(at)}的備份` : "同一份備份"}再次還原到 ${name}。`,
   "db.restore.againReplaces": (name) =>
-    `備份會取代裡面已有的集合，還原失敗後寫入 ${name} 的資料可能會遺失。`,
+    `${name} 裡和備份同名的集合，會換成備份的內容。上次還原失敗後寫入的資料可能會遺失。`,
   "db.restore.copiedSecret": (from, into) =>
     `備份裡的密碼和 ${from} 相同，所以新資料庫會有自己的機密變數 ${into}，內容和原本的一樣。之後刪除原本的資料庫也不受影響。`,
   "db.restored.incomplete": "這個資料庫可能是空的，或資料不完整，請先不要把服務指向這裡。",
