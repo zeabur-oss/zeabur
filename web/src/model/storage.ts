@@ -83,17 +83,3 @@ export const chosenClass = (
 
 /** Static volumes only: a claim waits until someone makes a PersistentVolume for it. */
 export const STATIC = "kubernetes.io/no-provisioner"
-
-/** The class a new database's volumes go on when the person picks none. With two or more
- * instances the engine copies the data itself, so a local class that makes its own volumes, one
- * that can grow first; else, and with no such class, the cluster's default. */
-export function databaseClass(
-  storage: ProjectStorage | undefined,
-  members: number,
-): string | undefined {
-  if (members < 2) return undefined
-  const local = offeredClasses(storage)
-    .filter((c) => c.kind === "local" && c.provisioner !== STATIC)
-    .toSorted((a, b) => Number(b.allowExpansion) - Number(a.allowExpansion))
-  return chosenClass(storage, local[0]?.name)
-}

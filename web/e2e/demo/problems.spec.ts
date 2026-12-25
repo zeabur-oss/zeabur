@@ -255,13 +255,10 @@ test("a folder whose files cannot be counted can still be left undeleted", async
     fix: "Check that the cluster is running and that this machine can reach it.",
   })
   await page.goto(`${project}/object-storage/files?tab=files&bucket=uploads`)
-  await page
-    .getByRole("table", { name: "uploads" })
-    .getByRole("button", { name: "Actions for docs" })
-    .click()
+  await page.getByRole("row", { name: "docs", exact: true }).click({ button: "right" })
   await page.getByRole("menuitem", { name: "Delete" }).click()
   const dialog = page.getByRole("dialog", { name: "Delete docs" })
-  await expect(dialog.getByRole("button", { name: "Delete docs" })).toBeDisabled()
+  await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toBeDisabled()
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled()
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await expect(dialog).toHaveCount(0)

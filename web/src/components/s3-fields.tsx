@@ -13,6 +13,7 @@ import {
   browserOffset,
   clock,
   clockMinute,
+  clocksChange,
   shiftTime,
   utcWords,
 } from "@/lib/backup-time"
@@ -309,7 +310,7 @@ export function BackupTimeField({
       ) : null}
       <FormField
         label={t("clusterBackups.time")}
-        hint={t("backupTime.hint", zone, utcWords(t, value))}
+        hint={t("backupTime.hint", zone, utcWords(t, value), clocksChange())}
       >
         <Input
           size="sm"
