@@ -165,7 +165,8 @@ test("a click on Deploy waits for the image to be read, and an edit drops it", a
   expect(planned).toEqual([])
   answer()
   await expect(page.getByRole("dialog", { name: "Deploy typed-later" })).toBeVisible()
-  expect(planned).toHaveLength(1)
+  // The review plans the same changes again.
+  expect([...new Set(planned)]).toEqual([expect.stringMatching(/"nginx:1.28".*"port":8080/)])
 })
 
 test("a plan with something to decide is confirmed once, in its review", async ({ page }) => {
