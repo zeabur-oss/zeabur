@@ -5,7 +5,7 @@ description: 設定 Velero 的 S3 存放位置與排程，確認備份結果，�
 
 打開**叢集** → **備份**。第一行寫著備份有沒有在運作，以及下一步要做什麼。**專案**表列出每個專案最新可以還原到什麼時候、哪些資料沒有備份，以及**還原**。已刪除但還有備份的專案也在表裡。
 
-叢集備份由 Velero 執行，把選定 Namespace 的 Kubernetes 物件和磁碟區裡的檔案存到 S3 相容儲存。PostgreSQL、MongoDB 這類資料庫有自己的備份，在各資料庫的**備份**分頁設定，見[部署資料庫](../deploy/databases.mdx)。只想備份單一服務的磁碟區，可以用 [K8up 磁碟區備份](../configure/volumes.mdx)。
+叢集備份由 Velero 執行，把選定 Namespace 的 Kubernetes 物件存到 S3 相容儲存。從 Zeabur Catalog 安裝的 Velero 不會複製磁碟區裡的檔案。PostgreSQL、MongoDB 這類資料庫有自己的備份，在各資料庫的**備份**分頁設定，見[部署資料庫](../deploy/databases.mdx)。只想備份單一服務的磁碟區，可以用 [K8up 磁碟區備份](../configure/volumes.mdx)。
 
 **設定**下方的**各種資料的備份方式**列出哪種資料由什麼備份：
 
@@ -65,7 +65,7 @@ Velero 透過 Velero Namespace 裡的 Secret `zeabur-backup-ca` 信任所選目�
 
    ![排程表單，每天 03:00（UTC）、保留 7 天、範圍是整個叢集](../images/shots/backup-schedule-form.avif)
 
-3. 按**檢查變更**，確認執行時間和範圍後套用。Zeabur 開源版會建立或修改名為 `zeabur` 的 Velero Schedule，並開啟磁碟區檔案備份。
+3. 按**檢查變更**，確認執行時間和範圍後套用。Zeabur 開源版會建立或修改名為 `zeabur` 的 Velero Schedule。叢集裡有 Velero 的 node agent 時，才會一併開啟磁碟區檔案備份。
 4. 按**排程**那一列的**立即備份**，檢查後套用。這次備份照剛設定的範圍和保留天數執行，不用等排程。
 5. 在**紀錄**找到這筆，等它從備份中變成已備份。選單裡的**檢視細節**列出項目數和保留到哪一天。
 
@@ -210,12 +210,7 @@ kubectl -n blog-restored patch cronjob <名稱> -p '{"spec":{"suspend":false}}'
 
 ## 備份的加密
 
-Velero 把 Kubernetes 物件照原樣放進備份，Secret 也在裡面，值只是任何人都能解碼的 base64。從 Zeabur Catalog 安裝 Velero 時，會在 `velero` Namespace 產生兩把隨機金鑰：
-
-| Secret 與欄位 | 用途 |
-|---|---|
-| `velero-repo-credentials` 的 `repository-password` | Kopia 在上傳前用這組密碼加密磁碟區裡的檔案。 |
-| `velero-backup-key` 的 `key`（32 個字元） | 存放位置設定 `customerKeyEncryptionSecret: velero-backup-key/key`，儲存服務用這把金鑰加密每個物件，包括物件清單和 Secret（SSE-C）。 |
+Velero 把 Kubernetes 物件照原樣放進備份，Secret 也在裡面，值只是任何人都能解碼的 base64。從 Zeabur Catalog 安裝 Velero 時，會在 `velero` Namespace 產生一把 32 個字元的隨機金鑰，放在 Secret `velero-backup-key` 的 `key`。存放位置設定 `customerKeyEncryptionSecret: velero-backup-key/key`，儲存服務用這把金鑰加密每個物件，包括物件清單和 Secret（SSE-C）。
 
 在**叢集** → **備份**新增存放位置時，Zeabur 開源版也會設定 `customerKeyEncryptionSecret`。`velero-backup-key` 不存在就建立一把，已經有的不會換掉。既有的存放位置維持原樣，之前沒用金鑰的備份照樣讀得到。
 
@@ -224,14 +219,18 @@ SSE-C 每次請求都把金鑰交給儲存服務，由儲存服務加密後再�
 ### 把金鑰另存到叢集外
 
 <Callout type="warn">
-這兩把金鑰也在自己加密的備份裡。叢集壞掉後少了金鑰，誰都讀不了備份。安裝 Velero 後，先存一份到密碼管理工具或外部機密庫。
+這把金鑰也在自己加密的備份裡。叢集壞掉後少了金鑰，誰都讀不了備份。安裝 Velero 後，先存一份到密碼管理工具或外部機密庫。
 </Callout>
 
 ```sh
-kubectl -n velero get secret velero-repo-credentials velero-backup-key -o yaml > velero-keys.yaml
+kubectl -n velero get secret velero-backup-key -o yaml > velero-keys.yaml
 ```
 
-還原到新叢集時，先建立這兩個 Secret，再安裝 Velero，指向同一個儲存貯體。
+還原到新叢集時，先建立這個 Secret，再安裝 Velero，指向同一個儲存貯體。
+
+### 用 Velero 複製磁碟區的檔案
+
+從 Zeabur Catalog 安裝的 Velero 沒有 node agent，所以不會複製磁碟區裡的檔案。自己加上 node agent 後，Kopia 用 Secret `velero-repo-credentials` 的 `repository-password` 加密檔案。這個 Secret 不存在時，Velero 會用公開的預設密碼 `static-passw0rd` 建立。第一次備份前，先用自己的密碼建立這個 Secret，並和 `velero-backup-key` 一起另存到叢集外。
 
 ### 確認儲存服務真的要求金鑰
 
@@ -239,11 +238,11 @@ kubectl -n velero get secret velero-repo-credentials velero-backup-key -o yaml >
 
 ### 之前就裝了 Velero
 
-Velero 不是從 Zeabur Catalog 安裝時，叢集裡可能沒有 `velero-repo-credentials`。這時 Velero 會自己用公開的預設密碼 `static-passw0rd` 建立這個 Secret，而 Kopia 儲存庫會一直沿用建立時的密碼。這種叢集要把存放位置的**資料夾**換成新的，讓 Kopia 用新密碼建立儲存庫。加入 SSE-C 之前的備份沒有加密，到期刪除後就不留明文。
+Kopia 儲存庫會一直沿用建立時的密碼。如果當時用的是 `static-passw0rd`，先換掉 `velero-repo-credentials` 裡的密碼，再把存放位置的**資料夾**換成新的，讓 Kopia 用新密碼建立儲存庫。加入 SSE-C 之前的備份沒有加密，到期刪除後就不留明文。
 
 ### 其他備份
 
-[磁碟區備份](../configure/volumes.mdx)使用 restic，上傳前用 Zeabur 開源版產生的 `<claim>-backup` Secret 裡的 `RESTIC_PASSWORD`（24 個隨機字元）加密。CloudNativePG 的資料庫備份只壓縮、不加密，儲存貯體裡讀得到資料列（沒有 Secret 的值）。資料庫備份要放在有伺服器端加密的儲存貯體，存取金鑰只給叢集使用。
+[磁碟區備份](../configure/volumes.mdx)使用 restic，上傳前用 Zeabur 開源版產生的 `<claim>-backup` Secret 裡的 `RESTIC_PASSWORD`（隨機字元）加密。CloudNativePG 的資料庫備份只壓縮、不加密，儲存貯體裡讀得到資料列（沒有 Secret 的值）。資料庫備份要放在有伺服器端加密的儲存貯體，存取金鑰只給叢集使用。
 
 ## 常見失敗
 
@@ -253,7 +252,7 @@ Velero 不是從 Zeabur Catalog 安裝時，叢集裡可能沒有 `velero-repo-c
 - **還原**無法使用：你不能在 Velero 的 Namespace 建立 Restore。還原時 Velero 用自己的權限寫入物件，所以只有管理員能還原，見[權限](../reference/permissions.mdx)。請管理員用管理員帳號還原。
 - **有些項目沒有備份**：其餘的已存好。用 `velero backup describe <backup> --details` 查看失敗的項目，處理後再備份一次。
 - 備份失敗：在**紀錄**那一列按**檢視細節**，看 Velero 寫的原因。如果是備份途中 Velero 重新啟動，下一次會照排程執行，也可以按**立即備份**補一次。
-- **磁碟區**顯示**只備份物件，不複製磁碟區裡的檔案**：這是在 Zeabur 開源版以外建立的排程，要到原本的設定開啟 `defaultVolumesToFsBackup`。
+- **磁碟區**顯示**只備份物件，不複製磁碟區裡的檔案**：叢集裡沒有 Velero 的 node agent，或是排程在 Zeabur 開源版以外建立，沒有開啟 `defaultVolumesToFsBackup`。要保留檔案，請用資料庫自己的備份或 [K8up 磁碟區備份](../configure/volumes.mdx)。
 - 變更已過期：重新**檢查變更**。
 
 ## 暫停與清除
