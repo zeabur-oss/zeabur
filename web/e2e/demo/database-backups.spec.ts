@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
 import { expect, test } from "../fixtures"
 
 const backups = (page: Page) => page.getByRole("region", { name: "Backups" })
@@ -38,20 +39,35 @@ test("a copy whose restore is not confirmed offers no way to move services to it
   page,
 }) => {
   let stage: Schemas.DatabaseRestoreStage = "restored"
-  await page.route("**/api/v1/projects/lab/databases", async (route) => {
-    const response = await route.fetch()
-    const list = (await response.json()) as Schemas.ProjectDatabases
+  await change(page, "getProjectDatabases", ["lab"], (list) => {
     const copies = list.items
       .filter((db) => db.name === "pg")
-      .map((db): Schemas.Database => ({ ...db, name: "pg-copy", restored: { from: "pg", stage } }))
-    await route.fulfill({ response, json: { ...list, items: [...list.items, ...copies] } })
+      .map((db): Schemas.Database => {
+        const connection = { ...db.connection, host: "pg-copy-rw.lab.svc" }
+        return { ...db, connection, name: "pg-copy", restored: { from: "pg", stage } }
+      })
+    return { ...list, items: [...list.items, ...copies] }
+  })
+  await change(page, "getProject", ["lab"], (project) => {
+    // A service of the project that reads `pg`.
+    const service = project.services.find((s) => !s.dataStore && !s.provenance.tool)
+    if (!service) throw new Error("lab has no service")
+    service.containers[0]?.env.push({
+      name: "DATABASE_URL",
+      origin: service.origin,
+      source: { kind: "Literal" },
+      value: "postgres://app@pg-rw.lab.svc:5432/app",
+    })
+    return project
   })
   await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
-  await expect(page.getByText("pg-copy is restored. Check its data")).toBeVisible()
+  const main = page.getByRole("main")
+  const move = main.getByRole("button", { name: /^Switch/ })
+  await expect(move).toBeVisible()
   stage = "unknown"
   await page.reload()
-  await expect(page.getByText("Couldn't confirm that pg-copy has the restored data")).toBeVisible()
-  await expect(page.getByRole("button", { name: /^Switch/ })).toHaveCount(0)
+  await expect(main).toContainText("Couldn't confirm that pg-copy has the restored data")
+  await expect(move).toHaveCount(0)
 })
 
 test("backups that could not be read do not read as no backup", async ({ page }) => {
