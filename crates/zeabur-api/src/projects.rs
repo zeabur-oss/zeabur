@@ -32,9 +32,11 @@
 //! and failing reason, read from its workloads, ReplicaSets and pods only (seven LISTs per
 //! project, at most eight projects at a time), so a navigation list or a home page can say which
 //! service fails in which project without fetching every project's document, environment variables
-//! included. Namespaces that are not adopted get neither: there may be hundreds. A project whose
-//! workloads kube-apiserver refuses (`403`) is marked `read: refused`, from the same read, so
-//! the interface can leave it out; any other failure is `read: failed`, without counts.
+//! included. Two more LISTs per project, its Ingresses and `HTTPRoute`s, give the domains, and the
+//! objects already read say when it last changed. Namespaces that are not adopted get neither:
+//! there may be hundreds. A project whose workloads kube-apiserver refuses (`403`) is marked `read:
+//! refused`, from the same read, so the interface can leave it out; any other failure is `read:
+//! failed`, without counts.
 //!
 //! [k8s-concepts]: https://kubernetes.io/docs/reference/using-api/api-concepts/
 
@@ -62,7 +64,9 @@ mod owners;
 pub mod placement;
 pub mod private_address;
 pub mod project_isolation;
+mod public_domains;
 pub mod recommendations;
+pub mod scaling;
 pub mod source_upload;
 pub mod storage;
 pub(crate) mod templates;
@@ -72,6 +76,7 @@ pub mod volume_backups;
 pub mod volume_restores;
 pub mod writes;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -81,9 +86,12 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
-use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, id};
+use zeabur_model::{
+    Health, ObjectReference, ProjectDetails, ProjectHealth, StatusWord, WorkloadKind, id,
+};
 
 use crate::error::{ApiError, Problems, get_read, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -122,6 +130,15 @@ pub(crate) async fn list(
         }
         ApiError::from(problem)
     })?;
+    let mut created: BTreeMap<String, Timestamp> = namespaces
+        .iter()
+        .filter_map(|n| {
+            Some((
+                n.metadata.name.clone()?,
+                n.metadata.creation_timestamp.as_ref()?.0,
+            ))
+        })
+        .collect();
     let mut items: Vec<ProjectSummary> = namespaces
         .into_iter()
         .filter_map(|namespace| {
@@ -154,7 +171,8 @@ pub(crate) async fn list(
     let read: Vec<(usize, _)> = futures_util::stream::iter(adopted)
         .map(|(i, name)| {
             let cluster = Arc::clone(&cluster);
-            async move { (i, workloads_of(cluster, name, now).await) }
+            let created = created.remove(&name);
+            async move { (i, workloads_of(cluster, name, created, now).await) }
         })
         .buffered(HEALTH_CONCURRENCY)
         .collect()
@@ -169,6 +187,18 @@ pub(crate) async fn list(
         namespace::rights(cluster.as_ref(), None, guarded),
         can_create(cluster.as_ref()),
     );
+    review_adoption(&cluster, &mut items, &everywhere, guarded).await;
+    Ok(Json(ProjectList { items, can_create }))
+}
+
+/// Sets whether the person may adopt each Namespace that is not a project yet. `everywhere` is
+/// the answer for all of them.
+async fn review_adoption(
+    cluster: &Arc<dyn Cluster>,
+    items: &mut [ProjectSummary],
+    everywhere: &zeabur_model::AccessReview,
+    guarded: bool,
+) {
     let offered: Vec<(usize, String)> = items
         .iter()
         .enumerate()
@@ -177,7 +207,7 @@ pub(crate) async fn list(
         .collect();
     let rights: Vec<(usize, _)> = futures_util::stream::iter(offered)
         .map(|(i, name)| {
-            let (cluster, everywhere) = (Arc::clone(&cluster), everywhere.clone());
+            let (cluster, everywhere) = (Arc::clone(cluster), everywhere.clone());
             async move {
                 // A right to every Namespace is one to each of them.
                 if everywhere.allowed {
@@ -196,7 +226,6 @@ pub(crate) async fn list(
             item.can_adopt = Some(can_adopt);
         }
     }
-    Ok(Json(ProjectList { items, can_create }))
 }
 
 /// Whether the person may create a Namespace, from one `SelfSubjectAccessReview`.
@@ -205,8 +234,9 @@ async fn can_create(cluster: &dyn Cluster) -> zeabur_model::AccessReview {
     zeabur_model::AccessReview::from(cluster.review_access(&request).await)
 }
 
-/// The health counts of `project`'s services and databases, and each service's health, from
-/// its workloads, pods, builds and database objects.
+/// The health counts of `project`'s services and databases, each service's health, and when one
+/// last changed, from its workloads, pods, builds and database objects; and its domains. `created`
+/// is when the project was.
 ///
 /// # Errors
 ///
@@ -214,29 +244,40 @@ async fn can_create(cluster: &dyn Cluster) -> zeabur_model::AccessReview {
 async fn workloads_of(
     cluster: Arc<dyn Cluster>,
     project: String,
+    created: Option<Timestamp>,
     now: Timestamp,
 ) -> Result<ProjectWorkloads, Status> {
-    let (objects, databases) = futures_util::join!(
+    let (objects, databases, domains) = futures_util::join!(
         cluster.namespace_workloads(&project),
         databases::read_found(cluster.as_ref(), &[], &project, |_| true),
+        public_domains::read(cluster.as_ref(), &project),
     );
     let objects = objects.map_err(crate::views::status_of)?;
     let (snapshot, mut errors) = snapshot(objects, now);
+    // What a controller made changes with the object that controls it.
+    let changed = zeabur_graph::workloads(&snapshot)
+        .into_iter()
+        .map(zeabur_graph::Workload::meta)
+        .filter(|meta| !controlled(meta))
+        .filter_map(zeabur_timeline::last_change)
+        .chain(created)
+        .max();
     let mut projection = zeabur_graph::project(&snapshot);
     if !projection.services.is_empty() {
         errors.extend(
             builds::apply_build_status(cluster.as_ref(), &project, &mut projection.services, now)
-                .await,
+                .await
+                .error,
         );
     }
-    let databases = match databases {
+    let (databases, database_changed) = match databases {
         Ok(found) => {
             errors.extend(found.errors);
-            found.items
+            (found.items, found.changed_at)
         }
         Err(error) => {
             errors.push(crate::views::status_of(error));
-            Vec::new()
+            (Vec::new(), None)
         }
     };
     let services = projection
@@ -250,11 +291,37 @@ async fn workloads_of(
             .map(|s| s.status.health)
             .chain(databases.iter().map(|d| d.state.health())),
     );
+    let paused = health.services > 0
+        && services.clone().all(at_rest)
+        && databases
+            .iter()
+            .all(|d| d.state == zeabur_modules::databases::State::Paused);
     Ok(ProjectWorkloads {
         health,
+        paused,
         services: services.map(service_summary).collect(),
+        domains: domains.map_err(crate::views::status_of).into(),
+        changed_at: changed.max(database_changed),
         errors,
     })
+}
+
+/// Whether nothing of it is meant to run: a suspended task, or a service scaled to zero. A
+/// Deployment whose rollout is paused keeps its replicas.
+fn at_rest(service: &zeabur_model::Service) -> bool {
+    match service.workload.kind {
+        WorkloadKind::CronJob | WorkloadKind::Job => service.status.word == StatusWord::Paused,
+        WorkloadKind::DaemonSet | WorkloadKind::Deployment | WorkloadKind::StatefulSet => {
+            service.workload.replicas.is_some_and(|r| r.desired == 0)
+        }
+    }
+}
+
+/// Whether another object controls it.
+fn controlled(meta: &ObjectMeta) -> bool {
+    zeabur_graph::OwnerGraph::references(meta)
+        .iter()
+        .any(|owner| owner.controller == Some(true))
 }
 
 /// Whether a database controls the service's workload.
@@ -294,7 +361,7 @@ fn service_summary(service: &zeabur_model::Service) -> ServiceSummary {
 /// Builds the projection's input from what the cluster returned, as of `now` (the server's
 /// clock). Secrets arrive without values; only their key counts travel on.
 pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Status>) {
-    let mut secret_key_counts = std::collections::BTreeMap::new();
+    let mut secret_key_counts = BTreeMap::new();
     let secrets = objects
         .secrets
         .into_iter()
@@ -418,7 +485,7 @@ pub(crate) async fn read(
         service.diagnoses = namespace.diagnose(service);
     }
     let mut policy_unreadable = Vec::new();
-    let (nodes_unreadable, build_error, network_policy) = futures_util::join!(
+    let (nodes_unreadable, builds, network_policy) = futures_util::join!(
         node_addresses(cluster, &snapshot, &mut projection.endpoints),
         builds::apply_build_status(cluster, project, &mut projection.services, now),
         network_policy::extension(
@@ -429,7 +496,7 @@ pub(crate) async fn read(
         ),
     );
     unreadable.extend(nodes_unreadable);
-    unreadable.extend(build_error);
+    unreadable.extend(builds.error);
     unreadable.extend(policy_unreadable);
     let extensions = ProjectExtensions {
         network_policy: network_policy?,
@@ -437,6 +504,7 @@ pub(crate) async fn read(
     Ok(ProjectRead {
         document: ProjectDocument {
             id: id::project(project),
+            in_progress: builds.moving || projection.services.iter().any(moves),
             project: projection,
             errors: unreadable,
             extensions,
@@ -445,6 +513,18 @@ pub(crate) async fn read(
         http_routes,
         events,
     })
+}
+
+/// Whether `service` is on its way: it rolls out, or a replica that should run is not up. Outside
+/// a rollout that is a replica that starts again or on another node, and one that Kubernetes
+/// keeps trying to start.
+fn moves(service: &zeabur_model::Service) -> bool {
+    service.status.health == Health::Progress
+        || service.pods.iter().any(|pod| {
+            !pod.terminating
+                && pod.phase != "Failed"
+                && matches!(pod.health, Health::Fail | Health::Warn)
+        })
 }
 
 /// Refuses a project whose Namespace does not exist: a `list` in it answers with no items, as in

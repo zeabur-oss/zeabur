@@ -25,7 +25,15 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 /** The button that opens a root shell on a node; `compact` shows its icon alone. */
-export function NodeShells({ node, compact = false }: { node: string; compact?: boolean }) {
+export function NodeShells({
+  node,
+  compact = false,
+  variant,
+}: {
+  node: string
+  compact?: boolean
+  variant: "ghost" | "outline"
+}) {
   const t = useT()
   const allowed = useClusterAdmin()
   const [opening, setOpening] = useState(false)
@@ -34,7 +42,7 @@ export function NodeShells({ node, compact = false }: { node: string; compact?: 
     <>
       <Tooltip content={t("nodeShell.action")}>
         <Button
-          variant="ghost"
+          variant={variant}
           size={compact ? "icon-sm" : "sm"}
           aria-label={t("nodeShell.actionOn", node)}
           onClick={() => setOpening(true)}

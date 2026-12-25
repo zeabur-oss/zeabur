@@ -477,6 +477,8 @@ mod tests {
         let empty = build_views(&cluster, None).await;
         assert_eq!(empty["runs"]["items"], json!([]));
         assert_eq!(empty["building"], true);
+        let (_, document) = send(&app(&cluster), "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(document["inProgress"], true);
         assert_eq!(site(&cluster).await["status"]["word"], "building");
     }
 

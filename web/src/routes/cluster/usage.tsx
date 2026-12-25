@@ -352,7 +352,7 @@ function Services({ project, resource }: { project: string; resource: Resource }
   const t = useT()
   const amount = useAmount()
   const [all, setAll] = useState(false)
-  const read = useQuery(projectQuery(project, { poll: false }))
+  const read = useQuery(projectQuery(project))
   const usage = useQuery(usageQuery(project))
   if (read.isPending || usage.isPending)
     return (

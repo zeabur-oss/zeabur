@@ -76,6 +76,7 @@ export const en = {
   "common.dot": ", ",
   "common.gap": " ",
   /** Whole sentences, one after another. */
+  "common.clauses": (clauses: string[]) => clauses.join(", "),
   "common.sentences": (sentences: (string | undefined)[]) => sentences.filter(Boolean).join(" "),
   "common.list": (items: string[]) => new Intl.ListFormat("en").format(items),
   "common.more": (n: number) => `${n} more`,
@@ -346,12 +347,9 @@ export const en = {
   "node.diskDocs": "How to free space",
   "node.diskDocsAnchor": "common-failures",
   "node.cordoned": (n: number, node: string) =>
-    n === 1 ? `${node} is cordoned` : `${n} servers are cordoned`,
-  "node.cordoned.why": "New replicas are not placed there; the running ones stay.",
-  "node.cordoned.fix": (n: number, node: string) =>
-    n === 1
-      ? `To move what is left, select Move replicas off in ${node}'s menu. When the work is done, resume scheduling from the same menu.`
-      : "To move what is left, select Move replicas off in each server's menu. When the work is done, resume scheduling from the same menu.",
+    n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
+  "node.cordoned.why": "No new replicas are placed there. The running ones stay.",
+  "node.cordoned.fix": "When the work is done, end the maintenance on the server's page.",
   "node.noRoom": (n: number, node: string) =>
     n === 1
       ? `${node} may have no room for new replicas`
@@ -362,6 +360,20 @@ export const en = {
   "node.words": (words: string[]) => capital(words.join(", ").toLowerCase()),
   "node.view": (node: string) => `View ${node}`,
   "node.notFound": (node: string) => `The cluster has no server named ${node}.`,
+  "server.noNew": "No new replicas are placed here",
+  "server.kept": "The running ones stay.",
+  "server.leaving": (n: number) =>
+    `${plural(n, "replica is", "replicas are")} still moving to other servers.`,
+  "server.services": "Running services",
+  "server.services.ownProjects": "Only the projects you can open are shown.",
+  "server.services.partial":
+    "The cluster has more replicas than Zeabur reads at once, so some services can be missing.",
+  "server.services.none": "No service of a project runs here.",
+  "server.services.others": (n: number) =>
+    n === 1 ? "1 service outside projects" : `${n} services outside projects`,
+  "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
+  "server.replicasHere": (here: number, total: number) =>
+    `${here} of ${plural(total, "replica", "replicas")} on this server`,
   "node.yamlOf": (node: string) => `YAML of ${node}`,
   "node.address": "Internal address",
   "node.system": "System",
@@ -427,23 +439,23 @@ export const en = {
   "node.word.networkUnavailable": "No network",
   "node.word.memoryFull": "Memory nearly full",
   "node.word.diskFull": "Disk nearly full",
-  "node.word.cordoned": "Cordoned",
+  "node.word.cordoned": "In maintenance",
   "node.word.maintenance": "In maintenance",
   "node.word.draining": "Moving replicas off",
   "node.drainingLeft": (n: number) => `Moving replicas off, ${n} left`,
   "node.pinnedLeft": (n: number) =>
     n === 1
-      ? "1 replica stays: its data is only on this server"
-      : `${n} replicas stay: their data is only on this server`,
+      ? "1 replica stays, because its data is only on this server. It stops while the server is off."
+      : `${n} replicas stay, because their data is only on this server. They stop while the server is off.`,
   "node.maintenance": (n: number, node: string) =>
     n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
-  "node.maintenance.why": "No replica is left to move there, and no new one is placed there.",
-  "node.maintenance.fix": "When the maintenance is done, resume scheduling from the server's menu.",
+  "node.maintenance.why": "The replicas that can move are on other servers.",
+  "node.maintenance.off": "You can turn the server off or remove it.",
+  "node.maintenance.fix": "When the work is done, end the maintenance on the server's page.",
   "node.draining": (n: number, node: string) =>
     n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} servers`,
   "node.draining.why": "Their services start them again on other servers.",
-  "node.draining.fix":
-    "If replicas stop moving, select Move replicas off in the server's menu again.",
+  "node.draining.fix": "If they stop moving, select Move replicas in the server's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
   "cluster.requestedOf": (requested: string, allocatable: string) =>
     `${requested} of ${allocatable} reserved`,
@@ -500,52 +512,90 @@ export const en = {
   "clusterUsage.whatProjects": "which namespaces are projects",
   "maint.actions": (node: string) => `Actions for ${node}`,
   "maint.yaml": "View YAML",
-  "maint.cordon": "Stop scheduling",
-  "maint.uncordon": "Resume scheduling",
-  "maint.title.cordon": (node: string) => `Stop scheduling on ${node}`,
-  "maint.title.uncordon": (node: string) => `Resume scheduling on ${node}`,
-  "maint.lead.cordon": (node: string) =>
-    `New replicas will not be placed on ${node}. The ones running there keep running.`,
-  "maint.lead.uncordon": (node: string) => `New replicas can be placed on ${node} again.`,
-  "maint.drain": "Move replicas off",
+  "maint.maintain": "Maintain",
+  "maint.title.maintain": (node: string) => `Maintain ${node}`,
+  "maint.lead.maintain":
+    "The server gets no new replicas during maintenance. End the maintenance when the work is done.",
+  "maint.choice": "What happens to the replicas",
+  "maint.keep": "Keep the replicas",
+  "maint.keep.hint":
+    "For a restart. The replicas stop while the server is off and start again with it.",
+  "maint.keep.already": "The server is already in maintenance, and the replicas left on it stay.",
+  "maint.move": "Move the replicas to other servers",
+  "maint.move.hint": "For a longer stop, or before you remove the server.",
+  "maint.move.noServer": "No other server takes new replicas now.",
+  "maint.move.noTerminal":
+    "The move runs in the kubectl terminal, which you cannot use in this cluster.",
+  "maint.move.run": "Move replicas",
+  "maint.move.first": "Move replicas first",
+  "maint.move.unchecked":
+    "Zeabur does not check whether the other servers have enough CPU and memory left. A replica that does not fit waits until there is enough.",
+  "maint.start": "Start maintenance",
+  "maint.end": "End maintenance",
+  "maint.title.end": (node: string) => `End the maintenance of ${node}`,
+  "maint.lead.end": (node: string) =>
+    `${node} takes new replicas again. Replicas that moved to other servers stay there.`,
+  "maint.off": "You cannot deploy or change settings while the server is off",
+  "maint.off.onlyNode": (node: string) =>
+    `${node} is the cluster's only server. Every service stops with it, and so does Zeabur.`,
+  "maint.off.lastControlPlane": (node: string) =>
+    `Only ${node} manages the cluster. You may not be able to open Zeabur either.`,
+  "maint.off.noMajority": (node: string) =>
+    `More than half of the servers that manage the cluster must be running. Without ${node}, too few are left, and you may not be able to open Zeabur either.`,
+  "maint.affects": "Effects on your services",
+  "maint.affects.none": "No service runs here.",
+  "maint.checking": "Checking the services on this server",
+  "maint.effect.localVolume": (claim: string, node: string) =>
+    `Its volume ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
+  "maint.effect.noOtherNode":
+    "No other server meets the server labels it needs. It stays stopped until one does.",
+  "maint.effect.held": (budget: string, n: number) =>
+    `The PodDisruptionBudget ${budget} lets ${n === 0 ? "none" : n} of its replicas stop now, so the move waits for it.`,
+  "maint.effect.unmanaged":
+    "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
+  "maint.effect.interrupted":
+    "No other server has a ready replica of it, so it stops for a short time.",
+  "maint.brief": (n: number) =>
+    n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
+  "maint.brief.why":
+    "No other server has a ready replica of them. They start again on another server.",
+  "maint.others": (n: number) => plural(n, "other service", "other services"),
+  "maint.others.stay": "Their replicas on other servers keep running.",
+  "maint.others.unknown":
+    "Zeabur could not read every replica in the cluster, so some of these may stop for a short time.",
+  "maint.command": "Runs in the kubectl terminal",
+  "maint.options": "Change options",
   "maint.remove": "Remove server",
-  "maint.title.drain": (node: string) => `Move replicas off ${node}`,
   "maint.title.remove": (node: string) => `Remove ${node}`,
-  "maint.lead.drain": (node: string) =>
-    `This runs kubectl drain in the kubectl terminal. To check the command first, fill it in and press Enter yourself. kubectl stops scheduling on ${node}, then moves its replicas to other nodes.`,
-  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas, which run on every server",
+  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas on this server",
   "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
   "maint.drain.force":
     "Also delete replicas that no controller manages; they are not created again",
   "maint.drain.timeout": "Stop waiting after (optional)",
-  "maint.drain.open": "Fill in kubectl terminal",
-  "maint.drain.run": "Run in kubectl terminal",
-  "maint.drain.checking": "Checking what could hold replicas here",
-  "maint.drain.refused":
-    "A PodDisruptionBudget does not let these replicas move now, so kubectl waits on them.",
-  "maint.drain.refusedBy": (budget: string, n: number) =>
-    `held by ${budget}, which allows ${n} disruptions now`,
-  "maint.drain.stuck":
-    "These replicas can be moved, but no other server can run them. They wait until a server can.",
-  "maint.drain.stuck.localVolume": (claim: string, volume: string) =>
-    `uses ${claim}, a volume (${volume}) stored only on this machine`,
-  "maint.drain.stuck.nodeSelector":
-    "requires server labels that no other server taking new replicas has",
-  "maint.drain.clear":
-    "No PodDisruptionBudget, volume or required server label holds a replica on this server.",
+  "maint.drain.open": "Fill in the command without running it",
   "maint.lead.remove": (node: string) =>
-    `${node} is deleted from the cluster. Replicas still on it start again on other servers. A K3s or RKE2 control-plane server also leaves etcd.`,
-  "maint.remove.after":
-    "Before you reinstall that machine, run sudo zeatend uninstall on it. For a server that Zeatend did not add, use the distribution's uninstall script.",
+    `${node} leaves the cluster. The services still on it start again on other servers where they can.`,
+  "maint.remove.confirm": (node: string) => `I understand the effects. Remove ${node} anyway.`,
+  "maint.removed": "One step left",
+  "maint.removed.lead": (node: string) =>
+    `${node} has left the cluster. Uninstall Kubernetes on that machine, or it joins the cluster again when it restarts.`,
+  "maint.removed.unknown": (node: string) =>
+    `${node} has left the cluster. Uninstall Kubernetes on that machine the way it was installed, or it joins the cluster again when it restarts.`,
+  "maint.removed.zeatend": "If Zeatend set up the machine",
+  "maint.removed.distribution": "If you installed Kubernetes yourself",
+  "maint.removed.keeps": (node: string) => `The files in its volumes stay on ${node}.`,
+  "maint.removed.deletes":
+    "This also deletes the volumes on the machine. Copy what you need first.",
+  "maint.removed.done": "Done",
   "maint.warn.onlyNode": "This is the cluster's only server.",
   "maint.warn.lastControlPlane":
     "This is the last control-plane server. Without it, the cluster stops.",
   "maint.warn.fewControlPlanes": (n: number) =>
     `${n === 1 ? "1 control-plane server is" : `${n} control-plane servers are`} left after this. With fewer than three, one more failure stops the control plane.`,
   "maint.warn.podsLeft": (n: number) =>
-    `${n === 1 ? "1 replica still runs" : `${n} replicas still run`} here. Move them off first.`,
-  "maint.warn.localVolumes": (n: number) =>
-    `${n === 1 ? "1 replica uses a volume" : `${n} replicas use volumes`} stored only on this machine. They cannot start on another server, and the data stays here.`,
+    n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
+  "maint.warn.localVolumes": (services: string[]) =>
+    `The volumes of ${listEn(services)} are only on this machine. ${services.length === 1 ? "It" : "They"} cannot start on another server.`,
 
   // Projects
   "projects.title": "Projects",
@@ -588,16 +638,36 @@ export const en = {
   "projects.view": "View",
   "projects.viewGrid": "Cards",
   "projects.viewList": "List",
-  "projects.failing": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more failing` : `${first} failing`,
-  "projects.notReady": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more not ready` : `${first} not ready`,
-  "projects.rolling": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more deploying` : `${first} deploying`,
+  "projects.failing": (n: number, service?: string) =>
+    service
+      ? `${service} has a problem`
+      : n === 1
+        ? "1 service has a problem"
+        : `${n} services have problems`,
+  "projects.notReady": (n: number, service?: string) =>
+    service
+      ? `${service} is not ready`
+      : n === 1
+        ? "1 service is not ready"
+        : `${n} services are not ready`,
+  "projects.rolling": (n: number, service?: string) =>
+    `Deploying ${service ?? plural(n, "service", "services")}`,
+  "projects.running": "Running",
+  "projects.state": "Status",
+  "projects.lastChange": "Last change",
+  "projects.useOf": (what: string, used: string, whole: string, share: string) =>
+    `${what}: ${used} of ${whole}, ${share} of the cluster`,
+  "projects.ofCluster": (share: string) => `${share} of the cluster`,
+  "projects.sort": "Sort by",
+  "projects.order.attention": "Needs attention first",
+  "projects.order.changed": "Latest change first",
+  "projects.order.memory": "Most memory",
+  "projects.order.cpu": "Most CPU",
+  "projects.order.name": "Name",
   "projects.otherAbout":
     "Not projects in Zeabur yet. Turning one into a project does not change what runs in it.",
   "projects.columnName": "Name",
-  "projects.filter": "Filter projects",
+  "projects.filter": "Search projects or domains",
   "projects.noMatch": (query: string) => `No projects match “${query}”.`,
 
   // Project
@@ -622,7 +692,6 @@ export const en = {
   "project.events": "Events",
   "project.noServices": "No services yet",
   "project.ungrouped": "Ungrouped",
-  "project.healthyOf": (healthy: number, total: number) => `${healthy}/${total} healthy`,
   "project.deleting": "Deleting…",
   "deletion.goes": "Goes with the project",
   "deletion.addedLater": "Anything added after you opened this review is deleted too",
@@ -1000,32 +1069,66 @@ export const en = {
     "Logs are deleted with the build's replica, ten minutes after the build finishes.",
   "builds.noLogsYet": "This step has not started yet.",
   "builds.emptyLog": "Nothing logged.",
-  "overview.address": "Address",
-  "overview.openSite": "Open website",
-  "overview.whoReaches": "Who can reach it",
-  "overview.clusterOnly": "Only services in the cluster",
-  "overview.nobody": "Nothing connects to it",
+  "overview.status": "Status",
+  "overview.lastStopped": (ago: string) => `Last stopped ${ago}`,
+  "overview.waitingSince": (ago: string) => `Created ${ago}, not started yet`,
+  "overview.domainsFailed": "The domains could not be read",
+  "overview.restarted": (n: number) => (n === 1 ? "Restarted once." : `Restarted ${n} times.`),
+  "overview.why": "Why and what to do",
+  "overview.managed": (tool: string) => `Managed by ${tool}`,
+  "overview.seeAll": "See all",
+  "overview.updateImage": "Update image",
+  "overview.inCluster": "In the cluster",
+  "overview.updates": "Its state updates by itself",
+  "overview.seeConnection": "See connection details",
+  "overview.connection": "Connection details",
+  "overview.replicasReady": (ready: number, desired: number) =>
+    ready === desired
+      ? plural(ready, "replica ready", "replicas ready")
+      : `${ready} of ${desired} replicas ready`,
+  "overview.lastDeployment": "Last deployment",
+  "overview.lastLines": "Latest logs",
+  "overview.lastLinesFailed": "The logs could not be read.",
+  "overview.lastLinesNone": "It wrote nothing.",
+  "usage.see": "See usage",
+  "recent.title": "Recent history",
+  "recent.deployments": "Deployments",
+  "recent.deployed": "Deployed",
+  "recent.deploymentsFailed": "The deployments could not be read.",
+  "recent.deploymentsSince": (date: string) =>
+    `The cluster keeps deployments only from ${date} on.`,
+  "recent.noDeployments": (range: string) => `No deployments in the last ${range}`,
+  "recent.noReleases": "The cluster has no record of this service's deployments",
+  "recent.noSamples": (range: string) => `No measurements in the last ${range}`,
+  "recent.samplesSince": (time: string) => `Restarts, memory and CPU are recorded from ${time} on.`,
+  "recent.inAll": (n: number) => `${plural(n, "restart", "restarts")} in all`,
+  "recent.oomTimes": (n: number) => `${n} out of memory`,
+  "recent.latest": "Latest values",
+  "recent.now": "Now",
+  "recent.laneLabel": (what: string, range: string, value: string) =>
+    `${what} over the last ${range}, now ${value}`,
+  "recent.storeFailed": "The history of restarts, memory and CPU could not be read.",
+  "recent.lastStopOnly": "Only the last restart of each container is known.",
+  "recent.nothing": "No deployments or restarts yet",
+  "recent.wentBack":
+    "It went back to an earlier deployment. The cluster does not record when that happened.",
+  "recent.restarted": (pod: string) => `${pod} restarted`,
+  "recent.exitCode": (code: number) => `Exit code ${code}`,
+  "recent.usage": "Memory and CPU",
+  "recent.usageFailed": "The current use could not be read.",
   "overview.image": "Image",
   "explain.replicas":
     "How many copies of the program run at the same time. With two or more, the others keep serving when one fails.",
-  "explain.privateAddress":
-    "Other services in the cluster connect to this address. People outside can't open it.",
   "explain.cpu":
     "How much processor time the program uses. 1 core means one processor core that is always busy.",
   "explain.memory":
     "How much memory the program uses. When it needs more than its maximum, it is stopped and started again.",
-  "overview.source": "Source",
-  "overview.managedBy": "Managed by",
   "overview.createdBy": "Created by",
   "overview.documentation": "Documentation",
-  "overview.replicas": (ready: number, desired: number) => `Replicas ${ready}/${desired}`,
   "overview.replicaSettings": "Replica settings",
   "overview.someReady": (ready: number, desired: number) => `${ready} of ${desired} replicas ready`,
   "overview.warnings": "Warnings",
   "overview.recentWarnings": (n: number) => plural(n, "recent warning", "recent warnings"),
-  "overview.seeDeployments": "See deployments",
-  "verdict.trouble.unreachable": (domain: string) => `${domain} can't be reached`,
-  "verdict.reach.seeDetails": "See details",
   "uptime.title": (host: string) => `Uptime of ${host}`,
   "uptime.lead":
     "The cluster opens this domain every minute. A 2xx response, after redirects, counts as an answer.",
@@ -1762,6 +1865,51 @@ export const en = {
   "components.for.w": (n: number) => plural(n, "week", "weeks"),
   "components.for.y": (n: number) => plural(n, "year", "years"),
   "components.view": "View",
+  "crowdsec.works": "Attackers are blocked",
+  "crowdsec.works.why": (n: string) => `CrowdSec has checked ${n} visits since it last started.`,
+  "crowdsec.noVisits": "No visits to check yet",
+  "crowdsec.noVisits.why": "CrowdSec starts checking when someone opens one of your sites.",
+  "crowdsec.notAsked": "Blocking has not started yet",
+  "crowdsec.notAsked.why":
+    "Traefik gets the list of blocked addresses within a minute of starting.",
+  "crowdsec.recording": "Attackers are recorded, not blocked",
+  "crowdsec.recording.why": "Turn on Block attackers in the settings below to turn them away.",
+  "crowdsec.notReading": "New attacks may go unnoticed",
+  "crowdsec.notReading.why":
+    "CrowdSec's agent isn't running on every server that has Traefik, so the visits there go unchecked.",
+  "crowdsec.notBlocking": "Newly blocked addresses still get in",
+  "crowdsec.notBlocking.why": "Traefik isn't set up to ask CrowdSec whom to block.",
+  "crowdsec.notBlocking.since": (ago: string) =>
+    `Traefik last asked CrowdSec whom to block ${ago}. It should ask every minute.`,
+  "crowdsec.noDecisions": "New attackers aren't blocked",
+  "crowdsec.noDecisions.why": "The part of CrowdSec that decides whom to block isn't running.",
+  "crowdsec.unread": "Couldn't check whether CrowdSec works",
+  "crowdsec.unread.why": "CrowdSec didn't answer how many visits it has read.",
+  "crowdsec.blocked": "Blocked now",
+  "crowdsec.none": "No address is blocked right now.",
+  "crowdsec.noMatch": "No blocked address matches.",
+  "crowdsec.search": "Search addresses or reasons",
+  "crowdsec.more": "Only the newest are listed.",
+  "crowdsec.until": (time: string) => `Unblocked ${time}`,
+  "crowdsec.unblock": "Unblock",
+  "crowdsec.allowTitle": (address: string) => `Unblock ${address}`,
+  "crowdsec.allowWhy":
+    "It gets through within a minute, and CrowdSec won't block it for the time you choose.",
+  "crowdsec.allowFor": "Don't block it for",
+  "crowdsec.for.always": "Always",
+  "crowdsec.for.1": "1 day",
+  "crowdsec.for.30": "30 days",
+  "crowdsec.comment": "Note",
+  "crowdsec.commentHint": "Optional. For example, whose address it is.",
+  "crowdsec.allowed": (address: string) => `${address} gets through within a minute`,
+  "crowdsec.attacks": "Latest attacks",
+  "crowdsec.reasonNamed": (words: string, name: string) => `${words} (${name})`,
+  "crowdsec.reason.exploit": "Tried a known vulnerability",
+  "crowdsec.reason.passwords": "Tried many passwords",
+  "crowdsec.reason.attack": "Sent an attack in a request",
+  "crowdsec.reason.probing": "Scanned for pages that don't exist",
+  "crowdsec.reason.tool": "Used a known attack tool",
+  "crowdsec.reason.flood": "Sent too many requests",
   "components.users": "Used by",
   "components.usersUnread": "Couldn't read which services use it.",
   "components.usersUnknown": "Zeabur can't tell which services use it.",
@@ -3783,9 +3931,8 @@ export const en = {
   "db.reshape": (name: string) => `Change ${name}`,
   "db.tabs": "Database sections",
   "db.fact.engine": "Engine",
-  "db.fact.version": "Version",
+  "db.seeVolumes": (n: number): string => (n === 1 ? "See the volume" : "See the volumes"),
   "db.fact.storage": "Storage",
-  "db.fact.reserved": "Reserved",
   "db.fact.created": "Created",
   "db.fact.operator": "Operator says",
   "db.connect": "Connect",
@@ -3875,7 +4022,6 @@ export const en = {
   "s3.bucketCount": (count: number) => (count === 1 ? "1 bucket" : `${count} buckets`),
   "s3.delete": "Delete object storage",
   "s3.fact.parts": "Parts",
-  "s3.fact.buckets": "Buckets",
   "s3.endpoint": "Endpoint",
   "s3.region": "Region",
   "s3.accessKey": "Access key ID",
@@ -4041,7 +4187,13 @@ export const en = {
   "db.backup.none": "Not backed up",
   "db.backup.unknown":
     "Zeabur cannot tell how backups are set up, so it does not change them. The fields it could not read are listed above.",
-  "db.backup.last": "Last backup",
+  "db.backup.ended.succeeded": "Backup finished",
+  "db.backup.ended.partiallyFailed": "Backup finished with errors",
+  "db.backup.ended.failed": "Backup failed",
+  "db.backup.ended.running": "Backup running",
+  "db.backup.ended.unknown": "Backup not confirmed",
+  "db.backupsFailed": "The backups could not be read.",
+  "db.noBackupsIn": (range: string) => `No backups in the last ${range}`,
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",
   "db.backup.getBucket": "No S3 bucket yet? Get one from Cloudflare R2 or Backblaze B2",
@@ -4829,7 +4981,6 @@ export const en = {
     "Check the domain's DNS record and its certificate. The browser doesn't say which one failed.",
   "browserCheck.skipped": "Your browser can't check an http:// address from here.",
   "browserCheck.scope": "Checked from your own network, not from the whole internet.",
-  "browserCheck.again": "Check again",
   "trace.howToFix": "How to fix",
   "trace.showChecks": "Show connection checks",
   "trace.hop.ok": "Passed",
@@ -4839,13 +4990,11 @@ export const en = {
   "status.uncheckedHint":
     "No traffic check is set, so Running only means the container started, not that it can serve requests.",
   "status.addTrafficCheck": "Add a traffic check",
-  "rollout.title": "Rollout",
   "rollout.ready": (ready: number, desired: number) => `${ready} of ${desired} new replicas ready`,
   "rollout.older": (n: number) =>
     plural(n, "old replica still running", "old replicas still running"),
   "rollout.stuckLine": "Deployment stuck",
   "rollout.waitsLine": "The new release waits on this",
-  "rollout.rollingOut": (name: string) => `${name} is rolling out`,
   "trace.waiting": (name: string) => `Waiting for ${name} to be ready`,
   "trace.stopped": (name: string) => `${name} is scaled to 0`,
   "trace.noReplica": "No replica is ready",
@@ -5028,6 +5177,50 @@ export const en = {
     "Run a command from this service on a schedule, such as a nightly cleanup or a report.",
   "tasks.none": "No scheduled tasks",
   "tasks.noneHint": "Add one to run a command from this service at set times.",
+  "scaling.title": "More replicas at some hours",
+  "scaling.hint": "KEDA runs more replicas at the hours you set, and fewer at other times.",
+  "scaling.addHours": "Add hours",
+  "scaling.removeHours": (hours: string) => `Remove ${hours}`,
+  "scaling.days": "Days",
+  "scaling.days.daily": "Every day",
+  "scaling.days.weekdays": "Monday to Friday",
+  "scaling.days.weekend": "Saturday and Sunday",
+  "scaling.from": "From",
+  "scaling.to": "To",
+  "scaling.nextDay": "On the next day.",
+  "scaling.sameTime": "Choose an end that differs from the start.",
+  "scaling.badReplicas": "Enter a whole number from 1 to 1000.",
+  "scaling.badZone": "Enter a time zone such as Europe/Berlin.",
+  "scaling.otherwise": "Replicas at other times",
+  "scaling.otherwiseHint": "With 0, the service stops at other times.",
+  "scaling.maximum": "Most replicas",
+  "scaling.others": (triggers: string[]) =>
+    `The YAML of the ScaledObject has more: ${triggers.join("; ")}.`,
+  "scaling.badMaximum": (least: number) => `Enter a whole number from ${least} to 1000.`,
+  "scaling.hours": (
+    days: string,
+    from: string,
+    to: string,
+    nextDay: boolean,
+    zone: string,
+    replicas: number,
+  ) =>
+    `${days}, ${from} to ${to}${nextDay ? " the next day" : ""} (${zone}): ${plural(replicas, "replica", "replicas")}`,
+  "scaling.cron": (start: string, end: string, zone: string, replicas: number) =>
+    `From cron ${start} to ${end} (${zone}): ${plural(replicas, "replica", "replicas")}`,
+  "scaling.cpu": (percent: string) => `When CPU use is above ${percent}% of what is reserved`,
+  "scaling.memory": (percent: string) => `When memory use is above ${percent}% of what is reserved`,
+  "scaling.events": (source: string) => `On events from ${source}`,
+  "scaling.range": (least: string, most: string) =>
+    least === most ? `KEDA keeps it at ${least}.` : `KEDA keeps it between ${least} and ${most}.`,
+  "scaling.removed": (replicas: string) =>
+    `KEDA no longer changes the replicas. The service keeps ${replicas}.`,
+  "scaling.stopped": "0 for now. KEDA starts it at the hours or events in its settings.",
+  "scaling.state.pending": "KEDA has not checked this yet.",
+  "scaling.state.active": "KEDA adds replicas now.",
+  "scaling.state.idle": "Nothing asks for more replicas now.",
+  "scaling.state.paused": "KEDA is paused for this service.",
+  "scaling.failed": (reason: string) => `KEDA cannot use this: ${reason}`,
   "tasks.add": "Add scheduled task",
   "tasks.paused": "Paused",
   "tasks.badName": (max: number) =>
@@ -5063,6 +5256,22 @@ export const en = {
   "tasks.run.succeeded": "Succeeded",
   "tasks.run.failed": "Failed",
   "tasks.manual": "Started by hand",
+  "tasks.next": "Next run",
+  "tasks.last": "Last run",
+  "tasks.willNotRun": "It does not run on its own",
+  "tasks.ended.running": "still running",
+  "tasks.ended.succeeded": "succeeded",
+  "tasks.ended.failed": "failed",
+  "tasks.pause": "Pause schedule",
+  "tasks.resume": "Resume schedule",
+  "tasks.nextPaused": "None while it is paused",
+  "tasks.nextUnknown": "Not known",
+  "tasks.noneYet": "It has not run yet",
+  "tasks.took": (seconds: number) =>
+    seconds < 60 ? `took ${seconds}s` : `took ${Math.floor(seconds / 60)}m ${seconds % 60}s`,
+  "tasks.lastRuns": (n: number) => `Last ${n} runs`,
+  "tasks.kept": (succeeded: number, failed: number) =>
+    `The cluster keeps the last ${succeeded} successful and ${failed} failed runs of this task.`,
   "tasks.allRuns": (n: number) => `Show all ${n} runs`,
   "tasks.pauseTitle": (name: string) => `Pause ${name}`,
   "tasks.resumeTitle": (name: string) => `Resume ${name}`,
@@ -5743,6 +5952,9 @@ export const en = {
   "sentence.files.configMapReadOnly.fix": () => "Change them in the config file's editor.",
   "sentence.files.secretReadOnly": (p: P) => `These files come from secret ${p.object}.`,
   "sentence.files.secretReadOnly.fix": () => "Change them in the secret's editor.",
+  "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
+  "sentence.crowdsec.failed.fix": () =>
+    "Check that the Pods in the crowdsec project run, then try again.",
   "sentence.databases.exportFailed": (p: P) => `Couldn't start the dump: ${p.detail}`,
   "sentence.databases.exportFailed.fix": () =>
     "Check that the database is running, then try again.",

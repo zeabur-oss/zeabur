@@ -60,7 +60,7 @@ export function PageName({ project, renaming }: { project: string; renaming: Ren
     return <NameForm project={project} renaming={renaming} onClose={() => setEditing(false)} />
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <h1 className="min-w-0 truncate type-name" translate="no">
+      <h1 className="min-w-0 truncate type-name" title={title} translate="no">
         {title}
       </h1>
       {editable ? (

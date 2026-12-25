@@ -61,6 +61,7 @@ pub mod component_health;
 pub mod component_users;
 pub mod components;
 pub mod config_reload;
+pub mod crowdsec;
 pub(crate) mod disks;
 pub mod github_app;
 pub(crate) mod health;
@@ -70,8 +71,10 @@ pub(crate) mod memory_split;
 pub mod modules;
 pub mod node_health;
 pub mod node_manifest;
+pub mod node_services;
 pub mod node_shells;
 pub mod object_store;
+pub mod project_usage;
 pub mod restore_copy;
 pub mod s3;
 pub mod s3_destinations;
@@ -872,6 +875,11 @@ fn service_of(event: &Event, workloads: &Workloads) -> Option<ObjectReference> {
         "ReplicaSet" => owned("ReplicaSet")?,
         kind => (kind, name),
     };
+    workload_reference(kind, namespace, name)
+}
+
+/// The workload as a service with a page of its own; `None` for any other kind.
+fn workload_reference(kind: &str, namespace: &str, name: &str) -> Option<ObjectReference> {
     let api_version = match kind {
         "Deployment" | "StatefulSet" | "DaemonSet" => "apps/v1",
         "Job" | "CronJob" => "batch/v1",

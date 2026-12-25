@@ -9,7 +9,7 @@ import { toast } from "sonner"
 import { applyPlan } from "@/api/apply"
 import { toProblem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { refreshProject, refreshProjects } from "@/api/queries"
+import { projectChanged, refreshProjects } from "@/api/queries"
 import { failureOf } from "@/components/plan/describe"
 import { markCreated } from "@/lib/created"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
@@ -55,7 +55,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
     const { applied } = await applyPlan(project, ask.changes, plan, ask.via)
     const undo = confirmed.undo?.(applied)
     markCreated(ask.changes)
-    void refreshProject(project)
+    void projectChanged(project)
     // Adopting, letting go and the details change how the project list names it.
     if (ask.changes.some((c) => namespaceOps.has(c.op))) void refreshProjects()
     confirmed.onApplied?.()
@@ -82,7 +82,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
     const onPartial = confirmed.hooks?.onPartial
     if (problem.applied?.length && onPartial) {
       toast.dismiss(id)
-      void refreshProject(project)
+      void projectChanged(project)
       onPartial(
         problem,
         plan.objects.map((o) => o.target),
@@ -91,7 +91,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
     }
     if (replansOn(problem)) {
       toast.dismiss(id)
-      void refreshProject(project)
+      void projectChanged(project)
       confirmed.reopen(ask, confirmed.reviewed ?? { objects: [] })
       return
     }
@@ -109,7 +109,7 @@ async function takeBack(
   const id = toast.loading(t("plan.applying"), { description: title })
   try {
     await planAndApply(project, undo)
-    void refreshProject(project)
+    void projectChanged(project)
     toast.success(t("toast.undone"), { id, description: title })
   } catch (error) {
     fail(id, t, locale, error)
