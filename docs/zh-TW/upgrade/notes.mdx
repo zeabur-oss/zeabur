@@ -46,6 +46,29 @@ kubectl get schedules.k8up.io -A \
 kubectl -n <專案> get secret <Secret 名稱> -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
 ```
 
+#### 重新儲存 Velero 和 Zeabur Builder 的設定
+
+只有用 v0.3.5 或更早的版本，在**叢集** → **元件**安裝過 Velero 或 Zeabur Builder，之後又沒有更新過的叢集要做。這些版本存放設定的地方，v0.4.0 不再讀取。先檢查叢集裡還有沒有舊的設定：
+
+```sh
+kubectl -n kube-system get helmcharts.helm.cattle.io \
+  -o custom-columns='NAME:.metadata.name,OLD SETTINGS:.metadata.annotations.catalog\.zeabur\.com/inputs'
+```
+
+如果 `velero`、`zot` 或 `builder` 那一行顯示的不是 `<none>`：
+
+1. 如果目前是 v0.3.5 或更早的版本，先把 Zeabur 開源版升級到 v0.3.15。升級到這個版本時，Helm 不會更新 Zeabur Identity 的 CRD，所以執行 `helm upgrade` 之前要先套用：
+
+   ```sh
+   helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 --untar
+   kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+   ```
+
+2. 打開**叢集** → **元件**，在 Velero 的卡片上按**管理**；如果是 `zot` 或 `builder`，就在 Zeabur Builder 的卡片上按。確認設定後按**安裝**。
+3. 再執行一次最前面的檢查指令，這個元件會顯示 `<none>`。
+
+沒做這一步，下次更新 Velero 時可能會遺失存放位置的設定，也不再備份磁碟裡的檔案。
+
 ### 升級 Zeabur 開源版
 
 先照[升級 Zeabur 開源版](steps.mdx)完成升級，再做下面的步驟。
@@ -118,7 +141,13 @@ kubectl -n zeabur-identity delete grants.identity.zeabur.com <名稱>
 
 #### 刪除 v0.3 留下的物件
 
-刪除或停止一項東西時，現在只會移除 Zeabur 開源版為它建立的物件。v0.3 建立的物件裡，有兩種沒有記錄是誰建立的，所以會留下來：
+v0.3 建立的物件，有些會留在叢集裡。有下面這些物件的話，就刪除：
+
+- **伺服器終端機的 Namespace**：在 v0.3 打開過伺服器的終端機才會有，現在已經用不到：
+
+  ```sh
+  kubectl delete namespace zeabur-node-shell --ignore-not-found
+  ```
 
 - **磁碟備份的 PodConfig**：停止 v0.3 設定的磁碟備份之後，如果要重新設定，先刪除這個物件：
 

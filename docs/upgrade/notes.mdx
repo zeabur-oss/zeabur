@@ -46,6 +46,29 @@ Print each password and store it outside the cluster, for example in a password 
 kubectl -n <project> get secret <secret> -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
 ```
 
+#### Save the settings of Velero and Zeabur Builder again
+
+Only if you installed Velero or Zeabur Builder in **Cluster** → **Components** with v0.3.5 or earlier, and haven't updated it since. v0.4.0 no longer reads the place where those versions kept the settings. Check whether your cluster still has them:
+
+```sh
+kubectl -n kube-system get helmcharts.helm.cattle.io \
+  -o custom-columns='NAME:.metadata.name,OLD SETTINGS:.metadata.annotations.catalog\.zeabur\.com/inputs'
+```
+
+If `velero`, `zot` or `builder` shows anything other than `<none>`:
+
+1. If you run v0.3.5 or earlier, upgrade Zeabur OSS to v0.3.15 first. Helm doesn't update the CRDs of Zeabur Identity in that version, so apply them before `helm upgrade`:
+
+   ```sh
+   helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 --untar
+   kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+   ```
+
+2. Open **Cluster** → **Components** and select **Manage** on the card of Velero, or of Zeabur Builder for `zot` and `builder`. Check the settings, then select **Install**.
+3. Run the first command again. The component now shows `<none>`.
+
+Without this step, the next update of Velero can drop its storage location and stop backing up the files in volumes.
+
 ### Upgrade Zeabur OSS
 
 Upgrade Zeabur OSS first, as [Upgrade Zeabur OSS](steps.mdx) shows. Then do the steps below.
@@ -118,7 +141,13 @@ Only if you stopped the backups of a disk in v0.3 and set them up again, and the
 
 #### Delete what v0.3 leaves behind
 
-Deleting or stopping something now removes only what Zeabur OSS made for it. Two kinds of objects from v0.3 don't say who made them, so they stay behind:
+Some objects from v0.3 stay in the cluster. Delete the ones you have:
+
+- **The namespace of server terminals**, if you opened a server's terminal in v0.3. Nothing uses it now:
+
+  ```sh
+  kubectl delete namespace zeabur-node-shell --ignore-not-found
+  ```
 
 - **The PodConfig of a disk's backups.** After you stop the backups of a disk that you set up in v0.3, delete it before you set them up again:
 
