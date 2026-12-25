@@ -46,7 +46,7 @@ export function ClusterProblem({
       action={
         <span className="flex items-center gap-3 type-meta text-secondary">
           {since ? <Ago iso={since} /> : null}
-          <Place problem={problem} onServer={on === "server"} />
+          <Place problem={problem} on={on} />
         </span>
       }
     >
@@ -81,13 +81,17 @@ export function ClusterProblem({
 const DISK = new Set<Schemas.DiagnosisKind>(["nodeDiskFull", "nodeDiskPressure"])
 
 function Place({
-  problem: { diagnosis, nodes = [] },
-  onServer,
+  problem: { diagnosis, nodes = [], also = [] },
+  on,
 }: {
   problem: ListedProblem
-  onServer: boolean
+  on: "home" | "project" | "cluster" | "server"
 }) {
   const t = useT()
+  const names = nodes.map((node) => node.name)
+  const disks = on === "cluster" && DISK.has(diagnosis.kind)
+  // What else is wrong with the server is on its own page.
+  const servers = on !== "server" && !(disks && also.length === 0)
   if (diagnosis.remedy === "seeComponents")
     return (
       <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
@@ -103,8 +107,25 @@ function Place({
           </DocsLink>
         </span>
       ) : null}
-      {onServer ? null : <ServersLink names={nodes.map((node) => node.name)} />}
+      {disks ? <DisksLink names={names} /> : null}
+      {servers ? <ServersLink names={names} /> : null}
     </>
+  )
+}
+
+/** Opens the disks, those on the one server when it is one. */
+function DisksLink({ names }: { names: readonly string[] }) {
+  const t = useT()
+  const [name] = names
+  const server = names.length === 1 ? name : undefined
+  return (
+    <Link
+      to="/cluster/disks"
+      search={{ server }}
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+    >
+      {server === undefined ? t("data.disks") : t("disk.cluster.view", server)}
+    </Link>
   )
 }
 

@@ -425,8 +425,8 @@ export const serverZhCn = {
       : `${p.node ?? ""} 的磁盘已用 ${p.percent ?? ""}%。`,
   "sentence.diagnosis.nodeDiskFull.why": (p: P) =>
     p.severity === "fail"
-      ? "kubelet 即将停掉副本来腾出空间。"
-      : "到 90% 时 kubelet 会开始停掉副本来腾出空间。",
+      ? "集群即将停掉副本来腾出空间。"
+      : "到 90% 时，集群会开始停掉副本来腾出空间。",
   "sentence.diagnosis.nodeDiskFull.fix": () => "删除不需要的旧日志或卷，或扩大磁盘。",
   "sentence.nodeIssue.notReady": () => "尚未就绪",
   "sentence.nodeIssue.memoryPressure": () => "内存不足",

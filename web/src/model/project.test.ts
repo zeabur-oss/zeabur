@@ -8,10 +8,10 @@ import type { Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import {
   pausingOf,
-  buildCeiling,
   buildLimitProblem,
   buildLimitsChange,
-  isBuildQuantity,
+  buildNumber,
+  buildQuantity,
   projectMention,
   compareProjects,
   matchesProject,
@@ -304,23 +304,33 @@ describe("a project named in a sentence", () => {
 })
 
 describe("a project's build limits", () => {
-  test("a limit is a Kubernetes quantity above zero", () => {
-    for (const ok of ["2Gi", "512Mi", "1.5", "500m", "1e3", " 2G "])
-      expect(isBuildQuantity(ok)).toBe(true)
-    for (const bad of ["", "0", "0m", "-1", "2GB", "Gi", "two", "1 Gi", "1e"])
-      expect(isBuildQuantity(bad)).toBe(false)
+  test("a saved limit shows as GiB and cores, and is written as Kubernetes keeps it", () => {
+    expect(["1536Mi", "2Gi", "1G"].map((q) => buildNumber("buildMemory", q))).toEqual([
+      "1.5",
+      "2",
+      "0.931",
+    ])
+    expect(["500m", "2", "1.25"].map((q) => buildNumber("buildCpu", q))).toEqual([
+      "0.5",
+      "2",
+      "1.25",
+    ])
+    expect(["1.5", "2", "0.1"].map((n) => buildQuantity("buildMemory", n))).toEqual([
+      "1536Mi",
+      "2Gi",
+      "102Mi",
+    ])
+    expect(["0.5", "2"].map((n) => buildQuantity("buildCpu", n))).toEqual(["500m", "2"])
   })
 
-  test("a limit above the largest node is refused, one within it or unchecked is not", () => {
+  test("a number is above zero, and at most what the largest server has", () => {
     const node = { maxBuildMemoryBytes: 4 * 2 ** 30, maxBuildCpuMillicores: 2000 }
-    expect(buildLimitProblem("buildMemory", "8Gi", node)).toBe("tooLarge")
-    expect(buildLimitProblem("buildMemory", "4Gi", node)).toBeUndefined()
-    expect(buildLimitProblem("buildCpu", "2500m", node)).toBe("tooLarge")
-    expect(buildLimitProblem("buildCpu", "2", node)).toBeUndefined()
-    expect(buildLimitProblem("buildCpu", "lots", node)).toBe("invalid")
-    expect(buildLimitProblem("buildMemory", "", node)).toBeUndefined()
-    expect(buildLimitProblem("buildMemory", "64Gi", {})).toBeUndefined()
-    expect(buildCeiling(node)).toEqual({ buildMemory: "4Gi", buildCpu: "2" })
+    expect(buildLimitProblem("buildMemory", "8", node)).toBe("tooLarge")
+    expect(buildLimitProblem("buildMemory", "4", node)).toBeUndefined()
+    expect(buildLimitProblem("buildCpu", "2.5", node)).toBe("tooLarge")
+    expect(buildLimitProblem("buildMemory", "64", {})).toBeUndefined()
+    for (const bad of ["0", "-1", "2Gi", "two", ".", "0.0001"])
+      expect(buildLimitProblem("buildMemory", bad, node)).toBe("invalid")
   })
 
   test("an empty field is left out, so its annotation is removed", () => {
