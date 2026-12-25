@@ -1889,6 +1889,13 @@ fn state() -> State {
                     ),
                 ]),
             ),
+            (
+                "lab/pg-app".to_owned(),
+                BTreeMap::from([
+                    ("username".to_owned(), b"app".to_vec()),
+                    ("password".to_owned(), b"k7mQ/2vX".to_vec()),
+                ]),
+            ),
             ("shop/web-certs".to_owned(), demo_certificate()),
             ("shop/worker-certs".to_owned(), demo_certificate()),
             (
@@ -3646,21 +3653,22 @@ const METRICS_CLAIM: &str = "victoria-metrics";
 
 /// The disk series the sample store holds: each node's filesystem, the volume of each database an
 /// operator runs, and the volume of each StatefulSet pod (which this also mounts in the pod, from
-/// its claim `data-<pod>`). The small control plane's disk and shop's database volume are nearly
-/// full.
+/// its claim `<template>-<pod>`). The small control plane's disk and shop's database volume are
+/// nearly full.
 fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
     let mut series = Vec::new();
     for (namespace, objects) in objects.iter_mut() {
-        let sizes: BTreeMap<String, u64> = objects
+        let templates: BTreeMap<String, (String, u64)> = objects
             .stateful_sets
             .iter()
             .filter_map(|set| {
-                let size = set
+                let template = set
                     .spec
                     .as_ref()?
                     .volume_claim_templates
                     .as_ref()?
-                    .first()?
+                    .first()?;
+                let size = template
                     .spec
                     .as_ref()?
                     .resources
@@ -3670,7 +3678,10 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
                     .get("storage")?;
                 Some((
                     set.metadata.name.clone()?,
-                    zeabur_core::quantity::bytes(&size.0)?,
+                    (
+                        template.metadata.name.clone()?,
+                        zeabur_core::quantity::bytes(&size.0)?,
+                    ),
                 ))
             })
             .collect();
@@ -3684,12 +3695,12 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
             else {
                 continue;
             };
-            let Some(capacity) = sizes.get(&owner).copied() else {
+            let Some((template, capacity)) = templates.get(&owner).cloned() else {
                 continue;
             };
-            let claim = format!("data-{name}");
+            let claim = format!("{template}-{name}");
             spec.volumes = Some(vec![from(
-                json!({"name": "data", "persistentVolumeClaim": {"claimName": claim}}),
+                json!({"name": template, "persistentVolumeClaim": {"claimName": claim}}),
             )]);
             let percent: u64 = if namespace == "shop" && owner == "db" {
                 93

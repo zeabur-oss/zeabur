@@ -100,27 +100,34 @@ function serviceDisks({ project, storage, usage }: ProjectDisksSource, names: st
   return [...disks.values()]
 }
 
-function databaseDisk(
+/** The disk behind the claims an operator made for a database or an object store. */
+export function ownedDisk(
+  storage: ProjectStorage | undefined,
+  usage: readonly VolumeUsage[],
+  { claims, ...asked }: { claims: string[]; storageClass?: string | null; storage?: string | null },
+): Disk {
+  const stored = (listItems(storage?.claims) ?? []).filter((c) => claims.includes(c.claim))
+  const storageClass = classNamed(storage, asked.storageClass ?? stored[0]?.storageClass)
+  return {
+    claims,
+    storageClass,
+    unlimited: sharesServer(stored, storageClass),
+    size: asked.storage ?? undefined,
+    fill: databaseFill(usage, claims),
+    place: placeOf(stored, storageClass),
+  }
+}
+
+const databaseDisk = (
   { storage, usage }: ProjectDisksSource,
   database: Database,
   claims: string[],
-): ProjectDisk {
-  const stored = (listItems(storage?.claims) ?? []).filter((c) => claims.includes(c.claim))
-  const storageClass = classNamed(storage, database.storageClass ?? stored[0]?.storageClass)
-  return {
-    key: claims.join(),
-    kind: "database",
-    database,
-    disk: {
-      claims,
-      storageClass,
-      unlimited: sharesServer(stored, storageClass),
-      size: database.storage ?? undefined,
-      fill: databaseFill(usage, claims),
-      place: placeOf(stored, storageClass),
-    },
-  }
-}
+): ProjectDisk => ({
+  key: claims.join(),
+  kind: "database",
+  database,
+  disk: ownedDisk(storage, usage, { ...database, claims }),
+})
 
 function looseDisk(
   { storage, usage, complete }: ProjectDisksSource,

@@ -5,8 +5,10 @@
 mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
+    use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
+    use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{DynamicObject, ServedResource};
+    use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
     use crate::common::{app, planned_and_applied, send};
 
@@ -79,6 +81,74 @@ mod tests {
                 "policyRef": {"name": "files-cdn"}, "subjects": [{"kind": "S3Identity", "name": "files-cdn"}]})
             ),
         ])
+    }
+
+    /// A part of the store as its operator runs it: a StatefulSet, its pod, and the claim made
+    /// from its template.
+    fn part(container: &str) -> (StatefulSet, Pod, PersistentVolumeClaim) {
+        let set = format!("files-{container}");
+        let pod = format!("{set}-0");
+        let claim = format!("data-{pod}");
+        let owned = |name: &str, api: &str, kind: &str, owner: &str| {
+            json!({"name": name, "namespace": "lab", "uid": name, "ownerReferences": [
+                {"apiVersion": api, "kind": kind, "name": owner, "uid": owner,
+                 "controller": true}]})
+        };
+        let containers = json!([{"name": container}]);
+        let set = json!({
+            "metadata": owned(&set, API, "Seaweed", "files"),
+            "spec": {"selector": {}, "serviceName": set, "template": {
+                "spec": {"containers": containers}},
+                "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}
+        });
+        let mounts = json!([{"name": "data", "persistentVolumeClaim": {"claimName": claim}}]);
+        let pod = json!({
+            "metadata": owned(&pod, "apps/v1", "StatefulSet", &format!("files-{container}")),
+            "spec": {"containers": containers, "volumes": mounts}
+        });
+        let claim = json!({"metadata": {"name": claim, "namespace": "lab", "uid": claim}});
+        (
+            serde_json::from_value(set).unwrap(),
+            serde_json::from_value(pod).unwrap(),
+            serde_json::from_value(claim).unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_store_names_the_claims_that_hold_its_files() {
+        let cluster = store();
+        cluster.update(|state| {
+            state.dynamic[0].metadata.uid = Some("files".to_owned());
+            let (stateful_sets, pods, persistent_volume_claims) =
+                ["volume", "filer"].map(part).into_iter().collect();
+            state.objects.insert(
+                "lab".to_owned(),
+                NamespaceObjects {
+                    namespace: "lab".to_owned(),
+                    stateful_sets,
+                    pods,
+                    persistent_volume_claims,
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let (status, found) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/lab/object-storage",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let store = &found["items"][0];
+        let pods: Vec<_> = store["pods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| &p["name"])
+            .collect();
+        assert_eq!(pods, ["files-filer-0", "files-volume-0"]);
+        assert_eq!(store["claims"], json!(["data-files-volume-0"]));
     }
 
     async fn keys(app: &axum::Router) -> Vec<Value> {

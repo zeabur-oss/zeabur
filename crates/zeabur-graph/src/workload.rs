@@ -405,7 +405,7 @@ pub fn stalled(snapshot: &Snapshot, workload: Workload<'_>) -> bool {
             snapshot
                 .pods
                 .iter()
-                .filter(|pod| crate::pods::belongs(snapshot, workload, &pod.metadata))
+                .filter(|pod| crate::pods::controls(workload, &pod.metadata))
                 .any(|pod| readiness::unready_past_deadline(pod, now))
         }),
         Workload::Job(_) | Workload::CronJob(_) => false,

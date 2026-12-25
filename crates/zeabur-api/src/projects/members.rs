@@ -100,6 +100,24 @@ impl Members {
         (pods, claims)
     }
 
+    /// Those of `claims` that a pod with a container called `container` mounts.
+    pub(crate) fn mounted_with(&self, claims: Vec<String>, container: &str) -> Vec<String> {
+        let mounted: BTreeSet<&str> = self
+            .snapshot
+            .pods
+            .iter()
+            .filter_map(|pod| pod.spec.as_ref())
+            .filter(|spec| spec.containers.iter().any(|c| c.name == container))
+            .flat_map(|spec| spec.volumes.iter().flatten())
+            .filter_map(|volume| volume.persistent_volume_claim.as_ref())
+            .map(|claim| claim.claim_name.as_str())
+            .collect();
+        claims
+            .into_iter()
+            .filter(|claim| mounted.contains(claim.as_str()))
+            .collect()
+    }
+
     /// The pod called `name`, when one was read.
     pub(crate) fn pod(&self, name: &str) -> Option<&Pod> {
         self.snapshot

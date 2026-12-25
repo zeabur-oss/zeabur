@@ -694,13 +694,13 @@ pub fn of_workload(
     } else {
         sources.history.of(workload, &sources.snapshot.pods)?
     };
+    let mine = zeabur_graph::pods_of(sources.snapshot, workload);
     let pods: Vec<&Pod> = sources
         .snapshot
         .pods
         .iter()
         .filter(|p| {
-            zeabur_graph::pods_of(sources.snapshot, workload)
-                .iter()
+            mine.iter()
                 .any(|s| Some(s.name.as_str()) == p.metadata.name.as_deref())
         })
         .collect();

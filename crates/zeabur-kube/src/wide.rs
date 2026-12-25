@@ -56,20 +56,10 @@ struct PageMeta {
 }
 
 /// Reads `path` (a collection) page by page until the end or until `limit` items; `true` when
-/// the limit stopped it. `deadline` bounds each page request, not the whole list, so a large
-/// cluster whose pages keep arriving is read to the end.
-pub(crate) async fn paged<T: DeserializeOwned>(
-    client: &kube::Client,
-    path: &str,
-    fields: Option<&str>,
-    limit: usize,
-    deadline: std::time::Duration,
-) -> Result<(Vec<T>, bool), ClusterError> {
-    paged_as(client, path, fields, limit, deadline, |item: T| item).await
-}
-
-/// [`paged`], each item reduced by `keep` before the next page is read.
-async fn paged_as<T: DeserializeOwned, K>(
+/// the limit stopped it. Each item is reduced by `keep` before the next page is read. `deadline`
+/// bounds each page request, not the whole list, so a large cluster whose pages keep arriving is
+/// read to the end.
+pub(crate) async fn paged<T: DeserializeOwned, K>(
     client: &kube::Client,
     path: &str,
     fields: Option<&str>,
@@ -313,18 +303,16 @@ pub(crate) async fn cluster_pods(
     limit: usize,
     deadline: std::time::Duration,
 ) -> Result<ClusterPods, ClusterError> {
-    let (pods, truncated) = paged::<RawPod>(
+    let (pods, truncated) = paged::<RawPod, _>(
         client,
         "/api/v1/pods",
         Some("status.phase!=Succeeded,status.phase!=Failed"),
         limit,
         deadline,
+        ClusterPod::from,
     )
     .await?;
-    Ok(ClusterPods {
-        pods: pods.into_iter().map(ClusterPod::from).collect(),
-        truncated,
-    })
+    Ok(ClusterPods { pods, truncated })
 }
 
 /// Reduces an item of a list of `resource`, with its `fields` other than the metadata, as soon as
@@ -374,7 +362,7 @@ pub(crate) async fn cluster_workloads(
     deadline: std::time::Duration,
 ) -> Result<Option<ClusterWorkloads>, ClusterError> {
     let path = format!("/apis/{}/{}", resource.api_version(), resource.resource);
-    let read = paged_as(client, &path, None, limit, deadline, |o: DynamicObject| {
+    let read = paged(client, &path, None, limit, deadline, |o: DynamicObject| {
         cluster_workload(resource, o.metadata, &o.data)
     });
     match read.await {
@@ -402,7 +390,7 @@ pub(crate) async fn list_each(
     }
     let path = crate::objects::list_path(client, resource, namespace);
     let mut failed = None;
-    let read = paged_as(
+    let read = paged(
         client,
         &path,
         None,
@@ -422,17 +410,22 @@ pub(crate) async fn list_each(
     }
 }
 
+/// The events, without `managedFields`, which nothing reads.
 pub(crate) async fn cluster_events(
     client: &kube::Client,
     limit: usize,
     deadline: std::time::Duration,
 ) -> Result<ClusterEvents, ClusterError> {
-    let (events, truncated) = paged::<Event>(
+    let (events, truncated) = paged(
         client,
         "/apis/events.k8s.io/v1/events",
         None,
         limit,
         deadline,
+        |mut event: Event| {
+            event.metadata.managed_fields = None;
+            event
+        },
     )
     .await?;
     Ok(ClusterEvents { events, truncated })

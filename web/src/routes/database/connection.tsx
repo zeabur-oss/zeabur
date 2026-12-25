@@ -1,88 +1,188 @@
-// Everything a service or a person needs to connect to a database.
+// A database's Connection tab: the services that use it, and how to reach it.
 import { CopyButton } from "@/components/bits"
-import { ConnectServices } from "@/components/connect"
-import { FactValue, OverviewFact } from "@/components/overview-card"
-import { Mono } from "@/components/reveal"
+import {
+  CodeLine,
+  ConnectedServices,
+  ConnectionDetails,
+  Detail,
+  Details,
+  FromComputer,
+  Plain,
+  SecretLine,
+  SecretValue,
+  Step,
+  WithSecret,
+} from "@/components/connection"
+import { GroupRow } from "@/components/group"
+import { Problem } from "@/components/problem"
+import { useReveal } from "@/components/reveal"
+import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
-import type { Database } from "@/model/databases"
-import { Outside } from "@/routes/database/outside"
-import { Group } from "@/components/group"
-import { Drawer } from "@zeabur-oss/design-system/components/drawer"
+import {
+  connectionUri,
+  operatorName,
+  outside,
+  withoutPassword,
+  type Database,
+} from "@/model/databases"
 
-export function ConnectionDrawer({
-  project,
-  database,
-  username,
-  uri,
-  onClose,
-}: {
-  project: string
-  database: Database
-  /** Unset while only its Secret names it. */
-  username?: string
-  /** With the password once the person asked for it. */
-  uri: string
-  onClose: () => void
-}) {
-  const t = useT()
-  const c = database.connection
-  const inSecret = c.usernameKey ? t("db.inSecret", c.secretName) : undefined
-  const name = c.database ?? undefined
+export function DatabaseConnection({ project, database }: { project: string; database: Database }) {
+  const reveal = useReveal(project, database.connection.secretName)
+  // Another operator's database can keep its sign-in where Zeabur does not look.
+  const known = database.connection.secretName !== "" || withoutPassword(database)
   return (
-    <Drawer
-      open
-      onOpenChange={(open) => (open ? undefined : onClose())}
-      title={t("overview.connection")}
-      closeLabel={t("common.close")}
-    >
-      <div className="flex flex-col gap-5">
-        <Group id="db-connection" title={t("overview.inCluster")}>
-          <dl className="divide-y divide-main">
-            <Detail label={t("db.host")} value={c.host} />
-            <Detail label={t("db.port")} value={String(c.port)} />
-            <Detail label={t("db.username")} value={username} instead={inSecret} />
-            <Detail
-              label={t("db.database")}
-              value={name}
-              instead={database.engine === "mysql" ? t("db.noDatabase") : undefined}
-            />
-            <Detail label={t("db.uri")} value={uri} />
-          </dl>
-        </Group>
-        <Group id="db-services" title={t("db.connect")}>
-          <div className="p-4">
-            <ConnectServices project={project} database={database} />
-          </div>
-        </Group>
-        <Outside project={project} database={database} />
-      </div>
-    </Drawer>
+    <div className="flex flex-col gap-5">
+      <ConnectedServices project={project} database={database} />
+      <ConnectionDetails
+        cluster={<InCluster database={database} reveal={reveal} known={known} />}
+        computer={
+          known ? <Computer project={project} database={database} reveal={reveal} /> : undefined
+        }
+      />
+      {reveal.secret?.problem ? (
+        <Problem problem={reveal.secret.problem} what={database.connection.secretName} />
+      ) : null}
+    </div>
   )
 }
 
-function Detail({
-  label,
-  value,
-  instead,
+type Reveal = ReturnType<typeof useReveal>
+
+type Values = NonNullable<Reveal["secret"]>["values"]
+
+/** The database with the user name its Secret holds, once that is read. */
+const signedIn = (database: Database, values: Values): Database => {
+  const c = database.connection
+  const username = c.username ?? values?.[c.usernameKey ?? ""]?.value
+  return { ...database, connection: { ...c, username } }
+}
+
+const passwordIn = (database: Database, values: Values) =>
+  values?.[database.connection.passwordKey]?.value
+
+function InCluster({
+  database,
+  reveal,
+  known,
 }: {
-  label: string
-  value?: string
-  /** Said while there is no value; without it the row is left out. */
-  instead?: string
+  database: Database
+  reveal: Reveal
+  known: boolean
 }) {
-  if (!value && !instead) return null
+  const t = useT()
+  const c = database.connection
+  const open = withoutPassword(database)
+  const uri = (values?: Values) =>
+    connectionUri(signedIn(database, values), passwordIn(database, values))
+  const { username } = signedIn(database, reveal.secret?.values).connection
   return (
-    <OverviewFact label={label} wide>
-      <FactValue>
-        {value ? (
-          <>
-            <Mono text={value} />
-            <CopyButton value={value} of={label} />
-          </>
+    <>
+      {open ? (
+        <div className="border-b border-main">
+          <GroupRow
+            lead={<StatusDot health="warn" />}
+            title={t("db.noPassword")}
+            sub={t("db.noPasswordHint")}
+          />
+        </div>
+      ) : null}
+      <Details>
+        {open ? <Plain label={t("db.uri")} value={uri()} /> : null}
+        {known && !open ? <WithSecret label={t("db.uri")} reveal={reveal} text={uri} /> : null}
+        <Plain label={t("db.host")} value={c.host} />
+        <Plain label={t("db.port")} value={String(c.port)} />
+        {known ? (
+          <SignIn database={database} username={username} reveal={reveal} />
         ) : (
-          <span className="text-secondary">{instead}</span>
+          <Detail label={t("db.credentials")} mono={false}>
+            {t(
+              "db.credentialsIn",
+              operatorName({ module: database.provider, engine: database.engine }),
+            )}
+          </Detail>
         )}
-      </FactValue>
-    </OverviewFact>
+      </Details>
+    </>
+  )
+}
+
+/** The database, the user and the password. */
+function SignIn({
+  database,
+  username,
+  reveal,
+}: {
+  database: Database
+  username?: string | null
+  reveal: Reveal
+}) {
+  const t = useT()
+  const c = database.connection
+  if (withoutPassword(database)) return null
+  return (
+    <>
+      {c.database ? <Plain label={t("db.database")} value={c.database} /> : null}
+      {!c.database && database.engine === "mysql" ? (
+        <Detail label={t("db.database")} mono={false}>
+          {t("db.noDatabase")}
+        </Detail>
+      ) : null}
+      {username ? <Plain label={t("db.username")} value={username} /> : null}
+      {!username && c.usernameKey ? (
+        <Detail label={t("db.username")} mono={false}>
+          {t("db.inSecret", c.secretName)}
+        </Detail>
+      ) : null}
+      <SecretValue
+        label={t("db.password")}
+        reveal={reveal}
+        text={(values) => passwordIn(database, values) ?? "<password>"}
+      />
+    </>
+  )
+}
+
+/** `kubectl port-forward`, then the connection string on the local port; for a person who may not
+ * read Secrets here, also the commands that read the sign-in. */
+function Computer({
+  project,
+  database,
+  reveal,
+}: {
+  project: string
+  database: Database
+  reveal: Reveal
+}) {
+  const t = useT()
+  const steps = outside(project, database)
+  const reads = reveal.revealGate.open ? [] : steps.reads
+  const uri = (values?: Values) => {
+    const { username } = signedIn(database, values).connection
+    const password = passwordIn(database, values)
+    return steps.uri
+      .replace("<username>", username ? encodeURIComponent(username) : "<username>")
+      .replace("<password>", password ? encodeURIComponent(password) : "<password>")
+  }
+  return (
+    <FromComputer project={project} forward={steps.forward}>
+      {reads.map((read, i) => {
+        const title = t(read.label === "username" ? "db.outside.username" : "db.outside.password")
+        return (
+          <Step key={read.label} n={i + 2} title={title}>
+            <CodeLine
+              text={read.command}
+              actions={<CopyButton value={read.command} of={title} />}
+            />
+          </Step>
+        )
+      })}
+      <Step n={reads.length + 2} title={t("connection.pasteUri")}>
+        {withoutPassword(database) ? (
+          <CodeLine text={uri()} actions={<CopyButton value={uri()} of={t("db.uri")} />} />
+        ) : (
+          <SecretLine label={t("db.uri")} reveal={reveal} text={uri} />
+        )}
+      </Step>
+    </FromComputer>
   )
 }
