@@ -1295,7 +1295,7 @@ pub async fn upload<E: std::fmt::Display + Send>(
         mut input,
         output,
         error,
-        exit,
+        mut exit,
     } = open(target, &command).await?;
     let modified = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1333,9 +1333,18 @@ pub async fn upload<E: std::fmt::Display + Send>(
         drop(input);
         Ok(())
     };
-    let (written, _, stderr) = tokio::join!(write, read_error(output), read_error(error));
+    let sending = async {
+        tokio::select! {
+            biased;
+            written = write => (exit.await, written),
+            // Nobody reads the input now, so a write would wait forever. `tar` exits with 0 only
+            // after it has read the whole file.
+            status = &mut exit => (status, Ok(())),
+        }
+    };
+    let ((status, written), _, stderr) =
+        tokio::join!(sending, read_error(output), read_error(error));
     // A missing tar or a failed unpack says more than the broken pipe it leaves the writer.
-    let status = exit.await;
     match status {
         ExitStatus::CommandNotFound => Err(not_found(&command)),
         ExitStatus::Exited(0) => written,

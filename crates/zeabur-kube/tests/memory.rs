@@ -189,12 +189,65 @@ mod tests {
         let cluster = with_pod(|s| {
             s.stream_error.insert("shop/web".to_owned(), long_error());
         });
-        let body = Box::pin(futures_util::stream::iter([Ok::<_, FileError>(
-            b"b".to_vec(),
-        )]));
+        assert!(denied(upload(&cluster, 1, vec![Ok(vec![0])]).await));
+    }
+
+    /// Uploads `chunks`, announced as `size` bytes, as `/data/b.bin`.
+    async fn upload(
+        cluster: &MemoryCluster,
+        size: usize,
+        chunks: Vec<Result<Vec<u8>, &str>>,
+    ) -> Result<(), FileError> {
+        let body = Box::pin(futures_util::stream::iter(chunks));
         let folder = path("/data");
-        let uploaded = soon(files::upload(web(&cluster), &folder, "b.txt", 1, body)).await;
-        assert!(denied(uploaded));
+        soon(files::upload(
+            web(cluster),
+            &folder,
+            "b.bin",
+            size as u64,
+            body,
+        ))
+        .await
+    }
+
+    #[tokio::test]
+    async fn an_upload_whose_command_ends_early_is_refused_with_its_error() {
+        let cluster = with_pod(|s| {
+            let error = b"tar: b.bin: Cannot open: Read-only file system\n".to_vec();
+            s.stream_error.insert("shop/web".to_owned(), error);
+        });
+        let uploaded = upload(&cluster, 1 << 20, vec![Ok(vec![0; 1 << 20])]).await;
+        assert!(
+            matches!(
+                uploaded,
+                Err(FileError::Failed {
+                    failure: Failure::ReadOnly,
+                    ..
+                })
+            ),
+            "{uploaded:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_upload_whose_command_succeeds_before_the_last_bytes_are_written_is_done() {
+        let cluster = with_pod(|s| {
+            s.stream_output.insert("shop/web".to_owned(), Vec::new());
+        });
+        let uploaded = upload(&cluster, 1 << 20, vec![Ok(vec![0; 1 << 20])]).await;
+        assert!(uploaded.is_ok(), "{uploaded:?}");
+    }
+
+    #[tokio::test]
+    async fn an_upload_with_a_wrong_or_broken_body_ends_with_an_error() {
+        for (size, chunks) in [
+            (200_000, vec![Ok(vec![0; 100_000])]),
+            (100_000, vec![Ok(vec![0; 100_000]), Ok(vec![0; 100_000])]),
+            (200_000, vec![Ok(vec![0; 100_000]), Err("reset")]),
+        ] {
+            let uploaded = upload(&with_pod(|_| {}), size, chunks).await;
+            assert!(uploaded.is_err(), "{size}");
+        }
     }
 
     #[tokio::test]

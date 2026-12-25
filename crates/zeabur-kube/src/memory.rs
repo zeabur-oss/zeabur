@@ -1271,7 +1271,8 @@ impl Cluster for MemoryCluster {
     }
 
     /// Runs one of [`crate::files`]' commands on the pod's [`State::files`] once standard input
-    /// has ended; refused as `exec` is, and not found in a container of a pod of
+    /// has ended. One whose output a test sets, or that is not found, ends without reading it.
+    /// Refused as `exec` is, and not found in a container of a pod of
     /// [`State::without_shell`] that is not an ephemeral container.
     fn stream<'a>(
         &'a self,
@@ -1309,8 +1310,8 @@ impl Cluster for MemoryCluster {
                 drop(state);
                 has_tools
             };
-            let (input, mut process_input) = tokio::io::duplex(64 * 1024);
             // kube's pipes: unlike a duplex, one whose reader is gone still blocks when it is full.
+            let (mut process_input, input) = tokio::io::simplex(64 * 1024);
             let (output, mut process_output) = tokio::io::simplex(64 * 1024);
             let (error, mut process_error) = tokio::io::simplex(64 * 1024);
             let (mut exited, exit) = tokio::sync::oneshot::channel();
@@ -1318,8 +1319,6 @@ impl Cluster for MemoryCluster {
             let command = command.to_vec();
             tokio::spawn(async move {
                 let process = async {
-                    let mut stdin = Vec::new();
-                    let _read = process_input.read_to_end(&mut stdin).await;
                     let line = format!("{key} {}", command.join(" "));
                     let set = |streams: &BTreeMap<String, Vec<u8>>| {
                         streams.get(&line).or_else(|| streams.get(&key)).cloned()
@@ -1333,6 +1332,8 @@ impl Cluster for MemoryCluster {
                         let _out = process_output.write_all(&out.unwrap_or_default()).await;
                         status
                     } else if found {
+                        let mut stdin = Vec::new();
+                        let _read = process_input.read_to_end(&mut stdin).await;
                         // Under one lock, so that commands at the same time see each other's
                         // writes.
                         let (status, out, err) = state.lock().map_or_else(
@@ -1358,7 +1359,7 @@ impl Cluster for MemoryCluster {
                 }
             });
             Ok(ExecStream {
-                input: Box::pin(input),
+                input: Box::pin(crate::adapter::Stdin(input)),
                 output: Box::pin(output),
                 error: Box::pin(error),
                 exit: Box::pin(async move {
