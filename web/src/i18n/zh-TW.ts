@@ -1981,7 +1981,6 @@ export const zhTW: Messages = {
   "projectSettings.tooLong": (max) => `縮短到 ${max} 個字元以內。`,
   "projectSettings.readOnly": "可以檢視，但無法變更。",
   "projectSettings.getAccess": "如何取得權限",
-  "projectSettings.system": "這是 Kubernetes 留給自身元件的 Namespace，不能當作專案。",
   "apiTokens.title": "API 權杖",
   "apiTokens.about":
     "腳本和 CI 可以用 API 權杖呼叫 Kubernetes API，與成員一樣在各專案有角色。每個權杖都會到期。",
@@ -2064,7 +2063,6 @@ export const zhTW: Messages = {
   "projectSettings.namespace": "Namespace",
   "projectSettings.namespaceHint": "使用 kubectl 時需要，建立後無法變更",
   "projectSettings.stop": "停用專案",
-  "projectSettings.shown": "顯示為專案",
   "projectSettings.buildTooLarge": (max) => `最大的伺服器只有 ${max}`,
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "請填大於 0 的數字",
@@ -2088,6 +2086,7 @@ export const zhTW: Messages = {
   "projectSettings.restartAll": "重新啟動所有服務",
   "projectSettings.remove": "從 Zeabur 移除",
   "projectSettings.removeHint": "服務會繼續執行，只是不再顯示在這裡",
+  "projectSettings.removeSystemHint": "這裡是系統元件，不能當作專案。移除後，元件會繼續執行",
   "projectSettings.removeAction": "移除",
   "projectSettings.delete": "刪除專案",
   "projectSettings.deleteHint": "永久刪除所有服務、磁碟和設定",

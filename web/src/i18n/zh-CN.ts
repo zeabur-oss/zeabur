@@ -1977,7 +1977,6 @@ export const zhCN: Messages = {
   "projectSettings.tooLong": (max) => `缩短到 ${max} 个字符以内。`,
   "projectSettings.readOnly": "可以查看，但无法更改。",
   "projectSettings.getAccess": "如何获得权限",
-  "projectSettings.system": "这是 Kubernetes 留给自身组件的 Namespace，不能作为项目。",
   "apiTokens.title": "API 令牌",
   "apiTokens.about":
     "脚本和 CI 可以用 API 令牌调用 Kubernetes API，和成员一样在各项目有角色。每个令牌都会过期。",
@@ -2060,7 +2059,6 @@ export const zhCN: Messages = {
   "projectSettings.namespace": "Namespace",
   "projectSettings.namespaceHint": "使用 kubectl 时需要，创建后无法更改",
   "projectSettings.stop": "停用项目",
-  "projectSettings.shown": "显示为项目",
   "projectSettings.buildTooLarge": (max) => `最大的服务器只有 ${max}`,
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "请填写大于 0 的数字",
@@ -2084,6 +2082,7 @@ export const zhCN: Messages = {
   "projectSettings.restartAll": "重启所有服务",
   "projectSettings.remove": "从 Zeabur 移除",
   "projectSettings.removeHint": "服务会继续运行，只是不再显示在这里",
+  "projectSettings.removeSystemHint": "这里是系统组件，不能作为项目。移除后，组件会继续运行",
   "projectSettings.removeAction": "移除",
   "projectSettings.delete": "删除项目",
   "projectSettings.deleteHint": "永久删除所有服务、磁盘和设置",

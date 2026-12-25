@@ -72,11 +72,8 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
           {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
         </EditRow>
         <NamespaceRow name={project} />
-        {namespace.system ? (
-          <GroupRow title={t("projectSettings.shown")} sub={t("projectSettings.system")} />
-        ) : null}
       </SettingsGroup>
-      {namespace.system || namespace.deleting ? null : <StopProject project={project} />}
+      {namespace.deleting ? null : <StopProject project={project} system={namespace.system} />}
     </>
   )
 }

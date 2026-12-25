@@ -11,16 +11,22 @@ import { pausingOf } from "@/model/project"
 import { GroupRow } from "@/components/group"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
-/** Pausing, removing and deleting the project. Each says what stops and what stays first. */
-export function StopProject({ project }: { project: string }) {
+/**
+ * Pausing, removing and deleting the project. Each says what stops and what stays first. A
+ * namespace of system components can only be removed.
+ */
+export function StopProject({ project, system }: { project: string; system: boolean }) {
   const t = useT()
   return (
     <SettingsGroup title={t("projectSettings.stop")}>
-      <PauseRow project={project} />
-      <GroupRow title={t("projectSettings.remove")} sub={t("projectSettings.removeHint")}>
+      {system ? null : <PauseRow project={project} />}
+      <GroupRow
+        title={t("projectSettings.remove")}
+        sub={t(system ? "projectSettings.removeSystemHint" : "projectSettings.removeHint")}
+      >
         <AdoptButton namespace={project} adopted label={t("projectSettings.removeAction")} />
       </GroupRow>
-      <DeleteRow project={project} />
+      {system ? null : <DeleteRow project={project} />}
     </SettingsGroup>
   )
 }

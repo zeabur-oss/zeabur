@@ -2159,8 +2159,6 @@ export const en = {
   "projectSettings.tooLong": (max: number) => `Use at most ${max} characters.`,
   "projectSettings.readOnly": "You can see these but not change them.",
   "projectSettings.getAccess": "How to get access",
-  "projectSettings.system":
-    "Kubernetes keeps this namespace for its own components, so it can't be a project.",
   "apiTokens.title": "API tokens",
   "apiTokens.about":
     "Scripts and CI use an API token to call the Kubernetes API, with roles in projects like a member's. Every token expires.",
@@ -2247,7 +2245,6 @@ export const en = {
   "projectSettings.namespace": "Namespace",
   "projectSettings.namespaceHint": "Needed for kubectl. It can't be changed.",
   "projectSettings.stop": "Stop using the project",
-  "projectSettings.shown": "Shown as a project",
   "projectSettings.buildTooLarge": (max: string) => `The largest server only has ${max}`,
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
@@ -2272,6 +2269,8 @@ export const en = {
   "projectSettings.restartAll": "Restart all services",
   "projectSettings.remove": "Remove from Zeabur",
   "projectSettings.removeHint": "Services keep running. They just stop showing here.",
+  "projectSettings.removeSystemHint":
+    "It holds system components, so it can't be a project. They keep running.",
   "projectSettings.removeAction": "Remove",
   "projectSettings.delete": "Delete project",
   "projectSettings.deleteHint": "Deletes every service, volume and setting for good",

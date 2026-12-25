@@ -86,8 +86,10 @@ pub static BUILTIN: [&dyn Rule; 22] = [
 ];
 
 /// Every finding of `rules` in `input`, and the gaps the modules `found` from their own reads:
-/// warnings first, then by rule, subject and service. A Job that another object controls has none:
-/// its settings are those of that object, such as the `CronJob` of a run.
+/// warnings first, then by rule, subject and service.
+///
+/// A Job that another object controls has none: its settings are those of that object, such as the
+/// `CronJob` of a run.
 #[must_use]
 pub fn evaluate(rules: &[&dyn Rule], input: &Input<'_>, found: Vec<Gap>) -> Vec<Gap> {
     let services = input.project.services.iter();
@@ -169,9 +171,10 @@ const MIB: u64 = 1 << 20;
 const MEMORY_STEP: u64 = 64;
 
 /// Rests the memory that [`ResourceLimits`] suggests on what the containers use: room for twice
-/// that as the limit, and the use as the request. A value the container sets stays, and a
-/// [`starting`] value is the least. `used` gives the bytes a container of a workload uses now,
-/// when it is measured.
+/// that as the limit, and the use as the request.
+///
+/// A value the container sets stays, and a [`starting`] value is the least. `used` gives the bytes
+/// a container of a workload uses now, when it is measured.
 pub fn suggest_memory_by_use(gaps: &mut [Gap], used: impl Fn(&WorkloadRef, &str) -> Option<u64>) {
     let suggested = |used: u64, start: &str| {
         let steps = used.div_ceil(MEMORY_STEP * MIB);
