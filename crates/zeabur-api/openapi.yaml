@@ -21649,6 +21649,7 @@ components:
       - type: object
         required:
         - id
+        - inProgress
         - errors
         - extensions
         properties:
@@ -21665,6 +21666,12 @@ components:
           id:
             type: string
             description: "`projects/<name>`."
+          inProgress:
+            type: boolean
+            description: |-
+              Something in it is on its way: a service rolls out, a replica that should run is not up, a
+              build runs, or its new image is about to reach its service. A client reads the project
+              again soon, and only then on a timer.
       description: |-
         A project: its services, the resources they use and how they relate, read as the person.
 

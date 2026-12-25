@@ -55,23 +55,19 @@ export function Backups({
   const t = useT()
   const read = useBackupRows(project, data, unreadable)
   const [opened, setOpened] = useState<Opened>()
-  const [restored, setRestored] = useState<string[]>([])
   const [query, setQuery] = useState("")
   if (read.pending) return <LoadingRows label={t("common.loading")} rows={4} />
   const { rows } = read
   const stopped = outages(rows)
   const needle = query.trim().toLowerCase()
   const found = rows.filter((row) => !needle || row.name.toLowerCase().includes(needle))
-  const open = (row: Row, drawer: Opened["drawer"]) => {
-    setOpened({ key: row.key, drawer })
-    if (row.kind === "disk" && drawer === "restore") setRestored((all) => [...all, row.claim])
-  }
+  const open = (row: Row, drawer: Opened["drawer"]) => setOpened({ key: row.key, drawer })
   return (
     <div className="flex flex-col gap-8">
       {read.error ? <Problem error={read.error} /> : null}
       {read.complete ? null : <p className="type-body text-secondary">{t("dataBackups.unread")}</p>}
       <Causes project={project} outages={stopped} rows={rows} data={read.data} onOpen={open} />
-      <Restores project={project} rows={rows} restored={restored} />
+      <Restores project={project} rows={rows} />
       <section className="flex flex-col gap-3">
         <SectionHeader title={t("dataBackups.list")} />
         {rows.length >= FILTERED ? (
@@ -105,21 +101,13 @@ export function Backups({
 }
 
 /** What a restore started elsewhere or here left to do. */
-function Restores({
-  project,
-  rows,
-  restored,
-}: {
-  project: string
-  rows: Row[]
-  restored: string[]
-}) {
+function Restores({ project, rows }: { project: string; rows: Row[] }) {
   return (
     <div className="flex flex-col gap-3 empty:hidden">
       {rows.map((row) =>
         row.kind === "database" ? (
           <DatabaseRestores key={row.key} project={project} database={row.database} />
-        ) : restored.includes(row.claim) ? (
+        ) : row.restorableTo ? (
           <VolumeRestores
             key={row.key}
             project={project}
