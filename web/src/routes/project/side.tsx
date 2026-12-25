@@ -1,5 +1,4 @@
-// The project's facts beside its services: domains, object storage, backups and what happened
-// lately.
+// The project's facts beside its services: domains, object storage and what happened lately.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -18,13 +17,6 @@ import { StatusDot } from "@/components/status"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import {
-  CoverageRow,
-  failingCoverage,
-  ProviderNotes,
-  shownCoverage,
-  useBackups,
-} from "@/components/backups"
 import {
   NewObjectStorageButton,
   ObjectStorageNotes,
@@ -583,31 +575,6 @@ function StoreSection({
   )
 }
 
-/** Each volume, database and the namespace with its backups: the Backups drawer. */
-function Backups({ project }: { project: string }) {
-  const t = useT()
-  const data = useBackups(project).data
-  if (!data) return null
-  const targets = data.coverage.filter((c) => c.target.kind !== "namespace")
-  const missing = targets.filter((c) => c.scheduledBy.length === 0 && c.errors.length === 0).length
-  return (
-    <div className="flex flex-col gap-1">
-      {missing > 1 ? (
-        <p className="flex items-center gap-2 py-1.5 text-sm">
-          <StatusDot health="warn" />
-          {t("backups.unbacked", missing, targets.length)}
-        </p>
-      ) : null}
-      <ul className="flex flex-col">
-        {shownCoverage(data.coverage).map((c) => (
-          <CoverageRow key={`${c.target.kind}/${c.target.name}`} coverage={c} />
-        ))}
-      </ul>
-      <ProviderNotes data={data} />
-    </div>
-  )
-}
-
 /** What Falco saw in the project's containers, when there is something to say. */
 function useProjectAlerts(project: string) {
   const data = useQuery(projectAlertsQuery(project)).data
@@ -642,7 +609,7 @@ function Alerts({ project, services }: { project: string; services: Service[] })
   )
 }
 
-type Part = "alerts" | "domains" | "objectStorage" | "backups"
+type Part = "alerts" | "domains" | "objectStorage"
 
 interface Line {
   part: Part
@@ -651,29 +618,8 @@ interface Line {
   count: ReactNode
   /** What it comes to, when there is more to say than the count. */
   detail?: string
-  /** A dot when something is wrong: failing backups, domains without HTTPS. */
+  /** A dot when something is wrong: domains without HTTPS. */
   health?: Health
-}
-
-/** The backups line: how many targets are scheduled, and those failing or without a schedule. */
-function useBackupLine(project: string, t: Translate): Line | undefined {
-  const data = useBackups(project).data
-  if (!data) return undefined
-  const targets = data.coverage.filter((c) => c.target.kind !== "namespace")
-  const failing = failingCoverage(data.coverage).length
-  if (targets.length === 0 && failing === 0) return undefined
-  const scheduled = targets.filter((c) => c.scheduledBy.length > 0).length
-  const missing = targets.filter((c) => c.scheduledBy.length === 0 && c.errors.length === 0).length
-  return {
-    part: "backups",
-    title: t("backups.title"),
-    count: targets.length > 0 ? t("backups.scheduledOf", scheduled, targets.length) : null,
-    ...(failing > 0
-      ? { detail: t("backups.failingCount", failing), health: "fail" as const }
-      : missing > 0
-        ? { detail: t("backups.unbacked", missing, targets.length), health: "warn" as const }
-        : {}),
-  }
 }
 
 const alertsLine = (t: Translate, alerts: Schemas.RuntimeAlerts): Line => ({
@@ -713,13 +659,11 @@ function useResourceLines(project: string, data: Project, refusedRoutes: boolean
   const alerts = useProjectAlerts(project)
   const stores = useObjectStorage(project).data
   const domains = projectDomains(data)
-  const backups = useBackupLine(project, t)
   const routesShown = domains.length > 0 || refusedRoutes || hasUnreadRoutes(data)
   return [
     ...(alerts ? [alertsLine(t, alerts)] : []),
     ...(routesShown ? [domainsLine(t, domains)] : []),
     ...storesLine(t, stores),
-    ...(backups ? [backups] : []),
   ]
 }
 
@@ -749,8 +693,7 @@ function ResourceButton({ line, onOpen }: { line: Line; onOpen: () => void }) {
 }
 
 /**
- * The project's resources as one summary: runtime alerts, domains, object storage and
- * backups, a line each with its count and what is wrong, opening the whole list in a drawer.
+ * The project's resources as one summary: runtime alerts, domains and object storage, a line each with its count and what is wrong, opening the whole list in a drawer.
  * Problems themselves are in Needs attention; a line only marks that its part has one.
  */
 export function Resources({
@@ -773,7 +716,6 @@ export function Resources({
       <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} />
     ),
     objectStorage: () => <ObjectStorageSection project={project} bare />,
-    backups: () => <Backups project={project} />,
   }
   const titles = Object.fromEntries(lines.map((line) => [line.part, line.title]))
   return (

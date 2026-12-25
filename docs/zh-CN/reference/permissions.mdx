@@ -137,7 +137,7 @@ zeabur-identityctl account-type alice admin     # 改回普通账号：regular
 
 ## 登录有效期
 
-默认情况下，普通账号闲置 1 小时后需要重新登录。管理员账号默认也是 1 小时，可以在**集群** → **设置** → **登录设置**改为 15 分钟，启用 AAL3 时一律为 15 分钟。无论是否持续使用，登录 12 小时后都需要重新登录。
+默认情况下，普通账号闲置 1 小时后需要重新登录。管理员账号默认也是 1 小时，可以在**集群** → **设置** → **管理员的登录保护**改为 15 分钟，启用 AAL3 时一律为 15 分钟。无论是否持续使用，登录 12 小时后都需要重新登录。
 
 | 账号 | 令牌有效期 | 闲置多久后结束 | 最长有效期 |
 |---|---|---|---|
@@ -173,7 +173,7 @@ sessionPersistent: false
 
 ## 登录设置
 
-**集群** → **设置**的**登录设置**只影响管理员账号，不影响普通账号。配置保存在 Zeabur Identity 所在 Namespace 的 ConfigMap `zeabur-identity-settings` 中，Zeabur Identity 在每次登录和刷新令牌时读取，无需重启。
+**集群** → **设置**的**管理员的登录保护**只影响管理员账号，不影响普通账号。配置保存在 Zeabur Identity 所在 Namespace 的 ConfigMap `zeabur-identity-settings` 中，Zeabur Identity 在每次登录和刷新令牌时读取，无需重启。
 
 | 设置 | ConfigMap 的键和值 | 默认值 | 作用 |
 |---|---|---|---|

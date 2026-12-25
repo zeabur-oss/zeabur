@@ -19,6 +19,7 @@ const pod = env("ZEABUR_E2E_POD")
 const short = pod.split("-").at(-1) ?? pod
 const page_ = `/projects/${encodeURIComponent(namespace)}/services/Deployment/${service}?tab=usage`
 const STORE = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428"
+const OWN_STORE = "monitoring/prometheus-operated:9090"
 const MiB = 2 ** 20
 
 const forbidden = (kind: string, group = "", name?: string): Status => ({
@@ -214,7 +215,7 @@ test("history draws a line per replica or the total, and keeps the choice in the
   await expect(page).toHaveURL(/range=24h/)
 })
 
-test("the metrics store setting says where it is kept, who may change it, and saves", async ({
+test("the source of the usage history says when nothing is installed, and changes in its form", async ({
   page,
 }) => {
   const setting: MetricsStoreSetting = {
@@ -233,22 +234,20 @@ test("the metrics store setting says where it is kept, who may change it, and sa
     saved = request.postDataJSON()
     return {
       ...setting,
-      service: "monitoring/prometheus-operated:9090",
+      service: OWN_STORE,
       source: "setting",
       error: undefined,
     }
   })
   await page.goto("/cluster/settings")
-  const panel = page.getByRole("region", { name: "Usage history" })
-  await expect(panel).toContainText("Not found")
-  await expect(panel).toContainText("Usually only cluster administrators can change this.")
-  await panel.getByRole("button", { name: "Where this is kept" }).hover()
-  // Base UI's tooltip popup carries no tooltip role.
-  await expect(page.getByText("config file zeabur-settings in the namespace zeabur")).toBeVisible()
-  const input = panel.getByRole("textbox", { name: "History source" })
-  await input.fill("monitoring/prometheus-operated:9090")
-  await panel.getByRole("button", { name: "Save" }).click()
-  await expect(panel).toContainText("Responding")
-  expect(saved).toEqual({ service: "monitoring/prometheus-operated:9090" })
-  await expect(panel.getByRole("button", { name: "Use the default" })).toBeVisible()
+  const advanced = page.getByRole("region", { name: "Advanced" })
+  await expect(advanced).toContainText("Not installed yet")
+  await advanced.getByRole("button", { name: "Edit: Source of the usage history" }).click()
+  const form = page.getByRole("dialog", { name: "Source of the usage history" })
+  await form.getByRole("radio", { name: /^Your own Prometheus/ }).click()
+  await form.getByRole("textbox", { name: "Service address" }).fill(OWN_STORE)
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  await expect(advanced).toContainText(OWN_STORE)
+  expect(saved).toEqual({ service: OWN_STORE })
 })

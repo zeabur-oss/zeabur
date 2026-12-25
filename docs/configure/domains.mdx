@@ -109,7 +109,7 @@ If a wildcard domain says it needs DNS-01, ask a cluster administrator to create
 
 ### Create an issuer for wildcard domains
 
-Let's Encrypt only issues wildcard certificates through DNS-01 validation. A cluster administrator needs to create a DNS-01 issuer with `kubectl` so cert-manager's DNS-01 solver can validate the domain using the DNS provider's API token. The token stays in a secret, where the cluster keeps confidential data. Zeabur OSS doesn't handle it. The **Certificates** section under **Cluster** → **Settings** only lists issuers and their status. It can't create them.
+Let's Encrypt only issues wildcard certificates through DNS-01 validation. A cluster administrator needs to create a DNS-01 issuer with `kubectl` so cert-manager's DNS-01 solver can validate the domain using the DNS provider's API token. The token stays in a secret, where the cluster keeps confidential data. Zeabur OSS doesn't handle it. **HTTPS certificates** under **Cluster** → **Settings** only lists issuers and their status. It can't create them.
 
 The following example uses Cloudflare. First, create an API token with DNS edit permission limited to the zone you plan to use. Then replace the placeholder below with the token:
 
@@ -149,7 +149,7 @@ After creating the issuer, check its status:
 kubectl get clusterissuer letsencrypt-dns
 ```
 
-Wait for `READY` to show `True`, then return to **Certificates** under **Cluster** → **Settings** in Zeabur OSS. You'll see `letsencrypt-dns` and its readiness status. When configuring a wildcard domain, select `letsencrypt-dns` under **Issuer**.
+Wait for `READY` to show `True`, then return to **Cluster** → **Settings** in Zeabur OSS and click **View** next to **HTTPS certificates**. You'll see `letsencrypt-dns` and its status. When configuring a wildcard domain, select `letsencrypt-dns` under **Issuer**.
 
 For other providers, such as Route 53, Cloud DNS, DigitalOcean, or Azure DNS, use the corresponding solver and configure credentials and permissions as described in the [cert-manager DNS-01 documentation](https://cert-manager.io/docs/configuration/acme/dns01/).
 
