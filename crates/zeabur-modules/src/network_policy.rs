@@ -69,7 +69,7 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_model::adapters::selector::{is_empty, matches};
-use zeabur_model::kernel::isolation::{PLATFORM_LABEL, PROJECT_POLICY, project_policy};
+use zeabur_model::kernel::isolation::{PLATFORM_LABEL, PROJECT_POLICY};
 use zeabur_model::{
     Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, WorkloadKind, WorkloadRef,
 };
@@ -1086,7 +1086,7 @@ pub fn blocked_connections(reachability: &Reachability) -> Vec<&Connection> {
 ///
 /// [k8s-netpol]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 #[must_use]
-pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]) -> Vec<Gap> {
+pub fn gaps(reachability: &Reachability, workloads: &[Workload]) -> Vec<Gap> {
     let find = |id: &str| workloads.iter().find(|w| w.id == id);
     blocked_connections(reachability)
         .into_iter()
@@ -1105,26 +1105,11 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
                 .with("from", from_name)
                 .with("to", to_name)
                 .with("at", at);
-            let (kind, name, object) = if egress {
-                let object = policy(
-                    namespace,
-                    &policy_name(&format!("allow-to-{to_name}"), from),
-                    NetworkPolicySpec {
-                        pod_selector: Some(selector(&from.labels)),
-                        policy_types: Some(vec!["Egress".to_owned()]),
-                        egress: Some(vec![NetworkPolicyEgressRule {
-                            to: Some(vec![pods_peer(selector(&to.labels))]),
-                            ports: None,
-                        }]),
-                        ..NetworkPolicySpec::default()
-                    },
-                );
-                (from_kind, from_name, object)
+            // The rules of the caller are changed first when both sides block it.
+            let (kind, name) = if egress {
+                (from_kind, from_name)
             } else {
-                let preset = presets(namespace, to, std::slice::from_ref(from))
-                    .into_iter()
-                    .find(|p| p.from.as_deref() == Some(from.id.as_str()))?;
-                (to_kind, to_name, preset.object)
+                (to_kind, to_name)
             };
             Some(Gap {
                 rule: GapRule::BlockedConnection,
@@ -1139,7 +1124,6 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
                         kind,
                         name: name.to_owned(),
                     },
-                    policy: Box::new(object),
                 },
                 citations: vec![Citation {
                     title: "Network Policies".to_owned(),
@@ -1179,118 +1163,37 @@ pub fn dns_gaps(reachability: &Reachability) -> Vec<Gap> {
         .collect()
 }
 
-/// How traffic from outside the project reaches its services, by service id.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Exposed<'a> {
-    /// Services an Ingress or HTTPRoute sends traffic to, through the ingress controller.
-    pub routed: &'a [String],
-    /// Services behind a `NodePort` or `LoadBalancer` Service, reached from addresses
-    /// NetworkPolicy reads as outside the cluster's pods.
-    pub published: &'a [String],
-}
-
 /// The rule `no-network-policy`: services of the project that no NetworkPolicy isolates for
-/// ingress, each accepting connections from every pod of the cluster [k8s-isolation].
+/// ingress [k8s-isolation].
 ///
-/// One finding per project, naming those services. The fix is one plan: the `isolate` preset for
-/// each, and `allow-from-ingress-controller` for those an Ingress or HTTPRoute sends traffic to.
-/// The plan is checked with [`reachability`], and what it would cut off is named in the message as
-/// `cuts`. Always advice, as whether policies take effect depends on the cluster's network plugin.
-/// No workloads, no finding.
+/// One finding per project, naming those services. Always advice, as whether policies take effect
+/// depends on the cluster's network plugin. No workloads, no finding.
 ///
 /// [k8s-isolation]: https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation
 #[must_use]
-pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Gap> {
-    let before = reachability(input);
-    let open: Vec<&Workload> = input
-        .workloads
+pub fn unprotected(namespace: &str, reachability: &Reachability) -> Option<Gap> {
+    let open: Vec<&str> = reachability
+        .services
         .iter()
-        .zip(&before.services)
-        .filter(|(_, s)| !s.ingress_isolated)
-        .map(|(w, _)| w)
+        .filter(|s| !s.ingress_isolated)
+        .filter_map(|s| s.service.rsplit('/').next())
         .collect();
     if open.is_empty() {
         return None;
     }
-    let policies = vec![project_policy(input.namespace)];
-    let mut applied = input.policies.to_vec();
-    applied.extend(policies.iter().cloned());
-    let after_input = Input {
-        policies: &applied,
-        ..input
-    };
-    let after = reachability(after_input);
-    let names: Vec<&str> = open
-        .iter()
-        .filter_map(|w| w.id.rsplit('/').next())
-        .collect();
     Some(Gap {
-            rule: GapRule::NoNetworkPolicy,
-            severity: Severity::Advice,
-            subject: ObjectReference::object("Namespace", input.namespace),
-            service: None,
-            message: Message::new("gap.noNetworkPolicy")
-                .with("services", names.join(","))
-                .with(
-                    "cuts",
-                    cuts(&before, &after, &open, exposed, after_input).join(","),
-                ),
-            fix: Fix::CreatePolicies { policies },
-            citations: vec![
-                Citation {
-                    title: "Network Policies: the two sorts of pod isolation".to_owned(),
-                    url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation"
-                        .to_owned(),
-                },
-                Citation {
-                    title: "k3s: Network Policy Controller".to_owned(),
-                    url: "https://docs.k3s.io/networking/networking-services#network-policy-controller"
-                        .to_owned(),
-                },
-            ],
-        })
-}
-
-/// What isolating `open` cuts off that is open today, `before` and `after` the plan:
-/// `otherNamespaces` (pods of other namespaces reaching them), `outside` (their way out of the
-/// cluster), `published` (`NodePort` and `LoadBalancer` traffic, which arrives from addresses
-/// outside the cluster's pods) and `connections` (one of the project's connections; the
-/// isolation admits every pod of the project, so the model keeps this off).
-fn cuts(
-    before: &Reachability,
-    after: &Reachability,
-    open: &[&Workload],
-    exposed: Exposed<'_>,
-    applied: Input<'_>,
-) -> Vec<&'static str> {
-    let cut = |field: fn(&ServiceReachability) -> Access| {
-        before.services.iter().zip(&after.services).any(|(b, a)| {
-            open.iter().any(|w| w.id == b.service)
-                && field(b) == Access::Allowed
-                && field(a) > field(b)
-        })
-    };
-    [
-        ("otherNamespaces", cut(|s| s.from_other_namespaces)),
-        ("outside", cut(|s| s.to_outside)),
-        (
-            "published",
-            open.iter().any(|w| {
-                exposed.published.contains(&w.id) && blocks_internet(applied, &w.id).is_some()
-            }),
-        ),
-        (
-            "connections",
-            before
-                .connections
-                .iter()
-                .zip(&after.connections)
-                .any(|(b, a)| b.access != Access::Blocked && a.access == Access::Blocked),
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(word, cut)| cut.then_some(word))
-    .collect()
+        rule: GapRule::NoNetworkPolicy,
+        severity: Severity::Advice,
+        subject: ObjectReference::object("Namespace", namespace),
+        service: None,
+        message: Message::new("gap.noNetworkPolicy").with("services", open.join(",")),
+        fix: Fix::LimitConnections,
+        citations: vec![Citation {
+            title: "Network Policies: the two sorts of pod isolation".to_owned(),
+            url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation"
+                .to_owned(),
+        }],
+    })
 }
 
 /// The workload kind (`Deployment`) and name of a service id `projects/<p>/services/<kind>/<name>`.
@@ -1460,6 +1363,7 @@ pub fn presets(namespace: &str, target: &Workload, others: &[Workload]) -> Vec<P
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
+    use zeabur_model::kernel::isolation::project_policy;
 
     use super::*;
 
@@ -1657,65 +1561,47 @@ mod tests {
     }
 
     #[test]
-    fn a_project_without_policies_is_one_finding_whose_plan_keeps_what_works() {
+    fn a_project_without_policies_is_one_finding_that_names_its_services() {
         let workloads = [workload("web", "web"), workload("api", "api")];
-        let connections = [(workloads[0].id.clone(), workloads[1].id.clone())];
-        let gap = unprotected(
-            input(&workloads, &[], &connections),
-            Exposed {
-                routed: std::slice::from_ref(&workloads[0].id),
-                published: std::slice::from_ref(&workloads[1].id),
-            },
-        )
-        .unwrap();
+        let found = |policies: &[NetworkPolicy]| {
+            unprotected("shop", &reachability(input(&workloads, policies, &[])))
+        };
+        let gap = found(&[]).unwrap();
         assert_eq!(gap.rule, GapRule::NoNetworkPolicy);
         assert_eq!(gap.severity, Severity::Advice);
         assert_eq!(gap.subject, ObjectReference::object("Namespace", "shop"));
         assert_eq!(gap.message.params["services"], "web,api");
-        // Only other projects lose access: the internet, egress and the ingress controller stay.
-        assert_eq!(gap.message.params["cuts"], "otherNamespaces");
-        let applied = vec![project_policy("shop")];
-        assert_eq!(
-            gap.fix,
-            Fix::CreatePolicies {
-                policies: applied.clone(),
-            }
-        );
-        let r = reachability(input(&workloads, &applied, &connections));
+        assert_eq!(gap.fix, Fix::LimitConnections);
+        assert_eq!(found(&[project_policy("shop")]), None);
+    }
+
+    /// Only other projects lose access: the internet, egress and the ingress controller stay.
+    #[test]
+    fn the_project_policy_keeps_what_works() {
+        let workloads = [workload("web", "web"), workload("api", "api")];
+        let connections = [(workloads[0].id.clone(), workloads[1].id.clone())];
+        let r = reachability(input(&workloads, &[project_policy("shop")], &connections));
         assert!(r.project_policy);
         assert_eq!(r.connections[0].access, Access::Allowed);
         assert!(r.services.iter().all(|s| s.ingress_isolated
             && s.from_ingress_controller == Access::Allowed
             && s.from_other_namespaces != Access::Allowed
             && s.to_outside == Access::Allowed));
-        assert!(
-            unprotected(
-                input(&workloads, &applied, &connections),
-                Exposed::default()
-            )
-            .is_none()
-        );
     }
 
     #[test]
     fn a_policy_selecting_every_pod_leaves_nothing_to_report() {
         let workloads = [workload("web", "web"), workload("api", "api")];
         let policies = [deny("default-deny", &json!({}))];
-        assert!(unprotected(input(&workloads, &policies, &[]), Exposed::default()).is_none());
+        assert!(unprotected("shop", &reachability(input(&workloads, &policies, &[]))).is_none());
     }
 
     #[test]
     fn a_policy_selecting_some_pods_names_only_the_others() {
         let workloads = [workload("web", "web"), workload("api", "api")];
         let policies = [deny("deny-web", &json!({"matchLabels": {"app": "web"}}))];
-        let gap = unprotected(input(&workloads, &policies, &[]), Exposed::default()).unwrap();
+        let gap = unprotected("shop", &reachability(input(&workloads, &policies, &[]))).unwrap();
         assert_eq!(gap.message.params["services"], "api");
-        assert_eq!(
-            gap.fix,
-            Fix::CreatePolicies {
-                policies: vec![project_policy("shop")],
-            }
-        );
     }
 
     fn allow_from(name: &str, from: &Value) -> NetworkPolicy {
@@ -1765,13 +1651,13 @@ mod tests {
             "metadata": {"name": "egress", "namespace": "shop"},
             "spec": {"podSelector": {}, "policyTypes": ["Egress"]}
         }))];
-        let gap = unprotected(input(&workloads, &policies, &[]), Exposed::default()).unwrap();
+        let gap = unprotected("shop", &reachability(input(&workloads, &policies, &[]))).unwrap();
         assert_eq!(gap.message.params["services"], "api");
     }
 
     #[test]
     fn no_workloads_no_finding() {
-        assert!(unprotected(input(&[], &[], &[]), Exposed::default()).is_none());
+        assert!(unprotected("shop", &reachability(input(&[], &[], &[]))).is_none());
     }
 
     #[test]
@@ -2116,7 +2002,7 @@ mod tests {
         assert_eq!(r.connections[0].access, Access::Blocked);
         assert_eq!(r.connections[0].blocked_at, ["egress", "ingress"]);
         assert_eq!(r.services[1].from_services[0].via, ["api-in", "web-out"]);
-        assert_eq!(gaps("shop", &r, &workloads).len(), 1);
+        assert_eq!(gaps(&r, &workloads).len(), 1);
     }
 
     #[test]

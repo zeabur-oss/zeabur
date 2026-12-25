@@ -1837,37 +1837,21 @@ export const ProjectIcon = {
 export type GapRule = (typeof GapRule)[keyof typeof GapRule]
 
 export const GapRule = {
-  "binding-node": "binding-node",
   "blocked-connection": "blocked-connection",
   "claim-lost": "claim-lost",
-  "config-subpath": "config-subpath",
-  "cron-deadline": "cron-deadline",
   "dangling-route": "dangling-route",
   "database-without-backup": "database-without-backup",
-  "database-without-operator": "database-without-operator",
   "degraded-volume": "degraded-volume",
   "dns-egress": "dns-egress",
   "ephemeral-data": "ephemeral-data",
   "faulted-volume": "faulted-volume",
-  "health-checks": "health-checks",
-  "hpa-capped": "hpa-capped",
-  "hpa-conflict": "hpa-conflict",
   "hpa-metric": "hpa-metric",
-  "hpa-requests": "hpa-requests",
-  "ingress-port": "ingress-port",
-  "ingress-service": "ingress-service",
-  "ingress-to-httproute": "ingress-to-httproute",
   "network-policy-not-enforced": "network-policy-not-enforced",
   "no-network-policy": "no-network-policy",
   "paused-rollout": "paused-rollout",
-  "pdb-headroom": "pdb-headroom",
-  "pdb-overlap": "pdb-overlap",
   "pod-security-warn": "pod-security-warn",
-  "probe-port": "probe-port",
   "project-without-network-policy": "project-without-network-policy",
-  "resource-limits": "resource-limits",
   "retired-ingress-controller": "retired-ingress-controller",
-  "rollout-volume": "rollout-volume",
   "service-selector": "service-selector",
   "stateful-service": "stateful-service",
   "store-open": "store-open",
@@ -9481,72 +9465,13 @@ export type Files = {
 }
 
 /**
- * Limits, the same way.
- */
-export type ResourceValuesLimits = { [key: string]: string }
-
-/**
- * Requests, by resource (`cpu`, `memory`).
- */
-export type ResourceValuesRequests = { [key: string]: string }
-
-/**
- * Starting values for the CPU and memory requests and limits that a container does not set.
- */
-export type ResourceValues = {
-  /** The container. */
-  container: string
-  /** Limits, the same way. */
-  limits: ResourceValuesLimits
-  /**
-   * The memory the container uses now, in bytes, on the pod that uses the most. The suggested
-   * memory rests on it. Absent when nothing measured it: the memory is a starting value.
-   * @minimum 0
-   * @nullable
-   */
-  memoryUsedBytes?: number | null
-  /** Requests, by resource (`cpu`, `memory`). */
-  requests: ResourceValuesRequests
-}
-
-/**
- * A TCP readiness check on the port the Service sends traffic to.
- */
-export type ReadinessValues = {
-  /** The container. */
-  container: string
-  /** Seconds between checks. */
-  periodSeconds: number
-  /** The port. */
-  port: number
-}
-
-/**
- * How a gap is closed, and what it is closed on.
- *
- * A case that changes a container carries the values its plan sets, and such a plan is never
- * refused because of what the workload is: that is [`Fix::EditInTool`] or [`Fix::RecreateJob`].
- * The values are absent when a person must choose them on the workload's page.
+ * Where a gap is closed, and on which object. It holds no value that a person would have to
+ * check: the form that it opens asks for those.
  */
 export type Fix =
   | {
-      type: "setResources"
-      /** What the plan sets. */
-      values: ResourceValues
-      /** The container's workload. */
-      workload: WorkloadRef
-    }
-  | {
-      type: "addReadinessCheck"
-      values?: ReadinessValues | null
-      /** The container's workload. */
-      workload: WorkloadRef
-    }
-  | {
       /** The id of the service that connects. */
       from: string
-      /** The policy to create. */
-      policy: KubeObject
       /** The id of the service it connects to. */
       to: string
       type: "allowConnection"
@@ -9554,9 +9479,7 @@ export type Fix =
       workload: WorkloadRef
     }
   | {
-      /** The policies to create. */
-      policies: KubeObject[]
-      type: "createPolicies"
+      type: "limitConnections"
     }
   | {
       type: "warnRestricted"
@@ -9592,35 +9515,11 @@ export type Fix =
       type: "installComponent"
     }
   | {
-      /** The Ingress. */
-      ingress: string
-      type: "moveToHttpRoute"
-    }
-  | {
       /** `Ingress` or `HTTPRoute`. */
       kind: string
       /** The route's name. */
       route: string
       type: "editRoute"
-    }
-  | {
-      /** The component from Zeabur Catalog that runs it. */
-      component: string
-      /** The engine, as the create form names it. */
-      engine: string
-      type: "createDatabase"
-    }
-  | {
-      /** The tool. */
-      tool: Tool
-      type: "editInTool"
-      /** The workload. */
-      workload: WorkloadRef
-    }
-  | {
-      type: "recreateJob"
-      /** The Job. */
-      workload: WorkloadRef
     }
   | {
       type: "enforceNetworkPolicies"
@@ -9670,7 +9569,6 @@ export type GapGroup = (typeof GapGroup)[keyof typeof GapGroup]
 export const GapGroup = {
   broken: "broken",
   dataLoss: "dataLoss",
-  outage: "outage",
   security: "security",
 } as const
 
@@ -12717,7 +12615,7 @@ export type Risk = {
  * A plan: the writes it makes, as the person reviews them and as `apply` takes them back.
  */
 export type PlanResponse = Plan & {
-  /** What the workloads it creates miss: resource requests and limits, health checks. */
+  /** The databases it creates whose data goes with their container. */
   gaps?: Gap[]
   /**
    * What the plan does once applied: the pods it replaces, whether new ones fit, the data

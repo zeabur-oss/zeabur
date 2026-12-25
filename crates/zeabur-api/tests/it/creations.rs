@@ -187,9 +187,19 @@ stringData:
         Status::new(code, reason, message)
     }
 
+    #[tokio::test]
+    async fn a_created_database_without_a_disk_is_said_before_it_is_created() {
+        let database = DEPLOYMENT.replace("example/api:1", "postgres:17");
+        let (status, planned) = plan(&app(&cluster()), &creates(&[&database, SECRET])).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let gap = &planned["gaps"][0];
+        assert_eq!(gap["rule"], "ephemeral-data");
+        assert_eq!(gap["message"]["params"]["path"], "/var/lib/postgresql/data");
+    }
+
     /// Given a Deployment, a Service and a Secret written in that order, the plan dry-runs each
-    /// as the person, lists them Secret first, each naming its document, hides the Secret's value
-    /// and says what the Deployment misses; the apply creates them in that order with the value.
+    /// as the person, lists them Secret first, each naming its document, and hides the Secret's
+    /// value; the apply creates them in that order with the value.
     #[tokio::test]
     async fn objects_are_planned_by_dry_run_and_created_in_dependency_order() {
         let cluster = cluster();
@@ -211,14 +221,7 @@ stringData:
         assert_eq!(order, [("Secret", 2), ("Service", 1), ("Deployment", 0)]);
         // The server's answer, which keeps `stringData` in `data`.
         assert_eq!(planned["objects"][0]["after"]["data"]["TOKEN"], "(hidden)");
-        let rules: Vec<&str> = planned["gaps"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|g| g["rule"].as_str().unwrap())
-            .collect();
-        assert!(rules.contains(&"resource-limits"), "{rules:?}");
-        assert!(rules.contains(&"health-checks"), "{rules:?}");
+        assert_eq!(planned["gaps"], Value::Null);
 
         let (status, applied) =
             apply(&app, &creates(&[DEPLOYMENT, SERVICE, SECRET]), &planned).await;

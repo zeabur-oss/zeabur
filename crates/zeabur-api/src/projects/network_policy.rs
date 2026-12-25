@@ -18,8 +18,7 @@ use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use zeabur_model::http_route::HttpRoute;
-use zeabur_model::{Connection, HttpRouteExt, Project, WorkloadKind, id};
+use zeabur_model::{Connection, WorkloadKind, id};
 use zeabur_modules::Reading;
 use zeabur_modules::network_policy::{
     self, ContainerPort, PortRef, Preset, Reachability, ServiceTarget, Workload,
@@ -183,42 +182,6 @@ pub(crate) async fn read(
         workloads,
         connections,
     }))
-}
-
-/// Services traffic reaches from outside the project: those an Ingress routes to (from the
-/// projection) or an HTTPRoute names a Kubernetes Service of in `backendRefs` [gateway-backend],
-/// and those behind a `NodePort` or `LoadBalancer` Service. A backend of weight 0 counts: it
-/// receives nothing now, but a change to the weight alone opens it to outside traffic, so it is
-/// protected as if it did.
-///
-/// [gateway-backend]: https://gateway-api.sigs.k8s.io/reference/spec/#httpbackendref
-pub(crate) fn exposed(project: &Project, http_routes: &[HttpRoute]) -> (Vec<String>, Vec<String>) {
-    let backends: Vec<&str> = http_routes
-        .iter()
-        .flat_map(HttpRouteExt::named_local_services)
-        .collect();
-    let routed = project
-        .services
-        .iter()
-        .filter(|s| {
-            !s.route_names.is_empty()
-                || s.endpoint_names
-                    .iter()
-                    .any(|e| backends.contains(&e.as_str()))
-        })
-        .map(|s| s.id.clone())
-        .collect();
-    let published = project
-        .services
-        .iter()
-        .filter(|s| {
-            project
-                .endpoints_of(s)
-                .any(|e| matches!(e.type_.as_deref(), Some("NodePort" | "LoadBalancer")))
-        })
-        .map(|s| s.id.clone())
-        .collect();
-    (routed, published)
 }
 
 /// The query of [`presets`] (for the description; parsed by hand like the other queries).

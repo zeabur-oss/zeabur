@@ -270,64 +270,32 @@ export const serverZhTw = {
     "到健康檢查確認就緒檢查的路徑、連接埠與時間設定。",
   "sentence.diagnosis.probeFailure.fix.startup": () =>
     "如果只是啟動較慢，到健康檢查放寬時限；如果早該完成啟動，日誌會說明原因。",
-  "sentence.gap.denominator": (p: P) =>
-    `HPA ${p.name ?? ""} 計算 ${p.target ?? ""} 使用率時需要資源請求量。請檢查執行中 Pod 的 ${p.missing ?? ""}。`,
   "sentence.gap.metric": (p: P) =>
     `HPA ${p.name ?? ""} 無法取得擴縮指標（${p.reason ?? ""}）。請檢查指標來源和 HPA 事件。`,
-  "sentence.gap.capped": (p: P) =>
-    `HPA ${p.name ?? ""} 需要的副本數超過上限 ${p.max ?? ""}。調高上限前請先確認叢集容量。`,
-  "sentence.gap.conflict": (p: P) =>
-    `多個 HPA 同時調整 ${p.name ?? ""} 的副本數（${p.autoscalers ?? ""}）。請保留一個負責調整。`,
-  "sentence.gap.budget": (p: P) =>
-    `${p.count ?? ""} 個 Pod 都健康，但中斷預算 ${p.name ?? ""} 不允許驅逐任何副本。清空節點前請確認可用性需求。`,
-  "sentence.gap.overlap": (p: P) =>
-    `Pod ${p.name ?? ""} 同時符合多個中斷預算（${p.budgets ?? ""}）。維護前請檢查各自的選取條件。`,
   "sentence.gap.unmatched": (p: P) =>
     `Service ${p.name ?? ""} 選不到任何 Pod 或工作負載範本。請核對標籤是否符合 ${p.selector ?? ""}。`,
-  "sentence.gap.backendMissing": (p: P) =>
-    `Ingress ${p.name ?? ""} 指向不存在的 Service ${p.backend ?? ""}。請核對這個命名空間的後端名稱。`,
-  "sentence.gap.backendPort": (p: P) =>
-    `Ingress ${p.name ?? ""} 指定的 ${p.port ?? ""} 不在 Service ${p.backend ?? ""} 的連接埠清單裡。請核對名稱或編號。`,
   "sentence.gap.governing": (p: P) =>
     `StatefulSet ${p.name ?? ""} 指定的 Service ${p.backend ?? ""} 不存在。請檢查 serviceName 和 Pod 的 DNS 記錄。`,
-  "sentence.gap.mountConfig": (p: P) =>
-    `${p.name ?? ""} 用 subPath 掛載含有 ConfigMap 的磁碟區（${p.refs ?? ""}）。請重建 Pod 以更新掛載的檔案。`,
-  "sentence.gap.rolloutVolume": (p: P) =>
-    `${p.name ?? ""} 滾動更新時兩個 Pod 可能同時需要 ${p.claim ?? ""}（${p.mode ?? ""}）。請檢查排程位置。ReadWriteOnce 限同一節點，ReadWriteOncePod 限單一 Pod。`,
-  "sentence.gap.binding": (p: P) =>
-    `${p.name ?? ""} 用 nodeName 指定 ${p.node ?? ""}，略過了 ${p.claim ?? ""} 等待的排程程序。請改用 nodeSelector 讓排程器觸發繫結。`,
-  "sentence.gap.schedule": (p: P) =>
-    `CronJob ${p.name ?? ""} 只允許延遲 ${p.seconds ?? ""} 秒啟動，控制器可能錯過。建議將期限調到至少 10 秒。`,
   "sentence.gap.paused": (p: P) =>
     `Deployment ${p.name ?? ""} 已暫停，更新的副本數尚未達到 ${p.desired ?? ""}。準備好後請恢復部署。`,
-  "sentence.gap.probePort": (p: P) =>
-    `${p.name ?? ""} 的探針引用了所屬容器未宣告的連接埠名稱（${p.ports ?? ""}）。請核對各容器的 ports。`,
   "sentence.gap.lost": (p: P) =>
     `PVC ${p.name ?? ""} 已失去原本的磁碟區。替換 PVC 前請先確認磁碟區和備份狀態。`,
   "sentence.gap.dnsEgress": (p: P) =>
     `輸出流量政策擋住了 ${p.name ?? ""} 的標準叢集 DNS 路徑。請核對實際的 DNS 伺服器及其 UDP 與 TCP 連接埠。`,
-  "sentence.gap.resourceLimits.none": (p: P) =>
-    `${p.container ?? ""} 沒有設定 CPU 與記憶體的 request 或 limit。`,
-  "sentence.gap.resourceLimits.partial": (p: P) =>
-    `${p.container ?? ""} 沒有設定 ${words(items(p.missing))}。`,
-  "sentence.gap.healthChecks.none": (p: P) =>
-    `${p.container ?? ""} 沒有就緒檢查，尚未就緒時就可能收到流量。`,
-  "sentence.gap.healthChecks.livenessOnly": (p: P) =>
-    `${p.container ?? ""} 有存活檢查，但沒有就緒檢查。`,
-  "sentence.gap.ingressToHttpRoute.retired": (p: P) =>
-    `Ingress ${p.ingress ?? ""} 使用 ${p.class ?? ""}，此類別的控制器已停止維護。`,
   "sentence.gap.networkPolicyNotEnforced": (p: P) =>
     `叢集未執行 NetworkPolicy，專案 ${p.namespace ?? ""} 的網路隔離規則無法生效。請叢集管理員啟用連線規則。`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
-    `專案 ${p.namespace ?? ""} 沒有 NetworkPolicy ${p.policy ?? ""}，叢集中任何副本都能連線到此專案的服務。`,
+    `專案 ${p.namespace ?? ""} 沒有 NetworkPolicy ${p.policy ?? ""}。`,
   "sentence.gap.podSecurityWarn": (p: P) =>
     `專案 ${p.namespace ?? ""} 沒有 Pod Security 的 warn 標籤，Zeabur 無法指出哪些服務達不到「嚴格」。`,
   "sentence.gap.storeOpen": (p: P) =>
-    `叢集中任何副本都能連線到 ${p.namespace ?? ""} 的 ${p.service ?? ""}，讀取其中每個專案的歷史資料。`,
+    `沒有 NetworkPolicy 限制連到 ${p.namespace ?? ""} 裡 ${p.service ?? ""} 的連線，裡面有每個專案的歷史資料。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止維護。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
     `${p.kind ?? ""} ${p.route ?? ""} 指定的 Service ${words(items(p.services))} 不在此專案中。`,
+  "sentence.gap.danglingRoute.noPort": (p: P) =>
+    `Ingress ${p.route ?? ""} 把流量送到 Service ${p.service ?? ""} 的連接埠 ${p.port ?? ""}，但這個 Service 沒有這個連接埠。請確認連接埠的名稱或號碼。`,
   "sentence.gap.danglingRoute.noGateway": (p: P) =>
     `HTTPRoute ${p.route ?? ""} 指定的 Gateway ${words(items(p.gateways))} 不存在。`,
   "sentence.gap.danglingRoute.noParent": (p: P) =>
@@ -337,7 +305,7 @@ export const serverZhTw = {
   "sentence.gap.blockedConnection": (p: P) =>
     `${p.at === "egress" ? `${p.from ?? ""} 的環境變數指向 ${p.to ?? ""}，但 ${p.from ?? ""} 的 NetworkPolicy 不允許連出。` : p.at === "both" ? `${p.from ?? ""} 的環境變數指向 ${p.to ?? ""}，但兩端的 NetworkPolicy 都封鎖了這條連線。` : `${p.from ?? ""} 的環境變數指向 ${p.to ?? ""}，但 ${p.to ?? ""} 的 NetworkPolicy 不允許 ${p.from ?? ""} 連入。`}`,
   "sentence.gap.noNetworkPolicy": (p: P) =>
-    `沒有 NetworkPolicy 保護 ${words(items(p.services))}：叢集中任何副本都能連線。NetworkPolicy 要叢集的網路外掛（CNI）支援才會生效。${!p.cuts || p.cuts === "none" ? `` : `隔離後也會封鎖${items(p.cuts)[0] === "published" ? ` ` : ``}${words(items(p.cuts).flatMap((item) => (item === "otherNamespaces" ? [`來自其他 Namespace 的連線`] : item === "outside" ? [`連到叢集外的連線`] : item === "published" ? [`NodePort 與 LoadBalancer 的流量`] : item === "connections" ? [`服務之間的一條連線`] : [])))}。`}`,
+    `沒有 NetworkPolicy 限制連到 ${words(items(p.services))} 的連線。`,
   "sentence.gap.volumeWithoutBackup": (p: P) => `磁碟區 ${p.claim ?? ""} 沒有備份排程。`,
   "sentence.gap.degradedVolume.degraded": (p: P) =>
     `磁碟區（${p.claim ?? ""}）的 ${p.replicas ?? ""} 份資料只剩 ${p.ready ?? ""} 份可用。`,
@@ -548,10 +516,6 @@ export const serverZhTw = {
     "私有位址只會把流量轉送到標籤符合 selector 的副本。",
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 的標籤，或讓路由改指向 ${p.service ?? ""} 自己的私有位址。`,
-  "sentence.gap.databaseWithoutOperator.s3": (p: P) =>
-    `${p.service ?? ""} 沒有備份。${p.operator ?? ""} 管理的資料庫可以備份到 S3、執行多個副本，並在故障時自動切換。新資料庫是空的，請先匯出資料再匯入。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，請在 ${p.tool} 的設定裡修改。` : ""}`,
-  "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
-    `${p.service ?? ""} 沒有備份。${p.operator ?? ""} 執行的是 Dragonfly，可以把快照存到磁碟、執行多個副本，並在故障時自動切換。Redis 用戶端可以直接連線。新資料庫是空的，請把需要的資料複製過去。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，請在 ${p.tool} 的設定裡修改。` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 的 ${p.software ?? ""} 資料在 ${p.path ?? ""}，沒有存在磁碟上。更換副本時資料會遺失，新增磁碟也會更換副本。請先匯出資料，在 ${p.path ?? ""} 新增磁碟，再匯入資料。`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>

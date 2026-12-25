@@ -456,7 +456,7 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   await expect(refresh).toBeEnabled()
 })
 
-test("a service with no traffic check reads Running, explained on its page and in Suggestions", async ({
+test("a service with no traffic check reads Running in the list and on its page", async ({
   page,
 }) => {
   test.skip(!unchecked, "ZEABUR_E2E_UNCHECKED is not set")
@@ -468,11 +468,6 @@ test("a service with no traffic check reads Running, explained on its page and i
     .filter({ hasText: name })
   await expect(row.first()).toContainText("Running")
   await expect(row.first()).not.toContainText("traffic check")
-
-  await page.getByRole("link", { name: "View suggestions" }).click()
-  const checks = page.getByRole("listitem").filter({ hasText: /ha(s|ve) no traffic check/ })
-  await expect(checks).toHaveCount(1)
-  await expect(checks).toContainText(name)
 
   await page.goto(`${project}/services/${unchecked}`)
   const status = page.getByRole("region", { name: "Status" })
@@ -916,22 +911,17 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   await expect(logsPod(page)).toHaveAccessibleName(new RegExp(`^Replica ${failing}`))
 })
 
-test("the project's suggestions list what it misses, and one confirmation sets it", async ({
-  page,
-}) => {
-  // Only the suggestions of the service this test changes.
-  await page.goto(`${project}/suggestions?service=Deployment%2F${editor}`)
-  const limits = page.getByRole("listitem").filter({ hasText: `${editor} has no memory limit` })
-  await expect(limits).toBeVisible({ timeout: 30_000 })
-  await limits.getByRole("button", { name: "Set limits" }).click()
-  const drawer = page.getByRole("dialog", { name: "Set memory limits" })
-  await expect(drawer.getByRole("link", { name: /Resource Management/ })).toHaveAttribute(
-    "href",
-    /^https:\/\/kubernetes\.io\//,
-  )
-  await drawer.getByRole("button", { name: "Apply to 1 service" }).click()
-  await expect(drawer).toHaveCount(0, { timeout: 30_000 })
-  await expect(limits).toHaveCount(0, { timeout: 15_000 })
+test("a skipped suggestion is kept in the cluster until it is restored", async ({ page }) => {
+  await page.goto(`${project}/suggestions`)
+  const title = "Services aren't checked for excess permissions"
+  const skip = page.getByRole("button", { name: `More actions for “${title}”` })
+  await skip.click({ timeout: 30_000 })
+  await page.getByRole("menuitem", { name: "Skip" }).click()
+  const skipped = page.getByRole("region", { name: "Skipped" })
+  await expect(skipped).toContainText(title, { timeout: 30_000 })
+  await page.reload()
+  await skipped.getByRole("button", { name: "Restore" }).click()
+  await expect(skip).toBeVisible({ timeout: 30_000 })
 })
 
 test("a component's drawer lists its install steps before anything is written", async ({

@@ -47,9 +47,6 @@ mod pod_security;
 #[path = "kubernetes/project_deletion.rs"]
 mod project_deletion;
 #[cfg(test)]
-#[path = "kubernetes/suggestion_fixes.rs"]
-mod suggestion_fixes;
-#[cfg(test)]
 #[path = "kubernetes/templates.rs"]
 mod templates;
 #[cfg(test)]

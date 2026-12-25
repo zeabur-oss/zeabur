@@ -6,15 +6,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use zeabur_graph::{OwnerGraph, Snapshot, ingress_backends};
+use k8s_openapi::api::core::v1::{Service as KubeService, ServiceSpec};
+use k8s_openapi::api::networking::v1::{Ingress, IngressBackend, ServiceBackendPort};
+use zeabur_graph::{Snapshot, ingress_backends};
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
-use zeabur_model::kernel::isolation::{PROJECT_POLICY, StoreFence, project_policy};
+use zeabur_model::kernel::isolation::{PROJECT_POLICY, StoreFence};
 use zeabur_model::kernel::names::GatewayRef;
-use zeabur_model::kernel::quantity;
 use zeabur_model::{
-    Citation, Container, Fix, Gap, GapRule, HttpRouteExt, Message, ObjectReference, ParentKey,
-    PodSecurityLevel, Project, ReadinessValues, ResourceList, ResourceValues, Service, Severity,
-    WorkloadKind, WorkloadRef, accepted, starting,
+    Citation, Fix, Gap, GapRule, HttpRouteExt, Message, ObjectReference, ParentKey,
+    PodSecurityLevel, Project, Severity, accepted,
 };
 
 /// What a rule may look at.
@@ -40,10 +40,6 @@ pub struct Input<'a> {
 pub struct ClusterTraits {
     /// Skip negative selector checks if pods or workload templates are unreadable.
     pub workloads_incomplete: bool,
-    /// Classes known to require a first consumer before binding.
-    pub delayed_classes: BTreeSet<String>,
-    /// Ingress classes whose controller is retired, such as ingress-nginx's `nginx`.
-    pub retired_ingress_classes: BTreeSet<String>,
     /// The Gateways of every namespace; `None` when they could not be listed, and then no rule
     /// says a Gateway is missing.
     pub gateways: Option<Vec<GatewayRef>>,
@@ -51,7 +47,7 @@ pub struct ClusterTraits {
 
 /// One gap rule.
 pub trait Rule: Sync {
-    /// The stable id, such as `resource-limits`.
+    /// The stable id, such as `dangling-route`.
     fn id(&self) -> GapRule;
     /// The guidance it rests on.
     fn citations(&self) -> Vec<Citation>;
@@ -60,48 +56,27 @@ pub trait Rule: Sync {
 }
 
 /// The rules Zeabur always runs.
-pub static BUILTIN: [&dyn Rule; 22] = [
-    &ResourceLimits,
+///
+/// Each is about something that a person loses or that does not work: a setting that is only
+/// missing is on the page of that setting. What the diagnosis of a service says is not said here.
+pub static BUILTIN: [&dyn Rule; 7] = [
     &crate::durability::EphemeralData,
-    &HealthChecks,
-    &IngressToHttpRoute,
     &DanglingRoute,
-    &crate::operations::DENOMINATOR,
     &crate::operations::METRIC,
-    &crate::operations::CAPPED,
-    &crate::operations::CONFLICT,
-    &crate::operations::BUDGET,
-    &crate::operations::OVERLAP,
     &crate::operations::UNMATCHED,
-    &crate::operations::MISSING,
-    &crate::operations::PORT,
     &crate::operations::GOVERNING,
-    &crate::operations::MOUNT,
-    &crate::operations::ROLLOUT,
-    &crate::operations::BINDING,
-    &crate::operations::SCHEDULE,
     &crate::operations::PAUSED,
-    &crate::operations::PROBE,
     &crate::operations::LOST,
 ];
 
 /// Every finding of `rules` in `input`, and the gaps the modules `found` from their own reads:
 /// warnings first, then by rule, subject and service.
-///
-/// A Job that another object controls has none: its settings are those of that object, such as the
-/// `CronJob` of a run.
 #[must_use]
 pub fn evaluate(rules: &[&dyn Rule], input: &Input<'_>, found: Vec<Gap>) -> Vec<Gap> {
-    let services = input.project.services.iter();
-    let runs: BTreeSet<&str> = services
-        .filter(|service| OwnerGraph::is_owned_job(&service.workload))
-        .map(|service| service.id.as_str())
-        .collect();
     let mut gaps: Vec<Gap> = rules
         .iter()
         .flat_map(|rule| rule.check(input))
         .chain(found)
-        .filter(|gap| gap.service.as_deref().is_none_or(|id| !runs.contains(id)))
         .collect();
     gaps.sort_by(|a, b| {
         (a.severity, &a.rule, &a.subject, &a.service)
@@ -117,370 +92,6 @@ fn cite(title: &str, url: &str) -> Citation {
     }
 }
 
-/// The workload whose page and plans change `service`.
-pub(crate) fn workload_of(service: &Service) -> WorkloadRef {
-    WorkloadRef {
-        kind: service.workload.kind,
-        name: service.workload.name.clone(),
-    }
-}
-
-/// The larger of two memory amounts; `amount` when `least` is not set.
-fn at_least(least: Option<&str>, amount: &str) -> String {
-    least
-        .filter(|least| quantity::bytes(least) > quantity::bytes(amount))
-        .unwrap_or(amount)
-        .to_owned()
-}
-
-/// `start`, or the limit when that is less: Kubernetes refuses a request above it.
-fn at_most(limit: Option<&str>, start: &str, amount: fn(&str) -> Option<u64>) -> String {
-    limit
-        .filter(|limit| amount(limit) < amount(start))
-        .unwrap_or(start)
-        .to_owned()
-}
-
-/// The [`starting`] values for the requests and limits that the container does not set, except the
-/// CPU limit, which stays unset. The person sees them in the plan before anything is written.
-fn starting_resources(container: &Container) -> ResourceValues {
-    let set = container.resources.clone().unwrap_or_default();
-    let missing = |list: &ResourceList, starts: &[(&str, &str)]| -> BTreeMap<String, String> {
-        starts
-            .iter()
-            .filter(|(name, _)| list.get(name).is_none())
-            .map(|(name, start)| ((*name).to_owned(), (*start).to_owned()))
-            .collect()
-    };
-    ResourceValues {
-        container: container.name.clone(),
-        requests: missing(
-            &set.requests,
-            &[
-                (
-                    "cpu",
-                    &at_most(set.limits.get("cpu"), starting::CPU, quantity::millicores),
-                ),
-                (
-                    "memory",
-                    &at_most(set.limits.get("memory"), starting::MEMORY, quantity::bytes),
-                ),
-            ],
-        ),
-        // Kubernetes refuses a limit below the request.
-        limits: missing(
-            &set.limits,
-            &[(
-                "memory",
-                &at_least(set.requests.get("memory"), starting::MEMORY_LIMIT),
-            )],
-        ),
-        memory_used_bytes: None,
-    }
-}
-
-const MIB: u64 = 1 << 20;
-
-/// Memory amounts are suggested in steps of this many MiB.
-const MEMORY_STEP: u64 = 64;
-
-/// Rests the memory that [`ResourceLimits`] suggests on what the containers use: room for twice
-/// that as the limit, and the use as the request. The values that were suggested without it are
-/// the least.
-///
-/// `used` gives the bytes a container of a workload uses now, when it is measured.
-pub fn suggest_memory_by_use(gaps: &mut [Gap], used: impl Fn(&WorkloadRef, &str) -> Option<u64>) {
-    let raise = |amount: &mut String, used: u64| {
-        let steps = used.div_ceil(MEMORY_STEP * MIB);
-        *amount = at_least(Some(amount), &format!("{}Mi", steps * MEMORY_STEP));
-    };
-    for gap in gaps {
-        let Fix::SetResources { workload, values } = &mut gap.fix else {
-            continue;
-        };
-        let Some(most) = used(workload, &values.container) else {
-            continue;
-        };
-        values.memory_used_bytes = Some(most);
-        // Without a limit to suggest, a request by use can be more than the limit that is set.
-        let Some(limit) = values.limits.get_mut("memory") else {
-            continue;
-        };
-        raise(limit, most.saturating_mul(2));
-        if let Some(request) = values.requests.get_mut("memory") {
-            raise(request, most);
-        }
-    }
-}
-
-/// Seconds between the checks of a readiness probe Zeabur proposes.
-const READINESS_PERIOD_SECONDS: i32 = 10;
-
-/// A TCP readiness check on the first numeric port the service's Kubernetes Services send
-/// traffic to. It holds traffic back until the process listens, without guessing an HTTP path.
-/// `None` when no port is a number: a person must choose.
-fn tcp_readiness(
-    project: &Project,
-    service: &Service,
-    container: &Container,
-) -> Option<ReadinessValues> {
-    let port = project
-        .endpoints_of(service)
-        .flat_map(|endpoint| &endpoint.ports)
-        .find_map(|port| {
-            port.target_port
-                .as_deref()
-                .map_or(Some(port.port), |target| target.parse().ok())
-        })?;
-    Some(ReadinessValues {
-        container: container.name.clone(),
-        port,
-        period_seconds: READINESS_PERIOD_SECONDS,
-    })
-}
-
-/// `fix`, which changes a container of `service`, or where to make the change when a plan cannot.
-fn container_fix(service: &Service, fix: Fix) -> Fix {
-    let workload = workload_of(service);
-    match (service.workload.provenance.tool, workload.kind) {
-        (Some(tool), _) => Fix::EditInTool { tool, workload },
-        (None, WorkloadKind::Job) => Fix::RecreateJob { workload },
-        (None, _) => fix,
-    }
-}
-
-/// Long-running workloads: what a Service routes traffic to and the kubelet keeps restarting.
-const fn long_running(service: &Service) -> bool {
-    matches!(
-        service.workload.kind,
-        WorkloadKind::Deployment | WorkloadKind::StatefulSet | WorkloadKind::DaemonSet
-    )
-}
-
-// ── Resource limits ─────────────────────────────────────────────────────────────────────────────
-
-/// A container without CPU and memory requests, or without a memory limit.
-///
-/// Requests are what the scheduler reserves; a container without them may land on a full node.
-/// A memory limit bounds what one container can take from its neighbours before the kernel kills
-/// it [k8s-resources]. A pod whose containers set none of them is `BestEffort`, the first evicted
-/// under node pressure [k8s-qos], so that case is a warning; a partial setting is advice.
-///
-/// [k8s-resources]: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
-/// [k8s-qos]: https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/
-#[derive(Debug, Clone, Copy)]
-pub struct ResourceLimits;
-
-impl Rule for ResourceLimits {
-    fn id(&self) -> GapRule {
-        GapRule::ResourceLimits
-    }
-
-    fn citations(&self) -> Vec<Citation> {
-        vec![
-            cite(
-                "Resource Management for Pods and Containers",
-                "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/",
-            ),
-            cite(
-                "Pod Quality of Service Classes",
-                "https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/",
-            ),
-        ]
-    }
-
-    fn check(&self, input: &Input<'_>) -> Vec<Gap> {
-        let mut gaps = Vec::new();
-        for service in &input.project.services {
-            for container in service.containers.iter().filter(|c| !c.init) {
-                let resources = container.resources.clone().unwrap_or_default();
-                let missing: Vec<&str> = [
-                    ("requests.cpu", resources.requests.get("cpu").is_none()),
-                    (
-                        "requests.memory",
-                        resources.requests.get("memory").is_none(),
-                    ),
-                    ("limits.memory", resources.limits.get("memory").is_none()),
-                ]
-                .into_iter()
-                .filter_map(|(field, absent)| absent.then_some(field))
-                .collect();
-                if missing.is_empty() {
-                    continue;
-                }
-                let none = container.resources.is_none();
-                gaps.push(Gap {
-                    rule: self.id(),
-                    severity: if none {
-                        Severity::Warning
-                    } else {
-                        Severity::Advice
-                    },
-                    subject: container.origin.clone(),
-                    service: Some(service.id.clone()),
-                    message: Message::new(if none {
-                        "gap.resourceLimits.none"
-                    } else {
-                        "gap.resourceLimits.partial"
-                    })
-                    .with("container", &container.name)
-                    .with("missing", missing.join(",")),
-                    fix: container_fix(
-                        service,
-                        Fix::SetResources {
-                            workload: workload_of(service),
-                            values: starting_resources(container),
-                        },
-                    ),
-                    citations: self.citations(),
-                });
-            }
-        }
-        gaps
-    }
-}
-
-// ── Health checks ───────────────────────────────────────────────────────────────────────────────
-
-/// A long-running container behind a Kubernetes Service without a readiness probe.
-///
-/// Without one, a pod receives traffic as soon as its containers start, before the application
-/// can answer, and keeps receiving it while it cannot [k8s-probes] [k8s-probes-task]. Jobs and
-/// workloads no Service selects are left out: nothing routes to them.
-///
-/// [k8s-probes]: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
-/// [k8s-probes-task]: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
-#[derive(Debug, Clone, Copy)]
-pub struct HealthChecks;
-
-impl Rule for HealthChecks {
-    fn id(&self) -> GapRule {
-        GapRule::HealthChecks
-    }
-
-    fn citations(&self) -> Vec<Citation> {
-        vec![
-            cite(
-                "Pod Lifecycle: Container probes",
-                "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes",
-            ),
-            cite(
-                "Configure Liveness, Readiness and Startup Probes",
-                "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/",
-            ),
-        ]
-    }
-
-    fn check(&self, input: &Input<'_>) -> Vec<Gap> {
-        let mut gaps = Vec::new();
-        for service in input
-            .project
-            .services
-            .iter()
-            .filter(|s| long_running(s) && !s.endpoint_names.is_empty())
-        {
-            for container in service.containers.iter().filter(|c| !c.init) {
-                let probes = container.probes.clone().unwrap_or_default();
-                if probes.readiness.is_some() {
-                    continue;
-                }
-                gaps.push(Gap {
-                    rule: self.id(),
-                    severity: Severity::Warning,
-                    subject: container.origin.clone(),
-                    service: Some(service.id.clone()),
-                    message: Message::new(if probes.liveness.is_some() {
-                        "gap.healthChecks.livenessOnly"
-                    } else {
-                        "gap.healthChecks.none"
-                    })
-                    .with("container", &container.name),
-                    fix: container_fix(
-                        service,
-                        Fix::AddReadinessCheck {
-                            workload: workload_of(service),
-                            values: tcp_readiness(input.project, service, container),
-                        },
-                    ),
-                    citations: self.citations(),
-                });
-            }
-        }
-        gaps
-    }
-}
-
-// ── Ingress to HTTPRoute ────────────────────────────────────────────────────────────────────────
-
-/// An Ingress whose class belongs to a retired controller.
-///
-/// The Ingress API is frozen; new routing features go to Gateway API [k8s-ingress]. ingress-nginx
-/// stopped receiving releases and security fixes in March 2026 [ingress-nginx-retirement], so its
-/// Ingresses are a warning that links to Gateway API's migration guide [gateway-migrating].
-///
-/// [k8s-ingress]: https://kubernetes.io/docs/concepts/services-networking/ingress/
-/// [ingress-nginx-retirement]: https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/
-/// [gateway-migrating]: https://gateway-api.sigs.k8s.io/guides/getting-started/migrating-from-ingress/
-#[derive(Debug, Clone, Copy)]
-pub struct IngressToHttpRoute;
-
-impl Rule for IngressToHttpRoute {
-    fn id(&self) -> GapRule {
-        GapRule::IngressToHttproute
-    }
-
-    fn citations(&self) -> Vec<Citation> {
-        vec![
-            cite(
-                "Ingress",
-                "https://kubernetes.io/docs/concepts/services-networking/ingress/",
-            ),
-            cite(
-                "Ingress NGINX Retirement: What You Need to Know",
-                "https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/",
-            ),
-            cite(
-                "Migrating from Ingress",
-                "https://gateway-api.sigs.k8s.io/guides/getting-started/migrating-from-ingress/",
-            ),
-        ]
-    }
-
-    fn check(&self, input: &Input<'_>) -> Vec<Gap> {
-        let mut seen = BTreeSet::new();
-        let mut gaps = Vec::new();
-        for service in &input.project.services {
-            for route in input.project.routes_of(service) {
-                // An Ingress shared by services is one finding.
-                if !seen.insert(route.name.clone()) {
-                    continue;
-                }
-                let Some(class) = route
-                    .class
-                    .as_ref()
-                    .filter(|class| input.cluster.retired_ingress_classes.contains(*class))
-                else {
-                    continue;
-                };
-                gaps.push(Gap {
-                    rule: self.id(),
-                    severity: Severity::Warning,
-                    subject: ObjectReference::object("Ingress", &route.name),
-                    service: None,
-                    message: Message::new("gap.ingressToHttpRoute.retired")
-                        .with("ingress", &route.name)
-                        .with("class", class),
-                    fix: Fix::MoveToHttpRoute {
-                        ingress: route.name.clone(),
-                    },
-                    citations: self.citations(),
-                });
-            }
-        }
-        gaps
-    }
-}
-
 // ── Routes that lead nowhere ────────────────────────────────────────────────────────────────────
 
 /// An Ingress or `HTTPRoute` whose traffic cannot arrive anywhere. A project-level finding: such a
@@ -492,6 +103,10 @@ impl Rule for IngressToHttpRoute {
 ///   the namespace has is a finding, one per route naming every such Service. A backend of weight 0
 ///   is left out: "no traffic should be forwarded for this entry" [gateway-httpbackendref]. Not
 ///   checked when the Services could not be listed ([`Input::services_readable`]).
+/// - **No port.** An Ingress names a port of the Service by its number or its name; a Service
+///   without it gets no traffic from the Ingress [k8s-ingress]. An `ExternalName` Service declares
+///   none and is left out. For an `HTTPRoute` the controller says it (`ResolvedRefs`), and the
+///   service's diagnosis reports that.
 /// - **No Gateway.** A `parentRef` names a Gateway (group `gateway.networking.k8s.io` and kind
 ///   `Gateway` when absent) in the route's namespace unless it names another
 ///   [gateway-parentreference]. One no namespace has is a finding, said only when the Gateways
@@ -560,6 +175,7 @@ impl Rule for DanglingRoute {
                     .into_iter()
                     .map(|(service, path)| (path, service));
                 self.no_service("Ingress", name, backends, services)
+                    .or_else(|| self.no_port(ingress, &input.snapshot.services))
             })
             .collect();
         for route in input.http_routes {
@@ -584,6 +200,49 @@ fn edit_route(kind: &str, route: &str) -> Fix {
         kind: kind.to_owned(),
         route: route.to_owned(),
     }
+}
+
+fn backend_port(
+    backend: &IngressBackend,
+    path: String,
+) -> Option<(&str, &ServiceBackendPort, String)> {
+    let service = backend.service.as_ref()?;
+    Some((service.name.as_str(), service.port.as_ref()?, path))
+}
+
+/// The Service, the port and the field path of each backend of `ingress`.
+fn ingress_ports(ingress: &Ingress) -> Vec<(&str, &ServiceBackendPort, String)> {
+    let Some(spec) = &ingress.spec else {
+        return Vec::new();
+    };
+    let default = spec
+        .default_backend
+        .iter()
+        .filter_map(|backend| backend_port(backend, "spec.defaultBackend.service".to_owned()));
+    let rules = spec.rules.iter().flatten().enumerate();
+    let paths = rules.flat_map(|(i, rule)| {
+        let paths = rule
+            .http
+            .iter()
+            .flat_map(|http| http.paths.iter().enumerate());
+        paths.filter_map(move |(j, path)| {
+            backend_port(
+                &path.backend,
+                format!("spec.rules[{i}].http.paths[{j}].backend.service"),
+            )
+        })
+    });
+    default.chain(paths).collect()
+}
+
+/// Whether a Service with `spec` does not have `port`. An `ExternalName` declares none.
+fn lacks_port(spec: &ServiceSpec, port: &ServiceBackendPort) -> bool {
+    spec.type_.as_deref() != Some("ExternalName")
+        && !spec
+            .ports
+            .iter()
+            .flatten()
+            .any(|p| port.number == Some(p.port) || port.name.is_some() && p.name == port.name)
 }
 
 impl DanglingRoute {
@@ -627,6 +286,35 @@ impl DanglingRoute {
                     .with("route", name)
                     .with("services", missing.join(",")),
                 edit_route(kind, name),
+            ),
+        )
+    }
+
+    /// The finding for the first port that `ingress` names and its Service does not have.
+    fn no_port(self, ingress: &Ingress, services: &[KubeService]) -> Option<Gap> {
+        let name = ingress.metadata.name.as_deref().unwrap_or_default();
+        let (backend, port, path) =
+            ingress_ports(ingress)
+                .into_iter()
+                .find(|(backend, port, _)| {
+                    services
+                        .iter()
+                        .filter(|s| s.metadata.name.as_deref() == Some(backend))
+                        .filter_map(|s| s.spec.as_ref())
+                        .any(|spec| lacks_port(spec, port))
+                })?;
+        let wanted = port
+            .name
+            .clone()
+            .or_else(|| port.number.map(|number| number.to_string()))?;
+        Some(
+            self.gap(
+                ObjectReference::field("Ingress", name, path),
+                Message::new("gap.danglingRoute.noPort")
+                    .with("route", name)
+                    .with("service", backend)
+                    .with("port", wanted),
+                edit_route("Ingress", name),
             ),
         )
     }
@@ -772,17 +460,6 @@ pub struct IngressClassFact {
     pub controller: String,
 }
 
-/// The names of `classes` whose controller is retired, for
-/// [`ClusterTraits::retired_ingress_classes`].
-#[must_use]
-pub fn retired_classes(classes: &[IngressClassFact]) -> BTreeSet<String> {
-    classes
-        .iter()
-        .filter(|c| RETIRED_INGRESS_CONTROLLERS.contains(&c.controller.as_str()))
-        .map(|c| c.name.clone())
-        .collect()
-}
-
 /// A namespace, as the cluster rules read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamespaceFact {
@@ -862,7 +539,7 @@ pub fn policies_not_enforced(namespace: &str) -> Gap {
 /// - A project namespace without [`PROJECT_POLICY`], when some namespace carries
 ///   [`PLATFORM_LABEL`](zeabur_model::kernel::isolation::PLATFORM_LABEL). Without that label
 ///   nothing tells which namespaces the platform runs in, and the policy would lock them out, so no
-///   gap is reported. Its fix plans the policy.
+///   gap is reported.
 /// - An [`OpenStore`]. Its fix plans the store's policy.
 #[must_use]
 pub fn cluster_gaps(
@@ -870,7 +547,6 @@ pub fn cluster_gaps(
     namespaces: &[NamespaceFact],
     open_stores: &[OpenStore],
 ) -> Vec<Gap> {
-    let rule = IngressToHttpRoute;
     let mut gaps: Vec<Gap> = classes
         .iter()
         .filter(|c| RETIRED_INGRESS_CONTROLLERS.contains(&c.controller.as_str()))
@@ -885,7 +561,10 @@ pub fn cluster_gaps(
             fix: Fix::InstallComponent {
                 component: "traefik".to_owned(),
             },
-            citations: rule.citations(),
+            citations: vec![cite(
+                "Ingress NGINX Retirement: What You Need to Know",
+                "https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/",
+            )],
         })
         .collect();
     gaps.extend(
@@ -907,9 +586,7 @@ pub fn cluster_gaps(
                     message: Message::new("gap.projectWithoutNetworkPolicy")
                         .with("namespace", &namespace.name)
                         .with("policy", PROJECT_POLICY),
-                    fix: Fix::CreatePolicies {
-                        policies: vec![project_policy(&namespace.name)],
-                    },
+                    fix: Fix::LimitConnections,
                     citations: project_policy_citations(),
                 }),
         );
@@ -940,9 +617,6 @@ pub fn cluster_gaps(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
-    use zeabur_model::Tool;
-
     use super::*;
 
     #[test]
@@ -968,10 +642,6 @@ mod tests {
             Fix::InstallComponent {
                 component: "traefik".to_owned(),
             }
-        );
-        assert_eq!(
-            retired_classes(&classes).into_iter().collect::<Vec<_>>(),
-            ["nginx"]
         );
     }
 
@@ -1002,12 +672,7 @@ mod tests {
         let gaps = cluster_gaps(&[], &labelled, &[]);
         let subjects: Vec<&ObjectReference> = gaps.iter().map(|g| &g.subject).collect();
         assert_eq!(subjects, [&ObjectReference::object("Namespace", "shop")]);
-        assert_eq!(
-            gaps[0].fix,
-            Fix::CreatePolicies {
-                policies: vec![project_policy("shop")],
-            }
-        );
+        assert_eq!(gaps[0].fix, Fix::LimitConnections);
     }
 
     #[test]
@@ -1079,209 +744,5 @@ mod tests {
             vec![found.clone()],
         );
         assert_eq!(gaps, [found]);
-    }
-
-    /// The gaps `rule` finds in a Deployment `api` with one container `app` set as `container`,
-    /// behind a Service with `ports`.
-    fn found(rule: &dyn Rule, container: &Value, ports: &Value) -> Vec<Gap> {
-        let mut app = json!({"name": "app", "image": "api:1"});
-        if let (Some(app), Some(set)) = (app.as_object_mut(), container.as_object()) {
-            app.extend(set.clone());
-        }
-        let deployment = json!({"apiVersion": "apps/v1", "kind": "Deployment",
-            "metadata": {"name": "api"},
-            "spec": {"selector": {"matchLabels": {"app": "api"}},
-                "template": {"metadata": {"labels": {"app": "api"}},
-                    "spec": {"containers": [app]}}}});
-        let service = json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "api"},
-            "spec": {"selector": {"app": "api"}, "ports": ports}});
-        found_in(rule, [deployment, service])
-    }
-
-    fn found_in(rule: &dyn Rule, objects: impl IntoIterator<Item = Value>) -> Vec<Gap> {
-        let mut snapshot = Snapshot {
-            namespace: "shop".to_owned(),
-            ..Snapshot::default()
-        };
-        for object in objects {
-            snapshot.insert(object).unwrap();
-        }
-        let project = zeabur_graph::project(&snapshot);
-        let input = Input {
-            project: &project,
-            snapshot: &snapshot,
-            http_routes: &[],
-            services_readable: true,
-            cluster: &ClusterTraits::default(),
-        };
-        evaluate(&[rule], &input, Vec::new())
-    }
-
-    #[test]
-    fn what_a_plan_cannot_change_says_where_to_change_it() {
-        let template = json!({"metadata": {"labels": {"app": "x"}}, "spec": {
-            "restartPolicy": "Never", "containers": [{"name": "app", "image": "app:1"}]}});
-        let fix = |api_version: &str, kind: &str, labels: Value| {
-            let object = json!({"apiVersion": api_version, "kind": kind,
-                "metadata": {"name": "x", "labels": labels},
-                "spec": {"selector": {"matchLabels": {"app": "x"}}, "template": template}});
-            found_in(&ResourceLimits, [object]).remove(0).fix
-        };
-        let helm = json!({"app.kubernetes.io/managed-by": "Helm"});
-        let workload = |kind| WorkloadRef {
-            kind,
-            name: "x".to_owned(),
-        };
-        assert!(matches!(
-            fix("apps/v1", "Deployment", json!({})),
-            Fix::SetResources { .. }
-        ));
-        assert_eq!(
-            fix("batch/v1", "Job", json!({})),
-            Fix::RecreateJob {
-                workload: workload(WorkloadKind::Job)
-            }
-        );
-        // The tool makes the Job again, so the tool is the place.
-        for (api_version, kind, named) in [
-            ("apps/v1", "Deployment", WorkloadKind::Deployment),
-            ("batch/v1", "Job", WorkloadKind::Job),
-        ] {
-            assert_eq!(
-                fix(api_version, kind, helm.clone()),
-                Fix::EditInTool {
-                    tool: Tool::Helm,
-                    workload: workload(named)
-                }
-            );
-        }
-    }
-
-    #[test]
-    fn a_run_of_a_schedule_has_no_suggestions_of_its_own() {
-        let template = json!({"spec": {"restartPolicy": "Never",
-            "containers": [{"name": "report", "image": "report:1"}]}});
-        let schedule = json!({"apiVersion": "batch/v1", "kind": "CronJob",
-            "metadata": {"name": "report", "uid": "1"},
-            "spec": {"schedule": "0 2 * * *", "jobTemplate": {"spec": {"template": template}}}});
-        let run = json!({"apiVersion": "batch/v1", "kind": "Job",
-            "metadata": {"name": "report-29331480", "ownerReferences": [{"apiVersion": "batch/v1",
-                "kind": "CronJob", "name": "report", "uid": "1", "controller": true}]},
-            "spec": {"template": template}});
-        let gaps = found_in(&ResourceLimits, [schedule, run]);
-        let about: Vec<_> = gaps.iter().map(|gap| gap.service.as_deref()).collect();
-        assert_eq!(about, [Some("projects/shop/services/cronjob/report")]);
-    }
-
-    fn api() -> WorkloadRef {
-        WorkloadRef {
-            kind: WorkloadKind::Deployment,
-            name: "api".to_owned(),
-        }
-    }
-
-    #[test]
-    fn a_resources_fix_names_only_the_amounts_that_the_container_does_not_set() {
-        let amounts = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
-            pairs
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect()
-        };
-        let set = |requests: &[(&str, &str)], limits: &[(&str, &str)]| Fix::SetResources {
-            workload: api(),
-            values: ResourceValues {
-                container: "app".to_owned(),
-                requests: amounts(requests),
-                limits: amounts(limits),
-                memory_used_bytes: None,
-            },
-        };
-        let none = found(&ResourceLimits, &json!({}), &json!([{"port": 80}]));
-        assert_eq!(
-            none[0].fix,
-            set(
-                &[("cpu", "20m"), ("memory", "128Mi")],
-                &[("memory", "256Mi")]
-            )
-        );
-        let own = found(
-            &ResourceLimits,
-            &json!({"resources": {"requests": {"memory": "1Gi"}, "limits": {"cpu": "2"}}}),
-            &json!([{"port": 80}]),
-        );
-        assert_eq!(own[0].fix, set(&[("cpu", "20m")], &[("memory", "1Gi")]));
-        // Requests stay within small limits.
-        let small = found(
-            &ResourceLimits,
-            &json!({"resources": {"limits": {"cpu": "10m", "memory": "64Mi"}}}),
-            &json!([{"port": 80}]),
-        );
-        assert_eq!(
-            small[0].fix,
-            set(&[("cpu", "10m"), ("memory", "64Mi")], &[])
-        );
-    }
-
-    #[test]
-    fn a_memory_limit_leaves_room_above_the_use_and_never_moves_a_set_value() {
-        let suggested = |container: &Value, used: Option<u64>| {
-            let mut gaps = found(&ResourceLimits, container, &json!([{"port": 80}]));
-            suggest_memory_by_use(&mut gaps, |_, _| used);
-            let Fix::SetResources { values, .. } = gaps.remove(0).fix else {
-                panic!("resource limits are set");
-            };
-            let memory = |of: &BTreeMap<String, String>| of.get("memory").cloned();
-            (
-                memory(&values.requests),
-                memory(&values.limits),
-                values.memory_used_bytes,
-            )
-        };
-        let amounts = |request: Option<&str>, limit: Option<&str>, used| {
-            (request.map(str::to_owned), limit.map(str::to_owned), used)
-        };
-        let used = Some(410 << 20);
-        assert_eq!(
-            suggested(&json!({}), None),
-            amounts(Some("128Mi"), Some("256Mi"), None)
-        );
-        assert_eq!(
-            suggested(&json!({}), used),
-            amounts(Some("448Mi"), Some("832Mi"), used)
-        );
-        let set = json!({"resources": {"limits": {"memory": "500Mi"}}});
-        assert_eq!(suggested(&set, used), amounts(Some("128Mi"), None, used));
-        // The limit is never below the request that is set.
-        let set = json!({"resources": {"requests": {"memory": "2Gi"}}});
-        assert_eq!(suggested(&set, used), amounts(None, Some("2Gi"), used));
-    }
-
-    #[test]
-    fn a_readiness_fix_checks_the_first_numeric_port_and_sets_nothing_without_one() {
-        let readiness = |port: Option<i32>| Fix::AddReadinessCheck {
-            workload: api(),
-            values: port.map(|port| ReadinessValues {
-                container: "app".to_owned(),
-                port,
-                period_seconds: 10,
-            }),
-        };
-        let named = found(
-            &HealthChecks,
-            &json!({}),
-            &json!([{"port": 80, "targetPort": "http"}]),
-        );
-        assert_eq!(named[0].fix, readiness(None));
-        let numeric = found(
-            &HealthChecks,
-            &json!({}),
-            &json!([{"name": "a", "port": 80, "targetPort": "http"},
-                {"name": "b", "port": 443, "targetPort": 8443}]),
-        );
-        assert_eq!(numeric[0].fix, readiness(Some(8443)));
-        // Without a targetPort, the Service sends to its own port.
-        let same = found(&HealthChecks, &json!({}), &json!([{"port": 8080}]));
-        assert_eq!(same[0].fix, readiness(Some(8080)));
     }
 }

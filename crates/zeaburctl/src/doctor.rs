@@ -490,30 +490,18 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
             "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
         }
         Fix::InstallComponent { component } => format!("install {component}"),
-        Fix::CreatePolicies { .. } => {
-            "create the project's NetworkPolicy in `zeaburctl ui`".to_owned()
+        Fix::LimitConnections => {
+            "choose who can connect in the project's settings in `zeaburctl ui`".to_owned()
         }
         Fix::FenceStore { store } => {
             format!("create the NetworkPolicy {store} in `zeaburctl ui`")
         }
-        Fix::CreateDatabase { engine, .. } => {
-            format!("create a {engine} database in `zeaburctl ui`, then copy the data into it")
-        }
-        Fix::EditInTool { tool, workload } => {
-            format!("change {} in {}", workload.name, tool.name())
-        }
-        Fix::RecreateJob { workload } => {
-            format!("create the Job {} again with the setting", workload.name)
-        }
-        Fix::SetResources { .. }
-        | Fix::AddReadinessCheck { .. }
-        | Fix::AllowConnection { .. }
+        Fix::AllowConnection { .. }
         | Fix::WarnRestricted
         | Fix::BackUpDatabase { .. }
         | Fix::BackUpVolume { .. }
         | Fix::BackUpCluster
         | Fix::SeeVolumeHealth { .. }
-        | Fix::MoveToHttpRoute { .. }
         | Fix::EditRoute { .. }
         | Fix::Manual => "see the suggestion in `zeaburctl ui`".to_owned(),
     };

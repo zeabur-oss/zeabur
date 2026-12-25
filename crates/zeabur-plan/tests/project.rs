@@ -243,7 +243,7 @@ mod tests {
         let both = ["Deployment/api", "Deployment/worker"];
         let plan = planned(
             Some(&stored),
-            vec![skip(GapRule::ResourceLimits, &both, true)],
+            vec![skip(GapRule::EphemeralData, &both, true)],
         )
         .unwrap();
         let (after, _) = applied(&plan, &stored);
@@ -252,12 +252,12 @@ mod tests {
             &after,
             "annotations",
             SKIPPED,
-            Some("resource-limits/Deployment/api,resource-limits/Deployment/worker"),
+            Some("ephemeral-data/Deployment/api,ephemeral-data/Deployment/worker"),
         );
 
         let one = planned(
             Some(&after),
-            vec![skip(GapRule::ResourceLimits, &both[..1], false)],
+            vec![skip(GapRule::EphemeralData, &both[..1], false)],
         )
         .unwrap();
         let (left, _) = applied(&one, &after);
@@ -266,7 +266,7 @@ mod tests {
             &left,
             "annotations",
             SKIPPED,
-            Some("resource-limits/Deployment/worker"),
+            Some("ephemeral-data/Deployment/worker"),
         );
     }
 
@@ -278,7 +278,7 @@ mod tests {
         };
         let api = ["Deployment/api"];
         assert_eq!(
-            refused(false, skip(GapRule::ResourceLimits, &api, true)),
+            refused(false, skip(GapRule::EphemeralData, &api, true)),
             (ErrorKind::Conflict, "not_adopted".into())
         );
         assert_eq!(
@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(
             refused(
                 true,
-                skip(GapRule::ResourceLimits, &["Deployment/a,b"], true)
+                skip(GapRule::EphemeralData, &["Deployment/a,b"], true)
             ),
             (ErrorKind::BadRequest, "suggestion_object".into())
         );

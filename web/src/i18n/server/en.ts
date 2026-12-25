@@ -284,64 +284,32 @@ export const serverEn = {
     "Check the traffic check's path, port, and timing in Health checks.",
   "sentence.diagnosis.probeFailure.fix.startup": () =>
     "If it only starts slowly, allow more time in Health checks; if it should be up by now, its logs say why.",
-  "sentence.gap.denominator": (p: P) =>
-    `HPA ${p.name ?? ""} needs requests for ${p.target ?? ""} to calculate utilization. Check ${p.missing ?? ""} on the running pods.`,
   "sentence.gap.metric": (p: P) =>
     `HPA ${p.name ?? ""} cannot read a scaling metric (${p.reason ?? ""}). Check the metric provider and HPA events.`,
-  "sentence.gap.capped": (p: P) =>
-    `HPA ${p.name ?? ""} needs more than ${p.max ?? ""} replicas. Check capacity before raising the maximum.`,
-  "sentence.gap.conflict": (p: P) =>
-    `Multiple autoscalers target ${p.name ?? ""} (${p.autoscalers ?? ""}). Choose one to manage the replica count.`,
-  "sentence.gap.budget": (p: P) =>
-    `All ${p.count ?? ""} pods are healthy, but budget ${p.name ?? ""} allows no evictions. Check availability requirements before draining a node.`,
-  "sentence.gap.overlap": (p: P) =>
-    `Pod ${p.name ?? ""} matches multiple disruption budgets (${p.budgets ?? ""}). Review their selectors before maintenance.`,
   "sentence.gap.unmatched": (p: P) =>
     `Service ${p.name ?? ""} matches no pod or workload template. Check the labels against ${p.selector ?? ""}.`,
-  "sentence.gap.backendMissing": (p: P) =>
-    `Ingress ${p.name ?? ""} points to missing Service ${p.backend ?? ""}. Check the backend name in this namespace.`,
-  "sentence.gap.backendPort": (p: P) =>
-    `Ingress ${p.name ?? ""} references ${p.port ?? ""}, which Service ${p.backend ?? ""} does not expose. Check the Service port name or number.`,
   "sentence.gap.governing": (p: P) =>
     `StatefulSet ${p.name ?? ""} names a missing Service (${p.backend ?? ""}). Check serviceName and pod DNS records.`,
-  "sentence.gap.mountConfig": (p: P) =>
-    `${p.name ?? ""} uses subPath for a volume with ConfigMap data (${p.refs ?? ""}). Recreate the pods to refresh mounted files.`,
-  "sentence.gap.rolloutVolume": (p: P) =>
-    `During a rollout of ${p.name ?? ""}, two pods may need ${p.claim ?? ""} (${p.mode ?? ""}) at once. Check placement. ReadWriteOnce allows sharing on one node only, ReadWriteOncePod allows just one pod.`,
-  "sentence.gap.binding": (p: P) =>
-    `${p.name ?? ""} pins nodeName to ${p.node ?? ""}, bypassing scheduling for pending claim ${p.claim ?? ""}. Use a node selector so the scheduler can trigger binding.`,
-  "sentence.gap.schedule": (p: P) =>
-    `CronJob ${p.name ?? ""} allows only ${p.seconds ?? ""}s to start. A controller check can miss this window. Consider at least 10s.`,
   "sentence.gap.paused": (p: P) =>
     `Deployment ${p.name ?? ""} is paused and fewer than ${p.desired ?? ""} replicas are updated. Resume when ready to continue.`,
-  "sentence.gap.probePort": (p: P) =>
-    `Probe port names on ${p.name ?? ""} are missing from their own containers (${p.ports ?? ""}). Check each container’s ports.`,
   "sentence.gap.lost": (p: P) =>
     `Claim ${p.name ?? ""} has lost its volume. Check the volume and backups before replacing the claim.`,
   "sentence.gap.dnsEgress": (p: P) =>
     `Egress policy blocks the standard cluster DNS path for ${p.name ?? ""}. Check the actual resolver and its UDP and TCP ports.`,
-  "sentence.gap.resourceLimits.none": (p: P) =>
-    `${p.container ?? ""} sets no CPU or memory requests or limits.`,
-  "sentence.gap.resourceLimits.partial": (p: P) =>
-    `${p.container ?? ""} doesn't set ${words(items(p.missing))}.`,
-  "sentence.gap.healthChecks.none": (p: P) =>
-    `${p.container ?? ""} has no traffic check; traffic can reach it before it's ready.`,
-  "sentence.gap.healthChecks.livenessOnly": (p: P) =>
-    `${p.container ?? ""} has a restart check but no traffic check.`,
-  "sentence.gap.ingressToHttpRoute.retired": (p: P) =>
-    `Ingress ${p.ingress ?? ""} uses ${p.class ?? ""}, whose controller is no longer maintained.`,
   "sentence.gap.networkPolicyNotEnforced": (p: P) =>
     `The cluster does not enforce NetworkPolicy, so the project policy cannot isolate ${p.namespace ?? ""}. Ask the cluster administrator to enable enforcement.`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
-    `Project ${p.namespace ?? ""} has no NetworkPolicy ${p.policy ?? ""}, so any replica in the cluster can reach its services.`,
+    `Project ${p.namespace ?? ""} has no NetworkPolicy ${p.policy ?? ""}.`,
   "sentence.gap.podSecurityWarn": (p: P) =>
     `Project ${p.namespace ?? ""} has no Pod Security warn label, so Zeabur can't show which services fall short of Strict.`,
   "sentence.gap.storeOpen": (p: P) =>
-    `Any replica in the cluster can connect to ${p.service ?? ""} in ${p.namespace ?? ""} and read every project's history in it.`,
+    `No NetworkPolicy limits incoming connections to ${p.service ?? ""} in ${p.namespace ?? ""}, which holds every project's history.`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} is served by ${p.controller ?? ""}, which is no longer maintained.`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
     `${p.kind ?? ""} ${p.route ?? ""} sends traffic to ${items(p.services).length === 1 ? `Service` : `Services`} ${words(items(p.services))}, which ${items(p.services).length === 1 ? `doesn't` : `don't`} exist in this project.`,
+  "sentence.gap.danglingRoute.noPort": (p: P) =>
+    `Ingress ${p.route ?? ""} sends traffic to port ${p.port ?? ""} of Service ${p.service ?? ""}, which has no such port. Check the name or number of the port.`,
   "sentence.gap.danglingRoute.noGateway": (p: P) =>
     `HTTPRoute ${p.route ?? ""} attaches to ${items(p.gateways).length === 1 ? `Gateway` : `Gateways`} ${words(items(p.gateways))}, which ${items(p.gateways).length === 1 ? `doesn't` : `don't`} exist.`,
   "sentence.gap.danglingRoute.noParent": (p: P) =>
@@ -351,24 +319,7 @@ export const serverEn = {
   "sentence.gap.blockedConnection": (p: P) =>
     `${p.at === "egress" ? `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but ${p.from ?? ""}'s own NetworkPolicy blocks the outgoing connection.` : p.at === "both" ? `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but NetworkPolicy blocks the connection at both ends.` : `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but ${p.to ?? ""}'s NetworkPolicy doesn't let ${p.from ?? ""} in.`}`,
   "sentence.gap.noNetworkPolicy": (p: P) =>
-    `No NetworkPolicy protects ${words(items(p.services))}: any replica in the cluster can reach ${items(p.services).length === 1 ? `it` : `them`}. Policies only work if the cluster's network plugin enforces them.${
-      !p.cuts || p.cuts === "none"
-        ? ``
-        : ` Isolating also blocks ${words(
-            items(p.cuts).flatMap((item) =>
-              item === "otherNamespaces"
-                ? [`traffic from other namespaces`]
-                : item === "outside"
-                  ? [`traffic out of the cluster`]
-                  : item === "published"
-                    ? [`NodePort and LoadBalancer traffic`]
-                    : item === "connections"
-                      ? [`a connection between its services`]
-                      : [],
-            ),
-            true,
-          )}.`
-    }`,
+    `No NetworkPolicy limits incoming connections to ${words(items(p.services), true)}.`,
   "sentence.gap.volumeWithoutBackup": (p: P) => `Volume ${p.claim ?? ""} has no backup schedule.`,
   "sentence.gap.degradedVolume.degraded": (p: P) =>
     `The volume (${p.claim ?? ""}) keeps only ${p.ready ?? ""} of its ${p.replicas ?? ""} copies of data.`,
@@ -598,10 +549,6 @@ export const serverEn = {
     "A private address sends to the replicas whose labels match its selector.",
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `Make ${p.endpoint ?? ""}'s selector match ${p.service ?? ""}'s labels, or point the route at ${p.service ?? ""}'s own private address.`,
-  "sentence.gap.databaseWithoutOperator.s3": (p: P) =>
-    `${p.service ?? ""} has no backups. A database that ${p.operator ?? ""} runs can be backed up to S3 and switch to another replica when one fails. The new database starts empty, so export the data and import it there.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
-  "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
-    `${p.service ?? ""} has no backups. ${p.operator ?? ""} runs Dragonfly, which can save snapshots to a disk and switch to another replica when one fails. Redis clients can connect to it. The new database starts empty, so copy over the data you need.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which is on no disk. The data is lost when the replica is replaced, and adding a disk replaces it too. Export the data first, add a disk at ${p.path ?? ""}, then import it.`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>

@@ -80,22 +80,21 @@ In `describe`, `Last State` has the reason and exit code from the previous termi
 
 ## Suggestions
 
-**View suggestions**, under **Needs attention** on the project page, opens the settings that are missing but haven't caused a problem yet. They are grouped by what they help you avoid, and one row covers every service that lacks the same setting:
+**View suggestions**, under **Needs attention** on the project page, opens what can cause a loss later although the services work now. One row covers every service it is about:
 
-- **Avoid losing data**: a database or disk has no backup, or data is written inside the container and a redeploy deletes it.
-- **Avoid an outage**: a service has no memory limit or no traffic check, or the cluster still uses an Ingress controller that is no longer maintained.
-- **Security**: other projects can connect to the project's services.
+- A database or disk has no backup, or a database writes its data inside the container and a redeploy deletes it.
+- No rule limits who can connect to the project's services, or the services aren't checked for excess permissions.
 
-**Set limits** and **Add checks** change all the services you select with one confirmation. The suggested memory limit is twice the memory in use now; without metrics-server it is a starting value. A setting that Zeabur OSS can't choose for you opens the page or the YAML where you change it.
+The button of a row opens the setting where you change it. Zeabur OSS fills in nothing there.
 
-To leave out a suggestion that doesn't apply, choose **Skip** in its menu. It then stays under **Skipped** for everyone in the project until someone chooses **Restore**. A new service that lacks the same setting is still listed. The Namespace keeps the choice in the annotation `zeabur.com/skipped-suggestions`.
+To leave out a suggestion that doesn't apply, choose **Skip** in its menu. It then stays under **Skipped** for everyone in the project until someone chooses **Restore**. A new service with the same problem is still listed. The Namespace keeps the choice in the annotation `zeabur.com/skipped-suggestions`.
 
-A setting that already breaks something, such as a route to a Service that doesn't exist, is under **Needs attention** and can't be skipped. **Cluster** → **Overview** lists the settings of the whole cluster under **Suggestions**.
+What is already broken, such as a route to a Service that doesn't exist, is under **Needs attention** and can't be skipped. **Cluster** → **Overview** lists what the whole cluster is missing under **Suggestions**.
 
-These rules are Zeabur OSS's own checks. kubectl has no matching command. You can check individual items yourself, for example which containers have no memory maximum:
+These rules are Zeabur OSS's own checks. kubectl has no matching command. You can check individual items yourself, for example which rules limit connections:
 
 ```sh
-kubectl -n shop get deploy -o custom-columns=NAME:.metadata.name,MEMORY:.spec.template.spec.containers[*].resources.limits.memory
+kubectl -n shop get networkpolicy
 ```
 
 ## Needs attention on the cluster

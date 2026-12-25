@@ -11,16 +11,16 @@ import { GapRow, SkippedRow, useSkip } from "@/components/gaps"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { Section } from "@/components/section"
+import { Section, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
-import { aboutOne, groups, isBroken, rowsOf } from "@/model/suggestions"
+import { aboutOne, suggestionsOf } from "@/model/suggestions"
 import { serviceId, serviceTitle } from "@/model/service"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 
 const route = getRouteApi("/projects/$project/suggestions")
 
-/** The settings a project's services lack, by what a person avoids with them. */
+/** What can lose a project's data or lets more connect than it needs, and what was skipped. */
 export function SuggestionsPage() {
   const t = useT()
   const { project } = route.useParams()
@@ -56,39 +56,30 @@ function Suggestions({ list }: { list: Schemas.GapList }) {
   const document = useQuery(projectQuery(project)).data
   const editable = useGate(project, "changeServices").open
   const skip = useSkip(project)
-  const advice = list.items.filter((gap) => !isBroken(gap))
-  const shown = service ? aboutOne(advice, service) : advice
-  const rows = rowsOf(
-    shown.filter((gap) => !gap.skipped),
-    document,
-  )
-  const skipped = rowsOf(
-    shown.filter((gap) => gap.skipped),
-    document,
-  )
-  const props = { project, document, editable }
+  const shown = service ? aboutOne(list.items, service) : list.items
+  const of = (skipped: boolean) =>
+    suggestionsOf(
+      shown.filter((gap) => gap.skipped === skipped),
+      document,
+    )
+  const rows = of(false)
+  const skipped = of(true)
   return (
     <>
       <Refusal problem={skip.refusal} />
       {skip.dialog}
       {service ? <OnlyOne project={project} document={document} service={service} /> : null}
       {rows.length > 0 ? (
-        <p className="type-body text-pretty text-secondary">{t("suggestions.body")}</p>
+        <Sheet>
+          <ul className="divide-y divide-v2-border">
+            {rows.map((row) => (
+              <GapRow key={row.rule} row={row} project={project} editable={editable} skip={skip} />
+            ))}
+          </ul>
+        </Sheet>
       ) : (
         <Nothing />
       )}
-      {groups.map((group) => {
-        const own = rows.filter((row) => row.group === group)
-        return own.length > 0 ? (
-          <Section key={group} id={`suggestions-${group}`} title={t(`suggestions.${group}`)}>
-            <ul className="divide-y divide-v2-border">
-              {own.map((row) => (
-                <GapRow key={row.rule} row={row} skip={skip} {...props} />
-              ))}
-            </ul>
-          </Section>
-        ) : null
-      })}
       {skipped.length > 0 ? (
         <Section id="suggestions-skipped" title={t("suggestions.skipped")}>
           <ul className="divide-y divide-v2-border">
