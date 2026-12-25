@@ -5,8 +5,9 @@ import CheckCircleIcon from "~icons/ph/check-circle"
 
 import { toProblem, type Schemas } from "@/api/client"
 import { projectGapsQuery, projectQuery } from "@/api/queries"
+import { Refusal } from "@/components/add/create-form"
 import { EmptyPage } from "@/components/empty-page"
-import { GapRow, SkippedRow } from "@/components/gaps"
+import { GapRow, SkippedRow, useSkip } from "@/components/gaps"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -54,6 +55,7 @@ function Suggestions({ list }: { list: Schemas.GapList }) {
   const { service } = route.useSearch()
   const document = useQuery(projectQuery(project)).data
   const editable = useGate(project, "changeServices").open
+  const skip = useSkip(project)
   const advice = list.items.filter((gap) => !isBroken(gap))
   const shown = service ? aboutOne(advice, service) : advice
   const rows = rowsOf(
@@ -67,6 +69,8 @@ function Suggestions({ list }: { list: Schemas.GapList }) {
   const props = { project, document, editable }
   return (
     <>
+      <Refusal problem={skip.refusal} />
+      {skip.dialog}
       {service ? <OnlyOne project={project} document={document} service={service} /> : null}
       {rows.length > 0 ? (
         <p className="type-body text-pretty text-secondary">{t("suggestions.body")}</p>
@@ -79,7 +83,7 @@ function Suggestions({ list }: { list: Schemas.GapList }) {
           <Section key={group} id={`suggestions-${group}`} title={t(`suggestions.${group}`)}>
             <ul className="divide-y divide-v2-border">
               {own.map((row) => (
-                <GapRow key={row.rule} row={row} {...props} />
+                <GapRow key={row.rule} row={row} skip={skip} {...props} />
               ))}
             </ul>
           </Section>
@@ -89,7 +93,7 @@ function Suggestions({ list }: { list: Schemas.GapList }) {
         <Section id="suggestions-skipped" title={t("suggestions.skipped")}>
           <ul className="divide-y divide-v2-border">
             {skipped.map((row) => (
-              <SkippedRow key={row.rule} row={row} project={project} editable={editable} />
+              <SkippedRow key={row.rule} row={row} editable={editable} skip={skip} />
             ))}
           </ul>
         </Section>

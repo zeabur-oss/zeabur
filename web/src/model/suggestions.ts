@@ -59,9 +59,12 @@ export const open = (gaps: Listed[]) => gaps.filter((gap) => !gap.skipped)
 /** The suggestions about one object, `Kind/name`. */
 export const aboutOne = (gaps: Listed[], about: string) => gaps.filter((gap) => gap.about === about)
 
-/** The warnings the map marks on one of its nodes. */
+/** The warnings the map marks on one of its nodes. They lead to the page of suggestions; what is
+ * broken is under Needs attention, above the map. */
 export const warningsAbout = (gaps: Listed[], object: { kind: string; name: string }) =>
-  open(aboutOne(gaps, `${object.kind}/${object.name}`)).filter((gap) => gap.severity === "warning")
+  open(aboutOne(gaps, `${object.kind}/${object.name}`)).filter(
+    (gap) => gap.severity === "warning" && !isBroken(gap),
+  )
 
 /** Whether the only thing missing is what the container reserves. */
 export const onlyRequests = (row: SuggestionRow) =>

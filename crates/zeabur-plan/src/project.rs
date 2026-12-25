@@ -426,7 +426,7 @@ impl Planner<'_> {
                 format!("{object:?} is not a kind and a name, such as Deployment/api."),
             ));
         }
-        let annotations = meta_of(&self.current(index))?.annotations;
+        let annotations = meta_of(self.current(index))?.annotations;
         let mut kept = SkippedSuggestions::from_annotations(annotations.as_ref());
         for object in about {
             kept.set(rule, object, skipped);
