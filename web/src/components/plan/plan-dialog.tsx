@@ -177,9 +177,7 @@ function PlanSays({
           ))}
         </Card>
       ) : null}
-      {plan.preview ? (
-        <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
-      ) : null}
+      <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )

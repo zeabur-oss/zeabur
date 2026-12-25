@@ -35,18 +35,23 @@ function rolloutText(t: Translate, rollout: Rollout): string {
   return t("common.sentences", parts)
 }
 
-function lossText(t: Translate, loss: Schemas.DataLoss): string {
-  const name = loss.workload?.name ?? ""
-  const paths = (loss.mountPaths ?? []).join(t("common.sep"))
-  switch (loss.kind) {
-    case "claimDeleted":
-      return t("preview.loss.claimDeleted", loss.claim ?? "", paths)
-    case "emptyDir":
-      return t("preview.loss.emptyDir", name, loss.volume ?? "", paths)
-    case "claimsOfStatefulSet":
-      return t("preview.loss.statefulSet", name, loss.claim ?? "")
-  }
+/** What each kind of loss says; `disk` is the claim or the volume. */
+const LOSSES: Record<
+  Schemas.DataLoss["kind"],
+  (t: Translate, name: string, disk: string, paths: string) => string
+> = {
+  claimDeleted: (t, _, disk, paths) => t("preview.loss.claimDeleted", disk, paths),
+  emptyDir: (t, name, disk, paths) => t("preview.loss.emptyDir", name, disk, paths),
+  claimsOfStatefulSet: (t, name, disk) => t("preview.loss.statefulSet", name, disk),
 }
+
+const lossText = (t: Translate, loss: Schemas.DataLoss) =>
+  LOSSES[loss.kind](
+    t,
+    loss.workload?.name ?? "",
+    loss.claim ?? loss.volume ?? "",
+    (loss.mountPaths ?? []).join(t("common.sep")),
+  )
 
 function Line({ health, children }: { health: Health; children: ReactNode }) {
   return (
@@ -62,12 +67,12 @@ export function DataLosses({
   preview,
   warnedClaims = [],
 }: {
-  preview: Preview
+  preview?: Preview | null
   /** Deleted claims a plan warning already describes, with the volume's reclaim policy. */
   warnedClaims?: string[]
 }) {
   const t = useT()
-  const losses = preview.dataLoss.filter(
+  const losses = (preview?.dataLoss ?? []).filter(
     (loss) => !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
   )
   if (losses.length === 0) return null
