@@ -2675,7 +2675,8 @@ export type BackupCoverage = {
   points: BackupRun[]
   /**
    * When the newest backup that can restore it on its own ended: for a claim, a succeeded
-   * K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+   * K8up backup in the storage its K8up schedule names now, its own one or the one that selects
+   * its label; for the
    * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
    * standing says it.
    * @nullable

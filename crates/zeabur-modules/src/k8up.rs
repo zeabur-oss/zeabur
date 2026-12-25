@@ -167,13 +167,18 @@ fn backend(schedule: &K8upSchedule) -> Option<&Backend> {
 
 /// The S3 repository a `Schedule` writes to, as restic names it: `s3:<endpoint>/<bucket>`.
 fn destination(schedule: &K8upSchedule) -> Option<String> {
-    let (endpoint, bucket) = s3(schedule)?;
+    repository(backend(schedule)?)
+}
+
+/// The S3 repository of `backend`, as restic names it.
+fn repository(backend: &Backend) -> Option<String> {
+    let (endpoint, bucket) = s3(backend)?;
     Some(format!("s3:{}/{bucket}", endpoint.trim_end_matches('/')))
 }
 
-/// The endpoint and bucket of the S3 backend a `Schedule`'s backups use.
-fn s3(schedule: &K8upSchedule) -> Option<(&str, &str)> {
-    let s3 = backend(schedule)?.s3.as_ref()?;
+/// The endpoint and bucket of `backend`, when it is S3.
+fn s3(backend: &Backend) -> Option<(&str, &str)> {
+    let s3 = backend.s3.as_ref()?;
     Some((s3.endpoint.as_deref()?, s3.bucket.as_deref()?))
 }
 
@@ -342,16 +347,50 @@ pub fn findings(
             targets: covered(schedule_selectors(&schedule), volumes),
             note: None,
             destination: destination(&schedule),
-            endpoint: s3(&schedule).map(|(endpoint, _)| endpoint.to_owned()),
+            endpoint: backend(&schedule)
+                .and_then(s3)
+                .map(|(endpoint, _)| endpoint.to_owned()),
             retention: retention(&schedule),
         });
     }
-    out.restores = covered(&[], volumes);
-    out.restores
-        .retain(|claim| position_of(&read, &claim.name).is_some());
+    out.restorable = covered(&[], volumes)
+        .into_iter()
+        .filter_map(|claim| {
+            let from = destination(read.get(position_of(&read, &claim.name)?)?)?;
+            let at = newest_in(&from, &claim, backups, volumes)?;
+            Some((claim, at))
+        })
+        .collect();
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
     out.runs = backups.iter().map(|o| run(namespace, o, volumes)).collect();
     out
+}
+
+/// When the newest succeeded `Backup` of `claim` in the repository `from` ended.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); one that does not read is a run with
+/// an error.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
+fn newest_in(
+    from: &str,
+    claim: &Target,
+    backups: &[DynamicObject],
+    volumes: &[Volume],
+) -> Option<Timestamp> {
+    backups
+        .iter()
+        .filter_map(|object| try_parsed::<Backup>(object).ok())
+        .filter(|b| b.spec.backend.as_ref().and_then(repository).as_deref() == Some(from))
+        .filter(|b| covered(&b.spec.label_selectors, volumes).contains(claim))
+        .filter_map(|b| {
+            holds(b.status.as_ref(), ConditionType::Completed)
+                .filter(|c| c.reason == Reason::Succeeded)
+                .map(|c| c.last_transition_time.0)
+        })
+        .max()
 }
 
 /// One `Backup` as a run.
@@ -1324,11 +1363,35 @@ mod tests {
             own.and_then(|s| s.metadata.name).as_deref(),
             Some("uploads-backup")
         );
-        // A backup of every volume holds these too, but a restore finds no schedule for them.
-        let volumes = ["uploads", "cache", "other"].map(claim);
-        let restores = findings("shop", &all, &[], &volumes).restores;
-        let names: Vec<_> = restores.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["uploads", "cache"]);
+    }
+
+    #[test]
+    fn a_claim_is_restorable_to_its_newest_backup_in_the_storage_its_schedule_names() {
+        let storage =
+            |bucket: &str| json!({"s3": {"endpoint": "https://s3.test", "bucket": bucket}});
+        let backup_in = |name: &str, bucket: &str, reason: &str, at: &str| {
+            object(json!({
+                "apiVersion": "k8up.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "shop"},
+                "spec": {"backend": storage(bucket)},
+                "status": {"conditions": [{"type": "Completed", "status": "True", "reason": reason,
+                                           "message": "", "lastTransitionTime": at}]}
+            }))
+        };
+        let schedules = [schedule(json!({"backend": storage("now"), "backup": {}}))];
+        let backups = [
+            backup_in("a", "now", "Succeeded", "2026-10-14T02:00:00Z"),
+            backup_in("b", "now", "Failed", "2026-10-15T02:00:00Z"),
+            backup_in("c", "before", "Succeeded", "2026-10-16T02:00:00Z"),
+        ];
+        // These hold `other` too, but a restore finds no schedule for it.
+        let volumes = ["uploads", "other"].map(claim);
+        let found = findings("shop", &schedules, &backups, &volumes).restorable;
+        let said: Vec<_> = found
+            .iter()
+            .map(|(t, at)| (t.name.as_str(), at.to_string()))
+            .collect();
+        assert_eq!(said, [("uploads", "2026-10-14T02:00:00Z".to_owned())]);
     }
 
     #[test]
