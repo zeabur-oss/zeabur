@@ -919,6 +919,25 @@ export const uptimeQuery = (project: string, url: string[]) =>
     refetchIntervalInBackground: false,
   })
 
+/** What the regular check of one URL measured over a range. */
+export const uptimeHistoryQuery = (project: string, url: string, range: "24h" | "7d") =>
+  queryOptions({
+    queryKey: ["project", project, "uptime-history", url, range],
+    queryFn: async ({ signal }) =>
+      await zeabur.getDomainUptimeHistory(project, { url, range }, { signal }),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  })
+
+/** The address the ingress sees this browser come from. */
+export const clientAddressQuery = queryOptions({
+  queryKey: ["client-address"],
+  queryFn: async ({ signal }) => await zeabur.getClientAddress({ signal }),
+  staleTime: 60_000,
+})
+
 export const recommendationsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "recommendations"],

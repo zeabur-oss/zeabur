@@ -423,7 +423,7 @@ function DomainRow({ project, domain }: { project: string; domain: Domain }) {
         <span className="flex min-w-0 items-center gap-1.5 type-meta text-muted-foreground">
           <ArrowRightIcon className="size-3 shrink-0" aria-hidden="true" />
           <Link
-            {...serviceLink(project, domain.service, { tab: "networking" })}
+            {...serviceLink(project, domain.service, { tab: "networking", domain: domain.host })}
             className="truncate hover:text-foreground hover:underline"
             translate="no"
           >

@@ -16,46 +16,89 @@ mod tests {
     use crate::common::{planned_and_applied, send};
     use crate::support::TestApi;
 
-    /// 7 minutes into a step of the history, which ends at [`STEP`].
-    const NOW: i64 = STEP + 420;
-    const STEP: i64 = 1_800_000_000;
+    /// The end of a step of every range.
+    const NOW: i64 = 1_800_000_000;
+    const MINUTE: i64 = 60;
+    const HOUR: i64 = 60 * MINUTE;
     const STORE: &str = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428";
     const SHOP: &str = "/api/v1/projects/shop/uptime?url=https%3A%2F%2Fshop.example.com%2F";
+    const HISTORY: &str =
+        "/api/v1/projects/shop/uptime/history?url=https%3A%2F%2Fshop.example.com%2F";
 
     fn now() -> Timestamp {
         Timestamp::from_second(NOW).unwrap()
     }
 
-    /// `shop.example.com` answers now, failed an hour ago, and answered 99.5% of the checks.
+    fn params(path: &str) -> BTreeMap<String, String> {
+        let (_, query) = path.split_once('?').unwrap();
+        form_urlencoded::parse(query.as_bytes())
+            .into_owned()
+            .collect()
+    }
+
+    fn answered(kind: &str, series: &Value) -> Value {
+        json!({"status": "success", "data": {"resultType": kind, "result": [series]}})
+    }
+
+    /// `shop.example.com` answers now, and answered 99.5% of the checks.
     #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
     fn store(path: &str) -> Result<Value, Status> {
-        let (_, query) = path.split_once('?').unwrap();
-        let params: BTreeMap<_, _> = form_urlencoded::parse(query.as_bytes())
-            .into_owned()
-            .collect();
+        let params = params(path);
         let query = &params["query"];
         assert!(query.contains("{namespace=\"shop\"}"), "{query}");
-        let metric = json!({"instance": "https://shop.example.com"});
-        if path.contains("query_range") {
-            return Ok(
-                json!({"status": "success", "data": {"resultType": "matrix", "result": [
-                {"metric": metric, "values": [[STEP - 3600, "0"], [STEP, "1"]]}]}}),
-            );
-        }
         assert_eq!(params["time"], NOW.to_string(), "{query}");
-        let value = if query.contains("timestamp") {
-            (NOW - 3600).to_string()
-        } else if query.contains("probe_duration_seconds") {
-            "0.182".to_owned()
+        let value = if query.contains("probe_duration_seconds") {
+            "0.182"
         } else if query.contains("avg_over_time") {
-            "0.995".to_owned()
+            "0.995"
         } else {
-            "1".to_owned()
+            "1"
         };
-        Ok(
-            json!({"status": "success", "data": {"resultType": "vector", "result": [
-            {"metric": metric, "value": [NOW, value]}]}}),
-        )
+        let metric = json!({"instance": "https://shop.example.com"});
+        Ok(answered(
+            "vector",
+            &json!({"metric": metric, "value": [NOW, value]}),
+        ))
+    }
+
+    /// `shop.example.com` was checked for the last two days. It answered 502 for two minutes 30
+    /// hours ago and three hours ago, and has not answered in time for the last two checks.
+    #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
+    fn history_store(path: &str) -> Result<Value, Status> {
+        let params = params(path);
+        let query = &params["query"];
+        assert!(
+            query.contains("{namespace=\"shop\",instance=~\"https://shop[.]example[.]com/?\"}"),
+            "{query}"
+        );
+        let number = |key: &str| params[key].parse::<i64>().unwrap();
+        let (start, end, step) = (number("start"), number("end"), number("step"));
+        let bad = |t: i64| {
+            [30, 3]
+                .iter()
+                .any(|h| (0..2 * MINUTE).contains(&(t - NOW + h * HOUR)))
+        };
+        let slow = |t: i64| t > NOW - 2 * MINUTE;
+        let value = |t: i64| match (step, query.as_str()) {
+            (MINUTE, q) if q.contains("probe_http_status_code") => {
+                (bad(t) || slow(t)).then_some(if bad(t) { "502" } else { "0" })
+            }
+            (MINUTE, q) if q.contains("probe_duration_seconds") => {
+                (bad(t) || slow(t)).then_some(if bad(t) { "0.04" } else { "5.0003" })
+            }
+            (MINUTE, _) => Some(if bad(t) || slow(t) { "0" } else { "1" }),
+            // No check of the last step got an answer.
+            _ => (t < NOW).then_some("0.182"),
+        };
+        let values: Vec<Value> = (start..=end)
+            .step_by(usize::try_from(step).unwrap())
+            .filter(|&t| t > NOW - 48 * HOUR)
+            .filter_map(|t| Some(json!([t, value(t)?])))
+            .collect();
+        Ok(answered(
+            "matrix",
+            &json!({"metric": {"namespace": "shop"}, "values": values}),
+        ))
     }
 
     fn cluster(objects: Vec<Value>) -> MemoryCluster {
@@ -126,23 +169,77 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_domain_has_its_last_check_its_history_and_the_share_that_answered() {
+    async fn a_domain_has_its_last_check_and_the_share_that_answered() {
         let body = uptime(&cluster(Vec::new()), SHOP).await;
-        let measured = &body["domains"][0]["measured"];
-        assert_eq!(measured["up"], true, "{body}");
-        assert_eq!(measured["duration"], 0.182);
-        assert_eq!(measured["answered"], 0.995);
         assert_eq!(
-            measured["lastFailure"],
-            Timestamp::from_second(NOW - 3600).unwrap().to_string()
+            body["domains"][0]["measured"],
+            json!({"up": true, "duration": 0.182, "answered": 0.995})
         );
-        let steps: Vec<_> = measured["history"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|step| step["up"].as_bool().unwrap())
-            .collect();
-        assert_eq!(steps, [false, true]);
+    }
+
+    #[tokio::test]
+    async fn the_history_has_the_outages_of_the_range_and_how_fast_each_step_was() {
+        let at = |second: i64| Timestamp::from_second(second).unwrap().to_string();
+        let outage = |hours: i64| {
+            json!({"start": at(NOW - hours * HOUR), "end": at(NOW - hours * HOUR + 2 * MINUTE),
+                "reason": {"type": "status", "status": 502}})
+        };
+        let ongoing = json!({"start": at(NOW - MINUTE), "reason": {"type": "timeout"}});
+        let cluster = cluster(Vec::new());
+        cluster.update(|s| {
+            s.proxied.insert(STORE.to_owned(), history_store);
+        });
+
+        let day = uptime(&cluster, HISTORY).await;
+        assert_eq!(day["url"], "https://shop.example.com");
+        assert_eq!(day["step"], 300);
+        assert_eq!(day["outages"], json!([ongoing, outage(3)]));
+        assert_eq!(day["unchecked"], json!([]));
+        let responses = day["responses"].as_array().unwrap();
+        assert_eq!(responses.len(), 288);
+        assert_eq!(
+            responses[286..],
+            [
+                json!({"timestamp": at(NOW - 300), "seconds": 0.182}),
+                json!({"timestamp": at(NOW)})
+            ]
+        );
+
+        // The checks began two days ago: each step has its place, the time before no gap.
+        let week = uptime(&cluster, &format!("{HISTORY}&range=7d")).await;
+        assert_eq!(week["step"], 1800);
+        assert_eq!(week["outages"], json!([ongoing, outage(3), outage(30)]));
+        assert_eq!(week["unchecked"], json!([]));
+        let responses = week["responses"].as_array().unwrap();
+        assert_eq!(responses.len(), 336);
+        assert_eq!(
+            responses[0],
+            json!({"timestamp": at(NOW - 7 * 24 * HOUR + 1800)})
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_store_the_history_says_so() {
+        let cluster = cluster(Vec::new());
+        cluster.update(|s| s.proxied.clear());
+        let body = uptime(&cluster, HISTORY).await;
+        assert_eq!(body["metricsError"]["code"], 404, "{body}");
+        assert_eq!(body["responses"], json!([]));
+        assert_eq!(body["outages"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn the_history_is_of_one_url_over_a_day_or_a_week() {
+        let app = TestApi::new(&cluster(Vec::new())).router();
+        for query in [
+            "",
+            "?url=https%3A%2F%2Fa.example.com&url=https%3A%2F%2Fb.example.com",
+            "?url=https%3A%2F%2Fa.example.com&range=1h",
+        ] {
+            let path = format!("/api/v1/projects/shop/uptime/history{query}");
+            let (status, _) = send(&app, "GET", &path, None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        }
     }
 
     /// The Ingress `name` of the shop, for `hosts`.

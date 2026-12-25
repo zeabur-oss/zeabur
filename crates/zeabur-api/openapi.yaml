@@ -35,6 +35,26 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/client-address:
+    get:
+      tags:
+      - identity
+      summary: |-
+        The IP address the ingress saw you come from, to suggest it when a domain allows only some
+        addresses. Traefik compares the same one with its `ipAllowList` by default. Without an ingress
+        that sets `X-Forwarded-For` anyone can write the header, but the answer is only shown to you.
+      operationId: getClientAddress
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientAddress"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster:
     get:
       tags:
@@ -6396,8 +6416,8 @@ paths:
       - projects
       summary: |-
         Whether each URL answers, as Prometheus Blackbox Exporter sees it from inside the cluster: the
-        `VMProbe` that checks it, or the one to create, the last check, the last 24 hours, and the
-        share that answered over 7 days. Always `200` once the parameters are valid. Who may read the
+        `VMProbe` that checks it, or the one to create, the last check, and the share that
+        answered over 7 days. Always `200` once the parameters are valid. Who may read the
         measurements: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
       operationId: getProjectUptime
       parameters:
@@ -6423,6 +6443,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectUptime"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/uptime/history":
+    get:
+      tags:
+      - projects
+      summary: |-
+        When a URL did not answer and how fast it did over the last day or week, as Prometheus
+        Blackbox Exporter sees it from inside the cluster, once a minute. Always `200` once the
+        parameters are valid. Who may read the measurements: see
+        `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+      operationId: getDomainUptimeHistory
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: url
+        in: query
+        description: The address of a domain, such as `https://shop.example.com`, without a path.
+        required: true
+        schema:
+          type: string
+      - name: range
+        in: query
+        description: "`24h` (the default, a response every 5 min) or `7d` (30 min)."
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UptimeHistory"
         "400":
           content:
             application/problem+json:
@@ -10703,6 +10768,15 @@ components:
           description: |-
             The group the group label (`zeabur.com/group`) names, else `app.kubernetes.io/part-of`.
             None when neither is set, or when the group label is empty.
+    ClientAddress:
+      type: object
+      description: The address you come from.
+      properties:
+        address:
+          type:
+          - string
+          - "null"
+          description: The IP address the ingress saw; absent when you did not come through one.
     ClientFrame:
       oneOf:
       - type: object
@@ -19708,6 +19782,33 @@ components:
           - $ref: "#/components/schemas/ObjectReadiness"
             description: Its readiness; `None` when Zeabur cannot judge it.
           - type: "null"
+    OutageReason:
+      oneOf:
+      - type: object
+        description: The answer was not a 2xx.
+        required:
+        - status
+        - type
+        properties:
+          status:
+            type: integer
+            format: int32
+            description: Its HTTP status.
+            minimum: 0
+          type:
+            type: string
+            enum:
+            - status
+      - type: object
+        description: No answer came in time.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - timeout
+      description: Why a check failed.
     Owner:
       type: object
       description: An object that controls other objects of the project, of any kind.
@@ -27104,12 +27205,56 @@ components:
           - string
           - "null"
           description: Why the operator did not take it.
+    UptimeHistory:
+      type: object
+      description: What the checks of a URL measured over a range.
+      required:
+      - id
+      - url
+      - step
+      - responses
+      - outages
+      - unchecked
+      properties:
+        id:
+          type: string
+          description: "`projects/{project}/uptime/history`."
+        metricsError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the lists are empty: `404` when there is no metrics store, a refusal, else that it did
+              not answer.
+          - type: "null"
+        outages:
+          type: array
+          items:
+            $ref: "#/components/schemas/UptimeOutage"
+          description: >-
+            The outages in the range, newest first. One that began before the range has its
+            own start.
+        responses:
+          type: array
+          items:
+            $ref: "#/components/schemas/UptimeResponse"
+          description: One for each step of the range, oldest first.
+        step:
+          type: integer
+          format: int64
+          description: Seconds between two of `responses`.
+        unchecked:
+          type: array
+          items:
+            $ref: "#/components/schemas/UptimeUnchecked"
+          description: |-
+            The times in the range in which no check ran, newest first; not the time before the first
+            check.
+        url:
+          type: string
+          description: The URL.
     UptimeMeasured:
       type: object
       description: What the checks of a URL measured.
-      required:
-      - step
-      - history
       properties:
         answered:
           type:
@@ -27123,40 +27268,63 @@ components:
           - "null"
           format: double
           description: The seconds the last check took.
-        history:
-          type: array
-          items:
-            $ref: "#/components/schemas/UptimeStep"
-          description: The steps of the last 24 hours in which a check ran, oldest first.
-        lastFailure:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When a check last did not get a 2xx, in the last 7 days.
-        step:
-          type: integer
-          format: int64
-          description: Seconds between two steps of `history`.
         up:
           type:
           - boolean
           - "null"
           description: Whether the last check got a 2xx; absent when none ran in the last 5 minutes.
-    UptimeStep:
+    UptimeOutage:
       type: object
-      description: One step of a check's history.
+      description: A time in which every check failed. A single failed check makes one of a minute.
+      properties:
+        end:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When a check got a 2xx again, or the checks stopped; absent while it lasts.
+        reason:
+          oneOf:
+          - $ref: "#/components/schemas/OutageReason"
+            description: Why its last check failed; absent when the check does not say.
+          - type: "null"
+        start:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When a check first failed; absent when that was more than 7 days ago.
+    UptimeResponse:
+      type: object
+      description: How fast a URL answered in one step.
       required:
       - timestamp
-      - up
       properties:
+        seconds:
+          type:
+          - number
+          - "null"
+          format: double
+          description: The average seconds of the checks that got a 2xx; absent when none did.
         timestamp:
           type: string
           format: date-time
           description: The end of the step.
-        up:
-          type: boolean
-          description: Whether every check in it got a 2xx.
+    UptimeUnchecked:
+      type: object
+      description: A time in which no check ran.
+      required:
+      - start
+      - end
+      properties:
+        end:
+          type: string
+          format: date-time
+          description: Its end.
+        start:
+          type: string
+          format: date-time
+          description: Its start.
     UsageTotals:
       type: object
       description: Every namespace together.

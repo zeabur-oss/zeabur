@@ -4,6 +4,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceDot,
   ReferenceLine,
   XAxis,
@@ -58,9 +59,17 @@ function useTimeFormats(span: number) {
   )
   const full = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", ...time })
   return {
+    /** Dates stand where a day begins, so that none is named twice. */
+    days: span > 86_400,
     axis: (seconds: number) => axis.format(new Date(seconds * 1000)),
     full: (seconds: number) => full.format(new Date(seconds * 1000)),
   }
+}
+
+/** The edge keeps an outage of a few minutes visible in a week. */
+const spanLook = {
+  down: { fill: "var(--fail)", fillOpacity: 0.12, stroke: "var(--fail)", strokeOpacity: 0.6 },
+  unchecked: { fill: "var(--muted-foreground)", fillOpacity: 0.12 },
 }
 
 export default function TrendChart({
@@ -68,6 +77,7 @@ export default function TrendChart({
   lines,
   guides,
   marks,
+  spans = [],
   format,
   tick,
   unit,
@@ -82,6 +92,8 @@ export default function TrendChart({
   const config: ChartConfig = Object.fromEntries(
     lines.map((line, j) => [key(j), { label: line.name }]),
   )
+  const names = times.map(time.axis)
+  const ticks = time.days ? times.filter((_, i) => i > 0 && names[i] !== names[i - 1]) : undefined
   const values = lines.flatMap((line) => line.values).filter((v) => v !== null)
   const top = [...values, ...guides.map((g) => g.value)].reduce((a, b) => Math.max(a, b), 0)
   const axisTop = Math.min(niceCeil(top * 1.05, unit), most)
@@ -100,6 +112,7 @@ export default function TrendChart({
           type="number"
           scale="time"
           domain={["dataMin", "dataMax"]}
+          ticks={ticks}
           tickFormatter={time.axis}
           tickLine={false}
           axisLine={false}
@@ -113,6 +126,15 @@ export default function TrendChart({
           axisLine={false}
           width={64}
         />
+        {spans.map(({ kind, from, to }) => (
+          <ReferenceArea
+            key={`${kind}@${from}`}
+            x1={from}
+            x2={to}
+            {...spanLook[kind]}
+            ifOverflow="hidden"
+          />
+        ))}
         {guides.map((g) => (
           <ReferenceLine
             key={g.kind}

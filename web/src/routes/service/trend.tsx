@@ -47,7 +47,7 @@ export function Trend(props: TrendProps) {
       >
         <TrendChart {...props} />
       </Suspense>
-      <Legend {...props} />
+      {props.legend === false ? null : <Legend {...props} />}
     </>
   )
 }

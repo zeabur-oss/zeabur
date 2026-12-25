@@ -9,6 +9,7 @@ import { AccessDialog, AdoptButton } from "@/components/adopt"
 import { CopyButton } from "@/components/bits"
 import { GateTip, useGates } from "@/components/gate"
 import { Notifications } from "@/components/notifications"
+import { useAnchor } from "@/components/part-nav"
 import { LoadingRows } from "@/components/page"
 import { bounded } from "@/components/plan/groups"
 import { usePlanner } from "@/components/plan/planner"
@@ -58,6 +59,7 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
   const t = useT()
   const project = namespace.name
   const readOnly = !mayChange(namespace)
+  const notifications = useAnchor<HTMLDivElement>("project-notifications")
   // A build that ran out of memory links to the limits themselves.
   const buildsAsked = useLocation({ select: (l) => l.hash === "builds" })
   if (!namespace.adopted)
@@ -72,7 +74,9 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
       {readOnly ? <ReadOnlyNote namespace={namespace} /> : null}
       <ProjectDetails namespace={namespace} readOnly={readOnly} />
       <Members project={project} />
-      <Notifications project={project} title={t("projectSettings.notify")} />
+      <div ref={notifications} id="project-notifications" className="scroll-mt-6">
+        <Notifications project={project} title={t("projectSettings.notify")} />
+      </div>
       <SettingsGroup title={t("projectSettings.advanced")}>
         <ConnectionsRow project={project} />
         <EditRow

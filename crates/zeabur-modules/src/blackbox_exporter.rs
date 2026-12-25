@@ -14,6 +14,7 @@
 //! [vmprobe-config]: https://github.com/VictoriaMetrics/operator/blob/v0.75.2/internal/controller/operator/factory/vmscrapes/probe.go
 
 pub mod crd;
+pub mod history;
 
 use std::collections::BTreeMap;
 
@@ -21,7 +22,6 @@ use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_model::adapters::provenance::{MANAGED_BY_LABEL, managed_by};
 
 use self::crd::{VMProbe, VmProbeSpec, VmProbeStaticTargets, VmProbeTargets, VmProberSpec};
-use crate::prometheus_api::PrometheusRange;
 use crate::{Module, Read};
 
 /// The module.
@@ -60,9 +60,6 @@ const MANAGED_BY: &str = "zeabur";
 
 /// The exporter's port.
 const PORT: u16 = 9115;
-
-/// The seconds between two [`times`].
-pub const STEP: i64 = 1800;
 
 /// Whether the exporter runs: one available replica.
 #[must_use]
@@ -117,19 +114,15 @@ pub fn targets(probe: &VMProbe) -> &[String] {
         .map_or(&[], |fixed| &fixed.targets)
 }
 
-/// The queries of a project's checks; each answers one series per URL, by `instance`.
+/// The instant queries of a project's checks; each answers one series per URL, by `instance`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Queries {
-    /// Instant: `1` when the last check got an answer, else `0`.
+    /// `1` when the last check got an answer, else `0`.
     pub up: String,
-    /// Instant: the seconds the last check took.
+    /// The seconds the last check took.
     pub duration: String,
-    /// Instant: the share of the last 7 days' checks that got an answer.
+    /// The share of the last 7 days' checks that got an answer.
     pub answered: String,
-    /// Instant: when a check last got no answer, in the last 7 days.
-    pub last_failure: String,
-    /// Range: `0` for a step in which a check got no answer, else `1`.
-    pub history: String,
 }
 
 /// The queries for the project `namespace`, a DNS label, so it needs no quoting.
@@ -141,17 +134,7 @@ pub fn queries(namespace: &str) -> Queries {
         up: format!("min by (instance) (last_over_time({success}[5m]))"),
         duration: format!("max by (instance) (last_over_time({duration}[5m]))"),
         answered: format!("avg by (instance) (avg_over_time({success}[7d]))"),
-        last_failure: format!(
-            "max by (instance) (max_over_time(timestamp({success} == 0)[7d:1m]))"
-        ),
-        history: format!("min by (instance) (min_over_time({success}[{STEP}s]))"),
     }
-}
-
-/// The end of each step of the last day, oldest first.
-#[must_use]
-pub fn times(now: i64) -> Vec<i64> {
-    PrometheusRange::Day.times_every(STEP, now).split_off(1)
 }
 
 #[cfg(test)]

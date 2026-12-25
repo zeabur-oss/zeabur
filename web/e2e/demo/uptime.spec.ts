@@ -3,34 +3,59 @@ import type { Page } from "@playwright/test"
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
-const url = "/projects/shop/services/Deployment/web?tab=networking"
-
-async function openCheck(page: Page, host: string) {
-  await page.goto(url)
-  await page.getByRole("button", { name: `Actions for ${host}`, exact: true }).click()
-  await page.getByRole("menuitem", { name: "Uptime check" }).click()
-  return page.getByRole("dialog", { name: `Uptime of ${host}` })
+async function openDomain(page: Page, host: string) {
+  await page.goto("/projects/shop/services/Deployment/web?tab=networking")
+  await page.getByRole("link", { name: host, exact: true }).click()
+  await expect(page.getByRole("heading", { name: host, exact: true })).toBeVisible()
+  return page.getByRole("region", { name: "Regular check" })
 }
 
-test("a checked domain shows its last day and can be left unchecked", async ({ page }) => {
-  const drawer = await openCheck(page, "shop.example.com")
-  await expect(drawer.getByRole("status")).toHaveText("Answers")
-  await expect(drawer).toContainText("Answered 99.42% of checks")
-  await expect(drawer).toContainText("A check failed in 1 of 48 half hours")
-  await drawer.getByRole("button", { name: "Turn off" }).click()
-  const plan = page.getByRole("dialog", { name: "Stop checking shop.example.com" })
-  await expect(plan).toContainText("shop.example.com")
+test("a checked domain shows its response times and each outage", async ({ page }) => {
+  const check = await openDomain(page, "shop.example.com")
+  await expect(page.getByRole("main")).toContainText("Answered 99.85% of checks")
+  const outages = check.getByRole("list", { name: "Outages" })
+  await expect(outages.getByRole("listitem").first()).toContainText("down for 4 minutes")
+  await expect(outages.getByRole("listitem").first()).toContainText("Responded with 502")
+  await expect(outages).toContainText("Timed out")
+  await check.getByRole("button", { name: "24 hours" }).click()
+  await expect(outages).not.toContainText("Timed out")
+  await check.getByRole("button", { name: "Turn off" }).click()
+  await expect(page.getByRole("dialog", { name: "Stop checking shop.example.com" })).toContainText(
+    "shop.example.com",
+  )
 })
 
-test("a check is turned on after one review, then waits for its first result", async ({ page }) => {
+test("an outage that lasts is the state of the domain", async ({ page }) => {
+  const start = new Date(Date.now() - 13 * 60_000).toISOString()
+  await page.route("**/api/v1/projects/shop/uptime?*", async (route) => {
+    const response = await route.fetch()
+    const uptime = (await response.json()) as Schemas.ProjectUptime
+    const domains = uptime.domains.map((d) =>
+      d.measured ? { ...d, measured: { ...d.measured, up: false } } : d,
+    )
+    await route.fulfill({ response, json: { ...uptime, domains } })
+  })
+  await page.route("**/api/v1/projects/shop/uptime/history?*", async (route) => {
+    const response = await route.fetch()
+    const history = (await response.json()) as Schemas.UptimeHistory
+    const now: Schemas.UptimeOutage = { start, reason: { type: "status", status: 502 } }
+    await route.fulfill({ response, json: { ...history, outages: [now, ...history.outages] } })
+  })
+  await openDomain(page, "shop.example.com")
+  const state = page.getByRole("region", { name: "Status" })
+  await expect(state).toContainText("Not reachable")
+  await expect(state).toContainText("Responded with 502, down for 13 minutes")
+  await expect(state.getByRole("link", { name: "Open logs" })).toBeVisible()
+})
+
+test("a check starts after one review, then waits for its first result", async ({ page }) => {
   const host = "www.shop.example.com"
-  const drawer = await openCheck(page, host)
-  await expect(drawer).toContainText("This domain isn't checked")
-  await drawer.getByRole("button", { name: "Turn on" }).click()
+  const check = await openDomain(page, host)
+  await check.getByRole("button", { name: "Turn on" }).click()
   const plan = page.getByRole("dialog", { name: `Check whether ${host} answers` })
   await plan.getByRole("button", { name: /^Create/ }).click()
-  await expect(drawer.getByRole("status")).toHaveText("Waiting for the first check")
-  await expect(drawer.getByRole("button", { name: "Turn off" })).toBeVisible()
+  await expect(check).toContainText("Waiting for the first check")
+  await expect(check.getByRole("button", { name: "Turn off" })).toBeVisible()
 })
 
 test("without the component the page offers to install it", async ({ page }) => {
@@ -39,9 +64,9 @@ test("without the component the page offers to install it", async ({ page }) => 
     const uptime = (await response.json()) as Schemas.ProjectUptime
     await route.fulfill({ response, json: { ...uptime, health: "idle" } })
   })
-  const drawer = await openCheck(page, "www.shop.example.com")
+  const check = await openDomain(page, "www.shop.example.com")
   await expect(
-    drawer.getByRole("button", { name: "Install Prometheus Blackbox Exporter" }),
+    check.getByRole("button", { name: "Install Prometheus Blackbox Exporter" }),
   ).toBeVisible()
-  await expect(drawer.getByRole("button", { name: "Turn on" })).toHaveCount(0)
+  await expect(check.getByRole("button", { name: "Turn on" })).toHaveCount(0)
 })

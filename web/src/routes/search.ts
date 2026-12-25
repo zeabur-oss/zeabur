@@ -98,6 +98,10 @@ interface ServiceSearch {
   range?: Range
   /** Per replica when absent. */
   split?: Split
+  /** Networking's page of one domain; `*` is an Ingress's rules for any host. */
+  domain?: string
+  /** The route that serves it, where more than one does. */
+  route?: string
 }
 
 export const serviceSearch = z.pipe(
@@ -109,16 +113,22 @@ export const serviceSearch = z.pipe(
     container: text,
     range: choice(ranges),
     split: choice(splits),
+    domain: text,
+    route: text,
   }),
-  z.transform(({ tab, mode, pod, previous, container, range, split }): ServiceSearch => ({
-    tab: tab === "overview" ? undefined : tab,
-    mode: mode && tab === serviceModes[mode] ? mode : undefined,
-    pod,
-    previous: tab === "logs" ? previous : undefined,
-    container: tab === "logs" ? container : undefined,
-    range,
-    split,
-  })),
+  z.transform(
+    ({ tab, mode, pod, previous, container, range, split, domain, route }): ServiceSearch => ({
+      tab: tab === "overview" ? undefined : tab,
+      mode: mode && tab === serviceModes[mode] ? mode : undefined,
+      pod,
+      previous: tab === "logs" ? previous : undefined,
+      container: tab === "logs" ? container : undefined,
+      range,
+      split,
+      domain: tab === "networking" ? domain : undefined,
+      route: tab === "networking" && domain ? route : undefined,
+    }),
+  ),
 )
 
 /** The search of a project's data page: Disks when `tab` is absent. */

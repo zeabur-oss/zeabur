@@ -1,4 +1,5 @@
 //! `GET /api/v1/account`: who you are and what you may do, as the cluster sees it.
+//! `GET /api/v1/client-address`: the address you come from, as the ingress sees it.
 //!
 //! It also says where to manage how you sign in. Nothing here reads the issuer's own objects, so
 //! it works with any issuer kube-apiserver trusts and for everyone, admin or not.
@@ -32,10 +33,12 @@
 //! [k8s-ssrr]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access
 
 use std::future::Future;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use axum::extract::State;
+use axum::http::HeaderMap;
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -231,4 +234,39 @@ async fn roles(
         .buffered(CONCURRENCY)
         .collect()
         .await
+}
+
+/// The address you come from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientAddress {
+    /// The IP address the ingress saw; absent when you did not come through one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+}
+
+/// The last entry of the last `X-Forwarded-For`, which the ingress in front of Zeabur wrote.
+fn last_forwarded(headers: &HeaderMap) -> Option<IpAddr> {
+    let header = headers.get_all("x-forwarded-for").iter().next_back()?;
+    header
+        .to_str()
+        .ok()?
+        .rsplit(',')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The IP address the ingress saw you come from, to suggest it when a domain allows only some
+/// addresses. Traefik compares the same one with its `ipAllowList` by default. Without an ingress
+/// that sets `X-Forwarded-For` anyone can write the header, but the answer is only shown to you.
+#[utoipa::path(get, path = "/api/v1/client-address", tag = "identity",
+    operation_id = "getClientAddress",
+    responses((status = 200, body = ClientAddress),
+              Problems<401>))]
+pub(crate) async fn client_address(Person(_): Person, headers: HeaderMap) -> Json<ClientAddress> {
+    Json(ClientAddress {
+        address: last_forwarded(&headers).map(|ip| ip.to_string()),
+    })
 }

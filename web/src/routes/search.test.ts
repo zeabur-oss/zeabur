@@ -38,6 +38,14 @@ describe("the logs of the previous run", () => {
   })
 })
 
+describe("a domain's page", () => {
+  test("is on Networking only", () => {
+    const place = { domain: "a.example.com", route: "web" }
+    expect(serviceSearch.parse({ tab: "networking", ...place })).toMatchObject(place)
+    expect(serviceSearch.parse({ tab: "usage", ...place }).domain).toBeUndefined()
+  })
+})
+
 describe("database places", () => {
   test("a tab, Settings' YAML view, and a pod where logs and events take one", () => {
     expect(databaseSearch.parse({ tab: "overview" })).toEqual({})

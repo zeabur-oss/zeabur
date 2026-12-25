@@ -19,12 +19,22 @@ export interface TrendMark {
   kind: "oom" | "restart"
 }
 
+/** A stretch of time behind the lines. */
+export interface TrendSpan {
+  from: number
+  to: number
+  kind: "down" | "unchecked"
+}
+
 export interface TrendProps {
   /** Unix seconds, oldest first; every line has a value or `null` for each. */
   times: number[]
   lines: TrendLine[]
   guides: TrendGuide[]
   marks: TrendMark[]
+  spans?: TrendSpan[]
+  /** `false` where the title already names the only line. */
+  legend?: boolean
   format: (value: number) => string
   /** A value on the axis. */
   tick: (value: number) => string

@@ -83,7 +83,7 @@ function ProblemSteps({
         </Link>
       ) : null}
       <Link
-        {...serviceLink(project, service, { tab: step.tab, pod: step.pod })}
+        {...serviceLink(project, service, step)}
         className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         {t(step.label)}
