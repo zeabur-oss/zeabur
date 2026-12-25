@@ -4127,12 +4127,23 @@ export type ClaimStorage = {
   ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
+   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+   * person may not list the project's Pods.
+   * @nullable
+   */
+  mounted?: boolean | null
+  /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
    * @nullable
    */
   node?: string | null
   /** The PersistentVolumeClaim. */
   origin: ObjectReference
+  /**
+   * Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+   * runs. It is that object's to delete.
+   */
+  owned: boolean
   /**
    * Whether the PersistentVolume may be used only on some nodes (a required node affinity);
    * absent when it could not be read or there is none yet.

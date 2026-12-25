@@ -10591,6 +10591,7 @@ components:
       required:
       - origin
       - claim
+      - owned
       properties:
         capacity:
           type:
@@ -10616,6 +10617,13 @@ components:
               Its Longhorn volume and the healthy copies of it; absent when another driver provides the
               PersistentVolume or the person may not read `longhorn-system`.
           - type: "null"
+        mounted:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+            person may not list the project's Pods.
         node:
           type:
           - string
@@ -10626,6 +10634,11 @@ components:
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The PersistentVolumeClaim.
+        owned:
+          type: boolean
+          description: |-
+            Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+            runs. It is that object's to delete.
         pinned:
           type:
           - boolean

@@ -1,4 +1,4 @@
-// The project's facts beside its services: domains, storage, databases, backups and what happened
+// The project's facts beside its services: domains, object storage, backups and what happened
 // lately.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -10,11 +10,11 @@ import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
 import type { Schemas } from "@/api/client"
-import { projectAlertsQuery, projectQuery, projectTimelineQuery } from "@/api/queries"
+import { projectAlertsQuery, projectTimelineQuery } from "@/api/queries"
 import { AlertList, AlertsRefused, RecentNote } from "@/components/alerts"
 import { Ago } from "@/components/bits"
 import { refusedAmong, RefusedKinds, Unusable } from "@/components/refused"
-import { StatusDot, StatusPill } from "@/components/status"
+import { StatusDot } from "@/components/status"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
@@ -31,21 +31,15 @@ import {
   ObjectStorageRow,
   useObjectStorage,
 } from "@/components/object-storage"
-import { useDatabases } from "@/components/databases"
-import { storageRows, type StorageRow } from "@/model/database-parts"
-import { engineName } from "@/model/databases"
 import { useSentence, useT, type Translate } from "@/i18n"
 import { isRefused, reasonOf } from "@/lib/status"
-import { databaseLink, podEventsLink, serviceLink } from "@/lib/place"
-import { useQuantityFormat } from "@/lib/quantity"
+import { podEventsLink, serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import {
   serviceTitle,
-  claimsOf,
   healthRank,
   hostUrl,
   isWarning,
-  serviceId,
   statusOf,
   projectDomains,
   type Domain,
@@ -56,10 +50,8 @@ import {
 } from "@/model/service"
 import { folded, serviceOf, type Alert } from "@/model/alerts"
 import { activityTone, warningTone } from "@/model/severity"
-import { storeTitle } from "@/model/rename"
 import { refusedPlaces } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
-import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
 
 function Heading({
   id,
@@ -522,208 +514,6 @@ function Domains({
   )
 }
 
-/** The largest volumes get a colour each; the rest share the last, as "Other volumes". */
-const METER_PARTS = 3
-
-interface Sized {
-  row: StorageRow
-  bytes?: number
-  /** Its part of the meter. */
-  part: number
-}
-
-const unusedVolume = (v: Sized) =>
-  !v.row.database && v.row.claims.every((claim) => claim.services.length === 0)
-
-function useVolumes(project: string, data: Project) {
-  const databases = useDatabases(project).data?.items ?? []
-  // Claims from the whole project, so a database's volumes keep the size its workload mounts.
-  const whole = useQuery(projectQuery(project)).data ?? data
-  const rows = storageRows(claimsOf(whole), databases, whole.owners ?? [])
-  const largest = rows
-    .filter((r) => r.bytes)
-    .toSorted((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0))
-    .map((r) => r.key)
-  const sized: Sized[] = rows
-    .map((row) => {
-      const rank = largest.indexOf(row.key)
-      return {
-        row,
-        bytes: row.bytes,
-        part: rank < 0 ? -1 : Math.min(rank, METER_PARTS),
-      }
-    })
-    // Unused first, then the largest.
-    .toSorted(
-      (a, b) =>
-        Number(unusedVolume(b)) - Number(unusedVolume(a)) ||
-        (b.bytes ?? 0) - (a.bytes ?? 0) ||
-        a.row.key.localeCompare(b.row.key),
-    )
-  const parts = Array.from({ length: METER_PARTS + 1 }, (_, part) =>
-    sized.filter((s) => s.part === part).reduce((sum, s) => sum + (s.bytes ?? 0), 0),
-  )
-  return {
-    sized,
-    parts,
-    total: sized.reduce((sum, c) => sum + (c.bytes ?? 0), 0),
-    known: sized.some((c) => c.bytes !== undefined),
-    unused: sized.filter(unusedVolume).length,
-    count: rows.reduce((sum, r) => sum + r.claims.length, 0),
-  }
-}
-
-const volumeNames = (row: StorageRow) => row.claims.map((claim) => claim.name).join(", ")
-
-/** A volume's name: its database's, else the claim's with the services that mount it. */
-function VolumeName({ project, row }: { project: string; row: StorageRow }) {
-  const [claim] = row.claims
-  const services = row.claims.flatMap((c) => c.services)
-  return (
-    <div className="flex min-w-0 flex-1 flex-col">
-      {row.database ? (
-        <>
-          <Link
-            {...databaseLink(project, row.database)}
-            className="truncate hover:underline"
-            translate="no"
-          >
-            <span className="type-mono">{storeTitle(row.database)}</span>{" "}
-            <span className="text-muted-foreground">({engineName(row.database.engine)})</span>
-          </Link>
-          <span className="truncate type-meta type-mono text-muted-foreground" translate="no">
-            {volumeNames(row)}
-          </span>
-        </>
-      ) : (
-        <>
-          <span className="truncate type-mono" translate="no">
-            {claim?.name}
-          </span>
-          {services.length > 0 ? (
-            <span className="truncate type-meta text-muted-foreground">
-              {services.map((service, j) => (
-                <span key={serviceId(service)}>
-                  {j > 0 ? ", " : ""}
-                  <Link
-                    {...serviceLink(project, service, { tab: "storage" })}
-                    className="hover:text-foreground hover:underline"
-                    translate="no"
-                  >
-                    {serviceTitle(service)}
-                  </Link>
-                </span>
-              ))}
-            </span>
-          ) : null}
-        </>
-      )}
-    </div>
-  )
-}
-
-function VolumeRow({ project, volume }: { project: string; volume: Sized }) {
-  const t = useT()
-  const { memoryParts, amount } = useQuantityFormat()
-  const { row, bytes, part } = volume
-  const [claim] = row.claims
-  const [value, unit] = bytes !== undefined ? memoryParts(bytes) : [undefined, undefined]
-  return (
-    <li className={sideRow}>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-2 shrink-0",
-          part >= 0 ? meterPartTone(part) : "hairline-ring ring-idle ring-inset",
-        )}
-      />
-      <VolumeName project={project} row={row} />
-      {unusedVolume(volume) ? (
-        <Tooltip content={t("storage.notMounted")}>
-          <span className="flex shrink-0">
-            <StatusPill health="warn" size="sm" dot={false}>
-              {t("resource.unused")}
-            </StatusPill>
-          </span>
-        </Tooltip>
-      ) : value ? (
-        <span className="shrink-0">
-          {value} <span className="type-meta text-muted-foreground">{unit}</span>
-        </span>
-      ) : (
-        <span className="shrink-0 text-muted-foreground">
-          {claim?.size ? amount(claim.size, "bytes") : "—"}
-        </span>
-      )}
-    </li>
-  )
-}
-
-function VolumeList({
-  project,
-  volumes,
-  needle = "",
-}: {
-  project: string
-  volumes: Sized[]
-  needle?: string
-}) {
-  const t = useT()
-  const rows = volumes.filter(
-    (v) =>
-      !needle ||
-      [
-        ...(v.row.database ? [v.row.database.name, storeTitle(v.row.database)] : []),
-        ...v.row.claims.flatMap((c) => [
-          c.name,
-          ...c.services.flatMap((s) => [s.name, serviceTitle(s)]),
-        ]),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle),
-  )
-  if (rows.length === 0)
-    return <p className="type-meta text-muted-foreground">{t("storage.noMatch")}</p>
-  return (
-    <ul className="flex flex-col">
-      {rows.map((volume) => (
-        <VolumeRow key={volume.row.key} project={project} volume={volume} />
-      ))}
-    </ul>
-  )
-}
-
-/** Every volume, with the meter and a filter: the Storage drawer. */
-function Storage({
-  project,
-  data,
-  refused,
-}: {
-  project: string
-  data: Project
-  refused: Schemas.Status[]
-}) {
-  const t = useT()
-  const { memoryParts } = useQuantityFormat()
-  const [query, setQuery] = useState("")
-  const { sized, parts, total, known } = useVolumes(project, data)
-  const [totalValue, totalUnit] = memoryParts(total)
-  return (
-    <div className="flex flex-col gap-3">
-      <RefusedKinds errors={refused} line />
-      {known ? (
-        <p className="type-meta text-muted-foreground">
-          {t("storage.onVolumes", `${totalValue} ${totalUnit}`, sized.length)}
-        </p>
-      ) : null}
-      {total > 0 ? <MeterStack parts={parts} className="my-1.5" /> : null}
-      <FilterBox value={query} onChange={setQuery} label={t("storage.filter")} />
-      <VolumeList project={project} volumes={sized} needle={query.trim().toLowerCase()} />
-    </div>
-  )
-}
-
 /** The project's object storage, when there is some or the operator is installed to make it. */
 export function ObjectStorageSection({
   project,
@@ -852,7 +642,7 @@ function Alerts({ project, services }: { project: string; services: Service[] })
   )
 }
 
-type Part = "alerts" | "domains" | "storage" | "objectStorage" | "backups"
+type Part = "alerts" | "domains" | "objectStorage" | "backups"
 
 interface Line {
   part: Part
@@ -883,31 +673,6 @@ function useBackupLine(project: string, t: Translate): Line | undefined {
       : missing > 0
         ? { detail: t("backups.unbacked", missing, targets.length), health: "warn" as const }
         : {}),
-  }
-}
-
-/** The storage line: how many volumes, what they request, and how many nothing mounts. With
- * the volumes unreadable it stays, so the drawer can say why. */
-function useStorageLine(
-  project: string,
-  data: Project,
-  t: Translate,
-  refused: boolean,
-): Line | undefined {
-  const { memoryParts } = useQuantityFormat()
-  const { sized, total, known, unused } = useVolumes(project, data)
-  if (sized.length === 0)
-    return refused ? { part: "storage", title: t("tab.storage"), count: "—" } : undefined
-  const [value, unit] = memoryParts(total)
-  const detail = [
-    ...(known ? [t("storage.requestedTotal", `${value} ${unit}`)] : []),
-    ...(unused > 0 ? [t("resource.unusedCount", unused)] : []),
-  ].join(t("common.sep"))
-  return {
-    part: "storage",
-    title: t("tab.storage"),
-    count: sized.length,
-    ...(detail ? { detail } : {}),
   }
 }
 
@@ -943,22 +708,16 @@ const storesLine = (
 
 /** The lines of the resource summary, in order, each only when its part has something or
  * Zeabur could not read it. */
-function useResourceLines(
-  project: string,
-  data: Project,
-  refused: { routes: boolean; claims: boolean },
-): Line[] {
+function useResourceLines(project: string, data: Project, refusedRoutes: boolean): Line[] {
   const t = useT()
   const alerts = useProjectAlerts(project)
   const stores = useObjectStorage(project).data
   const domains = projectDomains(data)
-  const storage = useStorageLine(project, data, t, refused.claims)
   const backups = useBackupLine(project, t)
-  const routesShown = domains.length > 0 || refused.routes || hasUnreadRoutes(data)
+  const routesShown = domains.length > 0 || refusedRoutes || hasUnreadRoutes(data)
   return [
     ...(alerts ? [alertsLine(t, alerts)] : []),
     ...(routesShown ? [domainsLine(t, domains)] : []),
-    ...(storage ? [storage] : []),
     ...storesLine(t, stores),
     ...(backups ? [backups] : []),
   ]
@@ -990,7 +749,7 @@ function ResourceButton({ line, onOpen }: { line: Line; onOpen: () => void }) {
 }
 
 /**
- * The project's resources as one summary: runtime alerts, domains, storage, object storage and
+ * The project's resources as one summary: runtime alerts, domains, object storage and
  * backups, a line each with its count and what is wrong, opening the whole list in a drawer.
  * Problems themselves are in Needs attention; a line only marks that its part has one.
  */
@@ -1006,18 +765,12 @@ export function Resources({
   const t = useT()
   const [open, setOpen] = useState<Part>()
   const refused = (resources: readonly string[]) => refusedAmong(unreadable, resources)
-  const lines = useResourceLines(project, data, {
-    routes: refused(refusedPlaces.routes).length > 0,
-    claims: refused(refusedPlaces.claims).length > 0,
-  })
+  const lines = useResourceLines(project, data, refused(refusedPlaces.routes).length > 0)
   if (lines.length === 0) return null
   const bodies: Record<Part, () => ReactNode> = {
     alerts: () => <Alerts project={project} services={data.services} />,
     domains: () => (
       <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} />
-    ),
-    storage: () => (
-      <Storage project={project} data={data} refused={refused(refusedPlaces.claims)} />
     ),
     objectStorage: () => <ObjectStorageSection project={project} bare />,
     backups: () => <Backups project={project} />,

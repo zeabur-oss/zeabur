@@ -1363,6 +1363,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: old-uploads
   namespace: shop
+  resourceVersion: "1"
 spec:
   accessModes:
     - ReadWriteOnce
