@@ -46,9 +46,12 @@ export function bucketSource(place: BucketPlace, why: string | undefined): FileS
     note: () => undefined,
     download: (entry) => (entry.folder ? undefined : objectUrl(place, entry.path)),
     address: keyOf,
-    write: (path, file, { onProgress }) =>
+    write: (path, file, { replace, onProgress }) =>
       putBytes(
-        zeabur.getUploadBucketObjectUrl(project, store, bucket, { key: keyOf(path) }),
+        zeabur.getUploadBucketObjectUrl(project, store, bucket, {
+          key: keyOf(path),
+          ...(replace ? { replace } : {}),
+        }),
         file,
         onProgress,
       ),

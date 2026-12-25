@@ -258,6 +258,72 @@ mod tests {
         }
     }
 
+    /// `postgresql`, whose backup `pg-1` records that it went to `destination`.
+    fn recorded(destination: &str) -> MemoryCluster {
+        let cluster = postgresql(true);
+        cluster.update(|s| {
+            for o in &mut s.dynamic {
+                if o.metadata.name.as_deref() == Some("pg-1") {
+                    o.data["spec"]["pluginConfiguration"]["parameters"] =
+                        json!({"destinationPath": destination});
+                }
+            }
+        });
+        cluster
+    }
+
+    #[tokio::test]
+    async fn a_postgresql_backup_in_another_place_is_not_restored() {
+        let cluster = recorded("s3://earlier/pg");
+        let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "copy").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(
+            body["detail"].as_str().unwrap().contains("s3://earlier/pg"),
+            "{body}"
+        );
+        // The times are still those of the earlier place.
+        let time = json!({"type": "time", "at": "2026-10-21T07:30:05Z"});
+        let (status, body) = draft(&cluster, "postgresql/pg", time, "copy").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_postgresql_backup_that_records_no_place_is_restored_and_says_so() {
+        for (cluster, unknown) in [
+            (postgresql(true), json!(true)),
+            (recorded("s3://backups/pg"), Value::Null),
+        ] {
+            let (_, list) = send(
+                &app(&cluster),
+                "GET",
+                "/api/v1/projects/shop/databases",
+                None,
+            )
+            .await;
+            let backups = &list["items"][0]["backups"];
+            let run = backups["runs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|run| run["name"] == "pg-1")
+                .unwrap();
+            assert_eq!(run["locationUnknown"], unknown, "{run}");
+            let standing = &backups["standing"];
+            assert_eq!(standing["anyTimeLocationUnknown"], unknown, "{standing}");
+            for from in [
+                backup("pg-1"),
+                json!({"type": "time", "at": "2026-10-21T07:30:05Z"}),
+            ] {
+                let (bodies, ..) = created(&cluster, "postgresql/pg", from).await;
+                assert_eq!(
+                    of_kind(&bodies, "Cluster")["spec"]["externalClusters"][0]["plugin"]["parameters"]
+                        ["barmanObjectName"],
+                    "pg-backups"
+                );
+            }
+        }
+    }
+
     #[tokio::test]
     async fn postgresql_with_backups_off_still_reads_the_archive_it_wrote() {
         let (bodies, ..) = created(&postgresql(false), "postgresql/pg", backup("pg-1")).await;

@@ -55,12 +55,16 @@ function useBackupWords() {
 
 /** `from` names the backup by its time, when the list still holds it. */
 function restoreWords(t: Translate, r: Restore, from: string): string {
-  const source = r.namespaces[0] ?? ""
-  const into = r.into ?? source
-  if (r.outcome === "failed") return t("clusterBackups.done.failed", into)
-  if (r.outcome === "running") return t("clusterBackups.done.running", into)
-  if ((r.resources?.length ?? 0) > 0) return t("clusterBackups.history.domains", from, into)
-  return t("clusterBackups.history.restored", from, into)
+  const into = r.into ?? r.namespaces[0] ?? ""
+  const words: Record<Schemas.BackupOutcome, () => string> = {
+    succeeded: () =>
+      t(`clusterBackups.history.${r.resources?.length ? "domains" : "restored"}`, from, into),
+    partiallyFailed: () => t("clusterBackups.history.restoredPartly", from, into),
+    failed: () => t("clusterBackups.done.failed", into),
+    running: () => t("clusterBackups.done.running", into),
+    unknown: () => t("clusterBackups.history.unknown"),
+  }
+  return words[r.outcome]()
 }
 
 export function History({
