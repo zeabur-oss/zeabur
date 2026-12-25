@@ -126,6 +126,8 @@ When results differ, critical issues take precedence over warnings, which take p
 
 On a cluster without the Zeabur OSS dashboard, `zeaburctl doctor` skips the Zeabur Identity checks, because only the dashboard needs Zeabur Identity. A cluster you only open with `zeaburctl ui` has no dashboard. doctor looks for a Deployment labeled `app.kubernetes.io/name=zeabur` in the projects you can see. If it can't read the namespaces or a project's Deployments, it runs the checks anyway.
 
+The `setup-rights` check looks for administrator rights left from the installation. The chart's `zeabur-components` Job installs cert-manager with these rights and gives them back as its last step, by deleting its ClusterRoleBinding. If the Job no longer runs and the ClusterRoleBinding is still there, the check is a `warning`, and `fix` has the `kubectl delete clusterrolebinding` command that removes it. While the Job runs, the check says that the installation is not done yet. If you can't list ClusterRoleBindings or read the Job, the check is `skipped`.
+
 Whether kube-apiserver trusts the Zeabur Identity issuer is defined in the control plane's `AuthenticationConfiguration` file. RBAC can't read this file, so `zeaburctl doctor` marks this check as skipped. To check it, read that file on the control plane host.
 
 ## `lint`

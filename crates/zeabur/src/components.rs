@@ -26,9 +26,10 @@ use zeabur_api::cluster::components::{
 use zeabur_api::views::CapabilityList;
 use zeabur_catalog::InstallSource;
 use zeabur_core::problem::Problem;
+use zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRoleBinding;
 use zeabur_kube::k8s_openapi::jiff::SignedDuration;
 use zeabur_kube::{
-    Cluster as _, ClusterEndpoint, ObjectTarget, Preconditions, UserClient, WriteBody, WriteRequest,
+    Cluster, ClusterEndpoint, Preconditions, ResourceRef, UserClient, WriteBody, WriteRequest,
 };
 
 /// The service account token of this pod, which kubelet renews.
@@ -70,7 +71,7 @@ struct InstallArgs {
     #[arg(long, env = "ZEABUR_EXTRA_CA_FILE")]
     extra_ca_file: Option<PathBuf>,
     /// The `ClusterRoleBinding` that gives this pod its rights, deleted once every component is
-    /// ready.
+    /// ready. The command fails if it can't delete it.
     #[arg(long, value_name = "NAME")]
     revoke: Option<String>,
 }
@@ -102,31 +103,32 @@ pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), String> {
             .map_err(|_elapsed| format!("{id} is not ready after {}s", args.timeout.as_secs()))??;
     }
     if let Some(binding) = &args.revoke {
-        revoke(&cluster, binding).await;
+        revoke(&cluster, binding).await?;
     }
     Ok(())
 }
 
-/// Deletes `binding`. The components are ready, so a failure only leaves the binding to the next
-/// `helm upgrade`, which removes it.
-async fn revoke(cluster: &UserClient, binding: &str) {
+/// Deletes `binding`; one that is already gone is a success.
+async fn revoke(cluster: &impl Cluster, binding: &str) -> Result<(), String> {
     let request = WriteRequest {
-        target: ObjectTarget {
-            api_version: "rbac.authorization.k8s.io/v1".to_owned(),
-            kind: "ClusterRoleBinding".to_owned(),
-            plural: "clusterrolebindings".to_owned(),
-            namespace: String::new(),
-            name: binding.to_owned(),
-        },
+        target: ResourceRef::of::<ClusterRoleBinding>().target("", binding),
         body: WriteBody::Delete(Preconditions::default()),
         dry_run: false,
     };
     match cluster.write(&request).await {
         Ok(_written) => tracing::info!(event = "components.revoke", binding, "deleted"),
+        Err(error) if error.is_not_found() => {
+            tracing::info!(event = "components.revoke", binding, "already gone");
+        }
         Err(error) => {
-            tracing::warn!(event = "components.revoke", binding, %error, "not deleted");
+            let what = format!("ClusterRoleBinding {binding}");
+            return Err(format!(
+                "The components are ready, but {what} was not deleted: {}",
+                error.into_problem(&what).detail
+            ));
         }
     }
+    Ok(())
 }
 
 async fn install(api: &Api, id: &str) -> Result<(), String> {
@@ -297,6 +299,8 @@ fn internal(error: impl std::fmt::Display) -> Box<Problem> {
 mod tests {
     use clap::Parser as _;
     use serde_json::json;
+    use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::{ClusterExt as _, ServedResource};
 
     use super::*;
 
@@ -385,6 +389,50 @@ mod tests {
             "cert-manager"
         ));
         assert!(!installed_by_other(&capabilities("helm", true), "traefik"));
+    }
+
+    /// A cluster that holds the `ClusterRoleBinding` `zeabur-components`.
+    fn bound() -> MemoryCluster {
+        MemoryCluster::new(State {
+            served: vec![ServedResource::readable(
+                "rbac.authorization.k8s.io",
+                "v1",
+                "clusterrolebindings",
+                "ClusterRoleBinding",
+                false,
+            )],
+            dynamic: vec![
+                serde_json::from_value(json!({
+                    "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding",
+                    "metadata": {"name": "zeabur-components"},
+                }))
+                .unwrap(),
+            ],
+            ..State::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn the_rights_are_given_back_and_a_retry_finds_them_gone() {
+        let cluster = bound();
+        assert_eq!(revoke(&cluster, "zeabur-components").await, Ok(()));
+        let left = cluster.list::<ClusterRoleBinding>(None).await.unwrap();
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(revoke(&cluster, "zeabur-components").await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn a_binding_that_stays_is_an_error_that_names_it() {
+        let cluster = bound();
+        cluster.update(|s| {
+            s.forbidden_writes
+                .insert("ClusterRoleBinding/zeabur-components".to_owned());
+        });
+        let error = revoke(&cluster, "zeabur-components").await.unwrap_err();
+        assert!(
+            error.contains("ClusterRoleBinding zeabur-components was not deleted"),
+            "{error}"
+        );
     }
 
     #[test]
