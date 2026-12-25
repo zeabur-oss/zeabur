@@ -1489,9 +1489,14 @@ export const zhTW: Messages = {
   "disk.usedBy": (service, path) => `${service} 的 ${path}`,
   "disk.latestBackup": (at) => `最近的備份在${latinStart(at)}${at}`,
   "disk.option.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台伺服器各存一份`,
-  "disk.option.copiesHint": (grows) => `一台故障時仍可使用${grows ? "，之後可以擴充" : ""}`,
+  "disk.option.copiesHint": (n) =>
+    `一台故障時仍可使用。寫入較慢，占用${n === undefined ? "數倍" : ` ${n} 倍`}空間`,
+  "disk.option.copiesAgain": (n) =>
+    `每個副本的資料再多存幾份。寫入較慢，占用${n === undefined ? "數倍" : ` ${n} 倍`}空間`,
   "disk.option.one": "只存在一台伺服器",
-  "disk.option.oneHint": "讀寫較快，但伺服器故障時無法使用",
+  "disk.option.oneHint": "讀寫最快，只占一份空間。那台伺服器故障時無法使用",
+  "disk.option.each": "每個副本只存在自己的伺服器",
+  "disk.option.eachHint": (engine) => `讀寫最快。${engine} 的每個副本本來就各有一份資料`,
   "disk.option.other": (by) => `由 ${by} 提供`,
   "disk.option.otherHint": "資料的保存方式由這個儲存服務決定",
   "disk.new.happens": "新增時會發生的事",

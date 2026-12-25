@@ -1,9 +1,11 @@
 // Adds a disk to a service: the folder its files are in, then where they are kept. What only some
 // clusters or programs need is under Advanced.
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
+import { nodesQuery } from "@/api/queries"
 import { AmountInput } from "@/components/amount-input"
-import { optionWords } from "@/components/disks/words"
+import { PlaceField } from "@/components/disks/place-field"
 import { FormField } from "@/components/form-field"
 import { useDeploy } from "@/components/plan/deploy"
 import { useReplaceDowntime } from "@/components/plan/draft-words"
@@ -11,7 +13,7 @@ import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-dra
 import { Problem } from "@/components/problem"
 import { newDiskSize, StorageClassField } from "@/components/storage-class"
 import { useT } from "@/i18n"
-import { placeKey, placeOptions, type PlaceOption } from "@/model/disk"
+import { newDiskClass } from "@/model/disk"
 import type { Service } from "@/model/service"
 import { chosenClass, classNamed, type ProjectStorage } from "@/model/storage"
 import {
@@ -25,10 +27,9 @@ import { ContainerField } from "@/routes/service/container-field"
 import { Advanced, DiskPathField, type SetRow, useProblems } from "@/routes/service/disk-fields"
 import { accessModes } from "@/routes/service/volume"
 import { Input } from "@zeabur-oss/design-system/components/input"
-import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-const blankDisk = (storage: ProjectStorage | undefined, container?: string): VolumeRow => ({
+const blankDisk = (container?: string): VolumeRow => ({
   id: "new",
   container,
   mountPath: "",
@@ -38,10 +39,6 @@ const blankDisk = (storage: ProjectStorage | undefined, container?: string): Vol
   name: null,
   claimName: null,
   accessMode: "ReadWriteOnce",
-  // Without a default class a claim that names none waits for ever.
-  storageClass: classNamed(storage, undefined)
-    ? undefined
-    : placeOptions(storage)[0]?.storageClass.name,
 })
 
 interface NewDiskProps {
@@ -54,19 +51,29 @@ interface NewDiskProps {
   onClose: () => void
 }
 
+/** The disk as typed, on the class that suits the cluster until the person picks one. */
+function useTypedDisk(storage: ProjectStorage | undefined, container?: string) {
+  const servers = useQuery(nodesQuery).data?.items.length
+  const [typed, setTyped] = useState(() => blankDisk(container))
+  const [size, setSize] = useState<string>()
+  const set: SetRow = (patch) => setTyped((v) => ({ ...v, ...patch }))
+  // Picking the default names no class either.
+  const storageClass = "storageClass" in typed ? typed.storageClass : newDiskClass(storage, servers)
+  const picked = classNamed(storage, storageClass)
+  const unlimited = picked?.ignoresSize ?? false
+  // Asked only where it is a limit; the claim needs one all the same.
+  const asked = unlimited ? undefined : size
+  const row = { ...typed, storageClass, size: asked ?? newDiskSize(storage) }
+  return { row, unlimited, grows: picked?.allowExpansion, set, setSize }
+}
+
 /** The disk as typed, what is wrong with it, and its deploy. */
 function useNewDisk({ project, service, storage, containers, problemOf, onClose }: NewDiskProps) {
   const t = useT()
-  const [typed, setTyped] = useState(() => blankDisk(storage, containers?.[0]?.name))
-  const [size, setSize] = useState<string>()
+  const typed = useTypedDisk(storage, containers?.[0]?.name)
+  const { row } = typed
   const [tried, setTried] = useState(false)
   const { deploy, ...deployment } = useDeploy(project, onClose)
-  const set: SetRow = (patch) => setTyped((v) => ({ ...v, ...patch }))
-  const storageClass = classNamed(storage, typed.storageClass)
-  const unlimited = storageClass?.ignoresSize ?? false
-  // Asked only where it is a limit; the claim needs one all the same.
-  const asked = unlimited ? undefined : size
-  const row = { ...typed, size: asked ?? newDiskSize(storage) }
   const blank = row.mountPath.trim() === ""
   const wrong = blank ? "badPath" : problemOf(row)
   const problem = blank && !tried ? undefined : wrong
@@ -77,8 +84,7 @@ function useNewDisk({ project, service, storage, containers, problemOf, onClose 
     void deploy({ title: t("disk.add"), changes: changesOf([row], workload) })
   }
   const errors = useProblems(problem)
-  const grows = storageClass?.allowExpansion
-  return { row, problem, errors, unlimited, grows, set, setSize, add, ...deployment }
+  return { ...typed, problem, errors, add, ...deployment }
 }
 
 export function NewDiskDrawer(props: NewDiskProps) {
@@ -107,7 +113,11 @@ export function NewDiskDrawer(props: NewDiskProps) {
           label={t("storage.container")}
           onChange={(container) => set({ container })}
         />
-        <PlaceField storage={storage} row={row} set={set} />
+        <PlaceField
+          storage={storage}
+          value={row.storageClass}
+          onChange={(name) => set({ storageClass: name })}
+        />
         {unlimited ? null : (
           <FormField
             label={t("disk.size")}
@@ -131,40 +141,6 @@ export function NewDiskDrawer(props: NewDiskProps) {
       </ReviewForm>
       {dialog}
     </FormDrawer>
-  )
-}
-
-/** Where the files are kept, in plain words; nothing to ask in a cluster with one place. */
-function PlaceField({
-  storage,
-  row,
-  set,
-}: {
-  storage: ProjectStorage | undefined
-  row: VolumeRow
-  set: SetRow
-}) {
-  const t = useT()
-  const options = placeOptions(storage)
-  if (options.length < 2) return null
-  const chosen = classNamed(storage, row.storageClass)
-  const choose = (option: PlaceOption | undefined) =>
-    option && set({ storageClass: chosenClass(storage, option.storageClass.name) })
-  return (
-    <div className="flex flex-col gap-2">
-      <span id="disk-place" className="type-body font-medium text-main">
-        {t("disk.fact.place")}
-      </span>
-      <RadioGroup
-        aria-labelledby="disk-place"
-        value={chosen ? placeKey(chosen) : ""}
-        onValueChange={(key) => choose(options.find((option) => option.key === key))}
-      >
-        {options.map((option) => (
-          <RadioOption key={option.key} value={option.key} {...optionWords(t, option)} />
-        ))}
-      </RadioGroup>
-    </div>
   )
 }
 
