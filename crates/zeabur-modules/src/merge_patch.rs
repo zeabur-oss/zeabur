@@ -31,6 +31,20 @@ pub fn object(value: &impl Serialize) -> Result<Object, serde_json::Error> {
     })
 }
 
+/// Sets the field `key` of `at` to `value`.
+///
+/// # Errors
+///
+/// When `value` does not serialize.
+pub fn set(
+    at: &mut Object,
+    key: &str,
+    value: &(impl Serialize + ?Sized),
+) -> Result<(), serde_json::Error> {
+    at.insert(key.to_owned(), serde_json::to_value(value)?);
+    Ok(())
+}
+
 /// What `after` changes in `before`: each changed field, maps field by field, and a removed field
 /// as null. Empty when nothing changes.
 #[must_use]

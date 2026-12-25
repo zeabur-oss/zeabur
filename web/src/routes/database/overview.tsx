@@ -42,7 +42,6 @@ import {
   dbWord,
   engineName,
   lastRun,
-  rseqNote,
   storageFixed,
   type Database,
 } from "@/model/databases"
@@ -130,7 +129,7 @@ function Standing({
   const { cause, beside } = problemsOf(database, troubled)
   return (
     <OverviewState
-      health={beside.length > 0 ? "warn" : status.health}
+      health={status.health === "ok" && beside.length > 0 ? "warn" : status.health}
       word={t(dbWord(status))}
       since={
         cause ? (
@@ -155,12 +154,12 @@ function Standing({
   )
 }
 
-/** What explains a state that is not fine, or else what is wrong beside one that is. */
+/** What explains a state that is not fine, and what is wrong beside it. */
 function problemsOf({ status }: Database, troubled?: Service) {
   const problems = troubled?.diagnoses ?? []
   return status.word === "ready"
     ? { cause: undefined, beside: problems }
-    : { cause: problems[0], beside: [] }
+    : { cause: problems[0], beside: problems.slice(1) }
 }
 
 function Why({ cause, onMore }: { cause: Schemas.Diagnosis; onMore: () => void }) {
@@ -197,7 +196,7 @@ function OperatorSays({ database }: { database: Database }) {
   )
 }
 
-/** What is wrong with a database that works. */
+/** What else is wrong with a database. */
 function Beside({
   problems,
   onOpen,
@@ -447,9 +446,9 @@ function RseqNote({ project, database }: { project: string; database: Database }
   const t = useT()
   const gate = useGate(project, "changeDatabases")
   const planner = useDraftPlanner(project)
-  const note = rseqNote(database)
-  if (!note) return null
-  if (note === "set")
+  const caches = database.perThreadCaches
+  if (!caches) return null
+  if (caches === "set")
     return (
       <Alert variant="warn">
         <WarningIcon aria-hidden="true" />

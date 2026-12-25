@@ -21,6 +21,7 @@ pub mod blackbox_exporter;
 pub mod cert_manager;
 pub mod cloudnative_pg;
 pub mod database_backups;
+pub mod database_restore;
 pub mod database_standing;
 pub mod databases;
 pub mod dragonfly;

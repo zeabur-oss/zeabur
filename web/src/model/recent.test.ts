@@ -158,6 +158,20 @@ describe("the run whose last lines are shown", () => {
     })
   })
 
+  test("is still the one before the restart while a crashing container runs again", () => {
+    const again = pod({
+      name: "web-1",
+      ready: false,
+      cause: "crashing",
+      containerStatuses: [
+        containerStatus({ name: "web", restarts: 4, lastTermination: stopped(day(25), "Error") }),
+      ],
+    })
+    const failing = service({ pods: [again] })
+    failing.status = { ...failing.status, health: "fail" }
+    expect(failedRunOf(failing)?.previous).toBe(true)
+  })
+
   test("a replica the cause names comes first", () => {
     const other = running("web-9", day(21))
     const failing = service({ pods: [crashed, other], diagnoses: [diagnosis({ pods: ["web-9"] })] })

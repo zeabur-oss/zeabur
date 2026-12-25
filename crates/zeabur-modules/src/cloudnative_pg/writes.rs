@@ -11,7 +11,9 @@ use super::crd::{
     ScheduledBackupSpec, SecretKeySelector, SidecarConfiguration,
 };
 use crate::database_backups::{Names, Target};
-use crate::merge_patch::{Json, Object, SizeEdit};
+use crate::database_restore::Start;
+use crate::databases::Database;
+use crate::merge_patch::{Json, Object, SizeEdit, set};
 
 /// The Barman Cloud plugin.
 pub const PLUGIN: &str = "barman-cloud.cloudnative-pg.io";
@@ -187,6 +189,117 @@ pub fn with_plugin(spec: &mut ClusterEdit, store: Option<&str>) {
         None => plugins.push(entry),
     }
     spec.plugins = Some(plugins);
+}
+
+/// Where a copy's data comes from: a backup by its ID, or a time to replay the log to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", untagged)]
+enum RecoveryTarget {
+    #[serde(rename_all = "camelCase")]
+    Backup {
+        #[serde(rename = "backupID")]
+        backup_id: String,
+        target_immediate: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    Time { target_time: String },
+}
+
+/// `spec.bootstrap` of a copy.
+#[derive(Debug, Serialize)]
+struct Bootstrap {
+    recovery: Recovery,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Recovery {
+    source: String,
+    database: String,
+    owner: String,
+    #[serde(rename = "recoveryTarget")]
+    target: RecoveryTarget,
+}
+
+/// An entry of `spec.externalClusters`: the original, as its archive.
+#[derive(Debug, Serialize)]
+struct ExternalCluster {
+    name: String,
+    plugin: Archive,
+}
+
+#[derive(Debug, Serialize)]
+struct Archive {
+    name: String,
+    parameters: ArchiveParameters,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArchiveParameters {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    barman_object_name: Option<Json>,
+    server_name: Json,
+}
+
+/// The spec of a copy of `source` that recovers from `start` through the Barman plugin, without
+/// the original's backups.
+///
+/// It reads the archive under the server name the original writes it with, its own name unless
+/// its plugin entry sets another.
+///
+/// # Errors
+///
+/// When a field does not serialize.
+pub fn restore(
+    spec: &mut ClusterEdit,
+    source: &Database,
+    start: &Start,
+) -> Result<(), serde_json::Error> {
+    let entry = spec
+        .plugins
+        .take()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|p| p.name.as_deref() == Some(PLUGIN));
+    let mut parameters = entry.and_then(|p| p.parameters).unwrap_or_default();
+    let store = source.backups.store.as_ref();
+    let app = source.app.as_ref();
+    let bootstrap = Bootstrap {
+        recovery: Recovery {
+            source: source.name.clone(),
+            database: app
+                .and_then(|a| a.database.clone())
+                .or_else(|| source.connection.database.clone())
+                .unwrap_or_else(|| "app".to_owned()),
+            owner: app.map_or_else(|| "app".to_owned(), |a| a.username.clone()),
+            target: match start {
+                Start::Backup(id) => RecoveryTarget::Backup {
+                    backup_id: id.clone(),
+                    target_immediate: true,
+                },
+                Start::Time(time) => RecoveryTarget::Time {
+                    target_time: time.to_string(),
+                },
+            },
+        },
+    };
+    let archive = ExternalCluster {
+        name: source.name.clone(),
+        plugin: Archive {
+            name: PLUGIN.to_owned(),
+            parameters: ArchiveParameters {
+                barman_object_name: parameters
+                    .remove("barmanObjectName")
+                    .or_else(|| store.map(|s| Json::String(s.name.clone()))),
+                server_name: parameters
+                    .remove("serverName")
+                    .unwrap_or_else(|| Json::String(source.name.clone())),
+            },
+        },
+    };
+    set(&mut spec.rest, "bootstrap", &bootstrap)?;
+    set(&mut spec.rest, "externalClusters", &[archive])
 }
 
 /// The cluster with `members` instances, `resources` when given, and volumes of `storage`.

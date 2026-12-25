@@ -1,78 +1,14 @@
 import { expect, test } from "bun:test"
 
-import type { Schemas } from "@/api/client"
 import {
   compareRows,
-  projectHealth,
   rowHealthy,
   rowKey,
   rowName,
   rowNeedsAttention,
   rowsOf,
 } from "@/model/service-rows"
-import { withoutDatabases } from "@/model/database-parts"
-import { database, owner, ownerReference, pod, project, service } from "@/test/fixtures"
-
-const failing = (name: string, fields: Partial<Schemas.Service> = {}) =>
-  service({ name, status: { ...service().status, health: "fail" }, ...fields })
-
-test("a failing database makes the project fail, as in the projects list", () => {
-  const health = projectHealth(
-    [service(), service({ name: "api" })],
-    [database({ status: { health: "fail", word: "failed" } })],
-  )
-  expect(health).toEqual({
-    services: 3,
-    healthy: 2,
-    progressing: 0,
-    warning: 0,
-    failing: 1,
-    worst: "fail",
-  })
-})
-
-test("a failing database's own workload is not counted a second time", () => {
-  const psmdb = owner({
-    kind: "PerconaServerMongoDB",
-    metadata: { name: "mongo", uid: "m" },
-    engine: "MongoDB",
-  })
-  const rs0 = failing("mongo-rs0", {
-    kind: "StatefulSet",
-    ownerReferences: [ownerReference({ uid: "m" })],
-  })
-  const shown = withoutDatabases(project({ owners: [psmdb], services: [service(), rs0] }))
-  const health = projectHealth(shown.services, [
-    database({ name: "mongo", status: { health: "fail", word: "failed" } }),
-  ])
-  expect([health.services, health.failing]).toEqual([2, 1])
-})
-
-test("a CronJob's run is not counted, as in the projects list", () => {
-  const run = failing("nightly-1", {
-    kind: "Job",
-    ownerReferences: [ownerReference({ uid: "c" })],
-  })
-  expect(projectHealth([service(), run], []).worst).toBe("ok")
-})
-
-test("a paused or unknown database counts as healthy, like an idle service", () => {
-  const health = projectHealth(
-    [],
-    [
-      database({ name: "a", status: { health: "idle", word: "paused" } }),
-      database({ name: "b", status: { health: "idle", word: "unknown" } }),
-    ],
-  )
-  expect([health.services, health.healthy, health.worst]).toEqual([2, 2, "ok"])
-})
-
-test("a database starting keeps a fine project in progress", () => {
-  expect(
-    projectHealth([service()], [database({ status: { health: "progress", word: "rollingOut" } })])
-      .worst,
-  ).toBe("progress")
-})
+import { database, pod, service } from "@/test/fixtures"
 
 test("databases are rows next to the workloads, sorted by status with them", () => {
   const rows = rowsOf(

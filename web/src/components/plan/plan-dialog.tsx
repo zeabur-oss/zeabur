@@ -157,7 +157,8 @@ function PlanSays({
         alerted={!grouped && !description.risk && plan.risk.level === "high"}
       />
     )
-  const rows = ask.summary?.rows ?? []
+  const asked = ask.summary?.rows ?? []
+  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
   return (
     <div className="flex flex-col gap-4 empty:hidden">
       {rows.length > 0 ? (
