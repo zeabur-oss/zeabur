@@ -15,8 +15,8 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{AccessRule, AccessRules, Identity, WriteBody};
 
-    use crate::common::{app, plan_and_apply, send};
-    use crate::support::TestApi;
+    use crate::common::{app, apply_body, plan_and_apply, send};
+    use crate::support::{TestApi, resume_of};
 
     fn namespace(name: &str, labels: &Value) -> Namespace {
         serde_json::from_value(json!({"apiVersion": "v1", "kind": "Namespace",
@@ -550,7 +550,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/projects/my-app/apply",
-            Some(&crate::common::apply_body(&changes, &planned)),
+            Some(&apply_body(&changes, &planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -735,6 +735,119 @@ mod tests {
             plan_and_apply(&app, "my-app", json!([{"op": "createProject"}])).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+    }
+    fn new_project() -> Value {
+        json!([{"op": "createProject", "displayName": "My app"}])
+    }
+
+    /// A cluster with a platform namespace, so a new project gets a `NetworkPolicy` too.
+    fn cluster_with_platform() -> MemoryCluster {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespace_lifecycle = true;
+            s.namespaces.push(namespace(
+                "observability",
+                &json!({"zeabur.com/platform": "true"}),
+            ));
+        });
+        cluster
+    }
+
+    /// The plan of what is left of a new project whose apply stopped after its Namespace, and
+    /// the `resume` it was made with.
+    async fn left_of_a_new_project(
+        cluster: &MemoryCluster,
+        app: &Router,
+        meanwhile: impl FnOnce(&mut State),
+    ) -> (StatusCode, Value, Vec<Value>) {
+        let plan = "/api/v1/projects/my-app/plan";
+        let changes = new_project();
+        let (_, planned) = send(app, "POST", plan, Some(&json!({"changes": changes}))).await;
+        cluster.update(|s| {
+            s.write_refusals.insert(
+                "ServiceAccount/default".to_owned(),
+                Status::new(500, "InternalError", "etcd is slow"),
+            );
+        });
+        let body = apply_body(&changes, &planned);
+        let (_, problem) = send(app, "POST", "/api/v1/projects/my-app/apply", Some(&body)).await;
+        assert_eq!(problem["applied"][0]["kind"], "Namespace", "{problem}");
+        assert_eq!(problem["failed"]["step"], 1, "{problem}");
+        cluster.update(|s| {
+            s.write_refusals.clear();
+            meanwhile(s);
+        });
+        let resume = resume_of(&planned, &problem, &[]);
+        let left = json!({"changes": changes, "resume": resume});
+        let (status, left) = send(app, "POST", plan, Some(&left)).await;
+        (status, left, resume)
+    }
+
+    /// Given a new project whose apply stopped after its Namespace, when what is left is planned
+    /// and applied, then the project has all its objects.
+    #[tokio::test]
+    async fn a_new_project_that_stopped_halfway_can_be_finished() {
+        let cluster = cluster_with_platform();
+        let app = app(&cluster);
+        let (status, left, resume) = left_of_a_new_project(&cluster, &app, |_| {}).await;
+        assert_eq!(status, StatusCode::OK, "{left}");
+        let mut body = apply_body(&new_project(), &left);
+        body["resume"] = json!(resume);
+        let (status, applied) =
+            send(&app, "POST", "/api/v1/projects/my-app/apply", Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let written: Vec<String> = cluster
+            .inspect(|s| s.writes.iter().map(|w| w.target.kind.clone()).collect())
+            .unwrap();
+        assert_eq!(written, ["Namespace", "ServiceAccount", "NetworkPolicy"]);
+        assert_eq!(summary(&app, "my-app").await["displayName"], "My app");
+    }
+
+    /// A namespace someone made again under the name is not the project the person started.
+    #[tokio::test]
+    async fn what_is_left_of_a_new_project_never_goes_into_another_namespace() {
+        let cluster = cluster_with_platform();
+        let app = app(&cluster);
+        let (status, refused, _) = left_of_a_new_project(&cluster, &app, |s| {
+            for namespace in &mut s.namespaces {
+                if namespace.metadata.name.as_deref() == Some("my-app") {
+                    namespace.metadata.uid = Some("another".to_owned());
+                }
+            }
+        })
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    }
+
+    /// Given the `default` ServiceAccount Kubernetes made, which the person may create but not
+    /// patch, when the project is applied, then the refusal names the patch that was sent.
+    #[tokio::test]
+    async fn a_refused_patch_of_the_default_account_names_the_right_to_patch() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let changes = new_project();
+        let plan = "/api/v1/projects/my-app/plan";
+        let (_, planned) = send(&app, "POST", plan, Some(&json!({"changes": changes}))).await;
+        cluster.update(|s| {
+            s.dynamic.push(
+                serde_json::from_value(json!({"apiVersion": "v1", "kind": "ServiceAccount",
+                    "metadata": {"name": "default", "namespace": "my-app"}}))
+                .unwrap(),
+            );
+            s.forbidden_writes
+                .insert("patch ServiceAccount/default".to_owned());
+        });
+        let body = apply_body(&changes, &planned);
+        let (status, problem) =
+            send(&app, "POST", "/api/v1/projects/my-app/apply", Some(&body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert_eq!(
+            problem["denied"],
+            json!({"verb": "patch", "group": "", "resource": "serviceaccounts",
+                "name": "default", "namespace": "my-app"}),
+            "{problem}"
+        );
+        assert_eq!(problem["failed"]["object"]["verb"], "patch", "{problem}");
     }
 
     #[tokio::test]

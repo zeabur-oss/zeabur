@@ -156,6 +156,19 @@ describe("what a new plan is told of the one that stopped", () => {
     ])
   })
 
+  test("what the person edited in an object taken as created is still to write", () => {
+    const edited = object("a", {
+      write: { type: "apply", body: kubeObject({ kind: "Deployment" }) },
+      changes: [],
+    })
+    const stopped = resumeOf(
+      plan(creation("a"), edited),
+      problem({ unknown: written("a", "create") }),
+    )
+    expect(accepted(stopped, written("a", "create")).map(({ done }) => done)).toEqual([true, false])
+    expect(leftOf(plan(edited))).toEqual([edited])
+  })
+
   test("an object that already is as asked is not left to write", () => {
     const asAsked = object("a", { changes: [] })
     expect(leftOf(plan(asAsked, object("b"), deletion("c"))).map((o) => o.target.name)).toEqual([
