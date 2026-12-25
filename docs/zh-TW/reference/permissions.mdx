@@ -67,12 +67,13 @@ Chart 本身不綁定任何人。管理員在 Zeabur 開源版邀請或變更成
 
 ## 專案 Namespace 的保護
 
-開發者要有 `patch namespaces` 才能改專案名稱、描述和圖示，但 RBAC 不能把 patch 限制在個別欄位，所以 chart 用 `zeabur-project-namespace` 政策把開發者能改的範圍限制在三個 annotation：
+開發者要有 `patch namespaces` 才能改專案名稱、描述和圖示，或略過建議，但 RBAC 不能把 patch 限制在個別欄位，所以 chart 用 `zeabur-project-namespace` 政策把開發者能改的範圍限制在這些 annotation：
 
 ```text
 zeabur.com/display-name
 zeabur.com/description
 zeabur.com/icon
+zeabur.com/skipped-suggestions
 ```
 
 其他 annotation、所有 label、finalizers、ownerReferences 和 spec，開發者都不能改。決定 Pod Security 等級和 NetworkPolicy 選取範圍的 label 也在其中。
