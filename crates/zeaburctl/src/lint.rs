@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(json["level"], "advice");
         assert_eq!(json["namespace"], "shop");
         assert_eq!(json["gap"]["subject"]["name"], "db");
-        assert_eq!(json["gap"]["fix"]["params"]["component"], "cloudnative-pg");
+        assert_eq!(json["gap"]["fix"]["component"], "cloudnative-pg");
         assert!(
             report
                 .text()
