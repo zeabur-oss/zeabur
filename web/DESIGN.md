@@ -48,7 +48,7 @@ look-alikes; `src/styles/app.css` imports it and adds only this interface's layo
   line; a "None." inside a card stays text.
 - **Choices** are `Select`, never a native `<select>`.
 - **Focus**: every control shows a visible `focus-visible` cue (border, background or underline); no
-  glow rings. A link or button takes the design system's outline (`-focus-ring`, from `:focus-visible`);
+  glow rings. A link or button takes the design system's outline (`--focus-ring`, from `:focus-visible`);
   its unlayered rule beats a utility, so `outline-none` on a link or button hides nothing and stays
   off. `focus-inset` draws that outline inside a row that fills a clipped card. A control that draws its own cue (a field's edge, `focus-within:border-ring`; a list or menu's
   highlighted row) may set `outline-none`. Tab order, Esc and arrow keys work.
@@ -76,8 +76,8 @@ the design system's components by their import (`componentImports` in `.oxlintrc
   (`gap-0.75`, not `gap-[3px]`), or a named token (`hairline-ring` from the design system; `grid-cols-settings`,
   `max-h-palette` in `app.css`). Add the token when the scale has nothing: to the design system if
   another app could use it, to `app.css` if it is a layout of this interface.
-- **Dynamic values are custom properties** (`no-inline-styles`): `style` sets only `-*`
-  properties, read by classes (`left-(-x)`, `translate-y-(-slide-y)`, `h-(-bar)`).
+- **Dynamic values are custom properties** (`no-inline-styles`): `style` sets only `--*`
+  properties, read by classes (`left-(--x)`, `translate-y-(--slide-y)`, `h-(--bar)`).
 - **Design system components only** (`no-restricted-imports`): no `@base-ui/react`, Radix,
   Headless UI or Motion imports in app code; a missing component is added to the design system.
 - **Guarded motion** (`zeabur/no-unguarded-motion`, from `@zeabur-oss/design-system/lint`):
@@ -461,7 +461,7 @@ theme the same way. `style-src` decides whether such elements apply
 ([MDN, style-src](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/style-src)),
 so both load as their authors ship them, without build-time patches. shadcn/ui's Chart writes a
 `<style>` through `dangerouslySetInnerHTML` only for colours given in its config; charts take
-the theme's `-chart-*` in their marks instead, so it writes none (Trusted Types would refuse it). Inline styles can change how
+the theme's `--chart-*` in their marks instead, so it writes none (Trusted Types would refuse it). Inline styles can change how
 the page looks, not run code. Our own markup still keeps styles in classes: `index.html` has no
 `<style>` or `style=""` (`scripts/postbuild.ts`), and `style` props carry only custom properties.
 Sonner inserts its sheet after `app.css`, so Zeabur OSS's overrides of it (`app.css`, end) carry one
