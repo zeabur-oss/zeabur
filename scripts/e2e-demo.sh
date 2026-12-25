@@ -8,6 +8,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 ZEABUR_UI_DIST="$root/web/dist" cargo build --locked -p zeabur-api --example demo
 
 export ZEABUR_DEMO_SCENES=crashloop ZEABUR_DEMO_NOW="${ZEABUR_DEMO_NOW:-2026-10-26T09:00:00Z}"
+# Cargo reads a relative CARGO_TARGET_DIR from here, not from web/.
+ZEABUR_E2E_DEMO="$(realpath "${CARGO_TARGET_DIR:-$root/target}")/debug/examples/demo"
+export ZEABUR_E2E_DEMO
 cd "$root/web"
-ZEABUR_E2E_DEMO="${CARGO_TARGET_DIR:-$root/target}/debug/examples/demo" \
-  bunx playwright test -c playwright.demo.config.ts "$@"
+bunx playwright test -c playwright.demo.config.ts "$@"
