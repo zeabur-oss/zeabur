@@ -94,6 +94,29 @@ fn secret_object(build: &str, secret: &str, set: &[NameValue]) -> Result<Change,
     })
 }
 
+/// Whether nothing reads `secret` any more once `build` has the options of `form`. A `Build` reads
+/// it for its variables or for the credentials of its repository.
+fn left_unread(
+    secret: &str,
+    build: &ZeaburBuilderBuild,
+    others: &[ZeaburBuilderBuild],
+    form: &BuildOptionsForm,
+) -> bool {
+    let from_secret = |e: &&ZeaburBuilderEnv| e.secret_name.as_deref() == Some(secret);
+    form.set.is_empty()
+        && build
+            .env
+            .iter()
+            .filter(from_secret)
+            .all(|e| form.removed.contains(&e.name))
+        && !others.iter().flat_map(|b| &b.env).any(|e| from_secret(&e))
+        && !others
+            .iter()
+            .chain([build])
+            .filter_map(|b| b.credentials.as_ref())
+            .any(|c| c.name == secret)
+}
+
 /// The changes that give `build` the options of `form`; `others` are the project's other `Build`s.
 pub(crate) fn changes_for(
     build: &ZeaburBuilderBuild,
@@ -149,18 +172,6 @@ pub(crate) fn changes_for(
     }
     let from_secret = |e: &ZeaburBuilderEnv| e.secret_name.as_deref() == Some(secret.as_str());
     let exists = build.env.iter().any(from_secret);
-    let unread = form.set.is_empty()
-        && build
-            .env
-            .iter()
-            .filter(|e| from_secret(e))
-            .all(|e| form.removed.contains(&e.name))
-        && !others.iter().flat_map(|b| &b.env).any(from_secret)
-        && !others
-            .iter()
-            .chain([build])
-            .filter_map(|b| b.credentials.as_ref())
-            .any(|c| c.name == secret);
     let dropped: Vec<&String> = form
         .removed
         .iter()
@@ -168,7 +179,7 @@ pub(crate) fn changes_for(
             removable(name) && build.env.iter().any(|e| e.name == **name && from_secret(e))
         })
         .collect();
-    if exists && unread {
+    if exists && left_unread(&secret, build, others, form) {
         changes.push(Change::Delete {
             resource: ResourceRef {
                 group: String::new(),
