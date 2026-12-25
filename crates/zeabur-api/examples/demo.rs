@@ -4019,10 +4019,17 @@ const UPLOAD_TOKEN_REQUEST: &str = "builder.zeabur.com/upload-token-request";
 /// Zeabur Builder's controller as far as uploaded folders go: it answers a token request with the
 /// upload Secret, then runs a build for the digest the `Build` names.
 fn upload_controller(cluster: MemoryCluster, registry: String) {
+    controller(cluster, 400, move |s| answer_uploads(s, &registry));
+}
+
+/// Runs `pass` before it returns, so that the first page already shows what it does, then every
+/// `millis` milliseconds.
+fn controller(cluster: MemoryCluster, millis: u64, pass: impl Fn(&mut State) + Send + 'static) {
+    cluster.update(&pass);
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-            cluster.update(|s| answer_uploads(s, &registry));
+            tokio::time::sleep(std::time::Duration::from_millis(millis)).await;
+            cluster.update(&pass);
         }
     });
 }
@@ -4197,17 +4204,12 @@ fn finish_builds(s: &mut State, now: Timestamp) {
 }
 
 fn kubelet(cluster: MemoryCluster) {
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-            let now = clock().to_string();
-            cluster.update(|s| {
-                for objects in s.objects.values_mut() {
-                    for pod in &mut objects.pods {
-                        start(pod, &now);
-                    }
-                }
-            });
+    controller(cluster, 700, |s| {
+        let now = clock().to_string();
+        for objects in s.objects.values_mut() {
+            for pod in &mut objects.pods {
+                start(pod, &now);
+            }
         }
     });
 }

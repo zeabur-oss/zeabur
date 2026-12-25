@@ -35,8 +35,8 @@ mode, one cluster-admin person):
 | `problems.spec.ts` | the states a test cluster does not reach on its own, stubbed |
 | `usage.spec.ts` | the usage and history pages in every state, stubbed |
 
-In `web/e2e/demo` (the demo server with the scenes, `scripts/e2e-demo.sh`, in the `ui` job of every
-pull request):
+In `web/e2e/demo` (the demo server with the scenes, `scripts/e2e-demo.sh`, in the `demo` job of
+every pull request; each test starts a server of its own, so no test sees what another changed):
 
 | File | Why |
 |---|---|
