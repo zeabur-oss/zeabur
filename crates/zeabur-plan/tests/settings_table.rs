@@ -225,6 +225,7 @@ mod tests {
         | Change::ForceDeleteProject
         | Change::CreateProject { .. }
         | Change::WarnRestricted
+        | Change::SkipSuggestion { .. }
         | Change::ScheduleTask { .. }
         | Change::RunTask { .. }
         | Change::DebugContainer { .. }
