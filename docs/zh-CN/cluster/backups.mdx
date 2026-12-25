@@ -20,7 +20,7 @@ description: 配置 Velero 的 S3 存放位置与定时，确认备份结果，�
 ## 开始之前
 
 - 集群没安装 Velero 时，页面显示**开启备份**。填好备份要放在哪里，点击**开启备份**，Zeabur 开源版会安装 Velero、设置存放位置和每天的计划，每一步应用前都先列出变更。也可以[把 Velero 作为组件安装](./components.mdx)。
-- 准备 S3 兼容的存储桶、端点和密钥，或先在同一页的**设置**里添加，见 [S3 目的地](./s3-destinations.mdx)。
+- 准备 S3 兼容的存储桶、端点和密钥，或先在同一页的**设置**里添加，见 [存放位置](./s3-destinations.mdx)。
 - 你能在 Velero 的 Namespace 读取和创建备份位置、定时、备份、还原和 Secret。Zeabur 开源版 Chart 的成员角色没有 Velero 的权限，通常要用管理员账号操作。
 
 <Callout type="warn">
@@ -34,13 +34,13 @@ description: 配置 Velero 的 S3 存放位置与定时，确认备份结果，�
 
 ### 选择存储桶
 
-在**设置**点击**设置存放位置**，或在存放位置那一行点击**编辑**。已添加 S3 目的地时，**S3 目的地**菜单默认选中第一个，表单会填入这个目的地的位置和密钥。要自己填写，改选**手动输入**。
+在**设置**点击**设置存放位置**，或在存放位置那一行点击**编辑**。已添加存放位置时，**存放位置**菜单默认选中第一个，表单会填入这个存放位置的位置和密钥。要自己填写，改选**手动输入**。
 
 手动输入时填写**存储桶**、**访问密钥 ID** 和**私密访问密钥**。使用 AWS S3 时**端点**留空，R2、B2 或 MinIO 填写各自的 S3 地址。**高级**里的**区域**留空时是 `us-east-1`，**文件夹**可以让这些备份和其他文件分开，端点的证书由私有 CA 签发时在 **CA 证书**中粘贴 CA 证书。
 
-Velero 通过 Velero Namespace 中的 Secret `zeabur-backup-ca` 信任所选目的地或你填写的 CA。之后修改了目的地的 CA，需要编辑存放位置并再次应用，Velero 才会获得新的 CA。
+Velero 通过 Velero Namespace 中的 Secret `zeabur-backup-ca` 信任所选存放位置或你填写的 CA。之后修改了存放位置的 CA，需要编辑存放位置并再次应用，Velero 才会获得新的 CA。
 
-![备份存放位置的表单，选了 S3 目的地 r2-backups 并填入端点和存储桶](../images/shots/backup-location-form.avif)
+![备份存放位置的表单，选了存放位置 r2-backups 并填入端点和存储桶](../images/shots/backup-location-form.avif)
 
 编辑已有配置时，两个密钥都留空就沿用当前密钥。要换就两个一起填。
 
@@ -259,4 +259,4 @@ Kopia 存储库会一直沿用创建时的密码。如果当时用的是 `static
 
 在**设置**的**定时**那一行点击**暂停**，检查后应用，之后就不会再备份。点击**恢复**恢复。已有的备份和存放位置都会保留，备份到各自的保留期限时到期。
 
-Zeabur 开源版没有删除备份或定时的操作。要马上删掉，用 `velero backup delete` 或 `velero schedule delete`。移除 [S3 目的地](./s3-destinations.mdx)只会删掉目的地本身，已经复制到 Velero 的密钥、定时和 S3 里的备份都会留下。
+Zeabur 开源版没有删除备份或定时的操作。要马上删掉，用 `velero backup delete` 或 `velero schedule delete`。移除 [存放位置](./s3-destinations.mdx)只会删掉存放位置本身，已经复制到 Velero 的密钥、定时和 S3 里的备份都会留下。

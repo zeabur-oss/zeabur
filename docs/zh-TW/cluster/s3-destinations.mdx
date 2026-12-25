@@ -1,17 +1,17 @@
 ---
-title: 登錄共用的 S3 備份目的地
+title: 登錄共用的 備份存放位置
 description: 登錄 S3 儲存位置供資料庫、K8up 與 Velero 備份選用，並了解金鑰複製與輪替的影響。
 ---
 
-打開**叢集** → **備份**，在**設定**按**新增目的地**。登錄一次後，資料庫、磁碟區和叢集的備份表單都能直接選用，不用每次重填端點和金鑰。
+打開**叢集** → **備份**，在**設定**按**新增存放位置**。登錄一次後，資料庫、磁碟區和叢集的備份表單都能直接選用，不用每次重填端點和金鑰。
 
-還沒裝 Velero 也能登錄目的地。目的地只是讓表單選用的清單，排程和保留天數仍在各自的備份表單設定。
+還沒裝 Velero 也能登錄存放位置。存放位置只是讓表單選用的清單，排程和保留天數仍在各自的備份表單設定。
 
 ## 取得 S3 儲存貯體
 
 還沒有儲存貯體時，Cloudflare R2 和 Backblaze B2 都提供相容 S3 的儲存空間。建立私人的儲存貯體，備份放在叢集外面，叢集壞了也還在。
 
-只有一台伺服器、又不想先申請外部帳號時，可以在專案裡建立[物件儲存](../deploy/object-storage.mdx)，把內部 S3 端點、儲存貯體和金鑰登錄成目的地，先試試備份。這樣的備份還在同一個叢集裡，叢集遺失時，這些備份也會一起沒了。
+只有一台伺服器、又不想先申請外部帳號時，可以在專案裡建立[物件儲存](../deploy/object-storage.mdx)，把內部 S3 端點、儲存貯體和金鑰登錄成存放位置，先試試備份。這樣的備份還在同一個叢集裡，叢集遺失時，這些備份也會一起沒了。
 
 ### Cloudflare R2
 
@@ -31,18 +31,18 @@ description: 登錄 S3 儲存位置供資料庫、K8up 與 Velero 備份選用�
 
 - 已有 S3 相容的儲存貯體，以及儲存貯體的端點、區域、存取金鑰 ID 和私密存取金鑰。
 - 登錄和編輯需要在 `zeabur-s3-destinations` Namespace 寫入 ConfigMap 和 Secret 的權限，管理員帳號就有。
-- 在備份表單選用目的地，需要能讀取 `zeabur-s3-destinations` 的 Secret，並在備份所在的 Namespace 建立 Secret。
+- 在備份表單選用存放位置，需要能讀取 `zeabur-s3-destinations` 的 Secret，並在備份所在的 Namespace 建立 Secret。
 
-每個登入的人都看得到目的地的名稱和位置，但 Zeabur 開源版 Chart 沒有讓任何人讀取裡面的 Secret。沒有這項權限的成員在備份表單只能選**手動輸入**，自己填金鑰。
+每個登入的人都看得到存放位置的名稱和位置，但 Zeabur 開源版 Chart 沒有讓任何人讀取裡面的 Secret。沒有這項權限的成員在備份表單只能選**手動輸入**，自己填金鑰。
 
-## 登錄目的地
+## 登錄存放位置
 
 <Steps>
 <Step>
 
 ### 填入位置與金鑰
 
-在**叢集** → **備份**的**設定**按**新增目的地**，填入：
+在**叢集** → **備份**的**設定**按**新增存放位置**，填入：
 
 | 欄位 | 填寫方式 |
 | --- | --- |
@@ -54,7 +54,7 @@ description: 登錄 S3 儲存位置供資料庫、K8up 與 Velero 備份選用�
 | **存取金鑰 ID**、**私密存取金鑰** | 新增時兩個都要填。 |
 | **CA 憑證** | 選填。端點的憑證由私有 CA 簽發時（例如自架的 MinIO），貼上 PEM 格式的 CA 憑證。由公開 CA 簽發時留白。叢集備份會信任這個 CA，資料庫和磁碟區備份還不會用到。 |
 
-![新增 S3 目的地的表單，填了 Backblaze B2 的端點、儲存貯體和金鑰](../images/shots/s3-destination-add.avif)
+![新增存放位置的表單，填了 Backblaze B2 的端點、儲存貯體和金鑰](../images/shots/s3-destination-add.avif)
 
 </Step>
 <Step>
@@ -63,7 +63,7 @@ description: 登錄 S3 儲存位置供資料庫、K8up 與 Velero 備份選用�
 
 按**檢查變更**，確認要寫入的 ConfigMap 和 Secret（金鑰不會顯示），再套用。
 
-套用後，**設定**會列出名稱、儲存貯體、資料夾和端點。清單不會檢查連線，要到備份表單選用目的地、執行一次備份，才知道端點和金鑰對不對。
+套用後，**設定**會列出名稱、儲存貯體、資料夾和端點。清單不會檢查連線，要到備份表單選用存放位置、執行一次備份，才知道端點和金鑰對不對。
 
 </Step>
 </Steps>
@@ -76,21 +76,21 @@ description: 登錄 S3 儲存位置供資料庫、K8up 與 Velero 備份選用�
 | 服務的磁碟區檔案 | 服務的**設定** → **備份**，使用 K8up，見[磁碟區](../configure/volumes.mdx)。 |
 | 叢集的物件 | **叢集** → **備份** → **設定**，使用 Velero，見[叢集備份](./backups.mdx)。 |
 
-新的備份表單會在 **S3 目的地**選單預設選第一個登錄的目的地，也可以換成其他名稱或**手動輸入**。選了目的地時，表單會帶入端點、儲存貯體、區域和資料夾，金鑰欄位則會隱藏。套用前看一下最後的資料夾，有些備份會在目的地的資料夾底下再加一層。
+新的備份表單會在 **存放位置**選單預設選第一個登錄的存放位置，也可以換成其他名稱或**手動輸入**。選了存放位置時，表單會帶入端點、儲存貯體、區域和資料夾，金鑰欄位則會隱藏。套用前看一下最後的資料夾，有些備份會在存放位置的資料夾底下再加一層。
 
-套用時，Zeabur 開源版會把目的地的金鑰複製到備份自己的 Secret。資料庫和 K8up 放在專案的 Namespace，Velero 放在 Velero 的 Namespace。之後備份只讀這份複本，所以就算移除目的地或移除 Zeabur 開源版，備份也照常執行。
+套用時，Zeabur 開源版會把存放位置的金鑰複製到備份自己的 Secret。資料庫和 K8up 放在專案的 Namespace，Velero 放在 Velero 的 Namespace。之後備份只讀這份複本，所以就算移除存放位置或移除 Zeabur 開源版，備份也照常執行。
 
 ## 更換金鑰
 
-在目的地列按**編輯**。名稱不能改。兩個金鑰都留白就沿用原本的，要換就兩個一起填，再按**檢查變更**。
+在存放位置列按**編輯**。名稱不能改。兩個金鑰都留白就沿用原本的，要換就兩個一起填，再按**檢查變更**。
 
 檢查畫面會列出每份要一起更新的金鑰複本，例如**更新 shop 裡複製的金鑰 …**。資料庫、K8up 和 Velero 的複本都在同一次套用中換成新金鑰。
 
-![儲存目的地前的檢查畫面，列出要一起更新的 shop 金鑰複本](../images/shots/s3-destination-keys.avif)
+![儲存存放位置前的檢查畫面，列出要一起更新的 shop 金鑰複本](../images/shots/s3-destination-keys.avif)
 
 更新不到的複本會繼續用舊金鑰，畫面也會列出原因：
 
-- 你無權修改那份複本。等有權限的成員再儲存一次目的地，就會換成新金鑰。
+- 你無權修改那份複本。等有權限的成員再儲存一次存放位置，就會換成新金鑰。
 - 複本沒有標明金鑰欄位。
 - 你無權列出所有 Namespace 的 Secret，所以找不到其他地方的複本。
 
@@ -100,7 +100,7 @@ description: 登錄 S3 儲存位置供資料庫、K8up 與 Velero 備份選用�
 
 ## 用 kubectl 做同樣的事
 
-一個目的地是 `zeabur-s3-destinations` Namespace 裡兩個同名的物件：ConfigMap 放端點、儲存貯體、區域和資料夾，Secret 放金鑰。兩個都要有 label `zeabur.com/s3-destination: <名稱>`，Zeabur 開源版才會列進清單。`region` 和 `prefix` 沒有值時不用寫。選填的 `caCert` 鍵放 PEM 格式的 CA 憑證。
+一個存放位置是 `zeabur-s3-destinations` Namespace 裡兩個同名的物件：ConfigMap 放端點、儲存貯體、區域和資料夾，Secret 放金鑰。兩個都要有 label `zeabur.com/s3-destination: <名稱>`，Zeabur 開源版才會列進清單。`region` 和 `prefix` 沒有值時不用寫。選填的 `caCert` 鍵放 PEM 格式的 CA 憑證。
 
 ```yaml
 apiVersion: v1
@@ -129,7 +129,7 @@ stringData:
   AWS_SECRET_ACCESS_KEY: example-secret-key
 ```
 
-備份表單選了目的地後，寫進專案的金鑰複本長這樣。label 記住來源，annotation `zeabur.com/s3-destination-keys` 寫出哪兩個鍵存放存取金鑰 ID 和私密存取金鑰，鍵名依備份種類而不同。這個例子是 PostgreSQL 備份用的 Secret：
+備份表單選了存放位置後，寫進專案的金鑰複本長這樣。label 記住來源，annotation `zeabur.com/s3-destination-keys` 寫出哪兩個鍵存放存取金鑰 ID 和私密存取金鑰，鍵名依備份種類而不同。這個例子是 PostgreSQL 備份用的 Secret：
 
 ```yaml
 apiVersion: v1
@@ -147,14 +147,14 @@ stringData:
   ACCESS_SECRET_KEY: example-secret-key
 ```
 
-自己更換金鑰時，先改目的地的 Secret，再找出每份複本，依 annotation 寫的鍵名逐一更新：
+自己更換金鑰時，先改存放位置的 Secret，再找出每份複本，依 annotation 寫的鍵名逐一更新：
 
 ```sh
 kubectl get secret -A -l zeabur.com/s3-destination=r2-backups \
   -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,KEYS:.metadata.annotations.zeabur\.com/s3-destination-keys
 ```
 
-移除目的地就是刪掉這兩個物件。複本不受影響：
+移除存放位置就是刪掉這兩個物件。複本不受影響：
 
 ```sh
 kubectl -n zeabur-s3-destinations delete configmap,secret r2-backups
@@ -163,19 +163,19 @@ kubectl -n zeabur-s3-destinations delete configmap,secret r2-backups
 ## 確認結果
 
 - **叢集** → **備份**的**設定**列出名稱、儲存貯體、資料夾和端點。
-- `kubectl -n zeabur-s3-destinations get configmap,secret -l zeabur.com/s3-destination` 列出每個目的地的 ConfigMap 和 Secret 各一個。
+- `kubectl -n zeabur-s3-destinations get configmap,secret -l zeabur.com/s3-destination` 列出每個存放位置的 ConfigMap 和 Secret 各一個。
 - 備份套用後，上面那行 `kubectl get secret -A -l zeabur.com/s3-destination=<名稱>` 會多出備份所在 Namespace 的複本。
 
 ## 常見失敗
 
 - 選單停在**手動輸入**、不能切換：你沒有讀取 `zeabur-s3-destinations` 裡 Secret 的權限。請管理員授權，或自己填金鑰。
-- 備份表單沒有 **S3 目的地**選單：還沒有登錄任何目的地。有權新增目的地的人會看到提示，連到這個區塊。
-- 端點欄位不能留白：登錄目的地時一定要填完整的 S3 位址，AWS S3 也一樣。
-- 目的地存好了，備份卻失敗：到用這個目的地的備份頁，看那次備份或存放位置的錯誤訊息。
-- 換了目的地的金鑰，備份還在用舊的：那份複本當時沒有更新到。請有權限的成員再儲存一次目的地。
+- 備份表單沒有 **存放位置**選單：還沒有登錄任何存放位置。有權新增存放位置的人會看到提示，連到這個區塊。
+- 端點欄位不能留白：登錄存放位置時一定要填完整的 S3 位址，AWS S3 也一樣。
+- 存放位置存好了，備份卻失敗：到用這個存放位置的備份頁，看那次備份或存放位置的錯誤訊息。
+- 換了存放位置的金鑰，備份還在用舊的：那份複本當時沒有更新到。請有權限的成員再儲存一次存放位置。
 
-## 移除目的地
+## 移除存放位置
 
-在目的地列按**移除**，檢查要刪除的 ConfigMap 和 Secret 後確認。目的地會從清單和備份表單的選單消失。
+在存放位置列按**移除**，檢查要刪除的 ConfigMap 和 Secret 後確認。存放位置會從清單和備份表單的選單消失。
 
-已經複製出去的金鑰、備份排程和儲存貯體裡的檔案都會留著。要清掉一整組備份：先到每個用到這個目的地的地方停止排程、刪掉金鑰複本，再到儲存服務刪除這些備份檔案。確定沒有備份還在用這組金鑰後，才到儲存服務撤銷金鑰。
+已經複製出去的金鑰、備份排程和儲存貯體裡的檔案都會留著。要清掉一整組備份：先到每個用到這個存放位置的地方停止排程、刪掉金鑰複本，再到儲存服務刪除這些備份檔案。確定沒有備份還在用這組金鑰後，才到儲存服務撤銷金鑰。

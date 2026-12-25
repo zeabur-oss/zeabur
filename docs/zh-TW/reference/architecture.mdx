@@ -70,7 +70,7 @@ Helm、Argo CD、Flux 管理的物件，Zeabur 開源版只接受重新啟動，
 - Chart 建立或指定的 Secret：OAuth client secret、plan key，以及啟用 Proxy 時的 TLS 憑證。
 - 叢集名稱和 metrics store 設定：Zeabur 開源版所在 Namespace 的 `zeabur-settings` ConfigMap。
 - 成員權限：Kubernetes 的 RoleBinding 和 ClusterRoleBinding。
-- 已登錄的 S3 目的地：`zeabur-s3-destinations` Namespace 裡的 ConfigMap 和 Secret。
+- 已登錄的存放位置：`zeabur-s3-destinations` Namespace 裡的 ConfigMap 和 Secret。
 - kubectl 終端機的 tools Pod：`zeabur-terminals` Namespace，只有 Zeabur 開源版的 ServiceAccount 能在裡面建立和使用 Pod。
 - 登入設定：Zeabur Identity 所在 Namespace 的 `zeabur-identity-settings` ConfigMap。**叢集** → **設定**寫入，Zeabur Identity 讀取，見[登入設定](./permissions.mdx#登入設定)。
 - 登入工作階段：只在伺服器程序的記憶體裡，預設在閒置太久（最多 1 小時）或登入滿 12 小時就結束，見[登入能維持多久](./permissions.mdx#登入能維持多久)。chart 用單一副本和 `Recreate` 策略，Zeabur 開源版重新啟動後，每個人都要重新登入。

@@ -48,14 +48,14 @@ sudo /var/lib/rancher/rke2/bin/kubectl \
 | Disks, PVs, and storage systems | Stay in place. They still need the storage driver, provisioner, or Longhorn |
 | Native CRs and secrets for databases and object storage | Stay in place. They still need their operators |
 | Builds, Git credentials, and auto-deploy settings | Stay in place. Future builds and automatic deployments still need Zeabur Builder, Keel if used, and the registry |
-| Backup schedules, backup credentials, and stored backups | Stay in place. They still need the database operators, K8up or Velero, and the backup destinations |
+| Backup schedules, backup credentials, and stored backups | Stay in place. They still need the database operators, K8up or Velero, and the backup storage locations |
 | Reloader, monitoring, alerting, and notification settings | Stay in place and continue to run under their existing controllers |
 | Project `zeabur.com/project` labels and display information | Stay in place and don't affect workload execution |
 | Member RoleBindings and ClusterRoleBindings | `helm uninstall` leaves them in place; delete them yourself |
-| `zeabur-s3-destinations` | The chart marks this namespace to keep. Registered destinations and keys stay in it |
+| `zeabur-s3-destinations` | The chart marks this namespace to keep. Registered storage locations and keys stay in it |
 | Zeabur Identity | The chart's Identity stops. Its accounts and signing keys stay in the `zeabur-identity` namespace. An Identity you run yourself (`identity.enabled=false`) keeps running |
 
-Backup keys have already been copied to the namespaces where the backups run. Backups don't read the S3 destination list at runtime. Deleting the list doesn't revoke those keys or delete remote backups.
+Backup keys have already been copied to the namespaces where the backups run. Backups don't read the storage location list at runtime. Deleting the list doesn't revoke those keys or delete remote backups.
 
 Maintenance pages and custom error pages have their own workloads, Kubernetes Services, and configuration in the project. Removing Zeabur OSS doesn't automatically route domains in maintenance mode back to the application. To restore traffic, follow [Maintenance mode](../configure/maintenance.mdx) first.
 
@@ -126,7 +126,7 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
   -l app.kubernetes.io/managed-by=zeabur,zeabur.com/api-token
 ```
 
-## Clean up temporary tools and registered destinations
+## Clean up temporary tools and registered storage locations
 
 ### Terminal objects
 
@@ -147,9 +147,9 @@ Tools replicas stop on their own when they reach their maximum runtime, but afte
 
 Deleting a server terminal replica doesn't undo changes made to the host through that terminal.
 
-### S3 destinations
+### Storage locations
 
-`zeabur-s3-destinations` keeps registered destinations and keys. Leave it in place if you want to keep managing backups. Once you're sure you no longer need the list or the original credentials, inspect the objects, then delete this dedicated namespace:
+`zeabur-s3-destinations` keeps registered storage locations and keys. Leave it in place if you want to keep managing backups. Once you're sure you no longer need the list or the original credentials, inspect the objects, then delete this dedicated namespace:
 
 ```sh
 kubectl get configmaps,secrets --namespace zeabur-s3-destinations

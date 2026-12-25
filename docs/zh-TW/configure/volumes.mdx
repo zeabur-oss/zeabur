@@ -10,7 +10,7 @@ description: 為服務掛載持續保存的磁碟、擴充容量，並用 K8up �
 - 知道應用程式寫入資料的路徑，例如 `/data`。容器裡不在磁碟上的檔案，副本替換後就會消失。
 - 叢集有可用的儲存類別，你也有權新增磁碟、修改服務。
 - 服務由 Helm、Argo CD 或 Flux 管理時，要回到原本的 values 或 Git 儲存庫修改。
-- 要使用備份，叢集要裝 K8up，並準備可寫入的 S3 相容儲存空間和存取金鑰。管理員可以先登錄 [S3 目的地](../cluster/s3-destinations.mdx)，備份表單就能直接選用。
+- 要使用備份，叢集要裝 K8up，並準備可寫入的 S3 相容儲存空間和存取金鑰。管理員可以先登錄 [存放位置](../cluster/s3-destinations.mdx)，備份表單就能直接選用。
 - 升級 K8up 的 Helm chart 時，Helm 不會更新 `crds/` 裡的 CRD，升級後要自己 `kubectl apply` 新版的 CRD。
 
 ![服務 redis 的儲存空間與磁碟備份設定](../images/shots/service-storage.avif)
@@ -89,7 +89,7 @@ StatefulSet 的磁碟在建立時就固定了（`volumeClaimTemplates` 建立後
 </Step>
 <Step>
 
-### 填入 S3 目的地與保留規則
+### 填入存放位置與保留規則
 
 表單上方會先寫出備份用哪個使用者執行，原則是和服務一致：
 
@@ -99,7 +99,7 @@ StatefulSet 的磁碟在建立時就固定了（`volumeClaimTemplates` 建立後
 
 專案只允許「嚴格」的服務、備份又要以 root 執行時，表單會說明原因，不讓你建立這個備份。按**開啟安全性設定**把服務改為**嚴格**，或請管理員讓專案允許「相容」的服務。
 
-選擇已登錄的 S3 目的地，或自己填**端點**、**儲存貯體**、**存取金鑰 ID**、**私密存取金鑰**。儲存服務需要區域時，再填**區域**。
+選擇已登錄的存放位置，或自己填**端點**、**儲存貯體**、**存取金鑰 ID**、**私密存取金鑰**。儲存服務需要區域時，再填**區域**。
 
 **資料夾**留白時是 `<專案>/<PVC 名稱>`，例如專案 `shop` 的 PVC `data-redis-0` 會放在 `shop/data-redis-0`。
 
@@ -114,7 +114,7 @@ StatefulSet 的磁碟在建立時就固定了（`volumeClaimTemplates` 建立後
 
 檢查畫面會列出存放金鑰和儲存庫密碼的 Secret、PVC 上的備份標籤和註解，以及 K8up Schedule。備份不以 root 執行時，還有一個 PodConfig。以 PVC `data-redis-0` 為例，Secret 和 Schedule 都叫 `data-redis-0-backup`。
 
-確認後套用。選用已登錄的 S3 目的地時，金鑰會複製一份到專案的 Secret。之後目的地換了金鑰，這份副本要另外更新。
+確認後套用。選用已登錄的存放位置時，金鑰會複製一份到專案的 Secret。之後存放位置換了金鑰，這份副本要另外更新。
 
 </Step>
 <Step>

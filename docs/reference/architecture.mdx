@@ -70,7 +70,7 @@ Container logs come from kubelet by default and cover only the replica's current
 - Secrets created or specified by the chart: the OAuth client secret, the plan key, and TLS certificates when the Proxy is enabled.
 - Cluster name and metrics store settings: the `zeabur-settings` config file in Zeabur OSS's namespace.
 - Member permissions: Kubernetes RoleBindings and ClusterRoleBindings.
-- Registered S3 destinations: config files and secrets in the `zeabur-s3-destinations` namespace.
+- Registered storage locations: config files and secrets in the `zeabur-s3-destinations` namespace.
 - Tools replicas for the kubectl terminal: the `zeabur-terminals` namespace. Only Zeabur OSS's ServiceAccount can create and use replicas there.
 - Sign-in settings: the `zeabur-identity-settings` config file in Zeabur Identity's namespace. **Cluster** → **Settings** writes it, and Zeabur Identity reads it. See [Sign-in settings](./permissions.mdx#sign-in-settings).
 - Sign-in sessions: held only in the server process's memory. By default, a session ends after an idle timeout of at most 1 hour, or 12 hours after sign-in. See [How long does a sign-in last](./permissions.mdx#how-long-sign-in-lasts). The chart uses a single replica and the `Recreate` strategy, so everyone must sign in again after Zeabur OSS restarts.

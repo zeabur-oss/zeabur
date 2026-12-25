@@ -48,14 +48,14 @@ sudo /var/lib/rancher/rke2/bin/kubectl \
 | PVC、PV 與儲存系統 | 保留，仍需儲存 driver、provisioner 或 Longhorn |
 | 資料庫、物件儲存的原生 CR 與 Secret | 保留，仍需所屬 operator |
 | Build、Git 認證資訊與自動部署設定 | 保留，後續建置與自動部署仍需 Zeabur Builder、有使用時的 Keel 及 registry |
-| 備份排程、備份認證資訊與已存的備份 | 保留，仍需各資料庫 operator、K8up 或 Velero，以及備份目的地 |
+| 備份排程、備份認證資訊與已存的備份 | 保留，仍需各資料庫 operator、K8up 或 Velero，以及備份存放位置 |
 | Reloader、監控、告警、通知設定 | 各自保留，依原控制器繼續執行 |
 | 專案的 `zeabur.com/project` 標籤與顯示資訊 | 保留，不影響工作負載執行 |
 | 成員的 RoleBinding／ClusterRoleBinding | `helm uninstall` 會留下，要自己刪 |
-| `zeabur-s3-destinations` | Chart 標記保留的 Namespace，登錄的目的地與金鑰留在其中 |
+| `zeabur-s3-destinations` | Chart 標記保留的 Namespace，登錄的存放位置與金鑰留在其中 |
 | Zeabur Identity | Chart 裝的 Identity 會停止，帳號和簽章金鑰留在 `zeabur-identity` Namespace。自己執行的 Identity（`identity.enabled=false`）照常運作 |
 
-備份使用的金鑰已複製到各備份所在的 Namespace，不會在執行時回頭讀取 S3 目的地清單。刪除清單不會撤銷那些金鑰，也不會刪掉遠端備份。
+備份使用的金鑰已複製到各備份所在的 Namespace，不會在執行時回頭讀取存放位置清單。刪除清單不會撤銷那些金鑰，也不會刪掉遠端備份。
 
 維護頁與自訂錯誤頁在專案內有自己的工作負載、Service 與設定。移除 Zeabur 開源版不會把維護中的網域自動切回應用程式。需要恢復流量時，先依[維護模式](../configure/maintenance.mdx)完成切換。
 
@@ -147,9 +147,9 @@ tools Pod 到了最長執行時間會自己結束，但 Zeabur 開源版移除�
 
 伺服器終端機裡做過的主機修改不會因刪除終端機 Pod 自動還原。
 
-### S3 目的地
+### 存放位置
 
-`zeabur-s3-destinations` 會保留登錄的目的地與金鑰。要繼續管理備份，就留下這個 Namespace。確定不再需要清單與原始認證資訊後，先查看物件，再刪除此專用 Namespace：
+`zeabur-s3-destinations` 會保留登錄的存放位置與金鑰。要繼續管理備份，就留下這個 Namespace。確定不再需要清單與原始認證資訊後，先查看物件，再刪除此專用 Namespace：
 
 ```sh
 kubectl get configmaps,secrets --namespace zeabur-s3-destinations

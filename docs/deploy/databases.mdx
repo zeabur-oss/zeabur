@@ -3,14 +3,14 @@ title: Create, back up, and restore databases
 description: Create any of the five supported databases, connect it to a service, and back it up, restore it, or export a dump.
 ---
 
-Choose a database engine from the project's **Create service** page, set the version and storage, then select **Create**. Services you pick in the form get the connection variables, or use **Connect to a service** later. To keep data you can restore, go to **Backups** and set up an S3 destination.
+Choose a database engine from the project's **Create service** page, set the version and storage, then select **Create**. Services you pick in the form get the connection variables, or use **Connect to a service** later. To keep data you can restore, go to **Backups** and set up a storage location.
 
 ## Before you begin
 
 - You have a project and permission to create databases and the required secrets. To connect a service, you also need permission to modify that service.
 - An administrator has installed the operator for the engine you choose. If it's missing, the **Create service** page says under the engine which operator it needs, and clicking it opens its install dialog in **Cluster** → **Components**. See [View and install cluster components](../cluster/components.mdx).
 - The cluster has an available storage class and enough space. When you create multiple replicas, the capacity and resources in the form apply to each replica.
-- To set up backups, have an S3-compatible endpoint reachable from the cluster, an existing bucket, and access keys, or a [shared S3 destination](../cluster/s3-destinations.mdx) you can read. PostgreSQL backups also require the Barman Cloud plugin.
+- To set up backups, have an S3-compatible endpoint reachable from the cluster, an existing bucket, and access keys, or a [shared storage location](../cluster/s3-destinations.mdx) you can read. PostgreSQL backups also require the Barman Cloud plugin.
 
 ## Choose an engine
 
@@ -90,19 +90,19 @@ The database's page opens. Wait for **Running**, and check the replica count. If
 
 PostgreSQL, MongoDB, MySQL and MariaDB can back up to S3. Dragonfly has no **Backups**. It keeps its data in snapshots on its volume and loads the newest one when it starts.
 
-The top of the **Backups** tab says how far back you can restore. Below it are the default schedule and location. If the cluster already has an S3 destination, select **Start backups**, check the changes and apply them. To use another schedule or location, select **Change settings**. Without a destination, select **Set up backups** and fill in the form:
+The top of the **Backups** tab says how far back you can restore. Below it are the default schedule and location. If the cluster already has a storage location, select **Start backups**, check the changes and apply them. To use another schedule or location, select **Change settings**. Without a storage location, select **Set up backups** and fill in the form:
 
 1. Under **Schedule**, select **Every day** or **Every week**, then the **Day** for weekly backups and the **Time**. You pick them in your browser's time zone, and the line below shows the same time in UTC. New backups default to 02:00 every day in your time zone. Zeabur OSS stores the time in UTC, so it does not follow daylight saving time.
 2. Fill in **Keep, in days**. MySQL has no such field and keeps every backup.
-3. Under **S3 destination**, choose one registered in the cluster, or select **Enter manually** and fill in the **Endpoint**, **Bucket**, **Region**, **Access key ID**, and **Secret access key**. With a destination chosen, open **Location details** to change the folder or region.
+3. Under **Storage location**, choose one registered in the cluster, or select **Enter manually** and fill in the **Endpoint**, **Bucket**, **Region**, **Access key ID**, and **Secret access key**. With a storage location chosen, open **Location details** to change the folder or region.
 4. Leave **Folder** empty to use the database name. MySQL always writes to `moco/<project-name>/<database-name>`.
-5. Select **Set up backups**, check the changes, then apply them. They list the schedule and destination, retention days, the secret that stores the keys, and whether the database will restart.
+5. Select **Set up backups**, check the changes, then apply them. They list the schedule and storage location, retention days, the secret that stores the keys, and whether the database will restart.
 
 <Callout type="warn">
 CloudNativePG (PostgreSQL) writes backup files to the bucket in plaintext. Use a bucket with server-side encryption enabled, or enable encryption in the storage service's settings, and restrict who can read the bucket.
 </Callout>
 
-When you use a shared destination, applying the changes copies its keys to the project. If an administrator later changes the shared destination's keys, the project's copy doesn't update automatically.
+When you use a shared storage location, applying the changes copies its keys to the project. If an administrator later changes the shared storage location's keys, the project's copy doesn't update automatically.
 
 | Engine | Retention | Back up now | Restore source |
 | --- | --- | --- | --- |
@@ -118,10 +118,10 @@ When backups fail, the top still says how far back you can restore, and that dat
 ## Change or turn off backups
 
 1. In the header of **Backup history**, select **Backup settings**. The form shows the current schedule, retention and location. It never shows the access keys.
-2. Change what you need. To keep the keys, leave **Access key ID** and **Secret access key** empty. To replace them, type both, or choose a shared S3 destination to copy its keys. For PostgreSQL and MySQL, the region is saved with the keys, so leave **Region** empty to keep it.
+2. Change what you need. To keep the keys, leave **Access key ID** and **Secret access key** empty. To replace them, type both, or choose a shared storage location to copy its keys. For PostgreSQL and MySQL, the region is saved with the keys, so leave **Region** empty to keep it.
 3. Select **Change backups**, check the changes, then apply them.
 
-Moving to another bucket, folder or endpoint leaves earlier backups where they are, and restoring from them needs the old settings. For PostgreSQL, restoring to a point in time from the new destination works after the next scheduled backup.
+Moving to another bucket, folder or endpoint leaves earlier backups where they are, and restoring from them needs the old settings. For PostgreSQL, restoring to a point in time from the new storage location works after the next scheduled backup.
 
 **Turn off backups** in the same form stops the schedule and the database stops sending backups to the bucket. The keys secret `<name>-backups-s3` stays, and so do the backups already in the bucket. PostgreSQL and MariaDB keep their schedule paused, so you can still **Restore** from their backups. MySQL keeps its BackupPolicy, and MOCO removes the backup CronJob. To turn backups on again, fill in the form under **Set up backups**. It starts from the earlier settings and keeps the saved keys when you leave them empty.
 
@@ -622,7 +622,7 @@ metadata:
 spec:
   retentionPolicy: 7d
   configuration:
-    destinationPath: s3://backups/orders
+    storage locationPath: s3://backups/orders
     endpointURL: https://s3.example.com
     s3Credentials:
       accessKeyId:
@@ -758,7 +758,7 @@ A MongoDB created from a Compose file starts with automatic updates off.
 
 To remove only the app's connection, select **Disconnect** from the service's actions under **See connection details**. This removes the related environment variables and keeps the database and secrets.
 
-To delete a database, select **Delete database** from **More** in the top-right corner. Before applying, review the deletion list, services still using the database, and the volumes' reclaim policies. Backups in S3 remain and are handled by the destination's lifecycle policy.
+To delete a database, select **Delete database** from **More** in the top-right corner. Before applying, review the deletion list, services still using the database, and the volumes' reclaim policies. Backups in S3 remain and are handled by the storage location's lifecycle policy.
 
 If you can't list everything Zeabur OSS made for the database, the review says some objects may stay. A cluster administrator can find them by the database's label, check them, and delete them. For the database `orders` in the project `shop`:
 
