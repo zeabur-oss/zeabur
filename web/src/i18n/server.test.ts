@@ -6,6 +6,7 @@ import { en, type Messages } from "@/i18n/en"
 import { NodeIssueKind } from "@/api/zeabur"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
+import { cliSentences, cliSentencesFile } from "@/test/cli-sentences"
 import { present } from "@/test/present"
 
 const crates = resolve(import.meta.dir, "../../../crates")
@@ -58,6 +59,10 @@ describe("server sentences", () => {
         .map(([language]) => `${language} ${key}`),
     )
     expect(missing).toEqual([])
+  })
+
+  test("zeaburctl prints the English sentences of this catalogue", () => {
+    expect(readFileSync(cliSentencesFile, "utf8")).toBe(cliSentences())
   })
 
   test("a select picks the case for the value, and none when the value is absent", () => {

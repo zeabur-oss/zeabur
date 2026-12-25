@@ -226,9 +226,24 @@ export type AffectedNode = {
 }
 
 /**
+ * A service's health, from worst to best: what a status dot shows.
+ */
+export type Health = (typeof Health)[keyof typeof Health]
+
+export const Health = {
+  fail: "fail",
+  warn: "warn",
+  progress: "progress",
+  ok: "ok",
+  idle: "idle",
+} as const
+
+/**
  * A service a problem reaches.
  */
 export type AffectedService = {
+  /** Its health. One that is `ok` or `idle` had the problem and runs again. */
+  health: Health
   /** Its id, `projects/<project>/services/<kind>/<name>`. */
   id: string
   /** The workload's kind. */
@@ -282,19 +297,6 @@ export type AgentCredential =
       name: string
       type: "serviceAccount"
     }
-
-/**
- * A service's health, from worst to best: what a status dot shows.
- */
-export type Health = (typeof Health)[keyof typeof Health]
-
-export const Health = {
-  fail: "fail",
-  warn: "warn",
-  progress: "progress",
-  ok: "ok",
-  idle: "idle",
-} as const
 
 /**
  * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
@@ -8451,7 +8453,7 @@ export const DiagnosisKind = {
 } as const
 
 /**
- * The port a container should use instead: the lowest its image declares.
+ * The port a container should use instead: the only one its image declares.
  */
 export type PortFix = {
   /** The container. */

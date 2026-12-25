@@ -9,7 +9,8 @@
 //! It knows the data directories of the Docker official images that declare one, by repository
 //! name, as each image's Dockerfile declares it [docker-postgres] [docker-mysql] [docker-mariadb]
 //! [docker-mongo] [docker-redis] [docker-valkey] [docker-rabbitmq]. `postgres` 18 and later keep
-//! their data under `/var/lib/postgresql`, earlier majors under `/var/lib/postgresql/data`. An
+//! their data under `/var/lib/postgresql`, earlier majors under `/var/lib/postgresql/data`;
+//! `PGDATA` moves it. An
 //! image from another publisher (`bitnami/postgresql`) keeps its data elsewhere and is not judged.
 //!
 //! The gap has no plan. A new disk starts empty and mounting it replaces the pod, so the change
@@ -17,8 +18,8 @@
 //! A StatefulSet's `volumeClaimTemplates` cannot change after it is created [k8s-sts-limitations],
 //! so there the person also creates the service again.
 //!
-//! A directory counts as kept when a persistent mount is at it, above it or below it: a mount
-//! below it may not hold all of it, but saying "nothing is kept" then would be wrong.
+//! A directory counts as kept when a persistent mount is at it or above it. A mount below it holds
+//! only a part: the files beside that mount go with the container.
 //!
 //! [k8s-volumes]: https://kubernetes.io/docs/concepts/storage/volumes/
 //! [k8s-emptydir]: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
@@ -76,18 +77,24 @@ fn data_directory(image: &str) -> Option<(&'static str, &'static str)> {
     .or_else(|| (path == "valkey/valkey").then_some(("valkey", "/data")))
 }
 
-/// Whether one of `a` and `b` is the other or a directory above it.
-fn overlaps(a: &str, b: &str) -> bool {
-    let a = a.trim_end_matches('/');
-    let b = b.trim_end_matches('/');
-    let within = |inner: &str, outer: &str| {
-        inner == outer
-            || outer.is_empty()
-            || inner
-                .strip_prefix(outer)
-                .is_some_and(|r| r.starts_with('/'))
-    };
-    within(a, b) || within(b, a)
+/// The data directory of `container` and the software that keeps it, for a known image. `PGDATA`
+/// moves that of `postgres`.
+fn data_of(container: &Container) -> Option<(&'static str, &str)> {
+    let (software, directory) = data_directory(container.image.as_deref()?)?;
+    let moved = container
+        .env
+        .iter()
+        .find(|variable| software == "postgres" && variable.name == "PGDATA")
+        .and_then(|variable| variable.value.as_deref());
+    Some((software, moved.unwrap_or(directory)))
+}
+
+/// Whether a mount at `mount` holds all of `directory`.
+fn holds(mount: &str, directory: &str) -> bool {
+    directory
+        .trim_end_matches('/')
+        .strip_prefix(mount.trim_end_matches('/'))
+        .is_some_and(|below| below.is_empty() || below.starts_with('/'))
 }
 
 /// What keeps `directory` in `container`: a persistent mount, an `emptyDir`, or nothing.
@@ -96,7 +103,7 @@ fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
         container
             .mounts
             .iter()
-            .any(|m| m.category == category && overlaps(&m.mount_path, directory))
+            .any(|m| m.category == category && holds(&m.mount_path, directory))
     };
     if at(MountCategory::Persistent) {
         Some(MountCategory::Persistent)
@@ -115,7 +122,7 @@ pub fn data_in_container<'a>(
     mut mounts: impl Iterator<Item = &'a str>,
 ) -> Option<&'static str> {
     let (_, directory) = data_directory(image)?;
-    (!mounts.any(|path| overlaps(path, directory))).then_some(directory)
+    (!mounts.any(|path| holds(path, directory))).then_some(directory)
 }
 
 /// A database whose data directory is on no persistent volume; see the module documentation.
@@ -144,9 +151,7 @@ impl Rule for EphemeralData {
         let mut gaps = Vec::new();
         for service in &input.project.services {
             for container in service.containers.iter().filter(|c| !c.init) {
-                let Some((software, directory)) =
-                    container.image.as_deref().and_then(data_directory)
-                else {
+                let Some((software, directory)) = data_of(container) else {
                     continue;
                 };
                 let kept = kept_by(container, directory);
@@ -275,7 +280,7 @@ fn without_operator(
     container: &Container,
     unscheduled: &[&str],
 ) -> Option<Gap> {
-    let (software, directory) = data_directory(container.image.as_deref()?)?;
+    let (software, directory) = data_of(container)?;
     let operator = OPERATORS.iter().find(|o| o.software == software)?;
     let claims = claims_at(project, service, container, directory);
     if claims.is_empty() || !claims.iter().all(|claim| unscheduled.contains(claim)) {
@@ -324,7 +329,7 @@ fn claims_at<'a>(
     let mounted: Vec<&str> = container
         .mounts
         .iter()
-        .filter(|m| m.category == MountCategory::Persistent && overlaps(&m.mount_path, directory))
+        .filter(|m| m.category == MountCategory::Persistent && holds(&m.mount_path, directory))
         .filter_map(|m| m.claim_name.as_deref())
         .collect();
     project
@@ -345,7 +350,6 @@ fn claims_at<'a>(
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
 
     #[test]
@@ -432,12 +436,35 @@ mod tests {
     }
 
     #[test]
-    fn a_mount_at_above_or_below_the_directory_keeps_it() {
-        assert!(overlaps("/var/lib/postgresql/data", "/var/lib/postgresql"));
-        assert!(overlaps("/var/lib/postgresql", "/var/lib/postgresql/data"));
-        assert!(overlaps("/data/", "/data"));
-        assert!(!overlaps("/data-old", "/data"));
-        assert!(!overlaps("/var/lib/mysql-files", "/var/lib/mysql"));
+    fn only_a_mount_at_or_above_the_directory_keeps_it() {
+        let kept =
+            |mount: &str, image: &str| data_in_container(image, [mount].into_iter()).is_none();
+        assert!(kept("/var/lib/postgresql", "postgres:17"));
+        assert!(kept("/data/", "redis:8"));
+        assert!(kept("/", "redis:8"));
+        assert!(!kept("/var/lib/postgresql/data", "postgres:18"));
+        assert!(!kept("/var/lib/mysql/backup", "mysql:8.4"));
+        assert!(!kept("/var/lib/mysql-files", "mysql:8.4"));
+    }
+
+    #[test]
+    fn postgres_keeps_its_data_where_pgdata_says() {
+        let mut project = on_a_volume("postgres:18", &serde_json::json!({}));
+        let container = &mut project.services[0].containers[0];
+        container.mounts[0].mount_path = "/pgdata".to_owned();
+        assert_eq!(
+            data_of(container),
+            Some(("postgres", "/var/lib/postgresql"))
+        );
+        container.env = vec![
+            serde_json::from_value(serde_json::json!({"name": "PGDATA", "value": "/pgdata/18",
+                "source": {"kind": "Literal"}, "origin": container.origin}))
+            .unwrap(),
+        ];
+        assert_eq!(
+            databases_without_operator(&project, &["data-db-0"]).len(),
+            1
+        );
     }
 
     /// A StatefulSet of `image` with its data on the claim template `data`, and the claim.

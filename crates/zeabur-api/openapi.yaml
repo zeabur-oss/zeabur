@@ -7832,8 +7832,12 @@ components:
       - project
       - kind
       - name
+      - health
       - restarts
       properties:
+        health:
+          $ref: "#/components/schemas/Health"
+          description: Its health. One that is `ok` or `idle` had the problem and runs again.
         id:
           type: string
           description: Its id, `projects/<project>/services/<kind>/<name>`.
@@ -22768,7 +22772,7 @@ components:
       - loadBalancer
     PortFix:
       type: object
-      description: "The port a container should use instead: the lowest its image declares."
+      description: "The port a container should use instead: the only one its image declares."
       required:
       - container
       - from

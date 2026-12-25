@@ -1,30 +1,33 @@
 //! `zeaburctl lint`: what a namespace and the cluster are missing, and why services fail, as the
 //! person whose kubeconfig this is may see them.
 //!
-//! The findings are the API's, read in this process ([`InProcess`]): gaps from
-//! `GET /projects/{project}/gaps` and `GET /cluster/gaps`, diagnoses from the services of
-//! `GET /projects/{project}`. The API reads any namespace, whether or not it is a project. A read
-//! the cluster refuses is listed in `skipped`; it is not a finding.
+//! The findings are the API's, read in this process ([`InProcess`]) and not judged again: gaps
+//! from `GET /projects/{project}/gaps` and `GET /cluster/gaps`, problems from
+//! `GET /projects/{project}/problems` and, for every namespace, `GET /cluster/problems`. The API
+//! reads any namespace, whether or not it is a project. A read that gave nothing is listed in
+//! `skipped`; it is not a finding.
 //!
 //! # Exit codes
 //!
-//! As `zeaburctl doctor`: 0 for advice at most, 1 for a warning, 2 when a service fails, 3 when a
-//! read failed. The most serious one wins, in the order 2, 1, 3. A refused read does not count.
+//! 0 for advice at most, 1 for a warning, 2 when a service fails, 3 when nothing could be read, 5
+//! when a part was not read. The most serious one wins, in the order 2, 1, 5.
 
 use std::process::ExitCode;
 
 use futures_util::StreamExt as _;
 use serde::Serialize;
 use zeabur_api::gaps::GapList;
-use zeabur_api::views::{ProjectDocument, ProjectList};
+use zeabur_api::problems::ProblemList;
+use zeabur_api::views::ProjectList;
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_model::{Diagnosis, DiagnosisSeverity, Gap, Severity};
+use zeabur_model::{DiagnosisSeverity, Gap, ListedProblem, Severity};
 
-use crate::doctor::{detail, examine_failure, gap_finding, gap_fix, rule, with_params};
+use crate::doctor::{detail, examine_failure, gap_fix, rule};
 use crate::failure::Failure;
 use crate::in_process::InProcess;
 use crate::output::{self, Format};
+use crate::sentences::sentence;
 
 /// Namespaces read at once.
 const NAMESPACE_READS: usize = 4;
@@ -32,6 +35,8 @@ const NAMESPACE_READS: usize = 4;
 const MAX_FINDINGS: usize = 500;
 /// How a finding about no namespace is named.
 const CLUSTER: &str = "cluster";
+/// The exit code when a part was not read and nothing worse was found.
+const NOT_ALL_CHECKED: u8 = 5;
 
 /// Options of `zeaburctl lint`.
 #[derive(Debug, clap::Args)]
@@ -64,7 +69,7 @@ enum Found {
     /// Something is missing.
     Gap(Gap),
     /// Something fails.
-    Diagnosis(Diagnosis),
+    Problem(ListedProblem),
 }
 
 /// One finding.
@@ -74,7 +79,7 @@ struct Finding {
     /// Its namespace; absent for the cluster's.
     #[serde(skip_serializing_if = "Option::is_none")]
     namespace: Option<String>,
-    /// The service it is about, by id, when it is about one.
+    /// The service it is about, by id, when it is about exactly one.
     #[serde(skip_serializing_if = "Option::is_none")]
     service: Option<String>,
     #[serde(flatten)]
@@ -122,25 +127,41 @@ impl Report {
         }
     }
 
-    fn diagnoses(&mut self, namespace: &str, answer: Result<ProjectDocument, Box<Problem>>) {
-        match answer {
-            Ok(document) => {
-                for service in document.project.services {
-                    let id = service.id;
-                    self.findings
-                        .extend(service.diagnoses.into_iter().map(|diagnosis| Finding {
-                            level: match diagnosis.severity {
-                                DiagnosisSeverity::Fail => Level::Fail,
-                                DiagnosisSeverity::Warn => Level::Warning,
-                            },
-                            namespace: Some(namespace.to_owned()),
-                            service: Some(id.clone()),
-                            found: Found::Diagnosis(diagnosis),
-                        }));
-                }
-                self.unread(Some(namespace), &document.errors);
+    /// Adds the problems of `namespace`, or of the cluster and all its projects without one. A
+    /// problem of the cluster comes with every project it reaches and is added once.
+    fn problems(&mut self, namespace: Option<&str>, answer: Result<ProblemList, Box<Problem>>) {
+        let list = match answer {
+            Ok(list) => list,
+            Err(problem) => return self.skip(namespace, &problem),
+        };
+        for problem in list.items {
+            let told = |f: &Finding| matches!(&f.found, Found::Problem(p) if p.id == problem.id);
+            if self.findings.iter().any(told) {
+                continue;
             }
-            Err(problem) => self.skip(Some(namespace), &problem),
+            self.findings.push(Finding {
+                level: match problem.diagnosis.severity {
+                    DiagnosisSeverity::Fail => Level::Fail,
+                    DiagnosisSeverity::Warn => Level::Warning,
+                },
+                namespace: problem.project.clone(),
+                service: match problem.services.as_slice() {
+                    [one] => Some(one.id.clone()),
+                    _ => None,
+                },
+                found: Found::Problem(problem),
+            });
+        }
+        self.unread(namespace, &list.errors);
+        for project in list.unchecked {
+            let told = |s: &Skipped| s.namespace.as_deref() == Some(project.as_str());
+            if !self.skipped.iter().any(told) {
+                self.skipped.push(Skipped {
+                    namespace: Some(project),
+                    reason: "not every read or domain lookup had an answer".to_owned(),
+                    refused: false,
+                });
+            }
         }
     }
 
@@ -165,9 +186,9 @@ impl Report {
         });
     }
 
-    /// The gaps and the document of a namespace read the same kinds, so a refusal comes twice.
+    /// The lists of one run read the same kinds, so a refusal comes more than once.
     fn push_skipped(&mut self, skipped: Skipped) {
-        if !self.skipped.contains(&skipped) {
+        if !self.skipped.iter().any(|s| s.reason == skipped.reason) {
             self.skipped.push(skipped);
         }
     }
@@ -183,13 +204,8 @@ impl Report {
         match self.findings.iter().map(|f| f.level).min() {
             Some(Level::Fail) => 2,
             Some(Level::Warning) => 1,
-            Some(Level::Advice) | None => {
-                if self.skipped.iter().any(|s| !s.refused) {
-                    3
-                } else {
-                    0
-                }
-            }
+            Some(Level::Advice) | None if !self.skipped.is_empty() => NOT_ALL_CHECKED,
+            Some(Level::Advice) | None => 0,
         }
     }
 
@@ -223,18 +239,25 @@ impl Finding {
         };
         let place = self.namespace.as_deref().unwrap_or(CLUSTER);
         let (what, fix) = match &self.found {
-            Found::Gap(gap) => (gap_finding(gap), gap_fix(gap)),
-            Found::Diagnosis(diagnosis) => {
-                let service = self
-                    .service
-                    .as_deref()
-                    .and_then(|id| id.rsplit('/').next())
-                    .unwrap_or_default();
-                let cause = with_params(diagnosis.cause.key.clone(), &diagnosis.cause.params);
+            Found::Gap(gap) => {
+                let (kind, name) = (&gap.subject.kind, &gap.subject.name);
                 (
-                    format!("{service}: {cause}"),
-                    with_params(diagnosis.fix.key.clone(), &diagnosis.fix.params),
+                    format!("{kind} {name}: {}", sentence(&gap.message)),
+                    gap_fix(gap),
                 )
+            }
+            Found::Problem(problem) => {
+                let names: Vec<&str> = problem.services.iter().map(|s| s.name.as_str()).collect();
+                let cause = sentence(&problem.diagnosis.cause);
+                let what = match names.as_slice() {
+                    [] => cause,
+                    [one] => format!("{one}: {cause}"),
+                    [one, ..] if problem.names_one => {
+                        format!("{} services, such as {one}: {cause}", names.len())
+                    }
+                    _ => format!("{}: {cause}", names.join(", ")),
+                };
+                (what, sentence(&problem.diagnosis.fix))
             }
         };
         format!("{level:<9}{place}: {what}\n         fix: {fix}")
@@ -272,19 +295,21 @@ async fn lint(api: &InProcess, namespace: Option<&str>) -> Result<Report, Failur
     } else {
         readable(api).await?
     };
+    if namespace.is_none() {
+        report.problems(None, api.get("/api/v1/cluster/problems").await);
+    }
     report.gaps(None, api.get("/api/v1/cluster/gaps").await);
     let mut each = futures_util::stream::iter(namespaces)
         .map(async |name| {
-            let (document, gaps) = (
-                format!("/api/v1/projects/{name}"),
+            let (problems, gaps) = (
+                format!("/api/v1/projects/{name}/problems"),
                 format!("/api/v1/projects/{name}/gaps"),
             );
-            let read = tokio::join!(api.get(&document), api.get(&gaps));
+            let read = tokio::join!(api.get(&problems), api.get(&gaps));
             (name, read)
         })
         .buffered(NAMESPACE_READS);
-    // Each document is dropped before the next ones are read: a cluster can have many large ones.
-    while let Some((name, (document, gaps))) = each.next().await {
+    while let Some((name, (problems, gaps))) = each.next().await {
         // The person named this one, so there is nothing to report without it.
         if namespace.is_some()
             && let Err(problem) = &gaps
@@ -295,11 +320,11 @@ async fn lint(api: &InProcess, namespace: Option<&str>) -> Result<Report, Failur
                     "The cluster has no namespace {name}."
                 )));
             }
-            if document.is_err() {
+            if problems.is_err() {
                 return Err(examine_failure(problem));
             }
         }
-        report.diagnoses(&name, document);
+        report.problems(Some(&name), problems);
         report.gaps(Some(&name), gaps);
         report.bound();
     }
@@ -332,8 +357,10 @@ mod tests {
 
     use serde_json::{Value, from_value, json, to_value};
     use zeabur_api::access::SingleCluster;
+    use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{NamespaceObjects, ServedResource};
+    use zeabur_test_support::scene::Scene;
 
     use super::*;
     use crate::failure;
@@ -389,7 +416,7 @@ mod tests {
             .iter()
             .filter_map(|f| match &f.found {
                 Found::Gap(gap) => Some(gap.rule.as_str()),
-                Found::Diagnosis(_) => None,
+                Found::Problem(_) => None,
             })
             .collect()
     }
@@ -414,7 +441,7 @@ mod tests {
         assert!(
             report
                 .text()
-                .contains("advice   shop: database-without-operator: StatefulSet db"),
+                .contains("advice   shop: StatefulSet db: db runs postgres without an operator"),
             "{}",
             report.text()
         );
@@ -485,9 +512,85 @@ mod tests {
         let report = lint(&api(&cluster), Some("shop")).await.unwrap();
         let json: Value = to_value(&report.findings[0]).unwrap();
         assert_eq!(json["level"], "fail", "{report:#?}");
-        assert_eq!(json["diagnosis"]["kind"], "imagePull");
-        assert_ne!(json["diagnosis"]["evidence"], json!([]));
+        assert_eq!(json["problem"]["diagnosis"]["kind"], "imagePull");
+        assert_ne!(json["problem"]["diagnosis"]["evidence"], json!([]));
         assert_eq!(report.exit_code(), 2);
+    }
+
+    /// The projects of the demo, as `zeabur-api`'s example `demo` serves them.
+    fn demo() -> MemoryCluster {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zeabur-api/examples/demo-data");
+        let files: Vec<(String, String)> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|file| {
+                let path = file.unwrap().path();
+                let name = path.file_stem().unwrap().to_str().unwrap();
+                let namespace = match name {
+                    "cluster" => "",
+                    "lab-wrong-port" => "lab",
+                    other => other,
+                };
+                (
+                    namespace.to_owned(),
+                    std::fs::read_to_string(&path).unwrap(),
+                )
+            })
+            .collect();
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, s)| (&**n, &**s)).collect();
+        let scene = Scene::parse(&files, Timestamp::now()).unwrap();
+        let namespace = |of: &NamespaceObjects| {
+            from_value(json!({"metadata": {"name": of.namespace,
+                "labels": {"zeabur.com/project": "true"}}}))
+            .unwrap()
+        };
+        MemoryCluster::new(State {
+            namespaces: scene.objects.iter().map(namespace).collect(),
+            objects: scene
+                .objects
+                .into_iter()
+                .map(|of| (of.namespace.clone(), of))
+                .collect(),
+            events: scene.events,
+            replica_sets: scene.replica_sets,
+            nodes: scene.nodes,
+            version: "v1.36.5".to_owned(),
+            ..State::default()
+        })
+    }
+
+    fn problems(report: &Report) -> Vec<&ListedProblem> {
+        report
+            .findings
+            .iter()
+            .filter_map(|f| match &f.found {
+                Found::Problem(problem) => Some(problem),
+                Found::Gap(_) => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_demo_projects_have_the_problems_the_panel_lists_each_in_a_sentence() {
+        let api = api(&demo());
+        let panel: ProblemList = api.get("/api/v1/cluster/problems").await.unwrap();
+        assert_ne!(panel.items, []);
+        let report = lint(&api, None).await.unwrap();
+        for problem in &panel.items {
+            assert!(problems(&report).contains(&problem), "{problem:#?}");
+        }
+        let projects: ProjectList = api.get("/api/v1/projects").await.unwrap();
+        for project in projects.items.iter().filter(|p| p.adopted) {
+            let path = format!("/api/v1/projects/{}/problems", project.name);
+            let panel: ProblemList = api.get(&path).await.unwrap();
+            let report = lint(&api, Some(&project.name)).await.unwrap();
+            let listed: Vec<&ListedProblem> = panel.items.iter().collect();
+            assert_eq!(problems(&report), listed, "{}", project.name);
+        }
+        let text = report.text();
+        for key in ["diagnosis.", "gap."] {
+            assert!(!text.contains(key), "{text}");
+        }
     }
 
     #[tokio::test]
@@ -532,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_keeps_the_most_serious_and_a_failed_read_is_not_all_well() {
+    fn a_cut_keeps_the_most_serious_and_a_missing_read_is_not_all_well() {
         let finding = |level| Finding {
             level,
             namespace: None,
@@ -565,7 +668,8 @@ mod tests {
             }],
             ..Report::default()
         };
-        assert_eq!(unread(false).exit_code(), 3);
-        assert_eq!(unread(true).exit_code(), 0);
+        assert_eq!(unread(false).exit_code(), 5);
+        assert_eq!(unread(true).exit_code(), 5);
+        assert_eq!(Report::default().exit_code(), 0);
     }
 }
