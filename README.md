@@ -1,45 +1,60 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/cover-dark.avif">
-  <img alt="Zeabur: deploy on your own server, the Zeabur way. Deploy from Git, Docker Compose or an app template, and it is running." src="docs/images/cover-light.avif">
+  <img alt="Zeabur OSS: let AI deploy, no DevOps team required. Below, the dashboard lists a service's deployments, each with a button to roll back to it." src="docs/images/cover-light.avif">
 </picture>
 
 **English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
 
 # Zeabur OSS
 
-**Deploy on your own server, the way you already do on Zeabur.** Projects, services, domains,
-environment variables, and app templates work the way you know from Zeabur. You choose the hosting
-provider and the plan.
+**Let AI deploy. No DevOps team required.** Deploy to your own server with Claude Code or Codex,
+and see every change in the Zeabur OSS dashboard. When a service fails, the dashboard shows the
+cause and the fix, and you can roll back to an earlier deployment. Start with one server, no
+Kubernetes experience needed.
 
-## Coming from Zeabur?
+## Install with AI
 
-What works the same way:
+Paste this prompt into Claude Code or Codex. It shows the install plan first and waits for your
+approval.
 
-- **Projects and services.** A project holds a group of related services. Open it to see how each
-  service is doing.
-- **Ways to deploy.** Deploy from Git, Docker Compose, a Docker image, or an app template, or
-  upload a folder.
-- **Domains and variables.** Add a domain to a service, and change its environment variables on
-  the service's page.
-- **Logs and rollbacks.** Read a service's logs, and go back to the previous version when a new
-  one has a problem.
+```text
+Read https://oss.zeabur.com/prompts/vps-cluster.md and install Zeabur OSS on my server.
+If I don't have a server yet, follow https://oss.zeabur.com/prompts/create-hosts.md and quote me a price first. If the server already runs Kubernetes, follow https://oss.zeabur.com/docs/zeabur/install/existing-cluster.md instead.
+Before each change, tell me what you will do and wait for my OK. Give me the link that creates the admin account, and don't open it yourself.
+```
 
-What is different:
+[Let an agent install for you](https://oss.zeabur.com/docs/zeabur/install/agent/) says what the agent
+does and what stays with you.
 
-- **The server is yours.** Your services run on your own server, and you pay the cloud provider or data
-  center you chose for it.
-- **You look after it.** You or your team upgrade Zeabur OSS, back up data, and maintain the
-  server.
-- **It runs on Kubernetes.** Kubernetes is open-source software that runs containers on one or
-  more servers, and Zeabur OSS runs on top of it. On a new server,
-  [Zeatend](https://oss.zeabur.com/docs/zeabur/install/one-command/) sets it up first.
+## Install it yourself
 
-[Move from Zeabur to your own server](https://oss.zeabur.com/docs/zeabur/get-started/from-zeabur-com/) shows where each of these is in the
-documentation, with a screenshot for each step, and where to start. It is also in
-[繁體中文](https://oss.zeabur.com/zh-TW/docs/zeabur/get-started/from-zeabur-com/) and
-[简体中文](https://oss.zeabur.com/zh-CN/docs/zeabur/get-started/from-zeabur-com/).
+- On a new Linux server: [Install with Zeatend](https://oss.zeabur.com/docs/zeabur/install/one-command/)
+- On a Kubernetes cluster you already run: [Install Zeabur OSS in an existing cluster](https://oss.zeabur.com/docs/zeabur/install/existing-cluster/)
+- On your own computer, with nothing to install in the cluster: [Zeabur Desktop](https://oss.zeabur.com/docs/zeabur/install/desktop/)
 
-## What it does for you
+The server is yours: you pay its provider directly, and you or your team upgrade it and back up
+your data. Zeabur OSS runs on Kubernetes, open-source software that runs containers on one or more
+servers, and Zeatend sets it up on a new server.
+
+## What it does
+
+**Deploy**
+
+- **From where your code is.** [Push to GitHub](https://oss.zeabur.com/docs/zeabur/deploy/git/), import [Docker Compose](https://oss.zeabur.com/docs/zeabur/deploy/compose/), run an [image](https://oss.zeabur.com/docs/zeabur/deploy/image/), or [upload a folder](https://oss.zeabur.com/docs/zeabur/deploy/upload/).
+- **Apps and databases.** Deploy apps such as n8n from a [template](https://oss.zeabur.com/docs/zeabur/deploy/templates/), and create [databases](https://oss.zeabur.com/docs/zeabur/deploy/databases/) such as PostgreSQL and MySQL.
+- **Domains with HTTPS.** Add a [domain](https://oss.zeabur.com/docs/zeabur/configure/domains/), and Zeabur OSS issues and renews its certificate.
+
+**Operate**
+
+- **See why a service failed.** Its page says [what went wrong and how to fix it](https://oss.zeabur.com/docs/zeabur/cluster/diagnosis/). Copy the diagnosis into an AI chat to ask more.
+- **Look closer.** Read [logs and open a terminal](https://oss.zeabur.com/docs/zeabur/configure/logs-terminal/) in the browser, and compare CPU and memory use with their limits.
+- **Work as a team.** [Invite members](https://oss.zeabur.com/docs/zeabur/cluster/members/) by link, and choose what each person can do in each project.
+
+**Recover**
+
+- **Roll back a bad release.** Pick an [earlier deployment](https://oss.zeabur.com/docs/zeabur/configure/restart-rollback/), and see what changes before you apply it.
+- **Restore your data.** [Back up databases and files](https://oss.zeabur.com/docs/zeabur/cluster/backups/) to S3 on a schedule.
+- **Survive a failed server.** With [three servers in one cluster](https://oss.zeabur.com/docs/zeabur/cluster/nodes/), a service that keeps no data on the failed server's disk moves to the other two.
 
 <table>
 <tr>
@@ -58,26 +73,17 @@ documentation, with a screenshot for each step, and where to start. It is also i
 
 <sub>Screenshots of the built-in demo data (`cargo run -p zeabur-api --example demo`), taken by `scripts/docs-shots.sh readme`.</sub>
 
-## Get started
+## More ways to use it
 
-Pick the page that fits what you have. Each one takes you to the point where you sign in to
-Zeabur OSS with a passkey:
+`zeaburctl ui` opens Zeabur OSS in your browser with your kubeconfig, the file `kubectl` uses to
+reach a cluster. See [zeaburctl](https://oss.zeabur.com/docs/zeabur/reference/zeaburctl/).
 
-- To let Claude Code or Codex do it: [Let an agent install for you](https://oss.zeabur.com/docs/zeabur/install/agent/)
-- On a new Linux server: [Install with Zeatend](https://oss.zeabur.com/docs/zeabur/install/one-command/)
-- On a Kubernetes cluster you already run: [Install Zeabur OSS in an existing cluster](https://oss.zeabur.com/docs/zeabur/install/existing-cluster/)
-- To move your services off Zeabur: [Move from Zeabur to your own server](https://oss.zeabur.com/docs/zeabur/get-started/from-zeabur-com/)
-
-To look at a cluster from your own computer, `zeaburctl ui` opens Zeabur OSS in your browser with your
-kubeconfig, the file `kubectl` uses to reach a cluster. See [zeaburctl](https://oss.zeabur.com/docs/zeabur/reference/zeaburctl/).
-
-To let a coding agent use Zeabur OSS, add the `zeabur-oss` skill, the only skill this repository has:
+To let a coding agent use a Zeabur OSS you already have, add the `zeabur-oss` skill, the only skill
+this repository has:
 
 ```sh
 npx skills add zeabur-oss/zeabur
 ```
-
-See [Let an agent install for you](https://oss.zeabur.com/docs/zeabur/install/agent/).
 
 [Releases](https://oss.zeabur.com/docs/zeabur/reference/releases/) lists what a release contains
 and how to verify it.
