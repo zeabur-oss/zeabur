@@ -92,7 +92,8 @@ Removing or weakening one of these tests needs another test of the same promise 
 ## Waiting and isolation
 
 - **Poll with a deadline, never sleep.** Wait for a condition, give up at a deadline, and say what
-  was last seen. Waiting on asynchronous work, often with a fixed sleep, is the most common cause
+  was last seen; cluster tests do it with `zeabur_test_support::wait::until`. Waiting on
+  asynchronous work, often with a fixed sleep, is the most common cause
   of flaky tests [flaky] [nondeterminism]; Playwright's `waitForTimeout` is not used [playwright].
 - **Everything has a limit.** `Cmd` in `xtask` needs one, `kubectl delete` gets a `--timeout`, and
   nextest and Playwright stop a test, and a run, that takes too long. A job's own limit is the last
