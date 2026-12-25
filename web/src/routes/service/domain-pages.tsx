@@ -266,7 +266,13 @@ function HtmlFields({
           onChange={(event) => onEdit(key, event.target.value)}
         />
       </FormField>
-      <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={onSimple}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-3 self-start"
+        data-testid="page-as-text"
+        onClick={onSimple}
+      >
         {t("domainPages.asText")}
       </Button>
     </>

@@ -36,14 +36,14 @@ interface Props {
   suffixes?: string[]
 }
 
-/** What the card says first. Maintenance is wanted, and a cause the cluster already knows says more
- * than the regular check, which asks once a minute. */
+/** What the card says first. No visitor sees the maintenance page before the domain leads here, and
+ * a cause the cluster already knows says more than the regular check, which asks once a minute. */
 type Lead = "maintenance" | "down" | "address"
 
 function leadOf({ host, owner, state }: Props, setup: boolean): Lead {
+  if (setup || state.waiting !== undefined) return "address"
   if (host && owner?.maintenance?.includes(host)) return "maintenance"
-  const known = setup || state.waiting !== undefined || state.route?.status === "failed"
-  return state.uptime === "down" && !known ? "down" : "address"
+  return state.uptime === "down" && state.route?.status !== "failed" ? "down" : "address"
 }
 
 /** Whether people reach the domain, the one thing to do about it, and what the check measured. */

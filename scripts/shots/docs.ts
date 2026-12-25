@@ -285,7 +285,7 @@ const openSetting = async (page: Page, setting: string) => {
 /** Turn maintenance mode on and open the review of the change. */
 const reviewMaintenance = async (page: Page) => {
   await openSetting(page, "maintenance")
-  await expect(page.locator(`${drawer} figure`)).toBeVisible()
+  await expect(page.locator(`${drawer} textarea`)).toBeVisible()
   await page.locator('[data-slot="dialog-footer"] button:last-child').click()
   await page.locator('[data-slot="draft-bar"] button:last-child').click()
 }
@@ -305,6 +305,7 @@ test("domain-pages-open", async ({ page, shot }) => {
 })
 test("domain-pages-maintenance", async ({ page, shot }) => {
   await openSetting(page, "maintenance")
+  await page.getByTestId("page-as-text").click()
   await expect(page.locator(`${drawer} figure`)).toBeVisible()
   await shot({ clip: drawer })
 })
