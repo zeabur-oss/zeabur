@@ -408,6 +408,11 @@ pub enum Change {
         name: String,
         /// The edited object, YAML (JSON is YAML too).
         yaml: String,
+        /// The object as it was read when the edit began. What changed since stays, and the plan
+        /// is refused (`changed_since`) where that is a field the edit changes too. Without it,
+        /// the copy replaces the object as it is now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
         /// Take only `spec` from the copy, merged into the object's spec as a JSON merge patch
         /// (RFC 7386: a null removes a field), and keep the rest of the object, its metadata too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1747,7 +1752,8 @@ pub struct PlannedObject {
     pub uid: Option<String>,
     /// The write.
     pub write: Write,
-    /// For an object a `create` makes, the index of that change in the request.
+    /// For an object a `create` makes or an `edit` writes, the index of that change in the
+    /// request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<usize>,
     /// What kube-apiserver warned about when the plan dry-ran the write, or a Pod the write

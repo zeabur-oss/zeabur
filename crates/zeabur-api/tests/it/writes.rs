@@ -13,7 +13,8 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::sync::Semaphore;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
-    use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
+    use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace};
+    use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
@@ -716,6 +717,167 @@ mod tests {
         assert_eq!(problem["kind"], "invalid");
         assert_eq!(problem["fields"][0]["field"], "spec.template");
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
+    /// Edits of several objects are one plan. When kube-apiserver refuses one of them, the answer
+    /// names that edit and its field, so an editor can mark the line, and no object is written.
+    #[tokio::test]
+    async fn a_refused_edit_among_several_is_named_with_its_field() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.deployments.push(deployment("worker", &json!({})));
+        });
+        let edit = |name: &str, field: &str| {
+            json!({"op": "edit", "name": name, "specOnly": true,
+                "resource": {"group": "apps", "version": "v1", "resource": "deployments",
+                             "kind": "Deployment"},
+                "yaml": format!("spec:\n  {field}: 3\n")})
+        };
+        let request = json!({"changes": [edit("web", "replicas"), edit("worker", "replica")]});
+
+        let (status, problem) = post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(
+            problem["at"],
+            json!({"change": 1, "field": "spec.replica"}),
+            "{problem}"
+        );
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
+    /// Two people edit one ConfigMap. The second one's review keeps the first one's change, or is
+    /// refused at the field that both changed.
+    #[tokio::test]
+    async fn an_edit_of_yaml_says_what_it_shuts_off_or_removes() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let map = json!({"metadata": {"name": "flags", "namespace": "shop"},
+                "data": {"A": "1", "B": "1"}});
+            objects
+                .config_maps
+                .push(serde_json::from_value(map).unwrap());
+            let ingress = json!({"metadata": {"name": "web", "namespace": "shop"},
+                "spec": {"rules": [{"host": "a.test"}]}});
+            objects
+                .ingresses
+                .push(serde_json::from_value(ingress).unwrap());
+        });
+        let reasons = async |group: &str, resource: &str, name: &str, object: Value| {
+            let change = json!({"op": "edit", "name": name, "yaml": object.to_string(),
+                "resource": {"group": group, "version": "v1", "resource": resource}});
+            let request = json!({"changes": [change]});
+            let (status, planned) =
+                post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
+            let reasons = planned["risk"]["reasons"].as_array().unwrap().clone();
+            reasons
+                .iter()
+                .map(|r| r["reason"].clone())
+                .collect::<Vec<_>>()
+        };
+        let scaled = |replicas: i32| {
+            let mut web = serde_json::to_value(deployment("web", &json!({"app": "web"}))).unwrap();
+            web["spec"]["replicas"] = json!(replicas);
+            web
+        };
+        let flags = |data: Value| {
+            json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "flags"},
+                "data": data})
+        };
+        let ingress = |host: &str| {
+            json!({"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+                "metadata": {"name": "web"}, "spec": {"rules": [{"host": host}]}})
+        };
+
+        assert_eq!(
+            reasons("apps", "deployments", "web", scaled(4)).await,
+            ["yamlEdit"]
+        );
+        assert_eq!(
+            reasons("apps", "deployments", "web", scaled(0)).await,
+            ["yamlEdit", "scaleToZero"]
+        );
+        assert_eq!(
+            reasons(
+                "",
+                "configmaps",
+                "flags",
+                flags(json!({"A": "2", "B": "1"}))
+            )
+            .await,
+            ["yamlEdit"]
+        );
+        assert_eq!(
+            reasons("", "configmaps", "flags", flags(json!({"A": "1"}))).await,
+            ["yamlEdit", "deletesKeys"]
+        );
+        assert_eq!(
+            reasons("networking.k8s.io", "ingresses", "web", ingress("b.test")).await,
+            ["yamlEdit", "removesDomain"]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_edit_begun_before_another_change_keeps_that_change() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let data = BTreeMap::from([
+                ("A".to_owned(), "2".to_owned()),
+                ("B".to_owned(), "1".to_owned()),
+            ]);
+            s.objects
+                .get_mut("shop")
+                .unwrap()
+                .config_maps
+                .push(ConfigMap {
+                    metadata: ObjectMeta {
+                        name: Some("flags".to_owned()),
+                        namespace: Some("shop".to_owned()),
+                        ..ObjectMeta::default()
+                    },
+                    data: Some(data),
+                    ..ConfigMap::default()
+                });
+        });
+        let yaml = |a: &str, b: &str| {
+            format!(
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: flags\ndata:\n  A: '{a}'\n  B: '{b}'\n"
+            )
+        };
+        let request = |yaml: String, base: String| {
+            json!({"changes": [{"op": "edit", "name": "flags", "yaml": yaml, "base": base,
+                "resource": {"group": "", "version": "v1", "resource": "configmaps", "kind": "ConfigMap"}}]})
+        };
+        let plan = "/api/v1/projects/shop/plan";
+
+        let (status, planned) = post(
+            app(&cluster),
+            plan,
+            &request(yaml("1", "5"), yaml("1", "1")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(
+            planned["objects"][0]["after"]["data"],
+            json!({"A": "2", "B": "5"}),
+            "{planned}"
+        );
+
+        let (status, problem) = post(
+            app(&cluster),
+            plan,
+            &request(yaml("3", "1"), yaml("1", "1")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            problem["at"],
+            json!({"change": 0, "field": "data.A"}),
+            "{problem}"
+        );
     }
 
     /// Basic auth on an `HTTPRoute` is refused by Zeabur's planner, not by the cluster: the

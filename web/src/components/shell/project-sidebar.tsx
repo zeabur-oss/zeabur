@@ -29,7 +29,7 @@ import { useI18n, useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { formatAgo } from "@/lib/format"
 import type { Icon } from "@/lib/icon"
-import { addressOf, objectKey } from "@/lib/objects"
+import { addressOf, objectKey, sameRef, workloadRef, type Ref } from "@/lib/objects"
 import {
   databaseKind,
   databaseLink,
@@ -41,7 +41,8 @@ import {
 import { useOutside, useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
-import { dbWord, type Database } from "@/model/databases"
+import { databaseRef, dbWord, type Database } from "@/model/databases"
+import { storeRef } from "@/model/object-storage"
 import { projectTitle } from "@/model/project"
 import {
   apiGroup,
@@ -282,9 +283,11 @@ function ServiceGroups({ project, groups }: { project: string; groups: ListedGro
   const t = useT()
   const place = usePlace()
   const [chosen, setChosen] = useState<Record<string, boolean>>({})
-  const isCurrent = (service: Service) => !place.entry && place.service === serviceId(service)
+  const isRoot = (ref: Ref) => place.root !== undefined && sameRef(place.root, ref)
+  const isCurrent = (service: Service) =>
+    (!place.entry && place.service === serviceId(service)) || isRoot(workloadRef(service))
   const isDatabase = (database: Database) =>
-    place.database === `${databaseKind(database)}/${database.name}`
+    place.database === `${databaseKind(database)}/${database.name}` || isRoot(databaseRef(database))
   const holds = ({ root, database }: Listed) =>
     database
       ? isDatabase(database)
@@ -571,7 +574,10 @@ function ObjectStores({ project }: { project: string }) {
       key={store.name}
       link={objectStorageLink(project, store)}
       icon={HardDrivesIcon}
-      current={place.objectStorage === store.name}
+      current={
+        place.objectStorage === store.name ||
+        (place.root !== undefined && sameRef(place.root, storeRef(store)))
+      }
       status={store.status}
       name={storeTitle(store)}
     />

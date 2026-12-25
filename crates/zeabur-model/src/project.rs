@@ -357,6 +357,9 @@ pub enum RelationKind {
     /// Owner references tie the object to one the workload uses: it is the top owner of one, or
     /// its nearest owner belongs to the workload. It is not deleted with the workload.
     ThroughOwner,
+    /// A field that the catalog declares for a custom object's kind names its parent, such as a
+    /// MariaDB `Backup`'s `spec.mariaDbRef.name`.
+    Declared,
 }
 
 /// One reference between a workload and a resource.

@@ -85,10 +85,10 @@ test("a disk turns read-only or is unmounted, and Undo brings it back", async ({
 
 test("YAML opens from its row and comes back", async ({ page }) => {
   const settings = await open(page)
-  await settings.getByRole("button", { name: "Open YAML" }).click()
-  await expect(page).toHaveURL(/mode=yaml/)
-  await expect(page.getByRole("figure", { name: "YAML of web" })).toContainText("kind: Deployment")
-  await settings.getByRole("button", { name: "Back to settings" }).click()
+  await settings.getByRole("link", { name: "Open YAML" }).click()
+  await expect(page).toHaveURL(/of=apps(%2F|\/)Deployment(%2F|\/)web/)
+  await expect(page.getByRole("heading", { level: 1, name: "Kubernetes objects" })).toBeVisible()
+  await page.goBack()
   await expect(settings.getByRole("textbox", { name: "Replicas" })).toBeVisible()
 })
 
@@ -111,7 +111,7 @@ test("settings that Argo CD manages are text, and a card says where to change th
   await expect(settings.getByRole("textbox")).toHaveCount(0)
   await expect(settings.getByRole("switch")).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Delete service" })).toHaveCount(0)
-  await expect(settings.getByRole("button", { name: "Open YAML" })).toBeVisible()
+  await expect(settings.getByRole("link", { name: "Open YAML" })).toBeVisible()
 })
 
 test("a link to one setting opens the page there", async ({ page }) => {

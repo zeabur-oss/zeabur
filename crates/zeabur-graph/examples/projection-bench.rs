@@ -44,8 +44,9 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use zeabur_graph::placement::place;
+use zeabur_graph::placement::{Input, LISTED_KINDS, place};
 use zeabur_graph::{Snapshot, attribution, project, relations};
+use zeabur_model::placement::KindRef;
 
 #[path = "../tests/generated/mod.rs"]
 mod generated;
@@ -222,6 +223,10 @@ fn main() {
         "| distribution | deployments | objects | relations | attribution ms (min-max) | project ms (min-max) | place ms (min-max) | project + JSON ms | JSON MiB | services MiB | endpoints MiB | routes MiB | resources MiB |"
     );
     println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    let read_kinds = LISTED_KINDS
+        .iter()
+        .map(|listed| KindRef::new(listed.group, listed.kind))
+        .collect();
     for (distribution, deployments) in cases {
         let mut snapshot = snapshot(distribution, deployments).expect("valid objects");
         let mut objects = 6 * deployments + 1;
@@ -245,7 +250,14 @@ fn main() {
         drop(projected);
         let [a_median, a_min, a_max] = time(|| attribution(&snapshot));
         let [p_median, p_min, p_max] = time(|| project(&snapshot));
-        let [l_median, l_min, l_max] = time(|| place(&snapshot, &[]));
+        let [l_median, l_min, l_max] = time(|| {
+            place(&Input {
+                snapshot: &snapshot,
+                http_routes: &[],
+                declarations: &[],
+                read_kinds: &read_kinds,
+            })
+        });
         let [j_median, _, _] = time(|| {
             let mut counter = Counter::default();
             serde_json::to_writer(&mut counter, &project(&snapshot))

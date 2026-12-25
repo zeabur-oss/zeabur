@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CubeIcon from "~icons/ph/cube"
-import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 import PlusIcon from "~icons/ph/plus"
 import PushPinIcon from "~icons/ph/push-pin"
 import PushPinFillIcon from "~icons/ph/push-pin-fill"
@@ -22,17 +21,14 @@ import { permission, Refused, RefusedSome } from "@/components/refused"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { parseObjectKey } from "@/lib/objects"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
-import { ProjectHeader } from "@/routes/project/header"
-import { OtherResources } from "@/routes/project/other-resources"
+import { Back } from "@/routes/objects/back"
+import { OtherResources } from "@/routes/objects/other-resources"
+import { FilterBox } from "@/routes/project/filter-box"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
+import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { resourceOf } from "@/lib/status"
-
-const ObjectSheet = lazy(() =>
-  import("@/components/object-sheet").then((m) => ({ default: m.ObjectSheet })),
-)
 
 const route = getRouteApi("/projects/$project/objects")
 
@@ -63,14 +59,9 @@ const resourceKey = (kind: Pick<Kind, "group" | "resource">) =>
 const kindKey = (kind: Pick<Kind, "group" | "resource">) =>
   `${kind.group || "core"}/${kind.resource}`
 
-export function ObjectsPage() {
-  const t = useT()
-  const { project } = route.useParams()
-  const search = route.useSearch()
-  const navigate = route.useNavigate()
-  const pins = pinnedKinds.useValue()
-  const [query, setQuery] = useState(search.q ?? "")
-
+/** Every kind the cluster serves with what it holds: the usual ones first, then the pinned ones
+ * and the rest as their answers come. */
+function useKinds(project: string, pins: readonly string[]) {
   const base = useQuery(objectsQuery(project))
   const curated = new Set(base.data?.items.filter((k) => k.curated).map(kindKey))
   const served = new Set(base.data?.items.map(kindKey))
@@ -80,42 +71,60 @@ export function ObjectsPage() {
     enabled: base.isSuccess && pinned.length > 0,
   })
   const scanned = useQuery({ ...objectsQuery(project, { all: true }), enabled: base.isSuccess })
-
-  const set = (patch: { q?: string; object?: string; generated?: boolean; empty?: boolean }) =>
-    void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: !patch.object })
-  const address = search.object ? parseObjectKey(search.object) : undefined
-
-  const reads = [pinnedRead, scanned]
-  const kinds = new Map<string, Kind>()
-  const unreadable = new Map<string, Schemas.Status>()
-  for (const answer of [base, ...reads]) {
-    for (const kind of answer.data?.items ?? [])
-      if (kind.listed || !kinds.has(kindKey(kind))) kinds.set(kindKey(kind), kind)
-    for (const refused of answer.data?.errors ?? []) unreadable.set(resourceOf(refused), refused)
-  }
+  const { kinds, unreadable } = merged([base.data, pinnedRead.data, scanned.data])
   const loading = new Set(
     [
       ...(pinnedRead.isFetching ? pinned : []),
       ...(scanned.isFetching ? [...kinds.keys()] : []),
     ].filter((k) => !kinds.get(k)?.listed),
   )
+  return { base, scanning: scanned.isFetching, kinds, unreadable, loading }
+}
+
+/** A kind that an answer listed over one it only named. */
+function merged(answers: readonly (Schemas.ObjectList | undefined)[]) {
+  const kinds = new Map<string, Kind>()
+  const unreadable = new Map<string, Schemas.Status>()
+  for (const answer of answers.filter((a) => a !== undefined)) {
+    for (const kind of answer.items)
+      if (kind.listed || !kinds.has(kindKey(kind))) kinds.set(kindKey(kind), kind)
+    for (const refused of answer.errors) unreadable.set(resourceOf(refused), refused)
+  }
+  return { kinds, unreadable }
+}
+
+export function KindsPage() {
+  const t = useT()
+  const { project } = route.useParams()
+  const search = route.useSearch()
+  const navigate = route.useNavigate()
+  const pins = pinnedKinds.useValue()
+  const [query, setQuery] = useState(search.q ?? "")
+  const { base, scanning, kinds, unreadable, loading } = useKinds(project, pins)
   const updated = base.dataUpdatedAt ? new Date(base.dataUpdatedAt).toISOString() : undefined
+  const set = (patch: { q?: string; object?: string; generated?: boolean; empty?: boolean }) =>
+    void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: !patch.object })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ProjectHeader
-        entry="objects"
-        actions={
-          <Link
-            to="/projects/$project/create/yaml"
-            params={{ project }}
-            className={buttonVariants({ size: "sm" })}
-          >
-            <PlusIcon aria-hidden="true" data-icon="inline-start" />
-            {t("create.button")}
-          </Link>
-        }
-      />
+      <PageColumn gap="sm" className="mt-4 mb-4 md:mt-6">
+        <Back link={{ to: "/projects/$project/objects", params: { project } }}>
+          {t("objects.back")}
+        </Back>
+        <PageHeader
+          title={t("objects.all")}
+          actions={
+            <Link
+              to="/projects/$project/create/yaml"
+              params={{ project }}
+              className={buttonVariants({ size: "sm" })}
+            >
+              <PlusIcon aria-hidden="true" data-icon="inline-start" />
+              {t("create.button")}
+            </Link>
+          }
+        />
+      </PageColumn>
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
         {base.isPending ? (
           <LoadingRows label={t("common.loading")} rows={8} />
@@ -133,7 +142,7 @@ export function ObjectsPage() {
               unreadable={[...unreadable.values()]}
               loading={loading}
               pins={pins}
-              scanning={scanned.isFetching}
+              scanning={scanning}
               updated={updated}
               refreshing={base.isFetching}
               query={query}
@@ -151,20 +160,6 @@ export function ObjectsPage() {
           </>
         )}
       </PageColumn>
-      {address ? (
-        <Suspense fallback={null}>
-          <ObjectSheet
-            project={project}
-            address={address}
-            view={search.view}
-            onClose={() =>
-              void navigate({
-                search: (previous) => ({ ...previous, object: undefined, view: undefined }),
-              })
-            }
-          />
-        </Suspense>
-      ) : null}
     </div>
   )
 }
@@ -248,17 +243,12 @@ function ObjectList({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex h-8 w-full items-center gap-2 rounded-lg border bg-background px-2.5 focus-within:border-ring sm:w-64">
-          <MagnifyingGlassIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-            aria-label={t("objects.filter")}
-            placeholder={t("objects.filter")}
-            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-        </label>
+        <FilterBox
+          value={query}
+          onChange={onQuery}
+          label={t("objects.filter")}
+          className="sm:w-64"
+        />
         <Toggle pressed={generated} onChange={onGenerated} hidden={folded.length === 0}>
           {t("objects.generated")}
           <span className="text-muted-foreground tabular-nums">{folded.length}</span>

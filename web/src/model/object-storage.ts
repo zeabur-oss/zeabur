@@ -8,6 +8,7 @@ import type { Connectable } from "@/model/connect"
 import { templateOf } from "@/model/databases"
 import { fits } from "@/model/rules"
 import type { Event } from "@/model/service"
+import type { Ref } from "@/lib/objects"
 import type { AppTemplate } from "@/model/app-templates"
 
 export type ObjectStorage = Schemas.SeaweedObjectStorage
@@ -134,6 +135,12 @@ export const storeAddress = (store: Pick<ObjectStorage, "name">) => ({
   group: GROUP,
   version: "v1",
   resource: "seaweeds",
+  name: store.name,
+})
+
+export const storeRef = (store: Pick<ObjectStorage, "name">): Ref => ({
+  group: GROUP,
+  kind: "Seaweed",
   name: store.name,
 })
 
