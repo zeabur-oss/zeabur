@@ -111,6 +111,7 @@ fn own_fields(
     }
     object.uid = found.and_then(|found| found.metadata.uid.clone());
     object.write = Write::Apply {
+        uid: object.uid.clone(),
         body: fields,
         field_manager: FieldManager::Zeabur,
         take: Vec::new(),

@@ -231,7 +231,7 @@ mod tests {
         let WriteBody::JsonPatch(operations) = body else {
             panic!("{body:?}")
         };
-        operations[1]["value"].clone()
+        operations.as_array().unwrap().last().unwrap()["value"].clone()
     }
 
     fn cluster() -> MemoryCluster {

@@ -49,7 +49,25 @@ pub struct PublicAddresses {
     pub api_server: Option<String>,
 }
 
+/// The addresses to change; the ones left out stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicAddressesChange {
+    /// The DNS records a domain should have, in order; empty: made from the Ingresses' status.
+    pub records: Option<Vec<DnsRecord>>,
+    /// kube-apiserver's `https` URL; empty: not known.
+    pub api_server: Option<String>,
+}
+
 impl PublicAddresses {
+    /// These addresses with the ones `change` names.
+    fn with(self, change: PublicAddressesChange) -> Self {
+        Self {
+            records: change.records.unwrap_or(self.records),
+            api_server: change.api_server.or(self.api_server),
+        }
+    }
+
     const fn is_empty(&self) -> bool {
         self.records.is_empty() && self.api_server.is_none()
     }
@@ -212,13 +230,13 @@ pub(crate) async fn get_setting(
     Json(view(cluster.as_ref(), &state.settings).await)
 }
 
-/// Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-/// records and no address go back to the records the Ingresses' status gives. Writes the settings
+/// Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+/// out stays. No records go back to those the Ingresses' status gives. Writes the settings
 /// ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
 /// Zeabur's namespace.
-#[utoipa::path(put, path = "/api/v1/settings/public-addresses", tag = "settings",
+#[utoipa::path(patch, path = "/api/v1/settings/public-addresses", tag = "settings",
     operation_id = "setPublicAddresses",
-    request_body = PublicAddresses,
+    request_body = PublicAddressesChange,
     responses((status = 200, body = PublicAddressesSetting),
               Problems<400>,
               Problems<403>,
@@ -226,7 +244,7 @@ pub(crate) async fn get_setting(
 pub(crate) async fn set(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Json(change): Json<PublicAddresses>,
+    Json(change): Json<PublicAddressesChange>,
 ) -> Result<Json<PublicAddressesSetting>, ApiError> {
     let Some(namespace) = state.settings.namespace.clone() else {
         return Err(ApiError::from(Problem::new(
@@ -234,8 +252,10 @@ pub(crate) async fn set(
             "Zeabur runs on this computer and keeps no settings.",
         )));
     };
-    let addresses =
-        parse(&change).map_err(|detail| ApiError::from(Problem::new(Kind::BadRequest, detail)))?;
+    let stored = read_stored(cluster.as_ref(), &state.settings).await;
+    let kept = from_stored(stored.get(PUBLIC_ADDRESSES_KEY));
+    let addresses = parse(&kept.with(change))
+        .map_err(|detail| ApiError::from(Problem::new(Kind::BadRequest, detail)))?;
     let text = if addresses.is_empty() {
         None
     } else {
@@ -244,7 +264,6 @@ pub(crate) async fn set(
                 .map_err(|error| ApiError::from(Problem::new(Kind::Internal, error.to_string())))?,
         )
     };
-    let stored = read_stored(cluster.as_ref(), &state.settings).await;
     write_key(
         cluster.as_ref(),
         &namespace,
