@@ -55,7 +55,7 @@ function PauseRow({ project }: { project: string }) {
           ...(scheduled.length > 0
             ? [
                 {
-                  title: t("pauseAll.scheduled", names(scheduled)),
+                  title: t("pauseAll.scheduled", names(scheduled), scheduled.length),
                   hint: t("pauseAll.scheduledHint"),
                 },
               ]
@@ -65,7 +65,12 @@ function PauseRow({ project }: { project: string }) {
             hint: t("pauseAll.managedHint", tool),
           })),
           ...(running.length > 0
-            ? [{ title: t("pauseAll.others", names(running)), hint: t("pauseAll.othersHint") }]
+            ? [
+                {
+                  title: t("pauseAll.others", names(running), running.length),
+                  hint: t("pauseAll.othersHint"),
+                },
+              ]
             : []),
         ],
       },

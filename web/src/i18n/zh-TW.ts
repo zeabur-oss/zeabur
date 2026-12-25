@@ -5806,8 +5806,8 @@ export const zhTW: Messages = {
     `${name} 把 ${paths || volume} 放在暫存空間，替換副本時會清空。`,
   "preview.loss.container": (name, paths) =>
     `${name} 的 ${paths} 裡的資料，因為沒有存在磁碟上。請先匯出。`,
-  "preview.loss.statefulSet": (name, claim) =>
-    `${name} 會刪除從 ${claim} 建立的磁碟，資料也會一起刪除。`,
+  "preview.loss.statefulSet": (name) => `${name} 的磁碟會刪除，裡面的資料也會遺失。`,
+  "preview.loss.removedReplicas": (name) => `${name} 移除的副本，磁碟會刪除，裡面的資料也會遺失。`,
   "preview.removals": "會移除的設定",
   "preview.removal": (path, name) => `會從 ${name} 移除 ${path}，目前是`,
   "preview.leftOut": "（你編輯時沒有保留）",
