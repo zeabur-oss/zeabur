@@ -9728,6 +9728,15 @@ components:
       - succeeded
       - failed
       - unknown
+    BuilderUpdate:
+      type: object
+      description: The update Zeabur Builder needs before an installation can be granted.
+      required:
+      - needed
+      properties:
+        needed:
+          type: string
+          description: The oldest version that reads the grants.
     BuiltServiceChange:
       type: object
       description: A [`crate::Change::CreateBuiltService`].
@@ -16734,6 +16743,13 @@ components:
           - $ref: "#/components/schemas/GitHubAppView"
             description: The App; absent when there is none, or when the person may not read its Secret.
           - type: "null"
+        builderUpdate:
+          oneOf:
+          - $ref: "#/components/schemas/BuilderUpdate"
+            description: >-
+              Set when the Zeabur Builder in the cluster is too old for the grants Zeabur
+              writes.
+          - type: "null"
         canChange:
           $ref: "#/components/schemas/AccessReview"
           description: Whether the person may make the App and grant its installations.
@@ -16845,6 +16861,19 @@ components:
         state:
           type: string
           description: The `state` query parameter.
+    GitHubGrant:
+      type: object
+      description: A namespace that the grant of an installation names.
+      required:
+      - namespace
+      - state
+      properties:
+        namespace:
+          type: string
+          description: Its name.
+        state:
+          $ref: "#/components/schemas/GitHubGrantState"
+          description: Whether it may use the installation.
     GitHubGrantRequest:
       type: object
       description: An installation to grant to projects.
@@ -16863,6 +16892,14 @@ components:
           description: >-
             The namespaces that may use it, all of them; empty takes it from every
             namespace.
+    GitHubGrantState:
+      type: string
+      description: Whether a namespace that a grant names may use the installation.
+      enum:
+      - granted
+      - unsaved
+      - recreated
+      - gone
     GitHubInstallation:
       type: object
       description: One installation of the App, and the projects it is granted to.
@@ -16873,7 +16910,7 @@ components:
       - accountType
       - repositorySelection
       - settingsUrl
-      - namespaces
+      - grants
       - everyNamespace
       properties:
         account:
@@ -16885,6 +16922,11 @@ components:
         everyNamespace:
           type: boolean
           description: Every namespace may use it (`*`).
+        grants:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitHubGrant"
+          description: The namespaces its grant names, by name.
         id:
           type: integer
           format: int64
@@ -16892,11 +16934,6 @@ components:
         missing:
           type: boolean
           description: GitHub no longer lists this installation. Only its ID and grants are known.
-        namespaces:
-          type: array
-          items:
-            type: string
-          description: The namespaces that may use it.
         repositorySelection:
           type: string
           description: "`all` or `selected` repositories."

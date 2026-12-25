@@ -7,6 +7,15 @@ This page lists each version's breaking changes and what to do before you upgrad
 
 If you're skipping versions, start at the version you run now and read every section up to the version you're moving to. The newest version is at the top.
 
+## v0.3 → v0.4.0
+
+### Save the projects of each GitHub account once
+
+Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step.
+
+1. Update Zeabur Builder to 0.4.0. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
+2. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**.
+
 ## v0.3.0 → v0.3.2
 
 Only for a cluster with Zeabur Builder. Upgrade Zeabur Builder to 0.3.0 right after you upgrade Zeabur OSS. Until then, folder uploads fail with "Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer", and the image form cannot read built images. Deploys from Git keep working.

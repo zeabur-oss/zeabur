@@ -56,7 +56,7 @@ GitHub 会带你返回 Zeabur 开源版。检查要写入的机密变量（不�
 
 在项目的**从 Git 部署**中点击**连接 GitHub**，也会通过相同的步骤将账号向该项目开放。
 
-取消勾选的项目以后将无法再从该账号的仓库构建。
+取消勾选的项目以后将无法再从该账号的仓库构建。账号是开放给项目本身的，所以项目删除后重新创建，需要再勾选一次。
 
 ![选择项目的列表，勾选 shop，点击检查变更并应用](../images/shots/github-app-grant.avif)
 
@@ -92,7 +92,7 @@ stringData:
   webhook-secret: example-webhook-secret
 ```
 
-哪些项目能使用哪个安装实例，由同一 Namespace 中的 ConfigMap `github-app-installations` 指定。键是安装 ID（GitHub 安装页面地址末尾的数字），值是项目名称，用逗号分隔。`*` 表示所有项目：
+哪些项目能使用哪个安装实例，由同一 Namespace 中的 ConfigMap `github-app-installations` 指定。键是安装 ID（GitHub 安装页面地址末尾的数字），值是项目，写成 `<项目>/<UID>`，用逗号分隔。`*` 表示所有项目。用 `kubectl get namespace shop -o jsonpath='{.metadata.uid}'` 查询项目的 UID：
 
 ```yaml
 apiVersion: v1
@@ -101,7 +101,7 @@ metadata:
   name: github-app-installations
   namespace: builder-system
 data:
-  "87654321": shop, blog
+  "87654321": shop/3c1f7a52-8d0e-4b7e-9a35-6f2d1c0b9e48, blog/9e4b2d10-5c7a-4f3e-8b61-0a7d5e2c4f19
 ```
 
 Zeabur 开源版还会在每个已开放的项目中写入一个 ConfigMap `zeabur-github-app`（label 为 `zeabur.com/github-app: "true"`），记录当时有权读取的仓库，让没有权限读取 `builder-system` 的成员也能选择仓库。Zeabur Builder 不读取这个 ConfigMap，用 kubectl 配置时可以不写，但页面上的列表会是空的，需要自行填写仓库地址。
@@ -146,6 +146,8 @@ spec:
 | 无法点击**创建 GitHub App** | 你没有写入 `builder-system` Secret 的权限，请集群管理员处理。 |
 | 返回 Zeabur 开源版时提示 GitHub 未返回验证码 | 在同一页面重新创建一次 App。 |
 | 无法读取**已安装的账号** | Zeabur 开源版无法连接 GitHub，或 App 的私钥不正确。到 GitHub 重新生成私钥，更新 Secret 的 `private-key`。 |
+| 账号显示“请确认列表并保存一次” | 点**选择项目**，确认勾选的项目，再点**检查变更**和**应用**。 |
+| 页面显示“请先更新 Zeabur Builder” | 选择项目需要 Zeabur Builder 0.4.0 及以上的版本。到**集群** → **组件**更新。 |
 | 在项目中找不到仓库 | 安装 App 时未选择该仓库，或列表尚未更新。到 GitHub 调整安装时选择的仓库，再到**选择项目**应用一次。 |
 | 推送后需要等一分钟才开始构建 | 未配置 Webhook，Zeabur Builder 每分钟检查一次。 |
 

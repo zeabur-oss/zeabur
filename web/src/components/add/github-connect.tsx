@@ -11,7 +11,7 @@ import type { Schemas } from "@/api/client"
 import { gitHubAppQuery, grantPlanQuery } from "@/api/github-app"
 import { GitHubAppPlanDialog } from "@/components/github-app-plan"
 import { useT } from "@/i18n"
-import { connectStep, withProject, type ConnectStep } from "@/model/github-app"
+import { connectStep, projectsIn, withProject, type ConnectStep } from "@/model/github-app"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 
@@ -38,7 +38,7 @@ export function GitHubConnect({ project }: { project: string }) {
           action={t("plan.apply")}
           plan={grantPlanQuery({
             installationId: granting.id,
-            namespaces: withProject(granting.namespaces, project),
+            namespaces: withProject(projectsIn(granting, "granted"), project),
           })}
           onDone={() => setGranting(undefined)}
           onClose={() => setGranting(undefined)}
@@ -54,6 +54,8 @@ function lineOf(t: ReturnType<typeof useT>, step: ConnectStep): string {
       return t("add.githubConnect.ask")
     case "problem":
       return t("add.githubConnect.problem")
+    case "settings":
+      return t("add.githubConnect.settings")
     case "grant":
       return t(
         "add.githubConnect.grant",
@@ -94,6 +96,7 @@ function Action({
     case "create":
       return <ClusterLink project={project} label={t("add.githubConnect.action")} />
     case "problem":
+    case "settings":
       return <ClusterLink project={project} label={t("add.githubConnect.look")} />
     case "grant":
       return <GrantButton installations={step.installations} onGrant={onGrant} />

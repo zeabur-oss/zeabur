@@ -14,9 +14,12 @@
 //! Zeabur Builder reads the App from the Secret [`SECRET`] in [`NAMESPACE`] (`app-id`,
 //! `client-id`, `private-key`, `webhook-secret`, and `api-url` off github.com), and which
 //! namespaces may use an installation from the ConfigMap [`GRANTS`] there: key the installation
-//! ID, value the namespaces, `,`-separated. Zeabur writes both, as the person, through a plan, so
-//! RBAC in `builder-system` decides who may: in practice a cluster administrator, with admin
-//! rights. Zeabur grants itself nothing.
+//! ID, value the namespaces as `<namespace>/<UID>`, `,`-separated, or `*` for every namespace.
+//! Zeabur writes both, as the person, through a plan, so RBAC in `builder-system` decides who may:
+//! in practice a cluster administrator, with admin rights. Zeabur grants itself nothing.
+//!
+//! Builder reads UIDs from version [`GRANTS_BY_UID`]. While an older one runs, a plan that
+//! grants anything is refused ([`BuilderUpdate`]).
 //!
 //! GitHub's manifest flow [gh-manifest] makes the App. The browser posts the manifest to GitHub
 //! from the web interface's page [`CONTINUE_PATH`], which the server sends with GitHub's origin
@@ -35,12 +38,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{RawQuery, State};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
+use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -67,6 +72,10 @@ pub const PROJECT_CONFIG_MAP: &str = "zeabur-github-app";
 pub const LABEL: &str = "zeabur.com/github-app";
 /// The annotation Builder's own setup puts on the Secret: the App's page.
 pub const PAGE_ANNOTATION: &str = "builder.zeabur.com/github-app";
+/// Builder's Deployment, in [`NAMESPACE`].
+const BUILDER: &str = "zeabur-builder";
+/// The first version of Zeabur Builder that reads the UIDs of [`GRANTS`].
+pub const GRANTS_BY_UID: Version = Version::new(0, 4, 0);
 /// The web interface's page that sends the manifest to GitHub.
 pub const CONTINUE_PATH: &str = "/cluster/github-app/continue";
 const STATE_PREFIX: &str = "ghs1.";
@@ -91,10 +100,21 @@ pub struct GitHubApp {
     /// Why the installations could not be read: the Secret is unusable, or GitHub did not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installations_problem: Option<Problem>,
+    /// Set when the Zeabur Builder in the cluster is too old for the grants Zeabur writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builder_update: Option<BuilderUpdate>,
     /// Where people open GitHub, `https://github.com`.
     pub web_url: String,
     /// What could not be read.
     pub errors: Vec<Status>,
+}
+
+/// The update Zeabur Builder needs before an installation can be granted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BuilderUpdate {
+    /// The oldest version that reads the grants.
+    pub needed: String,
 }
 
 /// The App, without its keys.
@@ -125,10 +145,42 @@ pub struct GitHubInstallation {
     pub repository_selection: String,
     /// Its settings page on GitHub.
     pub settings_url: String,
-    /// The namespaces that may use it.
-    pub namespaces: Vec<String>,
+    /// The namespaces its grant names, by name.
+    pub grants: Vec<GitHubGrant>,
     /// Every namespace may use it (`*`).
     pub every_namespace: bool,
+}
+
+/// A namespace that the grant of an installation names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubGrant {
+    /// Its name.
+    pub namespace: String,
+    /// Whether it may use the installation.
+    pub state: GitHubGrantState,
+}
+
+/// Whether a namespace that a grant names may use the installation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum GitHubGrantState {
+    /// It may.
+    Granted,
+    /// Not until the grant is saved again: it names the namespace without its UID.
+    Unsaved,
+    /// No: the grant is of an earlier namespace of this name.
+    Recreated,
+    /// No: the namespace is gone, or is being deleted.
+    Gone,
+}
+
+impl GitHubGrantState {
+    /// Whether the person who saved the grant meant the namespace of this name that exists now,
+    /// as far as the grant tells.
+    const fn holds(self) -> bool {
+        matches!(self, Self::Granted | Self::Unsaved)
+    }
 }
 
 /// What the manifest flow needs.
@@ -339,21 +391,117 @@ fn data_of(object: Option<&DynamicObject>) -> BTreeMap<String, String> {
         .map_or_default(|view| view.data)
 }
 
-/// The namespaces of a grant: `(namespaces, every)`.
-fn grant_of(value: &str) -> (Vec<String>, bool) {
+/// The namespaces of a grant, by name, and whether it is for every namespace. `uids` are the
+/// namespaces that exist. With `by_name`, Builder is too old for UIDs, and a name alone counts.
+fn grant_of(
+    value: &str,
+    uids: &BTreeMap<String, String>,
+    by_name: bool,
+) -> (Vec<GitHubGrant>, bool) {
     let mut every = false;
-    let mut namespaces = BTreeSet::new();
-    for n in value
+    let mut found: BTreeMap<&str, GitHubGrantState> = BTreeMap::new();
+    for entry in value
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|n| !n.is_empty())
     {
-        if n == "*" {
+        if entry == "*" {
             every = true;
-        } else {
-            namespaces.insert(n.to_owned());
+            continue;
         }
+        let (name, uid) = entry.split_once('/').unwrap_or((entry, ""));
+        let state = match uids.get(name) {
+            None => GitHubGrantState::Gone,
+            Some(_) if uid.is_empty() && by_name => GitHubGrantState::Granted,
+            Some(_) if uid.is_empty() => GitHubGrantState::Unsaved,
+            Some(live) if live == uid => GitHubGrantState::Granted,
+            Some(_) => GitHubGrantState::Recreated,
+        };
+        let kept = found.entry(name).or_insert(state);
+        *kept = state.min(*kept);
     }
-    (namespaces.into_iter().collect(), every)
+    let grants = found
+        .into_iter()
+        .map(|(namespace, state)| GitHubGrant {
+            namespace: namespace.to_owned(),
+            state,
+        })
+        .collect();
+    (grants, every)
+}
+
+/// The UIDs of the namespaces that exist and are not being deleted, by name.
+async fn uids(cluster: &dyn Cluster) -> Result<BTreeMap<String, String>, ApiError> {
+    let namespaces = cluster.namespaces().await.map_err(|e| {
+        read_problem(
+            e,
+            "the namespaces",
+            crate::error::list_read("", "namespaces", None),
+        )
+    })?;
+    Ok(namespaces
+        .into_iter()
+        .filter(|n| n.metadata.deletion_timestamp.is_none())
+        .filter_map(|n| n.metadata.name.zip(n.metadata.uid))
+        .collect())
+}
+
+/// The update Builder needs before it reads UIDs. Its Deployment says which version runs: a chart
+/// of [`GRANTS_BY_UID`] or later labels it.
+async fn builder_update(cluster: &dyn Cluster) -> Result<Option<BuilderUpdate>, ApiError> {
+    let found = cluster
+        .find::<Deployment>(Some(NAMESPACE), BUILDER)
+        .await
+        .map_err(|e| {
+            let read = get_read("apps", "deployments", Some(NAMESPACE), BUILDER);
+            read_problem(e, "Zeabur Builder's Deployment", read)
+        })?;
+    let Some(deployment) = found else {
+        return Ok(None);
+    };
+    let labels = deployment.metadata.labels.unwrap_or_default();
+    let version = labels.get("app.kubernetes.io/version");
+    let outdated = version.is_none_or(|v| older(v));
+    Ok(outdated.then(|| BuilderUpdate {
+        needed: GRANTS_BY_UID.to_string(),
+    }))
+}
+
+/// Whether `version` is older than [`GRANTS_BY_UID`]. A pre-release of that version is not.
+fn older(version: &str) -> bool {
+    Version::parse(version).is_ok_and(|v| {
+        (v.major, v.minor, v.patch)
+            < (
+                GRANTS_BY_UID.major,
+                GRANTS_BY_UID.minor,
+                GRANTS_BY_UID.patch,
+            )
+    })
+}
+
+fn builder_too_old(BuilderUpdate { needed }: &BuilderUpdate) -> ApiError {
+    let mut refused = Problem::new(
+        Kind::Conflict,
+        "This version of Zeabur Builder does not read the UIDs of projects.",
+    );
+    refused.summary = Message::new("problem.summary.githubGrantBuilder").with("needed", needed);
+    refused.fix_for_occasion(
+        format!("Update Zeabur Builder to {needed} or later, then save again."),
+        Message::new("problem.githubGrantBuilder.fix").with("needed", needed),
+    );
+    ApiError::from(refused)
+}
+
+fn project_gone(project: &str) -> ApiError {
+    let mut refused = Problem::new(
+        Kind::Invalid,
+        format!("There is no project {project}, or it is being deleted."),
+    );
+    refused.summary = Message::new("problem.summary.githubGrantGone").with("project", project);
+    refused.fix_for_occasion(
+        "Open the list again and choose from the projects it shows.",
+        Message::new("problem.githubGrantGone.fix"),
+    );
+    ApiError::from(refused)
 }
 
 /// Builder's message for an `api-url` that is not https.
@@ -496,8 +644,10 @@ pub(crate) async fn get(
     let can_change = permission(cluster, "secrets")
         .await
         .and(permission(cluster, "configmaps").await);
+    // A plan that grants something says what could not be read.
+    let builder_update = builder_update(cluster).await.ok().flatten();
     let (installations, installations_problem) = if app.is_some() {
-        match listed(&state, cluster, grants.as_ref()).await {
+        match listed(&state, cluster, grants.as_ref(), builder_update.is_some()).await {
             Ok(list) => (Some(list), None),
             Err(why) => (None, Some(*why.0)),
         }
@@ -510,6 +660,7 @@ pub(crate) async fn get(
         can_change,
         installations,
         installations_problem,
+        builder_update,
         web_url: state.settings.github.web_url.clone(),
         errors: unreadable,
     }))
@@ -523,6 +674,7 @@ async fn listed(
     state: &AppState,
     cluster: &dyn Cluster,
     grants: Option<&DynamicObject>,
+    by_name: bool,
 ) -> Result<Vec<GitHubInstallation>, ApiError> {
     let (issuer, key, api) = credentials(cluster, &state.settings.github.api_url).await?;
     let http = client(state)?;
@@ -532,12 +684,13 @@ async fn listed(
         .installations(&jwt)
         .await
         .map_err(|e| github_problem(&e))?;
-    let mut grants = data_of(grants);
+    let uids = uids(cluster).await?;
+    let mut granted = data_of(grants);
     let mut installations: Vec<_> = found
         .into_iter()
         .map(|i| {
-            let grant = grants.remove(&i.id.to_string()).unwrap_or_default();
-            let (namespaces, every_namespace) = grant_of(&grant);
+            let grant = granted.remove(&i.id.to_string()).unwrap_or_default();
+            let (grants, every_namespace) = grant_of(&grant, &uids, by_name);
             GitHubInstallation {
                 id: i.id,
                 missing: false,
@@ -545,17 +698,17 @@ async fn listed(
                 account_type: i.account.kind,
                 repository_selection: i.repository_selection,
                 settings_url: i.html_url,
-                namespaces,
+                grants,
                 every_namespace,
             }
         })
         .collect();
-    for (key, grant) in grants {
+    for (key, grant) in granted {
         let Ok(id) = key.parse::<i64>() else { continue };
         if id <= 0 || key != id.to_string() {
             continue;
         }
-        let (namespaces, every_namespace) = grant_of(&grant);
+        let (grants, every_namespace) = grant_of(&grant, &uids, by_name);
         installations.push(GitHubInstallation {
             id,
             missing: true,
@@ -563,7 +716,7 @@ async fn listed(
             account_type: String::new(),
             repository_selection: String::new(),
             settings_url: String::new(),
-            namespaces,
+            grants,
             every_namespace,
         });
     }
@@ -1017,27 +1170,42 @@ async fn grant(
     namespaces: &[String],
 ) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
     let app = credentials(cluster, &state.settings.github.api_url).await?;
+    // Taking an installation from every project writes no UID, so any version reads the result.
+    if !namespaces.is_empty()
+        && let Some(update) = builder_update(cluster).await?
+    {
+        return Err(builder_too_old(&update));
+    }
+    let uids = uids(cluster).await?;
+    let entries = namespaces
+        .iter()
+        .map(|n| {
+            let uid = uids.get(n).ok_or_else(|| project_gone(n))?;
+            Ok(format!("{n}/{uid}"))
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
     let key = id.to_string();
     let grants = find(cluster, &config_maps(), NAMESPACE, GRANTS).await?;
     let mut data = data_of(grants.as_ref());
-    let (old, every) = grant_of(data.get(&key).map_or("", String::as_str));
+    let (old, every) = grant_of(data.get(&key).map_or("", String::as_str), &uids, false);
+    let old: BTreeSet<&str> = old
+        .iter()
+        .filter(|g| g.state.holds())
+        .map(|g| g.namespace.as_str())
+        .collect();
     let mut warnings = Vec::new();
     if every {
         warnings.push(GitHubAppWarning::WasEveryNamespace);
     }
     let chosen: BTreeSet<&str> = namespaces.iter().map(String::as_str).collect();
-    let removed: Vec<&str> = old
-        .iter()
-        .map(String::as_str)
-        .filter(|n| !chosen.contains(n))
-        .collect();
+    let removed: Vec<&str> = old.difference(&chosen).copied().collect();
     if !removed.is_empty() {
         warnings.push(GitHubAppWarning::RemovesNamespaces);
     }
     if namespaces.is_empty() {
         data.remove(&key);
     } else {
-        data.insert(key.clone(), namespaces.join(", "));
+        data.insert(key.clone(), entries.join(", "));
     }
     let mut writes = Vec::new();
     let after = to_json(&config_map(GRANTS, NAMESPACE, None, &data))?;
@@ -1052,8 +1220,7 @@ async fn grant(
         )?);
     }
     // Revoking a grant must still work after uninstall. Leave retained snapshots alone.
-    let removing_only = namespaces.is_empty()
-        || (!removed.is_empty() && namespaces.iter().all(|n| old.contains(n)));
+    let removing_only = namespaces.is_empty() || (!removed.is_empty() && chosen.is_subset(&old));
     let snapshot = if removing_only {
         None
     } else {
@@ -1242,11 +1409,51 @@ mod tests {
     }
 
     #[test]
-    fn a_grant_lists_namespaces_and_every() {
-        assert_eq!(
-            grant_of("shop, blog"),
-            (vec!["blog".to_owned(), "shop".to_owned()], false)
+    fn a_grant_names_a_namespace_by_its_uid() {
+        use GitHubGrantState::{Gone, Granted, Recreated, Unsaved};
+        let uids = BTreeMap::from(
+            [("shop", "u-shop"), ("blog", "u-blog"), ("docs", "u-docs")]
+                .map(|(name, uid)| (name.to_owned(), uid.to_owned())),
         );
-        assert_eq!(grant_of("*"), (Vec::new(), true));
+        let states = |value: &str, by_name: bool| {
+            let (grants, every) = grant_of(value, &uids, by_name);
+            let states: Vec<_> = grants.into_iter().map(|g| (g.namespace, g.state)).collect();
+            (states, every)
+        };
+        let named = |all: &[(&str, GitHubGrantState)]| -> Vec<(String, GitHubGrantState)> {
+            all.iter().map(|(n, s)| ((*n).to_owned(), *s)).collect()
+        };
+        let value = "shop/u-shop, blog docs/u-old,old/u-gone gone";
+        let all = [
+            ("blog", Unsaved),
+            ("docs", Recreated),
+            ("gone", Gone),
+            ("old", Gone),
+            ("shop", Granted),
+        ];
+        assert_eq!(states(value, false), (named(&all), false));
+        assert_eq!(
+            states("blog", true),
+            (named(&[("blog", Granted)]), false),
+            "a Builder that does not read UIDs counts the name"
+        );
+        assert_eq!(
+            states("shop shop/u-shop", false),
+            (named(&[("shop", Granted)]), false)
+        );
+        assert_eq!(states("*", false), (Vec::new(), true));
+    }
+
+    #[test]
+    fn a_builder_before_0_4_0_does_not_read_uids() {
+        for (version, is_older) in [
+            ("0.3.10", true),
+            ("0.4.0-beta.1", false),
+            ("0.4.0", false),
+            ("1.0.0", false),
+            ("not a version", false),
+        ] {
+            assert_eq!(older(version), is_older, "{version}");
+        }
     }
 }

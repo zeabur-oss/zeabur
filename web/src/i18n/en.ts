@@ -4249,6 +4249,8 @@ export const en = {
   "add.githubConnect.ask":
     "To pick GitHub repositories here, ask a cluster admin to connect GitHub to this project.",
   "add.githubConnect.problem": "Couldn't find out from GitHub where the app is installed.",
+  "add.githubConnect.settings":
+    "To pick a repository here, finish a step in the cluster's GitHub setup first.",
   "add.githubConnect.action": "Connect GitHub",
   "add.githubConnect.look": "Check GitHub setup",
   "add.githubGrant": (account: string, project: string) => `Let ${project} use ${account}`,
@@ -5089,6 +5091,17 @@ export const en = {
   "clusterSettings.github.projects": (list: string) => `${list} can use it`,
   "clusterSettings.github.everyProject": "Every project can use it",
   "clusterSettings.github.noProject": "No project can use it yet",
+  "clusterSettings.github.saveOnce": (list: string) =>
+    `Check the list and save once so ${list} can use it`,
+  "clusterSettings.github.unsaved": "Can use it after you save",
+  "clusterSettings.github.recreated":
+    "Deleted and created again. Check it to let it use the account",
+  "clusterSettings.github.gone": "Deleted. It leaves the list when you save",
+  "clusterSettings.github.updateBuilder": "Update Zeabur Builder first",
+  "clusterSettings.github.updateBuilderHint": (needed: string) =>
+    `Choosing projects needs version ${needed} or later`,
+  "clusterSettings.github.updateFirst": "Update Zeabur Builder first",
+  "clusterSettings.github.components": "Open Components",
   "clusterSettings.github.who": (account: string) => `Who can use ${account}`,
   "clusterSettings.github.grantHint":
     "Members of the projects you check can deploy the repositories the App can read on this account",
@@ -5505,6 +5518,14 @@ export const en = {
   "sentence.problem.summary.githubApiUrl": () => "The GitHub App's api-url must be an https URL.",
   "sentence.problem.githubApiUrl.fix": () =>
     "Set api-url in the github-app Secret to the https address of GitHub's API.",
+  "sentence.problem.summary.githubGrantBuilder": (p: P) =>
+    `Choosing projects needs Zeabur Builder ${p.needed ?? ""} or later.`,
+  "sentence.problem.githubGrantBuilder.fix": (p: P) =>
+    `Update Zeabur Builder to ${p.needed ?? ""} or later in Cluster → Components, then save again.`,
+  "sentence.problem.summary.githubGrantGone": (p: P) =>
+    `${p.project ?? ""} doesn't exist or is being deleted.`,
+  "sentence.problem.githubGrantGone.fix": () =>
+    "Open the list again and choose from the projects it shows.",
   "sentence.problem.summary.unavailable": () => "The cluster can't be reached.",
   "sentence.problem.summary.internal": () => "Something went wrong in Zeabur.",
   "sentence.problem.summary.cluster-error": (p: P) =>
