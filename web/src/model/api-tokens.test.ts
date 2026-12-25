@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import {
   expired,
+  projectTokens,
   serverOf,
   sortTokens,
   validAddress,
@@ -24,6 +25,24 @@ describe("expiry", () => {
     expect(expired("2026-11-05T23:59:59Z", now)).toBe(true)
     expect(expired("2026-11-06T00:00:01Z", now)).toBe(false)
     expect(expired(undefined, now)).toBe(false)
+  })
+})
+
+describe("a project's tokens", () => {
+  it("are those with a role in it, with that role", () => {
+    const tokens = [
+      { name: "ci", projects: [{ project: "blog", role: "developer" as const }] },
+      {
+        name: "grafana",
+        projects: [
+          { project: "blog", role: "developer" as const },
+          { project: "shop", role: "viewer" as const },
+        ],
+      },
+    ]
+    expect(projectTokens(tokens, "shop").map(({ token, role }) => [token.name, role])).toEqual([
+      ["grafana", "viewer"],
+    ])
   })
 })
 

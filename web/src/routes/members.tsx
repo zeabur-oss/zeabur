@@ -3,7 +3,6 @@ import UserPlusIcon from "~icons/ph/user-plus"
 
 import type { Schemas } from "@/api/client"
 import type { SetupLink } from "@/api/members"
-import { Ago } from "@/components/bits"
 import { FilterField } from "@/components/filter-field"
 import { GateTip, gateOf, type Gate } from "@/components/gate"
 import { useAccessLines } from "@/components/members/access"
@@ -11,14 +10,13 @@ import { RevokeLink } from "@/components/members/credentials"
 import { LinksUnavailable, ManageDenied } from "@/components/members/dialogs"
 import { InviteDrawer } from "@/components/members/invite"
 import { LinkDrawer, useNewLink } from "@/components/members/link"
-import { MembersFrame, RowAction, RowFrame, RowName } from "@/components/members/page"
+import { LinkExpires, MemberRow } from "@/components/members/member-row"
+import { MembersFrame, NotInstalled, RowFrame } from "@/components/members/page"
 import { PersonDrawer } from "@/components/members/person"
 import { Problem } from "@/components/problem"
 import { RefusedSome, UnreadList, Unusable } from "@/components/refused"
 import { ColumnNames, Entry, FoldedRows, Section, Sheet } from "@/components/section"
-import { StatusDot } from "@/components/status"
-import { useI18n, useT } from "@/i18n"
-import { formatAgo } from "@/lib/format"
+import { useT } from "@/i18n"
 import { listItems, unreadError } from "@/lib/status"
 import {
   filterMembers,
@@ -27,23 +25,14 @@ import {
   memberName,
   membersHaveFilter,
   needLink,
-  pendingInvitations,
-  signInMethods,
   sortMembers,
   strangers,
+  workingLinks,
   type Invitation,
   type Member,
 } from "@/model/members"
 import { Avatar } from "@zeabur-oss/design-system/components/avatar"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 
 type Open =
   | { kind: "invite" }
@@ -84,12 +73,6 @@ export function MembersPage() {
 
 const manageGate = (data: Schemas.MembersView): Gate =>
   gateOf("changeMembers", data.canManage, "cluster")
-
-/** The links that still work, or nothing when they could not be read. */
-const workingLinks = (data: Schemas.MembersView): Invitation[] | undefined => {
-  const links = listItems(data.invitations)
-  return links && pendingInvitations(links, Date.now())
-}
 
 /** What is open over the list. */
 function Opened({
@@ -168,21 +151,6 @@ function MembersBody({
   )
 }
 
-function NotInstalled() {
-  const t = useT()
-  return (
-    <Empty variant="outline">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="empty" />
-        </EmptyMedia>
-        <EmptyTitle>{t("members.notInstalled")}</EmptyTitle>
-        <EmptyDescription>{t("members.notInstalledBody")}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  )
-}
-
 const NEED_LINK_SHOWN = 3
 
 /** People who cannot sign in and have no link to set it up. */
@@ -256,6 +224,7 @@ function MemberList({
   onOpen: (open: Open) => void
 }) {
   const t = useT()
+  const rights = useAccessLines()
   const [query, setQuery] = useState("")
   const shown: Row[] = [
     ...filterMembers(sortMembers(items), query).map((member) => ({ member })),
@@ -288,8 +257,9 @@ function MemberList({
                   "member" in row ? (
                     <MemberRow
                       member={row.member}
+                      rights={rights(row.member)}
                       links={links && linksOf(row.member, links)}
-                      onOpen={onOpen}
+                      onOpen={() => onOpen({ kind: "person", member: row.member })}
                     />
                   ) : (
                     <StrangerRow invitation={row.stranger} />
@@ -301,82 +271,6 @@ function MemberList({
         </Sheet>
       </section>
     </div>
-  )
-}
-
-function MemberRow({
-  member,
-  links,
-  onOpen,
-}: {
-  member: Member
-  links: Invitation[] | undefined
-  onOpen: (open: Open) => void
-}) {
-  const t = useT()
-  const lines = useAccessLines()(member)
-  const name = memberName(member)
-  return (
-    <RowFrame
-      who={
-        <RowName
-          icon={<Avatar size="sm" shape="circle" name={name} />}
-          name={name}
-          note={member.you ? t("members.you") : undefined}
-          sub={name === member.username ? undefined : <span translate="no">{member.username}</span>}
-          onOpen={() => onOpen({ kind: "person", member })}
-        />
-      }
-      rights={lines}
-      state={<SignInState member={member} links={links} />}
-      action={<RowAction>{t(member.canChangeAccess ? "members.edit" : "members.view")}</RowAction>}
-    />
-  )
-}
-
-/** When they last signed in, or why they cannot yet, and what to know about the next time. */
-function SignInState({ member, links }: { member: Member; links: Invitation[] | undefined }) {
-  const t = useT()
-  const ways = signInMethods(member)
-  if (member.disabled) return <span>{t("members.disabled")}</span>
-  if (ways === 0) return <NotSetUp links={links} />
-  return (
-    <>
-      <span>
-        <span className="md:hidden">{t("members.column.lastSignIn")} </span>
-        <Ago iso={member.lastSignInAt} />
-      </span>
-      {ways === 1 ? <span className="type-meta">{t("members.onlyOne")}</span> : null}
-      {links?.map((link) => (
-        <LinkExpires key={link.name} link={link} />
-      ))}
-    </>
-  )
-}
-
-function NotSetUp({ links }: { links: Invitation[] | undefined }) {
-  const t = useT()
-  const none = links?.length === 0
-  return (
-    <span className="flex items-start gap-2">
-      <span className="flex h-5 shrink-0 items-center max-md:h-4">
-        <StatusDot health={none ? "warn" : "idle"} />
-      </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span>{t("members.notSetUp")}</span>
-        {none ? <span className="type-meta">{t("members.noLink")}</span> : null}
-        {links?.map((link) => (
-          <LinkExpires key={link.name} link={link} />
-        ))}
-      </span>
-    </span>
-  )
-}
-
-function LinkExpires({ link }: { link: Invitation }) {
-  const { t, locale } = useI18n()
-  return (
-    <span className="type-meta">{t("members.linkExpires", formatAgo(link.expiresAt, locale))}</span>
   )
 }
 

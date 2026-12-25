@@ -7,6 +7,14 @@ import type { Schemas } from "@/api/client"
 import { membersQuery } from "@/api/members"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@zeabur-oss/design-system/components/empty"
+import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -131,5 +139,21 @@ export function RowAction({ children }: { children: ReactNode }) {
     <span aria-hidden="true" className="type-meta font-medium text-secondary">
       {children}
     </span>
+  )
+}
+
+/** In place of the members, which Zeabur Identity keeps. */
+export function NotInstalled() {
+  const t = useT()
+  return (
+    <Empty variant="outline">
+      <EmptyHeader>
+        <EmptyMedia>
+          <Illustration kind="empty" />
+        </EmptyMedia>
+        <EmptyTitle>{t("members.notInstalled")}</EmptyTitle>
+        <EmptyDescription>{t("members.notInstalledBody")}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   )
 }

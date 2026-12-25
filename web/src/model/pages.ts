@@ -17,6 +17,7 @@ export const clusterPages: Page[] = [
 const pagesByRoute: Record<string, Page[]> = {
   "/members": ["members"],
   "/members/tokens": ["members"],
+  "/projects/$project/settings/members": ["members"],
 }
 
 /** The pages any of which opens `route`; none for a route that is not only for administrators. */

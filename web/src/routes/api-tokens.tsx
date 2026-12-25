@@ -4,15 +4,15 @@ import KeyIcon from "~icons/ph/key"
 import type { Schemas } from "@/api/client"
 import { gateOf, GateTip } from "@/components/gate"
 import { useAccessLines } from "@/components/members/access"
-import { MembersFrame, RowAction, RowFrame, RowName } from "@/components/members/page"
+import { MembersFrame } from "@/components/members/page"
 import { CreateTokenDrawer } from "@/components/members/token-create"
 import { TokenDrawer } from "@/components/members/token-drawer"
-import { TokenExpiry } from "@/components/members/token-parts"
+import { TokenRow } from "@/components/members/token-row"
 import { UnreadList } from "@/components/refused"
 import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { listItems, unreadError } from "@/lib/status"
-import { expired, sortTokens, type ApiToken } from "@/model/api-tokens"
+import { sortTokens, type ApiToken } from "@/model/api-tokens"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 type Open = "new" | ApiToken
@@ -78,6 +78,7 @@ function TokenList({
   onOpen: (token: ApiToken) => void
 }) {
   const t = useT()
+  const rights = useAccessLines()
   const unread = unreadError(data.apiTokens)
   const tokens = sortTokens(listItems(data.apiTokens) ?? [])
   const manage = gateOf("changeApiTokens", data.canManageTokens, "cluster").open
@@ -103,57 +104,18 @@ function TokenList({
               <span>{t("apiTokens.column.expiry")}</span>
             </ColumnNames>
             <FoldedRows items={tokens} limit={TOKENS_SHOWN} keyOf={(token) => token.name}>
-              {(token) => <TokenRow token={token} manage={manage} onOpen={() => onOpen(token)} />}
+              {(token) => (
+                <TokenRow
+                  token={token}
+                  rights={rights({ role: "member", projects: token.projects })}
+                  manage={manage}
+                  onOpen={() => onOpen(token)}
+                />
+              )}
             </FoldedRows>
           </>
         )}
       </Sheet>
     </section>
-  )
-}
-
-function TokenRow({
-  token,
-  manage,
-  onOpen,
-}: {
-  token: ApiToken
-  manage: boolean
-  onOpen: () => void
-}) {
-  const t = useT()
-  const lines = useAccessLines()({ role: "member", projects: token.projects })
-  return (
-    <RowFrame
-      who={
-        <RowName
-          icon={
-            <span className="flex w-7 shrink-0 justify-center text-secondary">
-              <KeyIcon aria-hidden="true" className="size-4" />
-            </span>
-          }
-          name={token.name}
-          sub={token.createdBy ? t("apiTokens.by", token.createdBy) : undefined}
-          onOpen={onOpen}
-        />
-      }
-      rights={lines}
-      state={<TokenExpiry token={token} />}
-      action={
-        manage && expired(token.expiresAt, Date.now()) ? (
-          <Button
-            size="xs"
-            variant="outline"
-            className="relative z-1"
-            aria-label={t("apiTokens.renewTitle", token.name)}
-            onClick={onOpen}
-          >
-            {t("apiTokens.renew")}
-          </Button>
-        ) : (
-          <RowAction>{t(manage ? "members.edit" : "members.view")}</RowAction>
-        )
-      }
-    />
   )
 }

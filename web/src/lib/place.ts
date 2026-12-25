@@ -35,6 +35,7 @@ const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project/create/template/$template": "create",
   "/projects/$project/create/yaml": "objects",
   "/projects/$project/settings": "settings",
+  "/projects/$project/settings/members": "settings",
 }
 
 type Match = ReturnType<typeof useMatches>[number]
