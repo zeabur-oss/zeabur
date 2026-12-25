@@ -1329,14 +1329,11 @@ impl Cluster for MemoryCluster {
                     let _out = process_output.write_all(&out).await;
                     ExitStatus::Exited(0)
                 } else if found {
-                    let mut files = state.lock().map_or_else(
-                        |_| MemoryFiles::default(),
-                        |s| s.files.get(&key).cloned().unwrap_or_default(),
+                    // Under one lock, so that commands at the same time see each other's writes.
+                    let (status, out, err) = state.lock().map_or_else(
+                        |_| (ExitStatus::Exited(1), Vec::new(), Vec::new()),
+                        |mut s| s.files.entry(key).or_default().run(&command, &stdin),
                     );
-                    let (status, out, err) = files.run(&command, &stdin).await;
-                    if let Ok(mut state) = state.lock() {
-                        state.files.insert(key, files);
-                    }
                     let _out = process_output.write_all(&out).await;
                     let _err = process_error.write_all(&err).await;
                     status

@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import type { Page } from "@playwright/test"
 
 import type { ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, openReplicas, test } from "./fixtures.ts"
+import { expect, filesIdle, openReplicas, test } from "./fixtures.ts"
 
 // A replica's files against e2e/manifests/files.yaml, which scripts/e2e-ui.sh applies.
 const namespace = `${process.env.ZEABUR_E2E_NAMESPACE ?? "zeabur-e2e"}-files`
@@ -24,6 +24,7 @@ async function openFiles(page: Page, service: string) {
 }
 
 async function action(page: Page, name: string, does: string) {
+  await filesIdle(page)
   await row(page, name).click({ button: "right" })
   await page.getByRole("menuitem", { name: does, exact: true }).click()
 }
@@ -80,8 +81,10 @@ test("a claim's files are listed, previewed, downloaded, changed and taken back"
     .click()
   await expect(row(page, "--upload me-2.txt")).toBeVisible({ timeout: 30_000 })
 
+  await filesIdle(page)
   await row(page, "--upload me.txt").dragTo(row(page, "reports 2024"))
   await expect(row(page, "--upload me.txt")).toHaveCount(0)
+  await filesIdle(page)
   await panel(page).getByRole("grid", { name: "Files" }).press("ControlOrMeta+z")
   await expect(row(page, "--upload me.txt")).toBeVisible({ timeout: 30_000 })
   await action(page, "--upload me.txt", "Copy")

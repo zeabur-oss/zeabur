@@ -582,11 +582,7 @@ export function FileManager({
           </div>
         )}
       </FilesFrame>
-      <PointMenu
-        opened={menu.opened}
-        onClose={menu.close}
-        focusAfter={() => (pane.naming ? false : box.current)}
-      />
+      <PointMenu opened={menu.opened} onClose={menu.close} focusAfter={() => box.current} />
       {writes.question ? <TakenDialog question={writes.question} /> : null}
       <Asking
         asked={asked}

@@ -162,7 +162,10 @@ export function useItems({
           ),
         ],
         [
-          ...item(RenameIcon, t("files.rename"), can.rename, keys.rename),
+          ...item(RenameIcon, t("files.rename"), can.rename, keys.rename).map((rename) => ({
+            ...rename,
+            takesFocus: true,
+          })),
           ...item(
             DownloadIcon,
             several ? t("files.downloadMany", entries.length) : t("files.download"),
