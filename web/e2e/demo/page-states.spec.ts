@@ -99,8 +99,7 @@ test("a project's page reads again while something moves and stops when it is do
   await page.clock.install()
   let moving = true
   const reads = await countReads(page, "internal-tools", () => ({ inProgress: moving }))
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
   const first = { ...reads }
   await expect(async () => {
     await page.clock.runFor(5_000)
@@ -244,7 +243,7 @@ test("a domain is tried again when the person comes back", async ({ page }) => {
   const url = "https://billing.example.com/"
   const listed = page.getByText(/^billing\.example\.com points to/)
   await page.route(url, (route) => route.abort())
-  await page.goto("/projects/billing")
+  await openWhole(page, "billing")
   await expect(listed).toBeVisible()
 
   await page.route(url, (route) => route.fulfill({ body: "ok" }))

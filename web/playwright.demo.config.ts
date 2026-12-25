@@ -14,6 +14,9 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   globalTimeout: 15 * 60_000,
+  // Four servers and browsers share the runner's four CPUs, so a page's first read can take longer
+  // than the default of 5 seconds.
+  expect: { timeout: 15_000 },
   reporter: process.env.CI ? "list" : "line",
   use: {
     ...devices["Desktop Chrome"],

@@ -4,7 +4,7 @@ import type { LogHistory, Status } from "../../src/api/zeabur.ts"
 import { answer, refuse } from "../api.ts"
 import { comeBack, expect, test } from "../fixtures.ts"
 
-// /logs/history is stubbed for each state but the first: the demo runs without Zeabur Proxy.
+// /logs/history is stubbed for each state.
 const namespace = "lab"
 const service = "talker"
 const pod = "talker-7d9c6b5f4-k8m2p"
@@ -38,7 +38,13 @@ async function openHistory(page: Page) {
   return page.getByRole("tabpanel", { name: "Logs" })
 }
 
-test("without Zeabur Proxy, history says how it is turned on", async ({ page }) => {
+test("without a log store, history says how it is turned on", async ({ page }) => {
+  const missing: Status = {
+    code: 404,
+    reason: "NotFound",
+    message: "VictoriaLogs is not installed",
+  }
+  await stub(page, logHistory({ error: missing }))
   const logs = await openHistory(page)
   await expect(logs).toContainText("Log history isn't turned on")
   await expect(logs).toContainText("install VictoriaLogs")

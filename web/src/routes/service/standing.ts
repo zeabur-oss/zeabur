@@ -51,7 +51,7 @@ export function useStanding(project: string, service: Service, events: Event[]) 
     routes,
     events,
   )
-  const { ofDomains, others, unreached } = useDomainProblems(trace, said.waiting)
+  const { ofDomains, others } = useDomainProblems(trace, said.waiting)
   return {
     rollout: rollout.data,
     trace,
@@ -59,7 +59,5 @@ export function useStanding(project: string, service: Service, events: Event[]) 
     /** What is wrong with the service, worst first; a domain's trouble is shown with the domain. */
     problems: [...(service.diagnoses ?? []), ...others],
     ofDomains,
-    /** The addresses only this browser cannot reach. */
-    unreached,
   }
 }
