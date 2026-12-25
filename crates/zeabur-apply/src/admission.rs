@@ -39,6 +39,13 @@ const WEBHOOK_DENIED: &str = "admission webhook \"";
 /// What a `ValidatingAdmissionPolicy`'s denial starts with, before the policy's name.
 const POLICY_DENIED: &str = "ValidatingAdmissionPolicy '";
 
+/// Whether `message` is the denial of a webhook or of a `ValidatingAdmissionPolicy`, whatever
+/// status it came with. Admission runs once a patch is applied, so its `test` operations held.
+#[must_use]
+pub fn denies(message: &str) -> bool {
+    message.starts_with(WEBHOOK_DENIED) || message.contains(POLICY_DENIED)
+}
+
 /// `problem`, a refused write of `what` in `namespace`, as `quota-exceeded` or `policy-denied`
 /// when admission refused it; otherwise unchanged.
 pub async fn refine(
@@ -54,7 +61,7 @@ pub async fn refine(
         Kind::BadRequest if message.starts_with(WEBHOOK_DENIED) => {
             policy_denied(problem, what, &message)
         }
-        Kind::Invalid if message.contains(POLICY_DENIED) => policy_denied(problem, what, &message),
+        Kind::Invalid if denies(&message) => policy_denied(problem, what, &message),
         Kind::Forbidden => {
             let Some(denied) = &problem.denied else {
                 return problem;

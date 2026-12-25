@@ -5,18 +5,23 @@ use zeabur_core::isolation::PLATFORM_LABEL;
 use zeabur_core::quantity::{bytes, millicores};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
-use zeabur_plan::{ChangeReads, ClusterInputs, Input, NodeCapacity, Plan, PlanRequest, Reads};
+use zeabur_plan::{
+    ChangeReads, ClusterInputs, Input, NodeCapacity, Plan, PlanRequest, Reads, ResumedObject,
+    Target,
+};
 
 use super::plan_problem;
 use crate::error::{ApiError, get_read, read_problem};
 
 /// Plans adopting the namespace, letting it go or the project's details: these read and write
 /// the Namespace only, so the objects in it are not read (a person may be allowed to label a
-/// namespace without reading what is in it). `creating` is a new project's plan.
+/// namespace without reading what is in it). `creating` is a new project's plan, for which the
+/// namespace that the apply of `resume` made, told by its `uid`, counts as not there yet.
 pub(super) async fn compute_namespace(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
+    resume: &[ResumedObject],
     now: &str,
     creating: bool,
 ) -> Result<Plan, ApiError> {
@@ -27,6 +32,7 @@ pub(super) async fn compute_namespace(
         read => read,
     }
     .map_err(|e| read_problem(e, &what, get_read("", "namespaces", None, project)))?
+    .filter(|found| !(creating && made(resume, project, found.metadata.uid.as_deref())))
     .map(serde_json::to_value)
     .transpose()
     .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem(&what)))?;
@@ -56,6 +62,17 @@ pub(super) async fn compute_namespace(
         request,
     )
     .map_err(plan_problem)
+}
+
+/// Whether the apply of `resume` made the namespace `project` that has `uid`.
+fn made(resume: &[ResumedObject], project: &str, uid: Option<&str>) -> bool {
+    uid.is_some()
+        && resume.iter().any(|o| {
+            o.done
+                && !o.deletes
+                && o.target == Target::namespace(project)
+                && o.uid.as_deref() == uid
+        })
 }
 
 /// Whether some namespace carries [`PLATFORM_LABEL`]. A refused or failed read answers `false`:

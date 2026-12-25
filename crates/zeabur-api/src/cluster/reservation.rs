@@ -879,6 +879,6 @@ pub(crate) async fn apply(
     Json(apply): Json<ReservationApply>,
 ) -> Result<axum::http::StatusCode, ApiError> {
     writes::in_scope(&apply.writes, |w| out_of_scope(&name, w))?;
-    writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    writes::apply(&state, &cluster, apply.writes).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
