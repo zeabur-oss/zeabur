@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
+import { comeBack, expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -500,6 +500,7 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   const document = new RegExp(`/api/v1/projects/${namespace}$`)
   await page.route(document, (route) => route.abort())
   await page.clock.fastForward("03:00")
+  await comeBack(page)
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)

@@ -638,16 +638,36 @@ export const en = {
   "projects.view": "View",
   "projects.viewGrid": "Cards",
   "projects.viewList": "List",
-  "projects.failing": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more failing` : `${first} failing`,
-  "projects.notReady": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more not ready` : `${first} not ready`,
-  "projects.rolling": (first: string, n: number) =>
-    n > 1 ? `${first} and ${n - 1} more deploying` : `${first} deploying`,
+  "projects.failing": (n: number, service?: string) =>
+    service
+      ? `${service} has a problem`
+      : n === 1
+        ? "1 service has a problem"
+        : `${n} services have problems`,
+  "projects.notReady": (n: number, service?: string) =>
+    service
+      ? `${service} is not ready`
+      : n === 1
+        ? "1 service is not ready"
+        : `${n} services are not ready`,
+  "projects.rolling": (n: number, service?: string) =>
+    `Deploying ${service ?? plural(n, "service", "services")}`,
+  "projects.running": "Running",
+  "projects.state": "Status",
+  "projects.lastChange": "Last change",
+  "projects.useOf": (what: string, used: string, whole: string, share: string) =>
+    `${what}: ${used} of ${whole}, ${share} of the cluster`,
+  "projects.ofCluster": (share: string) => `${share} of the cluster`,
+  "projects.sort": "Sort by",
+  "projects.order.attention": "Needs attention first",
+  "projects.order.changed": "Latest change first",
+  "projects.order.memory": "Most memory",
+  "projects.order.cpu": "Most CPU",
+  "projects.order.name": "Name",
   "projects.otherAbout":
     "Not projects in Zeabur yet. Turning one into a project does not change what runs in it.",
   "projects.columnName": "Name",
-  "projects.filter": "Filter projects",
+  "projects.filter": "Search projects or domains",
   "projects.noMatch": (query: string) => `No projects match “${query}”.`,
 
   // Project
@@ -672,7 +692,6 @@ export const en = {
   "project.events": "Events",
   "project.noServices": "No services yet",
   "project.ungrouped": "Ungrouped",
-  "project.healthyOf": (healthy: number, total: number) => `${healthy}/${total} healthy`,
   "project.deleting": "Deleting…",
   "deletion.addedLater": "Anything added after you opened this is deleted too.",
   "deletion.services": (n: number) => plural(n, "service", "services"),
@@ -1877,6 +1896,51 @@ export const en = {
   "components.for.w": (n: number) => plural(n, "week", "weeks"),
   "components.for.y": (n: number) => plural(n, "year", "years"),
   "components.view": "View",
+  "crowdsec.works": "Attackers are blocked",
+  "crowdsec.works.why": (n: string) => `CrowdSec has checked ${n} visits since it last started.`,
+  "crowdsec.noVisits": "No visits to check yet",
+  "crowdsec.noVisits.why": "CrowdSec starts checking when someone opens one of your sites.",
+  "crowdsec.notAsked": "Blocking has not started yet",
+  "crowdsec.notAsked.why":
+    "Traefik gets the list of blocked addresses within a minute of starting.",
+  "crowdsec.recording": "Attackers are recorded, not blocked",
+  "crowdsec.recording.why": "Turn on Block attackers in the settings below to turn them away.",
+  "crowdsec.notReading": "New attacks may go unnoticed",
+  "crowdsec.notReading.why":
+    "CrowdSec's agent isn't running on every server that has Traefik, so the visits there go unchecked.",
+  "crowdsec.notBlocking": "Newly blocked addresses still get in",
+  "crowdsec.notBlocking.why": "Traefik isn't set up to ask CrowdSec whom to block.",
+  "crowdsec.notBlocking.since": (ago: string) =>
+    `Traefik last asked CrowdSec whom to block ${ago}. It should ask every minute.`,
+  "crowdsec.noDecisions": "New attackers aren't blocked",
+  "crowdsec.noDecisions.why": "The part of CrowdSec that decides whom to block isn't running.",
+  "crowdsec.unread": "Couldn't check whether CrowdSec works",
+  "crowdsec.unread.why": "CrowdSec didn't answer how many visits it has read.",
+  "crowdsec.blocked": "Blocked now",
+  "crowdsec.none": "No address is blocked right now.",
+  "crowdsec.noMatch": "No blocked address matches.",
+  "crowdsec.search": "Search addresses or reasons",
+  "crowdsec.more": "Only the newest are listed.",
+  "crowdsec.until": (time: string) => `Unblocked ${time}`,
+  "crowdsec.unblock": "Unblock",
+  "crowdsec.allowTitle": (address: string) => `Unblock ${address}`,
+  "crowdsec.allowWhy":
+    "It gets through within a minute, and CrowdSec won't block it for the time you choose.",
+  "crowdsec.allowFor": "Don't block it for",
+  "crowdsec.for.always": "Always",
+  "crowdsec.for.1": "1 day",
+  "crowdsec.for.30": "30 days",
+  "crowdsec.comment": "Note",
+  "crowdsec.commentHint": "Optional. For example, whose address it is.",
+  "crowdsec.allowed": (address: string) => `${address} gets through within a minute`,
+  "crowdsec.attacks": "Latest attacks",
+  "crowdsec.reasonNamed": (words: string, name: string) => `${words} (${name})`,
+  "crowdsec.reason.exploit": "Tried a known vulnerability",
+  "crowdsec.reason.passwords": "Tried many passwords",
+  "crowdsec.reason.attack": "Sent an attack in a request",
+  "crowdsec.reason.probing": "Scanned for pages that don't exist",
+  "crowdsec.reason.tool": "Used a known attack tool",
+  "crowdsec.reason.flood": "Sent too many requests",
   "components.users": "Used by",
   "components.usersUnread": "Couldn't read which services use it.",
   "components.usersUnknown": "Zeabur can't tell which services use it.",
@@ -5901,6 +5965,9 @@ export const en = {
   "sentence.files.configMapReadOnly.fix": () => "Change them in the config file's editor.",
   "sentence.files.secretReadOnly": (p: P) => `These files come from secret ${p.object}.`,
   "sentence.files.secretReadOnly.fix": () => "Change them in the secret's editor.",
+  "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
+  "sentence.crowdsec.failed.fix": () =>
+    "Check that the Pods in the crowdsec project run, then try again.",
   "sentence.databases.exportFailed": (p: P) => `Couldn't start the dump: ${p.detail}`,
   "sentence.databases.exportFailed.fix": () =>
     "Check that the database is running, then try again.",
