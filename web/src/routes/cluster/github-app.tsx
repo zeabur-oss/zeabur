@@ -8,7 +8,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import GithubLogoIcon from "~icons/ph/github-logo"
 import WarningIcon from "~icons/ph/warning"
 
-import { ApiError, type Schemas } from "@/api/client"
+import { isUnread, ApiError, type Schemas } from "@/api/client"
 import {
   conversionPlanQuery,
   gitHubAppQuery,
@@ -608,7 +608,7 @@ export function GitHubAppContinuePage() {
       <Section id="github-app" title={t("githubApp.title")}>
         {expired ? (
           <Expired />
-        ) : form.error ? (
+        ) : isUnread(form) ? (
           <Problem error={form.error} />
         ) : form.data ? (
           <ManifestForm form={form.data} />

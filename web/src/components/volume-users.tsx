@@ -1,7 +1,7 @@
 // What still uses a disk, before a restore over it: each service with a way to stop it.
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { volumeUsersQuery } from "@/api/queries"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -36,11 +36,15 @@ function InUse({
   const t = useT()
   if (read.isPending)
     return <p className="type-body text-secondary">{t("restore.volume.checkingUse")}</p>
-  if (read.error || read.data.errors.length > 0)
+  if (isUnread(read) || read.data.errors.length > 0)
     return (
       <div className="flex flex-col gap-2 type-body text-main">
         {t("restore.volume.useUnread")}
-        {read.error ? <Problem error={read.error} /> : <UnreadKinds errors={read.data.errors} />}
+        {isUnread(read) ? (
+          <Problem error={read.error} />
+        ) : (
+          <UnreadKinds errors={read.data.errors} />
+        )}
       </div>
     )
   return (

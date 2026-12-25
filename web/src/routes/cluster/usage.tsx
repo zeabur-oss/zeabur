@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 
+import { isUnread } from "@/api/client"
 import { clusterUsageQuery, nodesQuery, projectQuery, usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
@@ -87,7 +88,7 @@ export function UsageSection() {
     >
       {usage.isPending ? (
         <LoadingRows label={t("common.loading")} rows={2} />
-      ) : usage.isError ? (
+      ) : isUnread(usage) ? (
         <NotListed error={usage.error} what={t("clusterUsage.whatPods")} resource="pods" />
       ) : (
         <Usage data={usage.data} resource={resource} />
@@ -360,7 +361,7 @@ function Services({ project, resource }: { project: string; resource: Resource }
         <LoadingRows label={t("common.loading")} rows={2} />
       </div>
     )
-  if (read.isError)
+  if (isUnread(read))
     return <p className="pt-3 type-meta text-secondary">{t("clusterUsage.servicesUnreadable")}</p>
   const rows = read.data.services
     .filter(hasUsage)

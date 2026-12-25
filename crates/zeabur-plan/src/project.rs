@@ -215,14 +215,16 @@ impl Planner<'_> {
             operations: Vec::new(),
             deleted: false,
         });
-        if self.input.cluster.platform_namespaces {
-            self.objects.push(Working {
+        match self.input.cluster.platform_namespaces {
+            Some(true) => self.objects.push(Working {
                 target: Target::of::<NetworkPolicy>(PROJECT_POLICY),
                 original: None,
                 current: serde_json::to_value(project_policy(&name)).unwrap_or_default(),
                 operations: Vec::new(),
                 deleted: false,
-            });
+            }),
+            Some(false) => {}
+            None => self.warnings.push(Warning::NetworkPolicyUnknown),
         }
         Ok(())
     }

@@ -743,6 +743,7 @@ export const en = {
     `You do not have permission to view ${plural(n, "more project", "more projects")}.`,
   "projects.notRead": "Could not read",
   "projects.partlyRead": "Could not read all",
+  "projects.domainsNotRead": "Couldn't read its domains",
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
@@ -1059,7 +1060,6 @@ export const en = {
   "builds.deploy": "Deploy newest",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
-  "builds.stale": "Build history could not be refreshed. Showing the last successful read.",
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -2649,6 +2649,8 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Unable to read the nodes: the build limits were not checked against the largest node.",
+  "warn.networkPolicyUnknown":
+    "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} reads config files or secrets: a rollback leaves their contents as they are.`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -3060,7 +3062,8 @@ export const en = {
   "form.probePath": "Path",
   "form.probePort": "Port",
   "form.probeCommand": "Command",
-  "form.probeCommandMissing": "Enter a command.",
+  "form.probeCommand.missing": "Enter a command.",
+  "form.probeCommand.unclosed": "A quotation mark is missing.",
   "form.probePeriod": "Every (s)",
   "form.probeFailures": "Failures",
   "form.probePreset": (port: string) => `HTTP on ${port}`,
@@ -5710,6 +5713,7 @@ export const en = {
   "runsOn.prefer.why": "Otherwise, it uses another server with room",
   "runsOn.data": (server: string) => `Can run only on ${server}`,
   "runsOn.data.why": (server: string) => `Its data is only on ${server}'s disk`,
+  "runsOn.data.unknown": "Couldn't read which server has its data",
   "runsOn.unmatched": "No server matches now",
   "runsOn.unmatched.wait": "New replicas cannot start until a server matches",
   "runsOn.unmatched.other": "Until one does, it uses another server with room",

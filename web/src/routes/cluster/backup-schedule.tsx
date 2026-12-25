@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useId } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { projectsQuery } from "@/api/queries"
 import { ObjectName } from "@/components/backups"
 import { Ago } from "@/components/bits"
@@ -12,6 +12,7 @@ import { BackupTimeField } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
 import { Fact, Facts, Sheet } from "@/components/section"
+import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { type BackupTime, backupTimeOf, newTime } from "@/lib/backup-time"
 import {
@@ -153,6 +154,7 @@ export function ScheduleEditor({
         </RadioGroup>
         {form.scope === "projects" ? (
           <>
+            {isUnread(projects) ? <Problem error={projects.error} /> : null}
             <ul className="max-h-56 divide-y divide-main overflow-y-auto rounded-lg border border-main">
               {choices.map((name) => (
                 <li key={name} className="flex h-10 min-w-0 items-center gap-2.5 px-3">

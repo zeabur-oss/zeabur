@@ -3,13 +3,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { volumeRestoresQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import * as zeabur from "@/api/zeabur"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
-import { UnreadKinds } from "@/components/refused"
+import { UnreadKinds, UnreadList } from "@/components/refused"
 import { Problem } from "@/components/problem"
 import { RestoreForm } from "@/components/restore-form"
 import { HideButton, RestoreRow, RestoreRows, useShownRestores } from "@/components/restore-rows"
@@ -17,6 +17,7 @@ import { useDiskInUse } from "@/components/volume-users"
 import { type Translate, useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { plainAmount } from "@/lib/quantity"
+import { unreadError } from "@/lib/status"
 import { restoredName } from "@/model/database-restore"
 import type { RestoreChoice, RestoreForm as Form } from "@/model/restore-form"
 import { fits } from "@/model/rules"
@@ -82,6 +83,7 @@ export function RestoreVolumeDrawer({
   if (snapshots.length > 0)
     return <VolumeRestore {...props} snapshots={snapshots} onClose={onClose} />
   if (read.isPending) return null
+  const unread = unreadError(read.data)
   return (
     <Drawer
       open
@@ -89,8 +91,10 @@ export function RestoreVolumeDrawer({
       title={t("restore.title", props.service?.name ?? props.claim)}
       closeLabel={t("common.close")}
     >
-      {read.error ? (
+      {isUnread(read) ? (
         <Problem error={read.error} />
+      ) : unread ? (
+        <UnreadList error={unread} />
       ) : (
         <p className="type-body text-secondary">{t("volumeRestore.noSnapshot")}</p>
       )}

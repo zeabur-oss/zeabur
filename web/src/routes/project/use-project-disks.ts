@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 
-import type { Schemas } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas, shownData } from "@/api/client"
 import { databasesQuery, projectQuery, storageQuery, volumesQuery } from "@/api/queries"
 import { refusedAmong } from "@/components/refused"
 import { listItems, unreadError } from "@/lib/status"
@@ -10,7 +10,7 @@ import { projectDisks } from "@/model/project-disks"
 import { missingReason } from "@/model/volume-use"
 import { refusedPlaces } from "@/routes/project/data"
 
-type Read<T> = Pick<UseQueryResult<T>, "data" | "error" | "isError" | "isPending">
+type Read<T> = Pick<UseQueryResult<T>, "data" | "error" | "isLoadingError" | "isPending">
 
 export interface DiskReads {
   /** Without the workloads of databases. */
@@ -25,30 +25,31 @@ export interface DiskReads {
 
 /** The disks of one project or namespace from its reads, and what of them could not be read. */
 export function readDisks({ data, whole, unreadable, databases, storage, volumes }: DiskReads) {
+  const where = shownData(storage)
   const refused = refusedAmong(unreadable, [...refusedPlaces.services, ...refusedPlaces.claims])
   const unread = [
     ...refused,
-    ...(databases.data?.errors ?? []),
-    ...[unreadError(storage.data?.claims)].filter((e) => e !== undefined),
+    ...(shownData(databases)?.errors ?? []),
+    ...[unreadError(where?.claims)].filter((e) => e !== undefined),
   ]
-  const complete = unread.length === 0 && !databases.isError && !storage.isError
+  const complete = unread.length === 0 && !isUnread(databases) && !isUnread(storage)
   const disks = projectDisks({
     project: data,
     whole,
-    storage: storage.data,
-    databases: databases.data?.items ?? [],
+    storage: where,
+    databases: shownData(databases)?.items ?? [],
     usage: listItems(volumes.data?.volumes) ?? [],
     complete,
   })
   const measurable = disks.filter(({ disk }) => !disk.unlimited).map(({ disk }) => disk.fill)
   return {
     disks,
-    storage: storage.data,
+    storage: where,
     pending: databases.isPending || storage.isPending,
     complete,
     /** Why the disks or where they are could not be read. */
-    refusals: [...unread, ...(storage.data?.errors ?? [])],
-    error: storage.error ?? databases.error,
+    refusals: [...unread, ...(where?.errors ?? [])],
+    error: unreadWhy(storage) ?? unreadWhy(databases),
     missing: volumes.data && missingReason(volumes.data.volumes, measurable),
   }
 }
