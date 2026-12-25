@@ -38,6 +38,7 @@ use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
 use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::is_ca_bundle;
@@ -1525,10 +1526,42 @@ async fn finished_backup(
     Ok(())
 }
 
+/// The namespace `source` as it is in `backup`, with only the fields Velero brings back: its
+/// labels, annotations and spec [velero-restore]. Velero leaves a namespace that exists as it is.
+///
+/// [velero-restore]: https://github.com/vmware-tanzu/velero/blob/v1.18.2/pkg/restore/restore.go
+async fn backup_namespace(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    backup: &str,
+    source: &str,
+) -> Result<Namespace, ApiError> {
+    let held = backup_download::namespaces(state, cluster, backup, vec![source.to_owned()]).await?;
+    let found = held.into_iter().next().unwrap_or_default();
+    Ok(Namespace {
+        metadata: ObjectMeta {
+            name: Some(source.to_owned()),
+            labels: found.metadata.labels,
+            annotations: found.metadata.annotations,
+            ..ObjectMeta::default()
+        },
+        spec: found.spec,
+        status: None,
+    })
+}
+
 /// The restore of `source` from `backup`, named `made`, without routes: into the new project
 /// `into` with its CronJobs paused while `source` exists, else under its own name. The backup
 /// must have finished.
+///
+/// Both create the namespace first, so Kubernetes refuses the apply when someone made one of that
+/// name meanwhile, and Velero writes into no project of theirs.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one per part of the request and of the plan"
+)]
 async fn restore_writes(
+    state: &AppState,
     cluster: &dyn Cluster,
     namespace: &str,
     backup: &str,
@@ -1543,7 +1576,16 @@ async fn restore_writes(
     let mut writes = Vec::new();
     let mut owned = None;
     let into = match &original {
-        None => None,
+        None => {
+            let made = backup_namespace(state, cluster, backup, source).await?;
+            writes.push(create(
+                &ResourceRef::of::<Namespace>(),
+                "",
+                source,
+                value(&made)?,
+            ));
+            None
+        }
         Some(original) => {
             let into = into.map_or("", str::trim);
             if let Some(problem) = v::new_namespace_problem(source, into) {
@@ -1905,6 +1947,7 @@ async fn compute(
             into,
         } => {
             restore_writes(
+                state,
                 cluster,
                 namespace,
                 backup,
@@ -2121,7 +2164,8 @@ fn out_of_scope(
                 ))
     } else if target.is("", "namespaces") {
         creates
-            && matches!(request, BackupsPlanRequest::Restore { into: Some(into), .. } if into.trim() == target.name)
+            && matches!(request, BackupsPlanRequest::Restore { namespace: source, into, .. }
+                if target.name == *source || into.as_deref().map(str::trim) == Some(&target.name))
     } else {
         routes().iter().any(|r| target.is(&r.group, &r.resource))
             && matches!(request, BackupsPlanRequest::MoveDomains { from, to }

@@ -12,8 +12,10 @@
 //! their data under `/var/lib/postgresql`, earlier majors under `/var/lib/postgresql/data`. An
 //! image from another publisher (`bitnami/postgresql`) keeps its data elsewhere and is not judged.
 //!
+//! The gap has no plan. A new disk starts empty and mounting it replaces the pod, so the change
+//! would lose the data it is meant to keep: a person exports the data first and imports it after.
 //! A StatefulSet's `volumeClaimTemplates` cannot change after it is created [k8s-sts-limitations],
-//! so its gap has no plan: a person saves the data and creates the service again.
+//! so there the person also creates the service again.
 //!
 //! A directory counts as kept when a persistent mount is at it, above it or below it: a mount
 //! below it may not hold all of it, but saying "nothing is kept" then would be wrong.
@@ -33,10 +35,10 @@
 use zeabur_graph::{OwnerGraph, created_by_claim_template};
 use zeabur_model::{
     Citation, Container, Fix, Gap, GapRule, Message, MountCategory, Project, ResourceKind, Service,
-    Severity, VolumeValues, WorkloadKind, WorkloadRef, starting,
+    Severity, WorkloadKind, WorkloadRef,
 };
 
-use crate::rules::{Input, Rule, workload_of};
+use crate::rules::{Input, Rule};
 
 /// Where an official image keeps its data, by repository; `None` for an image this rule does
 /// not know.
@@ -105,14 +107,15 @@ fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
     }
 }
 
-/// A new disk at `directory`. `None` when a volume is mounted there already: a person must
-/// replace it, as only they know whether its data matters.
-fn new_disk(container: &Container, directory: &str) -> Option<VolumeValues> {
-    (!container.mounts.iter().any(|m| m.mount_path == directory)).then(|| VolumeValues {
-        container: container.name.clone(),
-        mount_path: directory.to_owned(),
-        size: starting::DISK.to_owned(),
-    })
+/// The data directory of `image`, an official database image, when none of `mounts` holds it. The
+/// data is then in the container's own filesystem and goes with the container.
+#[must_use]
+pub fn data_in_container<'a>(
+    image: &str,
+    mut mounts: impl Iterator<Item = &'a str>,
+) -> Option<&'static str> {
+    let (_, directory) = data_directory(image)?;
+    (!mounts.any(|path| overlaps(path, directory))).then_some(directory)
 }
 
 /// A database whose data directory is on no persistent volume; see the module documentation.
@@ -150,16 +153,12 @@ impl Rule for EphemeralData {
                 if kept == Some(MountCategory::Persistent) {
                     continue;
                 }
-                let (variant, fix) = if service.workload.kind == WorkloadKind::StatefulSet {
-                    ("statefulSet", Fix::Manual)
+                let variant = if service.workload.kind == WorkloadKind::StatefulSet {
+                    "statefulSet"
+                } else if kept.is_some() {
+                    "ephemeral"
                 } else {
-                    (
-                        if kept.is_some() { "ephemeral" } else { "none" },
-                        Fix::AddVolume {
-                            workload: workload_of(service),
-                            values: new_disk(container, directory),
-                        },
-                    )
+                    "none"
                 };
                 gaps.push(Gap {
                     rule: self.id(),
@@ -174,7 +173,7 @@ impl Rule for EphemeralData {
                         .with("container", &container.name)
                         .with("software", software)
                         .with("path", directory),
-                    fix,
+                    fix: Fix::Manual,
                     citations: self.citations(),
                 });
             }
@@ -343,7 +342,6 @@ fn claims_at<'a>(
 
 #[cfg(test)]
 mod tests {
-    use zeabur_model::WorkloadRef;
 
     use super::*;
 
@@ -398,33 +396,18 @@ mod tests {
     }
 
     #[test]
-    fn a_database_on_the_pod_alone_is_a_warning_with_an_add_volume_fix() {
+    fn a_database_on_the_pod_alone_is_a_warning_and_a_person_moves_the_data() {
         let none = gaps(&serde_json::json!([]), &serde_json::json!([]));
         assert_eq!(none.len(), 1);
         assert_eq!(none[0].severity, Severity::Warning);
         assert_eq!(none[0].message.key, "gap.ephemeralData.none");
-        let add = |values| Fix::AddVolume {
-            workload: WorkloadRef {
-                kind: WorkloadKind::Deployment,
-                name: "db".to_owned(),
-            },
-            values,
-        };
-        assert_eq!(
-            none[0].fix,
-            add(Some(VolumeValues {
-                container: "postgres".to_owned(),
-                mount_path: "/var/lib/postgresql/data".to_owned(),
-                size: "1Gi".to_owned(),
-            }))
-        );
-        // A temporary volume there: a person replaces it, so the fix sets no values.
+        assert_eq!(none[0].fix, Fix::Manual);
         let scratch = gaps(
             &serde_json::json!([{"name": "data", "emptyDir": {}}]),
             &serde_json::json!([{"name": "data", "mountPath": "/var/lib/postgresql/data"}]),
         );
         assert_eq!(scratch[0].message.key, "gap.ephemeralData.ephemeral");
-        assert_eq!(scratch[0].fix, add(None));
+        assert_eq!(scratch[0].fix, Fix::Manual);
         let kept = gaps(
             &serde_json::json!([{"name": "data",
                 "persistentVolumeClaim": {"claimName": "db-data"}}]),

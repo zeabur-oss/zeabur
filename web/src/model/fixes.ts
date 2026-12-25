@@ -36,17 +36,6 @@ export function fixPlan({ fix }: Gap, project: Project, t: Translate): PlanAsk |
         ],
       }
     }
-    case "addVolume": {
-      if (!fix.values) return undefined
-      const { container, mountPath, size } = fix.values
-      return {
-        title: t("fix.addVolume", container, mountPath),
-        changes: [
-          { op: "addVolume", workload: fix.workload, container, volume: { mountPath, size } },
-        ],
-        service: fix.workload,
-      }
-    }
     case "allowConnection": {
       const from = project.services.find((s) => s.id === fix.from)
       const to = project.services.find((s) => s.id === fix.to)
@@ -95,7 +84,6 @@ export function fixLink({ fix }: Gap, project: Project): FixForm | undefined {
       return page(fix.workload, "compute")
     case "addReadinessCheck":
       return page(fix.workload, "health-checks")
-    case "addVolume":
     case "seeVolumeHealth":
       return page(fix.workload, "storage")
     case "backUpDatabase":

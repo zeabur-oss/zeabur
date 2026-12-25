@@ -223,10 +223,6 @@ function useDetail() {
         return resources(fix.values, asksMemory)
       case "addReadinessCheck":
         return fix.values ? t("gap.port", fix.values.port) : ""
-      case "addVolume":
-        return fix.values
-          ? t("gap.disk", fix.values.mountPath, amount(fix.values.size, "bytes"))
-          : ""
       default:
         return ""
     }

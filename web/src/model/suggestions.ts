@@ -82,7 +82,7 @@ export interface Setting {
   container?: string
 }
 
-type SetType = "setResources" | "addReadinessCheck" | "addVolume"
+type SetType = "setResources" | "addReadinessCheck"
 
 /** What the button of a row does. */
 export type Step =
@@ -97,11 +97,7 @@ export type Step =
   /** A person decides: what was found, with the ways to change it. */
   | { as: "look" }
 
-const setTypes: readonly string[] = [
-  "setResources",
-  "addReadinessCheck",
-  "addVolume",
-] satisfies SetType[]
+const setTypes: readonly string[] = ["setResources", "addReadinessCheck"] satisfies SetType[]
 const backupTypes: readonly string[] = [
   "backUpDatabase",
   "backUpVolume",

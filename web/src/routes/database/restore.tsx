@@ -170,6 +170,17 @@ function CopyRow(props: CopyProps) {
         <OpenDatabase {...props} />
       </RestoreRow>
     )
+  if (stage !== "restored")
+    return (
+      <RestoreRow
+        tone="warn"
+        title={t("restore.db.unknown", copy.name)}
+        sub={[t("restore.db.unknownHint")]}
+      >
+        <HideButton onHide={onHide} />
+        <OpenDatabase {...props} />
+      </RestoreRow>
+    )
   return <FinishedCopy {...props} />
 }
 
@@ -334,7 +345,7 @@ function Kin({
     })
   const status = readerStatus(t, here, otherName, changes.length, services)
   const point =
-    here.status.word === "ready" && changes.length > 0 ? (
+    here.status.word === "ready" && here.restored?.stage === "restored" && changes.length > 0 ? (
       <GateTip gate={gate}>
         <Button variant="secondary" size="sm" onClick={plan}>
           {t("db.restored.point")}
@@ -367,7 +378,9 @@ function readerStatus(
   readers: number,
   services: string[],
 ) {
-  if (here.status.word !== "ready") return t("db.restored.waiting", here.name)
+  if (here.restored?.stage === "unknown") return t("restore.db.unknown", here.name)
+  if (here.status.word !== "ready" || here.restored?.stage !== "restored")
+    return t("db.restored.waiting", here.name)
   if (readers === 0) return t("db.restored.noReaders", otherName)
   return t("db.restored.readers", otherName, t("common.list", services))
 }

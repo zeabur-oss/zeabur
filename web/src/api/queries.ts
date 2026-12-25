@@ -242,6 +242,16 @@ export const volumeRestoresQuery = (project: string, claim: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** Read only while the form of a restore over the disk is open. */
+export const volumeUsersQuery = (project: string, claim: string) =>
+  queryOptions({
+    queryKey: ["project", project, "volume-users", claim],
+    queryFn: async ({ signal }) => await zeabur.getVolumeUsers(project, claim, { signal }),
+    staleTime: 0,
+    refetchInterval: POLL,
+    refetchIntervalInBackground: false,
+  })
+
 export const debugQuery = (project: string, pod: string, container: string | undefined) =>
   queryOptions({
     queryKey: ["project", project, "debug", pod, container],

@@ -19,7 +19,9 @@ mod trace;
 pub use diagnose::{
     Namespace, Owner, RECENT, diagnose, failed_job_owners, missing_claim, refused_port, shortage,
 };
-pub use durability::{EphemeralData, OPERATORS, Operator, databases_without_operator};
+pub use durability::{
+    EphemeralData, OPERATORS, Operator, data_in_container, databases_without_operator,
+};
 pub use event::Event;
 pub use problem::{
     Component, ComponentKind, NodeState, Reach, components, has_problems, node_problem,
