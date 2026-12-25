@@ -8,7 +8,14 @@ test("a deleted project is restored from its row, without naming a backup", asyn
   const form = page.getByRole("dialog", { name: "Restore wiki" })
   await expect(form).toContainText("under its own name")
   await form.getByRole("button", { name: "Start restore" }).click()
-  await expect(page.getByRole("dialog")).toContainText("wiki")
+
+  const plan = page.getByRole("dialog", { name: "Restore wiki from backup" })
+  await plan.getByRole("button", { name: "Start restore" }).click()
+  await expect(plan).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole("region", { name: "Restore", exact: true })).toContainText(
+    "Restoring wiki",
+  )
 })
 
 test("the restore form names the data that will not come back", async ({ page }) => {

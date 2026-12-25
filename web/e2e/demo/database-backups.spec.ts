@@ -88,3 +88,40 @@ test("each engine offers only what its operator can do", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Restore mysql" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Any time" })).toHaveCount(0)
 })
+
+test("after a possible gap in the log only the backups are left, until the next one", async ({
+  page,
+}) => {
+  const standing: Partial<Schemas.DatabaseBackupStanding> = {
+    anyTimeFrom: null,
+    archiveBreak: { reason: "primaryChanged", at: "2026-10-26T08:00:00Z" },
+  }
+  await page.route("**/api/v1/projects/lab/databases", async (route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as Schemas.ProjectDatabases
+    const items = list.items.map((db): Schemas.Database => {
+      const { backups } = db
+      return db.name === "pg"
+        ? { ...db, backups: { ...backups, standing: { ...backups.standing, ...standing } } }
+        : db
+    })
+    await route.fulfill({ response, json: { ...list, items } })
+  })
+  await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
+  const restore = backups(page).getByRole("button", { name: "Restore", exact: true })
+  const form = page.getByRole("dialog", { name: "Restore pg" })
+  await restore.click()
+  await expect(form).toContainText("The database moved to another replica")
+  await expect(form.getByRole("button", { name: "Any time" })).toHaveCount(0)
+  await expect(form.getByRole("button", { name: "Start restore" })).toBeEnabled()
+
+  standing.anyTimeFrom = "2026-10-26T08:30:00Z"
+  await page.reload()
+  await restore.click()
+  await form.getByRole("textbox", { name: "Restore to when" }).fill("2026-10-26T01:00:05")
+  await expect(form).toContainText("Choose a time from")
+  await expect(form).toContainText("The database moved to another replica")
+  await expect(form.getByRole("button", { name: "Start restore" })).toBeDisabled()
+  await form.getByRole("button", { name: "A backup", exact: true }).click()
+  await expect(form.getByRole("button", { name: "Start restore" })).toBeEnabled()
+})
