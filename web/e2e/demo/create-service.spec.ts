@@ -341,6 +341,7 @@ test("without a default storage class, an object store asks for one before it is
   await storageClass.click()
   await page.getByRole("option", { name: /local-path/ }).click()
   await expect(main(page)).not.toContainText("the disk stays pending")
+  await expect(storageClass).toContainText("local-path")
   await deploy(page, "Create")
   await expect(page.getByRole("heading", { level: 1, name: "media" })).toBeVisible()
 })

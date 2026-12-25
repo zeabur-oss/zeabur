@@ -9,7 +9,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 
-/** "More settings", or `label`, open while one of its fields is `refused`. */
+/** "More settings", or `label`. It opens when one of its fields is `refused`, and stays open. */
 export function FoldedFields({
   label,
   refused,
@@ -23,9 +23,10 @@ export function FoldedFields({
   children: ReactNode
 }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(refused)
+  if (refused && !open) setOpen(true)
   return (
-    <Collapsible open={open || refused} onOpenChange={setOpen}>
+    <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger variant="disclosure">
         <CaretRightIcon aria-hidden="true" />
         {label ?? t("add.more")}
