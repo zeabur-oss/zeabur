@@ -213,18 +213,18 @@ pub(crate) async fn get(
 
 async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, ApiError> {
     let classes = match cluster.list::<StorageClass>(None).await {
-        Ok(list) => {
-            let mut classes: Vec<StorageClassView> = list.iter().map(view).collect();
-            classes.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.cmp(&b.name)));
-            Listed::Items(classes)
-        }
+        Ok(list) => Listed::Items(default_first(list.iter().map(view).collect())),
         Err(error) => Listed::Error(refused(error, list_of::<StorageClass>(None))?),
     };
     let mut errors = Vec::new();
     let claims = match cluster.list::<PersistentVolumeClaim>(Some(project)).await {
         Ok(list) => {
+            let known = match &classes {
+                Listed::Items(classes) => classes.as_slice(),
+                Listed::Error(_) => &[],
+            };
             let mut claims: Vec<ClaimStorage> =
-                list.iter().map(|c| claim(project, c, &classes)).collect();
+                list.iter().map(|c| claim(project, c, known)).collect();
             claims.sort_by(|a, b| a.claim.cmp(&b.claim));
             errors.extend(place(cluster, &mut claims).await?);
             errors.extend(mounts(cluster, project, &mut claims).await?);
@@ -369,6 +369,12 @@ fn refused(error: zeabur_kube::ClusterError, request: Denied) -> Result<Status, 
         .map_err(|e| ApiError::from(e.into_problem(&what)))
 }
 
+/// `classes`, the default first, then by name.
+pub(crate) fn default_first(mut classes: Vec<StorageClassView>) -> Vec<StorageClassView> {
+    classes.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.cmp(&b.name)));
+    classes
+}
+
 /// Whether `class` is the cluster's default.
 pub(crate) fn is_default(class: &StorageClass) -> bool {
     class
@@ -379,7 +385,7 @@ pub(crate) fn is_default(class: &StorageClass) -> bool {
         .is_some_and(|v| v == "true")
 }
 
-fn view(class: &StorageClass) -> StorageClassView {
+pub(crate) fn view(class: &StorageClass) -> StorageClassView {
     let name = class.metadata.name.clone().unwrap_or_default();
     StorageClassView {
         origin: ObjectReference::complete("storage.k8s.io/v1", "StorageClass", None, &name),
@@ -397,10 +403,11 @@ fn view(class: &StorageClass) -> StorageClassView {
     }
 }
 
-fn claim(
+/// `claim`, before its PersistentVolume and its Pods are read, with the `classes` that could be.
+pub(crate) fn claim(
     project: &str,
     claim: &PersistentVolumeClaim,
-    classes: &Listed<StorageClassView>,
+    classes: &[StorageClassView],
 ) -> ClaimStorage {
     let name = claim.metadata.name.clone().unwrap_or_default();
     let spec = claim.spec.as_ref();
@@ -412,9 +419,6 @@ fn claim(
         .and_then(|a| a.get(PROVISIONER))
         .map(|provisioner| ignores_size(provisioner))
         .or_else(|| {
-            let Listed::Items(classes) = classes else {
-                return None;
-            };
             let class = classes
                 .iter()
                 .find(|c| Some(&c.name) == storage_class.as_ref())?;
@@ -447,7 +451,7 @@ fn claim(
 
 /// Whether a PersistentVolume is pinned by a required node affinity, and the node, when its only
 /// term names one by hostname.
-fn placement(volume: &PersistentVolume) -> (bool, Option<String>) {
+pub(crate) fn placement(volume: &PersistentVolume) -> (bool, Option<String>) {
     let terms = volume
         .spec
         .as_ref()

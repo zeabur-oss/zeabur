@@ -1,4 +1,5 @@
-//! Cluster-wide reads for the cluster pages: nodes, every pod (slim), claim and event.
+//! Cluster-wide reads for the cluster pages: nodes, every pod (slim) and event, and any list whose
+//! objects are reduced as they arrive ([`list_each`]).
 //!
 //! # Pods are read in pages and decoded slim
 //!
@@ -23,13 +24,14 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::{DynamicObject, ListParams};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::tolerations::toleration_lists;
 
 use crate::objects::{ResourceRef, absent_or_not_installed};
 use crate::port::{
-    ClaimName, ClusterClaims, ClusterError, ClusterEvents, ClusterPod, ClusterPods,
-    ClusterWorkload, ClusterWorkloads, ContainerResources, PodWorkload,
+    ClusterError, ClusterEvents, ClusterPod, ClusterPods, ClusterWorkload, ClusterWorkloads,
+    ContainerResources, EachObject, PodWorkload,
 };
 
 /// The annotation the kubelet puts on a static pod's mirror pod.
@@ -73,7 +75,7 @@ async fn paged_as<T: DeserializeOwned, K>(
     fields: Option<&str>,
     limit: usize,
     deadline: std::time::Duration,
-    keep: impl Fn(T) -> K,
+    mut keep: impl FnMut(T) -> K,
 ) -> Result<(Vec<K>, bool), ClusterError> {
     let request = kube::core::Request::new(path);
     let mut items = Vec::new();
@@ -91,7 +93,7 @@ async fn paged_as<T: DeserializeOwned, K>(
             .map_err(|e| ClusterError::Transport(e.to_string()))?;
         let page: Page<T> =
             crate::adapter::within(deadline, async { Ok(client.request(http).await?) }).await?;
-        items.extend(page.items.into_iter().map(&keep));
+        items.extend(page.items.into_iter().map(&mut keep));
         next = page.metadata.next.filter(|t| !t.is_empty());
         // A page can hold more than the limit (pages are `PAGE` long), so cut it here too.
         if items.len() > limit {
@@ -384,32 +386,40 @@ pub(crate) async fn cluster_workloads(
     }
 }
 
-pub(crate) async fn cluster_claims(
+/// Gives each object of `resource` to `each`; see [`crate::Cluster::list_each`].
+pub(crate) async fn list_each(
     client: &kube::Client,
+    resource: &ResourceRef,
+    namespace: Option<&str>,
     limit: usize,
     deadline: std::time::Duration,
-) -> Result<ClusterClaims, ClusterError> {
-    // Only the names are kept; the rest of each claim is skipped by the decoder.
-    #[derive(Deserialize)]
-    struct Claim {
-        metadata: RawMeta,
+    each: &mut EachObject<'_>,
+) -> Result<Option<bool>, ClusterError> {
+    if resource.is_secret() {
+        return Err(ClusterError::Decode(
+            "Secrets are read with their values hidden".to_owned(),
+        ));
     }
-    let (claims, truncated) = paged::<Claim>(
+    let path = crate::objects::list_path(client, resource, namespace);
+    let mut failed = None;
+    let read = paged_as(
         client,
-        "/api/v1/persistentvolumeclaims",
+        &path,
         None,
         limit,
         deadline,
+        |object: Box<RawValue>| {
+            if failed.is_none() {
+                failed = each(&object).err();
+            }
+        },
     )
-    .await?;
-    let claims = claims
-        .into_iter()
-        .map(|claim| ClaimName {
-            namespace: claim.metadata.namespace,
-            name: claim.metadata.name,
-        })
-        .collect();
-    Ok(ClusterClaims { claims, truncated })
+    .await;
+    match (read, failed) {
+        (_, Some(error)) => Err(error),
+        (Ok((_, truncated)), None) => Ok(Some(truncated)),
+        (Err(error), None) => absent_or_not_installed(client, resource, error).await,
+    }
 }
 
 pub(crate) async fn cluster_events(

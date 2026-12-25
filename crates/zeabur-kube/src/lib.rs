@@ -73,11 +73,11 @@ pub use kube::api::DynamicObject;
 pub use logs::unavailable_log;
 pub use objects::{AccessRule, AccessRules, ResourceRef, ServedResource};
 pub use port::{
-    Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterExt, ClusterPod,
-    ClusterPods, ClusterWorkload, ClusterWorkloads, ContainerResources, ExecRequest, ExecSession,
+    Answer, Cluster, ClusterError, ClusterEvents, ClusterExt, ClusterPod, ClusterPods,
+    ClusterWorkload, ClusterWorkloads, ContainerResources, EachObject, ExecRequest, ExecSession,
     ExecStream, ExitStatus, FIELD_MANAGER, GatewayRef, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, ObjectTarget, PodWorkload, Preconditions, RawList, Resize,
-    SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    NamespaceObjects, ObjectStates, ObjectTarget, PodWorkload, Preconditions, RawList, Reduced,
+    Resize, SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
     read_error,
 };
 use secrecy::{ExposeSecret as _, SecretString};
@@ -1042,6 +1042,54 @@ contexts:
         assert!(
             started.elapsed() > DEADLINE,
             "the whole list fits in one deadline"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reduced_list_follows_its_pages_and_stops_at_the_limit() {
+        use crate::port::ClusterExt as _;
+        #[derive(serde::Deserialize)]
+        struct Named {
+            metadata: k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta,
+        }
+        let server = tower::service_fn(|request: http::Request<kube::client::Body>| async move {
+            assert_eq!(request.uri().path(), "/apis/keda.sh/v1alpha1/scaledjobs");
+            let last = request
+                .uri()
+                .query()
+                .is_some_and(|q| q.contains("continue=b"));
+            let (next, names) = if last {
+                ("", ["c", "d"])
+            } else {
+                ("b", ["a", "b"])
+            };
+            let items = names.map(|name| serde_json::json!({"metadata": {"name": name}}));
+            let page = serde_json::json!({"metadata": {"continue": next}, "items": items});
+            Ok::<_, std::convert::Infallible>(http::Response::new(kube::client::Body::from(
+                page.to_string().into_bytes(),
+            )))
+        });
+        let client = UserClient {
+            client: kube::Client::new(server, "default"),
+            name: None,
+            deadline: DEADLINE,
+        };
+        let jobs = ResourceRef::new("keda.sh", "v1alpha1", "scaledjobs", "ScaledJob");
+        let read = async |limit| {
+            let read = client
+                .list_reduced(&jobs, None, limit, |job: Named| job.metadata.name.unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            (read.items, read.truncated)
+        };
+        assert_eq!(
+            read(10).await,
+            (["a", "b", "c", "d"].map(str::to_owned).to_vec(), false)
+        );
+        assert_eq!(
+            read(3).await,
+            (["a", "b", "c"].map(str::to_owned).to_vec(), true)
         );
     }
 

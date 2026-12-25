@@ -113,44 +113,86 @@ pub struct Volume {
     reason = "takes the generic lists (`crate::Reading::Objects`)"
 )]
 pub fn volumes(volumes: &[DynamicObject], replicas: &[DynamicObject]) -> Vec<Volume> {
-    let mut found: Vec<Volume> = volumes.iter().map(volume).collect();
-    for object in replicas {
-        let Some(owner) = object
-            .metadata
-            .labels
-            .as_ref()
-            .and_then(|labels| labels.get(VOLUME_LABEL))
-            .and_then(|name| found.iter_mut().find(|v| &v.name == name))
+    with_replicas(
+        volumes.iter().map(volume).collect(),
+        replicas.iter().filter_map(replica),
+    )
+}
+
+/// `volumes` by name, each with its healthy copies among `replicas`.
+#[must_use]
+pub fn with_replicas(
+    mut volumes: Vec<Volume>,
+    replicas: impl IntoIterator<Item = VolumeReplica>,
+) -> Vec<Volume> {
+    volumes.sort_by(|a, b| a.name.cmp(&b.name));
+    for replica in replicas {
+        let Some(owner) = volumes
+            .binary_search_by(|v| v.name.cmp(&replica.volume))
+            .ok()
+            .and_then(|at| volumes.get_mut(at))
         else {
             continue;
         };
-        match try_parsed::<crd::Replica>(object) {
-            Ok(replica) if healthy(&replica) => {
+        match replica.healthy {
+            Ok(true) => {
                 owner.ready_replicas += 1;
-                owner
-                    .nodes
-                    .extend(crate::filled(replica.spec.node_id.as_ref()));
+                owner.nodes.extend(replica.node);
             }
-            Ok(_) => {}
+            Ok(false) => {}
             Err(error) => {
                 owner.robustness = Robustness::Unknown;
-                owner.errors.push(error.status());
+                owner.errors.push(error);
             }
         }
     }
-    for volume in &mut found {
+    for volume in &mut volumes {
         volume.nodes.sort();
         volume.nodes.dedup();
     }
-    found.sort_by(|a, b| a.name.cmp(&b.name));
-    found
+    volumes
 }
 
+/// One copy of a Longhorn volume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VolumeReplica {
+    /// The volume it is a copy of.
+    volume: String,
+    /// The node that holds it.
+    node: Option<String>,
+    /// Whether Longhorn counts it as healthy, or why it does not read.
+    healthy: Result<bool, Status>,
+}
+
+/// The copy `object`, a Longhorn `Replica`, is; `None` when it names no volume.
+#[must_use]
 #[expect(
     clippy::disallowed_types,
     reason = "takes an object of the generic list and reads it as its kind"
 )]
-fn volume(object: &DynamicObject) -> Volume {
+pub fn replica(object: &DynamicObject) -> Option<VolumeReplica> {
+    let volume = object.metadata.labels.as_ref()?.get(VOLUME_LABEL)?.clone();
+    let (node, healthy) = match try_parsed::<crd::Replica>(object) {
+        Ok(replica) => (
+            crate::filled(replica.spec.node_id.as_ref()),
+            Ok(healthy(&replica)),
+        ),
+        Err(error) => (None, Err(error.status())),
+    };
+    Some(VolumeReplica {
+        volume,
+        node,
+        healthy,
+    })
+}
+
+/// The Longhorn `Volume` `object`, before its copies are counted.
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list and reads it as its kind"
+)]
+pub fn volume(object: &DynamicObject) -> Volume {
     let name = object.metadata.name.clone().unwrap_or_default();
     let origin = ObjectReference::complete(
         &VOLUMES.resource().api_version(),
@@ -190,7 +232,8 @@ fn healthy(replica: &crd::Replica) -> bool {
 
 /// The Longhorn volume handle of `volume`, a PersistentVolume; `None` when another driver
 /// provides it.
-fn handle(volume: &PersistentVolume) -> Option<&str> {
+#[must_use]
+pub fn handle(volume: &PersistentVolume) -> Option<&str> {
     let csi = volume.spec.as_ref()?.csi.as_ref()?;
     (csi.driver == DRIVER).then_some(csi.volume_handle.as_str())
 }

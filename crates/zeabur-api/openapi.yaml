@@ -383,25 +383,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/claims:
-    get:
-      tags:
-      - cluster
-      summary: |-
-        The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
-        all namespaces, else namespace by namespace; what is refused is named in `errors`.
-      operationId: listClusterClaims
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClusterClaimList"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/components/crowdsec/allow:
     post:
       tags:
@@ -622,6 +603,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/ConfigReloadView"
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/disks:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        Every disk of the cluster, read as you. The answer has no rows when you may not list the claims
+        of every namespace, and names in `errors` what else could not be read.
+      operationId: listClusterDisks
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterDisks"
+        "403":
           content:
             application/problem+json:
               schema:
@@ -11594,39 +11594,6 @@ components:
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
-    ClusterClaimList:
-      type: object
-      description: The claims of the cluster.
-      required:
-      - id
-      - items
-      - components
-      - partial
-      - errors
-      properties:
-        components:
-          type: array
-          items:
-            type: string
-          description: |-
-            Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
-            catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: What could not be read.
-        id:
-          type: string
-          description: "`cluster/claims`."
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ObjectReference"
-          description: Each claim, by namespace and name.
-        partial:
-          type: boolean
-          description: "The list stopped at 5,000 claims: there are more."
     ClusterCoverage:
       oneOf:
       - type: object
@@ -11676,6 +11643,101 @@ components:
             enum:
             - last
       description: What the cluster's Velero backups do for one project.
+    ClusterDisk:
+      type: object
+      description: One disk.
+      required:
+      - namespace
+      - project
+      - usedBy
+      - claims
+      - storage
+      - usage
+      properties:
+        claims:
+          type: array
+          items:
+            type: string
+          description: "The names of its claims: one, or one for each replica of a StatefulSet."
+        namespace:
+          type: string
+          description: Its namespace.
+        node:
+          type:
+          - string
+          - "null"
+          description: A node one of the replicas that share it runs on.
+        project:
+          type: boolean
+          description: Its namespace is a project. Without `list` on namespaces, each one may be.
+        size:
+          type:
+          - string
+          - "null"
+          description: Its size, a Kubernetes quantity.
+        storage:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimStorage"
+          description: Where the data of each claim that exists is.
+        storageClass:
+          type:
+          - string
+          - "null"
+          description: The class it asks for; absent for the default.
+        title:
+          type:
+          - string
+          - "null"
+          description: |-
+            The project or namespace as people know it; absent for one that holds cluster components:
+            Kubernetes' own and the ones Zeabur's catalogue installs into.
+        usage:
+          type: array
+          items:
+            $ref: "#/components/schemas/VolumeUsage"
+          description: How full each claim is that the metrics store has values for.
+        usedBy:
+          $ref: "#/components/schemas/DiskUse"
+          description: What uses it.
+    ClusterDisks:
+      type: object
+      description: The disks of the cluster.
+      required:
+      - id
+      - disks
+      - classes
+      - unusedKnown
+      - partial
+      - errors
+      properties:
+        classes:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageClassView"
+          description: The cluster's `StorageClasses`, the default first.
+        disks:
+          $ref: "#/components/schemas/Listed_ClusterDisk"
+          description: "Each disk, by namespace. Not read: the refusal of `list` on the claims of every namespace."
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The other lists that were refused, or cut at 5,000.
+        id:
+          type: string
+          description: "`cluster/disks`."
+        partial:
+          type: boolean
+          description: "The list of claims stopped at 5,000: there are more."
+        unusedKnown:
+          type: boolean
+          description: Everything that can use a disk was read. When false, no disk is called unused.
+        usageError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: "Why how full the disks are was not read: `404` when there is no metrics store."
+          - type: "null"
     ClusterEventList:
       type: object
       description: Events of the whole cluster, the newest `limit` of them.
@@ -14526,6 +14588,99 @@ components:
           format: int64
           description: In use.
           minimum: 0
+    DiskUse:
+      oneOf:
+      - type: object
+        description: Services of a project.
+        required:
+        - users
+        - mountPath
+        - type
+        properties:
+          mountPath:
+            type: string
+            description: The folder the first of them keeps on it.
+          type:
+            type: string
+            enum:
+            - service
+          users:
+            type: array
+            items:
+              $ref: "#/components/schemas/DiskUser"
+            description: The services, by kind and name.
+      - type: object
+        description: A database.
+        required:
+        - name
+        - engine
+        - provider
+        - unmanaged
+        - type
+        properties:
+          engine:
+            $ref: "#/components/schemas/DatabaseEngine"
+            description: Its engine.
+          name:
+            type: string
+            description: Its name.
+          provider:
+            type: string
+            description: The provider (module id).
+          type:
+            type: string
+            enum:
+            - database
+          unmanaged:
+            type: boolean
+            description: Zeabur shows it and cannot create or change it.
+      - type: object
+        description: Nothing refers to it, and everything that could was read.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - unused
+      - type: object
+        description: Something that is no service, or it is not known.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - other
+      description: What uses a disk.
+    DiskUser:
+      type: object
+      description: A service that uses a disk, with the fields of `Service`.
+      required:
+      - kind
+      - name
+      properties:
+        appName:
+          type:
+          - string
+          - "null"
+          description: The app it says it is.
+        dataStore:
+          oneOf:
+          - $ref: "#/components/schemas/DataStore"
+            description: The kind of data store it is, if it is one.
+          - type: "null"
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show instead.
+        kind:
+          $ref: "#/components/schemas/WorkloadKind"
+          description: Its kind.
+        name:
+          type: string
+          description: Its name.
     DnsRecord:
       type: object
       description: A DNS record a domain should have, for the name the page shows it with.
@@ -17864,6 +18019,23 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/ClaimStorage"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ClusterDisk:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ClusterDisk"
       - type: object
         required:
         - error

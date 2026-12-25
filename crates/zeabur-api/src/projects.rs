@@ -51,6 +51,7 @@ pub mod database_export;
 pub mod database_restores;
 pub mod databases;
 pub mod deploy_keys;
+pub mod disks;
 pub(crate) mod events;
 pub mod gateways;
 pub mod image_service;
