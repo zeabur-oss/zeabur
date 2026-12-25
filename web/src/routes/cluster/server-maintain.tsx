@@ -18,7 +18,7 @@ import { LoadingRows } from "@/components/page"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { Entry, FoldedRows, Sheet } from "@/components/section"
+import { Entry, FoldedNames, FoldedRows, Sheet } from "@/components/section"
 import { useT, type Translate } from "@/i18n"
 import { openClusterKubectl } from "@/lib/dock"
 import { defaultDrain, drainCommand, validTimeout, type DrainOptions } from "@/model/drain"
@@ -185,19 +185,20 @@ function DrawerSection({
   )
 }
 
-const SERVICES_SHOWN = 8
+const SERVICES_SHOWN = 5
 
 const nameOf = ({ workload: w }: Schemas.DrainedService) => `${w.namespace}/${w.name}`
 
-/** The services a move touches: first those that need a look, one by one, then those that only stop
- * for a short time, then the others. */
+/** The services a move touches: first those that stop, one by one or for a short time together, then
+ * those it waits for, then the others. */
 function Affected({ node }: { node: string }) {
   const t = useT()
   const preview = useQuery(nodeDrainPreviewQuery(node))
   const services = preview.data?.services ?? []
-  const brief = services.filter(({ effects }) => isBrief(effects))
-  const hurt = services.filter(({ effects }) => effects.length > 0 && !isBrief(effects))
-  const others = services.length - hurt.length - brief.length
+  const brief = services.filter(({ effects }) => only(effects, "interrupted"))
+  const waiting = services.filter(({ effects }) => only(effects, "held"))
+  const others = services.filter(({ effects }) => effects.length === 0)
+  const hurt = services.filter((s) => ![...brief, ...waiting, ...others].includes(s))
   return (
     <DrawerSection title={t("maint.affects")}>
       {preview.isPending ? (
@@ -207,39 +208,16 @@ function Affected({ node }: { node: string }) {
       ) : (
         <>
           <Sheet>
-            <FoldedRows
-              items={hurt}
-              limit={SERVICES_SHOWN}
-              keyOf={({ workload: w }) => `${w.namespace}/${w.kind}/${w.name}`}
-            >
-              {({ workload, effects }) => (
-                <Entry
-                  health="warn"
-                  title={
-                    <span translate="no">
-                      {workload.name}
-                      <span className="ml-2 font-normal text-secondary">{workload.namespace}</span>
-                    </span>
-                  }
-                >
-                  {effects.map((effect) => (
-                    <p key={effect.type} className="text-pretty text-secondary">
-                      {effectText(t, node, effect)}
-                    </p>
-                  ))}
-                </Entry>
-              )}
-            </FoldedRows>
+            <Touched node={node} services={hurt} />
             {brief.length > 0 ? (
               <Entry health="idle" title={t("maint.brief", brief.length)}>
                 <p className="text-pretty text-secondary">{t("maint.brief.why")}</p>
-                <p className="max-h-40 overflow-y-auto type-meta text-secondary" translate="no">
-                  {t("common.list", brief.map(nameOf))}
-                </p>
+                <FoldedNames names={brief.map(nameOf)} />
               </Entry>
             ) : null}
-            {others > 0 ? (
-              <Others count={others} known={preview.data.podScan === "complete"} />
+            <Touched node={node} services={waiting} />
+            {others.length > 0 ? (
+              <Others names={others.map(nameOf)} known={preview.data.podScan === "complete"} />
             ) : null}
             {services.length === 0 ? (
               <p className="px-5 py-4 type-body text-secondary">{t("maint.affects.none")}</p>
@@ -253,21 +231,50 @@ function Affected({ node }: { node: string }) {
   )
 }
 
-/** The services with nothing against the move. Without every replica read, a stop is not ruled out. */
-function Others({ count, known }: { count: number; known: boolean }) {
+function Touched({ node, services }: { node: string; services: Schemas.DrainedService[] }) {
   const t = useT()
   return (
-    <Entry health={known ? "ok" : "idle"} title={t("maint.others", count)}>
+    <FoldedRows
+      items={services}
+      limit={SERVICES_SHOWN}
+      keyOf={({ workload: w }) => `${w.namespace}/${w.kind}/${w.name}`}
+    >
+      {({ workload, effects }) => (
+        <Entry
+          health="warn"
+          title={
+            <span translate="no">
+              {workload.name}
+              <span className="ml-2 font-normal text-secondary">{workload.namespace}</span>
+            </span>
+          }
+        >
+          {effects.map((effect) => (
+            <p key={effect.type} className="text-pretty text-secondary">
+              {effectText(t, node, effect)}
+            </p>
+          ))}
+        </Entry>
+      )}
+    </FoldedRows>
+  )
+}
+
+/** The services with nothing against the move. Without every replica read, a stop is not ruled out. */
+function Others({ names, known }: { names: string[]; known: boolean }) {
+  const t = useT()
+  return (
+    <Entry health={known ? "ok" : "idle"} title={t("maint.others", names.length)}>
       <p className="text-pretty text-secondary">
         {known ? t("maint.others.stay") : t("maint.others.unknown")}
       </p>
+      <FoldedNames names={names} shown={0} />
     </Entry>
   )
 }
 
-/** A short stop is all the move costs it. */
-const isBrief = (effects: Schemas.DrainEffect[]) =>
-  effects.length > 0 && effects.every(({ type }) => type === "interrupted")
+const only = (effects: Schemas.DrainEffect[], wanted: Schemas.DrainEffect["type"]) =>
+  effects.length > 0 && effects.every(({ type }) => type === wanted)
 
 function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): string {
   switch (effect.type) {
@@ -276,7 +283,8 @@ function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): st
     case "noOtherNode":
       return t("maint.effect.noOtherNode")
     case "held":
-      return t("maint.effect.held", effect.budget, effect.disruptionsAllowed)
+      if (effect.disruptionsAllowed > 0) return t("maint.effect.turns", effect.disruptionsAllowed)
+      return t(effect.onlyHere ? "maint.effect.heldAlone" : "maint.effect.held")
     case "unmanaged":
       return t("maint.effect.unmanaged")
     case "interrupted":

@@ -1234,6 +1234,52 @@ export type Update =
     }
 
 /**
+ * What a pod does when none of the chosen nodes can take it.
+ */
+export type Otherwise = (typeof Otherwise)[keyof typeof Otherwise]
+
+export const Otherwise = {
+  wait: "wait",
+  useAnother: "useAnother",
+} as const
+
+/**
+ * The nodes a service may use.
+ */
+export type ServerChoice =
+  | {
+      /** The nodes with a taint of someone's choice that it may use too. */
+      reserved?: string[]
+      type: "all"
+    }
+  | {
+      /** What happens when none of them can take a pod. */
+      otherwise: Otherwise
+      /** The nodes. One the cluster no longer has keeps its host name. */
+      servers: string[]
+      type: "servers"
+    }
+  | {
+      /** The labels. */
+      labels: { [key: string]: string }
+      /** What happens when none of them can take a pod. */
+      otherwise: Otherwise
+      type: "labels"
+    }
+
+/**
+ * The nodes of a service that chooses them.
+ */
+export type ServersChange = {
+  /** The nodes it may use. */
+  choice: ServerChoice
+  /** Its name. */
+  name: string
+  /** The kind of the service: a workload, or a database of an operator. */
+  resource: ResourceRef
+}
+
+/**
  * A Pod Security Standards level, from the least to the most restrictive.
  */
 export type PodSecurityLevel = (typeof PodSecurityLevel)[keyof typeof PodSecurityLevel]
@@ -2038,6 +2084,9 @@ export type Change =
       /** The workload. */
       workload: WorkloadRef
     }
+  | (ServersChange & {
+      op: "servers"
+    })
   | {
       op: "securityProfile"
       /** `restricted` or `baseline`. */
@@ -8552,17 +8601,22 @@ export type DrainEffect =
       type: "noOtherNode"
     }
   | {
-      /** The `PodDisruptionBudget`. */
-      budget: string
-      /** The budget's `status.disruptionsAllowed`. */
-      disruptionsAllowed: number
-      type: "held"
-    }
-  | {
       type: "unmanaged"
     }
   | {
       type: "interrupted"
+    }
+  | {
+      /** The `PodDisruptionBudget`. */
+      budget: string
+      /** The budget's `status.disruptionsAllowed`; zero when no pod may stop now. */
+      disruptionsAllowed: number
+      /**
+       * No replica on another node is ready. With no disruption allowed either, the drain does
+       * not go on until the service has another replica.
+       */
+      onlyHere: boolean
+      type: "held"
     }
 
 /**
@@ -11299,6 +11353,37 @@ export type NodeIssueGroup = {
 }
 
 /**
+ * The writes of a plan.
+ */
+export type NodeLabelsApply = {
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * The write that changes the labels.
+ */
+export type NodeLabelsPlan = {
+  /** The write; empty when the node already has the labels as asked. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * The labels to set, by name.
+ */
+export type NodeLabelsRequestSet = { [key: string]: string }
+
+/**
+ * A change of the labels people gave a node. It keeps every label it does not name.
+ */
+export type NodeLabelsRequest = {
+  /** The names of the labels to remove. */
+  remove?: string[]
+  /** The labels to set, by name. */
+  set?: NodeLabelsRequestSet
+}
+
+/**
  * A node taint.
  */
 export type Taint = {
@@ -11312,6 +11397,11 @@ export type Taint = {
    */
   value?: string | null
 }
+
+/**
+ * The labels people gave it. Those of Kubernetes and its distribution are left out.
+ */
+export type NodeViewLabels = { [key: string]: string }
 
 /**
  * A node: its roles, health, versions and capacity.
@@ -11348,6 +11438,8 @@ export type NodeView = {
   kernelVersion: string
   /** The kubelet's version. */
   kubeletVersion: string
+  /** The labels people gave it. Those of Kubernetes and its distribution are left out. */
+  labels: NodeViewLabels
   /**
    * How many of those are being deleted; absent when `movablePods` is.
    * @minimum 0
@@ -13722,6 +13814,119 @@ export type Requirement = {
 }
 
 /**
+ * Why Zeabur does not change the tolerations of a service. An open set.
+ */
+export type ReservationFixed =
+  | {
+      /** The tool. */
+      tool: Tool
+      type: "tool"
+    }
+  | {
+      /** The kind of that resource. */
+      kind: string
+      /** Its name. */
+      name: string
+      type: "owner"
+    }
+  | {
+      type: "everywhere"
+    }
+
+/**
+ * A service a person can choose.
+ */
+export type ReservationService = {
+  /** It may use the node while the node is reserved. */
+  allowed: boolean
+  fixed?: ReservationFixed | null
+  /** It has a replica on the node. */
+  here: boolean
+  /** The service. */
+  workload: NodeWorkload
+}
+
+/**
+ * Who can use a node.
+ */
+export type Reservation = {
+  /** `cluster/nodes/<node>/reservation`. */
+  id: string
+  /** One of `others` keeps off the services that do not tolerate it, reserved or not. */
+  limited: boolean
+  /** The reservation also evicts running pods of the other services. */
+  now: boolean
+  /** The taints someone else set. A plan keeps them. */
+  others: Taint[]
+  /** Only the services that are `allowed` may use the node. */
+  reserved: boolean
+  /** The services of every project, those on the node first. */
+  services: ReservationService[]
+}
+
+/**
+ * The request of a plan, and its writes.
+ */
+export type ReservationApply = {
+  /** The writes the plan returned. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * What happens to a service.
+ */
+export type ReservationEffect = {
+  /** It stops for a short time. */
+  stops: boolean
+  /** The service. */
+  workload: NodeWorkload
+}
+
+/**
+ * What a plan writes, and what happens to the services.
+ */
+export type ReservationPlan = {
+  /** The services whose replicas on the node leave at once. */
+  leaving: ReservationEffect[]
+  /** The pods on the node that go at once and that nothing starts again. */
+  lost: NodeWorkload[]
+  /** The services whose replicas are replaced. */
+  replaced: ReservationEffect[]
+  /**
+   * The services that lose the node but whose running pods stay on it until they end, such as
+   * those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
+   * template replaces none.
+   */
+  staying: NodeWorkload[]
+  /** The services not chosen that may still use the node, because of their own tolerations. */
+  stillAllowed: NodeWorkload[]
+  /**
+   * What runs on the node outside the projects and does not tolerate the taint: it leaves at
+   * once with `now`, else it does not start here again.
+   */
+  system: NodeWorkload[]
+  /** The writes, in order; empty when the node already is as asked. */
+  writes: ClusterWrite[]
+  /** Zeabur is one of `system`. */
+  zeabur: boolean
+}
+
+/**
+ * Who may use the node from now on.
+ */
+export type ReservationRequest =
+  | {
+      type: "all"
+    }
+  | {
+      /** The replicas of the others leave at once; else they stay until they are replaced. */
+      now?: boolean
+      /** The services. */
+      services: NodeWorkload[]
+      type: "chosen"
+    }
+
+/**
  * Where a restore writes the files.
  */
 export type RestoreTarget =
@@ -14125,6 +14330,62 @@ export type ServiceRequests = {
   source: HistorySource
   /** Seconds between two points. */
   step: number
+}
+
+/**
+ * The labels people gave it, and those the service's choice names.
+ */
+export type ServiceServerLabels = { [key: string]: string }
+
+/**
+ * A node a service may use.
+ */
+export type ServiceServer = {
+  /** It takes no new pods (`spec.unschedulable`). */
+  cordoned: boolean
+  /**
+   * The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+   * @minimum 0
+   * @nullable
+   */
+  freeMemory?: number | null
+  /** A replica runs here now. */
+  here: boolean
+  /** The labels people gave it, and those the service's choice names. */
+  labels: ServiceServerLabels
+  /** Its name. */
+  name: string
+  /** Its kubelet reports that it can run pods. */
+  ready: boolean
+  /** It takes only services that tolerate a taint someone set. */
+  reserved: boolean
+  /**
+   * Whether another replica fits in what no pod reserves; never when that is nothing. Absent
+   * when `freeMemory` is.
+   * @nullable
+   */
+  room?: boolean | null
+}
+
+/**
+ * The nodes a service may use.
+ */
+export type ServiceServers = {
+  choice?: ServerChoice | null
+  /**
+   * The one node that has its data, so it cannot run on another. Absent when the data can move,
+   * is on several nodes, or could not be read.
+   * @nullable
+   */
+  dataOn?: string | null
+  /** Its replicas tolerate every taint, so it may use every reserved node whatever the choice. */
+  everywhere: boolean
+  /** `projects/{project}/servers/{resource}/{name}`. */
+  id: string
+  /** The kind of the service, for the plan's `servers`. */
+  resource: ResourceRef
+  /** The nodes, by name. */
+  servers: ServiceServer[]
 }
 
 /**
@@ -16197,6 +16458,42 @@ export const previewNodeDrain = async (
   })
 }
 
+export const getApplyNodeLabelsUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/labels/apply`
+}
+
+/**
+ * @summary Sends the write of a plan.
+ */
+export const applyNodeLabels = async (
+  node: string,
+  nodeLabelsApply: NodeLabelsApply,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getApplyNodeLabelsUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", nodeLabelsApply, options?.headers),
+  })
+}
+
+export const getPlanNodeLabelsUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/labels/plan`
+}
+
+/**
+ * @summary Works out the write that changes the labels of the node; writes nothing.
+ */
+export const planNodeLabels = async (
+  node: string,
+  nodeLabelsRequest: NodeLabelsRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<NodeLabelsPlan> => {
+  return zeaburFetch<NodeLabelsPlan>(getPlanNodeLabelsUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", nodeLabelsRequest, options?.headers),
+  })
+}
+
 export const getApplyNodeMaintenanceUrl = (node: string) => {
   return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/maintenance/apply`
 }
@@ -16248,6 +16545,63 @@ export const getNodeManifest = async (
   return zeaburFetch<NodeManifest>(getGetNodeManifestUrl(node), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getGetNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation`
+}
+
+/**
+ * Reads the workloads of every project, up to 5,000 of each kind, with only what says where their
+ * pods may run.
+ * @summary Who can use the node, and the services a person can choose for it.
+ */
+export const getNodeReservation = async (
+  node: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Reservation> => {
+  return zeaburFetch<Reservation>(getGetNodeReservationUrl(node), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getApplyNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation/apply`
+}
+
+/**
+ * @summary Sends the writes of a plan in order. When one fails, the ones before it stay: the tolerations
+come first, and without the taint they change nothing about where pods run.
+ */
+export const applyNodeReservation = async (
+  node: string,
+  reservationApply: ReservationApply,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getApplyNodeReservationUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", reservationApply, options?.headers),
+  })
+}
+
+export const getPlanNodeReservationUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/reservation/plan`
+}
+
+/**
+ * @summary Works out the writes that reserve the node for the chosen services or open it to all, and what
+they do to the services; writes nothing.
+ */
+export const planNodeReservation = async (
+  node: string,
+  reservationRequest: ReservationRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ReservationPlan> => {
+  return zeaburFetch<ReservationPlan>(getPlanNodeReservationUrl(node), {
+    ...options,
+    ...jsonRequestOptions("POST", reservationRequest, options?.headers),
   })
 }
 
@@ -18828,6 +19182,25 @@ export const revealSecret = async (
   return zeaburFetch<RevealedSecret>(getRevealSecretUrl(project, name), {
     ...options,
     method: "POST",
+  })
+}
+
+export const getGetServiceServersUrl = (project: ProjectName, resource: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/servers/${encodeURIComponent(String(resource))}/${encodeURIComponent(String(name))}`
+}
+
+/**
+ * @summary The nodes a service may use, with the free memory of each and where its data is.
+ */
+export const getServiceServers = async (
+  project: ProjectName,
+  resource: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceServers> => {
+  return zeaburFetch<ServiceServers>(getGetServiceServersUrl(project, resource, name), {
+    ...options,
+    method: "GET",
   })
 }
 

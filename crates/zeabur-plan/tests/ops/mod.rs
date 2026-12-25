@@ -562,6 +562,7 @@ impl FixtureOp for Plan {
                     kinds: &kinds,
                     platform_namespaces: false,
                     node_capacity: None,
+                    servers: None,
                 },
                 settings: PlanSettings {
                     cluster_issuer: params.cluster_issuer.as_deref(),

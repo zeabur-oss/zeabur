@@ -24,6 +24,7 @@ mod image_updates;
 /// Names, quantities, JSON Patch and the values every layer shares.
 pub mod kernel;
 mod network;
+pub mod node_match;
 #[cfg(feature = "openapi")]
 pub mod object_schema;
 pub mod placement;
@@ -37,6 +38,7 @@ mod source;
 pub mod starting;
 pub mod status;
 pub mod table;
+pub mod tolerations;
 mod trace;
 mod workload;
 

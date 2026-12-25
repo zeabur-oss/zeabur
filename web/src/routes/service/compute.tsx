@@ -29,6 +29,7 @@ import {
 import { suggestionFor } from "@/model/recommendation"
 import type { Service } from "@/model/service"
 import { ScalingRow, useScaling } from "@/routes/service/event-scaling"
+import { ServiceServersRow } from "@/routes/service/servers"
 import { busiest, outOfMemory, rowWarnings, type TypedAmounts } from "@/model/usage-warning"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -113,6 +114,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
           }
         />
       ))}
+      <ServiceServersRow project={project} service={service} />
     </>
   )
 }

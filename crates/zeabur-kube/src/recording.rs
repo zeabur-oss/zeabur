@@ -25,8 +25,8 @@ use zeabur_model::table::Table;
 
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods, ExecRequest,
-    ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    Answer, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads,
+    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, RawList, ServicePort, WriteRequest, Written,
 };
 
@@ -214,6 +214,15 @@ impl<C: Cluster> Cluster for Recording<C> {
     fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>> {
         self.note(format!("node_pods {node}"));
         self.inner.node_pods(node)
+    }
+
+    fn cluster_workloads<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        limit: usize,
+    ) -> Answer<'a, Option<ClusterWorkloads>> {
+        self.note(format!("cluster_workloads {}", resource.key()));
+        self.inner.cluster_workloads(resource, limit)
     }
 
     fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
