@@ -63,6 +63,7 @@ function useRestore(rows: ProjectRow[], start: RestoreStart) {
     one,
     choices,
     row,
+    chosen: form.backup,
     point,
     exists,
     into,
@@ -189,13 +190,21 @@ function ProjectField({ choices, row, set }: Restoring) {
 }
 
 /** Once a project is chosen: when to go back to, its new name, and what happens. */
-function Chosen({ row, point, exists, into, set, error }: Restoring & { error: boolean }) {
+function Chosen({ row, chosen, point, exists, into, set, error }: Restoring & { error: boolean }) {
   const t = useT()
   if (!row) return null
-  if (!point) return <PointField row={row} onPick={(backup) => set({ backup })} />
+  const when = (
+    <PointField
+      row={row}
+      backup={point?.backup ?? chosen ?? ""}
+      gone={!point}
+      onPick={(backup) => set({ backup })}
+    />
+  )
+  if (!point) return when
   return (
     <>
-      <PointField row={row} point={point} onPick={(backup) => set({ backup })} />
+      {when}
       {exists ? (
         <NameField
           label={t("clusterBackups.copyName")}
@@ -212,27 +221,26 @@ function Chosen({ row, point, exists, into, set, error }: Restoring & { error: b
 
 function PointField({
   row,
-  point,
+  backup,
+  gone,
   onPick,
 }: {
   row: ProjectRow
-  /** None when the chosen one is gone. */
-  point?: Schemas.ProjectRestorePoint
+  backup: string
+  gone: boolean
   onPick: (backup: string) => void
 }) {
   const { t, locale } = useI18n()
   return (
-    <FormField
-      label={t("restore.when")}
-      errors={point ? [] : [t("clusterBackups.form.backupGone")]}
-    >
+    <FormField label={t("restore.when")} errors={gone ? [t("clusterBackups.form.backupGone")] : []}>
       <Select
         size="sm"
         className="w-full"
-        value={point?.backup ?? ""}
+        value={backup}
         onValueChange={onPick}
         items={[
-          ...(point ? [] : [{ value: "", label: t("clusterBackups.form.chooseBackup") }]),
+          // It stays in the list: without its item, the select takes another one by itself.
+          ...(gone ? [{ value: backup, label: t("clusterBackups.form.chooseBackup") }] : []),
           ...row.points.map((p) => ({
             value: p.backup,
             label: p.partial
