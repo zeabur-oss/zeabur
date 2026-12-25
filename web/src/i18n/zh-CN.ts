@@ -1909,7 +1909,7 @@ export const zhCN: Messages = {
   "apiTokens.nameHint": "填写使用此令牌的程序，例如 github-actions。可使用小写英文字母、数字和 -。",
   "apiTokens.nameProblem": "请用小写英文字母、数字和 -，最多 63 个字符，开头和结尾要是字母或数字。",
   "apiTokens.projectsHint":
-    "令牌只能在选定的项目中使用。需要在整个集群上操作时，请用管理员自己的 kubeconfig。",
+    "选择这个令牌在每个项目能做什么。需要在整个集群上操作时，请用管理员自己的 kubeconfig。",
   "apiTokens.noneChosen": "尚未选择项目：这个令牌无法使用任何项目。",
   "apiTokens.needProject": "请至少选择一个项目的角色。",
   "apiTokens.noProjectRoles":

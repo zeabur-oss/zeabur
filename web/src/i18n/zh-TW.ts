@@ -1913,7 +1913,7 @@ export const zhTW: Messages = {
   "apiTokens.nameHint": "填寫使用此權杖的程式，例如 github-actions。可使用小寫英文字母、數字和 -。",
   "apiTokens.nameProblem": "請用小寫英文字母、數字和 -，最多 63 個字元，開頭和結尾要是字母或數字。",
   "apiTokens.projectsHint":
-    "權杖只能在選定的專案中使用。需要在整個叢集操作時，請用管理員自己的 kubeconfig。",
+    "選擇這個權杖在每個專案能做什麼。需要在整個叢集操作時，請用管理員自己的 kubeconfig。",
   "apiTokens.noneChosen": "尚未選擇專案：這個權杖無法使用任何專案。",
   "apiTokens.needProject": "請至少選擇一個專案的角色。",
   "apiTokens.noProjectRoles":

@@ -2112,7 +2112,7 @@ export const en = {
   "apiTokens.nameProblem":
     "Use lower-case letters, digits and hyphens, up to 63 characters. Start and end with a letter or digit.",
   "apiTokens.projectsHint":
-    "A token works only in the projects you choose. For work across the cluster, use an admin's own kubeconfig.",
+    "Choose what this token can do in each project. For work across the cluster, use an admin's own kubeconfig.",
   "apiTokens.noneChosen": "No project chosen: this token can't use any project.",
   "apiTokens.needProject": "Choose a role in at least one project.",
   "apiTokens.noProjectRoles":

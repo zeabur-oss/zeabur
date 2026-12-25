@@ -29,7 +29,7 @@ use crate::error::{ApiError, Problems, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
-/// Reviews at once.
+/// Places asked about at once, each with one review at a time.
 const CONCURRENCY: usize = 8;
 /// The most namespaces asked about; the answer counts the rest.
 const MOST_PLACES: usize = 50;
@@ -344,10 +344,11 @@ impl Account {
         namespace: Option<String>,
         Found { role, outside }: Found,
     ) -> Result<TokenPlace, ClusterError> {
-        let answers = futures_util::future::try_join_all(
-            TokenAct::ALL.map(|act| self.may(cluster, act.requests(namespace.as_deref()))),
-        )
-        .await?;
+        let mut answers = Vec::with_capacity(TokenAct::ALL.len());
+        for act in TokenAct::ALL {
+            let requests = act.requests(namespace.as_deref());
+            answers.push(self.may(cluster, requests).await?);
+        }
         let given = TokenAct::of_role(role);
         let differs = |can: bool| {
             TokenAct::ALL
