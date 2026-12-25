@@ -309,6 +309,8 @@ export function useWrites(
     make,
     upload,
     remove,
+    /** Taking back an earlier change could delete the new contents. */
+    saved: (path: string) => did(t("files.saved", nameOf(path))),
   }
 }
 

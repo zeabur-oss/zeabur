@@ -370,3 +370,17 @@ test.describe("on a phone", () => {
     await expect(row(page, "public")).toBeAttached()
   })
 })
+
+test("saving a file takes away the offer to undo the copy it came from", async ({ page }) => {
+  await scratch(page, `${web}?tab=files`, "notes.txt")
+  await row(page, "notes.txt").click()
+  await list(page).press("ControlOrMeta+c")
+  await list(page).press("ControlOrMeta+v")
+  const undo = page.getByRole("button", { name: "Undo", exact: true })
+  await expect(undo).toBeVisible()
+  await row(page, "notes-2.txt").dblclick()
+  await panel(page).getByRole("textbox", { name: "Contents of notes-2.txt" }).fill("edited")
+  await panel(page).getByRole("button", { name: "Save changes", exact: true }).click()
+  await expect(said(page, "Saved notes-2.txt")).toBeVisible()
+  await expect(undo).toHaveCount(0)
+})

@@ -78,6 +78,8 @@ export interface DocumentProps {
   path: string
   /** The end of the toolbar, for the file's actions. */
   tools: HTMLElement | null
+  /** The open file has new contents. */
+  onSaved: () => void
   onDelete: () => void
 }
 
