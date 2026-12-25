@@ -9,10 +9,9 @@ import { Ago } from "@/components/bits"
 import { gateOf, GateTip, type Gate } from "@/components/gate"
 import {
   AccessFields,
-  ProjectLabel,
+  ProjectRoles,
   useAccessChange,
   useAccessLines,
-  useProjectTitle,
   type Wanted,
 } from "@/components/members/access"
 import { PendingLink, SignInRow, SignInWays } from "@/components/members/credentials"
@@ -182,24 +181,12 @@ function Rights({
 function RightsShown({ member }: { member: Member }) {
   const t = useT()
   const lines = useAccessLines()(member)
-  const title = useProjectTitle()
   const projects = member.projects ?? []
   return (
     <section className="flex flex-col gap-3 text-sm">
       <h3 className="font-medium">{t("roles.legend")}</h3>
       {projects.length > 0 ? (
-        <Sheet>
-          <ul className="divide-y divide-v2-border">
-            {projects.map(({ project, role }) => (
-              <li key={project} className="flex min-h-11 items-center gap-3 px-4 py-1.5">
-                <span className="flex min-w-0 flex-1">
-                  <ProjectLabel name={project} title={title(project)} />
-                </span>
-                <span className="text-secondary">{t(`roles.${role}`)}</span>
-              </li>
-            ))}
-          </ul>
-        </Sheet>
+        <ProjectRoles projects={projects} />
       ) : (
         lines.map((line) => <p key={line}>{line}</p>)
       )}

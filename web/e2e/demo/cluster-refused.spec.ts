@@ -80,7 +80,11 @@ for (const { open, path = open.slice(1), group = "", lists } of [
     group: "identity.zeabur.com",
     lists: { "Setup links": ["invitations", "invitations"] },
   },
-  { open: "/members", lists: { "API tokens": ["apiTokens", "serviceaccounts"] } },
+  {
+    open: "/members/tokens",
+    path: "members",
+    lists: { "API tokens": ["apiTokens", "serviceaccounts"] },
+  },
 ])
   for (const [region, [list = "", resource = ""]] of Object.entries(lists))
     test(`${region.trim()}: unread ${resource} are not shown as none`, async ({ page }) => {

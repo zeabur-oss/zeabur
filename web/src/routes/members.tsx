@@ -1,18 +1,17 @@
-import { useQuery } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import UserPlusIcon from "~icons/ph/user-plus"
 
 import type { Schemas } from "@/api/client"
-import { membersQuery, type SetupLink } from "@/api/members"
+import type { SetupLink } from "@/api/members"
 import { Ago } from "@/components/bits"
 import { FilterField } from "@/components/filter-field"
 import { GateTip, gateOf, type Gate } from "@/components/gate"
 import { useAccessLines } from "@/components/members/access"
-import { ApiTokenList } from "@/components/members/api-tokens"
 import { RevokeLink } from "@/components/members/credentials"
 import { LinksUnavailable, ManageDenied } from "@/components/members/dialogs"
 import { InviteDrawer } from "@/components/members/invite"
 import { LinkDrawer, useNewLink } from "@/components/members/link"
+import { MembersFrame, RowAction, RowFrame, RowName } from "@/components/members/page"
 import { PersonDrawer } from "@/components/members/person"
 import { Problem } from "@/components/problem"
 import { RefusedSome, UnreadList, Unusable } from "@/components/refused"
@@ -45,9 +44,6 @@ import {
   EmptyTitle,
 } from "@zeabur-oss/design-system/components/empty"
 import { Illustration } from "@zeabur-oss/design-system/components/illustration"
-import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
-import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 type Open =
   | { kind: "invite" }
@@ -56,35 +52,38 @@ type Open =
 
 export function MembersPage() {
   const t = useT()
-  const members = useQuery(membersQuery)
   const [open, setOpen] = useState<Open>()
-  const data = members.data
-  const ready = data ? linkState(data.setupLinks) === "ready" : false
-  const manage = gateOf("changeMembers", data?.canManage, "cluster")
-  const invite = (
-    <Button size="sm" disabled={!ready} onClick={() => setOpen({ kind: "invite" })}>
-      <UserPlusIcon aria-hidden="true" data-icon="inline-start" />
-      {t("members.invite")}
-    </Button>
-  )
-
   return (
-    <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
-      <PageHeader
-        title={t("members.title")}
-        actions={data?.installed ? <GateTip gate={manage}>{invite}</GateTip> : undefined}
-      />
-      {members.isPending ? (
-        <Skeleton variant="card" className="h-50" />
-      ) : members.isError ? (
-        <Problem error={members.error} what={t("refused.see", t("members.everyone"))} />
-      ) : (
-        <MembersBody data={members.data} manage={manage} onOpen={setOpen} />
+    <MembersFrame
+      tab="members"
+      what={t("refused.see", t("members.everyone"))}
+      action={(data) =>
+        data.installed && !unreadError(data.items) ? (
+          <GateTip gate={manageGate(data)}>
+            <Button
+              size="sm"
+              disabled={linkState(data.setupLinks) !== "ready"}
+              onClick={() => setOpen({ kind: "invite" })}
+            >
+              <UserPlusIcon aria-hidden="true" data-icon="inline-start" />
+              {t("members.invite")}
+            </Button>
+          </GateTip>
+        ) : undefined
+      }
+    >
+      {(data) => (
+        <>
+          <MembersBody data={data} onOpen={setOpen} />
+          {open ? <Opened open={open} data={data} onClose={() => setOpen(undefined)} /> : null}
+        </>
       )}
-      {open && data ? <Opened open={open} data={data} onClose={() => setOpen(undefined)} /> : null}
-    </PageColumn>
+    </MembersFrame>
   )
 }
+
+const manageGate = (data: Schemas.MembersView): Gate =>
+  gateOf("changeMembers", data.canManage, "cluster")
 
 /** The links that still work, or nothing when they could not be read. */
 const workingLinks = (data: Schemas.MembersView): Invitation[] | undefined => {
@@ -102,7 +101,8 @@ function Opened({
   data: Schemas.MembersView
   onClose: () => void
 }) {
-  const { items, projectRoles, setupLinks } = data
+  const { projectRoles, setupLinks } = data
+  const items = listItems(data.items) ?? []
   switch (open.kind) {
     case "invite":
       return <InviteDrawer members={items} projectRoles={projectRoles} onClose={onClose} />
@@ -126,39 +126,35 @@ function Opened({
 
 function MembersBody({
   data,
-  manage,
   onOpen,
 }: {
   data: Schemas.MembersView
-  manage: Gate
   onOpen: (open: Open) => void
 }) {
   const t = useT()
-  const manageTokens = gateOf("changeApiTokens", data.canManageTokens, "cluster")
+  if (!data.installed) return <NotInstalled />
+  const unread = unreadError(data.items)
+  if (unread)
+    return (
+      <section aria-label={t("members.everyone")}>
+        <Sheet>
+          <div className="px-5 py-3">
+            <UnreadList error={unread} />
+          </div>
+        </Sheet>
+      </section>
+    )
+  const items = listItems(data.items) ?? []
   const links = workingLinks(data)
   const linksError = unreadError(data.invitations)
   return (
     <>
-      {data.installed ? (
-        <>
-          <LinksUnavailable links={data.setupLinks} />
-          <ManageDenied hint={data.canManage} denied={t("members.denied")} />
-          {links && linkState(data.setupLinks) === "ready" ? (
-            <NeedLink members={needLink(data.items, links)} manage={manage} onOpen={onOpen} />
-          ) : null}
-          <MemberList items={data.items} links={links} onOpen={onOpen} />
-        </>
-      ) : (
-        <Empty variant="outline">
-          <EmptyHeader>
-            <EmptyMedia>
-              <Illustration kind="empty" />
-            </EmptyMedia>
-            <EmptyTitle>{t("members.notInstalled")}</EmptyTitle>
-            <EmptyDescription>{t("members.notInstalledBody")}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
+      <LinksUnavailable links={data.setupLinks} />
+      <ManageDenied hint={data.canManage} denied={t("members.denied")} />
+      {links && linkState(data.setupLinks) === "ready" ? (
+        <NeedLink members={needLink(items, links)} manage={manageGate(data)} onOpen={onOpen} />
+      ) : null}
+      <MemberList items={items} links={links} onOpen={onOpen} />
       <RefusedSome errors={data.errors} />
       <Unusable errors={data.errors} />
       {linksError ? (
@@ -168,12 +164,22 @@ function MembersBody({
           </div>
         </Section>
       ) : null}
-      <ApiTokenList
-        tokens={data.apiTokens}
-        projectRoles={data.projectRoles}
-        manage={manageTokens}
-      />
     </>
+  )
+}
+
+function NotInstalled() {
+  const t = useT()
+  return (
+    <Empty variant="outline">
+      <EmptyHeader>
+        <EmptyMedia>
+          <Illustration kind="empty" />
+        </EmptyMedia>
+        <EmptyTitle>{t("members.notInstalled")}</EmptyTitle>
+        <EmptyDescription>{t("members.notInstalledBody")}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   )
 }
 
@@ -298,31 +304,6 @@ function MemberList({
   )
 }
 
-function RowFrame({
-  who,
-  rights,
-  signIn,
-  action,
-}: {
-  who: ReactNode
-  rights: ReactNode
-  signIn: ReactNode
-  action: ReactNode
-}) {
-  return (
-    <div className="relative grid min-h-14 grid-cols-invitation-phone items-center gap-x-4 gap-y-0.5 px-5 py-2.5 type-body hover:bg-v2-surface-hover md:grid-cols-person">
-      {who}
-      <span className="flex min-w-0 flex-col text-main max-md:order-last max-md:col-span-2 max-md:pl-10 max-md:type-meta max-md:text-secondary">
-        {rights}
-      </span>
-      <span className="flex min-w-0 flex-col gap-0.5 text-secondary max-md:order-last max-md:col-span-2 max-md:pl-10 max-md:type-meta">
-        {signIn}
-      </span>
-      <span className="flex justify-end">{action}</span>
-    </div>
-  )
-}
-
 function MemberRow({
   member,
   links,
@@ -338,41 +319,17 @@ function MemberRow({
   return (
     <RowFrame
       who={
-        <span className="flex min-w-0 items-center gap-3">
-          <Avatar size="sm" shape="circle" name={name} />
-          <span className="flex min-w-0 flex-col">
-            <span className="flex min-w-0 items-baseline gap-1.5">
-              <button
-                type="button"
-                onClick={() => onOpen({ kind: "person", member })}
-                className="truncate text-left text-sm font-medium text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
-                title={name}
-              >
-                {name}
-              </button>
-              {member.you ? (
-                <span className="shrink-0 type-meta text-secondary">{t("members.you")}</span>
-              ) : null}
-            </span>
-            {name === member.username ? null : (
-              <span className="truncate type-meta text-secondary" translate="no">
-                {member.username}
-              </span>
-            )}
-          </span>
-        </span>
+        <RowName
+          icon={<Avatar size="sm" shape="circle" name={name} />}
+          name={name}
+          note={member.you ? t("members.you") : undefined}
+          sub={name === member.username ? undefined : <span translate="no">{member.username}</span>}
+          onOpen={() => onOpen({ kind: "person", member })}
+        />
       }
-      rights={lines.map((line) => (
-        <span key={line} className="truncate" title={line}>
-          {line}
-        </span>
-      ))}
-      signIn={<SignInState member={member} links={links} />}
-      action={
-        <span aria-hidden="true" className="type-meta font-medium text-secondary">
-          {t(member.canChangeAccess ? "members.edit" : "members.view")}
-        </span>
-      }
+      rights={lines}
+      state={<SignInState member={member} links={links} />}
+      action={<RowAction>{t(member.canChangeAccess ? "members.edit" : "members.view")}</RowAction>}
     />
   )
 }
@@ -436,8 +393,8 @@ function StrangerRow({ invitation }: { invitation: Invitation }) {
           </span>
         </span>
       }
-      rights={t("members.noAccount")}
-      signIn={<LinkExpires link={invitation} />}
+      rights={[t("members.noAccount")]}
+      state={<LinkExpires link={invitation} />}
       action={<RevokeLink name={invitation.name} />}
     />
   )

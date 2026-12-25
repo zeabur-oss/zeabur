@@ -2052,19 +2052,20 @@ export const en = {
     "Kubernetes keeps this namespace for its own components, so it can't be a project.",
   "apiTokens.title": "API tokens",
   "apiTokens.about":
-    "Scripts and CI use an API token to call the Kubernetes API, with roles in projects like a member's. Every token expires.",
+    "CI and programs use a token to work on your projects, so nobody has to sign in.",
   "apiTokens.none": "No API tokens yet. Create one for a script or CI job.",
   "apiTokens.create": "Create token",
   "apiTokens.createTitle": "Create an API token",
   "apiTokens.name": "Name",
+  "apiTokens.column.expiry": "Expiry",
   "apiTokens.nameHint":
     "Say what uses it, such as github-actions. Use lower-case letters, digits and hyphens.",
   "apiTokens.nameProblem":
     "Use lower-case letters, digits and hyphens, up to 63 characters. Start and end with a letter or digit.",
-  "apiTokens.projects": "Projects",
   "apiTokens.projectsHint":
     "A token works only in the projects you choose. For work across the cluster, use an admin's own kubeconfig.",
   "apiTokens.noneChosen": "No project chosen: this token can't use any project.",
+  "apiTokens.needProject": "Choose a role in at least one project.",
   "apiTokens.noProjectRoles":
     "To create a token, install the chart with memberRoles.enabled=true. Without the member roles, a token can't get a role.",
   "apiTokens.lifetime": "Lasts",
@@ -2081,24 +2082,37 @@ export const en = {
   "apiTokens.renew": "Renew",
   "apiTokens.renewTitle": (name: string) => `Renew ${name}`,
   "apiTokens.renewAbout":
-    "You get a new token with the same name and access. Tokens issued before keep working until they expire.",
-  "apiTokens.delete": "Delete",
+    "Programs can use the current token until it expires. Give them the new one before then.",
+  "apiTokens.renewExpired":
+    "Programs that use this token can't connect until you give them the new one.",
+  "apiTokens.delete": "Delete token",
   "apiTokens.deleteTitle": (name: string) => `Delete ${name}`,
   "apiTokens.deleted": (name: string) => `Deleted ${name}`,
-  "apiTokens.more": (name: string) => `More for ${name}`,
-  "apiTokens.plan.noRole": (name: string) => `${name} gets no role in any project yet.`,
   "apiTokens.plan.renew": (name: string) => `Issues a new token for ${name}.`,
   "apiTokens.plan.lasts": (lasts: string) =>
     `The token lasts ${lasts}, or less if the cluster sets a shorter limit.`,
   "apiTokens.plan.delete": (name: string) => `Deletes ${name} and its roles.`,
-  "apiTokens.plan.revokes": "Every token issued for it stops working at once.",
+  "apiTokens.plan.keepsToken":
+    "The token itself stays the same, so programs that use it need no change.",
+  "apiTokens.plan.revokes": "Programs that use this token lose access at once.",
   "apiTokens.shownTitle": (name: string) => `Token for ${name}`,
-  "apiTokens.shown.lead": "Copy the token now. Zeabur shows it only once.",
+  "apiTokens.shown.lead":
+    "Zeabur shows this token only once. Save it in the program that uses it, or in your CI's secrets.",
   "apiTokens.shown.copy": "Copy token",
+  "apiTokens.shown.notCopied":
+    "You haven't copied the token yet. It isn't shown again after you close this.",
+  "apiTokens.shown.way": "How you use the token",
+  "apiTokens.shown.kubectl": "kubectl or CI",
+  "apiTokens.shown.request": "Call the API",
+  "apiTokens.shown.copyKubeconfig": "Copy kubeconfig",
+  "apiTokens.shown.download": "Download file",
+  "apiTokens.shown.token": "Token",
+  "apiTokens.shown.copyAddress": "Copy address",
+  "apiTokens.shown.addressHint":
+    "Zeabur doesn't know this cluster's public address. Enter the one the program connects to.",
+  "apiTokens.shown.addressProblem": "Enter an https address, such as https://203.0.113.10:6443.",
   "apiTokens.shown.notRecorded": "Couldn't save the expiry, so the list won't show it.",
   "apiTokens.shown.kubeconfig": "kubeconfig",
-  "apiTokens.shown.kubeconfigHint":
-    "Fill in server with the address you reach the Kubernetes API on, such as https://203.0.113.10:6443.",
   "apiTokens.shown.ca": "CA certificate",
   "apiTokens.docs": "Use the token with kubectl or curl",
   "projectSettings.name": "Name",
@@ -4730,6 +4744,7 @@ export const en = {
   "link.anyone": (name: string) =>
     `Anyone who has the link can sign in as ${name}. Send it only to them.`,
   "members.title": "Members",
+  "members.tabs": "Members and API tokens",
   "members.everyone": "the members",
   "members.invite": "Invite member",
   "members.denied":

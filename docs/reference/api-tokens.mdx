@@ -12,24 +12,24 @@ An API token lets a script or CI job work with the cluster without anyone's sign
 
 ## Create a token
 
-1. Open **Members**. Under **API tokens**, click **Create token**.
+1. Open **Members** and choose the **API tokens** tab. Click **Create token**.
 
-   ![The API tokens list on the Members page: each token's roles, who created it, and when it expires](../images/shots/api-tokens-list.avif)
+   ![The API tokens tab of the Members page: each token's roles, who created it, and when it expires](../images/shots/api-tokens-list.avif)
 
-2. Name it after what uses it, such as `deploy-shop`. Tick each project it needs and choose **Developer** or **Viewer**. Choose how long it lasts, then click **Review changes**.
+2. Name it after what uses it, such as `deploy-shop`. Choose **Developer** or **Viewer** next to each project it needs. A token needs a role in at least one project. Choose how long it lasts, then click **Review changes**.
 
-   ![The Create API token dialog: the name deploy-shop, Developer in shop, and 30 days](../images/shots/api-token-create.avif)
+   ![The form for a new API token: the name deploy-shop, Developer in shop, and 30 days](../images/shots/api-token-create.avif)
 
 3. Check the changes, then click **Create token**.
-4. The dialog shows the token, a kubeconfig, and the cluster's CA certificate. Zeabur OSS shows the token only once, so keep the dialog open until you have saved the kubeconfig in the next section.
+4. Choose how you use the token. **kubectl or CI** shows a kubeconfig to copy or download. **Call the API** shows the address, the token, and the CA certificate. Zeabur OSS shows the token only once, so save it before you close the page.
 
-   ![The token's dialog: the token, a kubeconfig whose server is empty, and the CA certificate](../images/shots/api-token-shown.avif)
+   ![A new token: the kubeconfig to copy or download, and the field for the API address](../images/shots/api-token-shown.avif)
 
 The list shows each token's roles, who created it, and when it expires. If the cluster limits token lifetimes with `--service-account-max-token-expiration`, kube-apiserver cuts the token short, and the list shows the real expiry.
 
 ## Turn the token into a kubeconfig
 
-The kubeconfig in the dialog already holds the token and the CA certificate. Only `server`, the API address, is empty: Zeabur OSS knows kube-apiserver only by its address inside the cluster.
+The kubeconfig already holds the token and the CA certificate. If an admin has set the Kubernetes API address in the cluster settings, it's in the kubeconfig too. If not, Zeabur OSS asks you for it, because it knows kube-apiserver only by its address inside the cluster.
 
 <Steps>
 <Step>
@@ -46,20 +46,13 @@ If it prints `https://127.0.0.1:6443`, that kubeconfig runs on the server itself
 <Step>
 ### Save the kubeconfig
 
-Click the copy button on the kubeconfig in the dialog. Paste it into a file, such as `deploy-shop.yaml`, and make the file readable only by you:
+Under **kubectl or CI**, enter the address if Zeabur OSS asks for it, then click **Download file**. The file is named after the token, such as `deploy-shop.yaml`. Make it readable only by you:
 
 ```sh
 chmod 600 deploy-shop.yaml
 ```
 
 Whoever has this file can act as the token until it expires.
-</Step>
-<Step>
-### Fill in the address
-
-```sh
-kubectl config set-cluster zeabur --server=https://203.0.113.10:6443 --kubeconfig deploy-shop.yaml
-```
 </Step>
 <Step>
 ### Try it
@@ -93,7 +86,7 @@ Then write it to a file in the job:
     kubectl set image deployment/web web=ghcr.io/acme/web:${{ github.sha }}
 ```
 
-The runner must reach the API address on TCP 6443. When the token expires, renew it and store the new kubeconfig again.
+The runner must reach the API address on TCP 6443. When the token expires, click **Renew** on its row and store the new kubeconfig again. A token you renew early keeps working until it expires, so you have time to replace it.
 
 To open a database from your computer or upload a folder from CI with this kubeconfig, see [Connect from your computer or CI](../deploy/from-outside.mdx).
 </Step>
@@ -101,7 +94,7 @@ To open a database from your computer or upload a folder from CI with this kubec
 
 ## Connect with curl
 
-curl needs the API address, the token, and the CA certificate. Copy the CA certificate from the dialog into `ca.crt`. A token with a role in a project can also read it from the project's `kube-root-ca.crt` config file:
+curl needs the API address, the token, and the CA certificate. Under **Call the API**, copy the CA certificate into `ca.crt`. A token with a role in a project can also read it from the project's `kube-root-ca.crt` config file:
 
 ```sh
 kubectl -n shop get configmap kube-root-ca.crt -o jsonpath='{.data.ca\.crt}' > ca.crt
@@ -131,7 +124,7 @@ A token can't:
 
 ### Never give CI an admin kubeconfig
 
-There's no admin token. Admin accounts sign in only with passkeys, and a token with full rights would get around that. It could also create identities of its own, so deleting the token would not take its access away.
+There's no admin token. An admin account needs a passkey, or a password and an authenticator code, to sign in. A token with full rights would get around that. It could also create identities of its own, so deleting the token would not take its access away.
 
 <Callout type="warn">
 Never put an admin's kubeconfig in CI, in a secret of another service, or in an agent's hands. An admin kubeconfig can do anything in the cluster: if it leaks, the whole cluster and all its data leak with it. Give each token roles only in the projects it needs, and Viewer where Viewer is enough.

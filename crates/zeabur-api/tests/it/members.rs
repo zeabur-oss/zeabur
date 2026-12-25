@@ -242,19 +242,31 @@ mod tests {
         let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["installed"], true);
-        let names: Vec<_> = body["items"]
+        let names: Vec<_> = body["items"]["items"]
             .as_array()
             .unwrap()
             .iter()
             .map(|m| m["username"].clone())
             .collect();
         assert_eq!(names, [json!("ada"), json!("bob")]);
-        assert_eq!(body["items"][0]["role"], "admin");
-        assert_eq!(body["items"][0]["you"], true);
-        assert_eq!(body["items"][0]["passkeys"].as_array().unwrap().len(), 1);
-        assert_eq!(body["items"][0]["linked"], json!([]));
-        assert_eq!(body["items"][1]["passkeys"].as_array().unwrap().len(), 2);
-        assert_eq!(body["items"][1]["sessions"], 1);
+        assert_eq!(body["items"]["items"][0]["role"], "admin");
+        assert_eq!(body["items"]["items"][0]["you"], true);
+        assert_eq!(
+            body["items"]["items"][0]["passkeys"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(body["items"]["items"][0]["linked"], json!([]));
+        assert_eq!(
+            body["items"]["items"][1]["passkeys"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(body["items"]["items"][1]["sessions"], 1);
         assert_eq!(body["invitations"]["items"][0]["name"], "inv-bob");
         assert_eq!(body["setupLinks"]["issuer"], "https://id.example.com");
     }
@@ -268,16 +280,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_person_who_may_not_read_users_is_refused_with_the_rule() {
-        let cluster = signed_in("zeabur:bob");
-        cluster.update(|s| {
-            s.forbidden_in_namespaces
-                .insert("users.identity.zeabur.com".to_owned());
-        });
-        let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        assert_eq!(body["denied"]["resource"], "users");
-        assert_eq!(body["denied"]["group"], "identity.zeabur.com");
+    async fn a_person_who_may_not_read_the_members_is_told_the_rule_and_still_gets_the_tokens() {
+        for resource in ["users", "credentials"] {
+            let cluster = signed_in("zeabur:bob");
+            cluster.update(|s| {
+                s.forbidden_in_namespaces
+                    .insert(format!("{resource}.identity.zeabur.com"));
+            });
+            let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["installed"], true, "{body}");
+            for list in ["items", "invitations"] {
+                let error = &body[list]["error"];
+                assert_eq!(error["code"], 403, "{body}");
+                assert_eq!(error["denied"]["resource"], resource, "{body}");
+                assert_eq!(error["denied"]["group"], "identity.zeabur.com", "{body}");
+            }
+            assert_eq!(body["apiTokens"]["items"], json!([]), "{body}");
+        }
     }
 
     #[tokio::test]
@@ -453,9 +473,9 @@ mod tests {
         assert_eq!(body["projectRoles"], true);
         assert_eq!(body["assignableRoles"], json!(["developer", "viewer"]));
         assert_eq!(body["defaultRole"], "developer");
-        assert_eq!(body["items"][0].get("projects"), None);
+        assert_eq!(body["items"]["items"][0].get("projects"), None);
         assert_eq!(
-            body["items"][1]["projects"],
+            body["items"]["items"][1]["projects"],
             json!([{"project": "blog", "role": "developer"}, {"project": "shop", "role": "viewer"}])
         );
         cluster.update(|s| {
@@ -464,7 +484,7 @@ mod tests {
         });
         let (status, body) = call(&cluster, "GET", "/api/v1/members", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["items"][1].get("projects"), None);
+        assert_eq!(body["items"]["items"][1].get("projects"), None);
         assert_eq!(body["errors"][0]["details"]["kind"], "rolebindings");
     }
 

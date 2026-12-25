@@ -12,24 +12,24 @@ description: 让脚本和 CI 以各项目的角色调用 Kubernetes API，令牌
 
 ## 创建令牌
 
-1. 打开**成员**，在 **API 令牌**下点击**创建令牌**。
+1. 打开**成员**，切换到 **API 令牌**标签页，点击**创建令牌**。
 
-   ![成员页的 API 令牌列表：每个令牌的角色、创建者和过期时间](../images/shots/api-tokens-list.avif)
+   ![成员页的 API 令牌标签页：每个令牌的角色、创建者和过期时间](../images/shots/api-tokens-list.avif)
 
-2. 起一个能看出用途的名称，比如 `deploy-shop`。勾选需要的项目，选择**开发者**或**查看者**，选好有效期后点击**检查变更**。
+2. 起一个能看出用途的名称，比如 `deploy-shop`。在需要的项目旁选择**开发者**或**查看者**，至少要选择一个项目。选好有效期后点击**检查变更**。
 
-   ![创建 API 令牌窗口：名称 deploy-shop、在 shop 中是开发者、有效期 30 天](../images/shots/api-token-create.avif)
+   ![创建 API 令牌的表单：名称 deploy-shop、在 shop 中是开发者、有效期 30 天](../images/shots/api-token-create.avif)
 
 3. 确认变更后点击**创建令牌**。
-4. 窗口会显示令牌、kubeconfig 和集群的 CA 证书。令牌只会显示这一次，先不要关闭窗口，按下一节保存好 kubeconfig。
+4. 选择令牌的使用方式。**kubectl 或 CI** 会显示可以复制或下载的 kubeconfig，**直接调用 API** 会显示地址、令牌和 CA 证书。令牌只会显示这一次，请先保存好再关闭。
 
-   ![令牌窗口：令牌、server 为空的 kubeconfig，以及 CA 证书](../images/shots/api-token-shown.avif)
+   ![新的令牌：可以复制或下载的 kubeconfig，以及填写 API 地址的输入框](../images/shots/api-token-shown.avif)
 
 列表会显示每个令牌的角色、创建者和过期时间。集群用 `--service-account-max-token-expiration` 限制令牌有效期时，kube-apiserver 会缩短令牌的有效期，列表显示的是实际过期时间。
 
 ## 把令牌做成 kubeconfig
 
-窗口中的 kubeconfig 已经包含令牌和 CA 证书，只差 `server`，也就是 API 地址。Zeabur 开源版只知道 kube-apiserver 在集群内部的地址，所以需要你自己填写。
+kubeconfig 已经包含令牌和 CA 证书。管理员在集群设置中填写过 Kubernetes API 地址时，地址也会自动填入。没有填写过时，Zeabur 开源版只知道 kube-apiserver 在集群内部的地址，所以会请你填写。
 
 <Steps>
 <Step>
@@ -46,20 +46,13 @@ kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
 <Step>
 ### 保存为文件
 
-点击窗口中 kubeconfig 的复制按钮，粘贴到一个文件中，比如 `deploy-shop.yaml`，并设为只有你能读取：
+在 **kubectl 或 CI** 中，页面有地址输入框时先填写地址，再点击**下载文件**。文件名就是令牌的名称，比如 `deploy-shop.yaml`。把文件设为只有你能读取：
 
 ```sh
 chmod 600 deploy-shop.yaml
 ```
 
 拿到这个文件的人，在令牌过期前都能使用令牌的权限。
-</Step>
-<Step>
-### 填写地址
-
-```sh
-kubectl config set-cluster zeabur --server=https://203.0.113.10:6443 --kubeconfig deploy-shop.yaml
-```
 </Step>
 <Step>
 ### 试一试
@@ -93,7 +86,7 @@ gh secret set KUBECONFIG_DATA < deploy-shop.yaml
     kubectl set image deployment/web web=ghcr.io/acme/web:${{ github.sha }}
 ```
 
-Runner 需要能访问 API 地址的 TCP 6443。令牌过期后，续期令牌，再保存一次新的 kubeconfig。
+Runner 需要能访问 API 地址的 TCP 6443。令牌过期后，在列表中点击**续期**，再保存一次新的 kubeconfig。提前续期时，原来的令牌在过期前仍可使用，你有时间换上新的。
 
 要用这份 kubeconfig 在自己的电脑上打开数据库，或从 CI 上传文件夹，见[从自己的电脑或 CI 连接](../deploy/from-outside.mdx)。
 </Step>
@@ -101,7 +94,7 @@ Runner 需要能访问 API 地址的 TCP 6443。令牌过期后，续期令牌�
 
 ## 用 curl 连接
 
-curl 需要 API 地址、令牌和 CA 证书。把窗口中的 CA 证书保存为 `ca.crt`。在项目中有角色的令牌，也可以从项目的 `kube-root-ca.crt` 配置文件读取：
+curl 需要 API 地址、令牌和 CA 证书。在**直接调用 API** 中复制 CA 证书，保存为 `ca.crt`。在项目中有角色的令牌，也可以从项目的 `kube-root-ca.crt` 配置文件读取：
 
 ```sh
 kubectl -n shop get configmap kube-root-ca.crt -o jsonpath='{.data.ca\.crt}' > ca.crt
@@ -131,7 +124,7 @@ TOKEN='<令牌>'
 
 ### 不要把管理员的 kubeconfig 交给 CI
 
-没有管理员令牌。管理员账号只能用通行密钥登录，拥有完整权限的令牌会绕过这一关。这种令牌还能自己创建新的身份，所以删除令牌也收不回权限。
+没有管理员令牌。管理员账号要用通行密钥，或密码加验证码才能登录，拥有完整权限的令牌会绕过这一关。这种令牌还能自己创建新的身份，所以删除令牌也收不回权限。
 
 <Callout type="warn">
 绝对不要把管理员的 kubeconfig 放进 CI、其他服务的机密，或交给 Agent 保管。管理员的 kubeconfig 能做集群里所有的事，一旦泄露，整个集群和其中所有数据都会随之泄露。每个令牌只在需要的项目中授予角色，能用查看者就不要用开发者。
