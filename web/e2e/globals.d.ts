@@ -24,6 +24,5 @@ declare global {
     transitions: number
     underBar?: string | null
     skeleton?: number
-    bars: number
   }
 }
