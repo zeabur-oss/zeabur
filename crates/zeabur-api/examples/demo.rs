@@ -76,6 +76,8 @@
 //! `ZEABUR_DEMO_GITHUB=1` starts a fake GitHub on 127.0.0.1, so Cluster → GitHub App goes through
 //! the manifest flow without leaving the demo. `ZEABUR_DEMO_GITHUB=installed` also makes the App
 //! at the start: it is installed on `acme` and `bob`, and `acme` is granted to `shop`.
+//! `ZEABUR_DEMO_GITHUB=unsaved` is that App with a grant to check and save: `shop` without its UID,
+//! `blog` made again since, and a project that is gone.
 //! `ZEABUR_DEMO_GITHUB=uninstalled` makes the App at the start, installed nowhere.
 //!
 //! `namespaces` in `ZEABUR_DEMO_FORBID` refuses creating projects. New public URLs are suggested
@@ -1116,7 +1118,8 @@ fn state() -> State {
         } else {
             json!({})
         };
-        from(json!({"metadata": {"name": name, "labels": labels}}))
+        let uid = format!("uid-of-{name}");
+        from(json!({"metadata": {"name": name, "uid": uid, "labels": labels}}))
     };
     let platform = |name: &str| -> Namespace {
         from(json!({"metadata": {"name": name, "labels": {"zeabur.com/platform": "true"}}}))
@@ -5041,14 +5044,14 @@ fn builder_system(s: &mut State) {
 }
 
 /// Zeabur Builder's namespace with the App of [`fake_github`] in it and, when GitHub lists its
-/// installations, `acme` granted to `shop`.
-fn github_app(s: &mut State, fake: &FakeGitHub) {
+/// installations, `acme` granted as in `grant`.
+fn github_app(s: &mut State, fake: &FakeGitHub, grant: &str) {
     let namespace = "builder-system";
     builder_system(s);
     let grants = from(json!({
         "metadata": {"name": "github-app-installations", "namespace": namespace,
                      "resourceVersion": "3"},
-        "data": {"4242": "shop"}
+        "data": {"4242": grant}
     }));
     s.objects.insert(
         namespace.to_owned(),
@@ -5200,15 +5203,19 @@ async fn main() -> std::io::Result<()> {
     let github = match std::env::var("ZEABUR_DEMO_GITHUB") {
         Ok(mode) => {
             let (url, fake) = fake_github(mode != "uninstalled").await?;
-            if mode == "installed" || mode == "uninstalled" {
-                cluster.update(|s| github_app(s, &fake));
-            } else {
-                cluster.update(builder_system);
+            match mode.as_str() {
+                "installed" | "uninstalled" => {
+                    cluster.update(|s| github_app(s, &fake, "shop/uid-of-shop"));
+                }
+                "unsaved" => {
+                    cluster.update(|s| github_app(s, &fake, "shop, blog/uid-before, old-shop"));
+                }
+                _ => cluster.update(builder_system),
             }
             let real = zeabur_api::settings::GitHubSettings::default();
             zeabur_api::settings::GitHubSettings {
                 // Only the manifest flow opens GitHub's pages; the repositories are on github.com.
-                web_url: if mode == "installed" {
+                web_url: if mode == "installed" || mode == "unsaved" {
                     real.web_url
                 } else {
                     url.clone()

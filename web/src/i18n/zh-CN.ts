@@ -3787,6 +3787,7 @@ export const zhCN: Messages = {
     `GitHub App 已安装在 ${accounts}，开放给此项目后即可直接选择仓库。`,
   "add.githubConnect.ask": "要直接选择 GitHub 仓库，请集群管理员把 GitHub 开放给此项目。",
   "add.githubConnect.problem": "无法从 GitHub 获取此 App 的安装位置。",
+  "add.githubConnect.settings": "要在这里选择仓库，请先到集群的 GitHub 设置完成一个步骤。",
   "add.githubConnect.action": "连接 GitHub",
   "add.githubConnect.look": "查看 GitHub App 设置",
   "add.githubGrant": (account, project) => `把 ${account} 开放给 ${project}`,
@@ -4543,6 +4544,15 @@ export const zhCN: Messages = {
   "clusterSettings.github.projects": (list) => `${list} 可以使用`,
   "clusterSettings.github.everyProject": "所有项目都可以使用",
   "clusterSettings.github.noProject": "还没有项目可以使用",
+  "clusterSettings.github.saveOnce": (list) => `请确认列表并保存一次，${list} 才能使用`,
+  "clusterSettings.github.unsaved": "保存后才能使用",
+  "clusterSettings.github.recreated": "删除后又重新创建，勾选后才能使用这个账号",
+  "clusterSettings.github.gone": "已删除，保存后会从列表移除",
+  "clusterSettings.github.updateBuilder": "请先更新 Zeabur Builder",
+  "clusterSettings.github.updateBuilderHint": (installed, needed) =>
+    `选择项目需要 ${needed} 及以上的版本，当前安装的是 ${installed}`,
+  "clusterSettings.github.updateFirst": "请先更新 Zeabur Builder",
+  "clusterSettings.github.components": "打开组件",
   "clusterSettings.github.who": (account) => `谁可以使用 ${account}`,
   "clusterSettings.github.grantHint": "勾选项目后，项目成员就能部署 App 在这个账号中能读取的仓库",
   "clusterSettings.github.repos": "在 GitHub 选择仓库",
@@ -4921,6 +4931,12 @@ export const zhCN: Messages = {
   "sentence.problem.summary.githubApiUrl": () => "GitHub App 的 api-url 必须是 https 地址。",
   "sentence.problem.githubApiUrl.fix": () =>
     "把机密变量 github-app 中的 api-url 改成 GitHub API 的 https 地址。",
+  "sentence.problem.summary.githubGrantBuilder": (p) =>
+    `选择项目需要 Zeabur Builder ${p.needed ?? ""} 及以上的版本，当前安装的是 ${p.installed ?? ""}。`,
+  "sentence.problem.githubGrantBuilder.fix": (p) =>
+    `到“集群”→“组件”把 Zeabur Builder 更新到 ${p.needed ?? ""} 及以上，再保存一次。`,
+  "sentence.problem.summary.githubGrantGone": (p) => `${p.project ?? ""} 不存在，或正在删除。`,
+  "sentence.problem.githubGrantGone.fix": () => "重新打开列表，从列出的项目中选择。",
   "sentence.problem.summary.unavailable": () => "无法连接到集群。",
   "sentence.problem.summary.internal": () => "Zeabur 内部发生错误。",
   "sentence.problem.summary.cluster-error": (p) =>
