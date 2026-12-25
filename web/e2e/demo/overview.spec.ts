@@ -20,7 +20,7 @@ const change =
 
 test("a healthy service says so and since when", async ({ page }) => {
   await page.goto(service("web"))
-  await expect(status(page).getByRole("heading", { name: "Ready" })).toBeVisible()
+  await expect(status(page).getByRole("heading", { name: "Running" })).toBeVisible()
   await expect(status(page)).toContainText(/Started .+ ago/)
 })
 

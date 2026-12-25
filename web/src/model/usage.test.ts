@@ -12,6 +12,7 @@ import {
   podsAtEnd,
   seriesOf,
   serviceUsage,
+  storeName,
   sumUsage,
   templateAmounts,
   total,
@@ -277,4 +278,12 @@ describe("usage bar", () => {
   test("without a limit the room is a quarter over the larger of use and request", () => {
     expect(usageBar({ used: 80, request: 40 })).toMatchObject({ share: 0.8, mark: 0.4 })
   })
+})
+
+test("a store is named by its product, or by its service when the name does not tell", () => {
+  expect(storeName("observability/vmsingle-vm-victoria-metrics-k8s-stack:8428")).toBe(
+    "VictoriaMetrics",
+  )
+  expect(storeName("monitoring/prometheus-operated:9090")).toBe("Prometheus")
+  expect(storeName("monitoring/mimir:8080")).toBe("mimir")
 })

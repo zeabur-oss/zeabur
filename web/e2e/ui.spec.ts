@@ -186,7 +186,7 @@ test("the project page puts the failing service first, with a link to its failin
   const attention = page.getByRole("region", { name: "Needs attention" })
   // The suggestions, last in the list, can name the service too.
   const row = attention.getByRole("listitem").filter({ hasText: `${failing} keeps crashing` })
-  await row.getByRole("link", { name: "Open logs" }).click()
+  await row.getByRole("link", { name: "View logs" }).click()
   await expect(page).toHaveURL(new RegExp(`/services/Deployment/${failing}\\?`))
   await expect(page).toHaveURL(tabUrl("logs"))
   const failingPod = new URL(page.url()).searchParams.get("pod") ?? ""
@@ -467,7 +467,7 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   await expect(refresh).toBeEnabled()
 })
 
-test("a service with no traffic check reads Running, explained on its page and folded in Suggestions", async ({
+test("a service with no traffic check reads Running like any other, and is folded in Suggestions", async ({
   page,
 }) => {
   test.skip(!unchecked, "ZEABUR_E2E_UNCHECKED is not set")
@@ -492,14 +492,8 @@ test("a service with no traffic check reads Running, explained on its page and f
   await page.keyboard.press("Escape")
 
   await page.goto(`${project}/services/${unchecked}`)
-  const hint = page.getByRole("button", { name: /^No traffic check is set/ })
-  await hint.focus()
-  await expect(hint).toBeFocused()
-  await hint.hover()
-  // Base UI's tooltip popup carries no tooltip role.
-  await expect(
-    page.getByText("Running only means the container started", { exact: false }).last(),
-  ).toBeVisible()
+  const status = page.getByRole("region", { name: "Status" })
+  await expect(status.getByRole("heading", { name: "Running" })).toBeVisible()
 })
 
 // The writes touch only `editor` and its ConfigMap, so the tests above see the same project.
@@ -934,7 +928,7 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   await diagnosis.getByRole("button", { name: "Raw error" }).first().click()
   await expect(diagnosis).toContainText("Exit code")
   await expect(diagnosis).toContainText("What to do")
-  await diagnosis.getByRole("link", { name: "Open logs" }).first().click()
+  await diagnosis.getByRole("link", { name: "View logs" }).first().click()
   await expect(page).toHaveURL(tabUrl("logs"))
   await expect(logsPod(page)).toHaveAccessibleName(new RegExp(`^Replica ${failing}`))
 })

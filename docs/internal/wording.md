@@ -86,7 +86,7 @@ Source text, not a CSS transform. Product, API and code names keep their exact c
 | Element | English | zh-TW / zh-CN |
 |---|---|---|
 | Navigation, tabs, labels, table headers, badges, status words | Sentence case, no final period or colon: `Environment variables`, `Rolling out` | Short label, no final 。 or ： |
-| Buttons and menu items | Sentence case, the action or destination, no period: `Delete service`, `Open logs` | The action, no final punctuation, no 請 |
+| Buttons and menu items | Sentence case, the action or destination, no period: `Delete service`, `View logs` | The action, no final punctuation, no 請 |
 | Dialog and alert titles, section headings | Sentence case, the situation or the object, no period: `Restart api`, `Needs attention` | Same; ？ only for a real question |
 | Body, helper text, error details, tooltips | Full sentences end with a period | Full sentences end with 。 |
 | Empty state titles | Sentence case, no period: `No volumes yet` | No final 。 |
@@ -191,6 +191,7 @@ why. Add a row before introducing a new concept.
 | PodDisruptionBudget | PodDisruptionBudget | PodDisruptionBudget | Kubernetes kind; no settled translation, so keep it |
 | schedule (when a backup runs) | 排程 | 定时 | In words with its time zone (每天 03:00（UTC）); the cron expression on hover. Never 计划, which reads as a plan |
 | background service (no public domain; the map's lane and the sidebar's group) | 背景服務 | 后台服务 | A CronJob in it is marked 排程／定时 |
+| running (the state of a service, database or object storage that works, with or without a traffic check) | 運作中 | 运行中 | A run of a job or a backup that is still going stays 執行中／运行中 |
 | health check | 健康檢查 | 健康检查 | |
 | traffic check (readiness) | 就緒檢查 | 就绪检查 | |
 | restart check (liveness) | 存活檢查 | 存活检查 | |

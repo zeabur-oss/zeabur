@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
+import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import WarningIcon from "~icons/ph/warning"
 
 import { historyQuery, usageQuery } from "@/api/queries"
 import { Hint, Segmented } from "@/components/bits"
+import { GroupRow } from "@/components/group"
 import { Refused } from "@/components/refused"
 import { useStorage } from "@/components/storage-class"
 import {
@@ -16,7 +18,7 @@ import {
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat as useFormat } from "@/lib/quantity"
-import { providerState, resourceOf, unreadError, type ProviderState } from "@/lib/status"
+import { resourceOf, unreadError, type ProviderState } from "@/lib/status"
 import { shortPodName, type Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
 import {
@@ -33,12 +35,14 @@ import {
   sumUsage,
   templateAmounts,
   total,
+  usageState,
   type HistoryState,
   type Measured,
   type Note,
   type Range,
   type ServiceMetrics,
   type Split,
+  storeName,
 } from "@/model/usage"
 import { claimMounts, measuredBy } from "@/model/volume-use"
 import { ComponentAction } from "@/routes/service/component-action"
@@ -46,10 +50,16 @@ import { RangeEnds, Requests, useRequests } from "@/routes/service/requests"
 import { Trend, TrendCard } from "@/routes/service/trend"
 import type { TrendGuide } from "@/routes/service/trend-mark"
 import { UsageBar } from "@/routes/service/usage-bar"
-import { ReplicaTable, TemplateLine } from "@/routes/service/usage-replicas"
+import { ReplicaTable } from "@/routes/service/usage-replicas"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@zeabur-oss/design-system/components/empty"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 const route = getRouteApi("/projects/$project/services/$kind/$name")
@@ -62,13 +72,16 @@ const VIA_HINTS = {
 const metrics = ["cpu", "memory"] as const
 type Metric = (typeof metrics)[number]
 
+type Unmeasured = Exclude<ProviderState, "installed">
+
 type NotedRow = { row: Measured; notes: Note[] }
 
 /** What metrics-server measured last, with each replica's notes. */
 function useLive(project: string, service: Service) {
-  const { data } = useQuery(usageQuery(project))
+  const usage = useQuery(usageQuery(project))
+  const { data } = usage
   const { requests, limits } = templateAmounts(service)
-  const state = data && providerState(unreadError(data.pods))
+  const state = usageState(usage)
   const rows: NotedRow[] = measured(service, data).map((row) => ({
     row,
     notes: notesFor(row, requests, limits),
@@ -101,6 +114,14 @@ export function ServiceUsage({ project, service }: { project: string; service: S
   // Traefik sends requests to Kubernetes Services, so a worker without one gets none.
   const traffic = shown && service.endpointNames.length > 0
   const requests = useRequests(project, service, range, traffic)
+  if (past.state === "not-installed" && live.state && live.state !== "installed")
+    return (
+      <div className="flex flex-col gap-5">
+        <MemoryWarning project={project} service={service} rows={live.rows} />
+        <NoLive state={live.state} service={service} />
+        <Volumes project={project} service={service} />
+      </div>
+    )
   return (
     <div className="flex flex-col gap-5">
       <MemoryWarning project={project} service={service} rows={live.rows} />
@@ -450,17 +471,64 @@ function Replicas({ service, live }: { service: Service; live: Live }) {
       </Container>
     )
   }
+  return <NoLive state={live.state} service={service} />
+}
+
+function NoLive({ state, service }: { state: Unmeasured; service: Service }) {
   return (
-    <Container title={t("usage.title")} aria-label={t("usage.title")}>
-      <div className="flex flex-col gap-3">
-        <LiveMissing state={live.state} />
-        <TemplateLine requests={requests} limits={limits} replicas={service.pods.length} />
-      </div>
+    <>
+      <LiveMissing state={state} />
+      <Reserved service={service} />
+    </>
+  )
+}
+
+/** What each replica reserves and may use, which is known without a measurement. */
+function Reserved({ service }: { service: Service }) {
+  const t = useT()
+  const { requests, limits } = templateAmounts(service)
+  return (
+    <Container
+      variant="list"
+      title={t("usage.eachReplica", service.pods.length)}
+      aria-label={t("usage.eachReplica", service.pods.length)}
+    >
+      {metrics.map((metric) => (
+        <ReservedRow
+          key={metric}
+          metric={metric}
+          request={requests[metric]}
+          limit={limits[metric]}
+        />
+      ))}
     </Container>
   )
 }
 
-function LiveMissing({ state }: { state: Exclude<ProviderState, "installed"> }) {
+function ReservedRow({
+  metric,
+  request,
+  limit,
+}: {
+  metric: Metric
+  request?: number
+  limit?: number
+}) {
+  const t = useT()
+  const { value } = useMetricFormat(metric)
+  return (
+    <GroupRow title={t(`resources.${metric}`)}>
+      <span className="text-right text-sm text-secondary tabular-nums">
+        {request === undefined ? t("usage.noReserved") : t("usage.reservedWord", value(request))}
+        {t("common.sep")}
+        {limit === undefined ? t("usage.noMax") : t("usage.maxWord", value(limit))}
+      </span>
+    </GroupRow>
+  )
+}
+
+/** Why there is no live usage, and the one next step. */
+function LiveMissing({ state }: { state: Unmeasured }) {
   const t = useT()
   if (state === "refused")
     return (
@@ -468,16 +536,21 @@ function LiveMissing({ state }: { state: Exclude<ProviderState, "installed"> }) 
         refusal="unreadable"
         what={t("usage.whatLive")}
         missing={["list pods.metrics.k8s.io"]}
-        line
       />
     )
-  if (state === "failed")
-    return <p className="type-body text-secondary">{t("usage.unavailable")}</p>
+  const missing = state === "not-installed"
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="type-body text-secondary">{t("usage.needsMetricsServer")}</p>
-      <ComponentAction id="metrics-server">{t("usage.install")}</ComponentAction>
-    </div>
+    <Empty variant="outline" size="inline" className="max-sm:flex-col max-sm:items-start">
+      <EmptyHeader>
+        <EmptyTitle>{t(`usage.why.${state}`)}</EmptyTitle>
+        <EmptyDescription>
+          {t(missing ? "usage.whatMetricsServer" : "usage.stillRuns")}
+        </EmptyDescription>
+      </EmptyHeader>
+      <ComponentAction id="metrics-server" ask={t(missing ? "usage.askInstall" : "usage.askLook")}>
+        {t(missing ? "usage.installMetricsServer" : "usage.viewComponent")}
+      </ComponentAction>
+    </Empty>
   )
 }
 
@@ -617,11 +690,18 @@ function HistorySource({ history }: { history: ServiceMetrics }) {
     <>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="flex max-w-full min-w-0 items-baseline gap-1">
-          {/* The space keeps "History from <store>" one phrase in the text, which flex alone would not. */}
+          {/* The space keeps "History is from <store>" one phrase in the text, which flex alone would not. */}
           <span className="shrink-0">{t("usage.source")}</span>{" "}
-          <span className="min-w-0 truncate font-mono" translate="no" title={service}>
-            {service}
-          </span>
+          <Tooltip content={service}>
+            <button
+              type="button"
+              className="min-w-0 truncate rounded-sm underline decoration-dotted underline-offset-2"
+              translate="no"
+            >
+              {storeName(service)}
+              <span className="sr-only">{`${t("common.sep")}${service}`}</span>
+            </button>
+          </Tooltip>
         </span>
         <span className="inline-flex items-center gap-1.5">
           {history.step < 60
