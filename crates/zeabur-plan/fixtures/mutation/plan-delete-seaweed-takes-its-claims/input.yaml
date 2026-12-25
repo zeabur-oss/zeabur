@@ -75,3 +75,18 @@ spec:
       spec:
         accessModes: [ReadWriteOnce]
         resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: files-volume-0
+  namespace: demo
+  resourceVersion: "8"
+  labels: {app: files-volume}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: StatefulSet, name: files-volume, uid: u-files-volume, controller: true}
+spec:
+  containers: [{name: weed, image: example/weed:1}]
+  volumes:
+    - {name: mount0, persistentVolumeClaim: {claimName: mount0-files-volume-0}}
+    - {name: other, persistentVolumeClaim: {claimName: files-other-0}}

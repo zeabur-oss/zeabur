@@ -34,9 +34,9 @@
 //! - **A `SeaweedFS` store** (`Seaweed`) keeps its claims: the operator's StatefulSets retain them
 //!   [seaweed-retain]. The plan deletes each claim itself, after the object.
 //! - **Which claims are its own** comes from the StatefulSets that the MongoDB or the store owns:
-//!   the claims of their replicas, and those their pods mount. A claim that only has a name such a
-//!   StatefulSet would give, from an older database or from before it was scaled down, stays unless
-//!   the person chooses it (`with`).
+//!   the claims that their claim templates make for a replica or a pod they have. A claim that only
+//!   has a name such a StatefulSet would give, from an older database or from before it was scaled
+//!   down, stays unless the person chooses it (`with`). Any other claim that a pod mounts stays.
 //! - **A ConfigMap, Secret or claim in use**: the plan names the workloads that still read or mount
 //!   it, whose new pods will not start without it; a claim a pod uses stays until no pod does
 //!   [k8s-in-use].
@@ -213,34 +213,37 @@ fn named_for_seaweed(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>, 
 /// The claims that hold the data of a database or an object store that is deleted, by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DataClaims {
-    /// The claims its StatefulSets use.
+    /// The claims that its StatefulSets made and still use.
     pub made: Vec<String>,
     /// The claims that only have the name of one.
     pub named: Vec<String>,
 }
 
-/// Whether a replica of StatefulSet `set` has `claim`, or one of its `pods` mounts it.
+/// Whether `claim` comes from a claim template of StatefulSet `set`, for a replica it has or for
+/// one of its `pods`. A claim that a pod mounts and no template made belongs to somebody else.
 fn uses_claim(set: &StatefulSet, pods: &[Pod], claim: &str) -> bool {
     let set_name = set.metadata.name.as_deref().unwrap_or_default();
-    let of_replica = set.spec.as_ref().is_some_and(|spec| {
-        let first = spec.ordinals.as_ref().and_then(|o| o.start).unwrap_or(0);
-        // `replicas` is 1 when it is absent.
-        let ordinals = first..first.saturating_add(spec.replicas.unwrap_or(1));
-        let ordinal = claim.rsplit('-').next().and_then(|n| n.parse().ok());
-        ordinal.is_some_and(|n: i32| ordinals.contains(&n))
-            && spec.volume_claim_templates.iter().flatten().any(|t| {
-                let template = t.metadata.name.as_deref().unwrap_or_default();
-                created_by_claim_template(claim, template, set_name)
-            })
+    let Some(spec) = &set.spec else {
+        return false;
+    };
+    let of_template = spec.volume_claim_templates.iter().flatten().any(|t| {
+        let template = t.metadata.name.as_deref().unwrap_or_default();
+        created_by_claim_template(claim, template, set_name)
     });
+    let first = spec.ordinals.as_ref().and_then(|o| o.start).unwrap_or(0);
+    // `replicas` is 1 when it is absent.
+    let ordinals = first..first.saturating_add(spec.replicas.unwrap_or(1));
+    let ordinal = claim.rsplit('-').next().and_then(|n| n.parse().ok());
+    let of_replica = ordinal.is_some_and(|n: i32| ordinals.contains(&n));
     let uid = set.metadata.uid.as_deref();
-    of_replica
-        || pods
-            .iter()
+    let mounted = || {
+        pods.iter()
             .filter(|pod| made_for(&pod.metadata, uid, None))
             .flat_map(|pod| pod.spec.iter().flat_map(|s| s.volumes.iter().flatten()))
             .filter_map(|v| v.persistent_volume_claim.as_ref())
             .any(|c| c.claim_name == claim)
+    };
+    of_template && (of_replica || mounted())
 }
 
 /// Whether deleting a `resource` leaves data claims that the plan has to delete itself.
