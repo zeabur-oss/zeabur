@@ -5460,6 +5460,9 @@ export type PlanWarning =
       type: "nodeCapacityUnknown"
     }
   | {
+      type: "networkPolicyUnknown"
+    }
+  | {
       type: "configNotRolledBack"
       /** The workload. */
       workload: WorkloadRef
@@ -9055,7 +9058,7 @@ export type EventList = {
  * A service's evidence, as Markdown.
  */
 export type EvidenceBundle = {
-  /** Reads the person was refused; the text names them too. */
+  /** What could not be read; the text names it too. */
   errors: Status[]
   /** When it was read. */
   generatedAt: string
@@ -11013,12 +11016,14 @@ export type ProjectWorkloads = {
   changedAt?: string | null
   /**
    * The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
-   * labels, then the shortest. A wildcard is not listed.
+   * labels, then the shortest. A wildcard is not listed. Not read: none was found, and the
+   * Ingresses or the `HTTPRoute`s could not be read.
    */
   domains: ListedProjectDomain
   /**
-   * What `health` does not count, because it could not be read: a kind of workload, the
-   * pods, the builds or the databases.
+   * What could not be read. `health` does not count it: a kind of workload, the pods, the
+   * builds or the databases. Or `domains` has only the others: the Ingresses, the
+   * `HTTPRoute`s.
    */
   errors: Status[]
   /** How many of its services and databases are healthy, rolling out, warning or failing. */
@@ -11906,7 +11911,7 @@ export type NodeService = {
  * The services on a node.
  */
 export type NodeServices = {
-  /** What else could not be read. */
+  /** What else could not be read, such as a project whose services are then missing here. */
   errors: Status[]
   /** `cluster/nodes/<node>/services`. */
   id: string
@@ -14741,7 +14746,8 @@ export type ServiceRequestLog = {
   limit: number
   /**
    * The requests, the last to end first. Not read: `404` when there is no log store, a refusal
-   * when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+   * when the person may not read it (as in `GET …/logs/history`), else what did not answer; or
+   * why the project's Services, which tell whose requests they are, could not be read.
    */
   requests: ListedServiceRequest
   /** The log store. */
@@ -14775,7 +14781,8 @@ export type ServiceRequests = {
   /**
    * One point per step in which requests were counted, oldest first. A counted step without a
    * request has a point with 0; one that was not counted has none. Not read: `404` when there
-   * is no store, a refusal, else that it did not answer.
+   * is no store, a refusal, else that it did not answer; or why the project's Services, which
+   * tell whose requests they are, could not be read.
    */
   points: ListedRequestPoint
   /** The range. */
@@ -14827,11 +14834,13 @@ export type ServiceServer = {
 export type ServiceServers = {
   choice?: ServerChoice | null
   /**
-   * The one node that has its data, so it cannot run on another. Absent when the data can move,
-   * is on several nodes, or could not be read.
+   * The one node that has its data, so it cannot run on another. Absent when the data can move
+   * or is on several nodes, and when `errors` says that it is not known.
    * @nullable
    */
   dataOn?: string | null
+  /** What could not be read: its replicas, or the volumes that tell where its data is. */
+  errors: Status[]
   /** Its replicas tolerate every taint, so it may use every reserved node whatever the choice. */
   everywhere: boolean
   /** `projects/{project}/servers/{resource}/{name}`. */

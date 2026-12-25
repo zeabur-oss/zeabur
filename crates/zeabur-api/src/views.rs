@@ -255,14 +255,16 @@ pub struct ProjectWorkloads {
     /// Its services with their health: sorted by kind, then name, as in the project document.
     pub services: Vec<ServiceSummary>,
     /// The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
-    /// labels, then the shortest. A wildcard is not listed.
+    /// labels, then the shortest. A wildcard is not listed. Not read: none was found, and the
+    /// Ingresses or the `HTTPRoute`s could not be read.
     pub domains: Listed<ProjectDomain>,
     /// When a person or a tool last changed one of its services, as its timeline says; when it was
     /// created, if none did later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_at: Option<Timestamp>,
-    /// What `health` does not count, because it could not be read: a kind of workload, the
-    /// pods, the builds or the databases.
+    /// What could not be read. `health` does not count it: a kind of workload, the pods, the
+    /// builds or the databases. Or `domains` has only the others: the Ingresses, the
+    /// `HTTPRoute`s.
     pub errors: Vec<Status>,
 }
 
@@ -372,6 +374,13 @@ pub struct ProjectDocument {
     pub errors: Vec<Status>,
     /// What the integrations add, by module; a module whose API is not served adds nothing.
     pub extensions: ProjectExtensions,
+}
+
+impl ProjectDocument {
+    /// Why the project's `resource` (`services`, `deployments.apps`) did not read.
+    pub(crate) fn unread(&self, resource: &str) -> Option<&Status> {
+        self.errors.iter().find(|e| e.resource() == resource)
+    }
 }
 
 /// What integrations add to a project document, one member per module.
