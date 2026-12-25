@@ -3,8 +3,9 @@
 //!
 //! An `S3Identity` and an `S3Policy` have an IAM name, `spec.name` or their own, and a reference
 //! that names no such object of the store is an IAM name itself [sw-names]. What the operator made
-//! stays pinned to the names in its `status`. The oldest `S3Policy` of an IAM name owns it. A user
-//! may do what the policies bound to it say together.
+//! stays pinned to the names in its `status`. The oldest `S3Identity` or `S3Policy` of an IAM name
+//! owns it, and the operator refuses the others [sw-names]. A user may do what the policies bound
+//! to it say together.
 //!
 //! Deleting an `S3Credentials` deletes its key, unless its `reclaimPolicy` is `Retain` or another
 //! `S3Credentials` has the same key [sw-credentials].
@@ -265,20 +266,29 @@ impl Access<'_> {
             .collect()
     }
 
-    /// The statements of the IAM policy `name`, from the `S3Policy` that owns it; none when the
-    /// project has none, or when it was made under another name and no longer changes.
-    fn statements(&self, name: &str) -> Option<Vec<PolicyStatement>> {
-        let owner = self
-            .own(&self.iam.policies)
-            .filter(|p| p.object.metadata.deletion_timestamp.is_none())
-            .filter(|p| iam_name(p.kind.spec.name.as_ref(), p) == name)
-            .min_by_key(|p| {
-                let meta = &p.object.metadata;
+    /// The object that owns the IAM name `name`: the oldest one that is not being deleted.
+    fn owner<'b, K>(
+        &'b self,
+        located: &'b [Located<'b, K>],
+        named: impl Fn(&K) -> Option<&String>,
+        name: &str,
+    ) -> Option<&'b Located<'b, K>> {
+        self.own(located)
+            .filter(|l| l.object.metadata.deletion_timestamp.is_none())
+            .filter(|l| iam_name(named(&l.kind), l) == name)
+            .min_by_key(|l| {
+                let meta = &l.object.metadata;
                 (
                     meta.creation_timestamp.as_ref().map(|t| t.0),
                     meta.name.clone(),
                 )
-            })?;
+            })
+    }
+
+    /// The statements of the IAM policy `name`, from the `S3Policy` that owns it; none when the
+    /// project has none, or when it was made under another name and no longer changes.
+    fn statements(&self, name: &str) -> Option<Vec<PolicyStatement>> {
+        let owner = self.owner(&self.iam.policies, |p| p.spec.name.as_ref(), name)?;
         let made = filled(
             owner
                 .kind
@@ -297,10 +307,10 @@ impl Access<'_> {
         if self.unread {
             return None;
         }
-        let disabled = self.own(&self.iam.identities).any(|i| {
-            iam_name(i.kind.spec.name.as_ref(), i) == user && i.kind.spec.disabled == Some(true)
-        });
-        if disabled {
+        if self
+            .owner(&self.iam.identities, |i| i.spec.name.as_ref(), user)
+            .is_some_and(|i| i.kind.spec.disabled == Some(true))
+        {
             return Some(Vec::new());
         }
         let policies: Vec<&str> = bindings

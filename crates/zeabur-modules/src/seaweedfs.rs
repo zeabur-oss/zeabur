@@ -997,6 +997,37 @@ mod tests {
     }
 
     #[test]
+    fn only_the_oldest_identity_of_a_user_disables_it() {
+        // `second` claims the user `cdn-user` too.
+        let two = |first: &str, second: &str| {
+            let objects = with(
+                by_hand(),
+                vec![iam(
+                    "S3Identity",
+                    "second",
+                    &serde_json::json!({"name": "cdn-user", "disabled": true}),
+                )],
+            )
+            .into_iter()
+            .map(|mut object| {
+                let created = if object.metadata.name.as_deref() == Some("second") {
+                    second
+                } else {
+                    first
+                };
+                object.metadata.creation_timestamp =
+                    serde_json::from_value(serde_json::json!(created)).unwrap();
+                object
+            })
+            .collect::<Vec<_>>();
+            reached(&objects)
+        };
+        let (older, newer) = ("2026-10-01T08:00:00Z", "2026-10-02T08:00:00Z");
+        assert_eq!(two(older, newer), Some(vec!["media/*".to_owned()]));
+        assert_eq!(two(newer, older), Some(Vec::new()));
+    }
+
+    #[test]
     fn a_raw_document_reads_when_it_says_no_more_than_statements() {
         let document = |document: Value| {
             let text = document.to_string();
