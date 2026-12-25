@@ -15896,6 +15896,8 @@ export type DownloadBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type UploadBucketObjectParams = {
@@ -15907,6 +15909,8 @@ export type UploadBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type PreviewBucketObjectParams = {
@@ -15918,6 +15922,8 @@ export type PreviewBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type ListBucketObjectsParams = {
@@ -15929,6 +15935,8 @@ export type ListBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type DeleteBucketObjectsParams = {
@@ -15940,6 +15948,8 @@ export type DeleteBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type CountBucketObjectsParams = {
@@ -15951,6 +15961,8 @@ export type CountBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type ListObjectsParams = {
@@ -18764,8 +18776,8 @@ export const getCopyBucketObjectUrl = (project: ProjectName, store: string, buck
 }
 
 /**
- * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
-with `replace`.
+ * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`
+(`files.exists`), or is replaced with `replace`.
  */
 export const copyBucketObject = async (
   project: ProjectName,
@@ -18826,7 +18838,8 @@ export const getMoveBucketObjectUrl = (project: ProjectName, store: string, buck
 /**
  * It answers when both are done.
  * @summary Moves or renames one object: copies it to the new key, then deletes the old one. An object that
-has the key `to` is a `409`, or is replaced with `replace`.
+has the key `to` is a `409` (`files.exists`), or is replaced with `replace`. One that changes
+during the move stays, and is a `409` (`files.changed`).
  */
 export const moveBucketObject = async (
   project: ProjectName,
@@ -18900,8 +18913,9 @@ export const getUploadBucketObjectUrl = (
 }
 
 /**
- * @summary Uploads an object, replacing one with its key. An object larger than [`PART`] bytes goes to
-the gateway in parts.
+ * An object larger than [`PART`] bytes goes to the gateway in parts.
+ * @summary Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
+`replace=true`.
  */
 export const uploadBucketObject = async (
   project: ProjectName,
@@ -19513,7 +19527,7 @@ export const getDeleteFileUrl = (project: ProjectName, pod: string, params?: Del
 }
 
 /**
- * @summary Deletes a file, or a folder with everything in it.
+ * @summary Deletes a file, or a folder with everything in it. One that is already gone counts as deleted.
  */
 export const deleteFile = async (
   project: ProjectName,

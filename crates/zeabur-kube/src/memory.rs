@@ -1338,10 +1338,16 @@ impl Cluster for MemoryCluster {
                         let _read = process_input.read_to_end(&mut stdin).await;
                         // Under one lock, so that commands at the same time see each other's
                         // writes.
-                        let (status, out, err) = state.lock().map_or_else(
-                            |_| (ExitStatus::Exited(1), Vec::new(), Vec::new()),
-                            |mut s| s.files.entry(key).or_default().run(&command, &stdin),
+                        let ((status, out, err), stalls) = state.lock().map_or_else(
+                            |_| ((ExitStatus::Exited(1), Vec::new(), Vec::new()), false),
+                            |mut s| {
+                                let files = s.files.entry(key).or_default();
+                                (files.run(&command, &stdin), files.stalls(&command))
+                            },
                         );
+                        if stalls {
+                            std::future::pending::<()>().await;
+                        }
                         let _out = process_output.write_all(&out).await;
                         let _err = process_error.write_all(&err).await;
                         status

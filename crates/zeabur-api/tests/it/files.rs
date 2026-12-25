@@ -14,7 +14,7 @@ mod tests {
     use tower::ServiceExt as _;
     use zeabur_kube::NamespaceObjects;
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
-    use zeabur_kube::memory::{MemoryCluster, MemoryFiles, State};
+    use zeabur_kube::memory::{MemoryCluster, MemoryFiles, MemoryNode, State};
 
     use crate::common::{app, send};
 
@@ -554,8 +554,11 @@ mod tests {
             assert_eq!(status, StatusCode::CONFLICT, "{path}");
             assert_eq!(problem["summary"]["key"], key, "{path}");
         }
-        let (status, _) = delete("/data/missing").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
+        // Deleting again what an earlier deletion took is no failure.
+        assert_eq!(
+            delete("/data/line\nbreak 2").await.0,
+            StatusCode::NO_CONTENT
+        );
     }
 
     #[tokio::test]
@@ -604,6 +607,61 @@ mod tests {
             done
         );
         assert_eq!(download(&app, "/data/app.yaml").await.1, b"port: 80\n");
+    }
+
+    /// The container goes on with a copy that Zeabur no longer waits for, so nothing may touch it.
+    #[tokio::test(start_paused = true)]
+    async fn a_replacement_that_does_not_end_keeps_both_files_and_says_where_the_new_one_is() {
+        for (uri, program) in [("copies", "cp"), ("moves", "mv")] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                let files = s.files.get_mut("shop/web-1").unwrap();
+                files.stalled.push(program.to_owned());
+            });
+            let app = app(&cluster);
+            let body = json!({"path": "/data/image.bin", "to": "/data/report.csv",
+                              "replace": true});
+            let (status, problem) = send(&app, "POST", &format!("{BASE}/{uri}"), Some(&body)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{uri}: {problem}");
+            assert_eq!(download(&app, "/data/report.csv").await.1, b"a,b\n1,2\n");
+            assert_eq!(download(&app, "/data/image.bin").await.1, binary());
+            assert_eq!(problem["summary"]["key"], "files.stillWriting", "{uri}");
+            let new = problem["summary"]["params"]["left"].as_str().unwrap();
+            assert_eq!(download(&app, new).await.1, binary()[..35_000], "{uri}");
+        }
+    }
+
+    /// A person who leaves the page during a long copy finds the new file in its place.
+    #[tokio::test]
+    async fn a_replacement_ends_after_its_request_is_gone() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let body = json!({"path": "/tmp/big.log", "to": "/data/report.csv", "replace": true});
+        let reads = |read: &dyn Fn(&State) -> bool| {
+            let mut answer = false;
+            cluster.update(|s| answer = read(s));
+            answer
+        };
+        {
+            let uri = format!("{BASE}/moves");
+            let mut request = std::pin::pin!(send(&app, "POST", &uri, Some(&body)));
+            while !reads(&|s| s.streams.iter().any(|(_, command)| command[0] == "mv")) {
+                assert!(futures_util::poll!(request.as_mut()).is_pending());
+                tokio::task::yield_now().await;
+            }
+        }
+        let replaced = async {
+            while !reads(&|s| {
+                let files = &s.files["shop/web-1"].nodes;
+                files.get("/data/report.csv") == Some(&MemoryNode::File(vec![b'x'; 1_000_001]))
+                    && !files.keys().any(|path| path.contains(".zeabur-"))
+            }) {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), replaced)
+            .await
+            .expect("the new file is in its place and nothing is beside it");
     }
 
     #[tokio::test]

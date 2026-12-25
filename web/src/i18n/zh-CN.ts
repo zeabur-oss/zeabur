@@ -5997,5 +5997,12 @@ export const zhCN: Messages = {
   "sentence.files.intoItself.fix": () => "请选择其他文件夹。",
   "sentence.files.tooLong": (p) => `容器还在处理 ${p.path}。`,
   "sentence.files.tooLong.fix": () => "操作会继续在容器里进行，请稍后刷新文件夹查看结果。",
+  "sentence.files.stillWriting": (p) => `${p.path} 还没有替换完成。`,
+  "sentence.files.stillWriting.fix": (p) =>
+    `容器还在写入新的 ${p.left}。写完后，删除旧的项目，再把新的改成原来的名称。`,
+  "sentence.files.left": (p) => `无法完整替换 ${p.path}。`,
+  "sentence.files.left.fix": (p) => `部分文件还在 ${p.left}。错误信息：${p.message}`,
+  "sentence.files.changed": (p) => `${p.path} 在移动时有变动。`,
+  "sentence.files.changed.fix": (p) => `现在的内容保留在原处，移动的版本在 ${p.to}。`,
   // files:end
 }

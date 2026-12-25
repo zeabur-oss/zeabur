@@ -6020,5 +6020,12 @@ export const zhTW: Messages = {
   "sentence.files.intoItself.fix": () => "請選擇其他資料夾。",
   "sentence.files.tooLong": (p) => `容器還在處理 ${p.path}。`,
   "sentence.files.tooLong.fix": () => "作業會繼續在容器裡進行，請稍後重新整理資料夾查看結果。",
+  "sentence.files.stillWriting": (p) => `${p.path} 還沒取代完成。`,
+  "sentence.files.stillWriting.fix": (p) =>
+    `容器還在寫入新的 ${p.left}。寫完後，刪除舊的項目，再把新的改成原本的名稱。`,
+  "sentence.files.left": (p) => `無法完整取代 ${p.path}。`,
+  "sentence.files.left.fix": (p) => `部分檔案還在 ${p.left}。錯誤訊息：${p.message}`,
+  "sentence.files.changed": (p) => `${p.path} 在移動時有變動。`,
+  "sentence.files.changed.fix": (p) => `現在的內容保留在原處，移動的版本在 ${p.to}。`,
   // files:end
 }
