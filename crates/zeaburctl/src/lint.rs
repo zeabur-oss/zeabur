@@ -98,22 +98,6 @@ struct Skipped {
     refused: bool,
 }
 
-impl Finding {
-    /// Adds the services and domains that the same problem reaches in another project.
-    fn reaches(&mut self, same: ListedProblem) {
-        let Found::Problem(problem) = &mut self.found else {
-            return;
-        };
-        problem.services.extend(same.services);
-        problem.services.sort_by(|a, b| a.id.cmp(&b.id));
-        problem.services.dedup_by(|a, b| a.id == b.id);
-        problem.domains.extend(same.domains);
-        problem.domains.sort();
-        problem.domains.dedup();
-        self.service = only_service(problem);
-    }
-}
-
 /// The id of the service that `problem` reaches, when it is one.
 fn only_service(problem: &ListedProblem) -> Option<String> {
     match problem.services.as_slice() {
@@ -257,6 +241,20 @@ impl Report {
 }
 
 impl Finding {
+    /// Adds the services and domains that the same problem reaches in another project.
+    fn reaches(&mut self, same: ListedProblem) {
+        let Found::Problem(problem) = &mut self.found else {
+            return;
+        };
+        problem.services.extend(same.services);
+        problem.services.sort_by(|a, b| a.id.cmp(&b.id));
+        problem.services.dedup_by(|a, b| a.id == b.id);
+        problem.domains.extend(same.domains);
+        problem.domains.sort();
+        problem.domains.dedup();
+        self.service = only_service(problem);
+    }
+
     fn text(&self) -> String {
         let level = match self.level {
             Level::Fail => "fail",
