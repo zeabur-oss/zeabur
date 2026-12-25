@@ -1,6 +1,5 @@
 // The overview's services: the project's workloads and the databases operators run, counted
 // together as the projects list and the sidebar count them.
-import type { Schemas } from "@/api/client"
 import type { Database } from "@/model/databases"
 import {
   serviceTitle,
@@ -29,7 +28,7 @@ export const rowName = ({ service, database }: Row) =>
 
 export const rowKind = ({ service, database }: Row) => (database ? database.kind : service.kind)
 
-export const rowHealth = ({ service, database }: Row): Health =>
+const rowHealth = ({ service, database }: Row): Health =>
   database ? database.status.health : statusOf(service).health
 
 export const rowNeedsAttention = (row: Row) =>
@@ -37,7 +36,7 @@ export const rowNeedsAttention = (row: Row) =>
 
 export const rowHealthy = (row: Row) => rowHealth(row) === "ok" || rowHealth(row) === "idle"
 
-export const rowRestarts = ({ service, database }: Row) => restartsOf(database ?? service)
+const rowRestarts = ({ service, database }: Row) => restartsOf(database ?? service)
 
 /** Ready over desired; 2 for a row that wants none, so it sorts after the full ones. */
 const readyRatio = ({ service, database }: Row) => {
@@ -62,31 +61,4 @@ export function compareRows(key: RowSort, a: Row, b: Row): number {
     default:
       return rowName(a).localeCompare(rowName(b))
   }
-}
-
-/** A Job another object controls, such as a CronJob's run; the projects list leaves it out. */
-const ownedJob = (service: Service) =>
-  service.kind === "Job" && (service.ownerReferences ?? []).some((owner) => owner.controller)
-
-/** The project's health as the projects list counts it: its services but owned Job runs, and its
- * databases. `services` is without the databases' own workloads (`withoutDatabases`). */
-export function projectHealth(
-  services: readonly Service[],
-  databases: readonly Database[],
-): Schemas.ProjectHealth {
-  const healths = [
-    ...services.filter((service) => !ownedJob(service)).map((service) => service.status.health),
-    ...databases.map((database) => database.status.health),
-  ]
-  const count = (wanted: Health[]) => healths.filter((health) => wanted.includes(health)).length
-  const out = {
-    services: healths.length,
-    healthy: count(["ok", "idle"]),
-    progressing: count(["progress"]),
-    warning: count(["warn"]),
-    failing: count(["fail"]),
-  }
-  const worst: Health =
-    out.failing > 0 ? "fail" : out.warning > 0 ? "warn" : out.progressing > 0 ? "progress" : "ok"
-  return { ...out, worst }
 }

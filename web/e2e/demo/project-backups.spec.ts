@@ -11,7 +11,8 @@ test("the backups of a project are a tab with an address, and each row has one a
   await page.goto("/projects/shop/data")
   await main(page).getByRole("tab", { name: "Backups" }).click()
   await expect(page).toHaveURL(/\/projects\/shop\/data\?tab=backups$/)
-  const table = main(page).getByRole("table")
+  // The Disks tab's table can still be there while the new tab loads.
+  const table = main(page).getByRole("tabpanel", { name: "Backups" }).getByRole("table")
   await expect(table.getByRole("row", { name: /old-uploads/ })).toContainText("No backup")
   await expect(table.getByRole("button", { name: /^Restore/ })).not.toHaveCount(0)
 

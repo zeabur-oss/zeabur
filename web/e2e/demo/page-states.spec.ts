@@ -193,6 +193,8 @@ test("a project's page where nothing moves reads again when the person comes bac
   await page.goto("/projects/internal-tools")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   await expect.poll(() => reads.problems).toBe(1)
+  // A part that mounts later would read again by itself.
+  await page.waitForLoadState("networkidle")
   await page.clock.runFor("02:00")
   expect(reads).toEqual({ project: 1, problems: 1 })
 
@@ -260,7 +262,8 @@ test("a database whose backups have no storage does not deny the ones listed", a
 
 test("a domain nobody checked has no mark of health", async ({ page }) => {
   await page.goto("/projects/shop?view=list")
-  await page.getByRole("button", { name: /^Domains/ }).click()
+  await page.getByRole("button", { name: "More actions for this project" }).click()
+  await page.getByRole("menuitem", { name: "Domains" }).click()
   const row = page.getByRole("dialog").getByRole("listitem").first()
   await expect(row).toContainText("example.com")
   await expect(row.locator(".text-ok, .bg-ok")).toHaveCount(0)

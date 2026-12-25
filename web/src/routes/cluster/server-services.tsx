@@ -61,7 +61,7 @@ function Services({ data }: { data: Schemas.NodeServices }) {
         {projects.length > 0 ? (
           <>
             <ColumnNames className={cn("hidden @lg:grid", COLUMNS)}>
-              <span>{t("table.service")}</span>
+              <span>{t("projectChanges.service")}</span>
               <span>{t("projects.adopted")}</span>
               <span>{t("cluster.pods")}</span>
               <span className="text-right">{t("resources.memory")}</span>
