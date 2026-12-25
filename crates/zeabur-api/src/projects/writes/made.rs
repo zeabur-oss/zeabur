@@ -1,7 +1,7 @@
 //! What a plan reads before it deletes a database with what Zeabur made for it (`Delete { owned:
 //! true }` on an object that is not a workload): the objects of the kinds Zeabur makes for a
 //! database (`zeabur_modules::databases::MADE`) that carry
-//! [`DATABASE_LABEL`], and the project's databases, which may still name one of them. A refused
+//! one of [`LABELS`], and the project's databases, which may still name one of them. A refused
 //! list is named in the plan; a resource the cluster does not serve has nothing to list.
 //!
 //! Before it restarts a database (`RestartRoot`), the plan checks that its operator restarts on
@@ -15,7 +15,7 @@ use zeabur_modules::Read;
 use zeabur_modules::databases::{DatabaseProvider, MADE, PROVIDERS};
 use zeabur_modules::seaweedfs::SEAWEEDS;
 use zeabur_plan::json::meta_of;
-use zeabur_plan::made::{DATABASE_LABEL, MadeReads};
+use zeabur_plan::made::{LABELS, MadeReads};
 use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
 
 use crate::error::ApiError;
@@ -35,7 +35,7 @@ pub(super) async fn made_reads(
             for object in objects {
                 if meta_of(&object.object)?
                     .labels
-                    .is_some_and(|labels| labels.contains_key(DATABASE_LABEL))
+                    .is_some_and(|labels| LABELS.iter().any(|l| labels.contains_key(*l)))
                 {
                     reads.objects.push(object);
                 }
@@ -73,7 +73,7 @@ async fn listed(
             Ok(None)
         }
         Err(error) => Err(ApiError::from(
-            error.into_problem(&format!("{} labelled {DATABASE_LABEL}", read.resource)),
+            error.into_problem(&format!("the {} of the project", read.resource)),
         )),
     }
 }

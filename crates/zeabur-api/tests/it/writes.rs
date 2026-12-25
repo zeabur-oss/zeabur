@@ -1329,6 +1329,55 @@ mod tests {
         );
     }
 
+    /// Given an object store with the service account and the administrator key Zeabur made for it,
+    /// and a database of the same name with a Secret of its own, when the store is deleted with
+    /// what it made, then the database's Secret stays.
+    #[tokio::test]
+    async fn deleting_a_store_takes_its_account_and_key_and_not_those_of_a_database() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            for (group, version, resource, kind) in [
+                ("seaweed.seaweedfs.com", "v1", "seaweeds", "Seaweed"),
+                ("", "v1", "secrets", "Secret"),
+                ("", "v1", "serviceaccounts", "ServiceAccount"),
+            ] {
+                s.served.push(zeabur_kube::ServedResource::readable(
+                    group, version, resource, kind, true,
+                ));
+            }
+            let store = json!({"zeabur.com/object-storage": "files"});
+            let database = json!({"zeabur.com/database": "files"});
+            for (api, kind, name, labels) in [
+                ("seaweed.seaweedfs.com/v1", "Seaweed", "files", &store),
+                ("v1", "ServiceAccount", "files-seaweedfs", &store),
+                ("v1", "Secret", "files-secrets", &store),
+                ("v1", "Secret", "files-app", &database),
+            ] {
+                let object = json!({"apiVersion": api, "kind": kind, "metadata": {"name": name,
+                    "namespace": "shop", "uid": format!("u-{name}"), "resourceVersion": "9",
+                    "labels": labels}});
+                s.dynamic.push(serde_json::from_value(object).unwrap());
+            }
+        });
+        let stores = json!({"group": "seaweed.seaweedfs.com", "version": "v1",
+            "resource": "seaweeds"});
+        let mut request = delete(&stores, "files", None);
+        request["changes"][0]["owned"] = json!(true);
+        let planned = plan(&app(&cluster), &request).await;
+        let mut deleted: Vec<&str> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["target"]["name"].as_str().unwrap())
+            .collect();
+        deleted.sort_unstable();
+        assert_eq!(
+            deleted,
+            ["files", "files-seaweedfs", "files-secrets"],
+            "{planned}"
+        );
+    }
+
     /// Given a PostgreSQL database, when it is restarted, then the plan sets the restart
     /// annotation on its `Cluster`; a MariaDB, whose operator does not restart on it, is refused.
     #[tokio::test]

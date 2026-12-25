@@ -275,7 +275,7 @@ export function composeChanges(
     if (engine === "objectStorage") {
       const form = storeForm(conversion, service, context.templates)
       databases.set(service.name, {
-        changes: createObjectStorage(form),
+        changes: createObjectStorage(form, context.templates),
         connection: pendingObjectStorage(form, context.project),
       })
       continue

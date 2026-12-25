@@ -13083,6 +13083,11 @@ export type SeaweedObjectStorage = {
   /** The `Seaweed` object. */
   origin: ObjectReference
   /**
+   * A newer release of this line available from the catalog, on request.
+   * @nullable
+   */
+  patchVersion?: string | null
+  /**
    * The pods it owns, by name, along owner references; empty when they
    * cannot be read.
    */
@@ -14069,6 +14074,14 @@ export type StoreFencePlan = {
 export type StoreStorageForm = {
   /** Each volume server's disk, a quantity such as `20Gi`; it only grows. */
   storage: string
+}
+
+/**
+ * The version the person saw in settings.
+ */
+export type StoreUpdateForm = {
+  /** The requested release. */
+  version: string
 }
 
 /**
@@ -17820,6 +17833,26 @@ export const planStoreStorage = async (
   return zeaburFetch<Draft>(getPlanStoreStorageUrl(project, store), {
     ...options,
     ...jsonRequestOptions("POST", storeStorageForm, options?.headers),
+  })
+}
+
+export const getPlanStoreUpdateUrl = (project: ProjectName, store: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/update/plan`
+}
+
+/**
+ * @summary The edit that gives the store `store` the image of the catalog's newer release, read as the
+person. Nothing is written.
+ */
+export const planStoreUpdate = async (
+  project: ProjectName,
+  store: string,
+  storeUpdateForm: StoreUpdateForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanStoreUpdateUrl(project, store), {
+    ...options,
+    ...jsonRequestOptions("POST", storeUpdateForm, options?.headers),
   })
 }
 

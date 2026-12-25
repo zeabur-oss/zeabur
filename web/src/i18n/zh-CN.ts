@@ -3775,6 +3775,7 @@ export const zhCN: Messages = {
   "s3.bucket.empty": "请输入名称。",
   "s3.bucket.invalid": "3 到 63 个小写字母、数字、点或连字符，开头和结尾必须是字母或数字。",
   "s3.bucket.taken": "此对象存储已有同名的存储桶。",
+  "s3.updateRestarts": "更新时会重启每个组成部分，期间无法访问文件。",
   "s3.oneCopy":
     "只有一份数据：每个组成部分只运行一个，文件都在同一个卷上。节点故障时没有其他副本接手。",
   "s3.noOperator": "要创建对象存储，请先安装 SeaweedFS Operator。",
