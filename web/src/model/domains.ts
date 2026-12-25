@@ -20,6 +20,16 @@ export function domainEntries(routes: PublicRoute[]): DomainEntry[] {
   return [...entries.values()]
 }
 
+/** How a link names a domain's page: `*` is an Ingress's rules for any host, and the route is named
+ * only where another one serves the same host. */
+export const domainPlace = (entry: DomainEntry, entries: DomainEntry[]) => ({
+  domain: entry.host ?? "*",
+  route: entries.some((e) => e !== entry && e.host === entry.host) ? entry.ingress : undefined,
+})
+
+export const entryAt = (entries: DomainEntry[], domain?: string, route?: string) =>
+  entries.find((e) => (e.host ?? "*") === domain && (!route || e.ingress === route))
+
 const isPlain = (route: PublicRoute) => Boolean(route.host) && route.https === false
 
 /** Hosts without HTTPS first; otherwise in the order the routes list them. */

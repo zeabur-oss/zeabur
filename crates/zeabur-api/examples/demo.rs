@@ -2115,12 +2115,33 @@ fn uptime(state: &mut State) {
 /// The domain whose check has a history in the sample store.
 const CHECKED: &str = "shop.example.com";
 
-/// What the sample store has of [`CHECKED`]: it answers now, and failed for an hour 9 hours ago.
+/// The seconds a check of [`CHECKED`] takes at minute `time`.
+fn response_time(time: i64) -> f64 {
+    let mut noise = Noise::new(&format!("uptime:{}", time.div_euclid(60)));
+    let spike = if noise.next() < 0.004 { 1.2 } else { 0.0 };
+    noise.next().mul_add(0.05, 0.155) + spike
+}
+
+/// A failed check: its `probe_http_status_code` and `probe_duration_seconds`.
+type Failed = (&'static str, &'static str);
+
+/// What the sample store has of [`CHECKED`]. It answers now; about 9 hours ago it answered 502 for
+/// 4 minutes, and about 3 days ago it did not answer in time for 11 minutes.
 fn uptime_samples(namespace: &str, promql: &str, start: i64, end: i64, step: i64) -> Value {
-    let metric = json!({"instance": format!("https://{CHECKED}")});
-    let outage = end - 9 * 3600;
+    let url = format!("https://{CHECKED}");
+    let hour = end.div_euclid(3600) * 3600;
+    let failed = |time: i64| -> Option<Failed> {
+        if (0..4 * 60).contains(&(time - hour + 9 * 3600 - 420)) {
+            Some(("502", "0.041"))
+        } else if (0..11 * 60).contains(&(time - hour + 72 * 3600 - 420)) {
+            Some(("0", "5.0004"))
+        } else {
+            None
+        }
+    };
+    let asked = !promql.contains("instance=") || promql.contains(&url.replace('.', "[.]"));
     let answer = |kind: &str, series: Value| {
-        let result = if namespace == "shop" {
+        let result = if namespace == "shop" && asked {
             vec![series]
         } else {
             Vec::new()
@@ -2128,22 +2149,58 @@ fn uptime_samples(namespace: &str, promql: &str, start: i64, end: i64, step: i64
         json!({"status": "success", "data": {"resultType": kind, "result": result}})
     };
     if start > 0 {
+        let average = |time: i64| {
+            let answered: Vec<f64> = (0..step / 60)
+                .map(|minute| time - minute * 60)
+                .filter(|&time| failed(time).is_none())
+                .map(response_time)
+                .collect();
+            let count = u32::try_from(answered.len()).ok().filter(|&n| n > 0)?;
+            Some((answered.iter().sum::<f64>() / f64::from(count)).to_string())
+        };
+        let value = |time: i64| {
+            if promql.contains("probe_http_status_code") {
+                failed(time).map(|(status, _)| status.to_owned())
+            } else if promql.contains("avg_over_time") {
+                average(time)
+            } else if promql.contains("probe_duration_seconds") {
+                failed(time).map(|(_, seconds)| seconds.to_owned())
+            } else {
+                Some(u8::from(failed(time).is_none()).to_string())
+            }
+        };
         let values: Vec<Value> = (start..=end)
             .step_by(usize::try_from(step).unwrap_or(1))
-            .map(|t| json!([t, if (t - outage).abs() < 1800 { "0" } else { "1" }]))
+            .filter_map(|time| Some(json!([time, value(time)?])))
             .collect();
-        return answer("matrix", json!({"metric": metric, "values": values}));
+        return answer(
+            "matrix",
+            json!({"metric": {"namespace": namespace}, "values": values}),
+        );
     }
-    let value = if promql.contains("timestamp") {
-        outage.to_string()
-    } else if promql.contains("probe_duration_seconds") {
-        "0.182".to_owned()
+    let value = if promql.contains("probe_duration_seconds") {
+        response_time(end).to_string()
     } else if promql.contains("avg_over_time") {
-        "0.9942".to_owned()
+        "0.9985".to_owned()
     } else {
         "1".to_owned()
     };
-    answer("vector", json!({"metric": metric, "value": [end, value]}))
+    answer(
+        "vector",
+        json!({"metric": {"instance": url}, "value": [end, value]}),
+    )
+}
+
+/// Adds the `X-Forwarded-For` an ingress would, so the address a person comes from is known.
+async fn through_ingress(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    request.headers_mut().append(
+        "x-forwarded-for",
+        axum::http::HeaderValue::from_static("203.0.113.24"),
+    );
+    next.run(request).await
 }
 
 /// A project `archive` whose Namespace is being deleted, held by a database's finalizer.
@@ -4839,6 +4896,7 @@ async fn main() -> std::io::Result<()> {
             origin.as_deref(),
         ),
     );
+    let app = app.layer(axum::middleware::from_fn(through_ingress));
     // Another port when 8080 is taken: ZEABUR_DEMO_ADDR=127.0.0.1:8090, or port 0 for any free one.
     let addr = std::env::var("ZEABUR_DEMO_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
     let listener = tokio::net::TcpListener::bind(addr).await?;

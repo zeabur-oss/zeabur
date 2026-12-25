@@ -136,7 +136,7 @@ function loadedItems(e: Entries, data: Document): Item[] {
       label: host,
       hint: t("palette.in", serviceTitle(s), data.namespace),
       icon: GlobeIcon,
-      href: href(data.namespace, s, { tab: "networking" }),
+      href: href(data.namespace, s, { tab: "networking", domain: host }),
     })),
   ])
   const objects = data.resources.flatMap((r): Item[] => {

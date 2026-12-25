@@ -107,6 +107,10 @@ interface ServiceSearch extends FilesSearch {
   range?: Range
   /** Per replica when absent. */
   split?: Split
+  /** Networking's page of one domain; `*` is an Ingress's rules for any host. */
+  domain?: string
+  /** The route that serves it, where more than one does. */
+  route?: string
 }
 
 const openFile = ({ container, path, file }: FilesSearch): FilesSearch =>
@@ -123,17 +127,22 @@ export const serviceSearch = z.pipe(
     container: text,
     path: text,
     file: text,
+    domain: text,
+    route: text,
   }),
-  z.transform(({ tab, mode, pod, previous, range, split, ...files }): ServiceSearch => ({
-    tab: tab === "overview" ? undefined : tab,
-    mode: mode && tab === serviceModes[mode] ? mode : undefined,
-    pod,
-    previous: tab === "logs" ? previous : undefined,
-    container: tab === "logs" ? files.container : undefined,
-    range,
-    split,
-    ...(tab === "files" ? openFile(files) : undefined),
-  })),
+  z.transform(
+    ({ tab, mode, pod, previous, range, split, domain, route, ...files }): ServiceSearch => ({
+      tab: tab === "overview" ? undefined : tab,
+      mode: mode && tab === serviceModes[mode] ? mode : undefined,
+      pod,
+      previous: tab === "logs" ? previous : undefined,
+      container: tab === "logs" ? files.container : undefined,
+      range,
+      split,
+      ...(tab === "files" ? openFile(files) : undefined),
+      ...(tab === "networking" && domain ? { domain, route } : undefined),
+    }),
+  ),
 )
 
 /** The search of a project's data page: Disks when `tab` is absent. */

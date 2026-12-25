@@ -3,13 +3,13 @@ title: Show maintenance and error pages
 description: Show a 503 page on a domain during maintenance, and set custom HTML for a service’s 502, 503, and 504 responses.
 ---
 
-In the service’s **Networking** tab, open **Maintenance and error pages** from the domain's **⋯** menu, turn on **Maintenance mode**, add the changes, then review and apply them. Visitors to that domain see the maintenance page with HTTP 503. The original service keeps running. When maintenance is complete, turn it off in the same panel to send traffic back to the original backend.
+In the service’s **Networking** tab, click the domain’s row, click **Start maintenance**, then **Add to changes**, and review and apply. Visitors to that domain see the maintenance page with HTTP 503. The original service keeps running. When maintenance is complete, click **End maintenance** on the same page to send traffic back to the original backend.
 
 ## Before you begin
 
 - The service has a [public domain](./domains.mdx). Domains served by either Ingress or HTTPRoute support maintenance mode.
 - You have permission to modify routes. If the project doesn’t have a [page server](#page-server) yet, you also need permission to create a Deployment, Service, config file, and NetworkPolicy.
-- Custom error pages require an Ingress served by Traefik. Domains served by HTTPRoute or other Ingress controllers support maintenance mode, but their panels don’t have **Show error pages**.
+- Custom error pages require an Ingress served by Traefik. Domains served by HTTPRoute or other Ingress controllers support maintenance mode, but their **Error page** row says **Can be set only on an Ingress that Traefik serves**.
 
 Maintenance mode changes the forwarding target for this domain only. The service keeps running. The service’s other domains, private addresses, and public ports can still reach the application, and scheduled jobs keep running.
 
@@ -24,29 +24,29 @@ If you’re moving data or changing a database schema, separately stop any progr
 
 ### Choose the domain to maintain
 
-Open the service’s **Networking** tab. In the target domain’s row, open the **⋯** menu and click **Maintenance and error pages**.
+Open the service’s **Networking** tab and click the target domain’s row. On the domain’s page, find **Maintenance mode** under **What visitors see**.
 
-![The service’s Networking tab, with Maintenance and error pages in a domain's menu](../images/shots/domain-pages-open.avif)
+![The What visitors see settings of shop.example.com, with the Error page and Maintenance mode rows](../images/shots/domain-pages-open.avif)
 
 </Step>
 <Step>
 
 ### Set the page visitors see
 
-Turn on **Maintenance mode**. Keep the default HTML, or select **Maintenance** under **Page to edit** and edit the **HTML**.
+Click **Start maintenance**. In the panel, **Show the maintenance page** is already selected. Keep the default page, or change its **Title** and **Text** and check the **Preview**. To write the whole page, click **Edit as HTML**.
 
-![The Maintenance and error pages panel for shop.example.com, with maintenance mode on and the maintenance page’s HTML displayed](../images/shots/domain-pages-maintenance.avif)
+![The Maintenance mode panel for shop.example.com, with Show the maintenance page selected and the page’s title, text, and preview](../images/shots/domain-pages-maintenance.avif)
 
 Each page must be smaller than 64 KiB. Every domain in the project uses the same set of pages. If you edit the maintenance page here, other domains in maintenance mode in the project also show the new content.
 
-If the project doesn’t have a page server yet, the top of the panel says **This project has no page server yet**. Continue as usual. When you review the changes, they’ll also include deploying the **Error pages** template from Zeabur Catalog to the project, with four default pages: maintenance, 502, 503, and 504. If you edit only the maintenance page, the other three keep their default content.
+If the project doesn’t have a page server yet, the panel says **Applying this also deploys a small nginx to the project to serve the page.** Continue as usual. When you review the changes, they’ll also include deploying the **Error pages** template from Zeabur Catalog to the project, with four default pages: maintenance, 502, 503, and 504. If you edit only the maintenance page, the other three keep their default content.
 
 </Step>
 <Step>
 
 ### Review and apply
 
-Click **Add to changes** in the side panel. The domain row shows **Changed**. Then click **Review changes** at the bottom of the page, confirm the target domain and HTML, and apply. If the page server needs to be deployed, the list also includes its Deployment, Service, config file, and NetworkPolicy.
+Click **Add to changes** in the side panel. The **Maintenance mode** row shows **Changed**. Then click **Review changes** at the bottom of the page, confirm the target domain and page, and apply. If the page server needs to be deployed, the list also includes its Deployment, Service, config file, and NetworkPolicy.
 
 ![The review changes dialog, showing that shop.example.com will display a maintenance page](../images/shots/domain-pages-review.avif)
 
@@ -63,9 +63,9 @@ Open the target domain’s home page and a subpath that previously worked. Confi
 curl -i https://app.example.com/
 ```
 
-Replace `app.example.com` with your domain. The response status code is `503`, and the body is the maintenance page’s HTML. Back in the service’s **Networking** tab, the domain row shows **In maintenance**, and the service’s replicas are still running.
+Replace `app.example.com` with your domain. The response status code is `503`, and the body is the maintenance page’s HTML. Back in the service’s **Networking** tab, the domain row shows **Maintenance**, and the service’s replicas are still running.
 
-![The domain row for shop.example.com marked Under maintenance](../images/shots/domain-maintenance-on.avif)
+![The domain row for shop.example.com marked Maintenance](../images/shots/domain-maintenance-on.avif)
 
 </Step>
 </Steps>
@@ -75,21 +75,21 @@ If an Ingress domain has a [redirect or password](./domains.mdx), neither applie
 ## Restore traffic after maintenance
 
 1. Confirm that the application is ready to receive traffic and that its [environment variables](./variables.mdx) and [volumes](./volumes.mdx) are correct.
-2. Open **Maintenance and error pages** for the same domain and turn off **Maintenance mode**.
+2. On the same domain’s page, click **End maintenance**. **Open this service** is already selected.
 3. Click **Add to changes** in the panel, then **Review changes** at the bottom of the page. Confirm that the domain will route back to the original service, then apply.
-4. Reopen the domain and subpath. Confirm that the application responds normally and the domain row no longer shows **In maintenance**.
+4. Reopen the domain and subpath. Confirm that the application responds normally and the domain row no longer shows **Maintenance**.
 
 When you turn maintenance mode off, Zeabur OSS deletes the `-maintenance` Ingress for an Ingress domain. For an HTTPRoute domain, it removes the page server and changes backends with a weight of 0 back to 1. The original rules stay on the object throughout maintenance. Routing is restored even if you edited those rules during maintenance. If you delete the original Ingress, Kubernetes also deletes its maintenance Ingress.
 
 ## Show custom error pages
 
-Open **Maintenance and error pages** for a Traefik Ingress domain and turn on **Show error pages**. Select each of the following pages to edit its **HTML**:
+On the page of a Traefik Ingress domain, click **Edit** on the **Error page** row. Set the **Title** and **Text**, which all three error pages share by default. To edit each page on its own, click **Edit as HTML** and choose under **Page to edit**:
 
 | Page | File that provides the content |
 | --- | --- |
-| **502 Bad gateway** | `502.html` |
-| **503 Service unavailable** | `503.html` |
-| **504 Gateway timeout** | `504.html` |
+| **502** | `502.html` |
+| **503** | `503.html` |
+| **504** | `504.html` |
 
 Click **Add to changes** in the panel, then review and apply from the bottom of the page. When the service returns 502, 503, or 504, Traefik sends the project’s error page instead. To check the result, use a test service that returns these status codes. You don’t need to stop the production service.
 
@@ -214,7 +214,7 @@ kubectl -n demo edit configmap error-pages
 
 ## Verify the result
 
-In the service’s **Networking** tab, domains under maintenance show **In maintenance** in their rows. The **Maintenance mode** and **Show error pages** switches in the panel reflect the cluster’s settings, including changes made with kubectl.
+In the service’s **Networking** tab, domains under maintenance show **Maintenance** in their rows. The **Maintenance mode** and **Error page** rows on a domain’s page reflect the cluster’s settings, including changes made with kubectl.
 
 Check the objects with kubectl, then check the response from outside the cluster:
 
@@ -231,17 +231,17 @@ During maintenance, `kubectl get ingress` shows an additional Ingress ending in 
 
 | What you see | What to do next |
 | --- | --- |
-| **Maintenance and error pages** is disabled in the menu | Confirm that you have permission to modify routes and that the route isn’t marked as managed by another tool. |
+| You can’t click **Start maintenance**, or the button is missing | Confirm that you have permission to modify routes and that the route isn’t marked as managed by another tool. |
 | The application still appears after you apply the changes | Confirm that the URL you opened uses the domain you put into maintenance mode, and check for a CDN or proxy cache in front of it. Return to **Networking** and check whether the domain row shows **In maintenance**. |
 | The maintenance page won’t load | Check the project’s `error-pages` replicas and events, and confirm that the `error-pages` NetworkPolicy allows connections from the cluster’s Ingress controller. |
 | Review changes reports multiple page servers in the project | Keep the `zeabur.com/page-server` label on only one Service. Remove it from the others. |
 | The page still shows the old HTML | Wait for the mounted files to update, then refresh. |
 | Maintenance mode can’t be turned on for an HTTPRoute domain because the route splits traffic by weight | The route’s backend weights aren’t all 1. Use kubectl to send traffic to the page server, or first change the weights back to 1. |
-| **Show error pages** is missing | Traefik doesn’t serve this domain. Use the Ingress controller’s own error page settings. |
+| The **Error page** row has no **Edit** button and says **Can be set only on an Ingress that Traefik serves** | Traefik doesn’t serve this domain. Use the Ingress controller’s own error page settings. |
 
 ## Disable and remove the page server
 
-Turning off **Maintenance mode** routes the domain back to the original service. Turning off **Show error pages** removes the error page rules from that Ingress. The page server and HTML stay in place for reuse.
+**End maintenance** routes the domain back to the original service. Selecting **Show only the error code** in the **Error page** panel removes the error page rules from that Ingress. The page server and HTML stay in place for reuse.
 
 When the project no longer needs these pages, first turn off maintenance mode and error pages for every domain and confirm that traffic is restored. Then open the project’s **Objects** page and delete the `error-pages` Deployment, Service, and NetworkPolicy, along with the `error-pages` and `error-pages-nginx` config files. For each object, click **Delete** under **YAML**, then review and apply.
 

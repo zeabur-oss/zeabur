@@ -4253,6 +4253,17 @@ export type Classification = {
 }
 
 /**
+ * The address you come from.
+ */
+export type ClientAddress = {
+  /**
+   * The IP address the ingress saw; absent when you did not come through one.
+   * @nullable
+   */
+  address?: string | null
+}
+
+/**
  * A control frame from the browser.
  */
 export type ClientFrame = {
@@ -8433,16 +8444,6 @@ export type UptimeCheck = {
 }
 
 /**
- * One step of a check's history.
- */
-export type UptimeStep = {
-  /** The end of the step. */
-  timestamp: string
-  /** Whether every check in it got a 2xx. */
-  up: boolean
-}
-
-/**
  * What the checks of a URL measured.
  */
 export type UptimeMeasured = {
@@ -8456,15 +8457,6 @@ export type UptimeMeasured = {
    * @nullable
    */
   duration?: number | null
-  /** The steps of the last 24 hours in which a check ran, oldest first. */
-  history: UptimeStep[]
-  /**
-   * When a check last did not get a 2xx, in the last 7 days.
-   * @nullable
-   */
-  lastFailure?: string | null
-  /** Seconds between two steps of `history`. */
-  step: number
   /**
    * Whether the last check got a 2xx; absent when none ran in the last 5 minutes.
    * @nullable
@@ -11999,6 +11991,22 @@ export type OtherResource = {
 }
 
 /**
+ * Why a check failed.
+ */
+export type OutageReason =
+  | {
+      /**
+       * Its HTTP status.
+       * @minimum 0
+       */
+      status: number
+      type: "status"
+    }
+  | {
+      type: "timeout"
+    }
+
+/**
  * What a custom object does for its project. Zeabur owns this list.
  */
 export type PlacementCapability = (typeof PlacementCapability)[keyof typeof PlacementCapability]
@@ -15024,6 +15032,68 @@ export type UploadedSource = {
   tag: string
 }
 
+/**
+ * A time in which every check failed. A single failed check makes one of a minute.
+ */
+export type UptimeOutage = {
+  /**
+   * When a check got a 2xx again, or the checks stopped; absent while it lasts.
+   * @nullable
+   */
+  end?: string | null
+  reason?: OutageReason | null
+  /**
+   * When a check first failed; absent when that was more than 7 days ago.
+   * @nullable
+   */
+  start?: string | null
+}
+
+/**
+ * How fast a URL answered in one step.
+ */
+export type UptimeResponse = {
+  /**
+   * The average seconds of the checks that got a 2xx; absent when none did.
+   * @nullable
+   */
+  seconds?: number | null
+  /** The end of the step. */
+  timestamp: string
+}
+
+/**
+ * A time in which no check ran.
+ */
+export type UptimeUnchecked = {
+  /** Its end. */
+  end: string
+  /** Its start. */
+  start: string
+}
+
+/**
+ * What the checks of a URL measured over a range.
+ */
+export type UptimeHistory = {
+  /** `projects/{project}/uptime/history`. */
+  id: string
+  metricsError?: Status | null
+  /** The outages in the range, newest first. One that began before the range has its own start. */
+  outages: UptimeOutage[]
+  /** One for each step of the range, oldest first. */
+  responses: UptimeResponse[]
+  /** Seconds between two of `responses`. */
+  step: number
+  /**
+   * The times in the range in which no check ran, newest first; not the time before the first
+   * check.
+   */
+  unchecked: UptimeUnchecked[]
+  /** The URL. */
+  url: string
+}
+
 export type Value = unknown
 
 /**
@@ -15653,6 +15723,13 @@ export type GetProjectUptimeParams = {
   url: string[]
 }
 
+export type GetDomainUptimeHistoryParams = {
+  /** The address of a domain, such as `https://shop.example.com`, without a path. */
+  url: string
+  /** `24h` (the default, a response every 5 min) or `7d` (30 min). */
+  range?: string
+}
+
 const getHeaders = (
   ...sources: (
     | RequestInit["headers"]
@@ -15709,6 +15786,24 @@ export const getAccount = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<AccountView> => {
   return zeaburFetch<AccountView>(getGetAccountUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetClientAddressUrl = () => {
+  return `/api/v1/client-address`
+}
+
+/**
+ * @summary The IP address the ingress saw you come from, to suggest it when a domain allows only some
+addresses. Traefik compares the same one with its `ipAllowList` by default. Without an ingress
+that sets `X-Forwarded-For` anyone can write the header, but the answer is only shown to you.
+ */
+export const getClientAddress = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClientAddress> => {
+  return zeaburFetch<ClientAddress>(getGetClientAddressUrl(), {
     ...options,
     method: "GET",
   })
@@ -19727,8 +19822,8 @@ export const getGetProjectUptimeUrl = (project: ProjectName, params: GetProjectU
 
 /**
  * @summary Whether each URL answers, as Prometheus Blackbox Exporter sees it from inside the cluster: the
-`VMProbe` that checks it, or the one to create, the last check, the last 24 hours, and the
-share that answered over 7 days. Always `200` once the parameters are valid. Who may read the
+`VMProbe` that checks it, or the one to create, the last check, and the share that
+answered over 7 days. Always `200` once the parameters are valid. Who may read the
 measurements: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
  */
 export const getProjectUptime = async (
@@ -19737,6 +19832,42 @@ export const getProjectUptime = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectUptime> => {
   return zeaburFetch<ProjectUptime>(getGetProjectUptimeUrl(project, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetDomainUptimeHistoryUrl = (
+  project: ProjectName,
+  params: GetDomainUptimeHistoryParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/uptime/history?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/uptime/history`
+}
+
+/**
+ * @summary When a URL did not answer and how fast it did over the last day or week, as Prometheus
+Blackbox Exporter sees it from inside the cluster, once a minute. Always `200` once the
+parameters are valid. Who may read the measurements: see
+`GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+ */
+export const getDomainUptimeHistory = async (
+  project: ProjectName,
+  params: GetDomainUptimeHistoryParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<UptimeHistory> => {
+  return zeaburFetch<UptimeHistory>(getGetDomainUptimeHistoryUrl(project, params), {
     ...options,
     method: "GET",
   })

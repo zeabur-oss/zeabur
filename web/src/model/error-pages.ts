@@ -2,12 +2,10 @@ import type { Schemas } from "@/api/client"
 
 type Change = Schemas.Change
 
-export const PAGE_KEYS = [
-  "maintenance",
-  "badGateway",
-  "serviceUnavailable",
-  "gatewayTimeout",
-] as const
+/** The pages for a service that does not answer. */
+export const ERROR_KEYS = ["badGateway", "serviceUnavailable", "gatewayTimeout"] as const
+
+const PAGE_KEYS = ["maintenance", ...ERROR_KEYS] as const
 
 export type PageKey = (typeof PAGE_KEYS)[number]
 
@@ -35,6 +33,9 @@ export function pagesOf(data: Record<string, string> | undefined): Pages | undef
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
+const unescape = (html: string) =>
+  html.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+
 /** A plain page that names the project, readable in light and dark mode. */
 export function defaultPage(lang: string, project: string, heading: string, line: string) {
   return `<!doctype html>
@@ -59,6 +60,31 @@ p { color: #5c5c5c; }
 </body>
 </html>
 `
+}
+
+export interface PageText {
+  heading: string
+  line: string
+}
+
+/** The title and text of a page that `defaultPage` wrote; nothing for HTML a person changed. */
+export function textOf(html: string): PageText | undefined {
+  const parts =
+    /<html lang="([^"]*)">[^]*<title>([^<]*)<\/title>[^]*<h1>([^<]*)<\/h1>\n<p>([^<]*)<\/p>/
+      .exec(html)
+      ?.slice(1)
+      .map(unescape)
+  if (!parts) return undefined
+  const [lang = "", project = "", heading = "", line = ""] = parts
+  return defaultPage(lang, project, heading, line) === html ? { heading, line } : undefined
+}
+
+/** The one title and text that all of `pages` show, when they do. */
+export function sharedText(pages: string[]): PageText | undefined {
+  const [first, ...rest] = pages.map(textOf)
+  return rest.every((text) => text?.heading === first?.heading && text?.line === first?.line)
+    ? first
+    : undefined
 }
 
 export interface PagesForm {
@@ -110,4 +136,37 @@ function htmlChange(pages: Pages | undefined, edited: Partial<Pages>): Change[] 
   )
   if (changed.length === 0) return []
   return [{ op: "errorPageHtml", ...Object.fromEntries(changed.map((key) => [key, edited[key]])) }]
+}
+
+/** What taking back the staged changes `own` of one switch drops of the staged pages, where `keys`
+ * are its pages, and what stays of them. A new page server goes with the last switch that needs
+ * it. */
+export function pagesUndo(
+  staged: readonly Change[],
+  own: readonly Change[],
+  keys: readonly PageKey[],
+): { dropped?: Change; left?: Change } {
+  const pages = staged.find((c) => c.op === "errorPageHtml" || c.op === "pageServer")
+  if (pages?.op === "pageServer") {
+    const needed = staged.some(
+      (c) => (c.op === "errorPages" || c.op === "maintenance") && !own.includes(c),
+    )
+    return needed ? {} : { dropped: pages }
+  }
+  if (pages?.op !== "errorPageHtml" || keys.every((key) => pages[key] == null)) return {}
+  const left = PAGE_KEYS.filter((key) => !keys.includes(key) && pages[key] != null)
+  return {
+    dropped: pages,
+    left:
+      left.length > 0
+        ? { op: "errorPageHtml", ...Object.fromEntries(left.map((key) => [key, pages[key]])) }
+        : undefined,
+  }
+}
+
+/** The pages as the draft leaves them. */
+export function withStaged(pages: Pages, staged: readonly Change[]): Pages {
+  const change = staged.find((c) => c.op === "errorPageHtml" || c.op === "pageServer")
+  if (change?.op !== "errorPageHtml" && change?.op !== "pageServer") return pages
+  return Object.fromEntries(PAGE_KEYS.map((key) => [key, change[key] ?? pages[key]])) as Pages
 }

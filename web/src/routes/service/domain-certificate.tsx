@@ -4,13 +4,16 @@ import { useState } from "react"
 import type { Schemas } from "@/api/client"
 import { certificateDatesQuery, clusterIssuersQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
-import { ReviewWord } from "@/components/plan/draft"
-import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { TextFile } from "@/components/text-file"
 import { useI18n, useT } from "@/i18n"
 import { formatDate } from "@/lib/format"
 import { canIssue, certificateNow, pemProblems, type CertificateNow } from "@/model/cluster-issuers"
-import type { DomainDrawerProps } from "@/routes/service/domain-access"
+import {
+  AlsoFor,
+  DomainDrawer,
+  otherHosts,
+  type DomainDrawerProps,
+} from "@/routes/service/domain-drawer"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -80,12 +83,12 @@ function sourceOf(
 }
 
 /** Where one domain of an Ingress gets its certificate: an issuer, or the person's own. */
-export default function DomainCertificateDrawer(props: DomainDrawerProps & { host: string }) {
-  const { project, service, route, host, plan, onClose } = props
+export default function DomainCertificateDrawer(props: DomainDrawerProps) {
+  const { project, service, route, host = "", plan, onClose } = props
   const t = useT()
   const choice = useChoice(route, host)
   const [tried, setTried] = useState(false)
-  const others = route.hostnames.filter((h) => h !== host)
+  const others = otherHosts(props)
   const review = () => {
     setTried(true)
     const blocked = issuingOthers(route, others) && keptBy(route, host) !== undefined
@@ -106,51 +109,60 @@ export default function DomainCertificateDrawer(props: DomainDrawerProps & { hos
     onClose()
   }
   return (
-    <FormDrawer
+    <DomainDrawer
+      title={t("domainPage.certificate")}
+      note={tried && unchanged(choice) ? t("domainCert.nothing") : undefined}
+      onReview={review}
       onClose={onClose}
-      title={t("domainCert.title", host)}
-      description={t("domainCert.lead")}
-      footer={
-        <ReviewFooter
-          onCancel={onClose}
-          onReview={review}
-          note={tried && unchanged(choice) ? t("domainCert.nothing") : undefined}
-          label={<ReviewWord />}
-        />
-      }
     >
-      <ReviewForm onReview={review}>
-        <Now project={project} now={choice.now} />
-        <fieldset className="flex flex-col gap-3">
-          <legend className="mb-1.5 text-sm font-medium">{t("domainCert.from")}</legend>
-          <RadioGroup
-            value={choice.source}
-            onValueChange={(value) => choice.setSource(value as Source)}
-          >
-            <RadioOption value="issuer" label={t("domainCert.fromIssuer")} />
-            <RadioOption value="own" label={t("domainCert.fromOwn")} />
-          </RadioGroup>
-        </fieldset>
-        {choice.source === "issuer" ? (
-          <IssuerField choice={choice} host={host} others={others} />
-        ) : (
+      <RadioGroup
+        aria-label={t("domainPage.certificate")}
+        value={choice.source}
+        onValueChange={(value) => choice.setSource(value as Source)}
+      >
+        <RadioOption
+          value="issuer"
+          label={t("domainCert.fromIssuer")}
+          description={
+            choice.issuer ? t("domainCert.byIssuer", choice.issuer) : t("domainCert.renewed")
+          }
+        />
+        <RadioOption
+          value="own"
+          label={t("domainCert.fromOwn")}
+          description={t("domainCert.replaceYourself")}
+        />
+      </RadioGroup>
+      {choice.source === "issuer" ? (
+        <>
+          <IssuerField choice={choice} host={host} />
+          <AlsoFor hosts={others} />
+        </>
+      ) : (
+        <>
+          <OwnExpiry project={project} now={choice.now} />
           <OwnFields choice={choice} tried={tried} route={route} host={host} others={others} />
-        )}
-      </ReviewForm>
-    </FormDrawer>
+        </>
+      )}
+    </DomainDrawer>
   )
 }
 
-function IssuerField({ choice, host, others }: { choice: Choice; host: string; others: string[] }) {
+/** Which issuer: a choice only when the cluster has several, and a name to type when its issuers
+ * cannot be read. */
+function IssuerField({ choice, host }: { choice: Choice; host: string }) {
   const t = useT()
   const wrong: Issuer | undefined =
     choice.chosen && !canIssue(choice.chosen, host) ? choice.chosen : undefined
+  const errors = wrong ? [t("domainCert.needsDns", wrong.name)] : []
+  if (choice.listed.length === 1 && choice.chosen)
+    return errors.map((error) => (
+      <p key={error} role="alert" className="type-meta text-fail-strong">
+        {error}
+      </p>
+    ))
   return (
-    <FormField
-      label={t("domainCert.issuer")}
-      hint={others.length > 0 ? t("domainCert.shared", t("common.list", others)) : undefined}
-      errors={wrong ? [t("domainCert.needsDns", wrong.name)] : []}
-    >
+    <FormField label={t("domainCert.issuer")} errors={errors}>
       {choice.listed.length > 0 ? (
         <Select
           size="sm"
@@ -235,23 +247,19 @@ function OwnFields({
   )
 }
 
-function Now({ project, now }: { project: string; now: CertificateNow }) {
+/** Until when the certificate in use is valid, when the person replaces it themself. */
+function OwnExpiry({ project, now }: { project: string; now: CertificateNow }) {
   const t = useT()
   const { locale } = useI18n()
-  const secret = now.as === "none" ? undefined : now.secret
+  const secret = now.as === "secret" ? now.secret : undefined
   const dates = useQuery({
     ...certificateDatesQuery(project, secret ?? ""),
     enabled: secret !== undefined,
   })
-  const expires = dates.data ? t("domainCert.expires", formatDate(dates.data.notAfter, locale)) : ""
-  const said = {
-    issuer: () => t("domainCert.nowIssuer", now.as === "issuer" ? now.issuer : ""),
-    secret: () => t("domainCert.nowOwn", secret ?? ""),
-    none: () => t("domainCert.nowNone"),
-  }[now.as]()
+  if (!dates.data) return null
   return (
     <p className="type-body text-secondary" role="status">
-      {expires ? `${said} ${expires}` : said}
+      {t("domainCert.expires", formatDate(dates.data.notAfter, locale))}
     </p>
   )
 }

@@ -90,13 +90,23 @@ export function serviceLink(
     pod,
     previous,
     container,
-  }: { tab?: ServicePlace; pod?: string; previous?: true; container?: string } = {},
+    domain,
+    route,
+  }: {
+    tab?: ServicePlace
+    pod?: string
+    previous?: true
+    container?: string
+    /** On Networking: the domain whose page opens, and the route it is of where two serve it. */
+    domain?: string
+    route?: string
+  } = {},
 ) {
   const place = servicePlace(tab)
   return {
     to: "/projects/$project/services/$kind/$name" as const,
     params: { project, kind: service.kind, name: service.name },
-    search: { tab: place.tab, mode: place.mode, pod, previous, container },
+    search: { tab: place.tab, mode: place.mode, pod, previous, container, domain, route },
     hash: place.hash,
   }
 }
