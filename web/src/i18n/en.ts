@@ -3475,7 +3475,7 @@ export const en = {
   "backups.volume.stop": "Stop backups",
   "backups.volume.planStop": (claim: string) => `Stop backups of ${claim}`,
   "backups.volume.stopSaid": (claim: string) =>
-    `${claim} is no longer backed up. The backups taken stay in the bucket, and the secret with the password that restores them stays too.`,
+    `${claim} is no longer backed up. The backups taken stay in the bucket, and so does the secret with the password that restores them.`,
   "backups.volume.long": "This disk can't be backed up: its name is longer than 63 characters.",
   "backups.volume.notInstalled":
     "This cluster can't back up disks yet. An administrator can install what it needs.",
