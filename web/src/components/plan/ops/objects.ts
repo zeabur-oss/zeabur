@@ -38,7 +38,7 @@ export const objectOps: OpsOf<
   "env" | "data" | "envImport" | "edit" | "create" | "delete" | "copyS3Keys"
 > = {
   env: {
-    sentence: (t, c, _, plan) => {
+    sentence: (t, c, plan) => {
       const fields = fieldsOf(plan, c.workload.kind, c.workload.name)
       const [removed, added, changed] = sorted(
         c.changes,
@@ -51,7 +51,7 @@ export const objectOps: OpsOf<
     action: (t) => t("action.saveVariables"),
   },
   data: {
-    sentence: (t, c, _, plan) => {
+    sentence: (t, c, plan) => {
       const fields = fieldsOf(plan, c.kind, c.name)
       const [removed, added, changed] = sorted(
         c.changes,
@@ -99,7 +99,7 @@ export const objectOps: OpsOf<
     },
   },
   delete: {
-    sentence: (t, c, _, plan) =>
+    sentence: (t, c, plan) =>
       plan?.preview?.deletedDatabases.includes(c.name)
         ? t("confirm.deleteDatabase", c.name)
         : t("confirm.delete", c.name),

@@ -176,6 +176,7 @@ group("describe", () => {
       actions: ["roll"],
       downtime: true,
       workload: api,
+      fromReplicas: 2,
       strategy: "Recreate",
     }
     const described = (change: Schemas.Change) =>
@@ -215,14 +216,21 @@ group("describe", () => {
     expect(d.action).toBe("action.rollback(5)")
   })
 
-  test("scaling names both counts, or the new one when the old is unknown", () => {
+  test("scaling names both counts as the plan has them, or the new one when it does not say", () => {
     const changes = [{ op: "scale", workload: api, replicas: 4 } as const]
-    const d = describe(t, { changes }, plan(), pods({ api: { desired: 2, ready: 2 } }))
+    const preview: Schemas.Preview = {
+      rollouts: [{ workload: api, actions: ["scale"], downtime: false, fromReplicas: 2 }],
+      dataLoss: [],
+      databases: [],
+      deletedDatabases: [],
+      domains: [],
+      removals: [],
+    }
+    const stale = pods({ api: { desired: 0, ready: 0 } })
+    const d = describe(t, { changes }, plan({ preview }), stale)
     expect(d.lines).toStrictEqual(["confirm.scale(api, 2, 4)"])
     expect(d.action).toBe("action.scale(4)")
-    expect(describe(t, { changes }, plan(), pods({})).lines).toStrictEqual([
-      "confirm.scaleTo(api, 4)",
-    ])
+    expect(describe(t, { changes }, plan(), stale).lines).toStrictEqual(["confirm.scaleTo(api, 4)"])
   })
 
   test("growing a volume states that it cannot shrink", () => {

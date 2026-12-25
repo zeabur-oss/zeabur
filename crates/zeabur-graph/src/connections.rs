@@ -134,6 +134,36 @@ pub fn connections(namespace: &str, services: &[Service]) -> Vec<Connection> {
         .collect()
 }
 
+/// The services that read one of `secrets` (`env`, `envFrom` or a volume), or that name the
+/// Kubernetes Service `host` in a variable's value, in the order of `services`.
+///
+/// A value in a Secret or ConfigMap that names the host is not found.
+#[must_use]
+pub fn readers(
+    namespace: &str,
+    services: &[Service],
+    secrets: &[&str],
+    host: &str,
+) -> Vec<WorkloadRef> {
+    let secrets: BTreeSet<ObjectRef> = secrets
+        .iter()
+        .map(|name| ObjectRef::new("Secret", name))
+        .collect();
+    let names = |service: &Service| {
+        service
+            .containers
+            .iter()
+            .flat_map(|container| &container.env)
+            .filter_map(|variable| variable.value.as_deref())
+            .any(|value| names_host(value, namespace, host))
+    };
+    services
+        .iter()
+        .filter(|service| !config_objects(service).is_disjoint(&secrets) || names(service))
+        .map(reference)
+        .collect()
+}
+
 fn reference(service: &Service) -> WorkloadRef {
     WorkloadRef {
         kind: service.workload.kind,

@@ -3287,6 +3287,47 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/readers":
+    get:
+      tags:
+      - projects
+      summary: The services that read a database, read as the person.
+      operationId: getDatabaseReaders
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatabaseReaders"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases/{engine}/{name}/restore/plan":
     post:
       tags:
@@ -8414,11 +8455,11 @@ components:
           - "null"
           format: date-time
           description: |-
-            When the newest backup that can restore it on its own ended: for a claim, a succeeded
-            K8up backup in the storage its K8up schedule names now, its own one or the one that selects
-            its label; for the
-            namespace, a succeeded Velero backup. Absent without one, and for a database, whose
-            standing says it.
+            The newest time it can be restored to on its own: for a claim, when its newest K8up
+            snapshot was taken, in the storage its K8up schedule names now, its own one or the one that
+            selects its label; for the namespace, when its newest succeeded Velero backup ended. Absent
+            without one, and for a database, whose standing says it. When `state` is `unknown`, there
+            may be one that could not be read.
         scheduledBy:
           type: array
           items:
@@ -14236,6 +14277,26 @@ components:
           description: |-
             Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
             restore or export them.
+    DatabaseReaders:
+      type: object
+      description: The services that read a database.
+      required:
+      - items
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: "The kinds of workload that could not be read: `items` may miss some of them."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkloadRef"
+          description: |-
+            Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
+            host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
+            database's operator are left out.
     DatabaseRestoreForm:
       type: object
       description: A new database from a backup of another.

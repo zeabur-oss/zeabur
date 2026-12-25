@@ -4,7 +4,7 @@
 import { lazy, Suspense } from "react"
 
 import { PlanDialogPending } from "@/components/plan/pending"
-import { current, fallback, stopped } from "@/components/plan/shell"
+import { afterOf, current, fallback, stopped } from "@/components/plan/shell"
 
 const PlanDialog = lazy(() =>
   import("@/components/plan/plan-dialog").then((m) => ({ default: m.PlanDialog })),
@@ -28,15 +28,9 @@ export function PlanFallback() {
     <Suspense fallback={<PlanDialogPending title={open.ask.title} onClose={fallback.close} />}>
       <PlanDialog
         key={open.attempt}
-        project={open.project}
-        ask={open.ask}
-        reviewed={open.reviewed}
-        uncertain={open.uncertain}
+        open={open}
         onClose={fallback.close}
-        onApplied={open.onApplied}
-        reopen={(ask, reviewed) =>
-          fallback.open(open.project, ask, reviewed, { onApplied: open.onApplied })
-        }
+        reopen={(ask, reviewed) => fallback.open(open.project, ask, reviewed, afterOf(open))}
       />
     </Suspense>
   )

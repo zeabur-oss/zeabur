@@ -92,7 +92,7 @@ function ProbeRow({
 }) {
   const t = useT()
   const readOnly = useReadOnly()
-  const { before, value: values, set } = useEdit(current)
+  const { before, value: values, set, applied } = useEdit(current)
   const [open, setOpen] = useState(false)
   const label = t(`form.probe.${kind}`)
   const edit = readOnly ? undefined : probeEdit(before, values)
@@ -103,6 +103,7 @@ function ProbeRow({
           changes: [{ op: "probe", workload, container, probe: kind, ...edit }],
           said: [t("draft.fromTo", label, probeWords(t, before), probeWords(t, values))],
           scope: { ops: ["probe"], workload, probe: kind },
+          applied,
         }
       : undefined,
   )

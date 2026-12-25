@@ -1,15 +1,22 @@
-// An apply that stopped after it wrote something, or whose last answer was lost. The dialog stays
-// until the person closes it.
+// An apply that stopped after it wrote something, or whose answer was lost. The dialog stays until
+// the person closes it.
 import WarningCircleIcon from "~icons/ph/warning-circle"
 
-import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
+import { toProblem, type Schemas } from "@/api/client"
 import { fallback, type After } from "@/components/plan/shell"
-import type { PlanAsk } from "@/components/plan/planner"
+import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import type { Reviewed } from "@/components/plan/replan"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { accepted, existsNow, onlyCreates, resumeOf, verdictOf } from "@/model/effects"
+import {
+  accepted,
+  existsNow,
+  onlyCreates,
+  resumeOf,
+  verdictOf,
+  type Unfinished,
+} from "@/model/effects"
 import { cleanupOf } from "@/model/undo"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -27,14 +34,17 @@ export interface Stopped {
   ask: PlanAsk
   /** The plan the person confirmed. */
   plan: Reviewed
-  problem: ProblemBody
+  ending: Unfinished
   /** What the page that asked does once the rest is applied. */
   onApplied?: () => void
+  hooks?: PlanHooks
 }
 
 export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose: () => void }) {
   const t = useT()
-  const { project, ask, plan, problem, onApplied } = stopped
+  const { project, ask, plan, ending, onApplied, hooks } = stopped
+  const { problem } = ending
+  const unknown = ending.end === "unknown"
   const notSent = problem.failed
     ? plan.objects.slice(problem.failed.step + 1).map(({ target }) => target)
     : []
@@ -52,11 +62,13 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent aria-describedby={undefined}>
         <DialogHeader closeLabel={t("common.close")}>
-          <DialogTitle>{t("effects.title", ask.title)}</DialogTitle>
+          <DialogTitle>
+            {t(unknown ? "effects.unknownTitle" : "effects.title", ask.title)}
+          </DialogTitle>
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-col gap-3">
-            <Problem problem={problem} />
+            {unknown ? <Said>{t("effects.unknown")}</Said> : <Problem problem={problem} />}
             <NotSent targets={notSent} />
           </div>
         </DialogBody>
@@ -78,6 +90,7 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
               open({ ...ask, resume: resumeOf(plan, problem, ask.resume) }, plan, {
                 uncertain: problem.unknown ?? undefined,
                 onApplied,
+                hooks,
               })
             }
           >

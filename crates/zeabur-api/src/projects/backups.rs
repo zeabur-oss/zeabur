@@ -8,7 +8,7 @@
 //! reason. The other targets stand.
 //!
 //! This is its own route, not part of the project document, so that pages which do not show
-//! backups do not pay for up to seven more LISTs on every refresh.
+//! backups do not pay for up to eight more LISTs on every refresh.
 
 use std::collections::BTreeMap;
 
@@ -241,6 +241,11 @@ async fn gather(
                         annotations: c.annotations.clone().unwrap_or_default(),
                     })
                     .collect();
+                let snapshots =
+                    read_all(cluster, [&k8up::SNAPSHOTS], Some(project), unreadable).await?;
+                let snapshots = snapshots.as_ref().map(|[found]| found.as_slice());
+                g.findings
+                    .push(k8up::restorable(&schedules, snapshots, &volumes));
                 g.findings
                     .push(k8up::findings(project, &schedules, &runs, &volumes));
                 None
