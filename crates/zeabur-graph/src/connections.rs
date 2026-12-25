@@ -147,7 +147,7 @@ pub fn readers(
 ) -> Vec<WorkloadRef> {
     let secrets: BTreeSet<ObjectRef> = secrets
         .iter()
-        .map(|name| ObjectRef::new("Secret", *name))
+        .map(|name| ObjectRef::new("Secret", name))
         .collect();
     let names = |service: &Service| {
         service
