@@ -17,7 +17,7 @@ Select a server to open its page. It starts with what is wrong with the server a
 
 ## Before you begin
 
-- Prepare a new VM with root access. On K3s you can add workers only. On RKE2 you can add workers and servers, and three servers keep the control plane running when one goes down.
+- Prepare a new VM with root access. You can add workers, and servers that also manage the cluster. Three servers that manage it keep the control plane running when one goes down.
 - Keep all nodes with the same hosting provider in the same region. Different availability zones within that region are fine. Across providers or regions, latency slows down etcd, the Kubernetes API, and storage.
 - Starting and ending maintenance requires permission to modify Node objects. Run `drain` and `delete node` in the kubectl terminal with your own permissions. Opening a server terminal requires an admin account.
 
@@ -27,15 +27,22 @@ Open these firewall ports between nodes:
 | --- | --- | --- |
 | To servers | TCP 6443 ([restrict the source](../reference/security.mdx#kubernetes-api)) | TCP 9345, 6443 |
 | Between all nodes | TCP 10250, UDP 8472 (flannel VXLAN) | TCP 10250, 9099, UDP 8472 (Canal VXLAN) |
-| Between servers | None | TCP 2379–2381 |
+| Between servers that manage the cluster | TCP 2379–2380 | TCP 2379–2381 |
 
 A K3s cluster that Zeabur OSS 0.2 set up uses Calico, with UDP 4789 in place of 8472. Allow the UDP port only between cluster nodes. Don't expose it to the internet. If the port is blocked, replicas on different nodes can't reach each other.
 
 ## Add a node
 
-Zeabur OSS doesn't add nodes. On a cluster set up with Zeatend, follow Zeatend's [Add nodes](https://oss.zeabur.com/docs/zeatend/operations/add-nodes/): it covers the ports to open, joining the new server, and revoking the token afterwards. On a cluster you set up another way, join the server with your distribution's own steps. When the server shows **Running** under **Servers**, new replicas can run on it.
+Click **Add server** next to **Servers** on the **Cluster** page. Zeabur OSS has no access to your machines, so you run the steps yourself:
 
-On RKE2, etcd needs a majority of servers to operate. To keep running with one server down, you need at least three servers. With only two, taking either server down stops the entire cluster. A K3s cluster has one server; when it goes down, the control plane stops until it returns.
+- **On a cluster set up with Zeatend**, enter the SSH address of both servers. The drawer fills in the commands to run on your computer, and names the ports to open. To have Claude Code or Codex do it, choose **AI agent** and copy the prompt. Zeatend's [Add nodes](https://oss.zeabur.com/docs/zeatend/operations/add-nodes/) explains each step.
+- **On a cluster set up another way**, choose **Not set up by Zeatend** and follow your distribution's own steps. On a managed cluster, add a node at the provider.
+
+Zeabur OSS doesn't store the addresses, and the join token doesn't show on the page. Keep the drawer open: it says when the new server has joined and what to do next, such as revoking the token. New replicas can then run on it.
+
+etcd needs a majority of the servers that manage the cluster. To keep running with one of them down, you need at least three. With only two, taking either one down stops the entire cluster.
+
+A K3s cluster that Zeatend set up starts with one such server, which keeps the cluster's data in SQLite. When it goes down, the control plane stops until it returns. Before you add a second one, [move the data to etcd](https://oss.zeabur.com/docs/zeatend/operations/add-nodes/#add-k3s-servers). The move can't be undone.
 
 ## Take a node down for maintenance
 
