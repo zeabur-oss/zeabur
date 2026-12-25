@@ -148,7 +148,7 @@ describe("The drawer", () => {
       true,
     )
     const markup = render()
-    expect(markup).toContain("Waiting for Job helm-install-velero")
+    expect(markup).toContain("Installing velero")
     expect(markup).toContain("Steps")
     expect(markup).toContain("You can close this")
     expect(markup).not.toContain("Remove")

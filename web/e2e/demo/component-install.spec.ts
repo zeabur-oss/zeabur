@@ -7,12 +7,12 @@ test("an install writes a step once, and then only reads what it waits for", asy
     if (asked === "plan" || asked === "apply") sent[asked] += 1
   })
   await page.goto("/cluster/components")
-  await page.getByRole("button", { name: "Scale replicas with the workload" }).click()
-  const drawer = page.getByRole("dialog", { name: "Scale replicas with the workload" })
+  await page.getByRole("button", { name: "KEDA", exact: true }).click()
+  const drawer = page.getByRole("dialog", { name: "KEDA", exact: true })
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
 
   // The demo has no helm-controller, so the chart stays as it was written.
-  await expect(drawer.getByText("Waiting for HelmChart keda").first()).toBeVisible()
+  await expect(drawer.getByText("Installing keda").first()).toBeVisible()
   const reviewed = sent.plan
   await expect.poll(() => sent.plan, { timeout: 15_000 }).toBeGreaterThan(reviewed + 1)
   expect(sent.apply).toBe(1)

@@ -177,6 +177,10 @@ function PlanSays({
   )
 }
 
+/** `left` is unknown until the plan is read. */
+const leftTitle = (t: Translate, left = 0) =>
+  left > 0 ? t("effects.leftTitle", left) : t("effects.review")
+
 /** The plan of an ask. After an apply that stopped, the ask says only what is left, and is
  * `finished` when nothing is. */
 function useAskedPlan(project: string, given: PlanAsk) {
@@ -187,6 +191,7 @@ function useAskedPlan(project: string, given: PlanAsk) {
   return {
     ...owned,
     ask: left ? { ...ask, summary: sayLeft(t, left) } : ask,
+    title: ask.resume ? leftTitle(t, left?.length) : ask.title,
     finished: left?.length === 0,
   }
 }
@@ -222,7 +227,7 @@ function usePlan(
   const t = useT()
   const { locale } = useI18n()
   const navigate = useNavigate()
-  const { ask, plan, finished, offered, choose } = useAskedPlan(project, given)
+  const { ask, plan, title, finished, offered, choose } = useAskedPlan(project, given)
   const document = useQuery({
     ...projectQuery(project),
     enabled: false,
@@ -332,7 +337,7 @@ function usePlan(
       onClick={confirm}
     />
   )
-  return { compact: light || !!intro, intro, cancel, conclusion, content, action }
+  return { compact: light || !!intro, title, intro, cancel, conclusion, content, action }
 }
 
 /** What the person does before the plan can be applied: the ask's tick, else the name to type. */
@@ -426,14 +431,13 @@ function ApplyButton({
 
 export function PlanDialog(props: PlanProps) {
   const t = useT()
-  const { ask } = props
-  const { compact, intro, cancel, conclusion, content, action } = usePlan(props)
+  const { compact, title, intro, cancel, conclusion, content, action } = usePlan(props)
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>
       <DialogContent variant={compact ? "compact" : "wide"}>
         <div className="flex items-center gap-2 border-b px-5 py-3">
-          <div className="min-w-0 flex-1 truncate">
-            <DialogTitle>{ask.resume ? t("effects.leftTitle", ask.title) : ask.title}</DialogTitle>
+          <div className="min-w-0 flex-1 break-words">
+            <DialogTitle>{title}</DialogTitle>
             {intro ? <DialogDescription>{intro}</DialogDescription> : null}
           </div>
           <DialogClose

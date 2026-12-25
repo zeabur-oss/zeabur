@@ -3,6 +3,7 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { en } from "../../src/i18n/en"
 import { expect, test } from "../fixtures"
 
 type Applied = { applied: Schemas.Applied[] }
@@ -34,7 +35,7 @@ async function send(page: Page, route: Route, sent: number) {
   return { body, applied: ((await answer.json()) as Applied).applied }
 }
 
-const refuse = (route: Route, status: number, kind: string, over: object) =>
+const refuse = (route: Route, status: number, kind: "forbidden" | "unavailable", over: object) =>
   route.fulfill({
     status,
     contentType: "application/problem+json",
@@ -43,7 +44,7 @@ const refuse = (route: Route, status: number, kind: string, over: object) =>
       title: "",
       status,
       detail: "",
-      fix: "",
+      fix: en[`problem.fix.${kind}`],
       kind,
       summary: { key: `problem.summary.${kind}` },
       ...over,
