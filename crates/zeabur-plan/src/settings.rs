@@ -966,7 +966,7 @@ impl<'a> Planner<'a> {
         name: &str,
         yaml: &str,
         spec_only: bool,
-    ) -> Result<(), PlanError> {
+    ) -> Result<Target, PlanError> {
         let edited: Value = serde_saphyr::from_str(yaml).map_err(|e| {
             error(
                 ErrorKind::BadRequest,
@@ -1062,15 +1062,13 @@ impl<'a> Planner<'a> {
         if keys == Some(DataKind::Secret) {
             self.with_secret_values(name, &mut object)?;
         }
-        let index = self.working(
-            Target {
-                api_version: resource.api_version(),
-                kind: kind.clone(),
-                plural: resource.resource.clone(),
-                name: name.to_owned(),
-            },
-            object.clone(),
-        );
+        let target = Target {
+            api_version: resource.api_version(),
+            kind: kind.clone(),
+            plural: resource.resource.clone(),
+            name: name.to_owned(),
+        };
+        let index = self.working(target.clone(), object.clone());
         // The working copy keeps an earlier edit's `stringData`, which the server folds into
         // `data`.
         if keys == Some(DataKind::Secret)
@@ -1124,7 +1122,7 @@ impl<'a> Planner<'a> {
                 name: name.to_owned(),
             });
         }
-        Ok(())
+        Ok(target)
     }
 }
 

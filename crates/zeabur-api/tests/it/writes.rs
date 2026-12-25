@@ -705,6 +705,34 @@ mod tests {
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
+    /// Edits of several objects are one plan. When kube-apiserver refuses one of them, the answer
+    /// names that edit and its field, so an editor can mark the line, and no object is written.
+    #[tokio::test]
+    async fn a_refused_edit_among_several_is_named_with_its_field() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.deployments.push(deployment("worker", &json!({})));
+        });
+        let edit = |name: &str, field: &str| {
+            json!({"op": "edit", "name": name, "specOnly": true,
+                "resource": {"group": "apps", "version": "v1", "resource": "deployments",
+                             "kind": "Deployment"},
+                "yaml": format!("spec:\n  {field}: 3\n")})
+        };
+        let request = json!({"changes": [edit("web", "replicas"), edit("worker", "replica")]});
+
+        let (status, problem) = post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(
+            problem["at"],
+            json!({"change": 1, "field": "spec.replica"}),
+            "{problem}"
+        );
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
     /// Basic auth on an `HTTPRoute` is refused by Zeabur's planner, not by the cluster: the
     /// problem says so and carries the planner's code, and nothing reaches the cluster.
     #[tokio::test]

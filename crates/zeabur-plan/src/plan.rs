@@ -344,8 +344,8 @@ pub(crate) struct Planner<'a> {
     pub(crate) restarts: BTreeSet<WorkloadRef>,
     pub(crate) impact: BTreeSet<WorkloadRef>,
     pub(crate) warnings: Vec<Warning>,
-    /// The objects `create` changes make, with the index of their change.
-    pub(crate) created: Vec<(Target, usize)>,
+    /// The objects `create` changes make and `edit` changes write, with the index of their change.
+    pub(crate) made_by: Vec<(Target, usize)>,
     /// The objects the request's `create` changes give, read before any change is planned.
     pub(crate) requested: Vec<Value>,
     /// The merge patch of a Secret a copy writes, by object index: the `stringData` keys the apply
@@ -543,7 +543,7 @@ pub fn plan_with(
         restarts: BTreeSet::new(),
         impact: BTreeSet::new(),
         warnings: Vec::new(),
-        created: Vec::new(),
+        made_by: Vec::new(),
         requested: request
             .changes
             .iter()
@@ -687,7 +687,11 @@ impl<'a> Planner<'a> {
                 name,
                 yaml,
                 spec_only,
-            } => self.edit(resource, name, yaml, *spec_only),
+            } => {
+                let target = self.edit(resource, name, yaml, *spec_only)?;
+                self.made_by.push((target, index));
+                Ok(())
+            }
             Change::Delete {
                 resource,
                 name,
@@ -992,7 +996,7 @@ impl<'a> Planner<'a> {
                 Write::Patch { operations }
             };
             let change = self
-                .created
+                .made_by
                 .iter()
                 .find(|(target, _)| *target == working.target)
                 .map(|(_, index)| *index);

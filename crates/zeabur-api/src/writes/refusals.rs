@@ -198,14 +198,26 @@ pub(crate) fn already_exist(objects: &str, project: &str) -> Problem {
     problem
 }
 
-/// The field of a created object a refusal is about: the first field kube-apiserver names, or
-/// `metadata.name` for a name that is taken.
+/// The field of a written object a refusal is about: a field that its kind does not have, the
+/// first field kube-apiserver names, or `metadata.name` for a name that is taken.
 pub(crate) fn refused_field(problem: &Problem) -> Option<String> {
     problem
-        .fields
-        .first()
-        .map(|f| f.field.clone())
+        .kubernetes
+        .iter()
+        .map(|status| status.message.as_str())
+        .chain(problem.fields.iter().map(|cause| cause.message.as_str()))
+        .find_map(strict_field)
+        .map(str::to_owned)
+        .or_else(|| problem.fields.first().map(|cause| cause.field.clone()))
         .or_else(|| (problem.kind == Kind::AlreadyExists).then(|| "metadata.name".to_owned()))
+}
+
+/// The first field that strict field validation refuses in `message`: `… strict decoding error:
+/// unknown field "spec.replica"`. kube-apiserver names it in the message only.
+fn strict_field(message: &str) -> Option<&str> {
+    let (_, errors) = message.split_once("strict decoding error: ")?;
+    let (_, field) = errors.split_once(" field \"")?;
+    field.split_once('"').map(|(field, _)| field)
 }
 
 /// `problem` without any value a Secret of `writes` holds once written, as written or base64.

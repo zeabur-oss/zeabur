@@ -1643,7 +1643,8 @@ pub struct PlannedObject {
     pub resource_version: Option<String>,
     /// The write.
     pub write: Write,
-    /// For an object a `create` makes, the index of that change in the request.
+    /// For an object a `create` makes or an `edit` writes, the index of that change in the
+    /// request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<usize>,
     /// What kube-apiserver warned about when the plan dry-ran the write, or a Pod the write

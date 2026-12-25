@@ -139,21 +139,19 @@ fn added<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Added<'p>>, Ap
                 template,
                 claims: after.claims,
                 pods,
-                change: object.change.or_else(|| changed_by(request, object)),
+                change: object.change.or_else(|| scaled_by(request, object)),
             });
         }
     }
     Ok(added)
 }
 
-/// The change of `request` that scales or edits `object`.
-fn changed_by(request: &PlanRequest, object: &PlannedObject) -> Option<usize> {
+/// The change of `request` that scales `object`.
+fn scaled_by(request: &PlanRequest, object: &PlannedObject) -> Option<usize> {
     let target = &object.target;
     request.changes.iter().position(|change| {
         matches!(change, Change::Scale { workload, .. }
             if workload.kind.as_str() == target.kind && workload.name == target.name)
-            || matches!(change, Change::Edit { resource, name, .. }
-                if resource.resource == target.plural && *name == target.name)
     })
 }
 
