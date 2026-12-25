@@ -1,6 +1,8 @@
-//! The TLS listener's certificate, loaded again when the content of its files changes, so a renewed
-//! certificate (cert-manager, or a Secret replaced by hand) is served without a restart. The two
-//! files may change one after the other: until they match, the previous certificate is served.
+//! The TLS listener's certificate, loaded again when the content of its files changes.
+//!
+//! So a renewed certificate (cert-manager, or a Secret replaced by hand) is served without a
+//! restart. The two files may change one after the other: until they match, the previous
+//! certificate is served.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
