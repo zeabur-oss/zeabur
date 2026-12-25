@@ -792,6 +792,7 @@ export const zhTW: Messages = {
     `${names}${latinEnd(names)}的備份存在 ${place}，刪除專案時 ${place} 也會一起刪除。請先把備份複製到別處，或改用其他 S3 目的地。`,
   "deletion.backupsUnknown": (names) =>
     `無法判斷${latinStart(names)}${names}${latinEnd(names)}的備份存放位置，備份可能會隨專案一起刪除。請先確認備份的 S3 目的地。`,
+  "deletion.projectBackupUnknown": "有叢集備份讀不到，無法確認裡面有沒有這個專案。",
   "deletion.staysBackups": (names) => `${names}${latinEnd(names)}在 S3 的備份會留下。`,
   "deletion.thisProject": "此專案",
   "deletion.resticPassword":
@@ -1626,7 +1627,7 @@ export const zhTW: Messages = {
   "disk.serverFull": (server, share) =>
     `${server ? `${server} ` : "伺服器"}的磁碟已使用 ${share}，用完後應用程式會無法寫入檔案。`,
   "disk.place.copiesOn": (servers) => `${servers} 各存一份`,
-  "disk.place.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台伺服器各存一份`,
+  "disk.place.copies": (n) => `設定為保留${n === undefined ? "多" : ` ${n} `}份資料`,
   "disk.place.servers": (servers, n) =>
     n === 1 ? `只在 ${servers}` : `每個副本的資料在各自的伺服器（${servers}）`,
   "disk.place.oneServer": "只在一台伺服器",
@@ -3126,11 +3127,13 @@ export const zhTW: Messages = {
   "clusterBackups.verdict.locationUnavailable": "Velero 無法連線到備份位置，備份都會失敗。",
   "clusterBackups.verdict.noSchedule": "備份位置已設定，但尚未設定備份排程。",
   "clusterBackups.verdict.paused": "備份已暫停。",
+  "clusterBackups.verdict.scheduleRefused": "備份排程的設定有誤，備份不會執行。",
+  "clusterBackups.verdict.missed": "排程的備份停了。",
   "clusterBackups.verdict.waiting": "備份已設定，尚未執行過。",
   "clusterBackups.verdict.failed": "上一次備份沒有完成。",
   "clusterBackups.verdict.running": "正在備份。",
   "clusterBackups.verdict.ok": "備份依排程執行。",
-  "clusterBackups.verdict.unknown": "有些 Velero 物件讀不到，所以看不出備份狀況。",
+  "clusterBackups.verdict.unknown": "無法確認備份有沒有正常執行。",
   "clusterBackups.sizeUnknown": "無法判斷大小：部分磁碟區備份的內容無法解析",
   "clusterBackups.unreadable": (names) => `無法判斷：${names} 的內容無法解析`,
   "clusterBackups.lastGood": "上一次完整備份",
@@ -3307,6 +3310,9 @@ export const zhTW: Messages = {
   "clusterBackups.cause.failed": "上一次備份失敗",
   "clusterBackups.cause.partial": "上一次備份缺少部分項目",
   "clusterBackups.cause.paused": "排程已暫停",
+  "clusterBackups.cause.scheduleRefused": "排程的設定有誤，備份不會執行",
+  "clusterBackups.cause.missed": "排程的備份停了",
+  "clusterBackups.cause.timesUnknown": (schedule) => `無法確認 ${schedule} 有沒有準時備份`,
   "clusterBackups.cause.data": (n) => `${n} 個專案備份失敗`,
   "clusterBackups.cause.unknown": "有些備份讀不到，無法確認是否都有備份",
   "clusterBackups.cause.waiting": "還沒有完成的備份",
@@ -3382,6 +3388,8 @@ export const zhTW: Messages = {
   "clusterBackups.history.allProjects": "所有專案",
   "clusterBackups.history.backedUp": (what) => `已備份${latinStart(what)}${what}`,
   "clusterBackups.history.partial": "有些項目沒有備份",
+  "clusterBackups.history.restoredPartly": (backup, into) =>
+    `從${latinStart(backup)}${backup} 的備份還原 ${into}，但有些項目沒有還原`,
   "clusterBackups.history.unreadable": "讀不到這筆備份",
   "clusterBackups.history.unknown": "無法確認是否成功",
   "clusterBackups.history.restored": (backup, into) =>
@@ -4124,6 +4132,7 @@ export const zhTW: Messages = {
   "dbBackups.logFailedSince": (at) => `${at} 起沒有記錄到變更`,
   "dbBackups.logFailed": "沒有記錄到變更",
   "dbBackups.runUnread": "讀不到這筆備份，無法確認是否成功。",
+  "dbBackups.elsewhere": "這個備份在之前的存放位置。把存放位置改回去，就能還原。",
   "dbBackups.outcome.failed": "備份失敗",
   "dbBackups.outcome.partiallyFailed": "只備份了一部分",
   "dbBackups.outcome.running": "正在備份",
@@ -4164,6 +4173,8 @@ export const zhTW: Messages = {
   "restore.db.unchanged": (name) => `${name} 照常運作，資料不會變動`,
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
+  "restore.db.placeUnknown":
+    "無法確認備份存放在哪裡。如果備份完成後改過存放位置，還原時會找不到備份。",
   "restore.db.open": "開啟資料庫",
   "restore.db.creating": (name) => `正在建立 ${name}`,
   "restore.db.failed": (name) => `${name} 還原失敗`,
