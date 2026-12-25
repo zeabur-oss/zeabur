@@ -234,12 +234,13 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await test.step(`the Developer restores ${db.name} into a new database`, async () => {
         await developer.goto(databasePage(db.path, db.name))
         await developer.getByRole("tab", { name: "Backups" }).click()
+        // From the backup itself: the form offers other times only once the archived log covers
+        // some, `archive_timeout` (5 minutes) after the first backup.
         await developer
-          .getByRole("region", { name: "Backups" })
-          .getByRole("button", { name: "Restore", exact: true })
+          .getByRole("button", { name: /^Restore the backup of / })
+          .first()
           .click()
         const drawer = developer.getByRole("dialog", { name: `Restore ${db.name}` })
-        await drawer.getByRole("button", { name: "A backup" }).click()
         restored = await drawer.getByRole("textbox", { name: "New database name" }).inputValue()
         await drawer.getByRole("button", { name: "Start restore" }).click()
         await apply(developer, `Restore ${db.name} into ${restored}`)
