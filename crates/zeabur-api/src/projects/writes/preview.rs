@@ -517,7 +517,10 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadErr
                 });
             }
         }
-        if replaced {
+        // Kubernetes runs one when `replicas` is left out.
+        let scaled_down = object.after.is_some()
+            && replicas(Some(before))?.unwrap_or(1) > replicas(object.after.as_ref())?.unwrap_or(1);
+        if replaced || scaled_down {
             for container in list_at::<Container>(before, "/spec/template/spec/containers")? {
                 let mounts = container.volume_mounts.iter().flatten();
                 let directory = container.image.as_deref().and_then(|image| {
@@ -539,8 +542,6 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadErr
                 read_at(before, "/spec/persistentVolumeClaimRetentionPolicy")?.unwrap_or_default();
             let policy = |when: &Option<String>| when.as_deref() == Some("Delete");
             let deleted = matches!(object.write, Write::Delete { .. });
-            let scaled_down = replicas(Some(before))? > replicas(object.after.as_ref())?
-                && object.after.is_some();
             if (deleted && policy(&retention.when_deleted))
                 || (scaled_down && policy(&retention.when_scaled))
             {
