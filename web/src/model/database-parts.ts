@@ -7,7 +7,6 @@ import { connected } from "@/model/connect"
 import { engineName, type Database } from "@/model/databases"
 import { ownerChain, ownerName, type Owner } from "@/model/owners"
 import { serviceId, type Claim, type Health, type Project, type Service } from "@/model/service"
-import { parseQuantity } from "@/lib/amount"
 import { databaseKind } from "@/lib/place"
 
 /** The database owner at the top of the service's controller chain. */
@@ -125,52 +124,3 @@ export const engineVersion = (database: Pick<Database, "engine" | "version">) =>
   [engineName(database.engine), versionLabel(database.engine, database.version)]
     .filter(Boolean)
     .join(" ")
-
-/** One row of the Storage card: a volume, or a database's volumes together. */
-export interface StorageRow {
-  key: string
-  claims: Claim[]
-  database?: Database
-  /** Bytes asked for in all, when known. */
-  bytes?: number
-}
-
-/**
- * Volumes as Storage lists them. `claims` come from the whole project, so a database's volumes
- * still carry their size; a volume a database owns is one row with the database's others, and
- * its services are the ones outside the database (`owners` tells them apart).
- */
-export function storageRows(
-  claims: Claim[],
-  databases: Database[],
-  owners: readonly Owner[] = [],
-): StorageRow[] {
-  const rows: StorageRow[] = []
-  const byDatabase = new Map<string, StorageRow>()
-  for (const claim of claims) {
-    const database = databases.find((d) => d.claims.includes(claim.name))
-    const services = claim.services.filter((s) => !databaseOwner(s, owners))
-    const own = { ...claim, services, orphan: claim.orphan && !database }
-    const bytes =
-      claim.sizeBytes ?? (database?.storage ? parseQuantity(database.storage) : undefined)
-    if (!database || services.length > 0) {
-      rows.push({
-        key: claim.name,
-        claims: [own],
-        bytes: claim.sizeBytes ?? undefined,
-      })
-      continue
-    }
-    const id = databaseNodeId(database)
-    const row = byDatabase.get(id)
-    if (row) {
-      row.claims.push(own)
-      row.bytes = row.bytes === undefined || bytes === undefined ? undefined : row.bytes + bytes
-    } else {
-      const created: StorageRow = { key: id, claims: [own], database, bytes }
-      byDatabase.set(id, created)
-      rows.push(created)
-    }
-  }
-  return rows
-}

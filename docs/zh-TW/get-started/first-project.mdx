@@ -47,7 +47,7 @@ Zeabur 開源版讀出 `nginx-unprivileged` 以使用者 101 執行，**更多�
 
 ## 打開網址
 
-在服務的**概覽**等副本變成 `1/1` **就緒**。接著到**網路**點開網域，瀏覽器會出現 Nginx 的歡迎頁。
+在服務的**概覽**等狀態變成**就緒**。接著到**網路**點開網域，瀏覽器會出現 Nginx 的歡迎頁。
 
 如果網域下方寫著**這個網址只有 HTTP**，表示叢集還沒有設定自動簽發憑證，改用 `http://` 開啟。要 HTTPS，請管理員設定 cert-manager 簽發者。
 
@@ -59,7 +59,7 @@ Zeabur 開源版讀出 `nginx-unprivileged` 以使用者 101 執行，**更多�
 
 ## 確認結果
 
-- 服務**概覽**顯示 `1/1` **就緒**，瀏覽器打開網址看到 Nginx 的歡迎頁。
+- 服務**概覽**顯示**就緒**，瀏覽器打開網址看到 Nginx 的歡迎頁。
 - 用 kubectl 也能看到剛才建立的三個物件，都帶 label `app.kubernetes.io/name: web`：
 
 ```sh
@@ -84,7 +84,7 @@ Namespace 帶 `zeabur.com/project=true`，Deployment 的 `READY` 是 `1/1`，Ing
 
 在 `web` 服務右上角的**更多**選**刪除服務**。刪除也會先列出要刪的物件，這次是 Deployment、Service 和 Ingress，確認後套用。
 
-要連專案一起清掉，到專案**設定**的**危險區域**按**刪除專案**，檢查要刪的東西後輸入 `hello` 確認，見[刪除專案](../configure/delete-project.mdx)。同一處的**從 Zeabur 開源版移除**只會拿掉專案標籤，Namespace 和裡面的東西都會留著。
+要連專案一起清掉，到專案**設定**最下面的**刪除專案**按**刪除**，檢查要刪的東西後輸入 `hello` 確認，見[刪除專案](../configure/delete-project.mdx)。同一處的**從 Zeabur 移除**只會拿掉專案標籤，Namespace 和裡面的東西都會留著。
 
 ## 接下來
 

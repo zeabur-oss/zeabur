@@ -1,10 +1,12 @@
 // The name a person types to confirm a plan that deletes something.
 import type { Schemas } from "@/api/client"
+import { isReachPolicy } from "@/model/project-reach"
 
 type Change = Schemas.Change
 
 /** The name a person types to confirm a plan that deletes something: the project's when it
- * deletes `project`, else the first object it deletes; `undefined` when there is none. */
+ * deletes `project`, else the first object it deletes; `undefined` when there is none. The rules
+ * the project's settings write lose nothing: one choice there writes them again. */
 export function typedName(changes: readonly Change[], project?: string): string | undefined {
   for (const change of changes) {
     if (
@@ -12,7 +14,7 @@ export function typedName(changes: readonly Change[], project?: string): string 
       project !== undefined
     )
       return project
-    if (change.op === "delete") return change.name
+    if (change.op === "delete" && !isReachPolicy(change)) return change.name
   }
   return undefined
 }

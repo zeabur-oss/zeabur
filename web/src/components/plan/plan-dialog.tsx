@@ -33,6 +33,7 @@ import { changedSince, type Reviewed } from "@/components/plan/replan"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
@@ -44,6 +45,7 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogTitle,
 } from "@zeabur-oss/design-system/components/dialog"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -55,8 +57,10 @@ import { toolNotes, type Skipped, type ToolNote } from "@/model/managed"
 import { generatedSecrets } from "@/model/app-templates"
 import { destinationOf } from "@/model/destination"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
+import { projectDeletionOf, restoreAfterDeletion } from "@/model/project-deletion"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
+import { GroupRow } from "@/components/group"
 
 /** A sentence, and the full names behind its "and N more". */
 interface Said {
@@ -80,6 +84,94 @@ interface PlanProps {
   hooks?: PlanHooks
 }
 
+/** What the review says. A form that says it in rows, and a project's deletion, have a sentence
+ * under the title in place of the plan's own risk and list. */
+function sayPlan(
+  t: Translate,
+  ask: PlanAsk,
+  plan: Schemas.Plan,
+  podsOf: PodsOf,
+  mountsOf: MountsOf,
+) {
+  const description = describe(t, ask, plan, podsOf, mountsOf)
+  const deletion = projectDeletionOf(plan.warnings)
+  const intro = ask.summary?.rows
+    ? ask.summary.lines.join(t("common.gap"))
+    : deletion && t(`deletion.intro.${restoreAfterDeletion(deletion.backups) ?? "none"}`)
+  if (!intro) return { description }
+  const { action } = ask.summary ?? description
+  const brief: Description = { lines: [], more: {}, action, said: [], listsRemovals: false }
+  return { intro, deletion, description: brief }
+}
+
+/** Why the cluster refused the plan, and the way to the field in the YAML it names. */
+function RefusedPlan({
+  error,
+  where,
+  onShow,
+}: {
+  error: unknown
+  where?: string
+  onShow: () => void
+}) {
+  const t = useT()
+  return (
+    <div className="flex flex-col gap-3">
+      {where ? <p className="type-meta text-muted-foreground">{where}</p> : null}
+      <Problem error={error} />
+      {where ? (
+        <div>
+          <Button variant="outline" size="xs" onClick={onShow}>
+            {t("create.showInYaml")}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function PlanSays({
+  project,
+  ask,
+  plan,
+  description,
+  brief,
+  grouped,
+}: {
+  project: string
+  ask: PlanAsk
+  plan: Schemas.PlanResponse
+  description: Description
+  /** The rows and the warnings say it all. */
+  brief: boolean
+  grouped: boolean
+}) {
+  if (!brief)
+    return (
+      <PlanBody
+        project={project}
+        plan={plan}
+        skipped={ask.skipped}
+        notes={ask.notes}
+        description={description}
+        alerted={!grouped && !description.risk && plan.risk.level === "high"}
+      />
+    )
+  const rows = ask.summary?.rows ?? []
+  return (
+    <div className="flex flex-col gap-4 empty:hidden">
+      {rows.length > 0 ? (
+        <Card variant="list">
+          {rows.map(({ title, hint }) => (
+            <GroupRow key={title} title={title} sub={hint} />
+          ))}
+        </Card>
+      ) : null}
+      <Warnings project={project} plan={plan} skipped={ask.skipped} />
+    </div>
+  )
+}
+
 /** The plan of an ask: what it says, and its buttons. */
 function usePlan(
   {
@@ -100,7 +192,7 @@ function usePlan(
   const navigate = useNavigate()
   const { ask, plan, offered, choose } = useOwnedPlan(project, given)
   const document = useQuery({
-    ...projectQuery(project, { poll: false }),
+    ...projectQuery(project),
     enabled: false,
   })
   const serviceOf = (workload: Schemas.WorkloadRef) =>
@@ -111,7 +203,9 @@ function usePlan(
       c.mounts.filter((m) => m.category === "persistent").map((m) => m.mountPath),
     )
   const level = plan.data?.risk.level
-  const description = plan.data ? describe(t, ask, plan.data, podsOf, mountsOf) : undefined
+  const { intro, deletion, description } = plan.data
+    ? sayPlan(t, ask, plan.data, podsOf, mountsOf)
+    : {}
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
   const confirmation = useConfirmation(project, ask)
@@ -160,25 +254,15 @@ function usePlan(
       {plan.isPending || plan.isFetching ? (
         <LoadingRows label={t("plan.planning")} rows={light ? 1 : 3} />
       ) : plan.isError ? (
-        <div className="flex flex-col gap-3">
-          {where ? <p className="type-meta text-muted-foreground">{where}</p> : null}
-          <Problem error={plan.error} />
-          {where ? (
-            <div>
-              <Button variant="outline" size="xs" onClick={cancel}>
-                {t("create.showInYaml")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+        <RefusedPlan error={plan.error} where={where} onShow={cancel} />
       ) : description ? (
-        <PlanBody
+        <PlanSays
           project={project}
+          ask={ask}
           plan={plan.data}
-          skipped={ask.skipped}
-          notes={ask.notes}
           description={description}
-          alerted={!grouped && !description.risk && level === "high"}
+          brief={!!intro}
+          grouped={grouped}
         />
       ) : null}
       <OwnedChoice offered={offered} disabled={plan.isFetching} onChoose={choose} />
@@ -195,7 +279,9 @@ function usePlan(
             }}
           />
           <ChangedFields ask={ask} plan={plan.data} reopen={reopen} />
-          <ProjectDeletion project={project} plan={plan.data} reopen={reopen} />
+          {deletion ? (
+            <ProjectDeletion project={project} deletion={deletion} reopen={reopen} />
+          ) : null}
         </>
       ) : null}
       {plan.data ? confirmation.field(plan.data) : null}
@@ -204,13 +290,13 @@ function usePlan(
   const action = (
     <ApplyButton
       plan={plan}
-      high={level === "high"}
+      high={level === "high" && !ask.summary?.rows}
       unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
     />
   )
-  return { light, cancel, conclusion, content, action }
+  return { compact: light || !!intro, intro, cancel, conclusion, content, action }
 }
 
 /** What the person does before the plan can be applied: the ask's tick, else the name to type. */
@@ -236,6 +322,7 @@ function useConfirmation(project: string, ask: PlanAsk) {
   }
 }
 
+/** The name to type before a change that cannot be undone. */
 function TypeName({
   name,
   typed,
@@ -303,13 +390,14 @@ function ApplyButton({
 
 export function PlanDialog(props: PlanProps) {
   const t = useT()
-  const { light, cancel, conclusion, content, action } = usePlan(props)
+  const { compact, intro, cancel, conclusion, content, action } = usePlan(props)
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>
-      <DialogContent variant={light ? "compact" : "wide"}>
+      <DialogContent variant={compact ? "compact" : "wide"}>
         <div className="flex items-center gap-2 border-b px-5 py-3">
           <div className="min-w-0 flex-1 truncate">
             <DialogTitle>{props.ask.title}</DialogTitle>
+            {intro ? <DialogDescription>{intro}</DialogDescription> : null}
           </div>
           <DialogClose
             render={<Button variant="ghost" size="icon-sm" aria-label={t("common.close")} />}

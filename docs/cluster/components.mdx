@@ -47,7 +47,7 @@ Click **Install** next to a component. Its panel shows what the component does, 
 
 **Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Required Secret values have their own fields in the panel, and the optional ones are here.
 
-The form's settings change the same values as the YAML field. A yes-or-no setting has a switch, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Any other list, such as the addresses CrowdSec never blocks, is a text field with one item per line. Choose **Use the default** to go back to Zeabur Catalog's value.
+The form's settings change the same values as the YAML field. A setting that few people change, such as `csi.attacherReplicaCount` of Longhorn, shows under **Other settings and YAML** by the name the chart gives it. A yes-or-no setting has a switch, a setting with fixed choices has a list, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Any other list, such as the addresses CrowdSec never blocks, is a text field with one item per line. Choose **Use the default** to go back to Zeabur Catalog's value.
 
 The component's namespaces get the Pod Security level that Zeabur Catalog declares for it. If Pods already in a namespace break that level, such as another component's Pods in a shared namespace, the namespace keeps its level, and its object in the step shows the cluster's warning.
 
@@ -117,7 +117,7 @@ kubectl wait --for condition=established crd/clusterissuers.cert-manager.io
 
 ### Check the installation
 
-Return to **Cluster** → **Components**. Filter by **Installed**: the component and its version should appear. Then check the feature that uses it. For example, check **Cluster** → **Backups** for Velero or **Cluster** → **Settings** → **Notifications** for VictoriaMetrics.
+Return to **Cluster** → **Components**. Filter by **Installed**: the component and its version should appear. Then check the feature that uses it. For example, check **Cluster** → **Backups** for Velero or the notifications in **Cluster** → **Settings** for VictoriaMetrics.
 
 </Step>
 </Steps>
@@ -184,6 +184,14 @@ kubectl delete helmchartconfig traefik -n kube-system
 ```
 
 helm-controller then upgrades the chart again with the distribution's values.
+
+## Unblock an address
+
+If a visitor can't open your site, CrowdSec may have blocked them. Click **Block attacks** on the components page. The panel shows whether blocking works, and lists the blocked addresses with the reason and when each block ends.
+
+Click **Unblock** beside the address, and choose how long CrowdSec should leave it alone. The visitor gets through within a minute.
+
+Zeabur OSS reads and changes the list by running CrowdSec's own `cscli` in its Pods with your account. You need the right to `create` `pods/exec` in CrowdSec's namespace.
 
 ## Remove components
 

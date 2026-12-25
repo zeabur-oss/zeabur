@@ -47,7 +47,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 其餘的設定在**其他設定和 YAML**，例如記憶體上限；**安裝步驟**會列出每個步驟要寫入的物件，按物件可以看 YAML。元件的每個 chart 也有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur 開源版會把這些值寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，再次安裝元件時會保留。如果你在表單裡存了同一個鍵，會以表單的值為準。必填的 Secret 值在面板上各有一欄，選填的收在這裡。
 
-表單裡的設定，改的是和 YAML 欄位同一份設定值。是非設定是開關；Namespace 清單（例如 SeaweedFS Operator 的 `watchNamespaces`）會列出各個 Namespace 讓你勾選；其他清單（例如 CrowdSec 永不封鎖的位址）是文字欄位，每行填一個。按**恢復預設值**會改回 Zeabur Catalog 的值。
+表單裡的設定，改的是和 YAML 欄位同一份設定值。很少人會改的設定，例如 Longhorn 的 `csi.attacherReplicaCount`，放在**其他設定和 YAML**，名稱和 chart 裡的一樣。是非設定是開關；只有幾種選擇的設定是下拉選單；Namespace 清單（例如 SeaweedFS Operator 的 `watchNamespaces`）會列出各個 Namespace 讓你勾選；其他清單（例如 CrowdSec 永不封鎖的位址）是文字欄位，每行填一個。按**恢復預設值**會改回 Zeabur Catalog 的值。
 
 元件的命名空間會設成 Zeabur Catalog 為元件宣告的 Pod Security 等級。如果命名空間裡已有 Pod 不符合這個等級，例如共用命名空間裡其他元件的 Pod，命名空間會維持原本的等級，步驟裡的這個物件會顯示叢集的警告。
 
@@ -117,7 +117,7 @@ kubectl wait --for condition=established crd/clusterissuers.cert-manager.io
 
 ### 確認安裝結果
 
-回到**叢集** → **元件**，選**已安裝**，會看到這個元件和版本。再到需要它的功能頁確認，例如 Velero 對應**叢集** → **備份**，VictoriaMetrics 對應**叢集** → **設定** → **通知**。
+回到**叢集** → **元件**，選**已安裝**，會看到這個元件和版本。再到需要它的功能頁確認，例如 Velero 對應**叢集** → **備份**，VictoriaMetrics 對應**叢集** → **設定** → **叢集出問題時通知**。
 
 </Step>
 </Steps>
@@ -184,6 +184,14 @@ kubectl delete helmchartconfig traefik -n kube-system
 ```
 
 helm-controller 接著會用發行版原本的值再升級一次 chart。
+
+## 解除封鎖
+
+如果有訪客打不開你的網站，可能是被 CrowdSec 封鎖了。在元件頁點「阻擋攻擊」，面板會顯示封鎖功能是否正常，也會列出封鎖中的位址、封鎖原因和解除時間。
+
+點位址旁的「解除封鎖」，再選擇多久之內不要再封鎖它。訪客一分鐘內就能連上。
+
+Zeabur OSS 會用你的帳號，在 CrowdSec 的 Pod 裡執行它的 `cscli` 指令來讀取和修改名單，所以你需要在 CrowdSec 的命名空間 `create` `pods/exec` 的權限。
 
 ## 移除元件
 

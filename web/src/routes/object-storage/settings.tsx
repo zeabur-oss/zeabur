@@ -7,7 +7,7 @@ import { GateNote, GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
 import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
 import { kindWord, useGrowth } from "@/components/storage-class"
-import { ObjectYaml } from "@/components/store-detail"
+import { CreatedAt, ObjectYaml } from "@/components/store-detail"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { storageProblem } from "@/model/databases"
@@ -50,6 +50,7 @@ export function ObjectStorageSettings({
           <ManagedNote tool={renaming.tool} />
           <Storage key={store.storage} project={project} store={store} />
           <NameGroup project={project} renaming={renaming} />
+          <CreatedAt at={store.createdAt} />
         </>
       )}
     </div>

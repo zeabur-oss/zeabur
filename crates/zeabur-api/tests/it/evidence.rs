@@ -37,6 +37,7 @@ mod tests {
         let pod = json!({
             "apiVersion": "v1", "kind": "Pod",
             "metadata": {"name": "web-1abcd-aaaaa", "namespace": "shop", "labels": {"app": "web"},
+                "creationTimestamp": "2026-10-02T07:30:00Z",
                 "ownerReferences": of_replica_set("web-1abcd")},
             "spec": {"containers": [{"name": "app", "image": "example/web:2"}]},
             "status": {"phase": "Running", "containerStatuses": [{"name": "app", "ready": false,
@@ -109,6 +110,8 @@ mod tests {
         for wanted in [
             "# Deployment `web` in project `shop`",
             "**crashLoop** in container `app`",
+            "## Before it failed",
+            "`failure.check.logs.written` (exitCode=1)",
             "## The way to it",
             "web.shop.svc.cluster.local",
             "BackOff on Pod/web-1abcd-aaaaa ×7",
@@ -122,6 +125,56 @@ mod tests {
         for unwanted in ["hunter2", "s3cr3t-token", "managedFields"] {
             assert!(!text.contains(unwanted), "{unwanted:?} in:\n{text}");
         }
+    }
+
+    /// The cluster holds one stop and an event without its first time, so what came before the
+    /// failure is not known, and the replica's previous run is where its log is.
+    #[tokio::test]
+    async fn a_failure_without_a_known_cause_says_what_was_looked_at() {
+        let cluster = cluster();
+        // Earlier warnings about another container, the replica's start, or a replica that had the
+        // same name are not this failure.
+        cluster.update(|s| {
+            let events = s.events.entry("shop".to_owned()).or_default();
+            for (reason, container) in [
+                ("Unhealthy", Some("spec.containers{proxy}")),
+                ("FailedScheduling", None),
+                ("BackOff", Some("spec.containers{app}")),
+            ] {
+                let event = json!({
+                    "metadata": {"name": reason, "namespace": "shop"}, "eventTime": null,
+                    "type": "Warning", "reason": reason,
+                    "regarding": {"kind": "Pod", "name": "web-1abcd-aaaaa",
+                                  "fieldPath": container},
+                    "deprecatedFirstTimestamp": "2026-10-02T07:00:00Z"
+                });
+                events.push(from_value(event).unwrap());
+            }
+        });
+        let (status, body) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/services/deployment/web/failure",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["since"], "2026-10-02T08:05:00Z");
+        assert_eq!(body["justBefore"], "unclear");
+        let checks: Vec<_> = body["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| (&check["outcome"], &check["message"]["key"]))
+            .collect();
+        assert_eq!(
+            json!(checks),
+            json!([
+                ["note", "failure.check.logs.written"],
+                ["fine", "failure.check.config.fine"],
+                ["fine", "failure.check.memory.fine"]
+            ])
+        );
     }
 
     #[tokio::test]

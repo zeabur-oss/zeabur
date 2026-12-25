@@ -13,7 +13,7 @@ Open a service to see these tabs at the top:
 
 | Tab | What it's for |
 | --- | --- |
-| **Overview** | The service's current state, whether replicas are ready, and problems that need you. |
+| **Overview** | The service's state, what is wrong with it, its domains, the last deployment, and its recent history. |
 | **Logs** | The service's log output. |
 | **Deployments** | A record of each change. Compare two versions or go back to an earlier one. |
 | **Usage** | CPU and memory usage, restarts, and how full the volumes are. |
@@ -36,6 +36,16 @@ For how to use the tabs, see [View logs, events, and usage, and open a terminal]
 ### Adjust the replica count
 
 Open the service's **Settings** → **Replicas and resources** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data.
+
+To have more replicas only at some hours, install **Scale replicas with the workload** (KEDA) on **Cluster** → **Components** first. **More replicas at some hours** then appears in the same group:
+
+1. Select **Add hours** and choose the days, the start and end, the time zone, and the replicas for those hours.
+2. Enter **Replicas at other times**. With 0, the service stops at other times. KEDA waits about five minutes after the hours end before it stops the last replica.
+3. Select **Add to changes**, then **Review changes**.
+
+From then on, KEDA sets the replica count, and the **Replicas** row shows its range, the hours, and whether KEDA can use them. Other triggers in the service's `ScaledObject`, such as a queue, show in the same row. Edit those in YAML. If you remove the last hours and there is no other trigger, the replica count is fixed again.
+
+KEDA lets only cluster administrators read and change a `ScaledObject` by default. Other people don't see the hours.
 
 </Step>
 <Step>

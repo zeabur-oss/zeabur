@@ -181,15 +181,25 @@ export interface PodFacts {
   lastExit?: { code: number; finished?: string }
 }
 
+/** The containers of a replica that have logs: those it runs, then those that ran before them.
+ * `named` stands in for a replica that does not list its own. */
+export const logContainers = (pod: Pod, named: string[]): string[] => [
+  ...new Set([
+    ...(pod.containers.length > 0 ? pod.containers : named),
+    ...(pod.containerStatuses ?? []).flatMap((c) => (c.init ? [c.name] : [])),
+  ]),
+]
+
 /** The latest end of a container's earlier run: what the pod last restarted for. */
 export function lastStop(
   pod: Pod,
-): { code: number; reason?: string; finished?: string } | undefined {
+): { container: string; code: number; reason?: string; finished?: string } | undefined {
   const last = (pod.containerStatuses ?? [])
-    .flatMap((c) => (c.lastTermination ? [c.lastTermination] : []))
+    .flatMap((c) => (c.lastTermination ? [{ ...c.lastTermination, container: c.name }] : []))
     .toSorted((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0]
   return last
     ? {
+        container: last.container,
         code: last.exitCode,
         reason: last.reason ?? undefined,
         finished: last.finishedAt ?? undefined,
@@ -350,7 +360,7 @@ export interface Claim {
   orphan: boolean
 }
 
-export function claimsOf(project: Project): Claim[] {
+export function claimsOf(project: Pick<Project, "services" | "resources">): Claim[] {
   const claims = new Map<string, Claim>()
   for (const service of project.services)
     for (const mount of volumesOf(service)) {
