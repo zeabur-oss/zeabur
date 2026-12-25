@@ -60,16 +60,24 @@ test("without Velero the S3 destinations of other backups can still be managed",
 })
 
 /** The page with the project `lab` restored as a copy of `blog`. */
-async function restoredCopy(page: Page) {
+async function restoredCopy(page: Page, outcome: Schemas.BackupOutcome = "succeeded") {
   await page.route("**/api/v1/cluster/backups", async (route) => {
     if (route.request().method() !== "GET") return route.fallback()
     const response = await route.fetch()
     const data = (await response.json()) as Schemas.ClusterBackups
     const restores = "items" in data.restores ? data.restores.items : []
-    Object.assign(restores[0] ?? {}, { into: "lab", outcome: "succeeded" })
+    Object.assign(restores[0] ?? {}, { into: "lab", outcome })
     await route.fulfill({ response, json: data })
   })
 }
+
+test("a restore that failed in part is not said to have restored the project", async ({ page }) => {
+  await restoredCopy(page, "partiallyFailed")
+  await page.goto("/cluster/backups")
+  const history = page.getByRole("region", { name: "History" })
+  await expect(history).toContainText("Restored part of lab from the backup of")
+  await expect(history).not.toContainText("Restored lab from")
+})
 
 const refusal = (group: string, kind: string) => ({
   code: 403,
