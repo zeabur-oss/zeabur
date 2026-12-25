@@ -279,6 +279,11 @@ async fn compute_changes(
     let secret_values = secret_values(cluster, project, request, &unreadable).await?;
     let releases = releases_to_roll_back(cluster, project, request, &snapshot).await?;
     let storage_classes = storage_classes(cluster, wanted.storage_classes).await?;
+    let servers = if wanted.servers {
+        Some(super::servers::read(cluster).await?)
+    } else {
+        None
+    };
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
     let mut objects = edited_objects(cluster, project, request, wanted.builds).await?;
@@ -314,6 +319,7 @@ async fn compute_changes(
                 kinds: &kinds,
                 platform_namespaces: false,
                 node_capacity: None,
+                servers: servers.as_deref(),
             },
             settings: PlanSettings {
                 cluster_issuer,

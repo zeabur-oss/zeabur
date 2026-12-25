@@ -249,7 +249,10 @@ fn resolve(value: Option<&IntOrString>, replicas: i32, up: bool) -> i32 {
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn strategy(kind: WorkloadKind, object: &Value) -> Result<(Option<String>, bool), ReadError> {
+pub(crate) fn strategy(
+    kind: WorkloadKind,
+    object: &Value,
+) -> Result<(Option<String>, bool), ReadError> {
     let replicas = replicas(Some(object))?.unwrap_or_default();
     Ok(match kind {
         WorkloadKind::Deployment => {

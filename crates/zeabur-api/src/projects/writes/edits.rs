@@ -4,6 +4,7 @@
 //! project: whether the service has one, and which others read its credentials or make its images.
 
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
+use zeabur_plan::servers::ServersChange;
 use zeabur_plan::{Change, Fetched, PlanRequest};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
@@ -44,7 +45,8 @@ pub(super) async fn edited_objects(
             {
                 (resource, name)
             } else if let Change::RestartRoot { resource, name }
-            | Change::SetRootDisplayName { resource, name, .. } = change
+            | Change::SetRootDisplayName { resource, name, .. }
+            | Change::Servers(ServersChange { resource, name, .. }) = change
             {
                 (resource, name)
             } else {

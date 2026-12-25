@@ -36,6 +36,7 @@ use crate::create::ServedKind;
 use crate::json::{add, apply_patch, meta_of, pointer, remove, replace, test};
 use crate::releases::Release;
 use crate::rules::{diff, managed_code, tool_name};
+use crate::servers::Server;
 
 #[expect(
     clippy::disallowed_types,
@@ -139,7 +140,9 @@ pub struct ClusterInputs<'a> {
     pub platform_namespaces: bool,
     /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
     /// `None` when the nodes could not be read.
-    pub node_capacity: Option<NodeCapacity>,
+    pub node_capacity: Option<&'a NodeCapacity>,
+    /// The nodes a service can be placed on; `None` when they were not read.
+    pub servers: Option<&'a [Server]>,
 }
 
 impl Default for ClusterInputs<'_> {
@@ -152,6 +155,7 @@ impl Default for ClusterInputs<'_> {
             kinds: &[],
             platform_namespaces: false,
             node_capacity: None,
+            servers: None,
         }
     }
 }
@@ -673,6 +677,7 @@ impl<'a> Planner<'a> {
             Change::Group { workload, group } => self.group(workload, group.as_deref()),
             Change::Scale { workload, replicas } => self.scale(workload, *replicas),
             Change::ConfigReload { workload, enabled } => self.config_reload(workload, *enabled),
+            Change::Servers(change) => self.servers(change),
             Change::SecurityProfile { workload, profile } => {
                 self.security_profile(workload, *profile)
             }
@@ -1040,7 +1045,7 @@ impl<'a> Planner<'a> {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn precondition(original: Option<&Value>) -> Option<Value> {
+pub(crate) fn precondition(original: Option<&Value>) -> Option<Value> {
     let original = original?;
     if let Some(generation) = original
         .pointer("/metadata/generation")

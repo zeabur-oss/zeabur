@@ -68,6 +68,25 @@ A service created from an image or Git starts by reserving 0.02 cores and 128 Mi
 </Step>
 <Step>
 
+### Choose the servers
+
+By default, a service runs on any server with room. To change that, select **Edit** on the **Where it runs** row:
+
+- **Certain servers**: Clear **All servers**, then select the ones the service can use. To keep it off one server, clear only that one.
+- **A server reserved for chosen services**: Select it too. **All servers** doesn't include it.
+- **Servers with a label**: Select **Choose by label**. Servers that get the label later are included.
+
+When no selected server can be used, the service waits for one, or uses another server if you choose that. The first line of the drawer says where the service will run and what happens when that server is down.
+
+If the service's data is only on one server's disk, the service can run only there, and the drawer says which one. With only one server in the cluster, the row isn't shown.
+
+Zeabur OSS writes your choice as node affinity and tolerations, and leaves pod affinity, spread constraints, and other tolerations as they are. If the service already has node rules that the drawer can't show, change them in YAML.
+
+The row is also in the settings of PostgreSQL, MySQL, MariaDB, and Dragonfly databases.
+
+</Step>
+<Step>
+
 ### Review and apply
 
 Select **Review changes** at the bottom of the page. The review screen shows how the replica count changes, whether the service will be interrupted, and whether the machines have room. Review the changes, then apply them.

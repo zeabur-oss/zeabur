@@ -32,6 +32,7 @@ use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::{Cluster, ClusterExt, ResourceRef};
+use zeabur_model::node_match::HOSTNAME;
 use zeabur_model::{Listed, ObjectReference};
 use zeabur_modules::{Reading, longhorn};
 
@@ -51,9 +52,6 @@ const PROVISIONER: &str = "volume.kubernetes.io/storage-provisioner";
 
 /// k3s's local-path provisioner.
 const LOCAL_PATH: &str = "rancher.io/local-path";
-
-/// The node label a local volume's node affinity names its node by.
-const HOSTNAME: &str = "kubernetes.io/hostname";
 
 /// What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]

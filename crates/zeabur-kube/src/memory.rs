@@ -37,9 +37,9 @@ pub use files::{MemoryFiles, MemoryNode};
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
     Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods,
-    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary,
-    ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    ClusterWorkloads, ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken,
+    LogLines, LogOptions, NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList,
+    SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
 };
 
 /// What the in-memory cluster holds.
@@ -1437,6 +1437,28 @@ impl Cluster for MemoryCluster {
                 })
                 .cloned()
                 .collect())
+        })
+    }
+
+    fn cluster_workloads<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        limit: usize,
+    ) -> Answer<'a, Option<ClusterWorkloads>> {
+        Box::pin(async move {
+            let Some(objects) = self.stored("list", resource, None).await? else {
+                return Ok(None);
+            };
+            let truncated = objects.len() > limit;
+            let workloads = objects
+                .into_iter()
+                .take(limit)
+                .map(|o| crate::wide::cluster_workload(resource, o.metadata, &o.data))
+                .collect();
+            Ok(Some(ClusterWorkloads {
+                workloads,
+                truncated,
+            }))
         })
     }
 

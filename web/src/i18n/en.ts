@@ -419,6 +419,98 @@ export const en = {
   "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
   "server.replicasHere": (here: number, total: number) =>
     `${here} of ${plural(total, "replica", "replicas")} on this server`,
+  "server.settings": "Settings",
+  "server.settings.edit": (setting: string) => `Edit: ${setting}`,
+  "reserve.who": "Who can use it",
+  "reserve.title": (node: string) => `Who can use ${node}`,
+  "reserve.review": (node: string) => `Changes to ${node}`,
+  "reserve.all": "All services",
+  "reserve.all.hint": "New replicas start here when there is room.",
+  "reserve.chosen": "Only chosen services",
+  "reserve.chosen.hint": "Other services do not start here.",
+  "reserve.for": (services: string[]) =>
+    `Reserved for ${new Intl.ListFormat("en").format(services)}`,
+  "reserve.nobody": "Reserved, with no service chosen yet",
+  "reserve.services": "Services that can use it",
+  "reserve.selectAll": "Select all",
+  "reserve.clearAll": "Clear all",
+  "reserve.services.none": "No services chosen. Search above to add one.",
+  "reserve.here": "running here",
+  "reserve.add": "Add a service",
+  "reserve.add.empty": "No service has this name.",
+  "reserve.fixed.tool": (tool: string) =>
+    `${tool} manages this service, so change this setting in ${tool}.`,
+  "reserve.fixed.owner": (kind: string, name: string) =>
+    `${kind} ${name} manages this service, so it cannot be changed here.`,
+  "reserve.fixed.everywhere": "Its own settings let it run on every server.",
+  "reserve.unticked": (n: number) =>
+    n === 1 ? "1 service here is not chosen" : `${n} services here are not chosen`,
+  "reserve.stay": "Stay for now",
+  "reserve.stay.hint": "They move to other servers the next time their replicas are replaced.",
+  "reserve.now": "Move out now",
+  "reserve.now.hint": "They stop here at once and start on other servers with room.",
+  "reserve.limited": "Another tool limits which services can use it",
+  "reserve.limited.hint":
+    "Another tool also limits this server, and Zeabur leaves these settings as they are. Services you choose are allowed past them. With “All services”, only services that already allow them can start here.",
+  "reserve.others":
+    "Another tool set these preferences on this server. Zeabur leaves them as they are.",
+  "reserve.open": (node: string) =>
+    `Every service can use ${node}. Nothing restarts, and new replicas start there when there is room.`,
+  "reserve.open.limited": (node: string) =>
+    `The reservation of ${node} is removed, and nothing restarts. Another tool still limits which services can start there.`,
+  "reserve.quiet": (node: string) =>
+    `No running service is affected. Services you did not choose cannot start on ${node}.`,
+  "reserve.lost": (n: number) =>
+    n === 1 ? "1 replica is removed for good" : `${n} replicas are removed for good`,
+  "reserve.lost.why": "Without a service behind it, a replica does not start again.",
+  "reserve.stops": (n: number) =>
+    n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
+  "reserve.stops.why": "No other replica takes over until a new one is ready.",
+  "reserve.replaced": (n: number) =>
+    n === 1 ? "1 service gets new replicas" : `${n} services get new replicas`,
+  "reserve.replaced.why": "They keep running while their replicas are replaced.",
+  "reserve.leaving": (n: number) =>
+    n === 1 ? "1 service moves out now" : `${n} services move out now`,
+  "reserve.leaving.why": "Their replicas on other servers keep running.",
+  "reserve.still": (n: number) =>
+    n === 1 ? "1 other service can still use it" : `${n} other services can still use it`,
+  "reserve.still.why": "Their own settings allow this server.",
+  "reserve.staying": (n: number) =>
+    n === 1
+      ? "1 service stays until its replica ends"
+      : `${n} services stay until their replicas end`,
+  "reserve.staying.why":
+    "Replicas already running here, such as a scheduled job, are left alone. New ones start on other servers.",
+  "reserve.system": "System parts on this server are affected",
+  "reserve.system.now": (node: string) =>
+    `They stop on ${node} at once and cannot start there again. Sites whose domain points to this server, metrics or volumes can stop working.`,
+  "reserve.system.later": (node: string) =>
+    `They keep running, but cannot start on ${node} again after an update or a restart. Then sites whose domain points to this server, metrics or volumes can stop working.`,
+  "reserve.system.zeabur": "Zeabur is one of them, so this page may not answer for a short time.",
+  "reserve.system.zeaburLater":
+    "Zeabur is one of them, so this page may then not answer for a short time.",
+  "labels.title": "Labels",
+  "labels.none": "No labels. Services can choose servers by label.",
+  "labels.of": (node: string) => `Labels of ${node}`,
+  "labels.lead":
+    "Services can choose servers by label. Changing a label does not move running replicas.",
+  "labels.elsewhere": "Labels on other servers",
+  "labels.addOne": (label: string) => `Add ${label}`,
+  "labels.key": "Name",
+  "labels.value": "Value (optional)",
+  "labels.keyOf": (n: number) => `Name of label ${n}`,
+  "labels.valueOf": (n: number) => `Value of label ${n}`,
+  "labels.remove": (n: number) => `Remove label ${n}`,
+  "labels.example": "For example, disk and ssd for a server that has an SSD.",
+  "labels.add": "Add a label",
+  "labels.save": "Save labels",
+  "labels.problem.key":
+    "Use letters, digits, -, _ or ., and begin and end with a letter or digit. A domain can come first, as in example.com/disk.",
+  "labels.problem.value":
+    "Use up to 63 letters, digits, -, _ or ., and begin and end with a letter or digit.",
+  "labels.problem.twice": "Another label already has this name.",
+  "labels.problem.system":
+    "The system manages the labels under this domain. They cannot be changed here.",
   "node.yamlOf": (node: string) => `YAML of ${node}`,
   "node.address": "Internal address",
   "node.system": "System",
@@ -427,7 +519,6 @@ export const en = {
   "node.kubernetes": (version: string) => `Kubernetes ${version}`,
   "node.version": "Kubernetes version",
   "node.os": "Operating system",
-  "node.runsServices": "Runs services",
   "node.managesCluster": "Manages the cluster",
   "node.restricted": "Only for chosen services",
   "node.notRead": "Not read",
@@ -591,11 +682,17 @@ export const en = {
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",
   "maint.effect.localVolume": (claim: string, node: string) =>
-    `Its volume ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
+    `Its disk ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
   "maint.effect.noOtherNode":
     "No other server meets the server labels it needs. It stays stopped until one does.",
-  "maint.effect.held": (budget: string, n: number) =>
-    `The PodDisruptionBudget ${budget} lets ${n === 0 ? "none" : n} of its replicas stop now, so the move waits for it.`,
+  "maint.effect.held":
+    "It cannot lose another replica now. The move waits until its other replicas are back.",
+  "maint.effect.heldAlone":
+    "It cannot lose its only replica. Add another replica first, or the move waits here.",
+  "maint.effect.turns": (n: number) =>
+    n === 1
+      ? "Only 1 of its replicas can stop at a time. The move takes them in turns."
+      : `Only ${n} of its replicas can stop at a time. The move takes them in turns.`,
   "maint.effect.unmanaged":
     "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
   "maint.effect.interrupted":
@@ -612,7 +709,7 @@ export const en = {
   "maint.options": "Change options",
   "maint.remove": "Remove server",
   "maint.title.remove": (node: string) => `Remove ${node}`,
-  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas on this server",
+  "maint.drain.ignoreDaemonsets": "Keep the services that run on every server",
   "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
   "maint.drain.force":
     "Also delete replicas that no controller manages; they are not created again",
@@ -830,6 +927,7 @@ export const en = {
   "services.noMatch": "No services match.",
   "services.showAll": (n: number) => `Show all ${n}`,
   "services.showFewer": "Show fewer",
+  "names.show": "Show names",
   "attention.services": (n: number) => plural(n, "service", "services"),
   "attention.eachOne": "Each one",
   "attention.more": (n: number) => `+${n}`,
@@ -5460,6 +5558,58 @@ export const en = {
     "Run a command from this service on a schedule, such as a nightly cleanup or a report.",
   "tasks.none": "No scheduled tasks",
   "tasks.noneHint": "Add one to run a command from this service at set times.",
+  "runsOn.title": "Where it runs",
+  "runsOn.of": (service: string) => `Where ${service} runs`,
+  "runsOn.any": "Can run on any server with room",
+  "runsOn.any.later": "Including servers that join later",
+  "runsOn.any.with": (servers: string) => `Including ${servers} and servers that join later`,
+  "runsOn.any.without": (servers: string) =>
+    `Including servers that join later, but not ${servers} (reserved)`,
+  "runsOn.only": (servers: string) => `Runs only on ${servers}`,
+  "runsOn.only.one": (server: string) => `When ${server} is down, the service stops too`,
+  "runsOn.only.many": "When none of them can be used, the service stops until one is back",
+  "runsOn.prefer": (servers: string) => `Runs on ${servers} when possible`,
+  "runsOn.prefer.why": "Otherwise, it uses another server with room",
+  "runsOn.data": (server: string) => `Can run only on ${server}`,
+  "runsOn.data.why": (server: string) => `Its data is only on ${server}'s disk`,
+  "runsOn.unmatched": "No server matches now",
+  "runsOn.unmatched.wait": "New replicas cannot start until a server matches",
+  "runsOn.unmatched.other": "Until one does, it uses another server with room",
+  "runsOn.stuck":
+    "There is no room for a new replica now, so the service may stop once you apply this",
+  "runsOn.servers": "Servers it can use",
+  "runsOn.labels": "Servers with these labels",
+  "runsOn.all": "All servers",
+  "runsOn.emptyServers": "Choose at least one server",
+  "runsOn.emptyLabels": "Choose at least one label",
+  "runsOn.server.data": "Has the data",
+  "runsOn.server.noData": "Does not have this service's data",
+  "runsOn.server.mismatch": "Labels do not match",
+  "runsOn.server.offline": "Not responding",
+  "runsOn.server.full": "Not enough memory for a new replica",
+  "runsOn.server.free": (amount: string) => `${amount} of memory free`,
+  "runsOn.server.reserved": "Reserved for chosen services",
+  /** One line: only the first reason starts with a capital. */
+  "runsOn.server.about": (reasons: string[]) =>
+    reasons.map((r, i) => (i === 0 ? r : r.charAt(0).toLowerCase() + r.slice(1))).join(", "),
+  "runsOn.server.here": "Runs here now",
+  "runsOn.server.gone": "No longer in the cluster",
+  "runsOn.otherwise": "When none of them can be used",
+  "runsOn.otherwise.wait": "Wait for one",
+  "runsOn.otherwise.useAnother": "Use another server",
+  "runsOn.byLabel": "Choose by label",
+  "runsOn.byServer": "Choose by server",
+  "runsOn.yaml": "View YAML",
+  "runsOn.yaml.hide": "Hide YAML",
+  "runsOn.custom": "The current rules are set in YAML. Change them there",
+  "runsOn.database.single": "This database has one member, so it is unavailable while it restarts.",
+  "runsOn.forbidden": "You need permission to view servers to change this",
+  "confirm.servers.all": (service: string) => `${service} can run on any server with room.`,
+  "confirm.servers.wait": (service: string, servers: string) =>
+    `${service} will run only on ${servers}.`,
+  "confirm.servers.useAnother": (service: string, servers: string) =>
+    `${service} will run on ${servers} when possible.`,
+  "confirm.servers.labels": (labels: string) => `servers labeled ${labels}`,
   "scaling.title": "More replicas at some hours",
   "scaling.hint": "KEDA runs more replicas at the hours you set, and fewer at other times.",
   "scaling.addHours": "Add hours",
