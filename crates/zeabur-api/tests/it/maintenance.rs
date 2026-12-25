@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use axum::http::StatusCode;
     use serde_json::{Value, json};
@@ -210,6 +210,63 @@ mod tests {
         assert_eq!(names, Some(vec!["vps-1".to_owned()]));
     }
 
+    /// The rights of a person who may read the node, but not list `refused`.
+    fn reads_without(refused: &str) -> BTreeSet<String> {
+        let lists = ["nodes", "pods", "persistentvolumes"];
+        let lists = lists.into_iter().filter(|resource| *resource != refused);
+        lists
+            .map(|resource| format!("list {resource}"))
+            .chain(["get nodes".to_owned()])
+            .collect()
+    }
+
+    /// The kinds that `errors` of `body` names.
+    fn unread(body: &Value) -> Vec<&str> {
+        let errors = body["errors"].as_array().unwrap();
+        let kinds = errors.iter().map(|e| e["details"]["kind"].as_str());
+        kinds.map(Option::unwrap).collect()
+    }
+
+    #[tokio::test]
+    async fn a_removal_says_what_could_not_be_read() {
+        let pods_left = json!({"type": "podsLeft", "pods": 2});
+        let (servers, data) = (
+            json!({"type": "serversNotChecked"}),
+            json!({"type": "dataNotChecked"}),
+        );
+        for (refused, warnings) in [
+            ("nodes", json!([servers, pods_left])),
+            ("pods", json!([data])),
+            ("persistentvolumes", json!([pods_left, data])),
+        ] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                let web = &mut s.objects.get_mut("shop").unwrap().pods[0];
+                web.spec.as_mut().unwrap().volumes =
+                    serde_json::from_value(json!([{"name": "data",
+                    "persistentVolumeClaim": {"claimName": "data"}}]))
+                    .unwrap();
+                s.granted_reads = Some(reads_without(refused));
+            });
+            let planned = plan(&app(&cluster), "remove").await;
+            assert_eq!(planned["warnings"], warnings, "{refused}");
+            assert_eq!(unread(&planned), [refused]);
+        }
+        let planned = plan(&app(&cluster()), "remove").await;
+        assert_eq!(unread(&planned), Vec::<&str>::new());
+    }
+
+    #[tokio::test]
+    async fn a_list_of_servers_that_failed_is_not_a_cluster_of_one() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.granted_reads = Some(reads_without("nodes"));
+        });
+        let planned = plan(&app(&cluster), "cordon").await;
+        assert_eq!(planned["warnings"], json!([{"type": "serversNotChecked"}]));
+        assert_eq!(unread(&planned), ["nodes"]);
+    }
+
     async fn vps3_counts(app: &axum::Router) -> (Value, Value) {
         let (status, nodes) = send(app, "GET", "/api/v1/cluster/nodes", None).await;
         assert_eq!(status, StatusCode::OK, "{nodes}");
@@ -358,6 +415,118 @@ mod tests {
             assert_eq!(web["effects"], effects, "Ready is {ready}");
             assert_eq!(body["podScan"], "complete");
         }
+    }
+
+    async fn drained(cluster: &MemoryCluster, name: &str) -> Value {
+        let (status, body) = send(
+            &app(cluster),
+            "GET",
+            "/api/v1/cluster/nodes/vps-3/drain",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let services = body["services"].as_array().unwrap();
+        let found = services.iter().find(|s| s["workload"]["name"] == name);
+        found.unwrap_or_else(|| panic!("{body}")).clone()
+    }
+
+    #[tokio::test]
+    async fn a_node_that_does_not_take_the_pod_is_no_place_to_go() {
+        let tainted = |key: &str, effect: &str| {
+            json!({"spec": {"taints": [{"key": key,
+            "value": "vps-1", "effect": effect}]}})
+        };
+        let not_ready = json!({"status": {"conditions": [{"type": "Ready", "status": "False"}]}});
+        let tolerates = json!([{"key": "dedicated", "operator": "Exists"}]);
+        let (stuck, moves) = (
+            json!([{"type": "noOtherNode"}]),
+            json!([{"type": "interrupted"}]),
+        );
+        for (why, other, tolerations, effects) in [
+            ("open", json!({}), json!([]), &moves),
+            ("not ready", not_ready, tolerates.clone(), &stuck),
+            (
+                "reserved",
+                tainted("dedicated", "NoSchedule"),
+                json!([]),
+                &stuck,
+            ),
+            (
+                "reserved now",
+                tainted("dedicated", "NoExecute"),
+                json!([]),
+                &stuck,
+            ),
+            (
+                "tolerated",
+                tainted("dedicated", "NoSchedule"),
+                tolerates,
+                &moves,
+            ),
+            (
+                "only preferred",
+                tainted("dedicated", "PreferNoSchedule"),
+                json!([]),
+                &moves,
+            ),
+            (
+                "full disk",
+                tainted("node.kubernetes.io/disk-pressure", "NoSchedule"),
+                json!([]),
+                &stuck,
+            ),
+        ] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                let mut node = json!(s.nodes[0]);
+                json_patch::merge(&mut node, &other);
+                s.nodes[0] = serde_json::from_value(node).unwrap();
+                let spec = s.objects.get_mut("shop").unwrap().pods[0].spec.as_mut();
+                spec.unwrap().tolerations = serde_json::from_value(tolerations).unwrap();
+            });
+            assert_eq!(
+                &drained(&cluster, "web-5d8").await["effects"],
+                effects,
+                "{why}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_place_that_could_not_be_checked_is_not_called_free() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.forbidden_resources.insert("persistentvolumes".to_owned());
+            let web = &mut s.objects.get_mut("shop").unwrap().pods[0];
+            web.spec.as_mut().unwrap().volumes = serde_json::from_value(json!([{"name": "data",
+                "persistentVolumeClaim": {"claimName": "data"}}]))
+            .unwrap();
+        });
+        assert_eq!(
+            drained(&cluster, "web-5d8").await["effects"],
+            json!([{"type": "notChecked"}])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_drain_names_the_pods_whose_scratch_files_go() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let pods = &mut s.objects.get_mut("shop").unwrap().pods;
+            let mut memory = pod("web-memory", Some("ReplicaSet"));
+            memory.spec.as_mut().unwrap().volumes =
+                serde_json::from_value(json!([{"name": "shm", "emptyDir": {"medium": "Memory"}}]))
+                    .unwrap();
+            pods.push(memory);
+            pods[0].spec.as_mut().unwrap().volumes =
+                serde_json::from_value(json!([{"name": "cache", "emptyDir": {}}])).unwrap();
+        });
+        assert_eq!(
+            drained(&cluster, "web-5d8").await["scratchPods"],
+            json!(["web"])
+        );
+        assert_eq!(drained(&cluster, "debug").await["scratchPods"], json!([]));
     }
 
     #[tokio::test]

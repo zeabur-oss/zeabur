@@ -1140,7 +1140,7 @@ paths:
       - cluster
       summary: |-
         What draining the node would do to each service on it: which one stops, waits or cannot start
-        elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
+        elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
       operationId: previewNodeDrain
       parameters:
       - name: node
@@ -14860,8 +14860,9 @@ components:
             description: The PersistentVolume.
       - type: object
         description: |-
-          No other node that takes new pods matches its required node selector or node affinity, or
-          there is no such node.
+          No other node takes it now: each is not ready, takes no new pods, has a taint the pod does
+          not tolerate, or does not match the pod's required node selector or node affinity or that
+          of its volume.
         required:
         - type
         properties:
@@ -14869,6 +14870,17 @@ components:
             type: string
             enum:
             - noOtherNode
+      - type: object
+        description: |-
+          The nodes or the PersistentVolumes were not read, so whether another node takes it is not
+          known.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - notChecked
       - type: object
         description: |-
           Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
@@ -14950,6 +14962,7 @@ components:
       - workload
       - pods
       - effects
+      - scratchPods
       properties:
         effects:
           type: array
@@ -14963,6 +14976,11 @@ components:
           items:
             type: string
           description: Its pods on the node.
+        scratchPods:
+          type: array
+          items:
+            type: string
+          description: Those of `pods` with an `emptyDir` on disk, whose files the drain deletes.
         workload:
           $ref: "#/components/schemas/NodeWorkload"
           description: What the pods run for.
@@ -18490,6 +18508,7 @@ components:
       - cordoned
       - warnings
       - leave
+      - errors
       properties:
         action:
           $ref: "#/components/schemas/NodeAction"
@@ -18497,6 +18516,11 @@ components:
         cordoned:
           type: boolean
           description: Whether the node is cordoned now.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The reads that failed, which leave `warnings` incomplete.
         leave:
           type: array
           items:
@@ -18604,6 +18628,28 @@ components:
             items:
               $ref: "#/components/schemas/NodeWorkload"
             description: What they run for.
+      - type: object
+        description: |-
+          The cluster's nodes were not read, so it may be the only one or the last control-plane
+          node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - serversNotChecked
+      - type: object
+        description: >-
+          The pods or the PersistentVolumes were not read, so data may be only on this
+          node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - dataNotChecked
       description: >-
         Why stopping or removing a node may hurt. The plan shows each one; apply goes
         on anyway.
@@ -25061,6 +25107,7 @@ components:
       - lost
       - stillAllowed
       - staying
+      - stuck
       - system
       - zeabur
       properties:
@@ -25094,6 +25141,14 @@ components:
           description: >-
             The services not chosen that may still use the node, because of their own
             tolerations.
+        stuck:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: |-
+            The services that lose the node while a replica on it cannot start on another one: its
+            volume is only here, or no other node takes it now. They stop when that replica does, at
+            once with `now`, and are in none of the lists above.
         system:
           type: array
           items:

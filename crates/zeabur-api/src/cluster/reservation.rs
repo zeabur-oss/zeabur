@@ -31,7 +31,9 @@ use zeabur_graph::controller_of;
 use zeabur_kube::k8s_openapi::Resource;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
-use zeabur_kube::k8s_openapi::api::core::v1::{Pod, Taint as NodeTaint, Toleration};
+use zeabur_kube::k8s_openapi::api::core::v1::{
+    Node, PersistentVolume, Pod, Taint as NodeTaint, Toleration,
+};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
     Cluster, ClusterExt as _, ClusterPod, ClusterWorkload, DynamicObject, ResourceRef,
@@ -51,7 +53,8 @@ use zeabur_plan::reservation::{
 };
 
 use super::WIDE_LIMIT;
-use super::maintenance::find_node;
+use super::maintenance::places::{Places, volumes_of};
+use super::maintenance::{find_node, typed};
 use super::node_services::{NodeWorkload, elsewhere};
 use crate::error::{ApiError, Problems, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -181,6 +184,10 @@ pub struct ReservationPlan {
     /// those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
     /// template replaces none.
     pub staying: Vec<NodeWorkload>,
+    /// The services that lose the node while a replica on it cannot start on another one: its
+    /// volume is only here, or no other node takes it now. They stop when that replica does, at
+    /// once with `now`, and are in none of the lists above.
+    pub stuck: Vec<NodeWorkload>,
     /// What runs on the node outside the projects and does not tolerate the taint: it leaves at
     /// once with `now`, else it does not start here again.
     pub system: Vec<NodeWorkload>,
@@ -524,6 +531,7 @@ pub(crate) async fn plan(
                 lost: Vec::new(),
                 still_allowed: Vec::new(),
                 staying: Vec::new(),
+                stuck: Vec::new(),
                 system: Vec::new(),
                 zeabur: false,
             }));
@@ -536,19 +544,27 @@ pub(crate) async fn plan(
     let taints = with_reservation(&now.taints, &now.own, Some(effect));
     let changes = changes(&now, &chosen, &taints)?;
 
+    let keeps = |service: &NodeWorkload| {
+        chosen.contains(service) || changes.still_allowed.contains(service)
+    };
+    let stuck = stuck(cluster, &now, keeps).await?;
     let edited = edit(cluster, changes.edits).await?;
     let mut edits = Vec::new();
     let mut replaced = Vec::new();
     for (workload, write, stops) in edited {
         edits.extend(write);
-        replaced.extend(stops.map(|stops| ReservationEffect { workload, stops }));
+        if !stuck.contains(&workload) {
+            replaced.extend(stops.map(|stops| ReservationEffect { workload, stops }));
+        }
     }
     let told: BTreeSet<&NodeWorkload> = chosen
         .iter()
         .chain(&changes.still_allowed)
+        .chain(&stuck)
         .chain(replaced.iter().map(|effect| &effect.workload))
         .collect();
-    let on_node = On::the_node(cluster, &name, &now, &chosen, &told, effect).await?;
+    let mut on_node = On::the_node(cluster, &name, &now, &chosen, &told, effect).await?;
+    on_node.leaving.retain(|e| !stuck.contains(&e.workload));
     let mut writes = on_node.pods;
     writes.extend(edits);
     writes.extend(node_write(&name, &now.node, &taints));
@@ -559,6 +575,7 @@ pub(crate) async fn plan(
         lost: on_node.lost,
         still_allowed: changes.still_allowed,
         staying: on_node.staying,
+        stuck: stuck.into_iter().collect(),
         system: on_node.system,
         zeabur: on_node.zeabur,
     }))
@@ -702,6 +719,41 @@ fn stops_when_replaced(kind: &str, object: &Value) -> Result<Option<bool>, ApiEr
     let runs: Option<i32> = read_at(object, "/spec/replicas")?;
     let replaces = !matches!(kind, WorkloadKind::Job | WorkloadKind::CronJob) && runs != Some(0);
     Ok(replaces.then_some(stops))
+}
+
+/// The services of projects with a pod on the node that cannot start on another one, but for those
+/// that keep the node. A DaemonSet runs a pod for each node, so none of its pods moves.
+async fn stuck(
+    cluster: &dyn Cluster,
+    now: &Now,
+    keeps: impl Fn(&NodeWorkload) -> bool,
+) -> Result<BTreeSet<NodeWorkload>, ApiError> {
+    let mut leaving = Vec::new();
+    for pod in &now.pods {
+        let service = now.service_of(pod)?;
+        let moves = !matches!(service.kind.as_str(), "Pod" | "DaemonSet");
+        if moves && now.projects.contains(&service.namespace) && !keeps(&service) {
+            leaving.push((service, pod.clone()));
+        }
+    }
+    if leaving.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let (services, pods): (Vec<_>, Vec<_>) = leaving.into_iter().unzip();
+    let (nodes, volumes) =
+        futures_util::join!(cluster.list::<Node>(None), volumes_of(cluster, &pods));
+    let nodes = nodes.map_err(|e| read_problem(e, "the cluster's nodes", list_of::<Node>(None)))?;
+    let volumes = volumes.map_err(|e| {
+        let read = list_of::<PersistentVolume>(None);
+        read_problem(e, "the PersistentVolumes", read)
+    })?;
+    let places = Places::of(&typed(now.node.clone())?, Some(nodes), Some(volumes));
+    Ok(services
+        .into_iter()
+        .zip(&pods)
+        .filter(|(_, pod)| places.stuck(pod).is_some())
+        .map(|(service, _)| service)
+        .collect())
 }
 
 /// What the taint does to the pods on the node.

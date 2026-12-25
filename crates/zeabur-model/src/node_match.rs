@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::core::v1::{NodeSelector, NodeSelectorRequirement, NodeSelectorTerm};
+use k8s_openapi::api::core::v1::{
+    Node, NodeSelector, NodeSelectorRequirement, NodeSelectorTerm, PersistentVolume,
+};
 
 /// The label that names a node's host. It can differ from the node's name.
 pub const HOSTNAME: &str = "kubernetes.io/hostname";
@@ -20,6 +22,21 @@ pub fn selector_matches(
         .node_selector_terms
         .iter()
         .any(|term| term_matches(term, labels, name))
+}
+
+/// Whether pods on `node` can use `volume`, by the volume's required node affinity.
+#[must_use]
+pub fn usable_on(volume: &PersistentVolume, node: &Node) -> bool {
+    let required = volume
+        .spec
+        .as_ref()
+        .and_then(|s| s.node_affinity.as_ref()?.required.as_ref());
+    required.is_none_or(|selector| {
+        let empty = BTreeMap::new();
+        let labels = node.metadata.labels.as_ref().unwrap_or(&empty);
+        let name = node.metadata.name.as_deref().unwrap_or_default();
+        selector_matches(selector, labels, name)
+    })
 }
 
 /// A term matches when it has a requirement and meets every one; an empty term matches no node.
