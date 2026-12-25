@@ -59,12 +59,14 @@ pub enum GapRule {
     DatabaseWithoutBackup,
     /// A database without an operator, and without backups.
     DatabaseWithoutOperator,
-    /// A Longhorn volume without all its healthy copies.
+    /// A Longhorn volume that works with fewer healthy copies than it asks for.
     DegradedVolume,
     /// A `NetworkPolicy` that blocks DNS.
     DnsEgress,
     /// A database whose data is on no persistent volume.
     EphemeralData,
+    /// A Longhorn volume without a usable copy, which nothing can mount.
+    FaultedVolume,
     /// A container behind a Service without a readiness probe.
     HealthChecks,
     /// An autoscaler that wants more replicas than it may have.
@@ -129,6 +131,7 @@ impl GapRule {
             Self::DegradedVolume => "degraded-volume",
             Self::DnsEgress => "dns-egress",
             Self::EphemeralData => "ephemeral-data",
+            Self::FaultedVolume => "faulted-volume",
             Self::HealthChecks => "health-checks",
             Self::HpaCapped => "hpa-capped",
             Self::HpaConflict => "hpa-conflict",
@@ -190,6 +193,7 @@ impl GapRule {
             | Self::HpaMetric
             | Self::ClaimLost
             | Self::DegradedVolume
+            | Self::FaultedVolume
             | Self::PausedRollout
             | Self::DnsEgress
             | Self::BlockedConnection => GapGroup::Broken,
@@ -471,6 +475,7 @@ mod tests {
             GapRule::HpaMetric,
             GapRule::ClaimLost,
             GapRule::DegradedVolume,
+            GapRule::FaultedVolume,
             GapRule::PausedRollout,
             GapRule::DnsEgress,
             GapRule::BlockedConnection,

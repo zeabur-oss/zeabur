@@ -3300,7 +3300,7 @@ export const en = {
     "If the disk fails or data is deleted by mistake, it can't be restored",
   "gap.title.database-without-operator": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no backups`,
-  "gap.why.database-without-operator": "Move the data to a database that Zeabur can back up",
+  "gap.why.database-without-operator": "Move the data to a database that can be backed up",
   "gap.title.degraded-volume": (who: string, _n: number) => `The disk of ${who} is missing copies`,
   "gap.why.degraded-volume": "If another server fails, the data can be lost",
   "gap.title.dns-egress": (who: string, _n: number) => `${who} may not be able to look up names`,
@@ -3308,6 +3308,8 @@ export const en = {
   "gap.title.ephemeral-data": (who: string, n: number) =>
     `${who} ${n === 1 ? "doesn't" : "don't"} keep data on a disk`,
   "gap.why.ephemeral-data": "The data is lost every time a replica is replaced",
+  "gap.title.faulted-volume": (who: string, _n: number) => `The disk of ${who} can't be used`,
+  "gap.why.faulted-volume": "No copy of its data is available, so the service can't mount it",
   "gap.title.health-checks": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no traffic check`,
   "gap.why.health-checks": "During an update, a new replica can get traffic before it's ready",
@@ -3334,10 +3336,10 @@ export const en = {
   "gap.title.network-policy-not-enforced": (_who: string, _n: number) =>
     "This project's connection rules have no effect",
   "gap.why.network-policy-not-enforced":
-    "The cluster's network plugin doesn't support them. Ask the cluster administrator",
+    "The cluster's network plugin doesn't support them. Ask a cluster administrator",
   "gap.title.no-network-policy": (who: string, _n: number) =>
     `Other projects can connect to ${who}`,
-  "gap.why.no-network-policy": "Any service in the cluster can reach them",
+  "gap.why.no-network-policy": "Any service in the cluster can connect",
   "gap.title.paused-rollout": (who: string, _n: number) => `The update of ${who} is paused`,
   "gap.why.paused-rollout": "Some replicas still run the old version",
   "gap.title.pdb-headroom": (who: string, _n: number) =>

@@ -1849,6 +1849,7 @@ export const GapRule = {
   "degraded-volume": "degraded-volume",
   "dns-egress": "dns-egress",
   "ephemeral-data": "ephemeral-data",
+  "faulted-volume": "faulted-volume",
   "health-checks": "health-checks",
   "hpa-capped": "hpa-capped",
   "hpa-conflict": "hpa-conflict",
