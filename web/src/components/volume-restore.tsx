@@ -166,7 +166,6 @@ function VolumeRestore({
   }
   return (
     <>
-      {" "}
       <RestoreForm
         project={project}
         name={service?.name ?? claim}
