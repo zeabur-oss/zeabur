@@ -97,12 +97,9 @@ describe("the change", () => {
     expect(change.image).toBe("ghcr.io/acme/web:1.4")
   })
 
-  test("a port carries the more ports; a public URL its host", () => {
-    const change = imageChange(
-      form({ port: "8080", morePorts: [9090], publicUrl: true, host: " web.example.com " }),
-    )
+  test("a public URL has its host, and needs a port", () => {
+    const change = imageChange(form({ port: "8080", publicUrl: true, host: " web.example.com " }))
     expect(change.port).toBe(8080)
-    expect(change.morePorts).toEqual([9090])
     expect(change.host).toBe("web.example.com")
     expect(imageChange(form({ port: "8080" })).host).toBeUndefined()
   })

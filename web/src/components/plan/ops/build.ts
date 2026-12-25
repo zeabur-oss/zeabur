@@ -15,7 +15,9 @@ export const buildOps: OpsOf<
   | "setBuild"
   | "removeBuild"
   | "createBuiltService"
+  | "compose"
   | "createImageService"
+  | "createObjectStorage"
   | "buildLimits"
 > = {
   rebuild: {
@@ -44,6 +46,14 @@ export const buildOps: OpsOf<
   },
   createBuiltService: {
     sentence: (t, c) => t(CREATE_BUILT[c.build.source.type], c.name),
+    action: (t) => t("action.create"),
+  },
+  compose: {
+    sentence: (t, c) => t("confirm.compose", Object.values(c.published ?? {})),
+    action: (t) => t("action.deploy"),
+  },
+  createObjectStorage: {
+    sentence: (t, c) => t("confirm.createObjectStorage", c.name, c.buckets ?? []),
     action: (t) => t("action.create"),
   },
   createImageService: {

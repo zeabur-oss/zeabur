@@ -2596,6 +2596,14 @@ export const zhTW: Messages = {
     `建立機密變數 ${name}，金鑰從 S3 目的地 ${destination} 複製過來。`,
   "confirm.createBuiltServiceUpload": (name) => `建立服務 ${name}，並用你上傳的資料夾建置。`,
   "confirm.createBuiltServiceGit": (name) => `建立服務 ${name}，並用你的儲存庫建置。`,
+  "confirm.compose": (hosts) =>
+    hosts.length > 0
+      ? `建立 Compose 檔案裡的服務。網際網路上的任何人都能開啟 ${hosts.join("、")}。`
+      : "建立 Compose 檔案裡的服務，只有叢集內的服務能連線。",
+  "confirm.createObjectStorage": (name, buckets) =>
+    buckets.length > 0
+      ? `建立物件儲存 ${name} 和儲存貯體 ${buckets.join("、")}。`
+      : `建立物件儲存 ${name}。`,
   "confirm.createImageService": (name) => `用映像檔建立服務 ${name}。`,
   "confirm.createImageServicePublic": (name, host) =>
     `用映像檔建立服務 ${name}，並在 ${host} 公開，網際網路上的任何人都能連線。`,

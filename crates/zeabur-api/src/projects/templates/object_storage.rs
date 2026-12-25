@@ -7,15 +7,75 @@
     reason = "the catalog renders objects of different kinds and owns their remaining fields"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
-use zeabur_catalog::Rendered;
 use zeabur_catalog::templates::INSTANCE_LABEL;
+use zeabur_catalog::{Catalog, Rendered};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::dns::{is_dns_subdomain, is_rfc1035_label};
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, LABEL_OBJECT_STORAGE};
+use zeabur_model::kernel::s3::is_bucket_name;
 use zeabur_modules::merge_patch::spec_of;
-use zeabur_modules::seaweedfs::writes::{StoreEdit, volume_limits};
+use zeabur_modules::seaweedfs::writes::{self, StoreEdit, volume_limits};
+use zeabur_plan::{Change, NewObjectStorage};
+
+use super::{at, problem, template_change};
+use crate::error::ApiError;
+use crate::projects::object_storage_changes::not_a_bucket;
+use crate::projects::volume_backups::created;
+
+/// The template of object storage.
+pub(crate) const TEMPLATE: &str = "seaweedfs";
+
+/// The values of `form`, as [`Options::take`] reads them.
+pub(crate) fn inputs(form: &NewObjectStorage) -> BTreeMap<String, String> {
+    let mut inputs = BTreeMap::from([
+        ("storeName".to_owned(), form.name.clone()),
+        ("storage".to_owned(), form.storage.clone()),
+    ]);
+    if let Some(class) = &form.storage_class {
+        inputs.insert("storageClass".to_owned(), class.clone());
+    }
+    inputs
+}
+
+/// The changes that make the store of `form`: the template, the IAM user services use, and the
+/// buckets.
+pub(crate) fn open(
+    catalog: &Catalog,
+    form: &NewObjectStorage,
+    index: usize,
+) -> Result<Vec<Change>, ApiError> {
+    let template = catalog
+        .template(TEMPLATE)
+        .map_err(|e| problem(&e, index, TEMPLATE))?;
+    let user = writes::store_user(&form.name);
+    let mut changes = vec![
+        template_change(&template, inputs(form)),
+        created(&user.identity, "S3Identity")?,
+        created(&user.credentials, "S3Credentials")?,
+        created(&user.policy, "S3Policy")?,
+        created(&user.binding, "S3PolicyBinding")?,
+    ];
+    let mut names = BTreeSet::new();
+    for bucket in &form.buckets {
+        if !is_bucket_name(bucket) {
+            return Err(at(index, Problem::new(Kind::Invalid, not_a_bucket(bucket))));
+        }
+        if !names.insert(bucket) {
+            return Err(at(
+                index,
+                Problem::new(
+                    Kind::Conflict,
+                    format!("Bucket {bucket} is in the list twice."),
+                ),
+            ));
+        }
+        changes.push(created(&writes::bucket(&form.name, bucket), "Bucket")?);
+    }
+    Ok(changes)
+}
 
 pub(super) struct Options {
     name: String,
@@ -28,7 +88,7 @@ impl Options {
     /// most 999Gi, because its count of volumes is another input. None for an install from the
     /// catalog, which has no `storeName`.
     pub(super) fn take(id: &str, inputs: &mut BTreeMap<String, String>) -> Option<Self> {
-        if id != "seaweedfs" {
+        if id != TEMPLATE {
             return None;
         }
         Some(Self {
@@ -259,11 +319,7 @@ mod tests {
             [("storeName", "media"), ("storageClass", "wrong/class")],
         ] {
             let error = opened(&inputs).unwrap_err();
-            assert_eq!(
-                error.0.kind,
-                zeabur_core::problem::Kind::Invalid,
-                "{inputs:?}"
-            );
+            assert_eq!(error.0.kind, Kind::Invalid, "{inputs:?}");
         }
     }
 

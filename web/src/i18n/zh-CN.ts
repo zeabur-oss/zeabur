@@ -2589,6 +2589,14 @@ export const zhCN: Messages = {
     `创建机密变量 ${name}，复制 S3 目的地 ${destination} 的密钥。`,
   "confirm.createBuiltServiceUpload": (name) => `创建服务 ${name}，并用你上传的文件夹构建。`,
   "confirm.createBuiltServiceGit": (name) => `创建服务 ${name}，并用你的仓库构建。`,
+  "confirm.compose": (hosts) =>
+    hosts.length > 0
+      ? `创建 Compose 文件里的服务。互联网上的任何人都能打开 ${hosts.join("、")}。`
+      : "创建 Compose 文件里的服务，只有集群内的服务能访问。",
+  "confirm.createObjectStorage": (name, buckets) =>
+    buckets.length > 0
+      ? `创建对象存储 ${name} 和存储桶 ${buckets.join("、")}。`
+      : `创建对象存储 ${name}。`,
   "confirm.createImageService": (name) => `用镜像创建服务 ${name}。`,
   "confirm.createImageServicePublic": (name, host) =>
     `用镜像创建服务 ${name}，并在 ${host} 公开，互联网上的任何人都能访问。`,
