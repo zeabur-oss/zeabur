@@ -172,6 +172,8 @@ pub struct State {
     /// What a command [`Cluster::stream`] runs in a pod writes before it exits with 0, in place of
     /// the pod's `files`: by `namespace/pod command with arguments`, else by `namespace/pod`.
     pub stream_output: BTreeMap<String, Vec<u8>>,
+    /// What such a command first writes to standard error, by the same keys; it then exits with 1.
+    pub stream_error: BTreeMap<String, Vec<u8>>,
     /// Every command [`Cluster::stream`] ran, as `namespace/pod/container` and its arguments.
     pub streams: Vec<(String, Vec<String>)>,
     /// Every terminal size a [`Cluster::exec`] session was given, in order.
@@ -1308,37 +1310,52 @@ impl Cluster for MemoryCluster {
                 has_tools
             };
             let (input, mut process_input) = tokio::io::duplex(64 * 1024);
-            let (mut process_output, output) = tokio::io::duplex(64 * 1024);
-            let (mut process_error, error) = tokio::io::duplex(64 * 1024);
-            let (exited, exit) = tokio::sync::oneshot::channel();
+            // kube's pipes: unlike a duplex, one whose reader is gone still blocks when it is full.
+            let (output, mut process_output) = tokio::io::simplex(64 * 1024);
+            let (error, mut process_error) = tokio::io::simplex(64 * 1024);
+            let (mut exited, exit) = tokio::sync::oneshot::channel();
             let state = Arc::clone(&self.state);
             let command = command.to_vec();
             tokio::spawn(async move {
-                let mut stdin = Vec::new();
-                let _read = process_input.read_to_end(&mut stdin).await;
-                let line = format!("{key} {}", command.join(" "));
-                let fixed = state.lock().ok().and_then(|s| {
-                    let output = &s.stream_output;
-                    output.get(&line).or_else(|| output.get(&key)).cloned()
-                });
-                let status = if let Some(out) = fixed {
-                    let _out = process_output.write_all(&out).await;
-                    ExitStatus::Exited(0)
-                } else if found {
-                    // Under one lock, so that commands at the same time see each other's writes.
-                    let (status, out, err) = state.lock().map_or_else(
-                        |_| (ExitStatus::Exited(1), Vec::new(), Vec::new()),
-                        |mut s| s.files.entry(key).or_default().run(&command, &stdin),
-                    );
-                    let _out = process_output.write_all(&out).await;
-                    let _err = process_error.write_all(&err).await;
-                    status
-                } else {
-                    ExitStatus::CommandNotFound
+                let process = async {
+                    let mut stdin = Vec::new();
+                    let _read = process_input.read_to_end(&mut stdin).await;
+                    let line = format!("{key} {}", command.join(" "));
+                    let set = |streams: &BTreeMap<String, Vec<u8>>| {
+                        streams.get(&line).or_else(|| streams.get(&key)).cloned()
+                    };
+                    let (out, err) = state.lock().map_or((None, None), |s| {
+                        (set(&s.stream_output), set(&s.stream_error))
+                    });
+                    if out.is_some() || err.is_some() {
+                        let status = ExitStatus::Exited(i32::from(err.is_some()));
+                        let _err = process_error.write_all(&err.unwrap_or_default()).await;
+                        let _out = process_output.write_all(&out.unwrap_or_default()).await;
+                        status
+                    } else if found {
+                        // Under one lock, so that commands at the same time see each other's
+                        // writes.
+                        let (status, out, err) = state.lock().map_or_else(
+                            |_| (ExitStatus::Exited(1), Vec::new(), Vec::new()),
+                            |mut s| s.files.entry(key).or_default().run(&command, &stdin),
+                        );
+                        let _out = process_output.write_all(&out).await;
+                        let _err = process_error.write_all(&err).await;
+                        status
+                    } else {
+                        ExitStatus::CommandNotFound
+                    }
                 };
-                drop(process_output);
-                drop(process_error);
-                let _receiver_gone = exited.send(status);
+                // As with kube, dropping `exit` ends the stream.
+                let status = tokio::select! {
+                    status = process => Some(status),
+                    () = exited.closed() => None,
+                };
+                let _closed = process_output.shutdown().await;
+                let _closed = process_error.shutdown().await;
+                if let Some(status) = status {
+                    let _receiver_gone = exited.send(status);
+                }
             });
             Ok(ExecStream {
                 input: Box::pin(input),

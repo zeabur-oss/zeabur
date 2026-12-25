@@ -13,10 +13,14 @@ mod contract;
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::time::Duration;
 
+    use futures_util::StreamExt as _;
     use serde_json::json;
-    use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Cluster as _, ObjectTarget, WriteBody, WriteRequest};
+    use zeabur_kube::files::{self, Failure, FileError, FilePath, Target};
+    use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+    use zeabur_kube::memory::{MemoryCluster, MemoryFiles, State};
+    use zeabur_kube::{Cluster as _, NamespaceObjects, ObjectTarget, WriteBody, WriteRequest};
 
     use super::contract;
 
@@ -114,5 +118,153 @@ mod tests {
             NAMESPACE,
         )
         .await;
+    }
+
+    /// A cluster with the pod `web`, which holds the file `/data/a.txt`.
+    fn with_pod(change: impl FnOnce(&mut State)) -> MemoryCluster {
+        let mut pod = Pod::default();
+        pod.metadata.name = Some("web".to_owned());
+        let mut files = MemoryFiles::default();
+        files.file("/data/a.txt", "a");
+        let mut state = State {
+            objects: BTreeMap::from([(
+                NAMESPACE.to_owned(),
+                NamespaceObjects {
+                    pods: vec![pod],
+                    ..NamespaceObjects::default()
+                },
+            )]),
+            files: BTreeMap::from([("shop/web".to_owned(), files)]),
+            ..State::default()
+        };
+        change(&mut state);
+        MemoryCluster::new(state)
+    }
+
+    fn web(cluster: &MemoryCluster) -> Target<'_> {
+        Target {
+            cluster,
+            namespace: NAMESPACE,
+            pod: "web",
+            container: "web",
+        }
+    }
+
+    fn path(path: &str) -> FilePath {
+        FilePath::parse(path).unwrap()
+    }
+
+    /// More than Zeabur keeps and one pipe holds.
+    fn long_error() -> Vec<u8> {
+        b"rm: cannot remove '/data/a.txt': Permission denied\n".repeat(4000)
+    }
+
+    async fn soon<T>(answer: impl Future<Output = T>) -> T {
+        tokio::time::timeout(Duration::from_secs(5), answer)
+            .await
+            .expect("the exec stream hangs")
+    }
+
+    fn denied<T>(answer: Result<T, FileError>) -> bool {
+        matches!(
+            answer,
+            Err(FileError::Failed {
+                failure: Failure::PermissionDenied,
+                ..
+            })
+        )
+    }
+
+    #[tokio::test]
+    async fn a_command_that_fails_with_a_long_error_is_refused_with_it() {
+        let cluster = with_pod(|s| {
+            s.stream_error.insert("shop/web".to_owned(), long_error());
+        });
+        let removed = soon(files::remove(web(&cluster), &path("/data"))).await;
+        assert!(denied(removed));
+    }
+
+    #[tokio::test]
+    async fn an_upload_that_fails_with_a_long_error_is_refused_with_it() {
+        let cluster = with_pod(|s| {
+            s.stream_error.insert("shop/web".to_owned(), long_error());
+        });
+        let body = Box::pin(futures_util::stream::iter([Ok::<_, FileError>(
+            b"b".to_vec(),
+        )]));
+        let folder = path("/data");
+        let uploaded = soon(files::upload(web(&cluster), &folder, "b.txt", 1, body)).await;
+        assert!(denied(uploaded));
+    }
+
+    #[tokio::test]
+    async fn a_download_that_fails_with_a_long_error_is_refused_with_it() {
+        let cluster = with_pod(|s| {
+            s.stream_error.insert("shop/web".to_owned(), long_error());
+        });
+        let file = path("/data/a.txt");
+        let download = soon(files::download(web(&cluster), &file, 10)).await;
+        assert!(denied(download));
+    }
+
+    #[tokio::test]
+    async fn an_archive_that_fails_with_a_long_error_ends_with_it() {
+        let cluster = with_pod(|s| {
+            s.stream_output
+                .insert("shop/web".to_owned(), b"part".to_vec());
+            s.stream_error.insert("shop/web".to_owned(), long_error());
+        });
+        let archive = files::archive(web(&cluster), &path("/data"), 10)
+            .await
+            .unwrap();
+        let chunks = soon(archive.collect::<Vec<_>>()).await;
+        let [Ok(part), Err(error)] = chunks.as_slice() else {
+            panic!("{chunks:?}")
+        };
+        assert_eq!(part, b"part");
+        assert!(error.to_string().contains("Permission denied"), "{error}");
+    }
+
+    /// `find` writes a line for each folder it may not enter.
+    #[tokio::test]
+    async fn a_search_with_a_long_error_still_shows_everything_it_found() {
+        let cluster = with_pod(|s| {
+            let find = "shop/web find /data/. -mindepth 1 -iname *a* -print0".to_owned();
+            s.stream_output
+                .insert(find.clone(), b"/data/./a.txt\0".to_vec());
+            s.stream_error.insert(find, long_error());
+        });
+        let folder = path("/data");
+        let found = soon(files::search(web(&cluster), &folder, "a", 10, |_| false))
+            .await
+            .unwrap();
+        let paths: Vec<_> = found.entries.into_iter().map(|(path, _)| path).collect();
+        assert_eq!(paths, [path("/data/a.txt")]);
+        assert!(!found.more);
+    }
+
+    #[tokio::test]
+    async fn output_past_its_limit_is_cut_without_waiting_for_the_command() {
+        let cluster = with_pod(|s| {
+            s.stream_output
+                .insert("shop/web".to_owned(), b"1\n".repeat(1024 * 1024));
+        });
+        let size = soon(files::within(web(&cluster), &path("/data"), u64::MAX)).await;
+        assert!(matches!(size, Err(FileError::TooLarge { .. })), "{size:?}");
+    }
+
+    #[tokio::test]
+    async fn a_search_past_its_limit_is_cut_without_waiting_for_the_command() {
+        let cluster = with_pod(|s| {
+            s.stream_output.insert(
+                "shop/web find /data/. -mindepth 1 -iname *a* -print0".to_owned(),
+                b"/data/./a.txt\0".repeat(100_000),
+            );
+        });
+        let folder = path("/data");
+        let found = soon(files::search(web(&cluster), &folder, "a", 1, |_| false))
+            .await
+            .unwrap();
+        assert!(found.more);
     }
 }
