@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { isUnread, shownData, type Schemas } from "@/api/client"
 import { clusterDisksQuery, nodesQuery, projectsQuery } from "@/api/queries"
 import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
@@ -42,7 +42,7 @@ const nameOf = (shown: Parameters<typeof diskName>[0]) => diskName(shown, servic
 
 function Disks() {
   const nodes = useQuery(nodesQuery)
-  const disks = useQuery(clusterDisksQuery).data?.disks
+  const disks = shownData(useQuery(clusterDisksQuery))?.disks
   const navigate = useNavigate({ from: "/cluster/disks" })
   const servers = serverDisks(nodes.data?.items ?? [])
   const choose = (server: string) => {
@@ -87,7 +87,7 @@ function AllDisks({ servers }: { servers: string[] }) {
   const t = useT()
   const query = useQuery(clusterDisksQuery)
   if (query.isPending) return <LoadingRows label={t("common.loading")} rows={4} />
-  if (!query.data) return <Problem error={toProblem(query.error)} />
+  if (isUnread(query)) return <Problem error={query.error} />
   const { data } = query
   return "error" in data.disks ? (
     <ByProject />

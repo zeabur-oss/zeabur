@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { namespaceQuery, projectQuery } from "@/api/queries"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
@@ -31,7 +31,7 @@ export function DiskOfProject(props: Props) {
   const rights = useQuery(namespaceQuery(shown.project))
   const mayChange = useGate(shown.project, "changeServices").open
   if (view.isPending || rights.isPending) return <Waiting {...props} />
-  if (!view.data)
+  if (isUnread(view))
     return (
       <Waiting {...props}>
         <Problem error={view.error} />

@@ -324,7 +324,8 @@ Chinese with Taiwan usage (專案, 服務, 設定, 日誌, 變數, 網域, 元�
 ## Data honesty
 
 Only real data. **Not read is not empty**: an empty list says there is none; one that could not be
-read says so, with a warning dot, and is never worded as "none" or "no backup". Where the API has nothing (usage without metrics-server, volume and node disk use
+read says so, with a warning dot, and is never worded as "none" or "no backup". A read that fails after it
+once worked keeps what the page shows (`isUnread`), and one line above the page says that it could not be refreshed (`StaleNotice`). Where the API has nothing (usage without metrics-server, volume and node disk use
 when the metrics store has none, certificate validity) the interface shows what it has
 (requests and limits, requested size, "HTTPS configured"), and says in one line why the rest
 is missing when it knows.

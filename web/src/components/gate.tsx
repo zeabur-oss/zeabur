@@ -5,7 +5,7 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { cloneElement, type ReactElement, type ReactNode } from "react"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 
-import type { Schemas } from "@/api/client"
+import { unreadWhy, type Schemas } from "@/api/client"
 import { accountQuery } from "@/api/members"
 import { pageQuery } from "@/api/pages"
 import { clusterQuery, namespaceQuery } from "@/api/queries"
@@ -188,12 +188,16 @@ export function GateNote({ gate: g }: { gate: Gate }) {
   )
 }
 
-/** Whether any of `pages` is open, and whether that is still being asked. An answer not yet known, or that the server could not give, counts as no. */
-export function usePages(pages: Page[]): { open: boolean; pending: boolean } {
+/** Whether any of `pages` is open, and whether that is still being asked. An answer not yet known counts as no; `error` is why the server could not give one. */
+export function usePages(pages: Page[]) {
   const queries = useQueries({ queries: pages.map(pageQuery) })
   const answers: Answers = {}
   pages.forEach((page, i) => {
     answers[page] = queries[i]?.data
   })
-  return { open: anyOpen(answers, pages), pending: queries.some((query) => query.isPending) }
+  return {
+    open: anyOpen(answers, pages),
+    pending: queries.some((query) => query.isPending),
+    error: queries.map(unreadWhy).find(Boolean),
+  }
 }

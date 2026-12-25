@@ -6,7 +6,7 @@ import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import PulseIcon from "~icons/ph/pulse"
 import XIcon from "~icons/ph/x"
 
-import type { Schemas } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas } from "@/api/client"
 import { eventsQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
@@ -147,7 +147,7 @@ export function ServiceEvents({
         {chosen}
       </>
     ) : null
-  const unread = refused.length > 0 || (read.isError && !read.data)
+  const unread = refused.length > 0 || isUnread(read)
   return (
     <EventFrame
       toolbar={toolbar}
@@ -156,7 +156,7 @@ export function ServiceEvents({
       onRefresh={() => void read.refetch()}
     >
       {unread ? (
-        <UnreadEvents refused={refused} error={read.error} />
+        <UnreadEvents refused={refused} error={unreadWhy(read)} />
       ) : read.isPending ? (
         <div className="p-3">
           <LoadingRows label={t("common.loading")} rows={4} />

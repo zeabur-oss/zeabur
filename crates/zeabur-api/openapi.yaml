@@ -10483,7 +10483,7 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
       - type: object
-        description: Set or remove a liveness, readiness or startup probe of a container.
+        description: Set, change or remove a liveness, readiness or startup probe of a container.
         required:
         - workload
         - probe
@@ -10504,7 +10504,7 @@ components:
           set:
             oneOf:
             - $ref: "#/components/schemas/ProbeRequest"
-              description: The probe; absent to remove it.
+              description: The fields to change; absent to remove the probe.
             - type: "null"
           workload:
             $ref: "#/components/schemas/WorkloadRef"
@@ -10759,8 +10759,8 @@ components:
             description: The workload.
       - type: object
         description: |-
-          Set a container's CPU, memory and ephemeral storage requests and limits; those left out
-          are removed, other resources (such as GPUs) are kept.
+          Change a container's CPU, memory and ephemeral storage requests and limits. `null` removes
+          an amount, and each amount left out stays as it is.
         required:
         - workload
         - op
@@ -10774,7 +10774,9 @@ components:
             type: object
             description: Limits, the same way.
             additionalProperties:
-              type: string
+              type:
+              - string
+              - "null"
             propertyNames:
               type: string
           op:
@@ -10785,7 +10787,9 @@ components:
             type: object
             description: Requests, by resource (`cpu`, `memory`, `ephemeral-storage`).
             additionalProperties:
-              type: string
+              type:
+              - string
+              - "null"
             propertyNames:
               type: string
           workload:
@@ -23188,9 +23192,9 @@ components:
       - startup
     ProbeRequest:
       type: object
-      description: A probe as a person asks for it.
-      required:
-      - handler
+      description: >-
+        The fields of a probe that a person changes. The probe keeps each field left
+        out.
       properties:
         command:
           type:
@@ -23198,7 +23202,7 @@ components:
           - "null"
           items:
             type: string
-          description: The command, for exec.
+          description: The command and its arguments, for exec. No shell reads them.
         failureThreshold:
           type:
           - integer
@@ -23206,8 +23210,12 @@ components:
           format: int32
           description: Failures in a row that count.
         handler:
-          $ref: "#/components/schemas/ProbeHandler"
-          description: How it checks.
+          oneOf:
+          - $ref: "#/components/schemas/ProbeHandler"
+            description: |-
+              How it checks. A new probe needs it. Another handler than the present one replaces it and
+              keeps the timings.
+          - type: "null"
         initialDelaySeconds:
           type:
           - integer
@@ -23218,7 +23226,7 @@ components:
           type:
           - string
           - "null"
-          description: The path, for HTTP.
+          description: The path, for HTTP; `/` for a new handler.
         periodSeconds:
           type:
           - integer
@@ -23230,7 +23238,7 @@ components:
           - integer
           - "null"
           format: int32
-          description: The port, for HTTP and TCP.
+          description: The port, for HTTP, TCP and gRPC. A new handler of these needs it.
         scheme:
           type:
           - string
@@ -25641,9 +25649,9 @@ components:
           description: The version.
     ResourceValues:
       type: object
-      description: |-
-        CPU and memory requests and limits: what the container sets, and starting values for what it
-        does not.
+      description: >-
+        Starting values for the CPU and memory requests and limits that a container
+        does not set.
       required:
       - container
       - requests

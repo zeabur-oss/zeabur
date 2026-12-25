@@ -1060,7 +1060,6 @@ export const en = {
   "builds.deploy": "Deploy newest",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
-  "builds.stale": "Build history could not be refreshed. Showing the last successful read.",
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -3069,7 +3068,8 @@ export const en = {
   "form.probePath": "Path",
   "form.probePort": "Port",
   "form.probeCommand": "Command",
-  "form.probeCommandMissing": "Enter a command.",
+  "form.probeCommand.missing": "Enter a command.",
+  "form.probeCommand.unclosed": "A quotation mark is missing.",
   "form.probePeriod": "Every (s)",
   "form.probeFailures": "Failures",
   "form.probePreset": (port: string) => `HTTP on ${port}`,

@@ -12,8 +12,8 @@ use zeabur_model::kernel::isolation::{PROJECT_POLICY, StoreFence, project_policy
 use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::{
     Citation, Container, Fix, Gap, HttpRouteExt, Message, ObjectReference, ParentKey,
-    PodSecurityLevel, Project, ReadinessValues, ResourceValues, Service, Severity, WorkloadKind,
-    WorkloadRef, accepted, starting,
+    PodSecurityLevel, Project, ReadinessValues, ResourceList, ResourceValues, Service, Severity,
+    WorkloadKind, WorkloadRef, accepted, starting,
 };
 
 /// What a rule may look at.
@@ -116,31 +116,24 @@ pub(crate) fn workload_of(service: &Service) -> WorkloadRef {
     }
 }
 
-/// The container's requests and limits, with [`starting`] values where it sets none. The CPU
-/// limit stays unset when the container sets none. The person sees them in the plan before
-/// anything is written.
+/// The [`starting`] values for the requests and limits that the container does not set, except the
+/// CPU limit, which stays unset. The person sees them in the plan before anything is written.
 fn starting_resources(container: &Container) -> ResourceValues {
     let set = container.resources.clone().unwrap_or_default();
-    let or = |value: Option<&str>, start: &str| Some(value.unwrap_or(start).to_owned());
-    let amounts = |entries: [(&str, Option<String>); 2]| -> BTreeMap<String, String> {
-        entries
-            .into_iter()
-            .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+    let missing = |list: &ResourceList, starts: &[(&str, &str)]| -> BTreeMap<String, String> {
+        starts
+            .iter()
+            .filter(|(name, _)| list.get(name).is_none())
+            .map(|(name, start)| ((*name).to_owned(), (*start).to_owned()))
             .collect()
     };
     ResourceValues {
         container: container.name.clone(),
-        requests: amounts([
-            ("cpu", or(set.requests.get("cpu"), starting::CPU)),
-            ("memory", or(set.requests.get("memory"), starting::MEMORY)),
-        ]),
-        limits: amounts([
-            ("cpu", set.limits.get("cpu").map(str::to_owned)),
-            (
-                "memory",
-                or(set.limits.get("memory"), starting::MEMORY_LIMIT),
-            ),
-        ]),
+        requests: missing(
+            &set.requests,
+            &[("cpu", starting::CPU), ("memory", starting::MEMORY)],
+        ),
+        limits: missing(&set.limits, &[("memory", starting::MEMORY_LIMIT)]),
     }
 }
 
@@ -1031,7 +1024,7 @@ mod tests {
     }
 
     #[test]
-    fn a_resources_fix_keeps_what_the_container_sets_and_starts_the_rest() {
+    fn a_resources_fix_names_only_the_amounts_that_the_container_does_not_set() {
         let amounts = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
             pairs
                 .iter()
@@ -1059,13 +1052,7 @@ mod tests {
             &json!({"resources": {"requests": {"memory": "1Gi"}, "limits": {"cpu": "2"}}}),
             &json!([{"port": 80}]),
         );
-        assert_eq!(
-            own[0].fix,
-            set(
-                &[("cpu", "20m"), ("memory", "1Gi")],
-                &[("cpu", "2"), ("memory", "256Mi")]
-            )
-        );
+        assert_eq!(own[0].fix, set(&[("cpu", "20m")], &[("memory", "256Mi")]));
     }
 
     #[test]

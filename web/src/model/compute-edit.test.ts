@@ -35,7 +35,7 @@ const service: Pick<Service, "kind" | "replicas" | "containers"> = {
   ],
 }
 
-test("only the count and the containers that were edited are sent, blanks left out", () => {
+test("only the count and the amounts that were edited are sent, an emptied one to remove it", () => {
   const before = computeOf(service)
   const [web, proxy] = before.containers
   if (!web || !proxy) throw new Error("two containers run")
@@ -43,7 +43,7 @@ test("only the count and the containers that were edited are sent, blanks left o
   expect(
     computeChanges(workload, before, {
       replicas: "3",
-      containers: [{ ...web, memoryLimit: " 512Mi " }, proxy],
+      containers: [{ ...web, cpuRequest: "", memoryLimit: " 512Mi " }, proxy],
     }),
   ).toEqual([
     { op: "scale", workload, replicas: 3 },
@@ -51,7 +51,7 @@ test("only the count and the containers that were edited are sent, blanks left o
       op: "resources",
       workload,
       container: "web",
-      requests: { cpu: "100m" },
+      requests: { cpu: null },
       limits: { memory: "512Mi" },
     },
   ])
