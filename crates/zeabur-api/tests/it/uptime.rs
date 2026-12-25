@@ -63,8 +63,7 @@ mod tests {
 
     /// `shop.example.com` was checked for the last two days. It answered 502 for two minutes 30
     /// hours ago and three hours ago, and has not answered in time for the last two checks.
-    #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
-    fn history_store(path: &str) -> Result<Value, Status> {
+    fn history(path: &str) -> Value {
         let params = params(path);
         let query = &params["query"];
         assert!(
@@ -95,10 +94,15 @@ mod tests {
             .filter(|&t| t > NOW - 48 * HOUR)
             .filter_map(|t| Some(json!([t, value(t)?])))
             .collect();
-        Ok(answered(
+        answered(
             "matrix",
             &json!({"metric": {"namespace": "shop"}, "values": values}),
-        ))
+        )
+    }
+
+    #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]
+    fn history_store(path: &str) -> Result<Value, Status> {
+        Ok(history(path))
     }
 
     fn cluster(objects: Vec<Value>) -> MemoryCluster {
