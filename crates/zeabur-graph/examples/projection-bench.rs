@@ -43,7 +43,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use zeabur_graph::placement::place;
 use zeabur_graph::{Snapshot, attribution, project, relations};
 
@@ -165,9 +165,9 @@ fn add_pods(snapshot: &mut Snapshot) -> Result<usize, serde_json::Error> {
         }
     }
     let keys: Vec<String> = (0..200).map(|i| format!("KEY_{i}")).collect();
-    let fields: BTreeMap<String, BTreeMap<(), ()>> = keys
+    let fields: BTreeMap<String, Value> = keys
         .iter()
-        .map(|key| (format!("f:{key}"), BTreeMap::new()))
+        .map(|key| (format!("f:{key}"), json!({})))
         .collect();
     objects.push(json!({"apiVersion": "v1", "kind": "ConfigMap",
         "metadata": {"name": "settings", "namespace": "bench", "managedFields": [
