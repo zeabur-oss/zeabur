@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { releasesQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
+import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import {
   numbered,
@@ -36,11 +37,18 @@ export function HealthCheckRows({
   network: Network
 }) {
   const t = useT()
-  const releases = useQuery(releasesQuery(project, service.kind, service.name))
-  const template = releases.data?.items.find((r) => r.current)?.template
+  const releases = reading(useQuery(releasesQuery(project, service.kind, service.name)))
   const container = service.containers.find((c) => !c.init)
   if (!container) return null
-  if (releases.isPending) return <SettingRow label={t("form.health")} hint={t("common.loading")} />
+  if (releases.state === "loading")
+    return <SettingRow label={t("form.health")} hint={t("common.loading")} />
+  if (releases.state === "failed")
+    return (
+      <div className="p-4">
+        <Problem error={releases.error} />
+      </div>
+    )
+  const template = releases.data.items.find((r) => r.current)?.template
   // The first port the Services reach this workload on, for the HTTP and TCP presets.
   const port = endpointsOf(network, service)[0]?.ports[0]
   const preset = port?.targetPort ?? port?.port

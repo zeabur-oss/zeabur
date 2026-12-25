@@ -5358,6 +5358,7 @@ export const zhCN: Messages = {
   "tasks.resumeTitle": (name) => `恢复 ${name}`,
   "tasks.settingsHint": "从下一次运行开始生效。",
   "tasks.overlapSkips": "上一次运行尚未结束，而此任务设置为跳过新的运行。",
+  "tasks.runsUnread": "无法确认上一次运行是否已结束。",
   "tasks.replaceStops": (runs) =>
     `上一次运行尚未结束，而此任务设置为停止上一次：${runs} 会先停止。`,
   "confirm.certificateIssuer": (host, issuer) => `${host} 的证书改由 ${issuer} 签发。`,

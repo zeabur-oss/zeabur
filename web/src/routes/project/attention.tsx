@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { isUnreachable, type Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { projectGapsQuery, projectProblemsQuery, projectQuery } from "@/api/queries"
 import { failingCoverage, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { useVerdicts } from "@/components/browser-check"
@@ -45,16 +45,29 @@ interface Props {
 }
 
 export function NeedsAttention(props: Props) {
-  const coverage = useBackups(props.project).data?.coverage ?? []
-  const databases = useDatabases(props.project).data?.items ?? []
+  const backups = reading(useBackups(props.project))
+  const databases = reading(useDatabases(props.project))
   const failing =
-    failingCoverage(coverage).length > 0 ||
-    databases.some(({ backups: { standing } }) => ["failing", "stalled"].includes(standing.state))
+    (backups.state === "known" && failingCoverage(backups.data.coverage).length > 0) ||
+    (databases.state === "known" &&
+      databases.data.items.some(({ backups: { standing } }) =>
+        ["failing", "stalled"].includes(standing.state),
+      ))
+  const unread = backups.state === "failed" || databases.state === "failed"
   // The disks behind the backups are read only when a backup fails.
-  return failing ? <WithBackups {...props} /> : <Attention {...props} backups={[]} />
+  return failing ? (
+    <WithBackups {...props} unread={unread} />
+  ) : (
+    <Attention {...props} backups={[]} unread={unread} />
+  )
 }
 
-function WithBackups(props: Props) {
+/** Whether a read behind the list failed, so a problem may be missing. */
+interface Checked {
+  unread: boolean
+}
+
+function WithBackups(props: Props & Checked) {
   const read = useBackupRows(props.project, props.data, props.unreadable)
   const outside = useOutside(props.project)
   const lines = useBackupLines(read.rows, failingCoverage(read.data?.coverage ?? []), outside?.name)
@@ -125,35 +138,47 @@ function useBackupLines(
 }
 
 function useProblems(project: string) {
-  const { data, dataUpdatedAt, error } = useQuery(projectProblemsQuery(project))
+  const query = useQuery(projectProblemsQuery(project))
+  const read = reading(query)
   // With the databases' own workloads, which the server's list names too.
   const services = useQuery(projectQuery(project)).data?.services ?? []
-  // While an earlier answer shows, the page's banner says that the cluster does not answer.
-  const failed = error !== null && !(data && isUnreachable(error))
-  const found = data?.items ?? []
+  const found = read.state === "known" ? read.data.items : []
   const verdict = useVerdicts(
     found.map((p) => p.diagnosis),
-    dataUpdatedAt,
+    query.dataUpdatedAt,
   )
   return {
     problems: found.filter((p) => verdict(p.diagnosis) === "problem"),
     services,
-    unchecked: failed || partial(data),
+    unchecked: read.state === "failed" || (read.state === "known" && partial(read.data)),
   }
 }
 
 /** What the server's rules found, for what a person manages here. */
 function useGapRows(project: string, data: Project) {
   const outside = useOutside(project)
-  const gaps = open(useQuery(projectGapsQuery(project)).data?.items ?? [])
-  if (outside) return { broken: [], suggestions: [] }
-  return { broken: rowsOf(gaps.filter(isBroken), data), suggestions: suggestionsOf(gaps, data) }
+  const read = reading(useQuery(projectGapsQuery(project)))
+  if (outside || read.state !== "known")
+    return { broken: [], suggestions: [], unread: !outside && read.state === "failed" }
+  const gaps = open(read.data.items)
+  return {
+    broken: rowsOf(gaps.filter(isBroken), data),
+    suggestions: suggestionsOf(gaps, data),
+    unread: false,
+  }
 }
 
-function Attention({ project, data, className, backups }: Props & { backups: BackupLine[] }) {
+function Attention({
+  project,
+  data,
+  className,
+  backups,
+  unread,
+}: Props & Checked & { backups: BackupLine[] }) {
   const t = useT()
-  const { problems, services, unchecked } = useProblems(project)
-  const { broken, suggestions } = useGapRows(project, data)
+  const { problems, services, unchecked: unlisted } = useProblems(project)
+  const { broken, suggestions, unread: gapsUnread } = useGapRows(project, data)
+  const unchecked = unlisted || gapsUnread || unread
   const editable = useGate(project, "changeServices").open
   const found = problems.length + backups.length + broken.length + suggestions.length
   if (found === 0 && !unchecked) return null

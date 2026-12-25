@@ -13,6 +13,7 @@ import { UploadForm } from "@/components/add/upload-form"
 import { Viewer } from "@/components/add/viewer"
 import { GateNote } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
+import { Problem } from "@/components/problem"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { useT, type Translate } from "@/i18n"
 import { startOf, type AddWhat } from "@/lib/adding"
@@ -42,13 +43,26 @@ function Page() {
   const entry = choices && addEntries(choices, t).find((e) => e.what === what)
   if (!choices || (!entry && choices.reading))
     return <LoadingRows label={t("common.loading")} rows={4} />
+  if (!entry) return <NoEntry what={what} unread={choices.unread} />
+  return (
+    <>
+      <CreateHead project={project} title={titleOf(t, entry.what)} />
+      {choices.none ? <Viewer project={project} /> : <Entry entry={entry} />}
+    </>
+  )
+}
+
+/** No such way to deploy, or it is not known whether the cluster has it. */
+function NoEntry({ what, unread }: { what: string; unread?: Error }) {
+  const { project } = route.useParams()
+  const t = useT()
   return (
     <>
       <CreateHead
         project={project}
-        title={entry ? titleOf(t, entry.what) : t("deploy.unknown", what)}
+        title={unread ? t("project.entry.create") : t("deploy.unknown", what)}
       />
-      {choices.none ? <Viewer project={project} /> : entry ? <Entry entry={entry} /> : null}
+      {unread ? <Problem error={unread} /> : null}
     </>
   )
 }

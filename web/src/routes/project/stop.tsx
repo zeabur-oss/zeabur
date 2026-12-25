@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { reading } from "@/api/client"
 import { databasesQuery, objectStorageQuery, projectQuery } from "@/api/queries"
 import { AdoptButton } from "@/components/adopt"
 import { GateTip, useGates } from "@/components/gate"
 import { bounded } from "@/components/plan/groups"
 import { usePlanner } from "@/components/plan/planner"
+import { Problem } from "@/components/problem"
 import { SettingsGroup } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { pausingOf } from "@/model/project"
@@ -14,9 +16,15 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 /** Pausing, removing and deleting the project. Each says what stops and what stays first. */
 export function StopProject({ project }: { project: string }) {
   const t = useT()
+  const stores = useStores(project)
   return (
     <SettingsGroup title={t("projectSettings.stop")}>
-      <PauseRow project={project} />
+      <PauseRow project={project} stores={stores} />
+      {stores.error ? (
+        <div className="p-4">
+          <Problem error={stores.error} />
+        </div>
+      ) : null}
       <GroupRow title={t("projectSettings.remove")} sub={t("projectSettings.removeHint")}>
         <AdoptButton namespace={project} adopted label={t("projectSettings.removeAction")} />
       </GroupRow>
@@ -25,24 +33,28 @@ export function StopProject({ project }: { project: string }) {
   )
 }
 
-/** The names of the project's databases and object storage, and if they are still being read. */
-function useStores(project: string) {
-  const databases = useQuery(databasesQuery(project))
-  const objects = useQuery(objectStorageQuery(project))
-  return {
-    names: [...(databases.data?.items ?? []), ...(objects.data?.items ?? [])].map((s) => s.name),
-    reading: databases.isPending || objects.isPending,
-  }
+interface Stores {
+  names?: string[]
+  error?: Error
 }
 
-function PauseRow({ project }: { project: string }) {
+/** The names of the project's databases and object storage, once both are read, or why not. */
+function useStores(project: string): Stores {
+  const databases = reading(useQuery(databasesQuery(project)))
+  const objects = reading(useQuery(objectStorageQuery(project)))
+  if (databases.state === "failed") return databases
+  if (objects.state === "failed") return objects
+  if (databases.state === "loading" || objects.state === "loading") return {}
+  return { names: [...databases.data.items, ...objects.data.items].map((s) => s.name) }
+}
+
+function PauseRow({ project, stores }: { project: string; stores: Stores }) {
   const t = useT()
   const view = useQuery(projectQuery(project)).data
-  const stores = useStores(project)
   const planner = usePlanner(project)
   const gate = useGates(project)("scale")
   const { pausable, scheduled, managed, others } = pausingOf(view?.services ?? [])
-  const running = [...others, ...stores.names]
+  const running = [...others, ...(stores.names ?? [])]
   const names = (list: string[]) => bounded(t, list).text
   const pause = () =>
     planner.plan({
@@ -97,7 +109,7 @@ function PauseRow({ project }: { project: string }) {
         <Button
           variant="outline"
           size="sm"
-          disabled={stores.reading || pausable.length === 0}
+          disabled={!stores.names || pausable.length === 0}
           onClick={pause}
         >
           {t("projectSettings.pause")}

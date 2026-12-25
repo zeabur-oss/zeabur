@@ -5378,6 +5378,7 @@ export const zhTW: Messages = {
   "tasks.resumeTitle": (name) => `恢復 ${name}`,
   "tasks.settingsHint": "從下一次執行開始生效。",
   "tasks.overlapSkips": "上一次執行尚未結束，而此工作設定為略過新的執行。",
+  "tasks.runsUnread": "無法確認上一次執行是否已結束。",
   "tasks.replaceStops": (runs) =>
     `上一次執行尚未結束，而此工作設定為停止上一次：${runs} 會先停止。`,
   "confirm.certificateIssuer": (host, issuer) => `${host} 的憑證改由 ${issuer} 簽發。`,

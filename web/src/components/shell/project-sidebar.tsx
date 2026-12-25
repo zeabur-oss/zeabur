@@ -1,4 +1,4 @@
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { Link, type LinkProps } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
@@ -266,11 +266,16 @@ const health = ({ root, database }: Listed) =>
 // refused.
 function Services({ project, data }: { project: string; data?: Project }) {
   const t = useT()
-  const databases = useQuery(databasesQuery(project)).data?.items ?? []
+  const databases = reading(useQuery(databasesQuery(project)))
   const roots = data ? projectRoots(data.services, data.owners ?? []) : []
-  const groups = groupListed(roots, databases)
+  const groups = groupListed(roots, databases.state === "known" ? databases.data.items : [])
   if (groups.length > 0) return <ServiceGroups project={project} groups={groups} />
-  return data ? <p className="px-2 py-1 text-xs text-tertiary">{t("project.noServices")}</p> : null
+  if (!data || databases.state === "loading") return null
+  return (
+    <p className="px-2 py-1 text-xs text-tertiary">
+      {t(databases.state === "failed" ? "clusterUsage.servicesUnreadable" : "project.noServices")}
+    </p>
+  )
 }
 
 function ServiceGroups({ project, groups }: { project: string; groups: ListedGroup[] }) {

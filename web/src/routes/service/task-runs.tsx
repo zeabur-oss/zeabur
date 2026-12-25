@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
 import { taskRunsQuery } from "@/api/queries"
-import { isUnread, type Schemas } from "@/api/client"
+import { reading, type Reading, isUnread, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { EmptyLine } from "@/components/empty-page"
 import { Ago, DayTime, More } from "@/components/bits"
@@ -49,12 +49,11 @@ const BARS = 14
 export function TaskActions({ project, service }: { project: string; service: Service }) {
   const gate = useGate(project, "changeServices")
   const planner = usePlanner(project, undefined, true)
-  const runs = useQuery(taskRunsQuery(project, service.name))
-  const going = (runs.data?.runs ?? []).filter((run) => run.status === "running")
+  const runs = reading(useQuery(taskRunsQuery(project, service.name)))
   return (
     <>
       <PauseButton service={service} gate={gate} planner={planner} />
-      <RunNowButton service={service} going={going} gate={gate} planner={planner} />
+      <RunNowButton service={service} runs={runs} gate={gate} planner={planner} />
       {planner.dialog}
     </>
   )
@@ -306,23 +305,25 @@ function PauseButton({
  * saying which runs stop when it replaces. */
 function RunNowButton({
   service,
-  going,
+  runs,
   gate,
   planner,
 }: {
   service: Service
-  going: Run[]
+  runs: Reading<Schemas.TaskRuns>
   gate: Gate
   planner: Planner
 }) {
   const t = useT()
   const concurrency = service.schedule?.concurrency
+  const going = runs.state === "known" ? runs.data.runs.filter((r) => r.status === "running") : []
   const skipped = concurrency === "forbid" && going.length > 0
   const stops = concurrency === "replace" && going.length > 0
+  const unread = concurrency !== "allow" && runs.state === "failed"
   const button = (
     <Button
       variant="secondary"
-      disabled={!gate.open || skipped}
+      disabled={!gate.open || skipped || runs.state === "loading"}
       onClick={() =>
         planner.plan({
           title: t("tasks.runTitle", service.name),
@@ -338,7 +339,9 @@ function RunNowButton({
                   ),
                 ),
               ]
-            : undefined,
+            : unread
+              ? [t("tasks.runsUnread")]
+              : undefined,
         })
       }
     >

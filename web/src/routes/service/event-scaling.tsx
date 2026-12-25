@@ -4,7 +4,7 @@ import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { scalingQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { usePages } from "@/components/gate"
@@ -44,7 +44,8 @@ const scales = (service: Service) => service.kind === "Deployment" || service.ki
 
 /** The rule that sets the service's replicas, and what the person can do without one. */
 export function useScaling(project: string, service: Service) {
-  const { data, isLoading } = useQuery({ ...scalingQuery(project), enabled: scales(service) })
+  const read = reading(useQuery({ ...scalingQuery(project), enabled: scales(service) }))
+  const data = read.state === "known" ? read.data : undefined
   const items = data?.items ?? []
   return {
     rule: items.find((r) => r.workload.kind === service.kind && r.workload.name === service.name),
@@ -52,8 +53,10 @@ export function useScaling(project: string, service: Service) {
     missing: isNotInstalled(data?.error),
     refused: !!data?.error && !isNotInstalled(data.error),
     canCreate: !!data?.canCreate.allowed,
-    known: data !== undefined,
-    loading: isLoading,
+    known: read.state === "known",
+    loading: scales(service) && read.state === "loading",
+    /** Why it is not known whether a rule sets the replicas. */
+    error: read.state === "failed" ? read.error : undefined,
   }
 }
 type Rule = ReturnType<typeof useScaling>
