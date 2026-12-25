@@ -2126,7 +2126,7 @@ export const zhTW: Messages = {
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "請填大於 0 的數字",
   "projectSettings.pauseAll": "暫停所有服務",
-  "projectSettings.pauseAllHint": "停止執行，資料和設定都會保留",
+  "projectSettings.pauseAllHint": "服務會停止，之後可以恢復執行",
   "projectSettings.nothingToPause": "目前沒有可以暫停的服務",
   "projectSettings.pause": "暫停",
   "project.menu": "專案的其他操作",

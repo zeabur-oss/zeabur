@@ -13,7 +13,7 @@ import type { DraftPart } from "@/routes/search"
 type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
 type Plan = Pick<Schemas.PlanResponse, "objects"> & {
-  preview?: Pick<Schemas.Preview, "rollouts">
+  preview?: Pick<Schemas.Preview, "rollouts" | "dataLoss">
 }
 
 /** Up to this many edits, or changes, read as sentences. */
@@ -371,7 +371,11 @@ export function outcomeGroups(
     const effects: string[] = []
     if (rollout?.strategy === "Recreate") effects.push(t("plan.effect.recreate"))
     if (rollout?.strategy === "OnDelete") effects.push(t("plan.effect.onDelete"))
-    if (mountsOf(workload).length > 0) effects.push(t("plan.effect.dataStays"))
+    const losesDisks = plan.preview?.dataLoss.some(
+      ({ kind, workload: of }) =>
+        kind === "claimsOfStatefulSet" && of?.kind === workload.kind && of.name === workload.name,
+    )
+    if (mountsOf(workload).length > 0 && !losesDisks) effects.push(t("plan.effect.dataStays"))
     const effect = effects.length > 0 ? effects.join(t("common.sep")) : undefined
     if (change.op === "scale") {
       const from = pods?.desired ?? rollout?.fromReplicas ?? undefined

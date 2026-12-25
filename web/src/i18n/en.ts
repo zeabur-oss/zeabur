@@ -2340,7 +2340,7 @@ export const en = {
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
   "projectSettings.pauseAll": "Pause all services",
-  "projectSettings.pauseAllHint": "Services stop. Data and settings stay.",
+  "projectSettings.pauseAllHint": "Services stop until you resume them",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",

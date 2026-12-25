@@ -2122,7 +2122,7 @@ export const zhCN: Messages = {
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "请填写大于 0 的数字",
   "projectSettings.pauseAll": "暂停所有服务",
-  "projectSettings.pauseAllHint": "停止运行，数据和设置都会保留",
+  "projectSettings.pauseAllHint": "服务会停止，之后可以恢复运行",
   "projectSettings.nothingToPause": "目前没有可以暂停的服务",
   "projectSettings.pause": "暂停",
   "project.menu": "项目的其他操作",
