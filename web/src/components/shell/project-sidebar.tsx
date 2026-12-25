@@ -86,7 +86,7 @@ const pages: PageEntry[] = [
 ]
 
 /** A project being deleted has no settings to change. */
-const pagesOf = (summary?: Schemas.ProjectSummary) =>
+const pagesOf = (summary?: Schemas.ProjectNamespace) =>
   summary?.deleting ? pages.filter((page) => page.entry !== "settings") : pages
 
 const advancedSection = remembered("zeabur.column.advanced", false)
