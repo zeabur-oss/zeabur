@@ -64,31 +64,35 @@ export const engineLicence: Partial<Record<Engine, string>> = {
   dragonfly: "Apache-2.0 AND BUSL-1.1",
 }
 
-/** The Zeabur Catalog template that creates each engine. It gives a new database its starting CPU,
- * memory and disk. */
-const TEMPLATES: Record<Engine, string> = {
+/** What a form makes from a template of Zeabur Catalog. */
+export type TemplateFor = Engine | "objectStorage"
+
+/** The Zeabur Catalog template that creates each. It gives a new database its starting CPU, memory
+ * and disk. */
+const TEMPLATES: Record<TemplateFor, string> = {
   postgresql: "postgresql",
   mongodb: "mongodb",
   mysql: "mysql",
   mariadb: "mariadb",
   dragonfly: "dragonfly",
+  objectStorage: "seaweedfs",
 }
 
 /** The template of `engine`, among `templates`. */
-const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
+export const templateOf = (engine: TemplateFor, templates: readonly AppTemplate[]) =>
   templates.find((t) => t.id === TEMPLATES[engine])
 
 const templateInput = (template: AppTemplate | undefined, name: string) =>
   template?.inputs.find((i) => i.name === name)
 
 /** Whether the template of `engine` is not among `templates` yet. */
-export const missingTemplate = (engine: Engine, templates: readonly AppTemplate[]) =>
+export const missingTemplate = (engine: TemplateFor, templates: readonly AppTemplate[]) =>
   !templateOf(engine, templates)
 
 /** The component the engine's template needs whose installation Zeabur has not finished: a
  * catalog update added a step that its plan has not applied. Unknown without `installations`. */
 export function unfinishedRequirement(
-  engine: Engine,
+  engine: TemplateFor,
   templates: readonly AppTemplate[],
   installations: readonly Schemas.Installation[] | undefined,
 ): Schemas.Requirement | undefined {

@@ -311,6 +311,7 @@ macro_rules! handlers {
             projects::object_storage_changes::create_bucket,
             projects::object_storage_changes::delete_bucket,
             projects::object_storage_changes::storage,
+            projects::object_storage_changes::update,
             projects::volume_restores::get,
             projects::volume_restores::draft,
             projects::builds::get,

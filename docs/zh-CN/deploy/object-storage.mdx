@@ -134,6 +134,8 @@ CDN、备份工具或外部服务通常只需要一两个存储桶。为它另�
 
 对象存储页面提供**概览**、**文件**、**日志**、**事件**和**设置**。要扩展文件数据的空间，在**设置** → **存储空间**中填写更大的值，例如 `20Gi`，点击**检查变更**，确认后点击**扩容到 20Gi**。Operator 会直接扩容磁盘，所有文件都会保留。容量只能增加，字段下方会说明当前存储类是否支持扩容。
 
+Zeabur Catalog 有同一个主版本的 SeaweedFS 新版时，**设置**会出现**更新到**按钮，后面是版本号。更新会重启每个组成部分，期间应用无法访问文件。新版可能改变文件的存储方式，之后旧版不一定能读取，更新前先把需要的存储桶复制到别处。
+
 要修改其他 operator 配置，在**设置**上方切换到 **YAML**，修改并检查变更后应用。
 
 要将文件保留在其他位置，从能连接私有端点的应用或 S3 客户端，将存储桶内容复制到另一个 S3 服务，并确认复制的内容可以读取。文件的定时复制与还原由该工具管理，这个页面没有数据库那样的**备份**选项卡或还原按钮。
@@ -152,15 +154,31 @@ SeaweedFS Operator 根据 S3Credentials 创建 `files-app` 机密变量，其中
 
 ## 用 kubectl 完成相同操作
 
-对象存储由 SeaweedFS Operator 管理，Zeabur 开源版只写入 operator 读取的对象，移除 Zeabur 开源版后仍可正常运行。下面的 YAML 等同于在表单中使用名称 `files`、容量 `10Gi`、存储桶 `uploads` 创建对象存储，保存为 `files.yaml` 后，用 `kubectl -n shop apply -f files.yaml` 应用：
+对象存储由 SeaweedFS Operator 管理，Zeabur 开源版只写入 operator 读取的对象，移除 Zeabur 开源版后仍可正常运行。下面的 YAML 等同于在表单中使用名称 `files`、容量 `10Gi`、存储桶 `uploads` 创建对象存储。先创建管理员密钥，S3 网关才会从第一次启动就要求密钥：
+
+```sh
+kubectl -n shop create secret generic files-secrets \
+  --from-literal=access-key="$(openssl rand -hex 16)" \
+  --from-literal=secret-key="$(openssl rand -hex 32)"
+```
+
+再把 YAML 保存为 `files.yaml`，用 `kubectl -n shop apply -f files.yaml` 应用：
 
 ```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: files-seaweedfs
+  annotations:
+    seaweedfs.com/allow-admin-script: "true"
+automountServiceAccountToken: false
+---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: Seaweed
 metadata:
   name: files
 spec:
-  image: chrislusf/seaweedfs:4.48
+  image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
   volumeServerDiskCount: 1
   master:
     replicas: 1
@@ -169,6 +187,14 @@ spec:
       resources:
         requests:
           storage: 1Gi
+    volumeSizeLimitMB: 102
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -182,8 +208,15 @@ spec:
         drop: [ALL]
   volume:
     replicas: 1
+    maxVolumeCounts: 100
+    serviceAccountName: files-seaweedfs
     requests:
+      cpu: 50m
+      memory: 128Mi
       storage: 10Gi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -202,6 +235,13 @@ spec:
       resources:
         requests:
           storage: 1Gi
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -215,7 +255,24 @@ spec:
         drop: [ALL]
   s3:
     replicas: 1
-    port: 8333
+    env:
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom:
+          secretKeyRef:
+            name: files-secrets
+            key: access-key
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: files-secrets
+            key: secret-key
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -396,7 +453,7 @@ kubectl -n shop delete seaweed files
 
 先断开应用与对象存储的连接，或将服务改为连接到要保留的目标位置。接着在对象存储右上角的**更多**中选择**删除对象存储**。
 
-删除列表包含存储桶、身份与密钥相关对象、Seaweed，以及 Zeabur 开源版找到的数据卷。逐项确认后再应用变更。是否保留底层磁盘，取决于磁盘的回收策略。
+删除列表包含存储桶、身份与密钥相关对象、Seaweed、Zeabur 开源版为它创建的服务账号与管理员密钥，以及 Zeabur 开源版找到的数据卷。逐项确认后再应用变更。是否保留底层磁盘，取决于磁盘的回收策略。
 
 <Callout type="warn">
 删除整个对象存储会中断 S3 连接，删除存储桶和卷也可能移除所有文件。先完成数据复制，并确认应用已改为连接新目标，再执行删除。

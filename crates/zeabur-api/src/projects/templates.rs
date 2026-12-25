@@ -8,6 +8,7 @@
 mod database;
 mod mariadb;
 mod mongodb;
+mod object_storage;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -360,6 +361,7 @@ pub(crate) fn render(
     let mut inputs = given(template, cluster_issuer, domain, inputs);
     let annotations = template.annotations(&inputs);
     let database = database::Options::take(&template.id, &mut inputs);
+    let store = object_storage::Options::take(&template.id, &mut inputs);
     let mut rendered = catalog
         .render(
             &template.id,
@@ -369,10 +371,12 @@ pub(crate) fn render(
             },
         )
         .map_err(|e| problem(&e, index, &template.id))?;
+    let invalid = |detail| at(index, Problem::new(Kind::Invalid, detail));
     if let Some(database) = database {
-        database
-            .configure(&mut rendered)
-            .map_err(|detail| at(index, Problem::new(Kind::Invalid, detail)))?;
+        database.configure(&mut rendered).map_err(invalid)?;
+    }
+    if let Some(store) = store {
+        store.configure(&mut rendered).map_err(invalid)?;
     }
     for object in &mut rendered.objects {
         annotate(object, &annotations);

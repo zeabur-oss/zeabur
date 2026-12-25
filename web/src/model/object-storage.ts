@@ -5,9 +5,9 @@
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import type { Connectable } from "@/model/connect"
+import { templateOf } from "@/model/databases"
 import { fits } from "@/model/rules"
 import type { Event } from "@/model/service"
-import { parseQuantity } from "@/lib/amount"
 import type { AppTemplate } from "@/model/app-templates"
 
 export type ObjectStorage = Schemas.SeaweedObjectStorage
@@ -18,7 +18,6 @@ type Change = Schemas.Change
 
 const API_VERSION = "seaweed.seaweedfs.com/v1"
 const GROUP = "seaweed.seaweedfs.com"
-const IMAGE = "chrislusf/seaweedfs:4.48"
 const PORT = 8333
 
 const PLURAL: Record<string, string> = {
@@ -41,67 +40,17 @@ export interface NewObjectStorage {
 
 /** A new store, with the disk of Zeabur Catalog's `seaweedfs` template; none without it. */
 export const newObjectStorage = (templates: readonly AppTemplate[] = []): NewObjectStorage => {
-  const input = templates
-    .find((t) => t.id === "seaweedfs")
-    ?.inputs.find((i) => i.name === "storage")
-  const storage = input?.schema.default
+  const inputs = templateOf("objectStorage", templates)?.inputs
+  const storage = inputs?.find((i) => i.name === "storage")?.schema.default
   return { name: "files", storage: storage == null ? "" : String(storage), buckets: [] }
 }
 
 /** The IAM user Zeabur makes for services, and the name of each of its objects. */
 const userOf = (store: string) => `${store}-app`
 
-const restrictedPod = {
-  runAsNonRoot: true,
-  runAsUser: 1000,
-  runAsGroup: 1000,
-  fsGroup: 1000,
-  seccompProfile: { type: "RuntimeDefault" },
-}
-const restricted = {
-  allowPrivilegeEscalation: false,
-  capabilities: { drop: ["ALL"] },
-}
-const secured = {
-  podSecurityContext: restrictedPod,
-  containerSecurityContext: restricted,
-}
-
-/** What each SeaweedFS server asks for, sized for a small node. The operator copies these to the
- * container and keeps `storage` for the volume server's claim. */
-const sized = {
-  requests: { cpu: "50m", memory: "128Mi" },
-  limits: { memory: "512Mi" },
-}
-
-/** SeaweedFS writes each bucket to volumes of its own and makes 7 at a time, each up to
- * `volumeSizeLimitMB` (30000 by default and at most). Without a count, a volume server takes as
- * many volumes as fit in the free space of the node's disk, not of its claim: a small store gets
- * one volume and cannot store a bucket.
- * https://github.com/seaweedfs/seaweedfs/blob/4.48/weed/topology/volume_growth.go
- * https://github.com/seaweedfs/seaweedfs/blob/4.48/weed/storage/store.go */
-const VOLUMES = 100
-const MAX_VOLUME_MB = 30_000
-
-/** The size of each volume and the number of volumes, so that they fill the disk. */
-function volumeLimits(storage: string) {
-  const bytes = parseQuantity(storage)
-  if (!bytes) return { master: {}, volume: {} }
-  const mib = Math.floor(bytes / 2 ** 20)
-  const volumeSizeLimitMB = Math.max(1, Math.min(MAX_VOLUME_MB, Math.floor(mib / VOLUMES)))
-  const maxVolumeCounts = Math.max(1, Math.floor(mib / volumeSizeLimitMB))
-  return { master: { volumeSizeLimitMB }, volume: { maxVolumeCounts } }
-}
-
 const create = (object: Schemas.KubeObject): Change => ({
   op: "create",
   object: { ...object },
-})
-
-const persisted = (storageClass?: string) => ({
-  enabled: true,
-  resources: { requests: { storage: "1Gi" } },
-  ...(storageClass ? { storageClassName: storageClass } : {}),
 })
 
 const bucketObject = (store: string, bucket: string) => ({
@@ -116,44 +65,24 @@ const bucketObject = (store: string, bucket: string) => ({
   },
 })
 
-/** The objects of a new store: the `Seaweed`, its IAM user with full access, and its buckets. */
-export function createObjectStorage(form: NewObjectStorage): Change[] {
+/** The changes of a new store: Zeabur Catalog's `seaweedfs` template, which must be in
+ * `templates`, then an IAM user with full access and the buckets. */
+export function createObjectStorage(
+  form: NewObjectStorage,
+  templates: readonly AppTemplate[],
+): Change[] {
   const { name, storage, storageClass } = form
+  const template = templateOf("objectStorage", templates)
+  if (!template) throw new Error("Zeabur offers no seaweedfs template")
   const user = userOf(name)
   const ref = { seaweedRef: { name } }
-  const limits = volumeLimits(storage)
   return [
-    create({
-      apiVersion: API_VERSION,
-      kind: "Seaweed",
-      metadata: { name },
-      spec: {
-        image: IMAGE,
-        volumeServerDiskCount: 1,
-        master: {
-          replicas: 1,
-          persistence: persisted(storageClass),
-          ...limits.master,
-          ...sized,
-          ...secured,
-        },
-        volume: {
-          replicas: 1,
-          ...sized,
-          requests: { ...sized.requests, storage },
-          ...limits.volume,
-          ...(storageClass ? { storageClassName: storageClass } : {}),
-          ...secured,
-        },
-        filer: {
-          replicas: 1,
-          persistence: persisted(storageClass),
-          ...sized,
-          ...secured,
-        },
-        s3: { replicas: 1, port: PORT, ...sized, ...secured },
-      },
-    }),
+    {
+      op: "template",
+      template: template.id,
+      revision: template.revision,
+      inputs: { storeName: name, storage, ...(storageClass ? { storageClass } : {}) },
+    },
     create({
       apiVersion: API_VERSION,
       kind: "S3Identity",
@@ -189,14 +118,15 @@ export function createObjectStorage(form: NewObjectStorage): Change[] {
   ]
 }
 
-const remove = (kind: string, name: string): Change => ({
+const remove = (kind: string, name: string): Extract<Change, { op: "delete" }> => ({
   op: "delete",
   resource: { group: GROUP, version: "v1", resource: PLURAL[kind] ?? "" },
   name,
 })
 
-/** Deleting the store: its buckets, its IAM objects, then the `Seaweed`. The plan also deletes the
- * volumes the operator keeps. */
+/** Deleting the store: its buckets, its IAM objects, then the `Seaweed` with the service account
+ * and the administrator key Zeabur made for it. The plan also deletes the volumes the operator
+ * keeps. */
 export const deleteObjectStorage = (
   store: Pick<ObjectStorage, "name" | "iam"> & {
     buckets: Pick<Bucket, "name">[]
@@ -204,7 +134,7 @@ export const deleteObjectStorage = (
 ): Change[] => [
   ...store.buckets.map((b) => remove("Bucket", b.name)),
   ...store.iam.filter((o) => PLURAL[o.kind]).map((o) => remove(o.kind, o.name)),
-  remove("Seaweed", store.name),
+  { ...remove("Seaweed", store.name), owned: true },
 ]
 
 export type BucketProblem = "empty" | "invalid" | "taken"

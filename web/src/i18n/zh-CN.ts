@@ -2241,7 +2241,7 @@ export const zhCN: Messages = {
     `保留 ${object}：${route} 会保留，并且仍在使用此对象。`,
   "warn.staysNotSelected": (object: string) => `保留 ${object}：没有勾选。`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `保留 ${object}：数据库 ${database} 仍在使用。`,
+    `保留 ${object}：${database} 仍在使用。`,
   "warn.madeUnlisted":
     "你没有权限列出 Zeabur 为此数据库创建的所有对象，部分对象可能留下。请集群管理员删除剩下的对象。",
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 会启动新的副本替代 ${pod}。`,
@@ -3784,6 +3784,7 @@ export const zhCN: Messages = {
   "s3.bucket.empty": "请输入名称。",
   "s3.bucket.invalid": "3 到 63 个小写字母、数字、点或连字符，开头和结尾必须是字母或数字。",
   "s3.bucket.taken": "此对象存储已有同名的存储桶。",
+  "s3.updateRestarts": "更新时会重启每个组成部分，期间无法访问文件。",
   "s3.oneCopy":
     "只有一份数据：每个组成部分只运行一个，文件都在同一个卷上。节点故障时没有其他副本接手。",
   "s3.noOperator": "要创建对象存储，请先安装 SeaweedFS Operator。",

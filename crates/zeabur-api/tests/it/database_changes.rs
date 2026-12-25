@@ -812,4 +812,39 @@ mod tests {
         )
         .await;
     }
+
+    #[tokio::test]
+    async fn a_store_updates_only_its_image_to_the_release_of_the_catalog() {
+        let on = |image: &str| {
+            let mut objects = databases();
+            let store = objects
+                .iter_mut()
+                .find(|o| o.metadata.name.as_deref() == Some("files"))
+                .unwrap();
+            store.data["spec"]["image"] = json!(image);
+            cluster_with(objects)
+        };
+        let version = crate::support::fixture_templates()
+            .template("seaweedfs")
+            .unwrap()
+            .version;
+        let list = "/api/v1/projects/shop/object-storage";
+        let path = "object-storage/files/update/plan";
+        let cluster = on("chrislusf/seaweedfs:4.1");
+        let (status, answer) = send(&app(&cluster), "GET", list, None).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["items"][0]["patchVersion"], version, "{answer}");
+        let plan = planned(&cluster, path, &json!({"version": version})).await;
+        let edit = patched(&plan, "Seaweed", "files");
+        assert_eq!(edit.keys().collect::<Vec<_>>(), ["/spec/image"], "{edit:?}");
+        let pinned = format!(":{version}@sha256:");
+        assert!(edit["/spec/image"].as_str().unwrap().contains(&pinned));
+        let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;
+        refused(&cluster, path, &json!({"version": "0.0"}), unprocessable).await;
+
+        let own = on("registry.example.com/seaweedfs:4.1");
+        let (_, answer) = send(&app(&own), "GET", list, None).await;
+        assert!(answer["items"][0].get("patchVersion").is_none(), "{answer}");
+        refused(&own, path, &json!({"version": version}), unprocessable).await;
+    }
 }

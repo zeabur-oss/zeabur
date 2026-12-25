@@ -2470,7 +2470,7 @@ export const en = {
     `${object} stays: ${route} stays and uses it.`,
   "warn.staysNotSelected": (object: string) => `${object} stays: not selected.`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `${object} stays: database ${database} uses it.`,
+    `${object} stays: ${database} uses it.`,
   "warn.madeUnlisted":
     "You can't list everything Zeabur made for this database, so some objects may stay. Ask a cluster administrator to delete what is left.",
   "warn.podReplaced": (pod: string, owner: string) =>
@@ -4169,6 +4169,7 @@ export const en = {
   "s3.bucket.invalid":
     "3 to 63 lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit.",
   "s3.bucket.taken": "This store already has a bucket of this name.",
+  "s3.updateRestarts": "The update restarts each part. You can't reach the files while it does.",
   "s3.oneCopy":
     "One copy: each part runs once and the files are on one volume. Nothing takes over if its node fails.",
   "s3.noOperator": "To create object storage, install the SeaweedFS Operator.",

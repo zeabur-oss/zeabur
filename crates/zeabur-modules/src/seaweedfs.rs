@@ -191,6 +191,9 @@ pub struct ObjectStorage {
     /// The `SeaweedFS` image.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// A newer release of this line available from the catalog, on request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patch_version: Option<String>,
     /// The size of each volume server's disk, as asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage: Option<String>,
@@ -696,6 +699,7 @@ pub fn object_storage(
         ready,
         version,
         image,
+        patch_version: None,
         storage,
         storage_class,
         iam: objects,
@@ -740,6 +744,7 @@ impl ObjectStorage {
             ready: 0,
             version: None,
             image: None,
+            patch_version: None,
             storage: None,
             storage_class: None,
             iam: Vec::new(),
