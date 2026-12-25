@@ -113,7 +113,6 @@ export const zhCN: Messages = {
   "problem.title.expired": "请求的内容已过期",
   "problem.title.changed": "你检查之后又有更改",
   "problem.title.managed": "由其他工具管理",
-  "problem.title.plan-expired": "这份变更已过期",
   "problem.title.system-namespace": "此名称是保留名称",
   "problem.title.invalid": "集群拒绝了这项更改",
   "problem.title.refused": "Zeabur 无法进行这项更改",
@@ -135,7 +134,6 @@ export const zhCN: Messages = {
   "problem.fix.expired": "刷新页面，再请求一次。",
   "problem.fix.changed": "重新检查，以对象当前的状态为准。",
   "problem.fix.managed": "到管理此对象的工具中修改，例如 Helm values 或 Git 仓库。仍可在此重启。",
-  "problem.fix.plan-expired": "重新检查变更。",
   "problem.fix.system-namespace":
     "换一个名称。以 kube- 开头的名称和 Zeabur 自用的 Namespace 都是保留的。",
   "problem.fix.invalid": "修正详细信息中集群指出的字段，然后重试。",
@@ -175,8 +173,6 @@ export const zhCN: Messages = {
     "对象和你检查时的版本相同，Zeabur 才会写入更改。如果之后有人或其他程序（例如部署工具、自动扩缩）修改过此对象，Zeabur 就不会写入，以免覆盖别人的更改。",
   "problemPage.rule.managed":
     "此对象由其他工具（Helm、Argo CD、Flux）管理。该工具下次同步或升级时，会换回自己的版本，覆盖在此做的更改，所以 Zeabur 不接受。",
-  "problemPage.rule.plan-expired":
-    "Zeabur 会按你检查过的样子写入变更。这份变更几分钟后就会过期，应用的内容才会和集群现状一致。",
   "problemPage.rule.system-namespace":
     "以 kube- 开头的名称是 Kubernetes 组件专用的（kube-system、kube-public、kube-node-lease），Zeabur 也有自用的 Namespace，例如 zeabur-s3-destinations。它们都不能成为项目。",
   "problemPage.rule.invalid":
@@ -4904,7 +4900,6 @@ export const zhCN: Messages = {
   "sentence.problem.summary.expired": () => "请求的内容已过期。",
   "sentence.problem.summary.managed": (p) =>
     p.name ? `${p.name} 由其他工具管理。` : "此对象由其他工具管理。",
-  "sentence.problem.summary.plan-expired": () => "这份变更已过期。",
   "sentence.problem.summary.system-namespace": (p) =>
     p.name
       ? `${p.name} 是 Kubernetes 或 Zeabur 自用的名称。`

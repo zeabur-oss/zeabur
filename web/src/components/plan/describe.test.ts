@@ -600,14 +600,6 @@ group("failureOf", () => {
     }
   })
 
-  test("an expired plan asks to review again, by its kind; another bad request does not", () => {
-    expect(failureOf(english, "en", problem("plan-expired")).review).toBe(true)
-    // The wording alone is not an expired plan.
-    expect(
-      failureOf(english, "en", problem("bad-request", { detail: "the plan expired" })).review,
-    ).toBe(false)
-  })
-
   test("a refusal names the refused request from the summary, not kube-apiserver's message", () => {
     const f = failureOf(
       english,

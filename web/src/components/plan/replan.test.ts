@@ -32,7 +32,7 @@ describe("an apply refused because the project moved on", () => {
   })
 
   test("does not plan again for other refusals", () => {
-    expect(replansOn(problem({ kind: "plan-expired", status: 410 }))).toBe(false)
+    expect(replansOn(problem({ kind: "expired", status: 410 }))).toBe(false)
     expect(replansOn(problem({ kind: "forbidden", status: 403 }))).toBe(false)
   })
 

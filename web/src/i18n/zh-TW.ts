@@ -113,7 +113,6 @@ export const zhTW: Messages = {
   "problem.title.expired": "要求的內容已過期",
   "problem.title.changed": "你檢查之後又有變更",
   "problem.title.managed": "由其他工具管理",
-  "problem.title.plan-expired": "這份變更已過期",
   "problem.title.system-namespace": "此名稱是保留名稱",
   "problem.title.invalid": "叢集拒絕了這項變更",
   "problem.title.refused": "Zeabur 無法進行這項變更",
@@ -136,7 +135,6 @@ export const zhTW: Messages = {
   "problem.fix.changed": "重新檢查，以物件目前的狀態為準。",
   "problem.fix.managed":
     "到管理此物件的工具中修改，例如 Helm values 或 Git 儲存庫。仍可在此重新啟動。",
-  "problem.fix.plan-expired": "重新檢查變更。",
   "problem.fix.system-namespace":
     "換一個名稱。kube- 開頭的名稱和 Zeabur 自用的 Namespace 都是保留的。",
   "problem.fix.invalid": "修正詳細資訊中叢集指出的欄位，再試一次。",
@@ -176,8 +174,6 @@ export const zhTW: Messages = {
     "物件和你檢查時的版本相同，Zeabur 才會寫入變更。如果之後有人或其他程式（例如部署工具、自動擴縮）修改過此物件，Zeabur 就不會寫入，以免覆寫別人的變更。",
   "problemPage.rule.managed":
     "此物件由其他工具（Helm、Argo CD、Flux）管理。該工具下次同步或升級時，會換回自己的版本，覆寫在此做的變更，所以 Zeabur 不接受。",
-  "problemPage.rule.plan-expired":
-    "Zeabur 會照你檢查過的樣子寫入變更。這份變更幾分鐘後就會過期，套用的內容才會和叢集現況一致。",
   "problemPage.rule.system-namespace":
     "kube- 開頭的名稱是 Kubernetes 元件專用的（kube-system、kube-public、kube-node-lease），Zeabur 也有自用的 Namespace，例如 zeabur-s3-destinations。它們都不能成為專案。",
   "problemPage.rule.invalid":
@@ -4923,7 +4919,6 @@ export const zhTW: Messages = {
   "sentence.problem.summary.expired": () => "要求的內容已過期。",
   "sentence.problem.summary.managed": (p) =>
     p.name ? `${p.name} 由其他工具管理。` : "此物件由其他工具管理。",
-  "sentence.problem.summary.plan-expired": () => "這份變更已過期。",
   "sentence.problem.summary.system-namespace": (p) =>
     p.name
       ? `${p.name} 是 Kubernetes 或 Zeabur 自用的名稱。`
