@@ -3,7 +3,7 @@ import CopyIcon from "~icons/ph/copy"
 
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
-import { useCopied } from "@/lib/copy"
+import { useCopied, type Copy } from "@/lib/copy"
 
 /** A labelled button that copies text made when it is pressed. */
 export function CopyText({
@@ -12,7 +12,7 @@ export function CopyText({
   primary = false,
   size = "sm",
 }: {
-  value: () => string | Promise<string>
+  value: () => string | Promise<string | Copy>
   label: string
   /** The one thing the reader can do, such as handing a cluster's problem to its administrator. */
   primary?: boolean
@@ -24,7 +24,11 @@ export function CopyText({
     <Button
       variant={primary ? "default" : "ghost"}
       size={size}
-      onClick={async () => copy(await value())}
+      onClick={async () => {
+        const made = await value()
+        if (typeof made === "string") await copy(made)
+        else await copy(made.text, made.onCopied)
+      }}
       aria-live="polite"
     >
       {copied ? (

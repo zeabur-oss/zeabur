@@ -691,6 +691,7 @@ export const zhTW: Messages = {
   "projects.hidden": (n) => `你沒有權限檢視另外 ${n} 個專案。`,
   "projects.notRead": "無法讀取",
   "projects.partlyRead": "部分內容無法讀取",
+  "projects.domainsNotRead": "無法讀取網域",
   "projects.filterOther": "篩選 Namespace",
   "projects.noOtherMatch": (query) => `沒有符合「${query}」的 Namespace。`,
   "projects.noneDenied": "請管理員新增專案，或授予你現有專案的存取權。",
@@ -991,7 +992,6 @@ export const zhTW: Messages = {
     "每次建置都會請模型重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
   "builds.deploy": "部署最新版",
   "builds.incomplete": "建置紀錄不完整，服務狀態可能未反映最新的建置結果。",
-  "builds.stale": "無法更新建置紀錄，目前顯示上次成功讀取的資料。",
   "builds.rebuild": "重新建置",
   "builds.word.waitingUpload": "等待上傳",
   "builds.waitingUpload": (service) => `上傳資料夾或壓縮檔後，${service} 就會開始建置。`,
@@ -2425,6 +2425,8 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取節點：建置上限沒有和最大的節點比對。",
+  "warn.networkPolicyUnknown":
+    "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 讀取設定檔或機密變數：回滾不會改動這些內容。`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -5034,6 +5036,7 @@ export const zhTW: Messages = {
   "fixer.clusterAdmin": "這需要叢集管理員處理。",
   "fixer.clusterAdmin.lead": "這需要叢集管理員處理：",
   "diagnosis.copy": "複製診斷",
+  "diagnosis.copied": "已複製診斷，內含原始日誌，貼上前先看一遍。",
   "diagnosis.copyFailed": "無法複製診斷，請再試一次。",
   "wrongPort.use": (port) => `改用連接埠 ${port}`,
   "wrongPort.plan": (service, port) => `${service} 改用連接埠 ${port}`,
@@ -5243,6 +5246,7 @@ export const zhTW: Messages = {
   "runsOn.prefer.why": "不能用時，改到其他有空間的伺服器",
   "runsOn.data": (server) => `只能在 ${server} 執行`,
   "runsOn.data.why": (server) => `資料只存在 ${server} 的磁碟`,
+  "runsOn.data.unknown": "無法讀取資料在哪台伺服器",
   "runsOn.unmatched": "目前沒有符合的伺服器",
   "runsOn.unmatched.wait": "新的副本無法啟動，要等到有符合的伺服器",
   "runsOn.unmatched.other": "會先使用其他有空間的伺服器",

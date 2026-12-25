@@ -166,11 +166,7 @@ function Header({
           }
           actions={
             <span className="flex flex-wrap items-center gap-3">
-              <Freshness
-                project={project}
-                updatedAt={document.dataUpdatedAt}
-                failed={document.isRefetchError}
-              />
+              <Freshness project={project} updatedAt={document.dataUpdatedAt} />
               {view ? (
                 <Segmented
                   label={t("project.view")}

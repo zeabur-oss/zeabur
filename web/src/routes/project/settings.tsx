@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, Navigate, useLocation } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { unreadWhy, isStatus, type Schemas, isUnread } from "@/api/client"
 import { namespaceQuery, projectQuery } from "@/api/queries"
 import { membersQuery } from "@/api/members"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
@@ -42,7 +42,7 @@ export function ProjectSettingsPage() {
       <PageHeader title={t("project.entry.settings")} />
       {namespace.isPending ? (
         <LoadingRows label={t("common.loading")} rows={4} />
-      ) : namespace.isError ? (
+      ) : isUnread(namespace) ? (
         <Problem error={namespace.error} />
       ) : data ? (
         <ProjectSettings namespace={data} />
@@ -114,7 +114,9 @@ function ReadOnlyNote({ namespace }: { namespace: Schemas.ProjectNamespace }) {
 /** Who can open the project. Nothing for a person who may not read the members, and nothing without
  * Zeabur Identity, which keeps them. */
 function Members({ project }: { project: string }) {
-  const { data, error } = useQuery(membersQuery)
+  const members = useQuery(membersQuery)
+  const { data } = members
+  const error = unreadWhy(members)
   if (isStatus(error, 403) || isRefused(unreadError(data?.items))) return null
   if (error) return <MembersCard project={project} />
   return data?.installed ? <MembersCard project={project} data={data} /> : null

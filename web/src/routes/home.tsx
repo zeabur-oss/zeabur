@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import FolderIcon from "~icons/ph/folder-simple"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { isStatus, type Schemas, isUnread, shownData } from "@/api/client"
 import { clusterProblemsQuery, nodesQuery, projectsQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { useVerdicts } from "@/components/browser-check"
@@ -85,11 +85,11 @@ function Answers() {
     <>
       <PageHeader title={t("home.title")}>
         {/* The page says why the list could not be read. */}
-        {projects.isError ? null : (
+        {isUnread(projects) ? null : (
           <StateLine adopted={adopted} pending={reading} problems={problems} />
         )}
       </PageHeader>
-      {projects.isError ? (
+      {isUnread(projects) ? (
         <ProjectsUnread error={projects.error} />
       ) : reading || !projects.data ? (
         <LoadingRows label={t("common.loading")} rows={4} />
@@ -112,13 +112,13 @@ function Servers() {
   const t = useT()
   const nodes = useQuery(nodesQuery)
   // Who may not read the servers has nothing to do with them; any other failure is said.
-  if (nodes.error && !nodes.data && !isStatus(nodes.error, 403))
+  if (isUnread(nodes) && !isStatus(nodes.error, 403))
     return (
       <Section id="home-servers" title={t("cluster.nodes")}>
         <Problem error={nodes.error} />
       </Section>
     )
-  return <HomeServers nodes={nodes.data?.items ?? []} />
+  return <HomeServers nodes={shownData(nodes)?.items ?? []} />
 }
 
 /** Whether the page still waits for its first complete read. The problems stand above the projects,

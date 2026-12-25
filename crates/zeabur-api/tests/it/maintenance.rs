@@ -539,4 +539,50 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(taken(&seen), Vec::<Feature>::new());
     }
+
+    /// A person who may not list every pod gets the projects they may open.
+    #[tokio::test]
+    async fn the_services_of_a_server_name_the_project_that_did_not_read() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.forbidden_resources.insert("pods".to_owned());
+            for project in ["shop", "blog"] {
+                s.namespaces
+                    .retain(|n| n.metadata.name.as_deref() != Some(project));
+                s.namespaces.push(
+                    serde_json::from_value(json!({"metadata": {"name": project,
+                        "labels": {"zeabur.com/project": "true"}}}))
+                    .unwrap(),
+                );
+            }
+        });
+        let path = "/api/v1/cluster/nodes/vps-1/services";
+        let named = |body: &Value| {
+            let errors = body["errors"].as_array().unwrap();
+            errors.iter().any(|e| e["details"]["name"] == "blog")
+        };
+        let (_, body) = send(&app(&cluster), "GET", path, None).await;
+        assert!(!named(&body), "{body}");
+
+        cluster.update(|s| {
+            s.failing_namespaces.insert("blog".to_owned());
+        });
+        let (status, body) = send(&app(&cluster), "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(named(&body), "{body}");
+
+        // The project reads, its pods do not.
+        cluster.update(|s| {
+            s.failing_namespaces.clear();
+            s.broken.insert("list pods".to_owned());
+        });
+        let (_, body) = send(&app(&cluster), "GET", path, None).await;
+        let errors = body["errors"].as_array().unwrap();
+        assert!(
+            errors
+                .iter()
+                .any(|e| e["code"] == 503 && e["details"]["kind"] == "pods"),
+            "{body}"
+        );
+    }
 }

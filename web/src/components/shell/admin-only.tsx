@@ -9,15 +9,22 @@ import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { EmptyPage } from "@/components/empty-page"
 import { Column } from "@/components/page"
+import { Problem } from "@/components/problem"
 import { pagesOfRoute } from "@/model/pages"
 
 /** The page at `route`, or the note when the server does not let the person open it. Nothing shows
- * until the server has answered, and a failed answer counts as no. */
+ * until the server has answered. */
 export function GatedPage({ route, children }: { route: string; children: ReactNode }) {
   const pages = pagesOfRoute(route)
   const access = usePages(pages ?? [])
   if (pages === undefined || access.open) return children
-  return access.pending ? null : <AdminOnly />
+  if (access.pending) return null
+  if (!access.error) return <AdminOnly />
+  return (
+    <Column>
+      <Problem error={access.error} />
+    </Column>
+  )
 }
 
 /** What a member sees in place of a page that is only for cluster administrators. */
