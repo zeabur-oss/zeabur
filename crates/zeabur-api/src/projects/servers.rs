@@ -52,6 +52,7 @@ pub struct ServiceServers {
 /// A node a service may use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
 pub struct ServiceServer {
     /// Its name.
     pub name: String,
