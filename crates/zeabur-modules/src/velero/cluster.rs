@@ -314,6 +314,10 @@ pub struct BackupView {
     pub location: Option<String>,
     /// The namespaces it covers; empty for every namespace.
     pub namespaces: Vec<String>,
+    /// The namespaces it leaves out.
+    pub excluded: Vec<String>,
+    /// It copied the files on every volume (file-system backup).
+    pub fs_backup: bool,
     /// Velero's phase.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
@@ -369,6 +373,8 @@ impl BackupView {
             schedule: None,
             location: None,
             namespaces: Vec::new(),
+            excluded: Vec::new(),
+            fs_backup: false,
             phase: None,
             outcome: Outcome::Unknown,
             started_at: None,
@@ -391,6 +397,19 @@ impl BackupView {
     #[must_use]
     pub const fn time(&self) -> Option<Timestamp> {
         self.started_at
+    }
+
+    /// It left a backup in its store: it succeeded, or some items failed.
+    #[must_use]
+    pub const fn stored(&self) -> bool {
+        matches!(self.outcome, Outcome::Succeeded | Outcome::PartiallyFailed)
+    }
+
+    /// Whether it covers `namespace`.
+    #[must_use]
+    pub fn covers(&self, namespace: &str) -> bool {
+        (self.namespaces.is_empty() || self.namespaces.iter().any(|n| n == namespace))
+            && !self.excluded.iter().any(|n| n == namespace)
     }
 }
 
@@ -816,6 +835,8 @@ pub fn backup(
             .cloned(),
         location: destination,
         namespaces: covered(read.spec.included_namespaces),
+        excluded: read.spec.excluded_namespaces.unwrap_or_default(),
+        fs_backup: read.spec.default_volumes_to_fs_backup == Some(true),
         failure: failure(phase, location, errors),
         phase: phase.and_then(wire_name),
         outcome: super::outcome(phase),

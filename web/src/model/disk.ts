@@ -20,8 +20,16 @@ type ClaimStorage = Schemas.ClaimStorage
 
 export type DiskPlace =
   /** Several servers each keep a copy; `servers` when they are known and the same for all of it.
-   * `spread` is on how many servers the copies of the worst part are, when known. */
-  | { kind: "copies"; wanted?: number; ready?: number; spread?: number; servers: string[] }
+   * `spread` is on how many servers the copies of the worst part are, when known, and `across`
+   * is every server with a copy of a part. */
+  | {
+      kind: "copies"
+      wanted?: number
+      ready?: number
+      spread?: number
+      servers: string[]
+      across: string[]
+    }
   /** On this server only; several when each replica has its own. */
   | { kind: "servers"; servers: string[] }
   /** On one server, which is not known. */
@@ -42,6 +50,15 @@ export interface Disk {
   place?: DiskPlace
 }
 
+/** Whether the size `claims` ask for is no limit; their class says so while they are not read. */
+export const sharesServer = (
+  claims: readonly ClaimStorage[],
+  storageClass: StorageClass | undefined,
+): boolean =>
+  claims.length > 0
+    ? claims.every((c) => c.ignoresSize ?? storageClass?.ignoresSize ?? false)
+    : (storageClass?.ignoresSize ?? false)
+
 /** The disk behind one mount of `service`. */
 export function diskOf(
   storage: ProjectStorage | undefined,
@@ -53,14 +70,10 @@ export function diskOf(
     claimBehind(service, mount, c.claim),
   )
   const storageClass = classNamed(storage, mount.storageClass)
-  const unlimited =
-    known.length > 0
-      ? known.every((c) => c.ignoresSize ?? storageClass?.ignoresSize ?? false)
-      : (storageClass?.ignoresSize ?? false)
   return {
     claims: known.length > 0 ? known.map((c) => c.claim) : [claimOf(mount)],
     storageClass,
-    unlimited,
+    unlimited: sharesServer(known, storageClass),
     size: mount.size ?? undefined,
     fill,
     place: placeOf(known, storageClass, podServer(service)),
@@ -85,7 +98,7 @@ export function placeOf(
   if (storageClass?.kind === "replicated")
     return storageClass.copies === 1
       ? { kind: "oneServer" }
-      : { kind: "copies", wanted: storageClass.copies ?? undefined, servers: [] }
+      : { kind: "copies", wanted: storageClass.copies ?? undefined, servers: [], across: [] }
   const places = (claims.length > 0 ? claims : [undefined]).map((claim) =>
     placementOf(claim, storageClass, podNode),
   )
@@ -114,6 +127,7 @@ function copiesPlace(
     ready: worst?.ready,
     spread: Math.min(...copied.map((c) => distinct(c.servers).length)),
     servers: same ? all : [],
+    across: all,
   }
 }
 
@@ -122,6 +136,12 @@ export function survivesOne(place: DiskPlace | undefined): boolean | undefined {
   if (!place || place.kind === "anywhere") return undefined
   return place.kind === "copies" ? (place.spread ?? place.wanted ?? 2) > 1 : false
 }
+
+/** Whether a part of the data is on `server`, as far as is known. */
+export const isOn = (place: DiskPlace | undefined, server: string): boolean =>
+  place?.kind === "copies"
+    ? place.across.includes(server)
+    : place?.kind === "servers" && place.servers.includes(server)
 
 /** The one server that has the data, when it is known. */
 export const onlyServer = (place: DiskPlace | undefined): string | undefined =>

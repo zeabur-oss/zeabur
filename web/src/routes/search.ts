@@ -246,17 +246,20 @@ export const clusterEventsSearch = z.object({
 })
 export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
 
+/** Cluster → Disks: the search, and the disks of one server or those nothing uses. */
+export const clusterDisksSearch = z.object({ q: text, server: text, unused: choice(["1"]) })
+export type ClusterDisksSearch = z.output<typeof clusterDisksSearch>
+
 /** Cluster → Components: the search, and the component whose details are open. */
 export const componentsSearch = z.object({ q: text })
 
-const projectSortKeys = ["health", "name"] as const
-export type ProjectSortKey = (typeof projectSortKeys)[number]
+const projectOrders = ["changed", "memory", "cpu", "name"] as const
 
 /** The projects list. */
 export const projectsSearch = z.object({
   q: text,
-  sort: choice(projectSortKeys),
-  desc: flag,
+  /** Absent: the projects that need a look first. */
+  sort: choice(projectOrders),
 })
 export type ProjectsSearch = z.output<typeof projectsSearch>
 

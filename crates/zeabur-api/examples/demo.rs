@@ -1008,6 +1008,9 @@ fn state() -> State {
         };
         from(json!({"metadata": {"name": name, "labels": labels}}))
     };
+    let platform = |name: &str| -> Namespace {
+        from(json!({"metadata": {"name": name, "labels": {"zeabur.com/platform": "true"}}}))
+    };
     let data = demo_data();
     let mut objects = BTreeMap::new();
     for mut project in data.objects {
@@ -1045,6 +1048,7 @@ fn state() -> State {
             namespace("edge", true),
             namespace("default", false),
             namespace("kube-system", false),
+            platform("observability"),
             namespace("zeabur-api-tokens", false),
         ]
         .into_iter()
@@ -2310,7 +2314,8 @@ fn velero() -> Vec<DynamicObject> {
         "apiVersion": "apps/v1", "kind": "Deployment",
         "metadata": {"name": "velero", "namespace": "velero",
             "labels": {"app.kubernetes.io/name": "velero"}},
-        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1,
+            "conditions": [{"type": "Available", "status": "True"}]}
     }));
     if mode == "location" {
         return vec![server, location];
@@ -3082,6 +3087,8 @@ fn volume(namespace: &str, claim: &str, node: &str, capacity: u64, percent: u64)
     ]
 }
 
+const METRICS_CLAIM: &str = "victoria-metrics";
+
 /// The disk series the sample store holds: each node's filesystem, the volume of each database an
 /// operator runs, and the volume of each StatefulSet pod (which this also mounts in the pod, from
 /// its claim `data-<pod>`). The small control plane's disk and shop's database volume are nearly
@@ -3156,6 +3163,13 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
             }
         }
     }
+    series.extend(volume(
+        "observability",
+        METRICS_CLAIM,
+        "vps-2",
+        20 * GIB,
+        39,
+    ));
     for (node, size, used) in [("vps-1", 40, 35), ("vps-2", 160, 61), ("vps-3", 160, 72)] {
         let (size, used) = (size * GIB, used * GIB);
         let labels = json!({"node": node, "mountpoint": "/", "fstype": "ext4"});
@@ -3434,6 +3448,147 @@ fn rke2(s: &mut State) {
     }
 }
 
+/// CrowdSec beside Traefik, with what its `cscli` answers: seven addresses blocked.
+fn crowdsec(s: &mut State) {
+    let namespace = "crowdsec";
+    s.dynamic.push(component_workload(
+        namespace,
+        "crowdsec-lapi",
+        &json!({"k8s-app": "crowdsec", "type": "lapi", "helm.sh/chart": "crowdsec-0.24.3"}),
+    ));
+    s.dynamic.push(from(json!({
+        "apiVersion": "traefik.io/v1alpha1", "kind": "Middleware",
+        "metadata": {"name": "bouncer", "namespace": namespace},
+        "spec": {"plugin": {"crowdsec-bouncer": {"enabled": true}}}
+    })));
+    let pod = |namespace: &str, name: &str, labels: Value| -> Pod {
+        from(json!({
+            "metadata": {"name": name, "namespace": namespace, "labels": labels},
+            "spec": {"nodeName": "vps-1", "containers": [{"name": "main", "image": "example"}]},
+            "status": {"phase": "Running", "containerStatuses": [{"name": "main", "ready": true,
+                "restartCount": 0, "image": "example", "imageID": "", "state": {"running": {}}}]}
+        }))
+    };
+    let part = |part: &str| json!({"k8s-app": "crowdsec", "type": part});
+    let objects = |namespace: &str, pods: Vec<Pod>| NamespaceObjects {
+        namespace: namespace.to_owned(),
+        pods,
+        ..NamespaceObjects::default()
+    };
+    s.objects.insert(
+        namespace.to_owned(),
+        objects(
+            namespace,
+            vec![
+                pod(namespace, "crowdsec-lapi-0", part("lapi")),
+                pod(namespace, "crowdsec-agent-0", part("agent")),
+            ],
+        ),
+    );
+    // The agent reads the log of the Traefik on its node.
+    let traefik = s
+        .objects
+        .get_mut("kube-system")
+        .into_iter()
+        .flat_map(|objects| &mut objects.pods)
+        .filter(|pod| {
+            let name = pod.metadata.name.as_deref();
+            name.is_some_and(|name| name.starts_with("traefik-"))
+        });
+    for spec in traefik.filter_map(|pod| pod.spec.as_mut()) {
+        spec.node_name.get_or_insert_with(|| "vps-1".to_owned());
+    }
+    // The API compares these with its own clock.
+    let now = Timestamp::now();
+    let alerts: Vec<Value> = [
+        (
+            "203.0.113.24",
+            "NL",
+            "crowdsecurity/http-probing",
+            "3h48m0s",
+            12,
+        ),
+        (
+            "198.51.100.7",
+            "US",
+            "crowdsecurity/http-bf-wordpress_bf",
+            "3h21m0s",
+            39,
+        ),
+        (
+            "203.0.113.180",
+            "BR",
+            "crowdsecurity/http-cve-2021-41773",
+            "2h55m0s",
+            65,
+        ),
+        (
+            "2001:db8:4f::19",
+            "DE",
+            "crowdsecurity/http-sensitive-files",
+            "2h10m0s",
+            110,
+        ),
+        (
+            "198.51.100.91",
+            "FR",
+            "crowdsecurity/http-bad-user-agent",
+            "1h34m0s",
+            146,
+        ),
+        (
+            "192.0.2.66",
+            "VN",
+            "crowdsecurity/http-path-traversal-probing",
+            "52m0s",
+            188,
+        ),
+        (
+            "192.0.2.140",
+            "SG",
+            "crowdsecurity/http-crawl-non_statics",
+            "11m0s",
+            229,
+        ),
+    ]
+    .into_iter()
+    .map(|(address, country, scenario, left, minutes)| {
+        json!({
+            "scenario": scenario, "source": {"scope": "Ip", "value": address, "cn": country},
+            "created_at": (now - SignedDuration::from_mins(minutes)).to_string(),
+            "decisions": [{"duration": left, "scenario": scenario, "scope": "Ip",
+                "value": address, "type": "ban", "simulated": false}]
+        })
+    })
+    .collect();
+    let lapi = "crowdsec/crowdsec-lapi-0";
+    let agent = "crowdsec/crowdsec-agent-0 cscli metrics show acquisition -o json";
+    let answers = [
+        (lapi.to_owned(), json!([])),
+        (
+            format!("{lapi} cscli decisions list --limit 100 -o json"),
+            json!(alerts),
+        ),
+        (
+            format!("{lapi} cscli alerts list --limit 20 -o json"),
+            json!(alerts),
+        ),
+        (
+            format!("{lapi} cscli bouncers list -o json"),
+            json!([{"name": "traefik", "type": "Crowdsec-Bouncer-Traefik-Plugin", "revoked": false, "last_pull": now.to_string()}]),
+        ),
+        (
+            agent.to_owned(),
+            json!({"acquisition": {"file:/var/log/containers/traefik.log": {"reads": 48_213}}}),
+        ),
+    ];
+    s.stream_output.extend(
+        answers
+            .into_iter()
+            .map(|(command, answer)| (command, answer.to_string().into_bytes())),
+    );
+}
+
 /// One S3 destination on the cluster's list, `r2-backups`, whose keys shop's Redis volume backups
 /// copied.
 fn s3_destinations(s: &mut State) {
@@ -3705,6 +3860,20 @@ fn storage(s: &mut State) {
                 "parameters": {"numberOfReplicas": "1", "dataLocality": "strict-local"}})),
         ]
     });
+    // The metrics store's disk: a component's, so no project's.
+    s.objects.insert(
+        "observability".to_owned(),
+        NamespaceObjects {
+            namespace: "observability".to_owned(),
+            persistent_volume_claims: vec![from(json!({
+                "metadata": {"name": METRICS_CLAIM, "namespace": "observability"},
+                "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "longhorn",
+                    "resources": {"requests": {"storage": "20Gi"}}},
+                "status": {"phase": "Bound", "capacity": {"storage": "20Gi"}}
+            }))],
+            ..NamespaceObjects::default()
+        },
+    );
     let first = s
         .nodes
         .first()
@@ -3740,7 +3909,8 @@ fn storage(s: &mut State) {
             .collect();
         for (claim, node) in objects.persistent_volume_claims.iter_mut().zip(nodes) {
             let name = claim.metadata.name.clone().unwrap_or_default();
-            let class = if namespace == "shop" && name == "data-redis-0" {
+            let class = if (namespace == "shop" && name == "data-redis-0") || name == METRICS_CLAIM
+            {
                 "longhorn"
             } else {
                 "local-path"
@@ -4420,6 +4590,7 @@ async fn main() -> std::io::Result<()> {
         maintenance(s);
         storage(s);
         s3_destinations(s);
+        crowdsec(s);
         // A debug container's patch tests the pod's uid.
         for (namespace, objects) in &mut s.objects {
             for pod in &mut objects.pods {

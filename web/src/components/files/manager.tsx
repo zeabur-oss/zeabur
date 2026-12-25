@@ -577,6 +577,7 @@ export function FileManager({
               source={source}
               path={path}
               tools={tools}
+              onSaved={() => writes.saved(path)}
               onDelete={() => setAsked([current])}
             />
           </div>

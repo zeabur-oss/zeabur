@@ -523,6 +523,22 @@ export type AlertmanagerChannelSettings =
     }
 
 /**
+ * An address to let through.
+ */
+export type AllowAddress = {
+  /** An IPv4 or IPv6 address, or a range (`203.0.113.0/24`). */
+  address: string
+  /** Why, for whoever reads CrowdSec's allowlist later. */
+  comment?: string
+  /**
+   * For how many days; until someone removes it when absent.
+   * @minimum 0
+   * @nullable
+   */
+  days?: number | null
+}
+
+/**
  * What a member may do in one project.
  */
 export type ProjectRole = (typeof ProjectRole)[keyof typeof ProjectRole]
@@ -2663,6 +2679,8 @@ export const BackupState = {
  * One target's coverage across providers.
  */
 export type BackupCoverage = {
+  /** A finished backup of it exists, by any provider, also one older than `points`. */
+  backedUp: boolean
   /**
    * Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
    * unreadable object may be a schedule or a later run of it.
@@ -2722,6 +2740,34 @@ export type BackupDeletion = {
 }
 
 /**
+ * A time a project can be restored to.
+ */
+export type ProjectRestorePoint = {
+  /** When it ended, else when it started. */
+  at: string
+  /** The backup. */
+  backup: string
+  /** It copied the files on every volume. */
+  fsBackup: boolean
+  /** Some items failed, so it may not bring everything back. */
+  partial: boolean
+}
+
+/**
+ * What one backup can bring back.
+ */
+export type BackupHolds = {
+  /** The projects that no longer exist, by name. Each comes back under its own name. */
+  deleted: string[]
+  /** Why the projects that no longer exist could not be looked for. */
+  errors: Status[]
+  /** The projects that exist, by name. Each comes back as a new project beside it. */
+  live: string[]
+  /** The backup as a time to restore to. */
+  point: ProjectRestorePoint
+}
+
+/**
  * The keys of the bucket.
  */
 export type BackupKeys =
@@ -2737,6 +2783,47 @@ export type BackupKeys =
       name: string
       type: "destination"
     }
+
+/**
+ * A volume or a database, and how its backups stand.
+ */
+export type ProjectData = {
+  /** A finished backup of it exists, by any tool. */
+  backedUp: boolean
+  /** How its backups stand. */
+  state: BackupState
+  /** What it is. */
+  target: BackupTarget
+}
+
+/**
+ * One project, as the cluster's backups hold it.
+ */
+export type BackupProject = {
+  /**
+   * When it was created. An older backup may hold another project of the same name.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** Its volumes and databases, with how the backups of each stand. */
+  data: ProjectData[]
+  /** What could not be read of the project's backups. */
+  errors: Status[]
+  /** The backups it can be restored from, newest first, partly failed ones too. */
+  points: ProjectRestorePoint[]
+  /** The project's namespace. */
+  project: string
+  /**
+   * When the newest succeeded Velero backup that holds it ended. Absent without one, and when
+   * `errors` say why it is not known.
+   * @nullable
+   */
+  restorableTo?: string | null
+  /** An active Velero schedule covers it. */
+  scheduled: boolean
+  /** What fails or cannot be read, failing ones first. */
+  targets: BackupCoverage[]
+}
 
 /**
  * A catalogue component, as an install link names it.
@@ -2882,6 +2969,12 @@ export type BackupVerdict = {
   error?: Status | null
   /** How it shows. */
   health: Health
+  /**
+   * For `failed` and `locationUnavailable`: when the first backup of the current run of
+   * failures started. Absent when none has failed yet.
+   * @nullable
+   */
+  since?: string | null
   /** The state. */
   state: VerdictState
 }
@@ -3109,6 +3202,49 @@ export type BackupsPlan = {
   restore?: string | null
   /** The writes, in order; empty when nothing changes. Send them to `apply` unchanged. */
   writes: ClusterWrite[]
+}
+
+/**
+ * An address that CrowdSec blocks.
+ */
+export type BlockedAddress = {
+  /** The address or range, as CrowdSec saw it. */
+  address: string
+  /**
+   * The two-letter code of its country, when CrowdSec knows it.
+   * @nullable
+   */
+  country?: string | null
+  /** The scenarios behind it (`crowdsecurity/http-probing`), the newest first. */
+  scenarios: string[]
+  /** When the block ends. */
+  until: string
+}
+
+/**
+ * How one step of the protection goes.
+ */
+export type ProtectionState = (typeof ProtectionState)[keyof typeof ProtectionState]
+
+export const ProtectionState = {
+  works: "works",
+  waiting: "waiting",
+  stopped: "stopped",
+  off: "off",
+  unknown: "unknown",
+} as const
+
+/**
+ * The Traefik plugin that turns blocked addresses away.
+ */
+export type Blocking = {
+  /**
+   * When it last asked CrowdSec whom to block.
+   * @nullable
+   */
+  lastPull?: string | null
+  /** How it goes. */
+  state: ProtectionState
 }
 
 /**
@@ -3892,12 +4028,23 @@ export type ClaimStorage = {
   ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
+   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+   * person may not list the project's Pods.
+   * @nullable
+   */
+  mounted?: boolean | null
+  /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
    * @nullable
    */
   node?: string | null
   /** The PersistentVolumeClaim. */
   origin: ObjectReference
+  /**
+   * Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+   * runs. It is that object's to delete.
+   */
+  owned: boolean
   /**
    * Whether the PersistentVolume may be used only on some nodes (a required node affinity);
    * absent when it could not be read or there is none yet.
@@ -4026,31 +4173,11 @@ export type Cluster = {
 }
 
 /**
- * One project's failing and unreadable targets.
+ * Every project, as the cluster's backups hold it.
  */
-export type ProjectBackupTargets = {
-  /** What could not be read of the project's backups. */
-  errors: Status[]
-  /** The project's namespace. */
-  project: string
-  /** Its targets that fail or cannot be read, failing ones first. */
-  targets: BackupCoverage[]
-}
-
-/**
- * The projects whose backups need a look.
- */
-export type ClusterBackupTargets = {
-  /**
-   * Projects with a failing or unknown target, or whose backups could not be read in full, the
-   * most failing first.
-   */
-  projects: ProjectBackupTargets[]
-  /**
-   * How many projects were read.
-   * @minimum 0
-   */
-  read: number
+export type ClusterBackupProjects = {
+  /** The projects, by name. */
+  items: BackupProject[]
 }
 
 /**
@@ -4086,6 +4213,8 @@ export type VeleroBackup = {
    * @minimum 0
    */
   errors: number
+  /** The namespaces it leaves out. */
+  excluded: string[]
   /**
    * When Velero deletes it.
    * @nullable
@@ -4097,6 +4226,8 @@ export type VeleroBackup = {
    * @nullable
    */
   finishedAt?: string | null
+  /** It copied the files on every volume (file-system backup). */
+  fsBackup: boolean
   /**
    * Objects copied.
    * @minimum 0
@@ -4240,6 +4371,27 @@ export type ListedVeleroLocation =
   | {
       error: Status
     }
+
+/**
+ * Whether an alert reaches anyone.
+ */
+export type NoticeState = (typeof NoticeState)[keyof typeof NoticeState]
+
+export const NoticeState = {
+  told: "told",
+  nobody: "nobody",
+  unknown: "unknown",
+} as const
+
+/**
+ * Whether an alert reaches anyone, and through which channels.
+ */
+export type NoticeReach = {
+  /** The active channels that receive it. */
+  channels: string[]
+  /** Whether it reaches anyone. */
+  state: NoticeState
+}
 
 /**
  * One restore.
@@ -4405,6 +4557,14 @@ export type ClusterBackups = {
   locations: ListedVeleroLocation
   /** The namespace Velero's server works in; Velero's default when no server was found. */
   namespace: string
+  /**
+   * When the next backup runs; absent when no schedule is active, or when one runs at times
+   * Zeabur does not work out.
+   * @nullable
+   */
+  nextRun?: string | null
+  /** Whether a channel of the cluster hears of a backup that failed. */
+  notice: NoticeReach
   /** The backup tools of the cluster: K8up for volumes and Velero for whole projects. */
   providers: BackupProvider[]
   /** The newest restores, newest first, a hundred at most. */
@@ -4421,6 +4581,25 @@ export type ClusterBackups = {
   totalBackups?: number | null
   /** What the Backups tab says first. */
   verdict: BackupVerdict
+}
+
+/**
+ * The claims of the cluster.
+ */
+export type ClusterClaimList = {
+  /**
+   * Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+   * catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+   */
+  components: string[]
+  /** What could not be read. */
+  errors: Status[]
+  /** `cluster/claims`. */
+  id: string
+  /** Each claim, by namespace and name. */
+  items: ObjectReference[]
+  /** The list stopped at 5,000 claims: there are more. */
+  partial: boolean
 }
 
 /**
@@ -6680,6 +6859,57 @@ export type CreatableList = {
 }
 
 /**
+ * An attack that CrowdSec saw.
+ */
+export type SeenAttack = {
+  /** The address it came from. */
+  address: string
+  /**
+   * When CrowdSec reported it.
+   * @nullable
+   */
+  at?: string | null
+  /** The scenario it matched. */
+  scenario: string
+}
+
+/**
+ * What CrowdSec decided.
+ */
+export type Decisions = {
+  /** The latest attacks, the newest first. */
+  attacks: SeenAttack[]
+  /** Whom it blocks now, the newest first. */
+  blocked: BlockedAddress[]
+  /** There are more than `blocked` holds. */
+  more: boolean
+}
+
+/**
+ * The agents that read Traefik's access log.
+ */
+export type LogReading = {
+  /**
+   * The lines read since the agents started.
+   * @minimum 0
+   */
+  lines: number
+  /** How it goes. */
+  state: ProtectionState
+}
+
+/**
+ * CrowdSec as it works now.
+ */
+export type CrowdSec = {
+  /** The last step: turning away whom CrowdSec decided to block. */
+  blocking: Blocking
+  decisions?: Decisions | null
+  /** The first step: reading the visits. */
+  reading: LogReading
+}
+
+/**
  * What kind of data a plan loses.
  */
 export type DataLossKind = (typeof DataLossKind)[keyof typeof DataLossKind]
@@ -7536,11 +7766,33 @@ export type DebugStatus = {
 }
 
 /**
- * The projects a backup holds that no longer exist.
+ * A project that no longer exists. It comes back under its own name.
+ */
+export type DeletedProject = {
+  /** The times it can be restored to, newest first. */
+  points: ProjectRestorePoint[]
+  /** Its name. */
+  project: string
+}
+
+/**
+ * The projects only the backups still hold.
  */
 export type DeletedProjects = {
-  /** Their names, sorted. */
-  items: string[]
+  /** Why some of them could not be searched. */
+  errors: Status[]
+  /** The projects, by name. */
+  items: DeletedProject[]
+  /**
+   * How many backups were searched.
+   * @minimum 0
+   */
+  searched: number
+  /**
+   * How many backups can be restored; older ones than those searched may hold more projects.
+   * @minimum 0
+   */
+  total: number
 }
 
 /**
@@ -9449,6 +9701,41 @@ export type ListedLogHistoryLine =
     }
 
 /**
+ * CPU and memory.
+ */
+export type Resources = {
+  /**
+   * CPU, in millicores.
+   * @minimum 0
+   */
+  cpuMillicores: number
+  /**
+   * Memory, in bytes.
+   * @minimum 0
+   */
+  memoryBytes: number
+}
+
+/**
+ * What the pods of one namespace use now.
+ */
+export type NamespaceUse = Resources & {
+  /** The namespace. */
+  namespace: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedNamespaceUse =
+  | {
+      items: NamespaceUse[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * The name of the pod a sample is of.
  */
 export type SampleMetadata = {
@@ -9664,6 +9951,30 @@ export type ProjectBuildRun = ZeaburBuilderRun & {
 export type ListedProjectBuildRun =
   | {
       items: ProjectBuildRun[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A host that serves a project.
+ */
+export type ProjectDomain = {
+  /** The host. */
+  host: string
+  /**
+   * Its address: `http` only when an Ingress serves it without TLS. For an `HTTPRoute` the
+   * Gateway's listener decides, so it is `https`.
+   */
+  url: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedProjectDomain =
+  | {
+      items: ProjectDomain[]
     }
   | {
       error: Status
@@ -9922,12 +10233,28 @@ export type ServiceSummary = {
  */
 export type ProjectWorkloads = {
   /**
+   * When a person or a tool last changed one of its services, as its timeline says; when it was
+   * created, if none did later.
+   * @nullable
+   */
+  changedAt?: string | null
+  /**
+   * The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
+   * labels, then the shortest. A wildcard is not listed.
+   */
+  domains: ListedProjectDomain
+  /**
    * What `health` does not count, because it could not be read: a kind of workload, the
    * pods, the builds or the databases.
    */
   errors: Status[]
   /** How many of its services and databases are healthy, rolling out, warning or failing. */
   health: ProjectHealth
+  /**
+   * Nothing in it is meant to run: every service is scaled to zero,
+   * every task suspended and every database paused.
+   */
+  paused?: boolean
   /** Its services with their health: sorted by kind, then name, as in the project document. */
   services: ServiceSummary[]
 }
@@ -12386,6 +12713,12 @@ export type ProjectDocument = Project & {
   extensions: ProjectExtensions
   /** `projects/<name>`. */
   id: string
+  /**
+   * Something in it is on its way: a service rolls out, a replica that should run is not up, a
+   * build runs, or its new image is about to reach its service. A client reads the project
+   * again soon, and only then on a timer.
+   */
+  inProgress: boolean
 }
 
 /**
@@ -12891,6 +13224,20 @@ export type ProjectUsage = {
    * @nullable
    */
   window?: string | null
+}
+
+/**
+ * What each namespace uses now.
+ */
+export type ProjectsUsage = {
+  /** `cluster/project-usage`. */
+  id: string
+  /**
+   * Each namespace with a sample, by name. One missing here has none: unknown, not zero. Not
+   * read: `404` when metrics-server is not installed, a refusal, else that it did not answer.
+   */
+  namespaces: ListedNamespaceUse
+  total?: Resources | null
 }
 
 /**
@@ -14831,6 +15178,24 @@ export const applyClusterBackups = async (
   })
 }
 
+export const getListDeletedBackupProjectsUrl = () => {
+  return `/api/v1/cluster/backups/deleted-projects`
+}
+
+/**
+ * @summary The projects that no longer exist and that a backup can still bring back, read as the person,
+who must be able to create a `DownloadRequest` in Velero's namespace. Searches the ten newest
+backups that finished.
+ */
+export const listDeletedBackupProjects = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DeletedProjects> => {
+  return zeaburFetch<DeletedProjects>(getListDeletedBackupProjectsUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getPlanClusterBackupsUrl = () => {
   return `/api/v1/cluster/backups/plan`
 }
@@ -14850,36 +15215,18 @@ export const planClusterBackups = async (
   })
 }
 
-export const getGetClusterBackupTargetsUrl = () => {
-  return `/api/v1/cluster/backups/targets`
+export const getListClusterBackupProjectsUrl = () => {
+  return `/api/v1/cluster/backups/projects`
 }
 
 /**
- * @summary Every adopted project's failing and unreadable backup targets, read as the person.
+ * @summary Every adopted project with how far back it can be restored and how the backups of its data
+stand, read as the person. What could not be read of one is in its `errors`.
  */
-export const getClusterBackupTargets = async (
+export const listClusterBackupProjects = async (
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ClusterBackupTargets> => {
-  return zeaburFetch<ClusterBackupTargets>(getGetClusterBackupTargetsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getListDeletedBackupProjectsUrl = (backup: string) => {
-  return `/api/v1/cluster/backups/${encodeURIComponent(String(backup))}/deleted-projects`
-}
-
-/**
- * @summary The projects in `backup` that no longer exist in the cluster: each comes back under its own
-name. Read as the person, who must be able to create a `DownloadRequest` in Velero's
-namespace.
- */
-export const listDeletedBackupProjects = async (
-  backup: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<DeletedProjects> => {
-  return zeaburFetch<DeletedProjects>(getListDeletedBackupProjectsUrl(backup), {
+): Promise<ClusterBackupProjects> => {
+  return zeaburFetch<ClusterBackupProjects>(getListClusterBackupProjectsUrl(), {
     ...options,
     method: "GET",
   })
@@ -14899,6 +15246,24 @@ export const downloadClusterBackup = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
   return zeaburFetch<unknown>(getDownloadClusterBackupUrl(backup), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListProjectsOfClusterBackupUrl = (backup: string) => {
+  return `/api/v1/cluster/backups/${encodeURIComponent(String(backup))}/projects`
+}
+
+/**
+ * @summary The projects `backup` can bring back, read as the person. `404` for a backup that Velero does
+not hold, or that left nothing to restore.
+ */
+export const listProjectsOfClusterBackup = async (
+  backup: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<BackupHolds> => {
+  return zeaburFetch<BackupHolds>(getListProjectsOfClusterBackupUrl(backup), {
     ...options,
     method: "GET",
   })
@@ -14952,6 +15317,57 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListClusterClaimsUrl = () => {
+  return `/api/v1/cluster/claims`
+}
+
+/**
+ * @summary The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
+all namespaces, else namespace by namespace; what is refused is named in `errors`.
+ */
+export const listClusterClaims = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterClaimList> => {
+  return zeaburFetch<ClusterClaimList>(getListClusterClaimsUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getAllowAddressUrl = () => {
+  return `/api/v1/cluster/components/crowdsec/allow`
+}
+
+/**
+ * @summary Lets an address through: adds it to CrowdSec's allowlist, so that no scenario blocks it again,
+and deletes the decisions against it. Traefik follows at its next pull, within a minute.
+ */
+export const allowAddress = async (
+  allowAddressBody: AllowAddress,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getAllowAddressUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", allowAddressBody, options?.headers),
+  })
+}
+
+export const getGetCrowdSecUrl = () => {
+  return `/api/v1/cluster/components/crowdsec/state`
+}
+
+/**
+ * @summary Whether CrowdSec works, whom it blocks and why, read as the person.
+ */
+export const getCrowdSec = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<CrowdSec> => {
+  return zeaburFetch<CrowdSec>(getGetCrowdSecUrl(), {
     ...options,
     method: "GET",
   })
@@ -15577,6 +15993,25 @@ export const listClusterProblems = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProblemList> => {
   return zeaburFetch<ProblemList>(getListClusterProblemsUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectsUsageUrl = () => {
+  return `/api/v1/cluster/project-usage`
+}
+
+/**
+ * Approximate ("meant only for autoscaling purposes"). A person who may not read every namespace
+ * gets the projects they may read. Always `200`: `namespaces` says why metrics-server was not
+ * read.
+ * @summary What the pods of each namespace use now, and what the nodes have.
+ */
+export const getProjectsUsage = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectsUsage> => {
+  return zeaburFetch<ProjectsUsage>(getGetProjectsUsageUrl(), {
     ...options,
     method: "GET",
   })

@@ -17,6 +17,7 @@ mod bucket_files;
 mod certificates;
 mod change_events;
 mod change_impact;
+mod claims;
 mod cluster_name;
 mod cluster_tools;
 #[cfg(test)]
@@ -26,6 +27,7 @@ mod component_health;
 mod component_users;
 mod components;
 mod creations;
+mod crowdsec;
 mod database_changes;
 mod databases;
 mod deploy_from_git;

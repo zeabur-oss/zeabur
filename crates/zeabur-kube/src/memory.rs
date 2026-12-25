@@ -36,10 +36,10 @@ pub use files::{MemoryFiles, MemoryNode};
 
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ExecRequest, ExecSession,
-    ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions, NamespaceObjects,
-    ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary, ServicePort, TerminalSize,
-    Unreadable, WriteBody, WriteRequest, Written,
+    Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods,
+    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary,
+    ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
 };
 
 /// What the in-memory cluster holds.
@@ -168,8 +168,8 @@ pub struct State {
     /// The files of each pod, by `namespace/pod`, which [`Cluster::stream`] reads and writes. A
     /// pod of `without_shell` has no `tar` either, but in its ephemeral containers.
     pub files: BTreeMap<String, MemoryFiles>,
-    /// What every command [`Cluster::stream`] runs in a pod, by `namespace/pod`, writes before it
-    /// exits with 0, in place of the pod's `files`.
+    /// What a command [`Cluster::stream`] runs in a pod writes before it exits with 0, in place of
+    /// the pod's `files`: by `namespace/pod command with arguments`, else by `namespace/pod`.
     pub stream_output: BTreeMap<String, Vec<u8>>,
     /// Every command [`Cluster::stream`] ran, as `namespace/pod/container` and its arguments.
     pub streams: Vec<(String, Vec<String>)>,
@@ -1320,10 +1320,11 @@ impl Cluster for MemoryCluster {
             tokio::spawn(async move {
                 let mut stdin = Vec::new();
                 let _read = process_input.read_to_end(&mut stdin).await;
-                let fixed = state
-                    .lock()
-                    .ok()
-                    .and_then(|s| s.stream_output.get(&key).cloned());
+                let line = format!("{key} {}", command.join(" "));
+                let fixed = state.lock().ok().and_then(|s| {
+                    let output = &s.stream_output;
+                    output.get(&line).or_else(|| output.get(&key)).cloned()
+                });
                 let status = if let Some(out) = fixed {
                     let _out = process_output.write_all(&out).await;
                     ExitStatus::Exited(0)
@@ -1444,6 +1445,28 @@ impl Cluster for MemoryCluster {
                 })
                 .cloned()
                 .collect())
+        })
+    }
+
+    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
+        Box::pin(async move {
+            let mut claims: Vec<ClaimName> = self
+                .wide("persistentvolumeclaims")?
+                .objects
+                .iter()
+                .flat_map(|(namespace, objects)| {
+                    objects
+                        .persistent_volume_claims
+                        .iter()
+                        .map(|claim| ClaimName {
+                            namespace: namespace.clone(),
+                            name: claim.metadata.name.clone().unwrap_or_default(),
+                        })
+                })
+                .collect();
+            let truncated = claims.len() > limit;
+            claims.truncate(limit);
+            Ok(ClusterClaims { claims, truncated })
         })
     }
 

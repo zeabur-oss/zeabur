@@ -146,6 +146,31 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/backups/deleted-projects:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The projects that no longer exist and that a backup can still bring back, read as the person,
+        who must be able to create a `DownloadRequest` in Velero's namespace. Searches the ten newest
+        backups that finished.
+      operationId: listDeletedBackupProjects
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedProjects"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/backups/plan:
     post:
       tags:
@@ -187,63 +212,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/backups/targets:
-    get:
-      tags:
-      - cluster
-      summary: >-
-        Every adopted project's failing and unreadable backup targets, read as the
-        person.
-      operationId: getClusterBackupTargets
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClusterBackupTargets"
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/cluster/backups/{backup}/deleted-projects":
+  /api/v1/cluster/backups/projects:
     get:
       tags:
       - cluster
       summary: |-
-        The projects in `backup` that no longer exist in the cluster: each comes back under its own
-        name. Read as the person, who must be able to create a `DownloadRequest` in Velero's
-        namespace.
-      operationId: listDeletedBackupProjects
-      parameters:
-      - name: backup
-        in: path
-        description: The backup
-        required: true
-        schema:
-          type: string
+        Every adopted project with how far back it can be restored and how the backups of its data
+        stand, read as the person. What could not be read of one is in its `errors`.
+      operationId: listClusterBackupProjects
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DeletedProjects"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "503":
+                $ref: "#/components/schemas/ClusterBackupProjects"
+        "401":
           content:
             application/problem+json:
               schema:
@@ -285,6 +268,42 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/backups/{backup}/projects":
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The projects `backup` can bring back, read as the person. `404` for a backup that Velero does
+        not hold, or that left nothing to restore.
+      operationId: listProjectsOfClusterBackup
+      parameters:
+      - name: backup
+        in: path
+        description: The backup
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupHolds"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
           content:
             application/problem+json:
               schema:
@@ -340,6 +359,89 @@ paths:
               schema:
                 $ref: "#/components/schemas/CatalogView"
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/claims:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
+        all namespaces, else namespace by namespace; what is refused is named in `errors`.
+      operationId: listClusterClaims
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterClaimList"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/components/crowdsec/allow:
+    post:
+      tags:
+      - cluster
+      summary: |-
+        Lets an address through: adds it to CrowdSec's allowlist, so that no scenario blocks it again,
+        and deletes the decisions against it. Traefik follows at its next pull, within a minute.
+      operationId: allowAddress
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AllowAddress"
+        required: true
+      responses:
+        "204":
+          description: CrowdSec lets the address through
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/components/crowdsec/state:
+    get:
+      tags:
+      - cluster
+      summary: Whether CrowdSec works, whom it blocks and why, read as the person.
+      operationId: getCrowdSec
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrowdSec"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
           content:
             application/problem+json:
               schema:
@@ -1301,6 +1403,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemList"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/project-usage:
+    get:
+      tags:
+      - cluster
+      summary: What the pods of each namespace use now, and what the nodes have.
+      description: |-
+        Approximate ("meant only for autoscaling purposes"). A person who may not read every namespace
+        gets the projects they may read. Always `200`: `namespaces` says why metrics-server was not
+        read.
+      operationId: getProjectsUsage
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectsUsage"
         "401":
           content:
             application/problem+json:
@@ -7270,6 +7393,26 @@ components:
       - domain-down
       - node-not-ready
       - runtime-security
+    AllowAddress:
+      type: object
+      description: An address to let through.
+      required:
+      - address
+      properties:
+        address:
+          type: string
+          description: An IPv4 or IPv6 address, or a range (`203.0.113.0/24`).
+        comment:
+          type: string
+          description: Why, for whoever reads CrowdSec's allowlist later.
+        days:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: For how many days; until someone removes it when absent.
+          minimum: 0
+      additionalProperties: false
     ApiTokenView:
       type: object
       description: One API token.
@@ -7428,8 +7571,12 @@ components:
       - state
       - scheduledBy
       - points
+      - backedUp
       - errors
       properties:
+        backedUp:
+          type: boolean
+          description: A finished backup of it exists, by any provider, also one older than `points`.
         errors:
           type: array
           items:
@@ -7486,6 +7633,33 @@ components:
       - stays
       - goes
       - unknown
+    BackupHolds:
+      type: object
+      description: What one backup can bring back.
+      required:
+      - point
+      - live
+      - deleted
+      - errors
+      properties:
+        deleted:
+          type: array
+          items:
+            type: string
+          description: The projects that no longer exist, by name. Each comes back under its own name.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Why the projects that no longer exist could not be looked for.
+        live:
+          type: array
+          items:
+            type: string
+          description: The projects that exist, by name. Each comes back as a new project beside it.
+        point:
+          $ref: "#/components/schemas/ProjectRestorePoint"
+          description: The backup as a time to restore to.
     BackupKeys:
       oneOf:
       - type: object
@@ -7535,6 +7709,57 @@ components:
       - failed
       - running
       - unknown
+    BackupProject:
+      type: object
+      description: One project, as the cluster's backups hold it.
+      required:
+      - project
+      - points
+      - scheduled
+      - data
+      - targets
+      - errors
+      properties:
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it was created. An older backup may hold another project of the same name.
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectData"
+          description: Its volumes and databases, with how the backups of each stand.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read of the project's backups.
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectRestorePoint"
+          description: The backups it can be restored from, newest first, partly failed ones too.
+        project:
+          type: string
+          description: The project's namespace.
+        restorableTo:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the newest succeeded Velero backup that holds it ended. Absent without one, and when
+            `errors` say why it is not known.
+        scheduled:
+          type: boolean
+          description: An active Velero schedule covers it.
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackupCoverage"
+          description: What fails or cannot be read, failing ones first.
     BackupProvider:
       type: object
       description: One backup provider of this build.
@@ -7814,6 +8039,14 @@ components:
         health:
           $ref: "#/components/schemas/Health"
           description: How it shows.
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            For `failed` and `locationUnavailable`: when the first backup of the current run of
+            failures started. Absent when none has failed yet.
         state:
           $ref: "#/components/schemas/VerdictState"
           description: The state.
@@ -8098,6 +8331,46 @@ components:
         username:
           type: string
           description: The user name; no colon.
+    BlockedAddress:
+      type: object
+      description: An address that CrowdSec blocks.
+      required:
+      - address
+      - scenarios
+      - until
+      properties:
+        address:
+          type: string
+          description: The address or range, as CrowdSec saw it.
+        country:
+          type:
+          - string
+          - "null"
+          description: The two-letter code of its country, when CrowdSec knows it.
+        scenarios:
+          type: array
+          items:
+            type: string
+          description: The scenarios behind it (`crowdsecurity/http-probing`), the newest first.
+        until:
+          type: string
+          format: date-time
+          description: When the block ends.
+    Blocking:
+      type: object
+      description: The Traefik plugin that turns blocked addresses away.
+      required:
+      - state
+      properties:
+        lastPull:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it last asked CrowdSec whom to block.
+        state:
+          $ref: "#/components/schemas/ProtectionState"
+          description: How it goes.
     BucketCount:
       type: object
       description: What is under a prefix.
@@ -10250,6 +10523,7 @@ components:
       required:
       - origin
       - claim
+      - owned
       properties:
         capacity:
           type:
@@ -10275,6 +10549,13 @@ components:
               Its Longhorn volume and the healthy copies of it; absent when another driver provides the
               PersistentVolume or the person may not read `longhorn-system`.
           - type: "null"
+        mounted:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+            person may not list the project's Pods.
         node:
           type:
           - string
@@ -10285,6 +10566,11 @@ components:
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The PersistentVolumeClaim.
+        owned:
+          type: boolean
+          description: |-
+            Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+            runs. It is that object's to delete.
         pinned:
           type:
           - boolean
@@ -10380,24 +10666,17 @@ components:
         nameSource:
           $ref: "#/components/schemas/NameSource"
           description: Where `name` comes from.
-    ClusterBackupTargets:
+    ClusterBackupProjects:
       type: object
-      description: The projects whose backups need a look.
+      description: Every project, as the cluster's backups hold it.
       required:
-      - projects
-      - read
+      - items
       properties:
-        projects:
+        items:
           type: array
           items:
-            $ref: "#/components/schemas/ProjectBackupTargets"
-          description: |-
-            Projects with a failing or unknown target, or whose backups could not be read in full, the
-            most failing first.
-        read:
-          type: integer
-          description: How many projects were read.
-          minimum: 0
+            $ref: "#/components/schemas/BackupProject"
+          description: The projects, by name.
     ClusterBackups:
       type: object
       description: The cluster's backups as Velero keeps them.
@@ -10413,6 +10692,7 @@ components:
       - errors
       - providers
       - verdict
+      - notice
       properties:
         backups:
           $ref: "#/components/schemas/Listed_VeleroBackup"
@@ -10450,6 +10730,17 @@ components:
           description: >-
             The namespace Velero's server works in; Velero's default when no server was
             found.
+        nextRun:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the next backup runs; absent when no schedule is active, or when one runs at times
+            Zeabur does not work out.
+        notice:
+          $ref: "#/components/schemas/NoticeReach"
+          description: Whether a channel of the cluster hears of a backup that failed.
         providers:
           type: array
           items:
@@ -10473,6 +10764,39 @@ components:
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
+    ClusterClaimList:
+      type: object
+      description: The claims of the cluster.
+      required:
+      - id
+      - items
+      - components
+      - partial
+      - errors
+      properties:
+        components:
+          type: array
+          items:
+            type: string
+          description: |-
+            Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+            catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
+        id:
+          type: string
+          description: "`cluster/claims`."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectReference"
+          description: Each claim, by namespace and name.
+        partial:
+          type: boolean
+          description: "The list stopped at 5,000 claims: there are more."
     ClusterCoverage:
       oneOf:
       - type: object
@@ -12082,6 +12406,24 @@ components:
           items:
             $ref: "#/components/schemas/CreatableKind"
           description: The namespaced kinds, by group then kind.
+    CrowdSec:
+      type: object
+      description: CrowdSec as it works now.
+      required:
+      - reading
+      - blocking
+      properties:
+        blocking:
+          $ref: "#/components/schemas/Blocking"
+          description: "The last step: turning away whom CrowdSec decided to block."
+        decisions:
+          oneOf:
+          - $ref: "#/components/schemas/Decisions"
+            description: "The step between: absent while CrowdSec's local API does not run."
+          - type: "null"
+        reading:
+          $ref: "#/components/schemas/LogReading"
+          description: "The first step: reading the visits."
     DataEdit:
       type: object
       description: One requested change to a ConfigMap or Secret key.
@@ -12863,17 +13205,71 @@ components:
         target:
           type: string
           description: The container it shares processes with.
+    Decisions:
+      type: object
+      description: What CrowdSec decided.
+      required:
+      - blocked
+      - more
+      - attacks
+      properties:
+        attacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeenAttack"
+          description: The latest attacks, the newest first.
+        blocked:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlockedAddress"
+          description: Whom it blocks now, the newest first.
+        more:
+          type: boolean
+          description: There are more than `blocked` holds.
+    DeletedProject:
+      type: object
+      description: A project that no longer exists. It comes back under its own name.
+      required:
+      - project
+      - points
+      properties:
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectRestorePoint"
+          description: The times it can be restored to, newest first.
+        project:
+          type: string
+          description: Its name.
     DeletedProjects:
       type: object
-      description: The projects a backup holds that no longer exist.
+      description: The projects only the backups still hold.
       required:
       - items
+      - searched
+      - total
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Why some of them could not be searched.
         items:
           type: array
           items:
-            type: string
-          description: Their names, sorted.
+            $ref: "#/components/schemas/DeletedProject"
+          description: The projects, by name.
+        searched:
+          type: integer
+          description: How many backups were searched.
+          minimum: 0
+        total:
+          type: integer
+          description: >-
+            How many backups can be restored; older ones than those searched may hold more
+            projects.
+          minimum: 0
     Denied:
       type: object
       description: |-
@@ -16374,6 +16770,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_NamespaceUse:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/NamespaceUse"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_PodSample:
       oneOf:
       - type: object
@@ -16418,6 +16831,23 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/ProjectBuildRun"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ProjectDomain:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ProjectDomain"
       - type: object
         required:
         - error
@@ -16661,6 +17091,21 @@ components:
           type: string
           format: date-time
           description: When it was written.
+    LogReading:
+      type: object
+      description: The agents that read Traefik's access log.
+      required:
+      - state
+      - lines
+      properties:
+        lines:
+          type: integer
+          format: int64
+          description: The lines read since the agents started.
+          minimum: 0
+        state:
+          $ref: "#/components/schemas/ProtectionState"
+          description: How it goes.
     LogSnapshot:
       type: object
       description: A snapshot of a container's log.
@@ -17624,6 +18069,18 @@ components:
               What its pods use now, with `pods` the number measured; absent unless `metrics` is
               `available`.
           - type: "null"
+    NamespaceUse:
+      allOf:
+      - $ref: "#/components/schemas/Resources"
+        description: "What its pods use: CPU over metrics-server's window, and the working set."
+      - type: object
+        required:
+        - namespace
+        properties:
+          namespace:
+            type: string
+            description: The namespace.
+      description: What the pods of one namespace use now.
     NetworkPolicyAccess:
       type: string
       description: How far a peer may reach.
@@ -18457,6 +18914,28 @@ components:
         namespace:
           type: string
           description: The namespace.
+    NoticeReach:
+      type: object
+      description: Whether an alert reaches anyone, and through which channels.
+      required:
+      - state
+      - channels
+      properties:
+        channels:
+          type: array
+          items:
+            type: string
+          description: The active channels that receive it.
+        state:
+          $ref: "#/components/schemas/NoticeState"
+          description: Whether it reaches anyone.
+    NoticeState:
+      type: string
+      description: Whether an alert reaches anyone.
+      enum:
+      - told
+      - nobody
+      - unknown
     Notifications:
       type: object
       description: The channels of a project or of the cluster.
@@ -21287,27 +21766,6 @@ components:
           - $ref: "#/components/schemas/AccountRole"
             description: Your role; absent when your rights there could not be read.
           - type: "null"
-    ProjectBackupTargets:
-      type: object
-      description: One project's failing and unreadable targets.
-      required:
-      - project
-      - targets
-      - errors
-      properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: What could not be read of the project's backups.
-        project:
-          type: string
-          description: The project's namespace.
-        targets:
-          type: array
-          items:
-            $ref: "#/components/schemas/BackupCoverage"
-          description: Its targets that fail or cannot be read, failing ones first.
     ProjectBackups:
       type: object
       description: A project's backups across providers.
@@ -21498,6 +21956,23 @@ components:
         runs:
           $ref: "#/components/schemas/Listed_ProjectBuildRun"
           description: Their runs, newest first.
+    ProjectData:
+      type: object
+      description: A volume or a database, and how its backups stand.
+      required:
+      - target
+      - state
+      - backedUp
+      properties:
+        backedUp:
+          type: boolean
+          description: A finished backup of it exists, by any tool.
+        state:
+          $ref: "#/components/schemas/BackupState"
+          description: How its backups stand.
+        target:
+          $ref: "#/components/schemas/BackupTarget"
+          description: What it is.
     ProjectDatabases:
       type: object
       description: A project's databases.
@@ -21626,6 +22101,7 @@ components:
       - type: object
         required:
         - id
+        - inProgress
         - errors
         - extensions
         properties:
@@ -21642,11 +22118,32 @@ components:
           id:
             type: string
             description: "`projects/<name>`."
+          inProgress:
+            type: boolean
+            description: |-
+              Something in it is on its way: a service rolls out, a replica that should run is not up, a
+              build runs, or its new image is about to reach its service. A client reads the project
+              again soon, and only then on a timer.
       description: |-
         A project: its services, the resources they use and how they relate, read as the person.
 
         The one document a client needs for a project: the service, variables and objects views are
         cut from it rather than read again.
+    ProjectDomain:
+      type: object
+      description: A host that serves a project.
+      required:
+      - host
+      - url
+      properties:
+        host:
+          type: string
+          description: The host.
+        url:
+          type: string
+          description: |-
+            Its address: `http` only when an Ingress serves it without TLS. For an `HTTPRoute` the
+            Gateway's listener decides, so it is `https`.
     ProjectExtensions:
       type: object
       description: What integrations add to a project document, one member per module.
@@ -21999,6 +22496,28 @@ components:
         private:
           type: boolean
           description: Whether it is private.
+    ProjectRestorePoint:
+      type: object
+      description: A time a project can be restored to.
+      required:
+      - backup
+      - at
+      - partial
+      - fsBackup
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When it ended, else when it started.
+        backup:
+          type: string
+          description: The backup.
+        fsBackup:
+          type: boolean
+          description: It copied the files on every volume.
+        partial:
+          type: boolean
+          description: Some items failed, so it may not bring everything back.
     ProjectRole:
       type: string
       description: What a member may do in one project.
@@ -22190,8 +22709,22 @@ components:
       required:
       - health
       - services
+      - domains
       - errors
       properties:
+        changedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When a person or a tool last changed one of its services, as its timeline says; when it was
+            created, if none did later.
+        domains:
+          $ref: "#/components/schemas/Listed_ProjectDomain"
+          description: |-
+            The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
+            labels, then the shortest. A wildcard is not listed.
         errors:
           type: array
           items:
@@ -22204,11 +22737,38 @@ components:
           description: >-
             How many of its services and databases are healthy, rolling out, warning or
             failing.
+        paused:
+          type: boolean
+          description: |-
+            Nothing in it is meant to run: every service is scaled to zero,
+            every task suspended and every database paused.
         services:
           type: array
           items:
             $ref: "#/components/schemas/ServiceSummary"
           description: "Its services with their health: sorted by kind, then name, as in the project document."
+    ProjectsUsage:
+      type: object
+      description: What each namespace uses now.
+      required:
+      - id
+      - namespaces
+      properties:
+        id:
+          type: string
+          description: "`cluster/project-usage`."
+        namespaces:
+          $ref: "#/components/schemas/Listed_NamespaceUse"
+          description: |-
+            Each namespace with a sample, by name. One missing here has none: unknown, not zero. Not
+            read: `404` when metrics-server is not installed, a refusal, else that it did not answer.
+        total:
+          oneOf:
+          - $ref: "#/components/schemas/Resources"
+            description: |-
+              What use is measured against, as on the cluster page: the CPU the nodes have for pods, and
+              their whole memory. Absent when the nodes were not read.
+          - type: "null"
     PrometheusRange:
       type: string
       description: How far back a history reaches.
@@ -22235,6 +22795,15 @@ components:
         pod:
           type: string
           description: The pod.
+    ProtectionState:
+      type: string
+      description: How one step of the protection goes.
+      enum:
+      - works
+      - waiting
+      - stopped
+      - "off"
+      - unknown
     Provenance:
       type: object
       description: Which tool manages an object, if any.
@@ -22990,6 +23559,23 @@ components:
         version:
           type: string
           description: The version.
+    Resources:
+      type: object
+      description: CPU and memory.
+      required:
+      - cpuMillicores
+      - memoryBytes
+      properties:
+        cpuMillicores:
+          type: integer
+          format: int64
+          description: CPU, in millicores.
+          minimum: 0
+        memoryBytes:
+          type: integer
+          format: int64
+          description: Memory, in bytes.
+          minimum: 0
     RestartingDatabase:
       type: object
       description: A database that restarts on a new image.
@@ -24266,6 +24852,25 @@ components:
         value:
           type: string
           description: "The value: text as is, binary data as base64."
+    SeenAttack:
+      type: object
+      description: An attack that CrowdSec saw.
+      required:
+      - address
+      - scenario
+      properties:
+        address:
+          type: string
+          description: The address it came from.
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When CrowdSec reported it.
+        scenario:
+          type: string
+          description: The scenario it matched.
     ServerFrame:
       oneOf:
       - type: object
@@ -26483,6 +27088,8 @@ components:
       required:
       - name
       - namespaces
+      - excluded
+      - fsBackup
       - outcome
       - errors
       - warnings
@@ -26514,6 +27121,11 @@ components:
           format: int64
           description: Errors Velero counted.
           minimum: 0
+        excluded:
+          type: array
+          items:
+            type: string
+          description: The namespaces it leaves out.
         expiresAt:
           type:
           - string
@@ -26531,6 +27143,9 @@ components:
           - "null"
           format: date-time
           description: When it finished.
+        fsBackup:
+          type: boolean
+          description: It copied the files on every volume (file-system backup).
         items:
           type:
           - integer

@@ -44,7 +44,7 @@ metadata:
   address once as a line with its state, worst first (reachable, not reachable with its fix,
   waiting on the cause below, or not verified; never red for a hop Zeabur could not check), the
   DNS records only in Networking; each cause is said once (`model/overview.ts`,
-  `model/verdict.ts`). Projects are a compact table by default, cards on request
+  `model/verdict.ts`). Projects are cards by default, a table with the same facts on request
   (`components/project-card.tsx`); settings are `SectionLabel` over
   `Card variant="list"` of `CardRow`s. No underline tabs. Tokens, layout, shell and banned styles are in
   `web/DESIGN.md`; the `ui/*` oxlint rules (`web/lint/ui-style.js`) enforce the bans (including glow rings).

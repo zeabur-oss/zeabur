@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { LogHistory, Status } from "../src/api/zeabur.ts"
 import { answer, refuse } from "./api.ts"
-import { expect, test } from "./fixtures.ts"
+import { comeBack, expect, test } from "./fixtures.ts"
 
 // /logs/history is stubbed for each state but the first: local mode runs without
 // Zeabur Proxy. ZEABUR_E2E_NAMESPACE, ZEABUR_E2E_SERVICE and ZEABUR_E2E_POD as in ui.spec.ts.
@@ -141,10 +141,11 @@ test("a container that has not started says so and stays, instead of reloading",
   await page.goto(logsPage)
   const logs = page.getByRole("tabpanel", { name: "Logs" })
   await expect(logs).toContainText("No log yet: the container has not started.")
-  // The project is read again every few seconds; the log is not read again with it.
+  // The project is read again; the log is not read again with it.
   const projectPath = `/api/v1/projects/${encodeURIComponent(namespace)}`
-  await page.waitForResponse((response) => new URL(response.url()).pathname === projectPath)
-  await page.waitForResponse((response) => new URL(response.url()).pathname === projectPath)
+  const again = page.waitForResponse((r) => new URL(r.url()).pathname === projectPath)
+  await comeBack(page)
+  await again
   await expect(logs).toContainText("No log yet: the container has not started.")
   expect(reads()).toBe(1)
 })

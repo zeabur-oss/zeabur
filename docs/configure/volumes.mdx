@@ -68,6 +68,15 @@ You can also change **Mount path**, or **Read-only** under **Advanced**. Changin
 
 If the storage class doesn't support expansion, create a new disk with a class that does, copy the data to it, then switch the service to the new disk. You can't change an existing disk's storage class.
 
+## See every disk of a project
+
+In the project's sidebar, click **Data**. **Disks** lists each disk with the service or database that uses it, its space, and where the data is. When every disk shares the space of one server, the line at the top says how much is left on that server, and the list shows mount paths instead.
+
+- A disk that is full or almost full is named at the top. Click **Expand disk** to enter a larger size.
+- Click **Edit** or **View** on a row to open the same panel as in the service's **Settings**. A change there opens a review before anything is applied.
+- A disk marked **Unused** is one that nothing refers to. Click **Delete** to remove it and its files.
+- A database's disk can't be resized or deleted here.
+
 ## Set up disk backups
 
 <Steps>

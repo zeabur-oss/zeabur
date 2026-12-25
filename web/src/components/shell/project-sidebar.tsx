@@ -7,6 +7,7 @@ import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 import CubeIcon from "~icons/ph/cube"
 import DatabaseIcon from "~icons/ph/database"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
+import HardDriveIcon from "~icons/ph/hard-drive"
 import GearSixIcon from "~icons/ph/gear-six"
 import HardDrivesIcon from "~icons/ph/hard-drives"
 import PlusIcon from "~icons/ph/plus"
@@ -79,6 +80,7 @@ type PageEntry = { entry: ProjectEntry; to: string; icon: Icon }
 
 const pages: PageEntry[] = [
   { entry: "overview", to: "/projects/$project", icon: SquaresFourIcon },
+  { entry: "data", to: "/projects/$project/data", icon: HardDriveIcon },
   { entry: "changes", to: "/projects/$project/changes", icon: ClockCounterClockwiseIcon },
   { entry: "settings", to: "/projects/$project/settings", icon: GearSixIcon },
 ]
