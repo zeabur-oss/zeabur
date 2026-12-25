@@ -409,8 +409,9 @@ async fn module_findings(
     Ok(found)
 }
 
-/// The rule `degraded-volume` on the project's claims. A refused read of PersistentVolumes or of
-/// `longhorn-system` gives no finding and no error: the rule is only for people who may read them.
+/// The rules `degraded-volume` and `faulted-volume` on the project's claims. A refused read of
+/// PersistentVolumes or of `longhorn-system` gives no finding and no error: the rule is only for
+/// people who may read them.
 async fn longhorn_findings(
     cluster: &dyn Cluster,
     project: &str,

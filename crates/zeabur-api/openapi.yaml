@@ -16513,6 +16513,7 @@ components:
       - degraded-volume
       - dns-egress
       - ephemeral-data
+      - faulted-volume
       - health-checks
       - hpa-capped
       - hpa-conflict
