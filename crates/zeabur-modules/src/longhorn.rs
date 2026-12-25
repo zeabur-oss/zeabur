@@ -25,9 +25,7 @@ use utoipa::ToSchema;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
-use zeabur_model::{
-    Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity, Status, WorkloadRef,
-};
+use zeabur_model::{Citation, Fix, Gap, Message, ObjectReference, Severity, Status, WorkloadRef};
 
 pub use self::crd::Robustness;
 use crate::{Module, Read, try_parsed};
@@ -261,9 +259,9 @@ pub fn gaps(namespace: &str, claims: &[ClaimVolume]) -> Vec<Gap> {
                     "replicas",
                     claim.volume.replicas.unwrap_or_default().to_string(),
                 ),
-            fix: Fix {
+            fix: Fix::SeeVolumeHealth {
+                claim: claim.claim.clone(),
                 workload: owner.cloned(),
-                ..Fix::new(FixKind::Plan, "storage.volumeHealth").with("claim", &claim.claim)
             },
             citations: vec![Citation {
                 title: "Longhorn: volume controller".to_owned(),

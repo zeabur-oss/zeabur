@@ -4,7 +4,7 @@
     "severity": "advice",
     "subject": { "kind": "PersistentVolumeClaim", "name": "uploads" },
     "message": { "key": "gap.volumeWithoutBackup", "params": { "claim": "uploads" } },
-    "fix": { "kind": "plan", "id": "backups.k8upSchedule", "params": { "claim": "uploads" } }
+    "fix": { "type": "backUpVolume", "claim": "uploads" }
   },
   {
     "rule": "database-without-backup",
@@ -14,10 +14,6 @@
       "key": "gap.databaseWithoutBackup",
       "params": { "database": "analytics-pg" }
     },
-    "fix": {
-      "kind": "plan",
-      "id": "backups.scheduledBackup",
-      "params": { "database": "analytics-pg" }
-    }
+    "fix": { "type": "backUpDatabase", "database": "analytics-pg" }
   }
 ]

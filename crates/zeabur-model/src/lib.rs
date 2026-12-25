@@ -51,7 +51,7 @@ pub use diagnosis::{
     AffectedNode, AffectedService, Diagnosis, DiagnosisKind, DiagnosisSeverity, Fault, FaultLayer,
     Fixer, ListedProblem, Message, PortFix, Remedy,
 };
-pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
+pub use gap::{Citation, Fix, Gap, ReadinessValues, ResourceValues, Severity, VolumeValues};
 pub use health::{Health, PodCause, ProjectHealth, ServiceStatus, StatusWord};
 pub use http_route::{GATEWAY_GROUP, HttpRouteExt, ParentKey, accepted, forwards};
 pub use image_updates::{

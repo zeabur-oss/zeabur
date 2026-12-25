@@ -30,11 +30,11 @@
 //! [docker-rabbitmq]: https://github.com/docker-library/rabbitmq
 
 use zeabur_model::{
-    Citation, Container, Fix, FixKind, FixValues, Gap, Message, MountCategory, Severity,
-    WorkloadKind, starting,
+    Citation, Container, Fix, Gap, Message, MountCategory, Severity, VolumeValues, WorkloadKind,
+    starting,
 };
 
-use crate::rules::{Input, Rule, container_plan};
+use crate::rules::{Input, Rule, workload_of};
 
 /// Where an official image keeps its data, by repository; `None` for an image this rule does
 /// not know.
@@ -105,8 +105,8 @@ fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
 
 /// A new disk at `directory`. `None` when a volume is mounted there already: a person must
 /// replace it, as only they know whether its data matters.
-fn new_disk(container: &Container, directory: &str) -> Option<FixValues> {
-    (!container.mounts.iter().any(|m| m.mount_path == directory)).then(|| FixValues::Volume {
+fn new_disk(container: &Container, directory: &str) -> Option<VolumeValues> {
+    (!container.mounts.iter().any(|m| m.mount_path == directory)).then(|| VolumeValues {
         container: container.name.clone(),
         mount_path: directory.to_owned(),
         size: starting::DISK.to_owned(),
@@ -149,18 +149,14 @@ impl Rule for EphemeralData {
                     continue;
                 }
                 let (variant, fix) = if service.workload.kind == WorkloadKind::StatefulSet {
-                    (
-                        "statefulSet",
-                        Fix::new(FixKind::Manual, "storage.recreateWithVolume"),
-                    )
+                    ("statefulSet", Fix::Manual)
                 } else {
                     (
                         if kept.is_some() { "ephemeral" } else { "none" },
-                        container_plan(
-                            "storage.addVolume",
-                            service,
-                            new_disk(container, directory),
-                        ),
+                        Fix::AddVolume {
+                            workload: workload_of(service),
+                            values: new_disk(container, directory),
+                        },
                     )
                 };
                 gaps.push(Gap {
@@ -187,6 +183,8 @@ impl Rule for EphemeralData {
 
 #[cfg(test)]
 mod tests {
+    use zeabur_model::WorkloadRef;
+
     use super::*;
 
     #[test]
@@ -245,18 +243,20 @@ mod tests {
         assert_eq!(none.len(), 1);
         assert_eq!(none[0].severity, Severity::Warning);
         assert_eq!(none[0].message.key, "gap.ephemeralData.none");
-        assert_eq!(none[0].fix.id, "storage.addVolume");
+        let add = |values| Fix::AddVolume {
+            workload: WorkloadRef {
+                kind: WorkloadKind::Deployment,
+                name: "db".to_owned(),
+            },
+            values,
+        };
         assert_eq!(
-            none[0].fix.workload.as_ref().map(|w| w.name.as_str()),
-            Some("db")
-        );
-        assert_eq!(
-            none[0].fix.values,
-            Some(FixValues::Volume {
+            none[0].fix,
+            add(Some(VolumeValues {
                 container: "postgres".to_owned(),
                 mount_path: "/var/lib/postgresql/data".to_owned(),
                 size: "1Gi".to_owned(),
-            })
+            }))
         );
         // A temporary volume there: a person replaces it, so the fix sets no values.
         let scratch = gaps(
@@ -264,7 +264,7 @@ mod tests {
             &serde_json::json!([{"name": "data", "mountPath": "/var/lib/postgresql/data"}]),
         );
         assert_eq!(scratch[0].message.key, "gap.ephemeralData.ephemeral");
-        assert_eq!(scratch[0].fix.values, None);
+        assert_eq!(scratch[0].fix, add(None));
         let kept = gaps(
             &serde_json::json!([{"name": "data",
                 "persistentVolumeClaim": {"claimName": "db-data"}}]),
@@ -282,8 +282,7 @@ mod tests {
         );
         assert_eq!(none.len(), 1);
         assert_eq!(none[0].message.key, "gap.ephemeralData.statefulSet");
-        assert_eq!(none[0].fix.kind, FixKind::Manual);
-        assert_eq!(none[0].fix.values, None);
+        assert_eq!(none[0].fix, Fix::Manual);
     }
 
     #[test]

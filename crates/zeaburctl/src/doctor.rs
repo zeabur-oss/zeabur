@@ -37,7 +37,7 @@ use zeabur_catalog::ComponentUpgrade;
 use zeabur_catalog::versions::UpgradeState;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::denied::Denied;
-use zeabur_model::{FixKind, Health};
+use zeabur_model::{Fix, Health};
 
 use crate::failure::Failure;
 use crate::in_process::InProcess;
@@ -491,13 +491,29 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
         } else {
             format!("{finding} ({})", params.join(", "))
         });
-        let how = match gap.fix.kind {
-            FixKind::Manual if gap.fix.id == "networkPolicy.enableEnforcement" => {
+        let how = match &gap.fix {
+            Fix::EnforceNetworkPolicies => {
                 "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
             }
-            FixKind::Manual => format!("ask the cluster administrator to handle {}", gap.fix.id),
-            FixKind::Install => format!("install {}", gap.fix.id),
-            FixKind::Plan => format!("apply the {} plan in `zeaburctl ui`", gap.fix.id),
+            Fix::InstallComponent { component } => format!("install {component}"),
+            Fix::CreatePolicies { .. } => {
+                "create the project's NetworkPolicy in `zeaburctl ui`".to_owned()
+            }
+            Fix::FenceStore { store } => {
+                format!("create the NetworkPolicy {store} in `zeaburctl ui`")
+            }
+            Fix::SetResources { .. }
+            | Fix::AddReadinessCheck { .. }
+            | Fix::AddVolume { .. }
+            | Fix::AllowConnection { .. }
+            | Fix::WarnRestricted
+            | Fix::BackUpDatabase { .. }
+            | Fix::BackUpVolume { .. }
+            | Fix::BackUpCluster
+            | Fix::SeeVolumeHealth { .. }
+            | Fix::MoveToHttpRoute { .. }
+            | Fix::EditRoute { .. }
+            | Fix::Manual => "see the suggestion in `zeaburctl ui`".to_owned(),
         };
         match gap.citations.first() {
             Some(citation) => check.add_fix(&format!("{how} ({})", citation.url)),

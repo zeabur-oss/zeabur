@@ -51,7 +51,7 @@ export function GapList({
             ) : null
           const { ask, form } = fixOf(row.gap, document, t)
           // A cluster fix plans through its own endpoint, not a project's planner.
-          const fenced = row.gap.fix.id === "networkPolicy.fenceStore" && row.gap.fix.params?.fence
+          const fenced = row.gap.fix.type === "fenceStore" && row.gap.fix.store
           return (
             <GapRow
               key={gapKey(row.gap)}
@@ -189,9 +189,9 @@ function GapRow({
             {t(form.label)}
           </Link>
         ) : null}
-        {gap.fix.kind === "install" ? (
+        {gap.fix.type === "installComponent" ? (
           <OpenComponentButton
-            id={gap.fix.id}
+            id={gap.fix.component}
             className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
           >
             {t("gap.install")}

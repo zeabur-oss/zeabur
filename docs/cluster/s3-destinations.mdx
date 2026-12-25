@@ -74,7 +74,7 @@ After you apply the changes, **Settings** lists the name, bucket, folder, and en
 | --- | --- |
 | Database | Open the database in a project → **Backups**. See [Database backups](../deploy/databases.mdx). |
 | A service's volume files | Open the service's **Settings** → **Backups**. Uses K8up. See [Volumes](../configure/volumes.mdx). |
-| Cluster objects and volume files | Open **Cluster** → **Backups** → **Settings**. Uses Velero. See [Cluster backups](./backups.mdx). |
+| Cluster objects | Open **Cluster** → **Backups** → **Settings**. Uses Velero. See [Cluster backups](./backups.mdx). |
 
 New backup forms select the first registered destination in the **S3 destination** menu by default. You can select another destination or **Enter manually**. Selecting a destination fills in the endpoint, bucket, region, and folder, and hides the key fields. Some backups add a subfolder under the destination's folder, so check the final folder before you apply the changes.
 
