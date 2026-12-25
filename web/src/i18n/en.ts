@@ -1,6 +1,6 @@
 // English: the source of every message key. The other locales are typed as `Messages`, so a key
 // missing there (or added there only) is a TypeScript error.
-import { didEn, weekdayName, type P } from "@/i18n/sentence-parts"
+import { didEn, weekdayName, readableSize, type P } from "@/i18n/sentence-parts"
 import { core } from "@/i18n/en-core"
 import { fixes } from "@/i18n/en-fixes"
 import { serverEn } from "@/i18n/server/en"
@@ -5258,6 +5258,9 @@ export const en = {
     "Add a passkey from your account instead, or ask another admin.",
   "sentence.members.removeSelf": () => "You can't remove yourself",
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
+  "sentence.members.olderLink": (p: P) =>
+    `The new link for ${p.name} was created, but an older one may still work`,
+  "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own admin rights",
@@ -5353,6 +5356,10 @@ export const en = {
       : "This conflicts with how things are now.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
+  "sentence.problem.summary.diskShrinks": (p: P) =>
+    `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
+  "sentence.problem.summary.diskFixed": (p: P) =>
+    `The disk is ${readableSize(p.size)}, and the storage class ${p.storageClass} can't make it larger. Keep that size.`,
   "sentence.problem.summary.olderCrd": (p: P) =>
     `${p.component} needs ${p.crd} ${p.needed} or later. The cluster has ${p.found}, installed by another tool.`,
   "sentence.problem.summary.storedVersionDropped": (p: P) =>
@@ -6564,6 +6571,9 @@ export const en = {
   "sentence.files.mountPoint": (p: P) => `${p.path} is or holds a mount point.`,
   "sentence.files.mountPoint.fix": () =>
     "A mount point can't be moved, copied, renamed or deleted. Work with the files inside it.",
+  "sentence.files.mountUnknown": (p: P) =>
+    `Couldn't tell where the volume at ${p.path} really is, so nothing was deleted or moved.`,
+  "sentence.files.mountUnknown.fix": () => "Look at the folder in the terminal, and do it there.",
   "sentence.files.noTools": (p: P) => `Container ${p.container} has no ${p.command}.`,
   "sentence.files.noTools.fix": () => "Add a debug container to read its volumes.",
   "sentence.files.notFound": (p: P) => `${p.path} isn't there.`,

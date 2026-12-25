@@ -2357,11 +2357,7 @@ fn keep_values(state: &mut State, target: &ObjectTarget, object: &Value) {
         .map(|(k, v)| (k, v.0))
         .collect();
     let key = format!("{}/{}", target.namespace, target.name);
-    if values.is_empty() {
-        state.secret_values.remove(&key);
-    } else {
-        state.secret_values.insert(key, values);
-    }
+    state.secret_values.insert(key, values);
 }
 
 /// `current` after the JSON Patch `operations`, with the next generation when its `spec`

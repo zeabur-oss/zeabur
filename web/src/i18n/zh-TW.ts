@@ -8,6 +8,7 @@ import {
   thingZh,
   waitZh,
   weekdayName,
+  readableSize,
 } from "@/i18n/sentence-parts"
 import { serverZhTw } from "@/i18n/server/zh-TW"
 
@@ -4790,6 +4791,8 @@ export const zhTW: Messages = {
   "sentence.members.resetSelf.fix": () => "改從帳號頁新增通行密鑰，或請其他管理員處理。",
   "sentence.members.removeSelf": () => "你不能移除自己",
   "sentence.members.removeSelf.fix": () => "請其他管理員移除你。",
+  "sentence.members.olderLink": (p) => `已產生給 ${p.name} 的新連結，但舊連結可能還能用`,
+  "sentence.members.olderLink.fix": () => "再產生一次新連結，舊連結就會失效。",
   "sentence.members.noIssuer": () => "未設定 Zeabur Identity 的網址",
   "sentence.members.noIssuer.fix": () => "啟動 Zeabur 時加上 --issuer-url。",
   "sentence.members.demoteSelf": () => "你不能拿掉自己的管理員權限",
@@ -4869,6 +4872,10 @@ export const zhTW: Messages = {
     p.name ? `這項要求和 ${p.name} 目前的狀態衝突。` : "這項要求和目前的狀態衝突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你檢查之後又有變更。` : "此物件在你檢查之後又有變更。",
+  "sentence.problem.summary.diskShrinks": (p) =>
+    `磁碟已經是 ${readableSize(p.size)}，不能縮小。請填這個大小，或更大的值。`,
+  "sentence.problem.summary.diskFixed": (p) =>
+    `磁碟是 ${readableSize(p.size)}，儲存類別 ${p.storageClass} 無法擴充。請維持這個大小。`,
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 以上版本的 ${p.crd}，叢集裡的是別的工具裝的 ${p.found}。`,
   "sentence.problem.summary.storedVersionDropped": (p) =>
@@ -5961,6 +5968,9 @@ export const zhTW: Messages = {
   "sentence.files.mountPoint": (p) => `${p.path} 是掛載點，或含有掛載點。`,
   "sentence.files.mountPoint.fix": () =>
     "掛載點不能移動、複製、重新命名或刪除，請改為處理裡面的檔案。",
+  "sentence.files.mountUnknown": (p) =>
+    `無法確認掛載在 ${p.path} 的磁碟區實際在哪裡，所以沒有刪除或移動任何東西。`,
+  "sentence.files.mountUnknown.fix": () => "請在終端機確認資料夾的內容，再從那裡處理。",
   "sentence.files.noTools": (p) => `容器 ${p.container} 沒有 ${p.command}。`,
   "sentence.files.noTools.fix": () => "加入除錯容器來讀取磁碟區。",
   "sentence.files.notFound": (p) => `${p.path} 不存在。`,

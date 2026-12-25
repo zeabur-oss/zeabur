@@ -140,16 +140,11 @@ fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<Stri
     reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
 )]
 fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
-    let parsed = try_parsed::<PerconaServerMongoDBBackup>(object);
-    let cluster = parsed.as_ref().map_or_else(
-        |_| {
-            object
-                .data
-                .pointer("/spec/clusterName")
-                .and_then(serde_json::Value::as_str)
-        },
-        |backup| Some(backup.spec.cluster_name.as_str()),
-    );
+    // Read first, so that another cluster's backup is not parsed.
+    let cluster = object
+        .data
+        .pointer("/spec/clusterName")
+        .and_then(serde_json::Value::as_str);
     if cluster != Some(name) {
         return None;
     }
@@ -165,7 +160,7 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
         restore_from: None,
         object: None,
     };
-    match parsed {
+    match try_parsed::<PerconaServerMongoDBBackup>(object) {
         Err(error) => run.error = Some(error.status()),
         Ok(backup) => {
             let status = backup.status.unwrap_or_default();

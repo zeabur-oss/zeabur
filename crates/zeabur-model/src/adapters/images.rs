@@ -81,6 +81,28 @@ pub fn repository_name(image: &str) -> &str {
     last.split(['@', ':']).next().unwrap_or(last)
 }
 
+/// The repository of `image`: the reference without its tag and digest, so
+/// `ghcr.io/acme/shop-api:2.1` is `ghcr.io/acme/shop-api`.
+#[must_use]
+pub fn repository(image: &str) -> &str {
+    split(image).0
+}
+
+/// The tag of `image`, before any digest.
+#[must_use]
+pub fn tag(image: &str) -> Option<&str> {
+    split(image).1
+}
+
+/// The repository and the tag of `image`. A colon with a `/` after it is a registry's port.
+fn split(image: &str) -> (&str, Option<&str>) {
+    let name = image.split_once('@').map_or(image, |(name, _)| name);
+    match name.rsplit_once(':') {
+        Some((repository, tag)) if !tag.contains('/') => (repository, Some(tag)),
+        _ => (name, None),
+    }
+}
+
 /// The kind of data store `image` is named like, if it is named like a well-known one.
 #[must_use]
 pub fn data_store_image(image: &str) -> Option<DataStore> {

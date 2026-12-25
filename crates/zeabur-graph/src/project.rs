@@ -28,6 +28,8 @@ use crate::connections::{connections, data_store};
 use crate::env::{env, env_from_in, key_count};
 use crate::mounts::mounts_in;
 use crate::network::{ports, route_rules};
+use crate::pods::{WorkloadPods, summaries};
+use crate::restart::Writes;
 use crate::snapshot::{ByName, Snapshot, name_of};
 use crate::workload::{Workload, containers, summarise_with, workloads};
 
@@ -64,9 +66,19 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
     let graph = crate::OwnerGraph::new(snapshot);
     let attribution = attribution_of(snapshot, &all, &relations_of(snapshot, &all, &graph));
     let index = Index::new(snapshot, &attribution);
+    let mut writes = Writes::default();
     let services: Vec<Service> = all
         .into_iter()
-        .map(|workload| service(snapshot, &attribution, &index, workload, conventions))
+        .map(|workload| {
+            service(
+                snapshot,
+                &attribution,
+                &index,
+                &mut writes,
+                workload,
+                conventions,
+            )
+        })
         .collect();
     let owned = |owners: Option<&Attribution>| owners.is_some_and(|a| !a.owners.is_empty());
     let endpoints = snapshot
@@ -131,14 +143,15 @@ fn by_name<T>(items: impl Iterator<Item = T>, name: impl Fn(&T) -> &String) -> V
     out
 }
 
-/// What every workload's service looks up, built once for all of them: the objects by name, and
-/// the Services and Ingresses each workload is an owner of.
+/// What every workload's service looks up, built once for all of them: the objects by name, the
+/// pods of each workload, and the Services and Ingresses each workload is an owner of.
 ///
 /// A service names its Services and Ingresses; their details are in the project once. Copied
 /// into every owner's service, they would grow with the square of the workloads when every
 /// Service selects every workload.
 struct Index<'a> {
     objects: ByName<'a>,
+    pods: WorkloadPods<'a>,
     endpoints: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
     routes: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
 }
@@ -165,6 +178,7 @@ impl<'a> Index<'a> {
         }
         Self {
             objects: ByName::new(snapshot),
+            pods: WorkloadPods::new(snapshot),
             endpoints,
             routes,
         }
@@ -565,10 +579,11 @@ const fn path_type(kind: Option<PathMatchType>) -> &'static str {
     }
 }
 
-fn service(
+fn service<'a>(
     snapshot: &Snapshot,
     attribution: &NamespaceAttribution,
-    index: &Index<'_>,
+    index: &Index<'a>,
+    writes: &mut Writes<'a>,
     workload: Workload<'_>,
     conventions: &Conventions,
 ) -> Service {
@@ -603,10 +618,11 @@ fn service(
     // The first container is the service's own; a screen that takes `containers[0]` must not get
     // an init container.
     projected.sort_by_key(|c| c.init);
-    crate::restart::mark(snapshot, &index.objects, workload, &mut projected);
+    let pods = index.pods.of(workload);
+    crate::restart::mark(&index.objects, writes, pods, &mut projected);
     let me = workload.reference();
     let summary = summarise_with(snapshot, workload, conventions);
-    let pods = crate::pods::pods_of(snapshot, workload);
+    let pods = summaries(snapshot, pods);
     let mut service = Service {
         id: zeabur_model::id::service(&snapshot.namespace, me.kind, &me.name),
         status: crate::health::status(

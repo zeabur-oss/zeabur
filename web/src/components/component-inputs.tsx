@@ -7,7 +7,7 @@ import { FormField } from "@/components/form-field"
 import { InputRow } from "@/components/input-field"
 import { Sheet } from "@/components/section"
 import { StorageClassField, useStorage } from "@/components/storage-class"
-import { useI18n, useT, type Translate } from "@/i18n"
+import { useI18n, useT, type Translate, writeSentence } from "@/i18n"
 import {
   type Fields,
   givenLayer,
@@ -124,7 +124,11 @@ export function OtherInputs({ fields, values, checked, onChange }: InputsProps) 
               ? t("components.inputsHint", inputNames(release))
               : t("components.releaseHint")
           }
-          errors={checked ? problemsOfTheEditor(release, values) : []}
+          errors={
+            checked
+              ? problemsOfTheEditor(release, values).map((problem) => wordsOf(t, problem))
+              : []
+          }
         >
           <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
             <MapInput
@@ -228,6 +232,7 @@ function ReleaseFields({
   release: Schemas.ComponentRelease
   rows: Schemas.ReleaseInput[]
 }) {
+  const t = useT()
   const given = givenLayer(values, release) ?? release.layer
   // A layer that is no map stays the YAML editor's to fix.
   if (!isLayer(given)) return null
@@ -242,6 +247,7 @@ function ReleaseFields({
   return rows.map((row) => {
     const { input, paths } = row
     const { text, fallback, problem } = fieldOf(release, given, row)
+    const refused = refusedAt(release, given, row)
     const Row = input.name === "storageClass" ? StorageClassRow : InputRow
     return (
       <Row
@@ -251,6 +257,7 @@ function ReleaseFields({
         fallback={fallback}
         choices={choicesOf(input, text || fallback)}
         problem={checked ? problem : undefined}
+        refused={checked && refused ? wordsOf(t, refused) : undefined}
         onChange={(next) => set(paths, next === "" ? undefined : valueOf(input.schema, next))}
       />
     )
@@ -285,14 +292,34 @@ function fieldOf(
   return { text, fallback, problem: inputProblem(input, text || fallback) }
 }
 
+/** What the server refuses, in the reader's language where it has a sentence for it. */
+const wordsOf = (t: Translate, { summary, detail }: Schemas.ReleaseProblem) =>
+  (summary && writeSentence(t, summary)) ?? detail
+
+/** What only the server could refuse at a field, until the field has another value. */
+const refusedAt = (
+  release: Schemas.ComponentRelease,
+  given: Layer,
+  { paths }: Schemas.ReleaseInput,
+) =>
+  release.problems.find(
+    ({ at, summary }) =>
+      summary &&
+      paths.some(
+        (path) =>
+          path.join(".") === at &&
+          textOf(valueIn(given, path)) === textOf(valueIn(release.layer, path)),
+      ),
+  )
+
 /** The problems of the release that no field above the editor says. */
 function problemsOfTheEditor(release: Schemas.ComponentRelease, values: Values) {
   const given = givenLayer(values, release) ?? release.layer
   if (!isLayer(given)) return release.problems
   const said = [...mainRows(release), ...otherRows(release)]
-    .filter((input) => fieldOf(release, given, input).problem)
-    .flatMap(({ paths }) => paths.map((path) => `${path.join(".")}: `))
-  return release.problems.filter((problem) => !said.some((path) => problem.startsWith(path)))
+    .filter((input) => fieldOf(release, given, input).problem || refusedAt(release, given, input))
+    .flatMap(({ paths }) => paths.map((path) => path.join(".")))
+  return release.problems.filter(({ at }) => !said.includes(at))
 }
 
 /** The names of an inline release's inputs: the properties of its schema. */

@@ -8,6 +8,7 @@
     )
 )]
 
+use kube::core::dynamic::ParseDynamicObjectError;
 use serde::Deserialize;
 use zeabur_kube::{DynamicObject, ResourceRef};
 use zeabur_model::readiness::{Condition, GenericStatus};
@@ -228,12 +229,15 @@ where
     K: kube::Resource + serde::de::DeserializeOwned,
 {
     let types = object.types.clone().unwrap_or_default();
-    object.clone().try_parse().map_err(|e| NotReadable {
-        api_version: types.api_version,
-        kind: types.kind,
-        name: object.metadata.name.clone().unwrap_or_default(),
-        error: e.to_string(),
-    })
+    // `DynamicObject::try_parse` takes the object, so it would need a copy.
+    serde_json::to_value(object)
+        .and_then(serde_json::from_value)
+        .map_err(|e| NotReadable {
+            api_version: types.api_version,
+            kind: types.kind,
+            name: object.metadata.name.clone().unwrap_or_default(),
+            error: ParseDynamicObjectError::from(e).to_string(),
+        })
 }
 
 impl From<NotReadable> for zeabur_kube::ClusterError {

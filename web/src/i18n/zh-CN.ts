@@ -8,6 +8,7 @@ import {
   thingZh,
   waitZh,
   weekdayName,
+  readableSize,
 } from "@/i18n/sentence-parts"
 import { serverZhCn } from "@/i18n/server/zh-CN"
 
@@ -4773,6 +4774,8 @@ export const zhCN: Messages = {
   "sentence.members.resetSelf.fix": () => "改从账号页添加通行密钥，或请其他管理员处理。",
   "sentence.members.removeSelf": () => "你不能移除自己",
   "sentence.members.removeSelf.fix": () => "请其他管理员移除你。",
+  "sentence.members.olderLink": (p) => `已生成给 ${p.name} 的新链接，但旧链接可能还能用`,
+  "sentence.members.olderLink.fix": () => "再生成一次新链接，旧链接就会失效。",
   "sentence.members.noIssuer": () => "未设置 Zeabur Identity 的地址",
   "sentence.members.noIssuer.fix": () => "启动 Zeabur 时加上 --issuer-url。",
   "sentence.members.demoteSelf": () => "你不能移除自己的管理员权限",
@@ -4851,6 +4854,10 @@ export const zhCN: Messages = {
     p.name ? `这项请求与 ${p.name} 当前的状态冲突。` : "这项请求与当前状态冲突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你检查之后又有了改动。` : "此对象在你检查之后又有了改动。",
+  "sentence.problem.summary.diskShrinks": (p) =>
+    `磁盘已经是 ${readableSize(p.size)}，不能缩小。请填这个大小，或更大的值。`,
+  "sentence.problem.summary.diskFixed": (p) =>
+    `磁盘是 ${readableSize(p.size)}，存储类 ${p.storageClass} 无法扩容。请保持这个大小。`,
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 及以上版本的 ${p.crd}，集群里的是其他工具装的 ${p.found}。`,
   "sentence.problem.summary.storedVersionDropped": (p) =>
@@ -5939,6 +5946,9 @@ export const zhCN: Messages = {
   "sentence.files.mountPoint": (p) => `${p.path} 是挂载点，或包含挂载点。`,
   "sentence.files.mountPoint.fix": () =>
     "挂载点不能移动、复制、重命名或删除，请改为处理里面的文件。",
+  "sentence.files.mountUnknown": (p) =>
+    `无法确认挂载在 ${p.path} 的卷实际在哪里，所以没有删除或移动任何东西。`,
+  "sentence.files.mountUnknown.fix": () => "请在终端确认文件夹的内容，再从那里处理。",
   "sentence.files.noTools": (p) => `容器 ${p.container} 没有 ${p.command}。`,
   "sentence.files.noTools.fix": () => "加入调试容器来读取卷。",
   "sentence.files.notFound": (p) => `${p.path} 不存在。`,

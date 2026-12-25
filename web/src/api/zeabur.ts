@@ -6036,6 +6036,17 @@ export type ReleaseInput = {
 }
 
 /**
+ * Why `apply` refuses a value of a release.
+ */
+export type ReleaseProblem = {
+  /** The dotted path of the value; empty for the values as a whole. */
+  at: string
+  /** `<path>: <what is wrong>`, in English. */
+  detail: string
+  summary?: Message | null
+}
+
+/**
  * The schema of each value, by name.
  */
 export type ValuesSchemaProperties = { [key: string]: { [key: string]: unknown } }
@@ -6083,11 +6094,8 @@ export type ComponentRelease = {
    * generates.
    */
   layer: ComponentReleaseLayer
-  /**
-   * How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
-   * is here.
-   */
-  problems: string[]
+  /** What is wrong with the values. `apply` refuses while one is here. */
+  problems: ReleaseProblem[]
   /** The release, the key in `values.<component>.releases`. */
   release: string
   /**
@@ -20475,8 +20483,8 @@ export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
+claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
  */
 export const planVolumeBackups = async (
   project: ProjectName,
