@@ -974,6 +974,9 @@ fn tests_only(write: &ClusterWrite) -> bool {
 /// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey,
 /// grant or role binding is refused when the object, read now as the person, belongs to another
 /// than `holder`.
+///
+/// A project binding that is gone is a `409`: a change of role replaces it by one of another name,
+/// so the holder may still have access.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -1015,7 +1018,18 @@ async fn present(
                 ));
             }
         };
+        let project_binding =
+            target.is(RBAC_GROUP, "rolebindings") && target.name != holder.registry_binding_name();
         let Some(found) = found else {
+            if project_binding {
+                return Err(ApiError::from(Problem::new(
+                    Kind::Conflict,
+                    format!(
+                        "The access to project {} changed after the plan was made.",
+                        target.namespace
+                    ),
+                )));
+            }
             continue;
         };
         let member_owned = target.group() == super::GROUP
@@ -1025,9 +1039,7 @@ async fn present(
             );
         let another = (member_owned
             && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username))
-            || (target.is(RBAC_GROUP, "rolebindings")
-                && target.name != holder.registry_binding_name()
-                && Holder::of(&found.metadata).as_ref() != Some(holder));
+            || (project_binding && Holder::of(&found.metadata).as_ref() != Some(holder));
         if another {
             return Err(ApiError::from(Problem::new(
                 Kind::BadRequest,
