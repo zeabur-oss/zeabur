@@ -1889,6 +1889,13 @@ fn state() -> State {
                     ),
                 ]),
             ),
+            (
+                "lab/pg-app".to_owned(),
+                BTreeMap::from([
+                    ("username".to_owned(), b"app".to_vec()),
+                    ("password".to_owned(), b"k7mQ/2vX".to_vec()),
+                ]),
+            ),
             ("shop/web-certs".to_owned(), demo_certificate()),
             ("shop/worker-certs".to_owned(), demo_certificate()),
             (
@@ -2426,11 +2433,14 @@ fn pg_backups() -> Vec<DynamicObject> {
             "firstRecoverabilityPoint": minutes_ago(nights_ago(6)),
             "lastSuccessfulBackupTime": minutes_ago(nights_ago(0))}}}
     }));
+    let plugin = json!({"name": "barman-cloud.cloudnative-pg.io", "parameters": {
+        "destinationPath": "s3://acme-backups/lab/pg",
+        "endpointURL": "https://4f1c.r2.cloudflarestorage.com"}});
     let schedule = from(json!({
         "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
         "metadata": {"name": "pg-scheduled", "namespace": "lab", "labels": labels},
         "spec": {"schedule": "0 0 2 * * *", "cluster": {"name": "pg"}, "method": "plugin",
-            "pluginConfiguration": {"name": "barman-cloud.cloudnative-pg.io"}}
+            "pluginConfiguration": plugin}
     }));
     let backup = |night: i64| {
         let started = nights_ago(night);
@@ -2438,7 +2448,7 @@ fn pg_backups() -> Vec<DynamicObject> {
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
             "metadata": {"name": format!("pg-backups-{night}"), "namespace": "lab", "labels": labels,
                 "creationTimestamp": minutes_ago(started)},
-            "spec": {"cluster": {"name": "pg"}, "method": "plugin"},
+            "spec": {"cluster": {"name": "pg"}, "method": "plugin", "pluginConfiguration": plugin},
             "status": {"phase": "completed", "startedAt": minutes_ago(started),
                 "stoppedAt": minutes_ago(started - 2), "backupId": format!("backup-{night}")}
         }))
@@ -3645,21 +3655,22 @@ const METRICS_CLAIM: &str = "victoria-metrics";
 
 /// The disk series the sample store holds: each node's filesystem, the volume of each database an
 /// operator runs, and the volume of each StatefulSet pod (which this also mounts in the pod, from
-/// its claim `data-<pod>`). The small control plane's disk and shop's database volume are nearly
-/// full.
+/// its claim `<template>-<pod>`). The small control plane's disk and shop's database volume are
+/// nearly full.
 fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
     let mut series = Vec::new();
     for (namespace, objects) in objects.iter_mut() {
-        let sizes: BTreeMap<String, u64> = objects
+        let templates: BTreeMap<String, (String, u64)> = objects
             .stateful_sets
             .iter()
             .filter_map(|set| {
-                let size = set
+                let template = set
                     .spec
                     .as_ref()?
                     .volume_claim_templates
                     .as_ref()?
-                    .first()?
+                    .first()?;
+                let size = template
                     .spec
                     .as_ref()?
                     .resources
@@ -3669,7 +3680,10 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
                     .get("storage")?;
                 Some((
                     set.metadata.name.clone()?,
-                    zeabur_core::quantity::bytes(&size.0)?,
+                    (
+                        template.metadata.name.clone()?,
+                        zeabur_core::quantity::bytes(&size.0)?,
+                    ),
                 ))
             })
             .collect();
@@ -3683,12 +3697,12 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
             else {
                 continue;
             };
-            let Some(capacity) = sizes.get(&owner).copied() else {
+            let Some((template, capacity)) = templates.get(&owner).cloned() else {
                 continue;
             };
-            let claim = format!("data-{name}");
+            let claim = format!("{template}-{name}");
             spec.volumes = Some(vec![from(
-                json!({"name": "data", "persistentVolumeClaim": {"claimName": claim}}),
+                json!({"name": template, "persistentVolumeClaim": {"claimName": claim}}),
             )]);
             let percent: u64 = if namespace == "shop" && owner == "db" {
                 93

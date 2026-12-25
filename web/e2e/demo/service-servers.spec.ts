@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 const web = "/projects/shop/services/Deployment/web?tab=settings"
@@ -70,11 +71,33 @@ test("a person who cannot view servers reads why there is no choice", async ({ p
   await expect(page.getByRole("button", { name: "Edit Where it runs" })).toHaveCount(0)
 })
 
-test("a database reviews its servers at once", async ({ page }) => {
-  const drawer = await openDrawer(page, "/projects/shop/databases/postgresql/orders?tab=settings")
+const orders = "/projects/shop/databases/postgresql/orders?tab=settings"
+
+test("a database whose data is on one server stays there", async ({ page }) => {
+  const drawer = await openDrawer(page, orders)
+  await expect(drawer.getByText("Can run only on vps-1")).toBeVisible()
+  await expect(drawer.getByRole("checkbox", { name: "vps-3" })).toBeDisabled()
+  await expect(drawer.getByRole("button", { name: "Add to changes" })).toHaveCount(0)
+})
+
+test("a database's servers are reviewed with its other settings", async ({ page }) => {
+  // On storage that every server reaches, no server has the data alone.
+  await page.route("**/servers/clusters.postgresql.cnpg.io/orders", async (route) => {
+    const response = await route.fetch()
+    const { dataOn: _, ...anywhere } = (await response.json()) as Schemas.ServiceServers
+    await route.fulfill({ response, json: anywhere })
+  })
+  const drawer = await openDrawer(page, orders)
   await drawer.getByRole("checkbox", { name: "All servers" }).click()
   await drawer.getByRole("checkbox", { name: "vps-3" }).click()
-  await drawer.getByRole("button", { name: "Review changes" }).click()
-  await expect(page.getByText("orders will run only on vps-3.")).toBeVisible()
-  await expect(page.getByText("it is unavailable while it restarts")).toBeVisible()
+  await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(page.getByText("Runs only on vps-3")).toBeVisible()
+  await page.getByRole("textbox", { name: "Display name" }).fill("Order book")
+  await page.getByRole("button", { name: "Review changes" }).click()
+  const review = page.getByRole("dialog")
+  await expect(review.getByText("orders will run only on vps-3.")).toBeVisible()
+  await expect(
+    review.getByText("it is unavailable for a short time while it restarts"),
+  ).toBeVisible()
+  await expect(review.getByText("Order book").first()).toBeVisible()
 })

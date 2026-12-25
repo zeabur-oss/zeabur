@@ -221,20 +221,65 @@ test("a database whose disk is nearly full says so, and what to do", async ({ pa
     }),
   )
   await page.goto("/projects/shop/databases/postgresql/orders")
-  const disk = page.getByRole("tabpanel").locator("dt", { hasText: "Storage" }).locator("..")
-  await expect(disk).toContainText("When it is full")
+  const disk = page.getByRole("tabpanel").locator("dt", { hasText: "Space" }).locator("..")
+  // The size it asks for is no limit there, so the disk of the server is what fills.
+  await expect(disk).toContainText("The disk of vps-1 is")
   await disk.getByRole("button", { name: /used/ }).click()
   await expect(page).toHaveURL(/tab=settings/)
 })
 
-test("what a client needs to connect to a database opens beside its page", async ({ page }) => {
-  await page.goto("/projects/shop/databases/postgresql/orders")
+test("Connection has the services that use a database and what a client needs", async ({
+  page,
+}) => {
+  await page.goto("/projects/lab/databases/postgresql/pg")
   await status(page).getByRole("button", { name: "See connection details" }).click()
-  const drawer = page.getByRole("dialog", { name: "Connection details" })
-  for (const name of ["Host", "Port", "User", "Database", "Connection string"])
-    await expect(drawer.locator("dt", { hasText: name }).first()).toBeVisible()
-  await expect(drawer.getByRole("button", { name: "Connect to a service" })).toBeVisible()
-  await expect(drawer.getByRole("region", { name: "Connect from outside" })).toBeVisible()
+  await expect(page).toHaveURL(/tab=connection/)
+  const used = page.getByRole("region", { name: "Services that use it" })
+  await expect(used.getByRole("button", { name: "Connect to a service" })).toBeVisible()
+  const details = page.getByRole("region", { name: "Connection details" })
+  for (const name of ["Connection string", "Host", "Port", "Database", "Username", "Password"])
+    await expect(details.locator("dt", { hasText: name }).first()).toBeVisible()
+
+  // One reveal shows the password in both places it is in.
+  const row = (name: string) => details.locator("dt", { hasText: name }).locator("..")
+  await expect(row("Connection string")).toContainText("••••")
+  await details.getByRole("button", { name: "Reveal Password" }).click()
+  await expect(row("Password")).toContainText("k7mQ/2vX")
+  await expect(row("Connection string")).toContainText("k7mQ%2F2vX")
+
+  await details.getByRole("button", { name: "Your computer" }).click()
+  await expect(details).toContainText("kubectl -n lab port-forward svc/pg-rw")
+  await expect(details).toContainText("127.0.0.1")
+})
+
+test("events are a view of a database's Logs", async ({ page }) => {
+  await page.goto("/projects/shop/databases/postgresql/orders?tab=logs")
+  const views = page.getByRole("group", { name: "Show", exact: true })
+  await views.getByRole("button", { name: "Events" }).click()
+  await expect(page).toHaveURL(/tab=logs&source=events/)
+  await expect(page.getByRole("region", { name: "Events" })).toBeVisible()
+  await views.getByRole("button", { name: "Logs" }).click()
+  await expect(page).not.toHaveURL(/source=/)
+})
+
+test("several settings of a database are reviewed together", async ({ page }) => {
+  await page.goto("/projects/shop/databases/postgresql/orders?tab=settings")
+  const main = page.getByRole("main")
+  await main.getByRole("textbox", { name: "Display name" }).fill("Order book")
+  await main.getByRole("textbox", { name: "Maximum memory" }).fill("1")
+  const review = main.getByRole("button", { name: "Review changes" })
+  await expect(main).toContainText("2 changes pending")
+  await expect(review).toBeDisabled()
+  await main.getByRole("textbox", { name: "Maximum memory" }).fill("8Gi")
+  await review.click()
+  const plan = page.getByRole("dialog")
+  await expect(plan).toContainText("Maximum memory 512 MiB → 8 GiB")
+  await expect(plan).toContainText("Order book")
+  await expect(plan).toContainText("it is unavailable for a short time while it restarts")
+  await plan.getByRole("button", { name: "Cancel" }).click()
+  await main.getByRole("button", { name: "Discard" }).click()
+  await expect(review).toHaveCount(0)
+  await expect(main.getByRole("textbox", { name: "Display name" })).toHaveValue("")
 })
 
 interface Listed {

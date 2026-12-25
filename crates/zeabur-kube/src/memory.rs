@@ -138,6 +138,8 @@ pub struct State {
     pub admission_refusals: BTreeMap<String, Status>,
     /// Admission refusals scoped to a full target when kind and name are ambiguous.
     pub target_admission_refusals: BTreeMap<ObjectTarget, Status>,
+    /// Creates that admission refuses, dry runs included, by kind, with kube-apiserver's answer.
+    pub create_refusals: BTreeMap<String, Status>,
     /// The `Warning` headers kube-apiserver sends with each write of an object, dry runs
     /// included, as `kind/name`.
     pub write_warnings: BTreeMap<String, Vec<String>>,
@@ -172,6 +174,8 @@ pub struct State {
     /// What a command [`Cluster::stream`] runs in a pod writes before it exits with 0, in place of
     /// the pod's `files`: by `namespace/pod command with arguments`, else by `namespace/pod`.
     pub stream_output: BTreeMap<String, Vec<u8>>,
+    /// What such a command first writes to standard error, by the same keys; it then exits with 1.
+    pub stream_error: BTreeMap<String, Vec<u8>>,
     /// Every command [`Cluster::stream`] ran, as `namespace/pod/container` and its arguments.
     pub streams: Vec<(String, Vec<String>)>,
     /// Every terminal size a [`Cluster::exec`] session was given, in order.
@@ -1269,7 +1273,8 @@ impl Cluster for MemoryCluster {
     }
 
     /// Runs one of [`crate::files`]' commands on the pod's [`State::files`] once standard input
-    /// has ended; refused as `exec` is, and not found in a container of a pod of
+    /// has ended. One whose output a test sets, or that is not found, ends without reading it.
+    /// Refused as `exec` is, and not found in a container of a pod of
     /// [`State::without_shell`] that is not an ephemeral container.
     fn stream<'a>(
         &'a self,
@@ -1307,41 +1312,62 @@ impl Cluster for MemoryCluster {
                 drop(state);
                 has_tools
             };
-            let (input, mut process_input) = tokio::io::duplex(64 * 1024);
-            let (mut process_output, output) = tokio::io::duplex(64 * 1024);
-            let (mut process_error, error) = tokio::io::duplex(64 * 1024);
-            let (exited, exit) = tokio::sync::oneshot::channel();
+            // kube's pipes: unlike a duplex, one whose reader is gone still blocks when it is full.
+            let (mut process_input, input) = tokio::io::simplex(64 * 1024);
+            let (output, mut process_output) = tokio::io::simplex(64 * 1024);
+            let (error, mut process_error) = tokio::io::simplex(64 * 1024);
+            let (mut exited, exit) = tokio::sync::oneshot::channel();
             let state = Arc::clone(&self.state);
             let command = command.to_vec();
             tokio::spawn(async move {
-                let mut stdin = Vec::new();
-                let _read = process_input.read_to_end(&mut stdin).await;
-                let line = format!("{key} {}", command.join(" "));
-                let fixed = state.lock().ok().and_then(|s| {
-                    let output = &s.stream_output;
-                    output.get(&line).or_else(|| output.get(&key)).cloned()
-                });
-                let status = if let Some(out) = fixed {
-                    let _out = process_output.write_all(&out).await;
-                    ExitStatus::Exited(0)
-                } else if found {
-                    // Under one lock, so that commands at the same time see each other's writes.
-                    let (status, out, err) = state.lock().map_or_else(
-                        |_| (ExitStatus::Exited(1), Vec::new(), Vec::new()),
-                        |mut s| s.files.entry(key).or_default().run(&command, &stdin),
-                    );
-                    let _out = process_output.write_all(&out).await;
-                    let _err = process_error.write_all(&err).await;
-                    status
-                } else {
-                    ExitStatus::CommandNotFound
+                let process = async {
+                    let line = format!("{key} {}", command.join(" "));
+                    let set = |streams: &BTreeMap<String, Vec<u8>>| {
+                        streams.get(&line).or_else(|| streams.get(&key)).cloned()
+                    };
+                    let (out, err) = state.lock().map_or((None, None), |s| {
+                        (set(&s.stream_output), set(&s.stream_error))
+                    });
+                    if out.is_some() || err.is_some() {
+                        let status = ExitStatus::Exited(i32::from(err.is_some()));
+                        let _err = process_error.write_all(&err.unwrap_or_default()).await;
+                        let _out = process_output.write_all(&out.unwrap_or_default()).await;
+                        status
+                    } else if found {
+                        let mut stdin = Vec::new();
+                        let _read = process_input.read_to_end(&mut stdin).await;
+                        // Under one lock, so that commands at the same time see each other's
+                        // writes.
+                        let ((status, out, err), stalls) = state.lock().map_or_else(
+                            |_| ((ExitStatus::Exited(1), Vec::new(), Vec::new()), false),
+                            |mut s| {
+                                let files = s.files.entry(key).or_default();
+                                (files.run(&command, &stdin), files.stalls(&command))
+                            },
+                        );
+                        if stalls {
+                            std::future::pending::<()>().await;
+                        }
+                        let _out = process_output.write_all(&out).await;
+                        let _err = process_error.write_all(&err).await;
+                        status
+                    } else {
+                        ExitStatus::CommandNotFound
+                    }
                 };
-                drop(process_output);
-                drop(process_error);
-                let _receiver_gone = exited.send(status);
+                // As with kube, dropping `exit` ends the stream.
+                let status = tokio::select! {
+                    status = process => Some(status),
+                    () = exited.closed() => None,
+                };
+                let _closed = process_output.shutdown().await;
+                let _closed = process_error.shutdown().await;
+                if let Some(status) = status {
+                    let _receiver_gone = exited.send(status);
+                }
             });
             Ok(ExecStream {
-                input: Box::pin(input),
+                input: Box::pin(crate::adapter::Stdin(input)),
                 output: Box::pin(output),
                 error: Box::pin(error),
                 exit: Box::pin(async move {
@@ -1767,6 +1793,13 @@ impl Cluster for MemoryCluster {
             }
             if let Some(refusal) = state.refusal(&what, request.dry_run) {
                 return Err(ClusterError::Status(refusal));
+            }
+            if matches!(
+                request.body,
+                WriteBody::Create(_) | WriteBody::CreateAs { .. }
+            ) && let Some(refusal) = state.create_refusals.get(&target.kind)
+            {
+                return Err(ClusterError::Status(refusal.clone()));
             }
             let warnings = state.write_warnings.get(&what).cloned().unwrap_or_default();
             let current = state.stored(target)?;
@@ -2330,11 +2363,7 @@ fn keep_values(state: &mut State, target: &ObjectTarget, object: &Value) {
         .map(|(k, v)| (k, v.0))
         .collect();
     let key = format!("{}/{}", target.namespace, target.name);
-    if values.is_empty() {
-        state.secret_values.remove(&key);
-    } else {
-        state.secret_values.insert(key, values);
-    }
+    state.secret_values.insert(key, values);
 }
 
 /// `current` after the JSON Patch `operations`, with the next generation when its `spec`

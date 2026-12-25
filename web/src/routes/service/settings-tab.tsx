@@ -12,11 +12,11 @@ import { ManagedNote } from "@/components/rename"
 import {
   GatedSettings,
   ReadOnlySettings,
-  SettingButton,
   SettingRow,
   SettingRows,
   SettingsGroup,
   useReadOnly,
+  YamlRow,
 } from "@/components/setting-rows"
 import { useI18n, useT } from "@/i18n"
 import { formatDate } from "@/lib/format"
@@ -182,17 +182,6 @@ function Schedules({ project, service }: { project: string; service: Service }) 
       <SettingRows id="tasks">
         <TaskRows project={project} service={service} />
       </SettingRows>
-    </ReadOnlySettings>
-  )
-}
-
-function YamlRow({ onOpen }: { onOpen: () => void }) {
-  const t = useT()
-  return (
-    <ReadOnlySettings value={false}>
-      <SettingRow label="YAML" hint={t("yaml.rowHint")}>
-        <SettingButton onClick={onOpen}>{t("yaml.open")}</SettingButton>
-      </SettingRow>
     </ReadOnlySettings>
   )
 }

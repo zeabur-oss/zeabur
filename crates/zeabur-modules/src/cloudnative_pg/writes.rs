@@ -10,6 +10,7 @@ use super::crd::{
     ObjectStoreSpec, PluginConfiguration, Resources, S3Credentials, ScheduledBackup,
     ScheduledBackupSpec, SecretKeySelector, SidecarConfiguration,
 };
+use crate::backups::Location;
 use crate::database_backups::{Names, Target};
 use crate::database_restore::Start;
 use crate::databases::Database;
@@ -40,6 +41,10 @@ pub fn object_store(name: &str, target: &Target, region: bool) -> ObjectStore {
         name: names.secret.clone(),
         key: key.to_owned(),
     };
+    let Location {
+        destination,
+        endpoint,
+    } = location(name, target);
     let compression = || {
         Some(Compression {
             compression: Some(COMPRESSION.to_owned()),
@@ -49,8 +54,8 @@ pub fn object_store(name: &str, target: &Target, region: bool) -> ObjectStore {
         &names.store,
         ObjectStoreSpec {
             configuration: Configuration {
-                destination_path: format!("s3://{}/{}", target.bucket.trim(), target.folder(name)),
-                endpoint_url: Some(target.endpoint.trim().to_owned()),
+                destination_path: destination,
+                endpoint_url: endpoint,
                 s3_credentials: Some(S3Credentials {
                     access_key_id: Some(key("ACCESS_KEY_ID")),
                     secret_access_key: Some(key("ACCESS_SECRET_KEY")),
@@ -70,9 +75,48 @@ pub fn object_store(name: &str, target: &Target, region: bool) -> ObjectStore {
     )
 }
 
-fn plugin() -> PluginConfiguration {
+fn location(name: &str, target: &Target) -> Location {
+    Location {
+        destination: format!("s3://{}/{}", target.bucket.trim(), target.folder(name)),
+        endpoint: Some(target.endpoint.trim().to_owned()),
+    }
+}
+
+/// The keys of [`location_parameters`], as the `ObjectStore` names them.
+const DESTINATION: &str = "destinationPath";
+const ENDPOINT: &str = "endpointURL";
+
+/// `location` as the plugin parameters of a `Backup`.
+///
+/// Neither CloudNativePG nor the plugin records where a backup went [cnpg-plugin-backup], and the
+/// `ObjectStore` says only where backups go now. CloudNativePG copies the parameters of a
+/// `ScheduledBackup` into each `Backup`.
+///
+/// [cnpg-plugin-backup]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.31.0/pkg/management/postgres/webserver/plugin_backup.go
+fn location_parameters(location: &Location) -> BTreeMap<String, String> {
+    let endpoint = location.endpoint.clone();
+    [
+        Some((DESTINATION.to_owned(), location.destination.clone())),
+        endpoint.map(|endpoint| (ENDPOINT.to_owned(), endpoint)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The location that `plugin` records ([`location_parameters`]).
+pub(super) fn recorded_location(plugin: &PluginConfiguration) -> Option<Location> {
+    let parameters = plugin.parameters.as_ref()?;
+    Some(Location {
+        destination: parameters.get(DESTINATION)?.clone(),
+        endpoint: parameters.get(ENDPOINT).cloned(),
+    })
+}
+
+fn plugin(location: Option<&Location>) -> PluginConfiguration {
     PluginConfiguration {
         name: PLUGIN.to_owned(),
+        parameters: location.map(location_parameters),
     }
 }
 
@@ -89,14 +133,14 @@ pub fn scheduled_backup(name: &str, target: &Target, suspend: bool) -> Scheduled
             suspend: suspend.then_some(true),
             backup_owner_reference: Some("self".to_owned()),
             method: Some("plugin".to_owned()),
-            plugin_configuration: Some(plugin()),
+            plugin_configuration: Some(plugin(Some(&location(name, target)))),
         },
     )
 }
 
-/// One backup of the cluster `cluster` now, named `name`.
+/// One backup of the cluster `cluster` now into `location`, named `name`.
 #[must_use]
-pub fn backup(cluster: &str, name: &str) -> Backup {
+pub fn backup(cluster: &str, name: &str, location: Option<&Location>) -> Backup {
     Backup::new(
         name,
         BackupSpec {
@@ -104,7 +148,7 @@ pub fn backup(cluster: &str, name: &str) -> Backup {
                 name: cluster.to_owned(),
             },
             method: Some("plugin".to_owned()),
-            plugin_configuration: Some(plugin()),
+            plugin_configuration: Some(plugin(location)),
         },
     )
 }
@@ -359,7 +403,17 @@ mod tests {
         assert_eq!(schedule["spec"]["schedule"], "0 0 3 * * *");
         assert_eq!(schedule["spec"]["method"], "plugin");
         assert!(schedule["spec"].get("suspend").is_none());
-        let now = to_value(backup("pg", "pg-20261022-080910")).unwrap();
+        let parameters = schedule["spec"]["pluginConfiguration"]["parameters"].clone();
+        assert_eq!(
+            parameters["destinationPath"],
+            to_value(object_store("pg", &target(), false)).unwrap()["spec"]["configuration"]["destinationPath"]
+        );
+        let now = to_value(backup(
+            "pg",
+            "pg-20261022-080910",
+            Some(&location("pg", &target())),
+        ))
+        .unwrap();
         assert_eq!(
             now,
             json!({
@@ -369,7 +423,7 @@ mod tests {
                 "spec": {
                     "cluster": {"name": "pg"},
                     "method": "plugin",
-                    "pluginConfiguration": {"name": PLUGIN},
+                    "pluginConfiguration": {"name": PLUGIN, "parameters": parameters},
                 },
             })
         );

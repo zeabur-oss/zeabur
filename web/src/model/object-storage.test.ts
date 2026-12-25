@@ -4,7 +4,6 @@ import {
   type AccessKey,
   bucketProblem,
   createKey,
-  createObjectStorage,
   keyGrants,
   keyProblem,
   keyStatements,
@@ -19,33 +18,13 @@ import { at, engineTemplates, origin } from "@/test/fixtures"
 type Made = { [key: string]: unknown }
 const isMade = (object: unknown): object is Made =>
   typeof object === "object" && object !== null && "kind" in object && "metadata" in object
-const made = (changes: ReturnType<typeof createObjectStorage>) =>
+const made = (changes: ReturnType<typeof createKey>) =>
   changes.flatMap((c) => (c.op === "create" && isMade(c.object) ? [c.object] : []))
 
 describe("object storage", () => {
-  test("a new store is the catalog's template, one IAM user with full access, and its buckets", () => {
-    const templates = engineTemplates()
-    const form = { ...newObjectStorage(templates), storageClass: "ssd", buckets: ["uploads"] }
-    const changes = createObjectStorage(form, templates)
-    expect(changes[0]).toMatchObject({
-      op: "template",
-      template: "seaweedfs",
-      inputs: { storeName: "files", storage: "10Gi", storageClass: "ssd" },
-    })
-    const objects = made(changes)
-    expect(
-      objects.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
-    ).toEqual([
-      "S3Identity/files-app",
-      "S3Credentials/files-app",
-      "S3Policy/files-app",
-      "S3PolicyBinding/files-app",
-      "Bucket/files-uploads",
-    ])
-    expect(at(objects[4], "spec")).toMatchObject({
-      name: "uploads",
-      seaweedRef: { name: "files" },
-    })
+  test("a new store starts with the disk of the catalog's template", () => {
+    expect(newObjectStorage(engineTemplates())).toMatchObject({ name: "files", storage: "10Gi" })
+    expect(newObjectStorage().storage).toBe("")
   })
 
   test("deleting goes through the buckets and IAM objects before the Seaweed", () => {

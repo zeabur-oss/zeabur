@@ -156,6 +156,9 @@ pub struct ScheduleStatus {
     /// When it last made a backup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_backup: Option<Time>,
+    /// When it last skipped the backup that was due.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_skipped: Option<Time>,
     /// Why Velero refused its spec.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_errors: Option<Vec<String>>,

@@ -70,3 +70,6 @@ export function durationOf(
   const n = Number(value)
   return n >= 60 && n % 60 === 0 ? minutes(n / 60) : seconds(n)
 }
+
+/** A Kubernetes size as people read it: `10Gi` is `10 GiB`. */
+export const readableSize = (size = "") => size.replace(/(\d)([KMGTPE]i)$/, "$1 $2B")

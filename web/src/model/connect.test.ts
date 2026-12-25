@@ -6,10 +6,12 @@ import {
   connected,
   databaseOfEnv,
   disconnectChange,
+  disconnectReader,
   disconnection,
   nameProblem,
   namesOf,
   pendingDatabase,
+  readersOf,
   suggestedName,
   variablesFor,
   type Target,
@@ -263,6 +265,75 @@ describe("connecting a database to a service", () => {
     expect(variablesFor(pg, web())).toEqual(variablesFor(postgres, web()))
     const mg = pendingDatabase({ ...newDatabase("mongodb", 1), name: "mongo" }, "shop")
     expect(variablesFor(mg, web())).toEqual(variablesFor(mongo, web()))
+  })
+})
+
+describe("which services use a database or store", () => {
+  const service = (env: Env[], more: Partial<Service> = {}) =>
+    ({ ...web(env), id: "Deployment/web", ...more }) as Service
+  const namesIn = (env: Env[], database: Parameters<typeof readersOf>[1] = postgres) =>
+    readersOf([service(env)], database).flatMap((r) => r.parts.flatMap((p) => p.names))
+
+  test("every variable that reads its Secret or its address, and nothing else", () => {
+    expect(
+      namesIn([
+        fromSecret("DATABASE_URL", "pg-main-app", "uri"),
+        literal("PGHOST_PORT", "pg-main-rw.shop.svc:5432"),
+        literal("JDBC", "jdbc:postgresql://pg-main-rw.shop.svc.cluster.local:5432/app"),
+        literal("SHORT", "postgres://app@pg-main-rw:5432/app"),
+        literal("COPY", "$(DATABASE_URL)?sslmode=disable"),
+        literal("OTHER_PORT", "pg-main-rw.shop.svc:54321"),
+        literal("OTHER_PROJECT", "pg-main-rw.lab.svc:5432"),
+        literal("OTHER_NAME", "old-pg-main-rw.shop.svc:5432"),
+        fromSecret("TOKEN", "github", "token"),
+      ]),
+    ).toEqual(["DATABASE_URL", "PGHOST_PORT", "JDBC", "SHORT", "COPY"])
+  })
+
+  test("a service that reads neither does not use it", () => {
+    expect(readersOf([service([literal("PORT", "8080")])], postgres)).toEqual([])
+  })
+
+  test("the region and bucket beside an S3 key go with it, others stay", () => {
+    const store = pendingObjectStorage(newObjectStorage(), "shop")
+    expect(
+      namesIn(
+        [
+          literal("S3_ENDPOINT", "http://files-s3.shop.svc:8333"),
+          fromSecret("S3_ACCESS_KEY_ID", "files-app", "accessKey"),
+          fromSecret("S3_SECRET_ACCESS_KEY", "files-app", "secretKey"),
+          literal("S3_REGION", "us-east-1"),
+          literal("S3_BUCKET", "uploads"),
+          literal("BACKUP_S3_BUCKET", "elsewhere"),
+        ],
+        store,
+      ),
+    ).toEqual(["S3_ENDPOINT", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_REGION", "S3_BUCKET"])
+  })
+
+  test("the password that another database's address shares stays with that one", () => {
+    const restored = {
+      ...postgres,
+      name: "pg-restored",
+      connection: { ...postgres.connection, host: "pg-restored-rw.shop.svc" },
+    } as Database
+    const env = [
+      fromSecret("PGPASSWORD", "pg-main-app", "password"),
+      literal("DATABASE_URL", "postgresql://app:$(PGPASSWORD)@pg-restored-rw.shop.svc:5432/app"),
+    ]
+    expect(readersOf([service(env)], postgres, [restored])).toEqual([])
+    const [reader] = readersOf([service(env)], restored, [postgres])
+    expect(reader?.parts[0]?.names).toEqual(["PGPASSWORD", "DATABASE_URL"])
+  })
+
+  test("disconnecting removes those variables and leaves the rest", () => {
+    const [reader] = readersOf(
+      [service([fromSecret("DATABASE_URL", "pg-main-app", "uri"), literal("PORT", "8080")])],
+      postgres,
+    )
+    expect(reader && JSON.stringify(disconnectReader(reader))).toContain(
+      '[{"op":"remove","name":"DATABASE_URL"}]',
+    )
   })
 })
 

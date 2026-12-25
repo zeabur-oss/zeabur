@@ -109,6 +109,14 @@ jobs:
           rust-cache: true
       - name: Test the demo server in a browser
         run: nix develop -c scripts/ci/demo.sh
+      - name: Keep the traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-test-results
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
 
   # desktop/, its own Cargo workspace, with the main workspace's rules (scripts/check-desktop.sh).
   desktop:

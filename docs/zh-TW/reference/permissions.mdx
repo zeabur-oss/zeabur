@@ -58,7 +58,7 @@ Chart 本身不綁定任何人。管理員在 Zeabur 開源版邀請或變更成
 | 物件 | 範圍與內容 |
 |---|---|
 | `ClusterRoleBinding zeabur-member-<username>` | 綁定 `zeabur-member` 給 `zeabur:<username>` |
-| 各專案中的 `RoleBinding zeabur-member-<username>` | 綁定該專案的 developer 或 viewer 角色給同一位使用者 |
+| 各專案中的 `RoleBinding zeabur-member-<username>:<role>` | 綁定該專案的 developer 或 viewer 角色給同一位使用者 |
 | 建置用 registry 的 Namespace（預設 `zot`）中的 `RoleBinding zeabur-registry-zeabur-member-<username>` | 這位使用者至少在一個專案是開發者時，綁定 `zeabur-registry-client` 給他 |
 
 這些 binding 帶 `zeabur.com/member: <username>` 和 `app.kubernetes.io/managed-by: zeabur` 標籤。用 `helm uninstall` 移除時要自己刪，見[移除後的權限](../leave/uninstall.mdx#成員權限與准入政策)。
@@ -106,7 +106,7 @@ zeabur.com/icon
 | 物件 | 範圍與內容 |
 |---|---|
 | `ClusterRoleBinding zeabur-api-token-<name>` | 綁定 `zeabur-member` 給該 ServiceAccount |
-| 各專案中的 `RoleBinding zeabur-api-token-<name>` | 綁定該專案的 developer 或 viewer 角色給同一個 ServiceAccount |
+| 各專案中的 `RoleBinding zeabur-api-token-<name>:<role>` | 綁定該專案的 developer 或 viewer 角色給同一個 ServiceAccount |
 | 建置用 registry 的 Namespace 中的 `RoleBinding zeabur-registry-zeabur-api-token-<name>` | 權杖至少在一個專案是開發者時，綁定 `zeabur-registry-client` 給同一個 ServiceAccount |
 
 這些 binding 和 ServiceAccount 都帶有 `zeabur.com/api-token: <name>` 和 `app.kubernetes.io/managed-by: zeabur` 標籤。

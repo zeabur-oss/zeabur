@@ -28,11 +28,12 @@ use utoipa::ToSchema;
 )]
 use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::Conventions;
+pub(crate) use zeabur_model::adapters::images::tag;
 use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
+use crate::backups::{Findings, Location, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::database_standing::{Abilities, Standing};
 use crate::{Module, Read};
 
@@ -409,6 +410,17 @@ pub struct Store {
     pub in_use: bool,
 }
 
+impl Store {
+    /// Where the backups go; none when that did not read.
+    #[must_use]
+    pub fn location(&self) -> Option<Location> {
+        Some(Location {
+            destination: self.destination.clone()?,
+            endpoint: self.endpoint.clone(),
+        })
+    }
+}
+
 /// A database's backups.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -480,6 +492,8 @@ pub struct RecoveryWindow {
     pub lag_seconds: u64,
     /// When archiving began to fail: the newest time is counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
+    /// Nothing records where the newest backup is, so these may be times of another location.
+    pub location_unknown: bool,
 }
 
 /// How far a restore into a new database is.
@@ -493,6 +507,8 @@ pub enum RestoreStage {
     Restored,
     /// The restore or the new database failed.
     Failed,
+    /// The database runs, and nothing says whether the data is in it.
+    Unknown,
 }
 
 /// Whether a MongoDB 8 has the per-thread caches it needs to start on Linux 6.19 and later.
@@ -826,6 +842,8 @@ pub(crate) fn job_runs(
                     .and_then(|c| c.message.clone())
                     .filter(|m| !m.is_empty()),
                 restore_from: finished.map(|t| t.to_string()),
+                location: None,
+                location_unknown: false,
                 finished_at: finished,
                 object: None,
             }
@@ -871,13 +889,6 @@ pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
         }
     }
     value
-}
-
-/// The tag of an image reference, before any digest.
-pub(crate) fn tag(image: &str) -> Option<&str> {
-    let named = image.split('@').next()?;
-    let last = named.rsplit('/').next()?;
-    last.split_once(':').map(|(_, tag)| tag)
 }
 
 /// Serializes a [`State`] as its [`ServiceStatus`].

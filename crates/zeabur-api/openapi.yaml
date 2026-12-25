@@ -4092,8 +4092,8 @@ paths:
       tags:
       - projects
       summary: |-
-        Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
-        with `replace`.
+        Copies one object inside its bucket. An object that has the key `to` is a `409`
+        (`files.exists`), or is replaced with `replace`.
       operationId: copyBucketObject
       parameters:
       - name: project
@@ -4245,7 +4245,8 @@ paths:
       - projects
       summary: |-
         Moves or renames one object: copies it to the new key, then deletes the old one. An object that
-        has the key `to` is a `409`, or is replaced with `replace`.
+        has the key `to` is a `409` (`files.exists`), or is replaced with `replace`. One that changes
+        during the move stays, and is a `409` (`files.changed`).
       description: It answers when both are done.
       operationId: moveBucketObject
       parameters:
@@ -4344,6 +4345,12 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
+        required: false
+        schema:
+          type: boolean
       responses:
         "200":
           description: The object's bytes
@@ -4368,8 +4375,9 @@ paths:
       tags:
       - projects
       summary: |-
-        Uploads an object, replacing one with its key. An object larger than [`PART`] bytes goes to
-        the gateway in parts.
+        Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
+        `replace=true`.
+      description: An object larger than [`PART`] bytes goes to the gateway in parts.
       operationId: uploadBucketObject
       parameters:
       - name: project
@@ -4411,6 +4419,12 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
+        required: false
+        schema:
+          type: boolean
       requestBody:
         content:
           application/octet-stream:
@@ -4435,6 +4449,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
           content:
             application/problem+json:
               schema:
@@ -4489,6 +4508,12 @@ paths:
       - name: inline
         in: query
         description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
         required: false
         schema:
           type: boolean
@@ -4559,6 +4584,12 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
+        required: false
+        schema:
+          type: boolean
       responses:
         "200":
           content:
@@ -4622,6 +4653,12 @@ paths:
       - name: inline
         in: query
         description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
         required: false
         schema:
           type: boolean
@@ -4694,6 +4731,12 @@ paths:
       - name: inline
         in: query
         description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
         required: false
         schema:
           type: boolean
@@ -5517,7 +5560,9 @@ paths:
     delete:
       tags:
       - pods
-      summary: Deletes a file, or a folder with everything in it.
+      summary: >-
+        Deletes a file, or a folder with everything in it. One that is already gone
+        counts as deleted.
       operationId: deleteFile
       parameters:
       - name: project
@@ -7183,8 +7228,8 @@ paths:
       - projects
       summary: |-
         The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-        a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-        labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+        a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
+        claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
       operationId: planVolumeBackups
       parameters:
       - name: project
@@ -7292,8 +7337,8 @@ paths:
       - projects
       summary: |-
         The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-        claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
-        which notes the replicas to start it again with. Nothing is written.
+        claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
+        Nothing is written.
       operationId: planVolumeRestore
       parameters:
       - name: project
@@ -7326,6 +7371,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/volumes/{claim}/users":
+    get:
+      tags:
+      - projects
+      summary: >-
+        What uses `claim`, read as the person. It can be restored into only when
+        nothing does.
+      operationId: getVolumeUsers
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: claim
+        in: path
+        description: The claim
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimUsers"
+        "403":
           content:
             application/problem+json:
               schema:
@@ -8451,6 +8528,20 @@ components:
       - database
       - volume
       - project
+    BackupLocation:
+      type: object
+      description: Where a backup is stored.
+      required:
+      - destination
+      properties:
+        destination:
+          type: string
+          description: The bucket and folder, such as `s3://backups/shop`.
+        endpoint:
+          type:
+          - string
+          - "null"
+          description: The S3 endpoint; absent for the default one of the provider.
     BackupOutcome:
       type: string
       description: How a backup run went.
@@ -8557,6 +8648,18 @@ components:
           - "null"
           format: date-time
           description: When it finished.
+        location:
+          oneOf:
+          - $ref: "#/components/schemas/BackupLocation"
+            description: |-
+              Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
+              not where the database keeps its backups now. Absent when it is not recorded.
+          - type: "null"
+        locationUnknown:
+          type: boolean
+          description: |-
+            It finished, and nothing records where it is. A restore finds it only when the database
+            still keeps its backups there.
         message:
           type:
           - string
@@ -8790,6 +8893,16 @@ components:
         health:
           $ref: "#/components/schemas/Health"
           description: How it shows.
+        reason:
+          type:
+          - string
+          - "null"
+          description: Velero's own words, for `scheduleRefused`.
+        schedule:
+          type:
+          - string
+          - "null"
+          description: The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
         since:
           type:
           - string
@@ -8797,7 +8910,8 @@ components:
           format: date-time
           description: |-
             For `failed` and `locationUnavailable`: when the first backup of the current run of
-            failures started. Absent when none has failed yet.
+            failures started. Absent when none has failed yet. For `missed`: the first time without a
+            backup.
         state:
           $ref: "#/components/schemas/VerdictState"
           description: The state.
@@ -10817,6 +10931,42 @@ components:
           Create a service that runs a container image: its Deployment, and the Secrets, claims,
           Service and Ingress the change asks for (see the `image_service` module).
       - allOf:
+        - $ref: "#/components/schemas/ComposeChange"
+          description: |-
+            Create the services of a Docker Compose file. The API opens it into a
+            [`Change::CreateImageService`] for each image, and a [`Change::Template`] or a
+            [`Change::CreateObjectStorage`] for each service an operator makes in place of its image.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - compose
+        description: |-
+          Create the services of a Docker Compose file. The API opens it into a
+          [`Change::CreateImageService`] for each image, and a [`Change::Template`] or a
+          [`Change::CreateObjectStorage`] for each service an operator makes in place of its image.
+      - allOf:
+        - $ref: "#/components/schemas/NewObjectStorage"
+          description: |-
+            Create object storage from Zeabur Catalog's `seaweedfs` template, with one IAM user for
+            services and its buckets. The API opens it into a [`Change::Template`] and the `create` of
+            each of the other objects.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - createObjectStorage
+        description: |-
+          Create object storage from Zeabur Catalog's `seaweedfs` template, with one IAM user for
+          services and its buckets. The API opens it into a [`Change::Template`] and the `create` of
+          each of the other objects.
+      - allOf:
         - $ref: "#/components/schemas/CopyS3KeysChange"
           description: |-
             Create a Secret with the keys of an S3 destination from the cluster's list, or set them
@@ -11420,6 +11570,44 @@ components:
           - string
           - "null"
           description: Its PersistentVolume (`spec.volumeName`), once bound.
+    ClaimUser:
+      type: object
+      description: A workload that uses a claim, or a pod of no workload.
+      required:
+      - kind
+      - name
+      properties:
+        kind:
+          type: string
+          description: The kind of the workload, or `Pod`.
+        name:
+          type: string
+          description: Its name.
+        replicas:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "The replicas it is set to run: 0 while its last pods end. Absent for a kind that has none."
+    ClaimUsers:
+      type: object
+      description: What uses a claim.
+      required:
+      - items
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: "What could not be read: with one, `items` may miss a user."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimUser"
+          description: >-
+            The workloads and pods that use the claim, or that can start using it on their
+            own.
     Classification:
       type: object
       description: Where a workload is listed.
@@ -12339,10 +12527,8 @@ components:
         problems:
           type: array
           items:
-            type: string
-          description: |-
-            How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
-            is here.
+            $ref: "#/components/schemas/ReleaseProblem"
+          description: What is wrong with the values. `apply` refuses while one is here.
         release:
           type: string
           description: The release, the key in `values.<component>.releases`.
@@ -12633,6 +12819,35 @@ components:
             enum:
             - restarts
       description: What to know before installing.
+    ComposeChange:
+      type: object
+      description: A [`crate::Change::Compose`].
+      required:
+      - yaml
+      properties:
+        envFiles:
+          type: object
+          description: The files `env_file` names, and `.env`, as in [`ComposeRequest::env_files`].
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        managed:
+          type: array
+          items:
+            type: string
+          description: The services an operator makes in place of their image, by Kubernetes name.
+          uniqueItems: true
+        published:
+          type: object
+          description: The public hostname of each service that gets one, by Kubernetes name.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        yaml:
+          type: string
+          description: The Compose file, YAML.
     ComposeRequest:
       type: object
       description: A Compose file to convert.
@@ -12698,6 +12913,13 @@ components:
           - string
           - "null"
           description: The image; absent when the service only has `build:`, which is then not made.
+        managed:
+          oneOf:
+          - $ref: "#/components/schemas/ManagedService"
+            description: >-
+              What its operator makes in place of the image; absent when Zeabur has no
+              template for it.
+          - type: "null"
         name:
           type: string
           description: Its Kubernetes name, a DNS label.
@@ -12707,7 +12929,9 @@ components:
             type: integer
             format: int32
             minimum: 0
-          description: The TCP ports it listens on (`ports` targets, then `expose`), without repeats.
+          description: |-
+            The TCP ports it listens on (`ports` targets, then `expose`), without repeats. A database
+            image whose service names none has its usual port.
         published:
           type: boolean
           description: "Compose publishes one of its ports on the host: the service may want a public domain."
@@ -13406,6 +13630,7 @@ components:
       enum:
       - claimDeleted
       - emptyDir
+      - container
       - claimsOfStatefulSet
     DataStore:
       type: string
@@ -13713,6 +13938,11 @@ components:
           description: |-
             Any time from this one to `restorable_to` can be restored; absent when only the times of
             backups can.
+        anyTimeLocationUnknown:
+          type: boolean
+          description: |-
+            Nothing records where the backups that these times need are. A restore finds them only when
+            the database still keeps its backups there.
         errors:
           type: array
           items:
@@ -14056,6 +14286,7 @@ components:
       - restoring
       - restored
       - failed
+      - unknown
     DatabaseRestored:
       type: object
       description: |-
@@ -16060,24 +16291,6 @@ components:
           values:
             oneOf:
             - $ref: "#/components/schemas/ReadinessValues"
-              description: What the plan sets.
-            - type: "null"
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The container's workload.
-      - type: object
-        description: Mount a new disk in a container.
-        required:
-        - workload
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - addVolume
-          values:
-            oneOf:
-            - $ref: "#/components/schemas/VolumeValues"
               description: What the plan sets.
             - type: "null"
           workload:
@@ -18539,6 +18752,32 @@ components:
       description: >-
         Why stopping or removing a node may hurt. The plan shows each one; apply goes
         on anyway.
+    ManagedService:
+      type: object
+      description: What an operator makes in place of a service's image.
+      required:
+      - port
+      - members
+      - storage
+      properties:
+        members:
+          type: integer
+          format: int32
+          description: How many members it has.
+          minimum: 0
+        port:
+          type: integer
+          format: int32
+          description: The port services reach it on.
+          minimum: 0
+        storage:
+          type: string
+          description: The disk of each member, a Kubernetes quantity.
+        version:
+          type:
+          - string
+          - "null"
+          description: The version it runs, when that is not the image's.
     ManagerTool:
       type: string
       description: The tool behind a field manager, by its name.
@@ -18688,6 +18927,28 @@ components:
           username:
             type: string
             description: The member.
+      - type: object
+        description: Change a member's role in one project. Their other projects stay as they are.
+        required:
+        - username
+        - project
+        - op
+        properties:
+          op:
+            type: string
+            enum:
+            - project
+          project:
+            type: string
+            description: The project (its namespace).
+          role:
+            oneOf:
+            - $ref: "#/components/schemas/ProjectRole"
+              description: The role there; left out, the member loses the project.
+            - type: "null"
+          username:
+            type: string
+            description: The member, not an admin.
       - type: object
         description: |-
           Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked
@@ -19451,6 +19712,29 @@ components:
         bucket:
           type: string
           description: The bucket's S3 name.
+    NewObjectStorage:
+      type: object
+      description: A [`Change::CreateObjectStorage`].
+      required:
+      - name
+      - storage
+      properties:
+        buckets:
+          type: array
+          items:
+            type: string
+          description: The S3 names of its buckets.
+        name:
+          type: string
+          description: The store's name.
+        storage:
+          type: string
+          description: The disk its files are on, a Kubernetes quantity such as `10Gi`.
+        storageClass:
+          type:
+          - string
+          - "null"
+          description: The `StorageClass` of its disks; the cluster's default when left out.
     NodeAction:
       type: string
       description: What a plan changes on a node.
@@ -23318,6 +23602,9 @@ components:
         namespace:
           type: string
           description: The project's Namespace.
+        projectBackupUnknown:
+          type: boolean
+          description: "Whether a cluster backup holds the project is not known: one could not be read."
         services:
           type: array
           items:
@@ -24572,6 +24859,24 @@ components:
             The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
             form sets to the same value. A key indexes a list where the value there is one.
           minItems: 1
+    ReleaseProblem:
+      type: object
+      description: Why `apply` refuses a value of a release.
+      required:
+      - at
+      - detail
+      properties:
+        at:
+          type: string
+          description: The dotted path of the value; empty for the values as a whole.
+        detail:
+          type: string
+          description: "`<path>: <what is wrong>`, in English."
+        summary:
+          oneOf:
+          - $ref: "#/components/schemas/Message"
+            description: What is wrong, for a client to word. The refusals of a schema have none.
+          - type: "null"
     ReleaseRef:
       type: object
       description: A release, as an entry names it.
@@ -25226,19 +25531,21 @@ components:
             - newClaim
       - type: object
         description: |-
-          The claim itself. `workload` mounts it: it stops while the restore runs, and the files
-          the snapshot does not have are deleted.
+          The claim itself, which nothing may use ([`ClaimUsers`]). The files the snapshot does not
+          have are deleted.
         required:
-        - workload
         - type
         properties:
+          replicas:
+            type:
+            - integer
+            - "null"
+            format: int32
+            description: The replicas to start the claim's service again with. The `Restore` notes them.
           type:
             type: string
             enum:
             - claim
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The workload that mounts the claim.
       description: Where a restore writes the files.
     ResumedObject:
       type: object
@@ -26384,6 +26691,7 @@ components:
       - buckets
       - object
       - pods
+      - claims
       properties:
         accessKey:
           oneOf:
@@ -26395,6 +26703,13 @@ components:
           items:
             $ref: "#/components/schemas/SeaweedBucket"
           description: Its buckets, by name.
+        claims:
+          type: array
+          items:
+            type: string
+          description: |-
+            The `PersistentVolumeClaims` of its volume servers, which hold the files, by name; empty
+            when they cannot be read.
         conditions:
           type: array
           items:
@@ -29776,6 +30091,7 @@ components:
       - excluded
       - fsBackup
       - validationErrors
+      - timing
       - zeabur
       - object
       properties:
@@ -29822,7 +30138,7 @@ components:
           - string
           - "null"
           format: date-time
-          description: When its newest backup that left a copy in the store finished.
+          description: When its newest backup that left nothing out finished.
         location:
           type:
           - string
@@ -29852,6 +30168,9 @@ components:
         paused:
           type: boolean
           description: No backups run while paused.
+        timing:
+          $ref: "#/components/schemas/VeleroScheduleTiming"
+          description: Whether it makes its backups at its times.
         ttl:
           type:
           - string
@@ -29861,10 +30180,45 @@ components:
           type: array
           items:
             type: string
-          description: Why Velero refused it (`status.validationErrors`).
+          description: Why Velero refused it (`status.validationErrors`). It then makes no backups.
         zeabur:
           type: boolean
           description: It is the schedule Zeabur sets up ([`SCHEDULE`]).
+    VeleroScheduleTiming:
+      oneOf:
+      - type: object
+        description: It missed at most one time.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - onTime
+      - type: object
+        description: It made no backup at two of its times or more.
+        required:
+        - since
+        - type
+        properties:
+          since:
+            type: string
+            format: date-time
+            description: The first of them.
+          type:
+            type: string
+            enum:
+            - missed
+      - type: object
+        description: Zeabur does not work out its times.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - unknown
+      description: Whether an active schedule makes its backups at its times.
     VerdictState:
       type: string
       description: The cluster's backups in one state. An open set.
@@ -29875,6 +30229,8 @@ components:
       - locationUnavailable
       - noSchedule
       - paused
+      - scheduleRefused
+      - missed
       - waiting
       - failed
       - running
@@ -29951,14 +30307,8 @@ components:
           - string
           - "null"
           description: |-
-            What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy` when the
-            person could read it, else the `StorageClass`'s `reclaimPolicy` (`Delete` when it sets
-            none); absent when neither could be read.
-        storageClass:
-          type:
-          - string
-          - "null"
-          description: Its `StorageClass`; absent when it names none and no default is known.
+            What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy`; absent
+            when the person could not read it.
         volume:
           type:
           - string
@@ -30160,23 +30510,6 @@ components:
           description: |-
             Every claim the store has values for, by claim. Not read: `404` when there is no store, a
             refusal, else that it did not answer.
-    VolumeValues:
-      type: object
-      description: A new disk mounted at a directory.
-      required:
-      - container
-      - mountPath
-      - size
-      properties:
-        container:
-          type: string
-          description: The container.
-        mountPath:
-          type: string
-          description: Where the container sees the disk.
-        size:
-          type: string
-          description: The disk's size, a Kubernetes quantity.
     WaitFor:
       type: object
       description: Hosts an init container waits for, with the image that waits.

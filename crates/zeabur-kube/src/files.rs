@@ -29,7 +29,7 @@ use futures_util::{Stream, StreamExt as _};
 use tar::{EntryType, Header};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
 
-use crate::port::{Cluster, ClusterError, ExecStream, ExitStatus};
+use crate::port::{Cluster, ClusterError, ExecStream, ExitStatus, MAX_ERROR, read_error};
 
 /// The longest path accepted, as Linux's `PATH_MAX`.
 const MAX_PATH: usize = 4096;
@@ -43,8 +43,6 @@ const STAT_BATCH_BYTES: usize = 24 * 1024;
 const STAT_BATCH: usize = 200;
 /// The `stat` calls of one listing at once.
 const STAT_CONCURRENCY: usize = 4;
-/// What is kept of standard error, for the message.
-const MAX_ERROR: usize = 4096;
 const BLOCK: usize = 512;
 /// The most of a search's paths read.
 const MAX_SEARCH_OUTPUT: usize = 1024 * 1024;
@@ -303,6 +301,14 @@ pub enum FileError {
     /// The command still runs after the time Zeabur waits for it.
     #[error("still running after {} seconds", .0.as_secs())]
     TooLong(Duration),
+    /// A replacement did not end, and `at` may hold files that belong elsewhere.
+    #[error("{error}")]
+    Left {
+        /// Why it did not end.
+        error: Box<Self>,
+        /// Where to look for them.
+        at: Vec<FilePath>,
+    },
     /// The stream did not carry what the command writes.
     #[error("unexpected output: {0}")]
     Protocol(String),
@@ -438,6 +444,25 @@ pub fn stat_command(paths: &[FilePath], follow: bool) -> Vec<String> {
 #[must_use]
 pub fn resolve_command(path: &FilePath) -> Vec<String> {
     argv(&["readlink", "-f", "--", path.as_str()])
+}
+
+/// Each of `paths` that exists, up to a NUL, then the path with every link resolved, on a line.
+#[must_use]
+pub fn real_paths_command(paths: &[FilePath]) -> Vec<String> {
+    let mut command = argv(&["find"]);
+    command.extend(paths.iter().map(|p| p.as_str().to_owned()));
+    command.extend(argv(&[
+        "-maxdepth",
+        "0",
+        "-print0",
+        "-exec",
+        "readlink",
+        "-f",
+        "--",
+        "{}",
+        ";",
+    ]));
+    command
 }
 
 /// The folder a command starts in, links resolved: the program's own, from the image or the
@@ -590,6 +615,49 @@ fn parse_stat_line<'a>(input: &'a [u8], path: &[u8]) -> Option<(Stat, &'a [u8])>
         },
         input,
     ))
+}
+
+/// Reads what [`real_paths_command`] printed for `paths`: the real path of each, `None` for one it
+/// printed none for.
+///
+/// A path can hold a line break. So what is before each NUL must end with one of `paths`, in their
+/// order, and only one may fit; `None` for any other output.
+#[must_use]
+pub fn parse_real_paths(output: &[u8], paths: &[FilePath]) -> Option<Vec<Option<FilePath>>> {
+    let mut parts = std::str::from_utf8(output).ok()?.split('\0');
+    let last = parts.next_back()?;
+    let mut real = vec![None; paths.len()];
+    // The path the next line belongs to.
+    let mut printed = None;
+    for part in parts {
+        let next = printed.map_or(0, |at: usize| at + 1);
+        let mut fits = paths
+            .iter()
+            .enumerate()
+            .skip(next)
+            .filter_map(|(at, path)| {
+                let line = part.strip_suffix(path.as_str())?;
+                (line.is_empty() || line.ends_with('\n')).then_some((at, line))
+            });
+        let (at, line) = fits.next()?;
+        if fits.any(|(_, other)| other != line) {
+            return None;
+        }
+        keep_line(&mut real, printed, line)?;
+        printed = Some(at);
+    }
+    keep_line(&mut real, printed, last)?;
+    Some(real)
+}
+
+/// Keeps `line`, empty or a path and a line break, as the real path of `printed`; `None` when it is
+/// neither.
+fn keep_line(real: &mut [Option<FilePath>], printed: Option<usize>, line: &str) -> Option<()> {
+    if !line.is_empty() {
+        let path = FilePath::parse(line.strip_suffix('\n')?)?;
+        *real.get_mut(printed?)? = Some(path);
+    }
+    Some(())
 }
 
 fn token(input: &[u8]) -> Option<(&str, &[u8])> {
@@ -749,30 +817,38 @@ struct Output {
     cut: bool,
 }
 
-async fn read_capped(
-    reader: &mut (impl AsyncRead + Unpin + ?Sized),
+/// Standard output was longer than asked for.
+struct Cut;
+
+/// Reads standard output into `out` and returns what is kept of standard error. Once the output is
+/// cut, nobody reads the rest of it, so the end of standard error may never come.
+async fn read_both(
+    out: &mut Vec<u8>,
+    output: impl AsyncRead + Unpin,
+    error: impl AsyncRead + Unpin,
     cap: usize,
-) -> (Vec<u8>, bool) {
-    let mut out = Vec::new();
-    let cut = read_into(&mut out, reader, cap).await;
-    (out, cut)
+) -> Result<Vec<u8>, Cut> {
+    let ((), stderr) = tokio::try_join!(read_into(out, output, cap), async {
+        Ok(read_error(error).await)
+    })?;
+    Ok(stderr)
 }
 
-/// Reads up to `cap` bytes into `out`; whether there were more.
+/// Reads up to `cap` bytes into `out`.
 async fn read_into(
     out: &mut Vec<u8>,
-    reader: &mut (impl AsyncRead + Unpin + ?Sized),
+    mut reader: impl AsyncRead + Unpin,
     cap: usize,
-) -> bool {
+) -> Result<(), Cut> {
     let mut buffer = vec![0_u8; 16 * 1024];
     loop {
         match reader.read(&mut buffer).await {
-            Ok(0) | Err(_) => return false,
+            Ok(0) | Err(_) => return Ok(()),
             Ok(n) => {
                 out.extend_from_slice(buffer.get(..n).unwrap_or_default());
                 if out.len() > cap {
                     out.truncate(cap);
-                    return true;
+                    return Err(Cut);
                 }
             }
         }
@@ -797,23 +873,20 @@ fn not_found(command: &[String]) -> FileError {
 async fn run(target: Target<'_>, command: &[String], cap: usize) -> Result<Output, FileError> {
     let ExecStream {
         input,
-        mut output,
-        mut error,
+        output,
+        error,
         exit,
     } = open(target, command).await?;
     drop(input);
-    let ((stdout, cut), (stderr, _)) = tokio::join!(
-        read_capped(&mut output, cap),
-        read_capped(&mut error, MAX_ERROR)
-    );
-    if cut {
+    let mut stdout = Vec::new();
+    let Ok(stderr) = read_both(&mut stdout, output, error, cap).await else {
         return Ok(Output {
             status: ExitStatus::Exited(0),
             stdout,
             stderr: String::new(),
-            cut,
+            cut: true,
         });
-    }
+    };
     let status = exit.await;
     if status == ExitStatus::CommandNotFound {
         return Err(not_found(command));
@@ -822,7 +895,7 @@ async fn run(target: Target<'_>, command: &[String], cap: usize) -> Result<Outpu
         status,
         stdout,
         stderr: error_text(&stderr),
-        cut,
+        cut: false,
     })
 }
 
@@ -876,7 +949,8 @@ pub async fn list(
     if let Some(filter) = filter.map(str::to_lowercase).filter(|f| !f.is_empty()) {
         names.retain(|name| name.to_lowercase().contains(&filter));
     }
-    names.sort_by(|a, b| by_name(a, b));
+    // The order of `by_name`, with each name made lower case once: a folder can hold very many.
+    names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
     let total = names.len();
     names.truncate(limit);
     let paths: Vec<FilePath> = names.iter().filter_map(|n| folder.join(n)).collect();
@@ -964,21 +1038,16 @@ pub async fn search(
     let command = search_command(folder, text);
     let ExecStream {
         input,
-        mut output,
-        mut error,
+        output,
+        error,
         exit,
     } = open(target, &command).await?;
     drop(input);
     let mut found = Vec::new();
-    let reading = async {
-        tokio::join!(
-            read_into(&mut found, &mut output, MAX_SEARCH_OUTPUT),
-            read_capped(&mut error, MAX_ERROR)
-        )
-    };
-    let finished = tokio::time::timeout(SEARCH_TIME, reading).await.ok();
-    let cut = finished.as_ref().is_none_or(|(cut, _)| *cut);
-    if let Some((false, (stderr, _))) = finished {
+    let reading = read_both(&mut found, output, error, MAX_SEARCH_OUTPUT);
+    let finished = tokio::time::timeout(SEARCH_TIME, reading).await;
+    let cut = !matches!(finished, Ok(Ok(_)));
+    if let Ok(Ok(stderr)) = finished {
         // `find` exits 1 when it may not enter a folder; the rest is still found.
         match exit.await {
             ExitStatus::CommandNotFound => return Err(not_found(&command)),
@@ -1103,11 +1172,35 @@ pub async fn resolve(target: Target<'_>, path: &FilePath) -> Result<FilePath, Fi
             | FileError::NotAFile(_)
             | FileError::TooLarge { .. }
             | FileError::TooLong(_)
+            | FileError::Left { .. }
             | FileError::Protocol(_) => e,
         })?;
     let text = String::from_utf8_lossy(&output);
     let text = text.strip_suffix('\n').unwrap_or(&text);
     FilePath::parse(text).ok_or_else(|| FileError::Protocol(format!("readlink printed {text:?}")))
+}
+
+/// Each of `paths` with every link in it resolved, by one command; `None` for one that does not
+/// exist or that the container's user may not reach.
+///
+/// # Errors
+///
+/// [`FileError::CommandNotFound`] without `find`, [`FileError::Protocol`] when its output does not
+/// read, or when the command fails.
+pub async fn real_paths(
+    target: Target<'_>,
+    paths: &[FilePath],
+) -> Result<Vec<Option<FilePath>>, FileError> {
+    let cap = paths.len() * 2 * (MAX_PATH + 1);
+    // `find` exits with 1 when one of the paths does not exist, and prints the others.
+    let output = run(target, &real_paths_command(paths), cap).await?;
+    if let ExitStatus::Failed(message) = output.status {
+        return Err(FileError::failed(message));
+    }
+    let real = parse_real_paths(&output.stdout, paths).filter(|_| !output.cut);
+    real.ok_or_else(|| {
+        FileError::Protocol("where the paths and the mounts really are does not read".to_owned())
+    })
 }
 
 /// The folder the container's program starts in.
@@ -1155,16 +1248,17 @@ pub async fn download(
     let ExecStream {
         input,
         mut output,
-        mut error,
+        error,
         exit,
     } = open(target, &command).await?;
     drop(input);
+    let errors = tokio::spawn(read_error(error));
     let header = first_entry(&mut output).await;
     let (flag, size) = match header {
         Ok(found) => found,
         Err(protocol) => {
             // An archive that never started: the command failed or is missing.
-            let (stderr, _) = read_capped(&mut error, MAX_ERROR).await;
+            let stderr = errors.await.unwrap_or_default();
             return Err(match exit.await {
                 ExitStatus::CommandNotFound => not_found(&command),
                 ExitStatus::Exited(0) => protocol,
@@ -1183,11 +1277,6 @@ pub async fn download(
     if size > limit {
         return Err(FileError::TooLarge { size, limit });
     }
-    tokio::spawn(async move {
-        let mut sink = tokio::io::sink();
-        // Standard error must be read for output to keep flowing; its words are not needed.
-        let _copied = tokio::io::copy(&mut error, &mut sink).await;
-    });
     let state = (output, size, Some(exit));
     let body = futures_util::stream::unfold(state, |(mut output, left, exit)| async move {
         if left == 0 {
@@ -1231,11 +1320,11 @@ pub async fn archive(
     let ExecStream {
         input,
         output,
-        mut error,
+        error,
         exit,
     } = open(target, &command).await?;
     drop(input);
-    let errors = tokio::spawn(async move { read_capped(&mut error, MAX_ERROR).await.0 });
+    let errors = tokio::spawn(read_error(error));
     let state = Some((output, errors, exit, 0_u64));
     Ok(Box::pin(futures_util::stream::unfold(
         state,
@@ -1299,9 +1388,9 @@ pub async fn upload<E: std::fmt::Display + Send>(
     let command = unpack_command(folder);
     let ExecStream {
         mut input,
-        mut output,
-        mut error,
-        exit,
+        output,
+        error,
+        mut exit,
     } = open(target, &command).await?;
     let modified = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1339,13 +1428,18 @@ pub async fn upload<E: std::fmt::Display + Send>(
         drop(input);
         Ok(())
     };
-    let (written, _, (stderr, _)) = tokio::join!(
-        write,
-        read_capped(&mut output, MAX_ERROR),
-        read_capped(&mut error, MAX_ERROR)
-    );
+    let sending = async {
+        tokio::select! {
+            biased;
+            written = write => (exit.await, written),
+            // Nobody reads the input now, so a write would wait forever. `tar` exits with 0 only
+            // after it has read the whole file.
+            status = &mut exit => (status, Ok(())),
+        }
+    };
+    let ((status, written), _, stderr) =
+        tokio::join!(sending, read_error(output), read_error(error));
     // A missing tar or a failed unpack says more than the broken pipe it leaves the writer.
-    let status = exit.await;
     match status {
         ExitStatus::CommandNotFound => Err(not_found(&command)),
         ExitStatus::Exited(0) => written,
@@ -1421,13 +1515,14 @@ pub enum Transfer {
     Copy,
 }
 
-/// Moves or copies `from` to `to`. What is at `to` is refused, or replaced with `replace`: it is
-/// put aside first, so it is back in its place when the command fails.
+/// Moves or copies `from` to `to`. What is at `to` is refused, or replaced with `replace`: it
+/// stays until all of `from` is beside it.
 ///
 /// # Errors
 ///
 /// When `to` exists and is not to be replaced, `from` does not exist, the command fails, or it
-/// still runs after `MOVE_TIME` ([`FileError::TooLong`]).
+/// still runs after `MOVE_TIME` ([`FileError::TooLong`]). [`FileError::Left`] names the files a
+/// replacement left beside `to`.
 pub async fn transfer(
     target: Target<'_>,
     how: Transfer,
@@ -1435,10 +1530,6 @@ pub async fn transfer(
     to: &FilePath,
     replace: bool,
 ) -> Result<(), FileError> {
-    let command = match how {
-        Transfer::Move => rename_command(from, to),
-        Transfer::Copy => copy_command(from, to),
-    };
     let taken = stat(target, to).await?.is_some();
     if taken && !replace {
         return Err(FileError::Failed {
@@ -1452,30 +1543,77 @@ pub async fn transfer(
             message: format!("{from}: No such file or directory"),
         });
     }
-    let aside = if taken {
-        let aside = beside(to, "replaced")?;
-        succeed(target, &rename_command(to, &aside), 0).await?;
-        Some(aside)
+    if !taken {
+        return put(target, how, from, to).await;
+    }
+    let new = beside(to, "new")?;
+    let old = beside(to, "replaced")?;
+    let replaced = async {
+        put(target, how, from, &new).await?;
+        succeed(target, &rename_command(to, &old), 0).await?;
+        succeed(target, &rename_command(&new, to), 0).await?;
+        remove(target, &old).await
+    };
+    let error = match replaced.await {
+        Ok(()) => return Ok(()),
+        // The container still writes `new`, and `to` is as it was.
+        Err(error @ FileError::TooLong(_)) => {
+            return Err(FileError::Left {
+                error: Box::new(error),
+                at: vec![new],
+            });
+        }
+        Err(error) => error,
+    };
+    // The command's own error says more than a failed clean-up.
+    match how {
+        Transfer::Copy => {
+            let _cleaned = remove(target, &new).await;
+        }
+        Transfer::Move => {
+            if matches!(stat(target, from).await, Ok(None)) {
+                let _back = put(target, how, &new, from).await;
+            }
+        }
+    }
+    if matches!(stat(target, to).await, Ok(None)) {
+        let _back = succeed(target, &rename_command(&old, to), 0).await;
+    }
+    let mut at = Vec::new();
+    for path in [new, old] {
+        if !matches!(stat(target, &path).await, Ok(None)) {
+            at.push(path);
+        }
+    }
+    Err(if at.is_empty() {
+        error
     } else {
-        None
+        FileError::Left {
+            error: Box::new(error),
+            at,
+        }
+    })
+}
+
+/// Moves or copies `from` to `to`, where nothing is.
+async fn put(
+    target: Target<'_>,
+    how: Transfer,
+    from: &FilePath,
+    to: &FilePath,
+) -> Result<(), FileError> {
+    let command = match how {
+        Transfer::Move => rename_command(from, to),
+        Transfer::Copy => copy_command(from, to),
     };
     let done = tokio::time::timeout(MOVE_TIME, succeed(target, &command, 0))
         .await
         .unwrap_or(Err(FileError::TooLong(MOVE_TIME)));
-    match (&done, aside) {
-        (Ok(_), Some(aside)) => remove(target, &aside).await?,
-        (Ok(_), None) | (Err(FileError::TooLong(_)), _) => {}
-        (Err(_), aside) => {
-            // The command's own error says more than a failed clean-up. A move between file
-            // systems can fail after it has copied everything and deleted a part of `from`, so
-            // what a move left at `to` stays.
-            if how == Transfer::Copy {
-                let _cleaned = remove(target, to).await;
-            }
-            if let (Some(aside), Ok(None)) = (aside, stat(target, to).await) {
-                let _back = succeed(target, &rename_command(&aside, to), 0).await;
-            }
-        }
+    let failed = |error: &FileError| !matches!(error, FileError::TooLong(_));
+    // A move between file systems can fail after it has copied everything and deleted a part of
+    // `from`, so what a move left at `to` stays.
+    if how == Transfer::Copy && done.as_ref().is_err_and(failed) {
+        let _cleaned = remove(target, to).await;
     }
     done.map(drop)
 }
@@ -1693,6 +1831,35 @@ mod tests {
             parse_found(b"/./etc/hosts\0", &FilePath::root()),
             [path("/etc/hosts")]
         );
+    }
+
+    #[test]
+    fn a_real_path_is_never_taken_for_that_of_another_path() {
+        let asked = [path("/srv/missing"), path("/var/run/app"), path("/closed")];
+        let real = |p: &str| Some(path(p));
+        assert_eq!(
+            parse_real_paths(b"/var/run/app\0/run/app\n/closed\0", &asked),
+            Some(vec![None, real("/run/app"), None])
+        );
+        assert_eq!(parse_real_paths(b"", &asked), Some(vec![None, None, None]));
+        // A line break in a real path, and in a path asked for.
+        assert_eq!(
+            parse_real_paths(b"/a\0/x\n/c\n/b\0/b\n", &[path("/a"), path("/b")]),
+            Some(vec![real("/x\n/c"), real("/b")])
+        );
+        // "/a" resolves to "/x" before "/y\n/b", or to "/x\n/y" before "/b".
+        let unsure = [path("/a"), path("/y\n/b"), path("/b")];
+        for output in [
+            b"/a\0/x\n/y\n/b\0/b\n".as_slice(),
+            b"/closed\0/closed\n/var/run/app\0/run/app\n",
+            b"/other\0/other\n",
+            b"/var/run/app\0/run/app",
+            b"/var/run/app\0relative\n",
+            b"/run/app\n",
+        ] {
+            assert_eq!(parse_real_paths(output, &unsure), None);
+            assert_eq!(parse_real_paths(output, &asked), None);
+        }
     }
 
     /// A name holding a line break that looks like another entry cannot shift or invent one.

@@ -83,7 +83,7 @@ test("a database shows how full its disk is, and says when that cannot be read",
   const orders = "/projects/shop/databases/postgresql/orders"
   await page.goto(orders)
   const main = page.getByRole("main")
-  await expect(main).toContainText("3.1 GiB of 5 GiB used")
+  await expect(main).toContainText("3.1 GiB of 5 GiB used on vps-1")
   await page.route("**/projects/shop/volumes", async (route) => {
     const response = await route.fetch()
     const body = (await response.json()) as Schemas.VolumeUsageList

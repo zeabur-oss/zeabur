@@ -131,6 +131,7 @@ export function InputRow({
   fallback,
   choices,
   problem,
+  refused,
   onChange,
 }: {
   input: TemplateInput
@@ -139,6 +140,8 @@ export function InputRow({
   /** The values to choose from, for an input that takes any value. */
   choices?: string[]
   problem?: InputProblem
+  /** Why the server refuses a value that fits the input. */
+  refused?: string
   onChange: (value: string) => void
 }) {
   const t = useT()
@@ -151,7 +154,7 @@ export function InputRow({
       {input.name}
     </span>
   )
-  const errors = inputErrors(input, value || fallback, problem, t)
+  const errors = refused ? [refused] : inputErrors(input, value || fallback, problem, t)
   if (input.schema.items?.format === "namespace")
     return (
       <div className="px-5 py-4">

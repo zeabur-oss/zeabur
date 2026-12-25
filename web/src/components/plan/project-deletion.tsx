@@ -51,8 +51,9 @@ function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): C
 
 /** What happens to the data of the volumes: one sentence when all of it is deleted, else which is
  * deleted, kept or not known. */
-function volumesText(t: Translate, volumes: Schemas.VolumeDeletion[]): string {
+function volumesText(t: Translate, volumes: Schemas.VolumeDeletion[]): string | undefined {
   const fates = volumeFates(volumes)
+  if (fates.length === 0) return undefined
   if (fates.every(({ fate }) => fate === "deleted")) return t("deletion.dataDeleted")
   return fates
     .map(({ fate, claims }) => t(FATE_TEXT[fate], bounded(t, claims).text))
@@ -75,9 +76,9 @@ function Alert({ children }: { children: ReactNode }) {
   )
 }
 
-function BackupAlerts({ backups }: { backups: Schemas.BackupDeletion[] }) {
+function BackupAlerts({ deletion }: { deletion: DeletesProject }) {
   const t = useT()
-  const { going, unknown } = backupFates(backups)
+  const { going, unknown } = backupFates(deletion.backups)
   return (
     <>
       {going.map((g) => (
@@ -86,6 +87,7 @@ function BackupAlerts({ backups }: { backups: Schemas.BackupDeletion[] }) {
       {unknown.length > 0 ? (
         <Alert>{t("deletion.backupsUnknown", backupNames(t, unknown))}</Alert>
       ) : null}
+      {deletion.projectBackupUnknown ? <Alert>{t("deletion.projectBackupUnknown")}</Alert> : null}
     </>
   )
 }
@@ -191,7 +193,7 @@ export function ProjectDeletion({
   // A database's own volumes are backed up with it, and have no row in `backups`.
   const covered = deletion.volumes.filter(
     (v) =>
-      dataFate(v) !== "kept" &&
+      ["deleted", "unknown"].includes(dataFate(v) ?? "") &&
       (!backups ||
         backups.coverage.some((c) => c.target.kind === "volume" && c.target.name === v.claim)),
   )
@@ -243,7 +245,7 @@ export function ProjectDeletion({
         </SettingsGroup>
       ) : null}
       {failure ? <Problem error={failure} /> : null}
-      <BackupAlerts backups={deletion.backups} />
+      <BackupAlerts deletion={deletion} />
       <StayingBackups staying={staying} />
       <p className="type-meta text-muted-foreground">{t("deletion.addedLater")}</p>
     </div>

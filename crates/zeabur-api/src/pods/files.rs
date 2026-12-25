@@ -112,7 +112,7 @@ impl Query {
     }
 }
 
-fn refuse(kind: Kind, detail: &str, key: &str, params: &[(&str, &str)]) -> ApiError {
+pub(crate) fn refuse(kind: Kind, detail: &str, key: &str, params: &[(&str, &str)]) -> ApiError {
     ApiError::from(files::browse::refuse(kind, detail, key, params))
 }
 
@@ -159,7 +159,11 @@ impl Place {
             project: project.to_owned(),
             pod: pod.to_owned(),
             runs_in,
-            scope: Scope { mounts, reachable },
+            scope: Scope {
+                mounts,
+                reachable,
+                unknown: None,
+            },
         })
     }
     fn target(&self) -> Target<'_> {
@@ -187,6 +191,10 @@ impl Place {
 
     fn movable(&self, path: &FilePath) -> Result<(), ApiError> {
         self.scope.movable(path).map_err(|p| ApiError::from(*p))
+    }
+
+    fn certain(&self) -> Result<(), ApiError> {
+        self.scope.certain().map_err(|p| ApiError::from(*p))
     }
 
     fn problem(&self, error: FileError, path: &FilePath) -> ApiError {
@@ -272,6 +280,22 @@ fn file_problem(
             "tooLong",
             &[("path", at)],
         ),
+        FileError::Left { error, at: left } => {
+            let key = if matches!(*error, FileError::TooLong(_)) {
+                "stillWriting"
+            } else {
+                "left"
+            };
+            let left: Vec<&str> = left.iter().map(FilePath::as_str).collect();
+            let left = left.join(", ");
+            let message = error.to_string();
+            refuse(
+                Kind::Conflict,
+                &format!("The replacement of {at} did not end ({message}). See what is at {left}."),
+                key,
+                &[("path", at), ("left", &left), ("message", &message)],
+            )
+        }
         FileError::Protocol(message) => ApiError::from(Problem::new(
             Kind::Internal,
             format!("The container answered something unexpected: {message}"),
@@ -486,13 +510,67 @@ pub(crate) async fn search(
     Ok(Json(file_matches(&folder, found, mounts)))
 }
 
+/// What an action does with the path it is given, which says how its links are followed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Follow {
+    /// Reads the file or folder the path leads to: every link is followed.
+    Read,
+    /// Moves or copies the entry itself: a link at the end of the path is not followed.
+    Transfer,
+    /// Writes or deletes the entry itself, as `Transfer`. An image without `find` or `readlink`
+    /// can still do it, and is checked by the path as asked for.
+    Write,
+}
+
+/// Where `paths` really are. The mounts of `place` are where they really are from then on, so what
+/// is checked next compares real paths.
+///
+/// Without `find`, only `paths` are followed.
+async fn real_places<const N: usize>(
+    place: &mut Place,
+    follow: Follow,
+    paths: [&FilePath; N],
+) -> Result<[FilePath; N], ApiError> {
+    let mut real = paths.map(|path| match follow {
+        Follow::Read => path.clone(),
+        Follow::Transfer | Follow::Write => path.parent().unwrap_or_else(FilePath::root),
+    });
+    let found = match place.scope.locate(place.target(), &real).await {
+        Ok((found, scope)) => {
+            place.scope = scope;
+            found
+        }
+        Err(FileError::CommandNotFound(_)) if follow == Follow::Write => {
+            return Ok(paths.map(Clone::clone));
+        }
+        Err(FileError::CommandNotFound(_)) => [const { None }; N],
+        Err(error) => {
+            let first = paths.first().map_or_else(FilePath::root, |p| (*p).clone());
+            return Err(place.problem(error, &first));
+        }
+    };
+    for ((real, found), path) in real.iter_mut().zip(found).zip(paths) {
+        *real = match found {
+            Some(found) => found,
+            None => files::resolve(place.target(), real)
+                .await
+                .map_err(|e| place.problem(e, path))?,
+        };
+        if follow != Follow::Read
+            && let Some(name) = path.name()
+        {
+            let entry = real.join(name);
+            *real = place.path(entry.as_ref().map(FilePath::as_str))?;
+        }
+    }
+    Ok(real)
+}
+
 /// Resolves `path` and checks it may be read: a file, outside a Secret's volume, also through
 /// links.
-async fn readable_file(place: &Place, path: &FilePath) -> Result<FilePath, ApiError> {
+async fn readable_file(place: &mut Place, path: &FilePath) -> Result<FilePath, ApiError> {
     place.readable(path, path)?;
-    let real = files::resolve(place.target(), path)
-        .await
-        .map_err(|e| place.problem(e, path))?;
+    let [real] = real_places(place, Follow::Read, [path]).await?;
     place.readable(path, &real)?;
     Ok(real)
 }
@@ -541,9 +619,9 @@ pub(crate) async fn download(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let query = Query::parse(query.as_deref());
-    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
     let path = place.path(query.path.as_deref())?;
-    let real = readable_file(&place, &path).await?;
+    let real = readable_file(&mut place, &path).await?;
     let file = files::download(place.target(), &real, MAX_TRANSFER)
         .await
         .map_err(|e| place.problem(e, &path))?;
@@ -578,9 +656,9 @@ pub(crate) async fn archive(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let query = Query::parse(query.as_deref());
-    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
     let path = place.path(query.path.as_deref())?;
-    let real = readable_file(&place, &path).await?;
+    let real = readable_file(&mut place, &path).await?;
     place
         .scope
         .packable(&path, &real)
@@ -627,9 +705,9 @@ pub(crate) async fn preview(
     RawQuery(query): RawQuery,
 ) -> Result<Json<FilePreview>, ApiError> {
     let query = Query::parse(query.as_deref());
-    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
     let path = place.path(query.path.as_deref())?;
-    let real = readable_file(&place, &path).await?;
+    let real = readable_file(&mut place, &path).await?;
     let answer = files::read(place.target(), &real, MAX_PREVIEW).await;
     file_preview(&real, answer)
         .map(Json)
@@ -680,14 +758,17 @@ pub(crate) async fn upload(
             ],
         ));
     }
-    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
     let path = place.path(query.path.as_deref())?;
-    let (Some(folder), Some(name)) = (path.parent(), path.name()) else {
+    let Some(name) = path.name() else {
         return Err(Problem::new(Kind::BadRequest, "`path` must name a file.").into());
     };
     place.writable(&path)?;
     place.movable(&path)?;
-    let replaces = match files::stat(place.target(), &path)
+    let [real] = real_places(&mut place, Follow::Write, [&path]).await?;
+    place.writable(&real)?;
+    place.movable(&real)?;
+    let replaces = match files::stat(place.target(), &real)
         .await
         .map_err(|e| place.problem(e, &path))?
     {
@@ -708,8 +789,9 @@ pub(crate) async fn upload(
         .into_data_stream()
         .map(|chunk| chunk.map(|b| b.to_vec()));
     if replaces {
-        files::replace(place.target(), &path, size, Box::pin(stream)).await
+        files::replace(place.target(), &real, size, Box::pin(stream)).await
     } else {
+        let folder = real.parent().unwrap_or_else(FilePath::root);
         files::upload(place.target(), &folder, name, size, Box::pin(stream)).await
     }
     .map_err(|e| place.problem(e, &path))?;
@@ -730,13 +812,15 @@ pub(crate) async fn make_folder(
     Path((project, pod)): Path<(String, String)>,
     Json(request): Json<FileNewFolder>,
 ) -> Result<StatusCode, ApiError> {
-    let place = Place::find(cluster, &project, &pod, request.container, request.via).await?;
+    let mut place = Place::find(cluster, &project, &pod, request.container, request.via).await?;
     let path = place.path(Some(&request.path))?;
     if path.name().is_none_or(|n| !files::valid_name(n)) {
         return Err(Problem::new(Kind::BadRequest, "`path` must name a folder.").into());
     }
     place.writable(&path)?;
-    files::make_dir(place.target(), &path)
+    let [real] = real_places(&mut place, Follow::Write, [&path]).await?;
+    place.writable(&real)?;
+    files::make_dir(place.target(), &real)
         .await
         .map_err(|e| place.problem(e, &path))?;
     Ok(StatusCode::NO_CONTENT)
@@ -792,14 +876,10 @@ async fn transfer(
     how: Transfer,
     request: FileTransfer,
 ) -> Result<StatusCode, ApiError> {
-    let place = Place::find(cluster, project, pod, request.container, request.via).await?;
+    let mut place = Place::find(cluster, project, pod, request.container, request.via).await?;
     let from = place.path(Some(&request.path))?;
     let to = place.path(Some(&request.to))?;
-    let (real_from, real_to) = (
-        real_place(&place, &from).await?,
-        real_place(&place, &to).await?,
-    );
-    for from in [&from, &real_from] {
+    let check = |place: &Place, from: &FilePath, to: &FilePath| -> Result<(), ApiError> {
         match how {
             Transfer::Move => place.movable(from)?,
             Transfer::Copy => {
@@ -807,9 +887,13 @@ async fn transfer(
                 place.readable(from, from)?;
             }
         }
-    }
-    for to in [&to, &real_to] {
-        place.movable(to)?;
+        place.movable(to)
+    };
+    check(&place, &from, &to)?;
+    let [real_from, real_to] = real_places(&mut place, Follow::Transfer, [&from, &to]).await?;
+    check(&place, &real_from, &real_to)?;
+    if how == Transfer::Move {
+        place.certain()?;
     }
     if real_to.is_within(&real_from) || real_from.is_within(&real_to) {
         return Err(refuse(
@@ -838,26 +922,22 @@ async fn transfer(
             .await
             .map_err(|e| place.problem(e, &from))?;
     }
-    files::transfer(place.target(), how, &source, &real_to, request.replace)
-        .await
-        .map_err(|e| place.problem(e, &to))?;
+    // Its own task, so a dropped request cannot stop a replacement halfway.
+    let transfer = tokio::spawn(async move {
+        files::transfer(place.target(), how, &source, &real_to, request.replace)
+            .await
+            .map_err(|e| place.problem(e, &to))
+    });
+    transfer.await.map_err(|e| {
+        ApiError::from(Problem::new(
+            Kind::Internal,
+            format!("The move or copy stopped: {e}"),
+        ))
+    })??;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `path` with the links in the folder it is in resolved, but not its own: where it really is.
-/// Refused as [`Place::path`] refuses.
-async fn real_place(place: &Place, path: &FilePath) -> Result<FilePath, ApiError> {
-    let (Some(folder), Some(name)) = (path.parent(), path.name()) else {
-        return Ok(path.clone());
-    };
-    let folder = files::resolve(place.target(), &folder)
-        .await
-        .map_err(|e| place.problem(e, path))?;
-    let real = folder.join(name);
-    place.path(real.as_ref().map(FilePath::as_str))
-}
-
-/// Deletes a file, or a folder with everything in it.
+/// Deletes a file, or a folder with everything in it. One that is already gone counts as deleted.
 #[utoipa::path(delete, path = "/api/v1/projects/{project}/pods/{pod}/files/entries", tag = "pods",
     operation_id = "deleteFile",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
@@ -871,23 +951,13 @@ pub(crate) async fn delete(
     RawQuery(query): RawQuery,
 ) -> Result<StatusCode, ApiError> {
     let query = Query::parse(query.as_deref());
-    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
     let path = place.path(query.path.as_deref())?;
     place.movable(&path)?;
-    if files::stat(place.target(), &path)
-        .await
-        .map_err(|e| place.problem(e, &path))?
-        .is_none()
-    {
-        return Err(place.problem(
-            FileError::Failed {
-                failure: Failure::NotFound,
-                message: "No such file or directory".to_owned(),
-            },
-            &path,
-        ));
-    }
-    files::remove(place.target(), &path)
+    let [real] = real_places(&mut place, Follow::Write, [&path]).await?;
+    place.movable(&real)?;
+    place.certain()?;
+    files::remove(place.target(), &real)
         .await
         .map_err(|e| place.problem(e, &path))?;
     Ok(StatusCode::NO_CONTENT)

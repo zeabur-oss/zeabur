@@ -14,7 +14,7 @@ mod tests {
     use tower::ServiceExt as _;
     use zeabur_kube::NamespaceObjects;
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
-    use zeabur_kube::memory::{MemoryCluster, MemoryFiles, State};
+    use zeabur_kube::memory::{MemoryCluster, MemoryFiles, MemoryNode, State};
 
     use crate::common::{app, send};
 
@@ -554,8 +554,11 @@ mod tests {
             assert_eq!(status, StatusCode::CONFLICT, "{path}");
             assert_eq!(problem["summary"]["key"], key, "{path}");
         }
-        let (status, _) = delete("/data/missing").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
+        // Deleting again what an earlier deletion took is no failure.
+        assert_eq!(
+            delete("/data/line\nbreak 2").await.0,
+            StatusCode::NO_CONTENT
+        );
     }
 
     #[tokio::test]
@@ -604,6 +607,61 @@ mod tests {
             done
         );
         assert_eq!(download(&app, "/data/app.yaml").await.1, b"port: 80\n");
+    }
+
+    /// The container goes on with a copy that Zeabur no longer waits for, so nothing may touch it.
+    #[tokio::test(start_paused = true)]
+    async fn a_replacement_that_does_not_end_keeps_both_files_and_says_where_the_new_one_is() {
+        for (uri, program) in [("copies", "cp"), ("moves", "mv")] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                let files = s.files.get_mut("shop/web-1").unwrap();
+                files.stalled.push(program.to_owned());
+            });
+            let app = app(&cluster);
+            let body = json!({"path": "/data/image.bin", "to": "/data/report.csv",
+                              "replace": true});
+            let (status, problem) = send(&app, "POST", &format!("{BASE}/{uri}"), Some(&body)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{uri}: {problem}");
+            assert_eq!(download(&app, "/data/report.csv").await.1, b"a,b\n1,2\n");
+            assert_eq!(download(&app, "/data/image.bin").await.1, binary());
+            assert_eq!(problem["summary"]["key"], "files.stillWriting", "{uri}");
+            let new = problem["summary"]["params"]["left"].as_str().unwrap();
+            assert_eq!(download(&app, new).await.1, binary()[..35_000], "{uri}");
+        }
+    }
+
+    /// A person who leaves the page during a long copy finds the new file in its place.
+    #[tokio::test]
+    async fn a_replacement_ends_after_its_request_is_gone() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let body = json!({"path": "/tmp/big.log", "to": "/data/report.csv", "replace": true});
+        let reads = |read: &dyn Fn(&State) -> bool| {
+            let mut answer = false;
+            cluster.update(|s| answer = read(s));
+            answer
+        };
+        {
+            let uri = format!("{BASE}/moves");
+            let mut request = std::pin::pin!(send(&app, "POST", &uri, Some(&body)));
+            while !reads(&|s| s.streams.iter().any(|(_, command)| command[0] == "mv")) {
+                assert!(futures_util::poll!(request.as_mut()).is_pending());
+                tokio::task::yield_now().await;
+            }
+        }
+        let replaced = async {
+            while !reads(&|s| {
+                let files = &s.files["shop/web-1"].nodes;
+                files.get("/data/report.csv") == Some(&MemoryNode::File(vec![b'x'; 1_000_001]))
+                    && !files.keys().any(|path| path.contains(".zeabur-"))
+            }) {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), replaced)
+            .await
+            .expect("the new file is in its place and nothing is beside it");
     }
 
     #[tokio::test]
@@ -657,6 +715,231 @@ mod tests {
             assert_eq!(problem["summary"]["key"], key, "{path} to {to}: {problem}");
         }
         assert_eq!(download(&app, "/data/a b").await.1, b"space");
+    }
+
+    /// `/var/run` is a link to `/run`, as in Debian and Alpine. A disk, a ConfigMap and a Secret
+    /// are mounted below `mounted`, one of the two.
+    fn linked(mounted: &str) -> MemoryCluster {
+        let mut pod = serde_json::to_value(pod()).unwrap();
+        pod["spec"]["containers"][0]["volumeMounts"] = json!([
+            {"name": "data", "mountPath": format!("{mounted}/app")},
+            {"name": "config", "mountPath": format!("{mounted}/config")},
+            {"name": "db", "mountPath": format!("{mounted}/secrets/db")}
+        ]);
+        let mut files = MemoryFiles::default();
+        files
+            .link("/var/run", "/run")
+            .file("/run/app/rows", "kept")
+            .file("/run/config/app.yaml", "port: 80")
+            .file("/run/secrets/db/password", "hunter2")
+            .file("/srv/notes", "notes")
+            .link("/srv/app", "/var/run/app");
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().pods =
+                vec![serde_json::from_value(pod.clone()).unwrap()];
+            s.files.insert("shop/web-1".to_owned(), files.clone());
+        });
+        cluster
+    }
+
+    fn files_of(cluster: &MemoryCluster) -> MemoryFiles {
+        cluster.inspect(|s| s.files["shop/web-1"].clone()).unwrap()
+    }
+
+    async fn delete(app: &Router, path: &str) -> (StatusCode, Value) {
+        send(
+            app,
+            "DELETE",
+            &format!("{BASE}/entries?{}", query(path)),
+            None,
+        )
+        .await
+    }
+
+    async fn preview(app: &Router, path: &str) -> (StatusCode, Value) {
+        let uri = format!("{BASE}/preview?{}", query(path));
+        send(app, "GET", &uri, None).await
+    }
+
+    async fn transfer(app: &Router, how: &str, path: &str, to: &str) -> (StatusCode, Value) {
+        let body = json!({"path": path, "to": to});
+        send(app, "POST", &format!("{BASE}/{how}"), Some(&body)).await
+    }
+
+    async fn make_folder(app: &Router, path: &str) -> (StatusCode, Value) {
+        let body = json!({"path": path});
+        send(app, "POST", &format!("{BASE}/folders"), Some(&body)).await
+    }
+
+    /// Every action on what is mounted below `mounted`, asked for below `asked`, is refused as it
+    /// is for the mounted path itself, and changes nothing.
+    async fn refused_through_a_link(mounted: &str, asked: &str) {
+        let cluster = linked(mounted);
+        let app = app(&cluster);
+        let before = files_of(&cluster);
+        let at = |path: &str| format!("{asked}{path}");
+        let get = async |what: &str, path: &str| {
+            let request = Request::get(format!("{BASE}/{what}?{}", query(path)))
+                .body(Body::empty())
+                .unwrap();
+            let (status, body, _) = raw(&app, request).await;
+            (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+        };
+        let (disk, config, secret) = (at("/app"), at("/config/new"), at("/secrets/db/password"));
+        let answers = [
+            ("delete", delete(&app, &disk).await, "files.mountPoint"),
+            (
+                "move",
+                transfer(&app, "moves", &disk, "/srv/moved").await,
+                "files.mountPoint",
+            ),
+            (
+                "move into",
+                transfer(&app, "moves", "/srv/notes", &config).await,
+                "files.configMapReadOnly",
+            ),
+            (
+                "copy",
+                transfer(&app, "copies", &secret, "/srv/copied").await,
+                "files.secret",
+            ),
+            (
+                "upload",
+                upload(&app, &config, "", b"x".to_vec()).await,
+                "files.configMapReadOnly",
+            ),
+            (
+                "new folder",
+                make_folder(&app, &config).await,
+                "files.configMapReadOnly",
+            ),
+            ("preview", preview(&app, &secret).await, "files.secret"),
+            ("download", get("content", &secret).await, "files.secret"),
+            (
+                "archive",
+                get("archive", &at("/secrets/db")).await,
+                "files.secret",
+            ),
+        ];
+        let wrong: Vec<String> = answers
+            .into_iter()
+            .filter(|(_, (_, problem), key)| problem["summary"]["key"] != *key)
+            .map(|(action, (status, body), _)| format!("{action}: {status} {body}"))
+            .collect();
+        let kept = files_of(&cluster) == before;
+        assert!(wrong.is_empty() && kept, "files kept: {kept}, {wrong:#?}");
+    }
+
+    #[tokio::test]
+    async fn a_mount_is_kept_when_it_is_asked_for_through_a_link_to_its_parent() {
+        refused_through_a_link("/run", "/var/run").await;
+    }
+
+    #[tokio::test]
+    async fn a_mount_is_kept_when_the_pod_mounts_it_through_a_link() {
+        refused_through_a_link("/var/run", "/run").await;
+    }
+
+    #[tokio::test]
+    async fn a_link_is_deleted_without_what_it_points_at_and_never_uploaded_over() {
+        let cluster = linked("/run");
+        let app = app(&cluster);
+        let (_, problem) = upload(&app, "/srv/app", "&replace=true", b"x".to_vec()).await;
+        assert_eq!(problem["summary"]["key"], "files.notAFile");
+        let (status, answer) = delete(&app, "/srv/app").await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        let left = files_of(&cluster).nodes;
+        assert!(!left.contains_key("/srv/app"));
+        assert!(left.contains_key("/run/app/rows"));
+    }
+
+    #[tokio::test]
+    async fn files_are_written_and_deleted_through_a_link_to_a_folder() {
+        let cluster = linked("/var/run");
+        let app = app(&cluster);
+        for (status, answer) in [
+            upload(&app, "/srv/app/new", "", b"x".to_vec()).await,
+            upload(&app, "/srv/app/rows", "&replace=true", b"new".to_vec()).await,
+            make_folder(&app, "/srv/app/folder").await,
+            transfer(&app, "moves", "/srv/app/new", "/srv/app/folder/moved").await,
+            delete(&app, "/srv/app/folder").await,
+        ] {
+            assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        }
+        assert_eq!(download(&app, "/run/app/rows").await.1, b"new");
+        assert_eq!(names(&list(&app, "/run/app").await.1), ["rows"]);
+    }
+
+    /// Nothing is deleted or moved while Zeabur cannot tell where each volume is.
+    #[tokio::test]
+    async fn nothing_is_deleted_or_moved_while_the_place_of_a_mount_is_unknown() {
+        let cluster = linked("/run");
+        cluster.update(|s| {
+            let files = s.files.get_mut("shop/web-1").unwrap();
+            files
+                .nodes
+                .retain(|path, _| !path.starts_with("/run/config"));
+        });
+        let app = app(&cluster);
+        let before = files_of(&cluster);
+        for (status, problem) in [
+            delete(&app, "/srv/notes").await,
+            transfer(&app, "moves", "/srv/notes", "/srv/moved").await,
+        ] {
+            assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+            assert_eq!(problem["summary"]["key"], "files.mountUnknown");
+            assert_eq!(problem["summary"]["params"]["path"], "/run/config");
+        }
+        assert_eq!(files_of(&cluster), before);
+        assert_eq!(preview(&app, "/srv/notes").await.1["text"], "notes");
+    }
+
+    #[tokio::test]
+    async fn an_answer_about_links_that_does_not_read_refuses_the_action() {
+        let cluster = linked("/run");
+        let command = "find /srv /run/app /run/config /run/secrets/db -maxdepth 0 -print0 \
+                       -exec readlink -f -- {} ;";
+        cluster.update(|s| {
+            s.stream_output.insert(
+                format!("shop/web-1 {command}"),
+                b"/srv\0/srv\n/elsewhere\0/run/app\n".to_vec(),
+            );
+        });
+        let app = app(&cluster);
+        let before = files_of(&cluster);
+        let (status, problem) = delete(&app, "/srv/notes").await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{problem}");
+        assert_eq!(files_of(&cluster), before);
+    }
+
+    /// An image without `find` or `readlink` still takes the writes that need neither, checked
+    /// by the paths as they are written.
+    #[tokio::test]
+    async fn an_image_without_find_or_readlink_still_takes_writes() {
+        for tool in ["find", "readlink"] {
+            let cluster = linked("/run");
+            cluster.update(|s| {
+                let files = s.files.get_mut("shop/web-1").unwrap();
+                files.missing.push(tool.to_owned());
+            });
+            let app = app(&cluster);
+            for (status, answer) in [
+                upload(&app, "/srv/new", "", b"x".to_vec()).await,
+                make_folder(&app, "/srv/folder").await,
+                delete(&app, "/srv/notes").await,
+            ] {
+                assert_eq!(status, StatusCode::NO_CONTENT, "{tool}: {answer}");
+            }
+            let (_, problem) = delete(&app, "/run/app").await;
+            assert_eq!(problem["summary"]["key"], "files.mountPoint", "{tool}");
+            let (_, answer) = preview(&app, "/run/app/rows").await;
+            if tool == "find" {
+                assert_eq!(answer["text"], "kept");
+            } else {
+                assert_eq!(answer["summary"]["key"], "files.noTools");
+            }
+        }
     }
 
     #[tokio::test]
@@ -819,6 +1102,36 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    /// A debug container does not have the volumes mounted with `subPath`, so they do not count as
+    /// unknown.
+    #[tokio::test]
+    async fn a_debug_container_deletes_what_is_mounted_through_a_link_but_not_the_mount() {
+        let cluster = linked("/var/run");
+        cluster.update(|s| {
+            let pod = &mut s.objects.get_mut("shop").unwrap().pods[0];
+            let mut value = serde_json::to_value(&*pod).unwrap();
+            value["spec"]["containers"][0]["volumeMounts"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"name": "config", "mountPath": "/etc/app.yaml", "subPath": "a"}));
+            *pod = serde_json::from_value(value).unwrap();
+        });
+        let mounts = json!([{"name": "data", "mountPath": "/var/run/app"},
+                            {"name": "config", "mountPath": "/var/run/config"},
+                            {"name": "db", "mountPath": "/var/run/secrets/db"}]);
+        with_debug_container(&cluster, &mounts);
+        let app = app(&cluster);
+        let delete = async |path: &str| {
+            let uri = format!("{BASE}/entries?{}&via=zeabur-debug-abcdef", query(path));
+            send(&app, "DELETE", &uri, None).await
+        };
+        let (_, problem) = delete("/var/run/app").await;
+        assert_eq!(problem["summary"]["key"], "files.mountPoint");
+        let (status, answer) = delete("/var/run/app/rows").await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        assert_eq!(names(&list(&app, "/run/app").await.1), Vec::<&str>::new());
     }
 
     /// The plan for a debug container mounts the volumes, and once it runs the files are read

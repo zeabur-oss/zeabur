@@ -20,6 +20,8 @@ function what(t: Translate, cause: Cause): string {
       )
     case "data":
       return t("clusterBackups.cause.data", cause.affected)
+    case "timesUnknown":
+      return t("clusterBackups.cause.timesUnknown", cause.schedule ?? "")
     default:
       return t(`clusterBackups.cause.${cause.kind}`)
   }
@@ -29,25 +31,29 @@ function what(t: Translate, cause: Cause): string {
 function useTitle(cause: Cause): string {
   const { t, locale } = useI18n()
   const said = what(t, cause)
-  const failing = ["location", "failed", "partial"].includes(cause.kind)
+  const failing = ["location", "failed", "partial", "missed"].includes(cause.kind)
   return failing && cause.since
     ? t("clusterBackups.cause.since", said, formatDayTime(cause.since, locale))
     : said
+}
+
+/** Whether anyone hears of it. The alert is about a backup that failed, not one that never ran. */
+function told(t: Translate, cause: Cause, notice: Schemas.ClusterBackups["notice"]): string {
+  if (cause.kind === "missed" || cause.kind === "scheduleRefused") return ""
+  if (notice.state === "told")
+    return t("clusterBackups.cause.told", t("common.list", notice.channels))
+  return t(`clusterBackups.cause.${notice.state === "nobody" ? "nobody" : "toldUnknown"}`)
 }
 
 function useDetail(cause: Cause, data: Schemas.ClusterBackups): string {
   const { t, locale } = useI18n()
   if (["ok", "waiting", "running"].includes(cause.kind))
     return data.nextRun ? t("clusterBackups.cause.next", formatDayTime(data.nextRun, locale)) : ""
-  if (cause.kind === "unknown") return ""
-  const { notice } = data
-  const told =
-    notice.state === "told"
-      ? t("clusterBackups.cause.told", t("common.list", notice.channels))
-      : t(`clusterBackups.cause.${notice.state === "nobody" ? "nobody" : "toldUnknown"}`)
+  if (["unknown", "timesUnknown"].includes(cause.kind)) return ""
   return [
+    data.verdict.reason,
     cause.affected > 0 ? t("clusterBackups.cause.affects", cause.affected) : "",
-    cause.kind === "data" ? t("common.list", cause.projects) : told,
+    cause.kind === "data" ? t("common.list", cause.projects) : told(t, cause, data.notice),
   ]
     .filter(Boolean)
     .join(t("common.sep"))

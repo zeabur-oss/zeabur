@@ -3,7 +3,11 @@
 use serde::{Deserialize, Serialize};
 use zeabur_model::kernel::quantity::bytes;
 
-use super::crd::{Bucket, BucketAccess, BucketSpec, ReclaimPolicy, SeaweedRef};
+use super::crd::{
+    Bucket, BucketAccess, BucketSpec, CredentialsSpec, IdentityRef, IdentitySpec,
+    PolicyBindingSpec, PolicyEffect, PolicyRef, PolicySpec, PolicyStatement, ReclaimPolicy,
+    S3Credentials, S3Identity, S3Policy, S3PolicyBinding, SeaweedRef, Subject, SubjectKind,
+};
 use crate::merge_patch::{Json, Object};
 
 /// `SeaweedFS` writes each bucket to volumes of its own and makes 7 at a time, each up to
@@ -20,6 +24,78 @@ pub fn user_of(store: &str) -> String {
     format!("{store}-app")
 }
 
+fn store_ref(store: &str) -> SeaweedRef {
+    SeaweedRef {
+        name: store.to_owned(),
+        namespace: None,
+    }
+}
+
+/// The IAM user [`user_of`] a store, which services use: it may do everything in the store.
+#[derive(Debug)]
+pub struct StoreUser {
+    /// The user.
+    pub identity: S3Identity,
+    /// Its access key, which the operator writes to a Secret of the same name.
+    pub credentials: S3Credentials,
+    /// What it may do.
+    pub policy: S3Policy,
+    /// The policy given to the user.
+    pub binding: S3PolicyBinding,
+}
+
+/// The user of the new store `store`.
+#[must_use]
+pub fn store_user(store: &str) -> StoreUser {
+    let name = user_of(store);
+    StoreUser {
+        identity: S3Identity::new(
+            &name,
+            IdentitySpec {
+                seaweed_ref: store_ref(store),
+                name: None,
+                reclaim_policy: None,
+                disabled: None,
+            },
+        ),
+        credentials: S3Credentials::new(
+            &name,
+            CredentialsSpec {
+                seaweed_ref: store_ref(store),
+                identity_ref: IdentityRef { name: name.clone() },
+                secret_ref: None,
+                reclaim_policy: None,
+            },
+        ),
+        policy: S3Policy::new(
+            &name,
+            PolicySpec {
+                seaweed_ref: store_ref(store),
+                name: None,
+                statements: vec![PolicyStatement {
+                    effect: PolicyEffect::Allow,
+                    actions: vec!["s3:*".to_owned()],
+                    resources: vec!["*".to_owned()],
+                }],
+                policy_document: None,
+                reclaim_policy: None,
+            },
+        ),
+        binding: S3PolicyBinding::new(
+            &name,
+            PolicyBindingSpec {
+                seaweed_ref: store_ref(store),
+                policy_ref: PolicyRef { name: name.clone() },
+                subjects: vec![Subject {
+                    kind: SubjectKind::S3Identity,
+                    name: name.clone(),
+                }],
+                reclaim_policy: None,
+            },
+        ),
+    }
+}
+
 /// The bucket `bucket` of the store `store`, which the store's user reads and writes. It goes
 /// with its contents.
 #[must_use]
@@ -27,10 +103,7 @@ pub fn bucket(store: &str, bucket: &str) -> Bucket {
     Bucket::new(
         &format!("{store}-{bucket}"),
         BucketSpec {
-            seaweed_ref: Some(SeaweedRef {
-                name: store.to_owned(),
-                namespace: None,
-            }),
+            seaweed_ref: Some(store_ref(store)),
             cluster_ref: None,
             name: Some(bucket.to_owned()),
             reclaim_policy: Some(ReclaimPolicy::Delete),

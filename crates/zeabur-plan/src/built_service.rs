@@ -37,9 +37,10 @@ use zeabur_builder_api::build::{
 use zeabur_builder_api::common::{SecretKeyRef, SecretRef};
 use zeabur_builder_api::{annotations, labels};
 use zeabur_graph::Workload;
+use zeabur_model::adapters::images;
 use zeabur_model::{ImageUpdates, PodSecurityLevel, UpdateSetting, WorkloadKind, WorkloadRef};
 
-use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds};
+use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds, check_upload_request};
 use crate::change::{BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update};
 use crate::checks::ResourceRef;
 use crate::image_service::{
@@ -55,8 +56,6 @@ use crate::rules::{EnvEdit, EnvValueFrom};
 const PENDING_TAG: &str = "pending";
 /// The webhook Keel is told of a new image at.
 pub const KEEL_WEBHOOK: &str = "http://keel.keel.svc.cluster.local:9300/v1/webhooks/native";
-/// The longest upload token request.
-const REQUEST_MAX: usize = 63;
 /// The ref Zeabur Builder takes for the repository's default branch.
 const DEFAULT_BRANCH_REF: &str = "HEAD";
 /// The Keel policy that leaves a workload alone.
@@ -332,22 +331,6 @@ fn trimmed(path: Option<&str>) -> Option<String> {
     (!path.is_empty()).then(|| path.to_owned())
 }
 
-fn check_request(request: &str) -> Result<(), PlanError> {
-    if request.is_empty()
-        || request.len() > REQUEST_MAX
-        || !request
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-    {
-        return Err(refused(
-            "invalid_request",
-            "The upload request must be 1 to 63 letters, digits, dots, dashes or underscores.",
-            "build.source.request",
-        ));
-    }
-    Ok(())
-}
-
 fn check_git(url: &str, branch: Option<&str>, access: &GitAccess) -> Result<Repository, PlanError> {
     let repository = parse_repository(url).ok_or_else(|| {
         refused(
@@ -391,7 +374,7 @@ impl BuildRead {
                 .status
                 .as_ref()
                 .and_then(|s| s.latest_image.as_deref())
-                .map(repository_of)
+                .map(images::repository)
         })
     }
 
@@ -575,7 +558,12 @@ impl BuildInput {
             "build.buildVariables",
         )?;
         match &self.source {
-            BuildSource::Upload { request } => check_request(request),
+            BuildSource::Upload { request } => {
+                check_upload_request(request).map_err(|refused| PlanError {
+                    field: Some("build.source.request".to_owned()),
+                    ..refused
+                })
+            }
             BuildSource::Git {
                 url,
                 branch,
@@ -739,7 +727,7 @@ impl<'a> Planner<'a> {
             return Ok(());
         }
         let operations = before.map_or_else(
-            || set_key(&current, "annotations", annotations::DETAILS_URL, url),
+            || set_key(current, "annotations", annotations::DETAILS_URL, url),
             |before| vec![test(&path, before), replace(&path, json!(url))],
         );
         self.patch(at, operations)
@@ -895,7 +883,7 @@ impl<'a> Planner<'a> {
         index: usize,
     ) -> Result<(String, bool), PlanError> {
         let at = self.build(name)?;
-        let before = self.current(at);
+        let before = self.current(at).clone();
         let read: BuildRead = serde_json::from_value(before.clone())
             .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
         let reads = read.credentials() == Some(credentials_name(name).as_str());
@@ -959,7 +947,7 @@ impl<'a> Planner<'a> {
             }
         }
         let changed =
-            wrote_credentials || !build.build_variables.is_empty() || self.current(at) != before;
+            wrote_credentials || !build.build_variables.is_empty() || *self.current(at) != before;
         Ok((pushes_to, changed))
     }
 
@@ -1171,15 +1159,7 @@ impl<'a> Planner<'a> {
 
 /// Whether `image` is in `repository`, whatever its tag or digest.
 fn runs_from(image: &str, repository: &str) -> bool {
-    repository_of(image).eq_ignore_ascii_case(repository)
-}
-
-/// An image's tag, if it names one.
-fn tag_of(image: &str) -> Option<&str> {
-    let name = image.split_once('@').map_or(image, |(name, _)| name);
-    name.rsplit_once(':')
-        .map(|(_, tag)| tag)
-        .filter(|tag| !tag.contains('/'))
+    images::repository(image).eq_ignore_ascii_case(repository)
 }
 
 /// The image a container keeps once nothing builds it: the `Build`'s newest, `latest`, with its
@@ -1187,20 +1167,12 @@ fn tag_of(image: &str) -> Option<&str> {
 fn pinned<'a>(image: &'a str, latest: Option<&'a str>) -> &'a str {
     match latest {
         Some(latest)
-            if !image.contains('@') && tag_of(image).is_some_and(|t| tag_of(latest) == Some(t)) =>
+            if !image.contains('@')
+                && images::tag(image).is_some_and(|t| images::tag(latest) == Some(t)) =>
         {
             latest
         }
         _ => image,
-    }
-}
-
-/// An image's repository: the reference without its digest or tag.
-fn repository_of(image: &str) -> &str {
-    let name = image.split_once('@').map_or(image, |(name, _)| name);
-    match name.rsplit_once(':') {
-        Some((repository, tag)) if !tag.contains('/') => repository,
-        _ => name,
     }
 }
 

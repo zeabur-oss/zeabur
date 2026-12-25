@@ -120,7 +120,9 @@ async fn read(
     if !items.is_empty() {
         let members = Members::read(cluster, project, now).await.map_err(failed)?;
         for store in &mut items {
-            store.pods = members.of(&store.object).0;
+            let (pods, claims) = members.of(&store.object);
+            store.pods = pods;
+            store.claims = members.mounted_with(claims, seaweedfs::VOLUME_SERVER);
         }
     }
     items.sort_by(|a, b| a.name.cmp(&b.name));

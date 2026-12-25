@@ -57,7 +57,7 @@ export const engineName = (engine: Engine) => ENGINE_NAMES[engine]
 const MCK = "mongodb-kubernetes"
 
 /** The operator's name where the engine's alone would be ambiguous. */
-export const operatorName = (operator: Schemas.DatabaseOperator) =>
+export const operatorName = (operator: Pick<Schemas.DatabaseOperator, "module" | "engine">) =>
   operator.module === MCK ? "MongoDB Controllers for Kubernetes" : engineName(operator.engine)
 
 /** The server's licence, when it is not an open-source one. */
@@ -589,11 +589,16 @@ export function connectionUri(database: Database, password?: string) {
   const c = database.connection
   const scheme = SCHEMES[database.engine]
   const secret = password === undefined ? "<password>" : encodeURIComponent(password)
-  if (database.engine === "dragonfly") return `${scheme}://:${secret}@${c.host}:${c.port}`
+  if (database.engine === "dragonfly")
+    return `${scheme}://${c.secretName ? `:${secret}@` : ""}${c.host}:${c.port}`
   const user = c.username ? encodeURIComponent(c.username) : "<username>"
   const options = c.options ? `?${c.options}` : ""
   return `${scheme}://${user}:${secret}@${c.host}:${c.port}/${c.database ?? ""}${options}`
 }
+
+/** Whether any program that reaches the database can read and write it. */
+export const withoutPassword = ({ engine, app }: Pick<Database, "engine" | "app">) =>
+  engine === "dragonfly" && !app
 
 /** How to reach the database from the person's computer with `kubectl` and their own
  * kubeconfig: forward a local port to its Service, read the sign-in from its Secret, and connect
@@ -621,12 +626,21 @@ const readCommand = (namespace: string, secret: string, key: string) => {
   return `kubectl -n ${namespace} get secret ${secret} -o go-template='{{${value} | base64decode}}'`
 }
 
+/** The command that opens a port of the person's computer to a Service of `project`. */
+export function portForward(project: string, { host, port }: { host: string; port: number }) {
+  const service = host.split(".")[0] ?? host
+  const localPort = localPortOf(port)
+  return {
+    forward: `kubectl -n ${project} port-forward svc/${service} ${localPort}:${port}`,
+    localPort,
+  }
+}
+
 /** The `kubectl` steps to reach `database` of `project` from outside the cluster. The project is
  * the namespace, and the host's first label is the Service. */
 export function outside(project: string, database: Database): Outside {
   const c = database.connection
-  const service = c.host.split(".")[0] ?? c.host
-  const localPort = localPortOf(c.port)
+  const { forward, localPort } = portForward(project, c)
   const reads: Outside["reads"] = []
   if (c.secretName && !c.username && c.usernameKey)
     reads.push({ label: "username", command: readCommand(project, c.secretName, c.usernameKey) })
@@ -648,7 +662,7 @@ export function outside(project: string, database: Database): Outside {
     }
   })()
   return {
-    forward: `kubectl -n ${project} port-forward svc/${service} ${localPort}:${c.port}`,
+    forward,
     localPort,
     reads,
     uri,

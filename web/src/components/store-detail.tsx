@@ -7,10 +7,8 @@ import { objectQuery, type ObjectAddress } from "@/api/queries"
 import { EventList } from "@/components/events"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RevealValue, type RevealProps } from "@/components/reveal"
 import { YamlView } from "@/components/yaml-view"
-import { useI18n, useT } from "@/i18n"
-import { formatDate } from "@/lib/format"
+import { useT } from "@/i18n"
 import { isWarning, type Event } from "@/model/service"
 import { Container } from "@zeabur-oss/design-system/components/container"
 
@@ -40,31 +38,6 @@ export function Warnings({ events, onEvents }: { events: Event[]; onEvents: () =
   )
 }
 
-/** A heading over a card of rows. */
-export function CardSection({
-  id,
-  title,
-  action,
-  children,
-}: {
-  id: string
-  title: string
-  action?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <div className="flex min-h-7 items-center justify-between gap-3">
-        <h2 id={id} className="type-heading">
-          {title}
-        </h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
-}
-
 /** Rows in a card, labels and values at the summary card's facts' x. */
 export function CardRows({ children }: { children: ReactNode }) {
   return (
@@ -80,22 +53,6 @@ export function CardRow({ label, children }: { label: string; children: ReactNod
       <dt className="w-fact-label shrink-0 type-meta text-muted-foreground">{label}</dt>
       <dd className="flex min-h-8 min-w-0 flex-1 items-center gap-2">{children}</dd>
     </div>
-  )
-}
-
-export function CreatedAt({ at }: { at?: string | null }) {
-  const t = useT()
-  const { locale } = useI18n()
-  if (!at) return null
-  return <p className="text-xs text-tertiary">{t("service.created", formatDate(at, locale))}</p>
-}
-
-/** A Secret's value: hidden until the person reveals it. */
-export function RevealRow({ label, ...props }: { label: string } & RevealProps) {
-  return (
-    <CardRow label={label}>
-      <RevealValue {...props} />
-    </CardRow>
   )
 }
 

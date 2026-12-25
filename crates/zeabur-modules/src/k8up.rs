@@ -353,36 +353,34 @@ pub fn findings(
             retention: retention(&schedule),
         });
     }
+    let parsed: Vec<Result<Backup, _>> = backups.iter().map(try_parsed).collect();
     out.restorable = covered(&[], volumes)
         .into_iter()
         .filter_map(|claim| {
             let from = destination(read.get(position_of(&read, &claim.name)?)?)?;
-            let at = newest_in(&from, &claim, backups, volumes)?;
+            let at = newest_in(&from, &claim, &parsed, volumes)?;
             Some((claim, at))
         })
         .collect();
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    out.runs = backups.iter().map(|o| run(namespace, o, volumes)).collect();
+    out.runs = backups
+        .iter()
+        .zip(parsed)
+        .map(|(object, backup)| run(namespace, object, backup, volumes))
+        .collect();
     out
 }
 
 /// When the newest succeeded `Backup` of `claim` in the repository `from` ended.
-///
-/// Edge: takes the generic list ([`crate::Reading::Objects`]); one that does not read is a run with
-/// an error.
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`)"
-)]
 fn newest_in(
     from: &str,
     claim: &Target,
-    backups: &[DynamicObject],
+    backups: &[Result<Backup, NotReadable>],
     volumes: &[Volume],
 ) -> Option<Timestamp> {
     backups
         .iter()
-        .filter_map(|object| try_parsed::<Backup>(object).ok())
+        .flatten()
         .filter(|b| b.spec.backend.as_ref().and_then(repository).as_deref() == Some(from))
         .filter(|b| covered(&b.spec.label_selectors, volumes).contains(claim))
         .filter_map(|b| {
@@ -393,15 +391,20 @@ fn newest_in(
         .max()
 }
 
-/// One `Backup` as a run.
+/// One `Backup` as a run: `object`, and `backup` as it reads.
 ///
-/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
-/// kind, so one that does not read is named.
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]), so one that does not
+/// read is named.
 #[expect(
     clippy::disallowed_types,
-    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
 )]
-fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
+fn run(
+    namespace: &str,
+    object: &DynamicObject,
+    backup: Result<Backup, NotReadable>,
+    volumes: &[Volume],
+) -> Run {
     let name = object.metadata.name.clone().unwrap_or_default();
     let mut row = Run {
         object: Some(BACKUPS.object(namespace, &name)),
@@ -413,9 +416,11 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         finished_at: None,
         message: None,
         restore_from: None,
+        location: None,
+        location_unknown: false,
         error: None,
     };
-    let backup = match try_parsed::<Backup>(object) {
+    let backup = match backup {
         Ok(backup) => backup,
         Err(error) => {
             row.error = Some(error.status());

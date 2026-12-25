@@ -501,7 +501,6 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
         }
         Fix::SetResources { .. }
         | Fix::AddReadinessCheck { .. }
-        | Fix::AddVolume { .. }
         | Fix::AllowConnection { .. }
         | Fix::WarnRestricted
         | Fix::BackUpDatabase { .. }

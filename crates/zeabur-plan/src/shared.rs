@@ -44,7 +44,7 @@ impl Planner<'_> {
         let position_text = position.to_string();
         base.extend(["spec", "containers", &position_text, "envFrom"]);
         let list = pointer(&base);
-        let entries = read_at::<Vec<EnvFromSource>>(&self.current(index), &list)?;
+        let entries = read_at::<Vec<EnvFromSource>>(self.current(index), &list)?;
         let at = entries.as_ref().and_then(|e| {
             e.iter().position(|entry| {
                 let named = match change.kind {
