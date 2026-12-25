@@ -1482,9 +1482,14 @@ export const zhCN: Messages = {
   "disk.usedBy": (service, path) => `${service} 的 ${path}`,
   "disk.latestBackup": (at) => `最近的备份在${latinStart(at)}${at}`,
   "disk.option.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台服务器各存一份`,
-  "disk.option.copiesHint": (grows) => `一台故障时仍可使用${grows ? "，之后可以扩容" : ""}`,
+  "disk.option.copiesHint": (n) =>
+    `一台故障时仍可使用。写入较慢，占用${n === undefined ? "数倍" : ` ${n} 倍`}空间`,
+  "disk.option.copiesAgain": (n) =>
+    `每个副本的数据再多存几份。写入较慢，占用${n === undefined ? "数倍" : ` ${n} 倍`}空间`,
   "disk.option.one": "只存在一台服务器",
-  "disk.option.oneHint": "读写较快，但服务器故障时无法使用",
+  "disk.option.oneHint": "读写最快，只占一份空间。那台服务器故障时无法使用",
+  "disk.option.each": "每个副本只存在自己的服务器",
+  "disk.option.eachHint": (engine) => `读写最快。${engine} 的每个副本本来就各有一份数据`,
   "disk.option.other": (by) => `由 ${by} 提供`,
   "disk.option.otherHint": "数据的保存方式由这个存储服务决定",
   "disk.new.happens": "添加时会发生的事",

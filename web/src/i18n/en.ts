@@ -1636,10 +1636,16 @@ export const en = {
   "disk.latestBackup": (at: string) => `Latest: ${at}`,
   "disk.option.copies": (n?: number) =>
     n === undefined ? "A copy on several servers" : `A copy on each of ${n} servers`,
-  "disk.option.copiesHint": (grows: boolean) =>
-    `Still works when one server fails.${grows ? " It can grow later." : ""}`,
+  "disk.option.copiesHint": (n?: number) =>
+    `Still works when one server fails. Writes are slower, and it takes ${n === undefined ? "several times" : `${n} times`} the space.`,
+  "disk.option.copiesAgain": (n?: number) =>
+    `Copies each replica's data once more. Writes are slower, and it takes ${n === undefined ? "several times" : `${n} times`} the space.`,
   "disk.option.one": "On one server only",
-  "disk.option.oneHint": "Reads and writes faster, but can't be used when that server fails.",
+  "disk.option.oneHint":
+    "Reads and writes fastest, and takes its space once. Can't be used while that server is down.",
+  "disk.option.each": "Each replica's data on its own server only",
+  "disk.option.eachHint": (engine: string) =>
+    `Reads and writes fastest. ${engine} already keeps a copy in each replica.`,
   "disk.option.other": (by: string) => `Storage from ${by}`,
   "disk.option.otherHint": "How it keeps the data is up to this storage.",
   "disk.new.happens": "What happens when you add it",
