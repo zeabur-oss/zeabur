@@ -499,6 +499,12 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
         Fix::CreateDatabase { engine, .. } => {
             format!("create a {engine} database in `zeaburctl ui`, then copy the data into it")
         }
+        Fix::EditInTool { tool, workload } => {
+            format!("change {} in {}", workload.name, tool.name())
+        }
+        Fix::RecreateJob { workload } => {
+            format!("create the Job {} again with the setting", workload.name)
+        }
         Fix::SetResources { .. }
         | Fix::AddReadinessCheck { .. }
         | Fix::AllowConnection { .. }

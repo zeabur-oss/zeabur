@@ -231,6 +231,16 @@ fn tcp_readiness(
     })
 }
 
+/// `fix`, which changes a container of `service`, or where to make the change when a plan cannot.
+fn container_fix(service: &Service, fix: Fix) -> Fix {
+    let workload = workload_of(service);
+    match (service.workload.provenance.tool, workload.kind) {
+        (Some(tool), _) => Fix::EditInTool { tool, workload },
+        (None, WorkloadKind::Job) => Fix::RecreateJob { workload },
+        (None, _) => fix,
+    }
+}
+
 /// Long-running workloads: what a Service routes traffic to and the kubelet keeps restarting.
 const fn long_running(service: &Service) -> bool {
     matches!(
@@ -307,10 +317,13 @@ impl Rule for ResourceLimits {
                     })
                     .with("container", &container.name)
                     .with("missing", missing.join(",")),
-                    fix: Fix::SetResources {
-                        workload: workload_of(service),
-                        values: starting_resources(container),
-                    },
+                    fix: container_fix(
+                        service,
+                        Fix::SetResources {
+                            workload: workload_of(service),
+                            values: starting_resources(container),
+                        },
+                    ),
                     citations: self.citations(),
                 });
             }
@@ -374,10 +387,13 @@ impl Rule for HealthChecks {
                         "gap.healthChecks.none"
                     })
                     .with("container", &container.name),
-                    fix: Fix::AddReadinessCheck {
-                        workload: workload_of(service),
-                        values: tcp_readiness(input.project, service, container),
-                    },
+                    fix: container_fix(
+                        service,
+                        Fix::AddReadinessCheck {
+                            workload: workload_of(service),
+                            values: tcp_readiness(input.project, service, container),
+                        },
+                    ),
                     citations: self.citations(),
                 });
             }
@@ -917,6 +933,7 @@ pub fn cluster_gaps(
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
+    use zeabur_model::Tool;
 
     use super::*;
 
@@ -1090,6 +1107,46 @@ mod tests {
             cluster: &ClusterTraits::default(),
         };
         evaluate(&[rule], &input, Vec::new())
+    }
+
+    #[test]
+    fn what_a_plan_cannot_change_says_where_to_change_it() {
+        let template = json!({"metadata": {"labels": {"app": "x"}}, "spec": {
+            "restartPolicy": "Never", "containers": [{"name": "app", "image": "app:1"}]}});
+        let fix = |api_version: &str, kind: &str, labels: Value| {
+            let object = json!({"apiVersion": api_version, "kind": kind,
+                "metadata": {"name": "x", "labels": labels},
+                "spec": {"selector": {"matchLabels": {"app": "x"}}, "template": template}});
+            found_in(&ResourceLimits, [object]).remove(0).fix
+        };
+        let helm = json!({"app.kubernetes.io/managed-by": "Helm"});
+        let workload = |kind| WorkloadRef {
+            kind,
+            name: "x".to_owned(),
+        };
+        assert!(matches!(
+            fix("apps/v1", "Deployment", json!({})),
+            Fix::SetResources { .. }
+        ));
+        assert_eq!(
+            fix("batch/v1", "Job", json!({})),
+            Fix::RecreateJob {
+                workload: workload(WorkloadKind::Job)
+            }
+        );
+        // The tool makes the Job again, so the tool is the place.
+        for (api_version, kind, named) in [
+            ("apps/v1", "Deployment", WorkloadKind::Deployment),
+            ("batch/v1", "Job", WorkloadKind::Job),
+        ] {
+            assert_eq!(
+                fix(api_version, kind, helm.clone()),
+                Fix::EditInTool {
+                    tool: Tool::Helm,
+                    workload: workload(named)
+                }
+            );
+        }
     }
 
     #[test]

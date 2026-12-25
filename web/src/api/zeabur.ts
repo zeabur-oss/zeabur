@@ -9475,8 +9475,9 @@ export type ReadinessValues = {
 /**
  * How a gap is closed, and what it is closed on.
  *
- * A case that changes a container carries the values its plan sets. They are absent when a person
- * must choose them on the workload's page.
+ * A case that changes a container carries the values its plan sets, and such a plan is never
+ * refused because of what the workload is: that is [`Fix::EditInTool`] or [`Fix::RecreateJob`].
+ * The values are absent when a person must choose them on the workload's page.
  */
 export type Fix =
   | {
@@ -9559,6 +9560,18 @@ export type Fix =
       /** The engine, as the create form names it. */
       engine: string
       type: "createDatabase"
+    }
+  | {
+      /** The tool. */
+      tool: Tool
+      type: "editInTool"
+      /** The workload. */
+      workload: WorkloadRef
+    }
+  | {
+      type: "recreateJob"
+      /** The Job. */
+      workload: WorkloadRef
     }
   | {
       type: "enforceNetworkPolicies"

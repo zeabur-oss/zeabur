@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::attribution::WorkloadRef;
 use crate::diagnosis::Message;
 use crate::kernel::names::ANNOTATION_SKIPPED_SUGGESTIONS;
+use crate::kernel::tool::Tool;
 use crate::source::ObjectReference;
 
 /// How much a gap matters.
@@ -220,8 +221,9 @@ pub struct Citation {
 
 /// How a gap is closed, and what it is closed on.
 ///
-/// A case that changes a container carries the values its plan sets. They are absent when a person
-/// must choose them on the workload's page.
+/// A case that changes a container carries the values its plan sets, and such a plan is never
+/// refused because of what the workload is: that is [`Fix::EditInTool`] or [`Fix::RecreateJob`].
+/// The values are absent when a person must choose them on the workload's page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -312,6 +314,19 @@ pub enum Fix {
         engine: String,
         /// The component from Zeabur Catalog that runs it.
         component: String,
+    },
+    /// Change the workload in the tool that manages it. The tool would undo a change made here, so
+    /// a plan with one is refused.
+    EditInTool {
+        /// The tool.
+        tool: Tool,
+        /// The workload.
+        workload: WorkloadRef,
+    },
+    /// Create the Job again. Its pod template cannot change.
+    RecreateJob {
+        /// The Job.
+        workload: WorkloadRef,
     },
     /// Give the cluster a network plugin that enforces NetworkPolicies.
     EnforceNetworkPolicies,

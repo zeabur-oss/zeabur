@@ -13,7 +13,7 @@ import { WhatHappens } from "@/components/plan/what-happens"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
-import { fixLink, toolOf } from "@/model/fixes"
+import { fixLink } from "@/model/fixes"
 import { replaceEffects } from "@/model/replace-effects"
 import {
   isMib,
@@ -235,7 +235,18 @@ function useDetail() {
   }
 }
 
-/** The services whose value the server cannot choose, each with the page that asks for it. */
+/** Why a plan cannot make the change, and where it is made instead. */
+export function OtherWay({ fix }: { fix: Schemas.Fix }) {
+  const t = useT()
+  if (fix.type !== "editInTool" && fix.type !== "recreateJob") return null
+  return (
+    <span className="type-meta text-muted-foreground">
+      {fix.type === "editInTool" ? t("gap.editInTool", fix.tool) : t("gap.recreateJob")}
+    </span>
+  )
+}
+
+/** The services that are not set here, each with the page that asks for the value or the reason. */
 function ByHand({ gaps, project }: { gaps: Schemas.ListedGap[]; project: Schemas.Project }) {
   const t = useT()
   return (
@@ -244,7 +255,6 @@ function ByHand({ gaps, project }: { gaps: Schemas.ListedGap[]; project: Schemas
       <Card variant="list">
         {gaps.map((gap) => {
           const form = fixLink(gap, project)
-          const tool = toolOf(gap, project)
           return (
             <div
               key={`${gap.about}/${gap.message.params?.container}`}
@@ -254,11 +264,7 @@ function ByHand({ gaps, project }: { gaps: Schemas.ListedGap[]; project: Schemas
                 <span className="wrap-anywhere" translate="no">
                   {titleOf(gap, project)}
                 </span>
-                {tool ? (
-                  <span className="type-meta text-muted-foreground">
-                    {t("common.managedBy", tool)}
-                  </span>
-                ) : null}
+                <OtherWay fix={gap.fix} />
               </span>
               {form ? (
                 <Link {...form.link} className={buttonVariants({ variant: "outline", size: "sm" })}>
