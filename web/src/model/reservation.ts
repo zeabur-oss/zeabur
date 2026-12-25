@@ -60,7 +60,7 @@ export function tick(form: ReservationForm, workload: Workload, on: boolean): Re
 }
 
 /** Ticks or clears every service of the list that is chosen here. */
-export function tickAll(services: Service[], form: ReservationForm, on: boolean): ReservationForm {
+export function allowAll(services: Service[], form: ReservationForm, on: boolean): ReservationForm {
   return listed(services, form)
     .filter((s) => !s.fixed)
     .reduce((next, s) => tick(next, s.workload, on), form)

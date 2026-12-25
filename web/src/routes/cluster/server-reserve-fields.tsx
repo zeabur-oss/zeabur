@@ -9,7 +9,7 @@ import {
   isTicked,
   listed,
   tick,
-  tickAll,
+  allowAll,
   unticked,
   workloadKey,
   type ReservationForm,
@@ -93,7 +93,7 @@ function Services({ services, form, onChange }: FormProps & { services: Service[
               variant="ghost"
               size="xs"
               disabled={ticked === choosable.length}
-              onClick={() => onChange(tickAll(services, form, true))}
+              onClick={() => onChange(allowAll(services, form, true))}
             >
               {t("reserve.selectAll")}
             </Button>
@@ -102,7 +102,7 @@ function Services({ services, form, onChange }: FormProps & { services: Service[
               variant="ghost"
               size="xs"
               disabled={ticked === 0}
-              onClick={() => onChange(tickAll(services, form, false))}
+              onClick={() => onChange(allowAll(services, form, false))}
             >
               {t("reserve.clearAll")}
             </Button>

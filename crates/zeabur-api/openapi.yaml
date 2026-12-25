@@ -14382,24 +14382,6 @@ components:
             enum:
             - noOtherNode
       - type: object
-        description: A `PodDisruptionBudget` refuses the eviction now, so the drain waits.
-        required:
-        - budget
-        - disruptionsAllowed
-        - type
-        properties:
-          budget:
-            type: string
-            description: The `PodDisruptionBudget`.
-          disruptionsAllowed:
-            type: integer
-            format: int32
-            description: The budget's `status.disruptionsAllowed`.
-          type:
-            type: string
-            enum:
-            - held
-      - type: object
         description: |-
           Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
           it gets `--force`.
@@ -14419,6 +14401,26 @@ components:
             type: string
             enum:
             - interrupted
+      - type: object
+        description: |-
+          A `PodDisruptionBudget` allows fewer disruptions now than the service has running pods on
+          the node, so the drain waits for replicas that come back.
+        required:
+        - budget
+        - disruptionsAllowed
+        - type
+        properties:
+          budget:
+            type: string
+            description: The `PodDisruptionBudget`.
+          disruptionsAllowed:
+            type: integer
+            format: int32
+            description: The budget's `status.disruptionsAllowed`; zero when no pod may stop now.
+          type:
+            type: string
+            enum:
+            - held
       description: What a drain does to a service. An open set.
     DrainPodSelector:
       type: string

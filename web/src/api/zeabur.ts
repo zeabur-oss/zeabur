@@ -8601,17 +8601,17 @@ export type DrainEffect =
       type: "noOtherNode"
     }
   | {
-      /** The `PodDisruptionBudget`. */
-      budget: string
-      /** The budget's `status.disruptionsAllowed`. */
-      disruptionsAllowed: number
-      type: "held"
-    }
-  | {
       type: "unmanaged"
     }
   | {
       type: "interrupted"
+    }
+  | {
+      /** The `PodDisruptionBudget`. */
+      budget: string
+      /** The budget's `status.disruptionsAllowed`; zero when no pod may stop now. */
+      disruptionsAllowed: number
+      type: "held"
     }
 
 /**

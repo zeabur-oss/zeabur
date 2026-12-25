@@ -13,7 +13,7 @@ import {
   reservationForm,
   reservationRequest,
   tick,
-  tickAll,
+  allowAll,
   unticked,
   validKey,
 } from "@/model/reservation"
@@ -55,9 +55,9 @@ describe("who can use a server", () => {
     ])
     const ticked = (form: ReturnType<typeof reservationForm>) =>
       names(data.services.filter((s) => isTicked(s, form)))
-    const cleared = tickAll(data.services, reservationForm(data), false)
+    const cleared = allowAll(data.services, reservationForm(data), false)
     expect(ticked(cleared)).toEqual(["chart"])
-    expect(ticked(tickAll(data.services, cleared, true))).toEqual(["api", "web", "chart"])
+    expect(ticked(allowAll(data.services, cleared, true))).toEqual(["api", "web", "chart"])
   })
 
   it("starts with what runs on an open server, except what another tool writes", () => {
