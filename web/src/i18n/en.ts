@@ -1842,7 +1842,7 @@ export const en = {
     `${service} no longer has the files in ${path}.`,
   "disk.delete.restorable": (at: string) =>
     `Its latest backup is from ${at}, and the files can be restored from it.`,
-  "disk.delete.noBackup": "This disk has no backup.",
+  "disk.delete.noBackup": "This disk has no backup to restore from.",
   "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept
@@ -2349,7 +2349,7 @@ export const en = {
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
   "projectSettings.pauseAll": "Pause all services",
-  "projectSettings.pauseAllHint": "Services stop. Data and settings stay.",
+  "projectSettings.pauseAllHint": "Services stop until you resume them",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -4783,6 +4783,7 @@ export const en = {
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
   "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
   "db.restored.noReaders": (name: string) => `No service reads ${name}.`,
+  "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 
   // Usage and history

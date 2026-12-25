@@ -2895,11 +2895,11 @@ export type BackupCoverage = {
    */
   points: BackupRun[]
   /**
-   * When the newest backup that can restore it on its own ended: for a claim, a succeeded
-   * K8up backup in the storage its K8up schedule names now, its own one or the one that selects
-   * its label; for the
-   * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
-   * standing says it.
+   * The newest time it can be restored to on its own: for a claim, when its newest K8up
+   * snapshot was taken, in the storage its K8up schedule names now, its own one or the one that
+   * selects its label; for the namespace, when its newest succeeded Velero backup ended. Absent
+   * without one, and for a database, whose standing says it. When `state` is `unknown`, there
+   * may be one that could not be read.
    * @nullable
    */
   restorableTo?: string | null
@@ -8021,6 +8021,20 @@ export type DatabaseOperator = {
    * restore or export them.
    */
   unmanaged?: boolean
+}
+
+/**
+ * The services that read a database.
+ */
+export type DatabaseReaders = {
+  /** The kinds of workload that could not be read: `items` may miss some of them. */
+  errors: Status[]
+  /**
+   * Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
+   * host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
+   * database's operator are left out.
+   */
+  items: WorkloadRef[]
 }
 
 /**
@@ -18334,6 +18348,25 @@ export const planPerThreadCaches = async (
   return zeaburFetch<Draft>(getPlanPerThreadCachesUrl(project, engine, name), {
     ...options,
     method: "POST",
+  })
+}
+
+export const getGetDatabaseReadersUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/readers`
+}
+
+/**
+ * @summary The services that read a database, read as the person.
+ */
+export const getDatabaseReaders = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DatabaseReaders> => {
+  return zeaburFetch<DatabaseReaders>(getGetDatabaseReadersUrl(project, engine, name), {
+    ...options,
+    method: "GET",
   })
 }
 

@@ -1,3 +1,4 @@
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 test("the name and description change in a drawer, without a review", async ({ page }) => {
@@ -22,6 +23,28 @@ test("pausing says what stops, what stays and what still runs", async ({ page })
   await expect(dialog).toContainText("Data and settings stay")
   await expect(dialog).toContainText("nightly-report still runs on schedule")
   await expect(dialog.getByRole("button", { name: "Pause all services" })).toBeEnabled()
+})
+
+test("pausing names the disk it deletes and does not say that data stays", async ({ page }) => {
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = (await response.json()) as Schemas.PlanResponse
+    const dataLoss: Schemas.DataLoss[] = [
+      {
+        kind: "claimsOfStatefulSet",
+        workload: { kind: "StatefulSet", name: "redis" },
+        claim: "data",
+      },
+    ]
+    await route.fulfill({ response, json: { ...plan, preview: { ...plan.preview, dataLoss } } })
+  })
+  await page.goto("/projects/shop/settings")
+  await page.getByRole("button", { name: "Pause", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Pause all services" })
+  await expect(dialog.getByRole("list", { name: "Data this loses" })).toContainText(
+    "redis deletes the disks it made from data",
+  )
+  await expect(dialog).not.toContainText("Data and settings stay")
 })
 
 test("a channel that can't send names the reason, and its secret is typed again", async ({

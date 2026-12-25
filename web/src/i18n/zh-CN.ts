@@ -1674,7 +1674,7 @@ export const zhCN: Messages = {
   "disk.delete.title": (disk) => `删除 ${disk}`,
   "disk.delete.unused": (service, path) => `${service} 会读不到 ${path} 里的文件。`,
   "disk.delete.restorable": (at) => `最近的备份在${latinStart(at)}${at}，之后可以从备份还原文件。`,
-  "disk.delete.noBackup": "这个磁盘没有备份。",
+  "disk.delete.noBackup": "这个磁盘没有可以还原的备份。",
   "disk.delete.backupUnknown": "无法得知这个磁盘有没有备份。",
   "disk.delete.understood": (disk, kept) =>
     kept ? `我了解服务会读不到 ${disk} 里的文件` : `我了解 ${disk} 里的文件会删除`,
@@ -2132,7 +2132,7 @@ export const zhCN: Messages = {
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "请填写大于 0 的数字",
   "projectSettings.pauseAll": "暂停所有服务",
-  "projectSettings.pauseAllHint": "停止运行，数据和设置都会保留",
+  "projectSettings.pauseAllHint": "服务会停止，之后可以恢复运行",
   "projectSettings.nothingToPause": "目前没有可以暂停的服务",
   "projectSettings.pause": "暂停",
   "project.menu": "项目的其他操作",
@@ -4344,6 +4344,7 @@ export const zhCN: Messages = {
   "db.restored.keep": (name) => `${name} 不会停止，会继续保留，不需要时请删除。`,
   "db.restored.readers": (name, services) => `${services} 正在读取 ${name}。`,
   "db.restored.noReaders": (name) => `没有服务读取 ${name}。`,
+  "db.restored.readersUnknown": (name) => `无法得知哪些服务在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就绪后，才能将服务指向此数据库。`,
 
   // 用量与历史
