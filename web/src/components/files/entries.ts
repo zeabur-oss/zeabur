@@ -50,13 +50,19 @@ export function badName(name: string): "slash" | "reserved" | undefined {
   return name === "." || name === ".." || name.includes("\0") ? "reserved" : undefined
 }
 
+/** Without what is inside another of them, which goes where its folder goes. */
+export const topmost = (entries: readonly Listed[]) =>
+  entries.filter(
+    (e) => !entries.some((f) => f.folder && f.path !== e.path && within(e.path, f.path)),
+  )
+
 /** The entries that can go to `folder`: not into themselves, nor, for a move, to where they are. */
 export const goingTo = (
   entries: readonly Listed[],
   folder: string,
   { moving }: { moving: boolean },
 ) =>
-  entries.filter(
+  topmost(entries).filter(
     (e) => !(e.folder && within(folder, e.path)) && !(moving && e.path === join(folder, e.name)),
   )
 

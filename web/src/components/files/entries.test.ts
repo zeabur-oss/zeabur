@@ -71,6 +71,15 @@ test("an object goes into the folder of its own name", () => {
   expect(goingTo([object], "/logs", { moving: true })).toEqual([object])
 })
 
+test("what is inside a chosen folder goes with it", () => {
+  const folder = entry("/app/src", { folder: true })
+  const inside = entry("/app/src/lib/a.ts")
+  const beside = entry("/app/src.txt")
+  expect(goingTo([folder, inside, beside], "/tmp", { moving: true })).toEqual([folder, beside])
+  const object = entry("/app/src")
+  expect(goingTo([folder, object], "/tmp", { moving: true })).toEqual([folder, object])
+})
+
 test("an edited file keeps its line ends", () => {
   const original = "a\r\nb\r\n"
   const typed = `${toLineFeeds(original)}c\n`
