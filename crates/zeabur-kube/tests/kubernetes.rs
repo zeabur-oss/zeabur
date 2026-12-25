@@ -772,17 +772,15 @@ mod tests {
         )
         .await;
         // The authorizer sees a new binding a moment later.
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while !matches!(
-            user.review_access_of(&account, &request("secrets")).await,
-            Ok(true)
-        ) {
-            assert!(
-                Instant::now() < deadline,
-                "the account's right never showed"
-            );
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
+        until(
+            "the account's right to count",
+            Duration::from_secs(30),
+            async || match user.review_access_of(&account, &request("secrets")).await {
+                Ok(true) => Ok(()),
+                seen => Err(format!("{seen:?}")),
+            },
+        )
+        .await;
         assert!(
             !user
                 .review_access_of(&account, &request("pods/log"))

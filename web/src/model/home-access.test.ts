@@ -40,7 +40,7 @@ describe("accessToFix", () => {
   const toFix = (some: Partial<Members>) =>
     accessToFix(
       {
-        items: [member("ana", { passkeys: [] }), member("bo")],
+        items: { items: [member("ana", { passkeys: [] }), member("bo")] },
         invitations: { items: [] },
         apiTokens: { items: [token("old", past), token("ci", later)] },
         errors: [],
@@ -57,13 +57,14 @@ describe("accessToFix", () => {
   })
 
   it("leaves out a disabled member, who cannot sign in on purpose", () => {
-    const items = [member("ana", { passkeys: [], disabled: true })]
+    const items = { items: [member("ana", { passkeys: [], disabled: true })] }
     expect(toFix({ items }).lockedOut).toEqual([])
   })
 
   it("says nobody is locked out while a part is unread, and that it is unread", () => {
     const error = { code: 500 } as Schemas.Status
     expect(toFix({ errors: [error] })).toMatchObject({ lockedOut: [], unread: true })
+    expect(toFix({ items: { error } })).toMatchObject({ lockedOut: [], unread: true })
     expect(toFix({ invitations: { error } })).toMatchObject({ lockedOut: [], unread: true })
     expect(toFix({ apiTokens: { error } })).toMatchObject({ expiredTokens: [], unread: true })
     expect(toFix({}).unread).toBe(false)

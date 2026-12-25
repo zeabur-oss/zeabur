@@ -1350,7 +1350,7 @@ mod tests {
                 ("", "v1", "secrets", "Secret"),
                 ("", "v1", "serviceaccounts", "ServiceAccount"),
             ] {
-                s.served.push(zeabur_kube::ServedResource::readable(
+                s.served.push(ServedResource::readable(
                     group, version, resource, kind, true,
                 ));
             }

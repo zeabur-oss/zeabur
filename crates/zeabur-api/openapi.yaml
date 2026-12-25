@@ -35,6 +35,26 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/client-address:
+    get:
+      tags:
+      - identity
+      summary: |-
+        The IP address the ingress saw you come from, to suggest it when a domain allows only some
+        addresses. Traefik compares the same one with its `ipAllowList` by default. Without an ingress
+        that sets `X-Forwarded-For` anyone can write the header, but the answer is only shown to you.
+      operationId: getClientAddress
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientAddress"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster:
     get:
       tags:
@@ -470,10 +490,10 @@ paths:
       tags:
       - cluster
       summary: |-
-        Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
-        each write's result and the plan after it. `409` when Zeabur has read another catalog release
-        than the plan's; `422` while a required Secret key has no value or a release's values fail its
-        schema.
+        Writes the step the request names, dry run first, and answers with each object written and the
+        plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
+        read another catalog release than the plan's, or the step has a write the review did not list;
+        `422` while a required Secret key has no value or a release's values fail its schema.
       operationId: applyComponent
       parameters:
       - name: id
@@ -485,7 +505,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ComponentRequest"
+              $ref: "#/components/schemas/ComponentStepRequest"
         required: true
       responses:
         "200":
@@ -4943,7 +4963,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PlanRequest"
+              $ref: "#/components/schemas/ProjectPlanRequest"
         required: true
       responses:
         "200":
@@ -6186,12 +6206,12 @@ paths:
       tags:
       - services
       summary: |-
-        What a service's pods logged over the last hour, 6 hours, day or week, also pods replaced
-        since, as you, from the cluster's VictoriaLogs. Always `200` once the parameters are valid:
-        `state` says when there is no log store, you may not read the history (`unreadable` names the
-        right), or it did not answer. With Zeabur Proxy, the right is `get` on `logs.proxy.zeabur.com`
-        in the project's namespace, which project developers have; otherwise it is `get` on the log
-        store's `services/proxy`, which is reading every project's logs.
+        What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
+        also pods replaced since, as you, from the cluster's VictoriaLogs. Always `200` once the
+        parameters are valid: `state` says when there is no log store, you may not read the history
+        (`unreadable` names the right), or it did not answer. With Zeabur Proxy, the right is `get` on
+        `logs.proxy.zeabur.com` in the project's namespace, which project developers have; otherwise it
+        is `get` on the log store's `services/proxy`, which is reading every project's logs.
       operationId: getServiceLogHistory
       parameters:
       - name: project
@@ -6217,6 +6237,20 @@ paths:
         required: false
         schema:
           type: string
+      - name: from
+        in: query
+        description: Lines from this time, with `to`, instead of `range`.
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        description: Lines before this time.
+        required: false
+        schema:
+          type: string
+          format: date-time
       - name: container
         in: query
         description: Only this container's lines.
@@ -6238,6 +6272,104 @@ paths:
               schema:
                 $ref: "#/components/schemas/LogHistory"
         "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/logs/requests":
+    get:
+      tags:
+      - services
+      summary: |-
+        The requests Traefik sent to a service, one by one, as you, from its access log in the
+        cluster's VictoriaLogs. The requests are those to the Kubernetes Services that select the
+        workload, so two workloads behind one Service have the same. Always `200` once the parameters
+        are valid: `requests` says when there is no log store, you may not read it, or it did not
+        answer. The rights are those of `GET
+        /api/v1/projects/{project}/services/{kind}/{name}/logs/history`.
+      operationId: getServiceRequestLog
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: "`deployment`, `statefulset`, `daemonset`, `job` or `cronjob` (any case)"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: range
+        in: query
+        description: "`1h` (the default), `6h`, `24h` or `7d`."
+        required: false
+        schema:
+          type: string
+      - name: from
+        in: query
+        description: Requests that ended from this time, with `to`, instead of `range`.
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        description: Requests that ended before this time.
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: status
+        in: query
+        description: "Only those answered with this class of status code: `1xx`, `2xx`, `3xx`, `4xx` or `5xx`."
+        required: false
+        schema:
+          type: string
+      - name: search
+        in: query
+        description: >-
+          Only those whose method and path (`POST /api/checkout`) contain this text, in
+          any case.
+        required: false
+        schema:
+          type: string
+      - name: slowerThan
+        in: query
+        description: >-
+          Only those that took longer than this many milliseconds, without WebSocket
+          connections.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: limit
+        in: query
+        description: The most requests, 100 by default and 1,000 at most.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceRequestLog"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
           content:
             application/problem+json:
               schema:
@@ -6869,8 +7001,8 @@ paths:
       - projects
       summary: |-
         Whether each URL answers, as Prometheus Blackbox Exporter sees it from inside the cluster: the
-        `VMProbe` that checks it, or the one to create, the last check, the last 24 hours, and the
-        share that answered over 7 days. Always `200` once the parameters are valid. Who may read the
+        `VMProbe` that checks it, or the one to create, the last check, and the share that
+        answered over 7 days. Always `200` once the parameters are valid. Who may read the
         measurements: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
       operationId: getProjectUptime
       parameters:
@@ -6896,6 +7028,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectUptime"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/uptime/history":
+    get:
+      tags:
+      - projects
+      summary: |-
+        When a URL did not answer and how fast it did over the last day or week, as Prometheus
+        Blackbox Exporter sees it from inside the cluster, once a minute. Always `200` once the
+        parameters are valid. Who may read the measurements: see
+        `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
+      operationId: getDomainUptimeHistory
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: url
+        in: query
+        description: The address of a domain, such as `https://shop.example.com`, without a path.
+        required: true
+        schema:
+          type: string
+      - name: range
+        in: query
+        description: "`24h` (the default, a response every 5 min) or `7d` (30 min)."
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UptimeHistory"
         "400":
           content:
             application/problem+json:
@@ -8034,6 +8211,11 @@ components:
           description: |-
             The changes the plan was made from: a tools pod is built from them at apply, and a
             project's deletion waits for its databases.
+        resume:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumedObject"
+          description: The `resume` the plan was made with.
         via:
           oneOf:
           - $ref: "#/components/schemas/Via"
@@ -8081,6 +8263,32 @@ components:
         enabled:
           type: boolean
           description: On or off.
+    Awaited:
+      type: object
+      description: The object that a step or check waits for.
+      required:
+      - kind
+      properties:
+        kind:
+          type: string
+          description: Its kind.
+        name:
+          type:
+          - string
+          - "null"
+          description: Its name; absent for a check that selects its objects by label and finds none.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: Its namespace, where it has one and exists.
+        reason:
+          type:
+          - string
+          - "null"
+          description: |-
+            The kstatus reason, such as `JobRunning`; absent while nothing can be judged, as for a
+            `HelmChart` whose Job helm-controller has not created.
     BackupCoverage:
       type: object
       description: One target's coverage across providers.
@@ -11205,6 +11413,15 @@ components:
           description: |-
             The group the group label (`zeabur.com/group`) names, else `app.kubernetes.io/part-of`.
             None when neither is set, or when the group label is empty.
+    ClientAddress:
+      type: object
+      description: The address you come from.
+      properties:
+        address:
+          type:
+          - string
+          - "null"
+          description: The IP address the ingress saw; absent when you did not come through one.
     ClientFrame:
       oneOf:
       - type: object
@@ -11882,8 +12099,8 @@ components:
         written:
           type: array
           items:
-            $ref: "#/components/schemas/ObjectWritten"
-          description: Each object written, in order; empty when no step was due.
+            $ref: "#/components/schemas/AppliedObject"
+          description: Each object written, in order; empty when the step was not the next one.
     ComponentCheck:
       type: object
       description: |-
@@ -11917,6 +12134,11 @@ components:
           type: integer
           format: int64
           description: How long it may take once every step is ready, in seconds.
+        waitsFor:
+          oneOf:
+          - $ref: "#/components/schemas/Awaited"
+            description: What it waits for, while it is `waiting`.
+          - type: "null"
     ComponentHealth:
       type: object
       description: Whether one installed component serves.
@@ -12009,6 +12231,13 @@ components:
           description: |-
             What a removal leaves, as the catalog lists it (`customresourcedefinitions`,
             `secrets/<name>`).
+        next:
+          type:
+          - string
+          - "null"
+          description: |-
+            The `id` of the step that `apply` may write now. Absent while the plan is done, waits,
+            needs a value or has failed.
         releases:
           type: array
           items:
@@ -12116,13 +12345,6 @@ components:
         action:
           $ref: "#/components/schemas/ComponentAction"
           description: Install or remove.
-        catalogVersion:
-          type:
-          - string
-          - "null"
-          description: |-
-            For `apply`: the catalog release the plan was made from; `409` when Zeabur has read
-            another since.
         takeOver:
           type: array
           items:
@@ -12184,6 +12406,7 @@ components:
       type: object
       description: "One step: a release's objects."
       required:
+      - id
       - component
       - release
       - state
@@ -12197,6 +12420,11 @@ components:
         component:
           type: string
           description: The component.
+        id:
+          type: string
+          description: >-
+            Names the step in `next` and in `apply`. It stays the same while the plan is
+            carried out.
         message:
           type:
           - string
@@ -12208,11 +12436,34 @@ components:
         state:
           $ref: "#/components/schemas/StepState"
           description: How far it has come.
+        waitsFor:
+          oneOf:
+          - $ref: "#/components/schemas/Awaited"
+            description: What it waits for, while it is `waiting`.
+          - type: "null"
         writes:
           type: array
           items:
             $ref: "#/components/schemas/ObjectWrite"
           description: What it writes or deletes.
+    ComponentStepRequest:
+      allOf:
+      - $ref: "#/components/schemas/ComponentRequest"
+        description: "What was planned: the same as `plan` was asked."
+      - type: object
+        required:
+        - catalogVersion
+        - step
+        properties:
+          catalogVersion:
+            type: string
+            description: >-
+              The catalog release the plan was made from; `409` when Zeabur has read another
+              since.
+          step:
+            $ref: "#/components/schemas/ReviewedStep"
+            description: The step to write.
+      description: Which step of a reviewed plan to write.
     ComponentUpgrade:
       type: string
       description: The installed version against the tested one. An open set.
@@ -15877,6 +16128,25 @@ components:
             enum:
             - fenceStore
       - type: object
+        description: >-
+          Create a database that an operator runs, for the data of one that no operator
+          runs.
+        required:
+        - engine
+        - component
+        - type
+        properties:
+          component:
+            type: string
+            description: The component of Zeabur Catalog that runs it.
+          engine:
+            type: string
+            description: The engine, as the create form names it.
+          type:
+            type: string
+            enum:
+            - createDatabase
+      - type: object
         description: Schedule backups of a database.
         required:
         - database
@@ -17774,6 +18044,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ServiceRequest:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ServiceRequest"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_StorageClassView:
       oneOf:
       - type: object
@@ -17925,7 +18212,6 @@ components:
       required:
       - id
       - source
-      - range
       - lines
       - limit
       - truncated
@@ -17946,8 +18232,10 @@ components:
             `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
             log store's `services/proxy`), else what did not answer.
         range:
-          $ref: "#/components/schemas/PrometheusRange"
-          description: The range.
+          oneOf:
+          - $ref: "#/components/schemas/PrometheusRange"
+            description: The range; absent when `from` and `to` were given.
+          - type: "null"
         source:
           $ref: "#/components/schemas/HistorySource"
           description: The log store.
@@ -18941,7 +19229,7 @@ components:
           description: What those pods reserve.
         system:
           type: boolean
-          description: A namespace Kubernetes keeps for itself (`kube-` prefix).
+          description: A namespace Kubernetes (`kube-` prefix) or Zeabur keeps for itself.
         unlimited:
           $ref: "#/components/schemas/Unlimited"
           description: Pods that set no limit.
@@ -20455,40 +20743,6 @@ components:
           - string
           - "null"
           description: The object as it is written, YAML; absent for a deletion.
-    ObjectWritten:
-      type: object
-      description: What one write of `apply` left on the cluster.
-      required:
-      - kind
-      - name
-      properties:
-        generation:
-          type:
-          - integer
-          - "null"
-          format: int64
-          description: "`metadata.generation` after the write, for the kinds that keep one."
-        kind:
-          type: string
-          description: The object's kind.
-        name:
-          type: string
-          description: Its name.
-        namespace:
-          type:
-          - string
-          - "null"
-          description: Its namespace, for a namespaced object.
-        resourceVersion:
-          type:
-          - string
-          - "null"
-          description: "`metadata.resourceVersion` after the write, when the cluster answered with the object."
-        uid:
-          type:
-          - string
-          - "null"
-          description: "`metadata.uid` after the write; absent for a deletion."
     OpenedPort:
       type: object
       description: The Service port that a public port opens.
@@ -20541,6 +20795,33 @@ components:
       enum:
       - wait
       - useAnother
+    OutageReason:
+      oneOf:
+      - type: object
+        description: The answer was not a 2xx.
+        required:
+        - status
+        - type
+        properties:
+          status:
+            type: integer
+            format: int32
+            description: Its HTTP status.
+            minimum: 0
+          type:
+            type: string
+            enum:
+            - status
+      - type: object
+        description: No answer came in time.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - timeout
+      description: Why a check failed.
     Owner:
       type: object
       description: An object that controls other objects of the project, of any kind.
@@ -21839,6 +22120,13 @@ components:
         target:
           $ref: "#/components/schemas/PlanTarget"
           description: The object.
+        uid:
+          type:
+          - string
+          - "null"
+          description: |-
+            The `uid` of the object the plan read, which tells an object from a later one of the same
+            name; absent for a creation.
         warnings:
           type: array
           items:
@@ -23397,6 +23685,24 @@ components:
           items:
             $ref: "#/components/schemas/OtherResource"
           description: The objects that belong to no root, in object order.
+    ProjectPlanRequest:
+      type: object
+      description: What a person asks to change in a project, as one plan.
+      required:
+      - changes
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+          description: The changes, applied in order.
+        resume:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumedObject"
+          description: |-
+            The objects of the plan that an earlier apply of the same changes stopped in, to plan
+            only what is left; empty for a first plan.
     ProjectRecommendations:
       type: object
       description: What the recommender suggests for a project's workloads.
@@ -24383,6 +24689,41 @@ components:
           type: integer
           format: int32
           description: Ready (or, for a Job, succeeded) pods.
+    RequestCounts:
+      type: object
+      description: How many requests there were, by class of status code.
+      required:
+      - all
+      - 2xx
+      - 3xx
+      - 4xx
+      - 5xx
+      properties:
+        2xx:
+          type: integer
+          format: int64
+          description: Answered with a 2xx.
+          minimum: 0
+        3xx:
+          type: integer
+          format: int64
+          description: Answered with a 3xx.
+          minimum: 0
+        4xx:
+          type: integer
+          format: int64
+          description: Answered with a 4xx.
+          minimum: 0
+        5xx:
+          type: integer
+          format: int64
+          description: Answered with a 5xx.
+          minimum: 0
+        all:
+          type: integer
+          format: int64
+          description: All of them, also WebSocket connections.
+          minimum: 0
     RequestLatency:
       type: object
       description: The time to answer, in seconds, as quantiles; none without a request.
@@ -24877,6 +25218,28 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload that mounts the claim.
       description: Where a restore writes the files.
+    ResumedObject:
+      type: object
+      description: An object of a plan whose apply stopped.
+      required:
+      - target
+      properties:
+        deletes:
+          type: boolean
+          description: The plan deletes it.
+        done:
+          type: boolean
+          description: Its write is done, and is not planned again.
+        target:
+          $ref: "#/components/schemas/PlanTarget"
+          description: The object, as the plan names it.
+        uid:
+          type:
+          - string
+          - "null"
+          description: |-
+            Its `uid`: of the object the plan read, or, once written, of the object kube-apiserver
+            answered. Without it, a creation that is done counts for any object of that name.
     RevealedSecret:
       type: object
       description: A Secret's values, shown because the person asked.
@@ -24894,6 +25257,43 @@ components:
             $ref: "#/components/schemas/SecretValue"
           propertyNames:
             type: string
+    ReviewedObject:
+      type: object
+      description: An object that a step writes, as the person reviewed it.
+      required:
+      - op
+      - kind
+      - name
+      properties:
+        kind:
+          type: string
+          description: The object's kind.
+        name:
+          type: string
+          description: Its name.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: Its namespace, as the plan showed it.
+        op:
+          $ref: "#/components/schemas/WriteOp"
+          description: What the write does.
+    ReviewedStep:
+      type: object
+      description: A step as the person reviewed it.
+      required:
+      - id
+      - writes
+      properties:
+        id:
+          type: string
+          description: The step's `id`.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewedObject"
+          description: The writes the reviewed plan listed for it; `409` when it now has another.
     ReviewedWrite:
       type: object
       description: One write of a plan, sent back to `apply` as the plan returned it.
@@ -26523,6 +26923,113 @@ components:
           type: integer
           format: int64
           description: Seconds between two samples of a pod.
+    ServiceRequest:
+      type: object
+      description: One request Traefik sent to a service.
+      required:
+      - startedAt
+      - endedAt
+      - duration
+      - method
+      - host
+      - path
+      - protocol
+      - clientAddress
+      - requestBytes
+      - responseBytes
+      properties:
+        clientAddress:
+          type: string
+          description: "The address it came from: the visitor's, or that of a proxy before Traefik."
+        duration:
+          type: number
+          format: double
+          description: Seconds between the two.
+        endedAt:
+          type: string
+          format: date-time
+          description: When its answer was sent, or its connection closed.
+        host:
+          type: string
+          description: The domain.
+        method:
+          type: string
+          description: The method (`GET`).
+        path:
+          type: string
+          description: "The path, without the query string: Traefik does not log it."
+        protocol:
+          type: string
+          description: The protocol (`HTTP/2.0`).
+        requestBytes:
+          type: integer
+          format: int64
+          description: The size of the request's body, in bytes.
+          minimum: 0
+        responseBytes:
+          type: integer
+          format: int64
+          description: The size of the answer's body, in bytes.
+          minimum: 0
+        startedAt:
+          type: string
+          format: date-time
+          description: When it reached Traefik.
+        status:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The status code of the answer. Absent for a WebSocket connection.
+          minimum: 0
+    ServiceRequestLog:
+      type: object
+      description: |-
+        The requests Traefik sent to a service. Requests that do not pass Traefik, such as those
+        between services of a project, are not among them.
+      required:
+      - id
+      - source
+      - start
+      - end
+      - requests
+      - limit
+      - truncated
+      properties:
+        counts:
+          oneOf:
+          - $ref: "#/components/schemas/RequestCounts"
+            description: |-
+              How many match the search and the duration, whatever `status` and `limit` are. Absent when
+              the requests were not read.
+          - type: "null"
+        end:
+          type: string
+          format: date-time
+          description: Its end.
+        id:
+          type: string
+          description: "`projects/{project}/services/{kind}/{name}/logs/requests`."
+        limit:
+          type: integer
+          format: int32
+          description: The most requests returned.
+          minimum: 0
+        requests:
+          $ref: "#/components/schemas/Listed_ServiceRequest"
+          description: |-
+            The requests, the last to end first. Not read: `404` when there is no log store, a refusal
+            when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+        source:
+          $ref: "#/components/schemas/HistorySource"
+          description: The log store.
+        start:
+          type: string
+          format: date-time
+          description: The start of the time read.
+        truncated:
+          type: boolean
+          description: Whether there may be more than returned.
     ServiceRequests:
       type: object
       description: |-
@@ -28703,12 +29210,56 @@ components:
           - string
           - "null"
           description: Why the operator did not take it.
+    UptimeHistory:
+      type: object
+      description: What the checks of a URL measured over a range.
+      required:
+      - id
+      - url
+      - step
+      - responses
+      - outages
+      - unchecked
+      properties:
+        id:
+          type: string
+          description: "`projects/{project}/uptime/history`."
+        metricsError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the lists are empty: `404` when there is no metrics store, a refusal, else that it did
+              not answer.
+          - type: "null"
+        outages:
+          type: array
+          items:
+            $ref: "#/components/schemas/UptimeOutage"
+          description: >-
+            The outages in the range, newest first. One that began before the range has its
+            own start.
+        responses:
+          type: array
+          items:
+            $ref: "#/components/schemas/UptimeResponse"
+          description: One for each step of the range, oldest first.
+        step:
+          type: integer
+          format: int64
+          description: Seconds between two of `responses`.
+        unchecked:
+          type: array
+          items:
+            $ref: "#/components/schemas/UptimeUnchecked"
+          description: |-
+            The times in the range in which no check ran, newest first; not the time before the first
+            check.
+        url:
+          type: string
+          description: The URL.
     UptimeMeasured:
       type: object
       description: What the checks of a URL measured.
-      required:
-      - step
-      - history
       properties:
         answered:
           type:
@@ -28722,40 +29273,63 @@ components:
           - "null"
           format: double
           description: The seconds the last check took.
-        history:
-          type: array
-          items:
-            $ref: "#/components/schemas/UptimeStep"
-          description: The steps of the last 24 hours in which a check ran, oldest first.
-        lastFailure:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When a check last did not get a 2xx, in the last 7 days.
-        step:
-          type: integer
-          format: int64
-          description: Seconds between two steps of `history`.
         up:
           type:
           - boolean
           - "null"
           description: Whether the last check got a 2xx; absent when none ran in the last 5 minutes.
-    UptimeStep:
+    UptimeOutage:
       type: object
-      description: One step of a check's history.
+      description: A time in which every check failed. A single failed check makes one of a minute.
+      properties:
+        end:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When a check got a 2xx again, or the checks stopped; absent while it lasts.
+        reason:
+          oneOf:
+          - $ref: "#/components/schemas/OutageReason"
+            description: Why its last check failed; absent when the check does not say.
+          - type: "null"
+        start:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When a check first failed; absent when that was more than 7 days ago.
+    UptimeResponse:
+      type: object
+      description: How fast a URL answered in one step.
       required:
       - timestamp
-      - up
       properties:
+        seconds:
+          type:
+          - number
+          - "null"
+          format: double
+          description: The average seconds of the checks that got a 2xx; absent when none did.
         timestamp:
           type: string
           format: date-time
           description: The end of the step.
-        up:
-          type: boolean
-          description: Whether every check in it got a 2xx.
+    UptimeUnchecked:
+      type: object
+      description: A time in which no check ran.
+      required:
+      - start
+      - end
+      properties:
+        end:
+          type: string
+          format: date-time
+          description: Its end.
+        start:
+          type: string
+          format: date-time
+          description: Its start.
     UsageTotals:
       type: object
       description: Every namespace together.
