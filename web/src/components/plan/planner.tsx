@@ -9,7 +9,7 @@ import { afterOf, fallback, next, type After, type Open } from "@/components/pla
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
 import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
-import { useI18n, useT } from "@/i18n"
+import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import type { Resume } from "@/model/effects"
 import type { Skipped } from "@/model/managed"
 import { problemText } from "@/model/problem"
@@ -116,6 +116,12 @@ export function usePlanner(
   return { plan, reopen: again, close, dialog, fields: refusal?.fields ?? [], refusal }
 }
 
+/** Says as a toast why the changes to plan could not be read. */
+export const toastRefusal = (t: Translate, locale: Locale) => (error: unknown) => {
+  const text = problemText(t, locale, toProblem(error))
+  toast.error(text.headline, { description: text.why ?? text.fix })
+}
+
 /** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */
 export function useDraftPlanner(project: string, onApplied?: () => void) {
   const t = useT()
@@ -124,10 +130,7 @@ export function useDraftPlanner(project: string, onApplied?: () => void) {
   const ask = (request: Promise<Schemas.Draft>, plan: Omit<PlanAsk, "changes">) => {
     void request
       .then(({ changes }) => planner.plan({ ...plan, changes }))
-      .catch((error: unknown) => {
-        const text = problemText(t, locale, toProblem(error))
-        toast.error(text.headline, { description: text.why ?? text.fix })
-      })
+      .catch(toastRefusal(t, locale))
   }
   return { ...planner, ask }
 }

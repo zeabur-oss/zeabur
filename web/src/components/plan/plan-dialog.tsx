@@ -340,15 +340,18 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
 const losesData = ({ preview }: Schemas.PlanResponse) =>
   preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
 
+/** Whether it loses data and the ask, with a summary of its own, has no tick for it. */
+const losesUnsaid = (ask: PlanAsk, plan?: Schemas.PlanResponse) =>
+  !!ask.summary?.rows && !ask.tick && !!plan && losesData(plan)
+
 /** What the person does before the plan can be applied: the ask's tick, else the name to type. An
  * ask with its own summary and no tick gets one when its plan loses data. */
 function useConfirmation(project: string, ask: PlanAsk, plan?: Schemas.PlanResponse) {
   const t = useT()
   const [ticked, setTicked] = useState(false)
   const [typed, setTyped] = useState("")
-  const summed = !!ask.summary?.rows
-  const unsaid = summed && !ask.tick && !!plan && losesData(plan)
-  const high = unsaid || (!summed && cutsOff(plan?.risk))
+  const unsaid = losesUnsaid(ask, plan)
+  const high = unsaid || (!ask.summary?.rows && cutsOff(plan?.risk))
   const tick = unsaid ? () => t("plan.loss.understood") : ask.tick
   if (tick)
     return {
