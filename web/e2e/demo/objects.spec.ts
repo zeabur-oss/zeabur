@@ -12,11 +12,26 @@ async function openObject(page: Page, service: string, object: string) {
   await page.goto(`/projects/shop/objects?of=apps/Deployment/${service}&object=${object}`)
 }
 
-/** Types over the first `word` of the YAML, a field or the end of a line. Until the YAML has its
- * colours a line is one element, and its middle is another word. */
+/** Types over the first `word` of the YAML. The word is found by its place on the screen: an element
+ * is a whole line until the YAML has its colours, and a word after that. */
 async function replace(page: Page, name: string, word: string, text: string) {
-  await expect(editor(page, name).locator(".cm-line span").first()).toBeVisible()
-  await editor(page, name).getByText(word).first().dblclick()
+  await expect(editor(page, name)).toContainText(word)
+  const place = await editor(page, name).evaluate((root, wanted) => {
+    const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    while (nodes.nextNode()) {
+      const node = nodes.currentNode
+      const start = node.textContent?.indexOf(wanted) ?? -1
+      if (start < 0) continue
+      node.parentElement?.scrollIntoView({ block: "center" })
+      const range = document.createRange()
+      range.setStart(node, start)
+      range.setEnd(node, start + wanted.length)
+      const { x, y, width, height } = range.getBoundingClientRect()
+      return { x: x + width / 2, y: y + height / 2 }
+    }
+    throw new Error(`${wanted} is in no text of the editor`)
+  }, word)
+  await page.mouse.dblclick(place.x, place.y)
   await page.keyboard.type(text)
   await page.keyboard.press("Escape")
 }
