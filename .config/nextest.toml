@@ -9,6 +9,8 @@ cnpg-crds = { max-threads = 1 }
 # cert-manager's removal is refused while any Certificate exists, and a template with a domain
 # makes one.
 certificates = { max-threads = 1 }
+# One of them moves Zeabur behind an HTTPRoute, which changes the policy the other asks.
+domains = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = 'binary(kubernetes) & (test(/^project_deletion::/) | test(/^databases::/))'
@@ -17,3 +19,12 @@ test-group = 'cnpg-crds'
 [[profile.default.overrides]]
 filter = 'binary(kubernetes) & (test(/^components::an_administrator_installs_cert_manager/) | test(/^templates::/))'
 test-group = 'certificates'
+
+[[profile.default.overrides]]
+filter = 'package(xtask) & test(/^e2e::installed::domains::/)'
+test-group = 'domains'
+
+# A build from source, then its rollout.
+[[profile.default.overrides]]
+filter = 'package(xtask) & test(/^e2e::installed::builds::/)'
+slow-timeout = { period = "1m", terminate-after = 18 }

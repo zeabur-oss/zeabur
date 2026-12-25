@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The browser part of scripts/e2e.sh, on the cluster `scripts/dev-cluster.sh up` made: makes the
+# The browser part of `cargo xtask e2e`, on the cluster `scripts/dev-cluster.sh up` made: makes the
 # e2e users again from scratch, then runs web/e2e/full with Playwright. Arguments go to Playwright:
 #   scripts/e2e-browser.sh e2e/full/roles.spec.ts
 #

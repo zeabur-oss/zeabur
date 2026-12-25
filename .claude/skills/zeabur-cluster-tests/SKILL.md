@@ -18,7 +18,7 @@ nix run .#dev-cluster -- down
 ```
 `scripts/dev-cluster.sh` (`cargo xtask dev-cluster`, `xtask/src/dev_cluster.rs`) is the one
 cluster setup: the `cluster`, `cluster-ui` and `e2e` jobs,
-`e2e.sh` and `release-smoke.sh` all use it. It installs Zeabur Identity (the signed
+`cargo xtask e2e` and `release-smoke.sh` all use it. It installs Zeabur Identity (the signed
 release of the chart's `identity` dependency, or built from `--identity-src`) and Zeabur
 from its chart with `helm upgrade --install` (values in `xtask/src/dev_cluster/zeabur.rs`;
 `proxy.enabled` when Zeabur Proxy's image is built), and imports busybox for the exec test. `--profile full` adds cert-manager,
@@ -36,15 +36,19 @@ job as CI does, use `scripts/ci-local.sh cluster` (see `zeabur-ci`).
 cargo nextest run --locked --run-ignored only -E 'binary(kubernetes)'   # every crate's tests/kubernetes.rs
 ./scripts/build-ui.sh && ./scripts/e2e-ui.sh                             # browser tests, local mode
 ./scripts/e2e-browser.sh           # web/e2e/full, Zeabur in the cluster
-./scripts/e2e.sh                   # up, web/e2e/full, rights, memory, removal, down
+cargo xtask e2e                    # up, web/e2e/full, the installed tests, memory, removal, down
 ```
 - `e2e-ui.sh` recreates the namespace `zeabur-e2e` from `web/e2e/manifests/talker.yaml` (a
   healthy service, a ConfigMap reader, and `crasher`, which exits 1 at once), waits until
   `crasher` has restarted twice, starts the release `zeaburctl ui`, and runs `web/e2e` with
   Playwright. Failures land in `target/e2e-ui/results/<test>/` (`error-context.md`, a trace).
-- `e2e.sh [up options]` brings the cluster up, runs `web/e2e/full`, checks from outside, and
-  deletes the cluster (`ZEABUR_E2E_KEEP=1` keeps it and skips the removal check). Its header lists
-  every step.
+- `cargo xtask e2e [up options]` (`xtask/src/e2e.rs`) brings the cluster up, runs `web/e2e/full`,
+  the tests from outside (`xtask/src/e2e/installed`), the memory and the removal check, and
+  deletes the cluster (`ZEABUR_E2E_KEEP=1` keeps it and skips the removal check). An interrupted
+  run leaves the cluster: `cargo xtask dev-cluster down`.
+- `cargo nextest run -p xtask --run-ignored only -E 'test(/^e2e::installed::/)'` runs only the
+  tests from outside on a cluster of `up`; those under `builds::` need `--profile full`. Each has
+  a project of its own (`Project`) and, for automation, an API token (`ApiToken`).
 - `e2e-browser.sh [playwright args]` runs only `web/e2e/full` on the cluster. It deletes the e2e
   users and their `zeabur.com/member` bindings and makes them again first, so every user comes
   from today's code; never reuse a user from an earlier run. On the full profile a spec that

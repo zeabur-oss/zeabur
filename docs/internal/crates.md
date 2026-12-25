@@ -71,7 +71,7 @@ Arrows point from a crate to what it may depend on (transitive edges omitted).
 | 6 | [`zeabur`](../../crates/zeabur) | **binary**: the in-cluster server |
 | 7 | [`zeaburctl`](../../crates/zeaburctl) | **binary**: the command-line tool |
 | 7 | [`zeabur-test-support`](../../crates/zeabur-test-support) | test helpers: loading the fixture cases, the cluster tests' sandbox |
-| 8 | [`xtask`](../../xtask) | **binary**, not shipped: development tasks run as `cargo xtask`: the development cluster (`scripts/dev-cluster.sh`) and Zeabur Proxy's canary (`scripts/e2e-proxy.sh`) |
+| 8 | [`xtask`](../../xtask) | **binary**, not shipped: development tasks run as `cargo xtask`: the development cluster (`scripts/dev-cluster.sh`), the end-to-end tests (`e2e`) and Zeabur Proxy's canary (`e2e-proxy`) |
 
 Every crate has a README that is also its crate-level documentation (`cargo doc --open`).
 

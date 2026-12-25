@@ -254,6 +254,20 @@ pub(crate) fn push(dev: &DevCluster, images: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Copies a public image to the cluster's registry as a single manifest. Otherwise containerd has
+/// to fall through the empty mirror to Docker Hub for both the index and its platform manifest.
+pub(crate) fn mirror(dev: &DevCluster, image: &str) -> Result<(), String> {
+    let platform = dev
+        .kubectl()
+        .args(["get", "nodes", "-o"])
+        .arg("jsonpath={.items[0].status.nodeInfo.operatingSystem}/{.items[0].status.nodeInfo.architecture}")
+        .read()?;
+    dev.cmd("crane", INSTALL)
+        .args(["copy", "--platform", &platform, image])
+        .arg(format!("127.0.0.1:{}/{image}", host_port(dev)?))
+        .run()
+}
+
 /// The registry's port on the host's loopback. Docker trusts plain HTTP only for `127.0.0.0/8`,
 /// so the push address is `127.0.0.1`, not `localhost`, which can resolve to `::1` alone.
 fn host_port(dev: &DevCluster) -> Result<String, String> {

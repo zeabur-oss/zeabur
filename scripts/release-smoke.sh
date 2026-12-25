@@ -22,7 +22,6 @@ case "$(uname -s):$(uname -m)" in
 esac
 work="$(mktemp -d)"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-source "$root/scripts/idle-memory.sh"
 state="$root/target/dev-cluster"
 
 cleanup() {
@@ -84,7 +83,7 @@ health="$(curl --fail --silent --show-error --max-time 10 --cacert "$state/tls/c
 if [[ "$image" != *@sha256:* ]]; then
   size="$(docker image inspect --format '{{.Size}}' "$image")"
   echo "image $image: $size bytes"
-  anonymous="$(idle_memory zeabur)"
+  anonymous="$("$root/scripts/dev-cluster.sh" idle-memory)"
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     {
       echo "### Zeabur's release build (linux/$arch)"
