@@ -13955,6 +13955,22 @@ export type PublicAddresses = {
 }
 
 /**
+ * The addresses to change; the ones left out stay as they are.
+ */
+export type PublicAddressesChange = {
+  /**
+   * kube-apiserver's `https` URL; empty: not known.
+   * @nullable
+   */
+  apiServer?: string | null
+  /**
+   * The DNS records a domain should have, in order; empty: made from the Ingresses' status.
+   * @nullable
+   */
+  records?: DnsRecord[] | null
+}
+
+/**
  * The addresses people reach the cluster on.
  */
 export type PublicAddressesSetting = PublicAddresses & {
@@ -20736,18 +20752,18 @@ export const getSetPublicAddressesUrl = () => {
 }
 
 /**
- * @summary Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-records and no address go back to the records the Ingresses' status gives. Writes the settings
+ * @summary Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+out stays. No records go back to those the Ingresses' status gives. Writes the settings
 ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
 Zeabur's namespace.
  */
 export const setPublicAddresses = async (
-  publicAddresses: PublicAddresses,
+  publicAddressesChange: PublicAddressesChange,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<PublicAddressesSetting> => {
   return zeaburFetch<PublicAddressesSetting>(getSetPublicAddressesUrl(), {
     ...options,
-    ...jsonRequestOptions("PUT", publicAddresses, options?.headers),
+    ...jsonRequestOptions("PATCH", publicAddressesChange, options?.headers),
   })
 }
 

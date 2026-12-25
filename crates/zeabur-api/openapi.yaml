@@ -7565,12 +7565,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-    put:
+    patch:
       tags:
       - settings
       summary: |-
-        Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-        records and no address go back to the records the Ingresses' status gives. Writes the settings
+        Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+        out stays. No records go back to those the Ingresses' status gives. Writes the settings
         ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
         Zeabur's namespace.
       operationId: setPublicAddresses
@@ -7578,7 +7578,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PublicAddresses"
+              $ref: "#/components/schemas/PublicAddressesChange"
         required: true
       responses:
         "200":
@@ -24279,6 +24279,22 @@ components:
           description: "kube-apiserver's `https` URL; absent: not known."
         records:
           type: array
+          items:
+            $ref: "#/components/schemas/DnsRecord"
+          description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
+    PublicAddressesChange:
+      type: object
+      description: The addresses to change; the ones left out stay as they are.
+      properties:
+        apiServer:
+          type:
+          - string
+          - "null"
+          description: "kube-apiserver's `https` URL; empty: not known."
+        records:
+          type:
+          - array
+          - "null"
           items:
             $ref: "#/components/schemas/DnsRecord"
           description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
