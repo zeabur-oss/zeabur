@@ -1,19 +1,14 @@
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
+import LockSimpleIcon from "~icons/ph/lock-simple"
+
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 
 import { usePages } from "@/components/gate"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { EmptyPage } from "@/components/empty-page"
+import { Column } from "@/components/page"
 import { pagesOfRoute } from "@/model/pages"
 
 /** The page at `route`, or the note when the server does not let the person open it. Nothing shows
@@ -29,19 +24,12 @@ export function GatedPage({ route, children }: { route: string; children: ReactN
 function AdminOnly() {
   const t = useT()
   return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="forbidden" />
-        </EmptyMedia>
-        <EmptyTitle>{t("shell.adminOnly")}</EmptyTitle>
-        <EmptyDescription>{t("shell.adminOnlyHint")}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
+    <Column>
+      <EmptyPage icon={LockSimpleIcon} title={t("shell.adminOnly")} text={t("shell.adminOnlyHint")}>
         <Link to="/projects" className={cn(buttonVariants({ variant: "outline" }))}>
           {t("common.backToProjects")}
         </Link>
-      </EmptyContent>
-    </Empty>
+      </EmptyPage>
+    </Column>
   )
 }

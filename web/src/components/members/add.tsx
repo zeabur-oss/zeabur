@@ -133,7 +133,7 @@ function MemberPicker({
       >
         <ComboboxInput size="sm" placeholder={t("projectMembers.pick")} spellCheck={false} />
         <ComboboxContent>
-          <ComboboxEmpty>{t("members.noMatch")}</ComboboxEmpty>
+          <ComboboxEmpty>{t("projectMembers.noMatch")}</ComboboxEmpty>
           <ComboboxList>
             {(m: Member) => (
               <ComboboxItem key={m.username} value={m}>

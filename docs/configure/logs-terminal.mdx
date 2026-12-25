@@ -3,7 +3,7 @@ title: View logs, events, and usage, and open a terminal
 description: View service logs and Kubernetes events, check CPU and memory usage, and open a terminal or browse files in a replica.
 ---
 
-When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, open the list of replicas at the top of the service's page and click **Terminal** on the replica. To view or edit a replica's files, open the **Files** tab.
+When a service has a problem, check the output in the **Logs** tab first. Then click **Events** in the same tab to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, open the list of replicas at the top of the service's page and click **Terminal** on the replica. To view or edit a replica's files, open the **Files** tab.
 
 ## Before you begin
 
@@ -46,7 +46,7 @@ The list needs VictoriaLogs and the Traefik that Zeabur installs. Requests are k
 
 ## View events
 
-Open the service's **Deployments** tab and switch to **Events**. It lists Kubernetes events, such as which node a replica was scheduled on, image downloads, failed health checks, and memory limit violations (OOMKilled), with the newest events first. Click **Warnings** to show only warnings.
+Open the service's **Logs** tab and click **Events**. It lists what Kubernetes did, such as placing a replica on a server or downloading an image, and what went wrong, such as a failed health check or a replica that keeps restarting. The newest is first. Events with the same cause share a row, with how many times they happened, the replica, and the original message. Databases and object storage have the same list in their **Logs** tab. A Viewer, who can't read logs, sees an **Events** tab instead.
 
 Kubernetes keeps events for about an hour. For older problems, choose a time range in **Logs**.
 

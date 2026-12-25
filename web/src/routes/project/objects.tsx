@@ -5,6 +5,7 @@ import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
+import CubeIcon from "~icons/ph/cube"
 import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 import PlusIcon from "~icons/ph/plus"
 import PushPinIcon from "~icons/ph/push-pin"
@@ -13,6 +14,7 @@ import PushPinFillIcon from "~icons/ph/push-pin-fill"
 import type { Schemas } from "@/api/client"
 import { objectsQuery, refreshObjects } from "@/api/queries"
 import { Ago } from "@/components/bits"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { UpdatedAt } from "@/components/freshness"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -25,13 +27,6 @@ import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { ProjectHeader } from "@/routes/project/header"
 import { OtherResources } from "@/routes/project/other-resources"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { resourceOf } from "@/lib/status"
 
@@ -300,16 +295,11 @@ function ObjectList({
       </div>
       <RefusedSome errors={unreadable.filter((u) => !placed.has(resourceOf(u)))} />
       {rows.length === 0 ? (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyMedia>
-              <Illustration kind={needle ? "no-results" : "empty"} seed="objects" />
-            </EmptyMedia>
-            <EmptyDescription>
-              {needle ? t("objects.noMatch", query.trim()) : t("objects.none")}
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        needle ? (
+          <NothingFound title={t("objects.noMatch", query.trim())} onClear={() => onQuery("")} />
+        ) : (
+          <EmptyPage icon={CubeIcon} title={t("objects.none")} />
+        )
       ) : (
         <div
           ref={scroller}

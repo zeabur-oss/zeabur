@@ -2,22 +2,16 @@
 // cleans up. When it stalls, Force delete, a plan that removes the finalizers.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
 import { isStatus } from "@/api/client"
 import { namespaceQuery, projectsQuery } from "@/api/queries"
 import { DocsLink } from "@/components/docs-link"
+import { EmptyPage } from "@/components/empty-page"
 import { usePlanner } from "@/components/plan/planner"
 import { Entry, PageState, Section } from "@/components/section"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { useI18n, useT } from "@/i18n"
@@ -61,19 +55,11 @@ export function ProjectDeleting({ project }: { project: string }) {
 function Gone({ title }: { title: string }) {
   const t = useT()
   return (
-    <Empty role="status">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="empty" seed="projects" />
-        </EmptyMedia>
-        <EmptyTitle>{t("deleting.gone", title)}</EmptyTitle>
-      </EmptyHeader>
-      <EmptyContent>
-        <Link to="/projects" className={buttonVariants({ variant: "outline" })}>
-          {t("deleting.toProjects")}
-        </Link>
-      </EmptyContent>
-    </Empty>
+    <EmptyPage icon={TrashIcon} title={t("deleting.gone", title)} role="status">
+      <Link to="/projects" className={buttonVariants({ variant: "outline" })}>
+        {t("deleting.toProjects")}
+      </Link>
+    </EmptyPage>
   )
 }
 

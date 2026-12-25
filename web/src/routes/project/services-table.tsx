@@ -9,17 +9,10 @@ import DatabaseIcon from "~icons/ph/database"
 import { usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { DatabaseState } from "@/components/databases"
+import { NothingFound } from "@/components/empty-page"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus, useStatusWord } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { useT } from "@/i18n"
 import { useMedia, WIDE, WIDER } from "@/lib/media"
@@ -83,6 +76,7 @@ export function ServicesTable({
   databases: readonly Database[]
   typed: string
 }) {
+  const t = useT()
   const search = route.useSearch()
   const navigate = useNavigate({ from: "/projects/$project" })
   const [query, setQuery] = useState(typed)
@@ -127,7 +121,12 @@ export function ServicesTable({
       ) : null}
 
       {rows.length === 0 && many ? (
-        <NoMatch onClear={clear} />
+        <NothingFound
+          title={t("services.noMatch")}
+          query={query}
+          clear={t("common.clearFilters")}
+          onClear={clear}
+        />
       ) : (
         <Listing
           project={project}
@@ -367,25 +366,6 @@ function Tools({
         )}
       </div>
     </div>
-  )
-}
-
-function NoMatch({ onClear }: { onClear: () => void }) {
-  const t = useT()
-  return (
-    <Empty variant="outline">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="no-results" />
-        </EmptyMedia>
-        <EmptyTitle>{t("services.noMatch")}</EmptyTitle>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" size="sm" onClick={onClear}>
-          {t("services.clearFilters")}
-        </Button>
-      </EmptyContent>
-    </Empty>
   )
 }
 

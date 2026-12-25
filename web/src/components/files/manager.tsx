@@ -567,6 +567,7 @@ export function FileManager({
             onMenu={menu.ofEntry}
             onNamed={naming.finish}
             onChooseFiles={chooser.open}
+            onClearSearch={() => pane.set({ find: undefined })}
             onClear={pane.clear}
             onFolderMenu={menu.ofFolder}
           />

@@ -5,6 +5,7 @@ import { useState } from "react"
 import { taskRunsQuery } from "@/api/queries"
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
+import { EmptyLine } from "@/components/empty-page"
 import { Ago, DayTime, More } from "@/components/bits"
 import { GateTip, useGate } from "@/components/gate"
 import type { Gate } from "@/components/gate"
@@ -358,8 +359,7 @@ function RunNowButton({
 function RunList({ project, service, runs }: { project: string; service: Service; runs: Run[] }) {
   const t = useT()
   const logs = useLogsReadable(project)
-  if (runs.length === 0)
-    return <p className="px-4 py-3 type-body text-secondary">{t("tasks.noRuns")}</p>
+  if (runs.length === 0) return <EmptyLine>{t("tasks.noRuns")}</EmptyLine>
   return (
     <FoldedRows items={runs} limit={BARS} keyOf={(run) => run.name}>
       {(run) => <RunRow project={project} service={service} run={run} logs={logs} />}

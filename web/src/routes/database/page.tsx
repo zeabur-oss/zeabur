@@ -10,7 +10,6 @@ import DownloadSimpleIcon from "~icons/ph/download-simple"
 import GearSixIcon from "~icons/ph/gear-six"
 import InfoIcon from "~icons/ph/info"
 import FolderIcon from "~icons/ph/folder"
-import ListBulletsIcon from "~icons/ph/list-bullets"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
@@ -48,14 +47,14 @@ import {
   useStorePage,
   type ShellTab,
 } from "@/routes/store/shell"
-import { Events, MemberLogs } from "@/routes/service/views"
+import { MemberLogs } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { databaseKind } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
 
 /** Dragonfly has no Backups tab. */
-const tabsOf = (database: Database) =>
+const tabsOf = (database: Database): readonly DatabaseTab[] =>
   backsUp(database.engine) ? databaseTabs : databaseTabs.filter((value) => value !== "backups")
 
 const tabIcons: Record<DatabaseTab, Icon> = {
@@ -63,7 +62,6 @@ const tabIcons: Record<DatabaseTab, Icon> = {
   logs: TextAlignLeftIcon,
   backups: ArchiveIcon,
   files: FolderIcon,
-  events: ListBulletsIcon,
   settings: GearSixIcon,
 }
 
@@ -72,7 +70,6 @@ const tabLabel = {
   logs: "tab.logs",
   backups: "db.tab.backups",
   files: "tab.files",
-  events: "tab.events",
   settings: "tab.settings",
 } as const
 
@@ -126,8 +123,9 @@ function Body({
   const t = useT()
   const search = route.useSearch()
   const go = route.useNavigate()
-  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious, setMode, logsOf } =
-    useStorePage(project, search.tab, tabsOf(database))
+  const tabs = tabsOf(database)
+  const page = useStorePage(project, search.tab, tabs)
+  const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious, setMode, logsOf } = page
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
   const restarter = usePlanner(project)
@@ -148,8 +146,8 @@ function Body({
   const entry = (id: DatabaseTab, render: () => ReactNode): ShellTab<DatabaseTab> => ({
     id,
     icon: tabIcons[id],
-    label: t(tabLabel[id]),
-    when: shown.includes(id),
+    label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
+    when: tabs.includes(id),
     render,
   })
   return (
@@ -170,6 +168,7 @@ function Body({
             events={events}
             onLogs={logsOf}
             onTab={setTab}
+            onEvents={page.openEvents}
           />
         )),
         entry("logs", () => (
@@ -185,6 +184,10 @@ function Body({
             onPodChange={setPod}
             previous={search.previous}
             onPreviousChange={setPrevious}
+            events={events}
+            unreadable={unreadable}
+            showsEvents={search.source === "events"}
+            onSource={page.setSource}
           />
         )),
         entry("backups", () => (
@@ -202,9 +205,6 @@ function Body({
             }}
             onGo={(place) => void go({ to: ".", search: { tab: "files", ...place } })}
           />
-        )),
-        entry("events", () => (
-          <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
         )),
         entry("settings", () => (
           <DatabaseSettings

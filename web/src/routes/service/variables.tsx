@@ -109,6 +109,8 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
     readSecrets: gates("readSecrets"),
     targetsOf: (container, name) => targets.get(`${container}/${name}`) ?? [],
     matches: (...words) => !needle || words.some((word) => word?.toLowerCase().includes(needle)),
+    query,
+    clearQuery: () => setQuery(""),
     openObject,
     disconnect,
     askMove,

@@ -6,6 +6,7 @@ import PlugsIcon from "~icons/ph/plugs"
 
 import type { Schemas } from "@/api/client"
 import { clusterQuery } from "@/api/queries"
+import { EmptyPage } from "@/components/empty-page"
 import { useDraft } from "@/components/plan/draft"
 import { usePlanner } from "@/components/plan/planner"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
@@ -21,13 +22,6 @@ import { PrivateAddressForm } from "@/routes/service/private-address-form"
 import { PublicDomains } from "@/routes/service/public-domains"
 import { Reachability } from "@/routes/service/reachability"
 import { ServiceAddresses } from "@/routes/service/service-addresses"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
 
 const page = getRouteApi("/projects/$project/services/$kind/$name")
 
@@ -171,16 +165,10 @@ function refusedAddresses(unreadable: Schemas.Status[], endpoints: ReturnType<ty
 function NoPrivateAddress({ service, children }: { service: Service; children: ReactNode }) {
   const t = useT()
   return (
-    <Empty size="inline">
-      <EmptyMedia variant="glyph">
-        <PlugsIcon aria-hidden="true" />
-      </EmptyMedia>
-      <EmptyHeader>
-        <EmptyTitle>{t("net.privateEmpty", service.name)}</EmptyTitle>
-        <EmptyDescription>{t("net.privateEmptyBody")}</EmptyDescription>
-        {children}
-      </EmptyHeader>
-    </Empty>
+    <div className="px-4 py-3 type-body text-secondary">
+      <p>{t("net.privateEmpty", service.name)}</p>
+      {children}
+    </div>
   )
 }
 
@@ -189,19 +177,12 @@ function NoAddress({ service, children }: { service: Service; children: ReactNod
   const t = useT()
   const scheduled = service.kind === "CronJob" || service.kind === "Job"
   return (
-    <Empty variant="outline" size="inline">
-      <EmptyMedia variant="glyph">
-        {scheduled ? <ClockIcon aria-hidden="true" /> : <PlugsIcon aria-hidden="true" />}
-      </EmptyMedia>
-      <EmptyHeader>
-        <EmptyTitle>
-          {scheduled ? t("net.scheduledTitle", service.name) : t("net.noneTitle", service.name)}
-        </EmptyTitle>
-        <EmptyDescription>
-          {scheduled ? t("net.scheduledBody") : t("net.noneBody")}
-        </EmptyDescription>
-        {scheduled ? null : children}
-      </EmptyHeader>
-    </Empty>
+    <EmptyPage
+      icon={scheduled ? ClockIcon : PlugsIcon}
+      title={t(scheduled ? "net.scheduledTitle" : "net.noneTitle", service.name)}
+      text={t(scheduled ? "net.scheduledBody" : "net.noneBody")}
+    >
+      {scheduled ? null : <div className="max-w-full text-left">{children}</div>}
+    </EmptyPage>
   )
 }

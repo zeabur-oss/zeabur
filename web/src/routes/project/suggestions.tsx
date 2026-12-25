@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
+import CheckCircleIcon from "~icons/ph/check-circle"
 
 import { toProblem, type Schemas } from "@/api/client"
 import { projectGapsQuery, projectQuery } from "@/api/queries"
+import { EmptyPage } from "@/components/empty-page"
 import { GapRow, SkippedRow } from "@/components/gaps"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
@@ -12,14 +14,6 @@ import { Section } from "@/components/section"
 import { useT } from "@/i18n"
 import { aboutOne, groups, isBroken, rowsOf } from "@/model/suggestions"
 import { serviceId, serviceTitle } from "@/model/service"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 
@@ -139,14 +133,10 @@ function OnlyOne({
 function Nothing() {
   const t = useT()
   return (
-    <Empty variant="outline">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="empty" seed="suggestions" />
-        </EmptyMedia>
-        <EmptyTitle>{t("suggestions.none")}</EmptyTitle>
-        <EmptyDescription>{t("suggestions.noneBody")}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <EmptyPage
+      icon={CheckCircleIcon}
+      title={t("suggestions.none")}
+      text={t("suggestions.noneBody")}
+    />
   )
 }
