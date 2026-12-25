@@ -42,7 +42,7 @@ test("a backup can be run now although the last one failed", async ({ page }) =>
   await expect(page.getByRole("dialog")).toContainText("Back up now")
 })
 
-test("without Velero the S3 destinations of other backups can still be managed", async ({
+test("without Velero the storage locations of other backups can still be managed", async ({
   page,
 }) => {
   await page.route("**/api/v1/cluster/backups", async (route) => {
@@ -52,6 +52,6 @@ test("without Velero the S3 destinations of other backups can still be managed",
     await route.fulfill({ response, json: { ...(await response.json()), error } })
   })
   await page.goto("/cluster/backups")
-  const destinations = page.getByRole("region", { name: "S3 destinations" })
-  await expect(destinations.getByRole("button", { name: "Add destination" })).toBeEnabled()
+  const locations = page.getByRole("region", { name: "Storage locations" })
+  await expect(locations.getByRole("button", { name: "Add storage location" })).toBeEnabled()
 })

@@ -49,7 +49,7 @@ test("no store, a store that does not answer and an empty range each say so", as
 
   await history(page, { error: { code: 503, reason: "", message: "no endpoints" } })
   await page.reload()
-  await expect(reason).toContainText("The metrics store did not respond.")
+  await expect(reason).toContainText("The metrics store didn't respond.")
 
   await history(page, { items: [] })
   await page.reload()
@@ -91,7 +91,7 @@ test("a database shows how full its disk is, and says when that cannot be read",
     await route.fulfill({ response, json: { ...body, volumes: { error } } })
   })
   await page.goto(orders)
-  await expect(main).toContainText("the metrics store did not respond")
+  await expect(main).toContainText("the metrics store didn't respond")
   await expect(main).not.toContainText("of 5 GiB used")
 })
 

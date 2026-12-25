@@ -27,7 +27,9 @@ test("a deployment is named by its change, and Compare lists the settings that d
 test("a warning is listed with the cluster's message and the replica's logs", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=deployments")
   const warnings = page.getByRole("region", { name: "Recent events" })
-  await expect(warnings).toContainText("web failed to start and was retried 2 times")
+  await expect(warnings).toContainText(
+    "web keeps failing, so the cluster waits longer between retries (2 warnings)",
+  )
   await expect(warnings).toContainText("Back-off restarting failed container web")
 
   await warnings.getByRole("button", { name: "See all events" }).click()
@@ -52,7 +54,7 @@ test("events that could not be read are not taken for no warnings", async ({ pag
   await page.goto("/projects/shop/services/Deployment/web?tab=deployments")
   const warnings = page.getByRole("region", { name: "Recent events" })
   await expect(warnings).toContainText(
-    "The history could not be read, so recent warnings may be missing",
+    "Couldn't read the history, so recent warnings may be missing",
   )
   await expect(warnings).not.toContainText("No recent warnings")
 })

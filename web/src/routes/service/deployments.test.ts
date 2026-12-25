@@ -48,8 +48,10 @@ describe("An empty Deployments tab", () => {
     expect(html).not.toMatch(/Jobs and CronJobs/)
   })
 
-  test("says Jobs and CronJobs keep no releases", () => {
-    expect(emptyTab("CronJob", "nightly")).toMatch(/Jobs and CronJobs keep no releases\./)
+  test("says Jobs and CronJobs keep no deployment history", () => {
+    expect(emptyTab("CronJob", "nightly")).toMatch(
+      /Jobs and CronJobs don&#x27;t keep deployment history\./,
+    )
   })
 
   test("warns when the run list could not be read even without any rows", () => {
@@ -65,7 +67,7 @@ describe("An empty Deployments tab", () => {
       },
     })
     const html = emptyTab("Deployment", "worker", [], builds)
-    expect(html).toContain("Zeabur cannot read some objects")
+    expect(html).toContain("Couldn&#x27;t read some objects")
     expect(html).not.toContain("a new deployment shows up here")
   })
 

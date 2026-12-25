@@ -24,9 +24,9 @@ export const serverZhCn = {
   "sentence.diagnosis.imagePull.why": () =>
     "集群要先下载镜像才能启动容器。下载失败时会反复重试，重试间隔越来越长。",
   "sentence.diagnosis.probeFailure.why.liveness": (p: P) =>
-    `${!p.period || p.period === "none" ? "就绪检查连续失败几次后，集群就会重启容器。".replace("就绪检查", "存活检查") : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `默认情况下，集群每 ${duration(p.period)}检查一次。连续失败 ${p.threshold ?? ""} 次，也就是约 ${duration(p.total)}后，集群就会重启容器。` : `集群每 ${duration(p.period)}检查一次。连续失败 ${p.threshold ?? ""} 次，也就是约 ${duration(p.total)}后，集群就会重启容器。默认检查间隔为 ${duration(p.period)}。`}` : `集群每 ${duration(p.period)}检查一次。连续失败 ${p.threshold ?? ""} 次，也就是约 ${duration(p.total)}后，集群就会重启容器。${p.thresholdDefault === "true" ? `失败次数阈值默认为 ${p.threshold ?? ""} 次。` : ""}`}`}`,
+    `${!p.period || p.period === "none" ? "存活检查连续失败几次后，集群就会重启容器。" : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `默认情况下，集群每 ${duration(p.period)}检查一次，连续失败 ${p.threshold ?? ""} 次（约 ${duration(p.total)}）就会重启容器。` : `集群每 ${duration(p.period)}检查一次，连续失败 ${p.threshold ?? ""} 次（约 ${duration(p.total)}）就会重启容器。默认检查间隔为 ${duration(p.period)}。`}` : `集群每 ${duration(p.period)}检查一次，连续失败 ${p.threshold ?? ""} 次（约 ${duration(p.total)}）就会重启容器。${p.thresholdDefault === "true" ? `失败次数阈值默认为 ${p.threshold ?? ""} 次。` : ""}`}`}`,
   "sentence.diagnosis.probeFailure.why.readiness": (p: P) =>
-    `${!p.period || p.period === "none" ? "就绪检查失败期间，容器不会从私有地址收到流量。" : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `默认情况下，集群每 ${duration(p.period)}检查一次。连续失败 ${p.threshold ?? ""} 次，也就是约 ${duration(p.total)}后，容器就不会从私有地址收到流量，直到检查再次通过。` : `集群每 ${duration(p.period)}检查一次。连续失败 ${p.threshold ?? ""} 次，也就是约 ${duration(p.total)}后，容器就不会从私有地址收到流量，直到检查再次通过。默认检查间隔为 ${duration(p.period)}。`}` : `集群每 ${duration(p.period)}检查一次。连续失败 ${p.threshold ?? ""} 次，也就是约 ${duration(p.total)}后，容器就不会从私有地址收到流量，直到检查再次通过。${p.thresholdDefault === "true" ? `失败次数阈值默认为 ${p.threshold ?? ""} 次。` : ""}`}`}`,
+    `${!p.period || p.period === "none" ? "就绪检查失败期间，容器不会从私有地址收到流量。" : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `默认情况下，集群每 ${duration(p.period)}检查一次，连续失败 ${p.threshold ?? ""} 次（约 ${duration(p.total)}）后，容器就不会从私有地址收到流量，直到检查再次通过。` : `集群每 ${duration(p.period)}检查一次，连续失败 ${p.threshold ?? ""} 次（约 ${duration(p.total)}）后，容器就不会从私有地址收到流量，直到检查再次通过。默认检查间隔为 ${duration(p.period)}。`}` : `集群每 ${duration(p.period)}检查一次，连续失败 ${p.threshold ?? ""} 次（约 ${duration(p.total)}）后，容器就不会从私有地址收到流量，直到检查再次通过。${p.thresholdDefault === "true" ? `失败次数阈值默认为 ${p.threshold ?? ""} 次。` : ""}`}`}`,
   "sentence.diagnosis.probeFailure.why.startup": (p: P) => {
     if (!p.period || p.period === "none")
       return "其他检查会等启动检查通过。没有在时限内通过时，集群会重启容器。"
@@ -508,7 +508,8 @@ export const serverZhCn = {
     `私有地址 ${p.endpoint ?? ""} 把流量转发到 ${p.service ?? ""}。`,
   "sentence.trace.targetPort.unknown": (p: P) =>
     `无法读取容器，所以没有检查 ${p.endpoint ?? ""} 转发到的端口。`,
-  "sentence.trace.targetPort.notReached": (p: P) => `未检查：${p.endpoint ?? ""} 没有匹配的端口。`,
+  "sentence.trace.targetPort.notReached": (p: P) =>
+    `未检查：流量还没到 ${p.endpoint ?? ""} 的端口就停住了。`,
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} 把流量转发到端口 ${p.targetPort ?? ""}，但容器没有声明这个端口${!p.ports || p.ports === "none" ? "" : `，声明的是 ${p.ports ?? ""}`}。`,
   "sentence.trace.targetPort.undeclared": (p: P) =>

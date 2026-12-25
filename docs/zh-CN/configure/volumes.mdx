@@ -10,7 +10,7 @@ description: 为服务挂载持久化磁盘、扩容，并用 K8up 将文件备�
 - 确认应用写入数据的路径，例如 `/data`。容器中不在磁盘上的文件会在副本替换后消失。
 - 集群有可用的存储类，你也有权限添加磁盘、修改服务。
 - 服务由 Helm、Argo CD 或 Flux 管理时，要回到原来的 values 或 Git 仓库修改。
-- 要备份，集群需要安装 K8up，并准备可写入的 S3 兼容存储和访问密钥。管理员可以先添加 [存放位置](../cluster/s3-destinations.mdx)，这样就能在备份表单中直接选择。
+- 要备份，集群需要安装 K8up，并准备可写入的 S3 兼容存储和访问密钥。管理员可以先添加[存放位置](../cluster/s3-destinations.mdx)，这样就能在备份表单中直接选择。
 - 升级 K8up 的 Helm chart 时，Helm 不会更新 `crds/` 中的 CRD，升级后需要自行用 `kubectl apply` 应用新版 CRD。
 
 ![服务 redis 的存储空间与磁盘备份配置](../images/shots/service-storage.avif)

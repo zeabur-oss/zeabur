@@ -175,7 +175,7 @@ export function Reach({
       {t("common.colon")}
       {services.map((s, i) => (
         <span key={s.id}>
-          {i > 0 ? t("common.sep") : null}
+          {i > 0 ? t("common.dot") : null}
           {link(s)}
         </span>
       ))}

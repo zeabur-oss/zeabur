@@ -900,7 +900,7 @@ test("an object's YAML is edited and planned", async ({ page }) => {
   await text.getByText("untouched").dblclick()
   await page.keyboard.type("edited")
   await panel.getByRole("button", { name: "Review changes" }).click()
-  await confirmPlan(page, "Edit editor-config", "Save YAML", "Zeabur writes the YAML as it is")
+  await confirmPlan(page, "Edit editor-config", "Save YAML", "The YAML is saved as written")
   await expect(page.locator("[data-sonner-toaster]")).toHaveCSS("position", "fixed")
   await expect(panel.getByRole("figure", { name: "YAML of editor-config" })).toContainText(
     "other: edited",
@@ -918,7 +918,7 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   })
   await status.getByRole("button", { name: "See the diagnosis" }).click()
   const diagnosis = page.getByRole("dialog", { name: "Diagnosis" })
-  await expect(diagnosis).toContainText(/It has restarted \d+ times/)
+  await expect(diagnosis).toContainText(/The container has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
   await diagnosis
     .getByRole("button", { name: /Evidence/ })
@@ -1020,7 +1020,7 @@ test("a domain waiting in the draft shows in the list, in the review, and goes w
   const domains = page
     .getByRole("tabpanel", { name: "Networking" })
     .getByRole("region", { name: "Domains" })
-  await expect(domains).toContainText("No domain.")
+  await expect(domains).toContainText("No public domains yet")
   await domains.getByRole("button", { name: "Add domain" }).click()
   const adding = page.getByRole("dialog", { name: "Add domain" })
   await adding.getByRole("textbox", { name: "Domain" }).fill(host)
@@ -1028,14 +1028,14 @@ test("a domain waiting in the draft shows in the list, in the review, and goes w
   await expect(page.getByText("1 change pending")).toBeVisible()
   const added = domains.getByRole("listitem").filter({ hasText: host })
   await expect(added).toContainText("New")
-  await expect(domains).not.toContainText("No domain.")
+  await expect(domains).not.toContainText("No public domains yet")
   await review(page)
   const dialog = page.getByRole("dialog", { name: `Save changes to ${healthy}` })
   await expect(dialog).toContainText(host, { timeout: 15_000 })
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await expect(dialog).toHaveCount(0)
   await added.getByRole("button", { name: "Undo" }).click()
-  await expect(domains).toContainText("No domain.")
+  await expect(domains).toContainText("No public domains yet")
   await expect(page.getByText("1 change pending")).toHaveCount(0)
 })
 
@@ -1057,7 +1057,7 @@ test("a port opened on another external port lists its Service with the load bal
   // Without a load balancer controller, the port waits for an address.
   await expect(card).toContainText(/:18045|Port 18045 waits/)
   // The cluster gives the Service a node port, open on every node.
-  await expect(card).toContainText("On the nodes")
+  await expect(card).toContainText("On the servers")
   await card.getByRole("button", { name: "Close port 18045" }).click()
   await confirmPlan(page, /^Close port \d+ of /, "Close port")
   await expect(card).toHaveCount(0, { timeout: 15_000 })
@@ -1132,8 +1132,13 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   await others.getByRole("link", { name: other }).click()
   const sections = page.getByRole("navigation", { name: "Project sections" })
   await expect(sections).toContainText("Not added")
-  await page.getByRole("button", { name: "Add to Zeabur" }).click()
-  await confirmPlan(page, `Add ${other} to Zeabur`, "Add to Zeabur", "Nothing in it changes.")
+  await page.getByRole("button", { name: "Add to Zeabur OSS" }).click()
+  await confirmPlan(
+    page,
+    `Add ${other} to Zeabur OSS`,
+    "Add to Zeabur OSS",
+    "Nothing in it changes.",
+  )
   await expect(sections).not.toContainText("Not added", { timeout: 15_000 })
 
   await page.goto(`/projects/${other}/settings`)
@@ -1151,7 +1156,12 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Remove", exact: true }).click()
-  await confirmPlan(page, `Remove ${other} from Zeabur`, "Remove", "Services keep running")
+  await confirmPlan(
+    page,
+    `Remove ${other} from Zeabur OSS`,
+    "Stop showing as a project",
+    "Nothing in it is deleted.",
+  )
   await page.goto("/projects")
   await expect(others.getByRole("link", { name: other })).toBeVisible({ timeout: 15_000 })
 })

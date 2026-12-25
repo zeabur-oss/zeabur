@@ -227,7 +227,7 @@ test("a new disk cannot take the path of one that waits to be unmounted", async 
 test("a disk is added in plain words, and deleted only after a tick", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
   const storage = page.locator("#storage")
-  await expect(storage).toContainText("Files are lost")
+  await expect(storage).toContainText("its files are lost when it restarts")
   await storage.getByRole("button", { name: "Add disk" }).click()
   const form = page.getByRole("dialog", { name: "Add disk" }).first()
   await form.getByRole("textbox", { name: "Mount path" }).fill("/uploads")
@@ -254,7 +254,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await page.getByRole("dialog").getByRole("button", { name: "Delete disk" }).click()
   const deletion = page.getByRole("dialog", { name: /^Delete / })
   const apply = deletion.getByRole("button", { name: "Delete disk" })
-  await expect(deletion).toContainText("web no longer has the files in /uploads.")
+  await expect(deletion).toContainText("web can no longer read the files in /uploads.")
   await expect(deletion).toContainText(/backup/)
   await expect(apply).toBeDisabled()
   await deletion.getByRole("checkbox", { name: /^I understand/ }).click()

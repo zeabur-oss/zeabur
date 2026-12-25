@@ -52,7 +52,7 @@ test("someone who may not open the backups is told nothing about them", async ({
   await refuse(page, "cluster/backups")
   await refuse(page, "members")
   await page.goto("/")
-  await expect(status(page)).not.toContainText("couldn't check everything")
+  await expect(status(page)).not.toContainText("Couldn't check everything")
   await expect(attention(page)).toHaveCount(0)
 })
 
@@ -64,7 +64,7 @@ test("Home says that it could not check when the backups cannot be read", async 
     verdict: { state: "unknown", health: "warn" },
   }))
   await page.goto("/")
-  await expect(status(page)).toContainText("couldn't check everything")
+  await expect(status(page)).toContainText("Couldn't check everything")
 })
 
 test("Home says that it could not check when a part of the members was not read", async ({
@@ -79,7 +79,7 @@ test("Home says that it could not check when a part of the members was not read"
     apiTokens: { error: { code: 500, message: "etcdserver: request timed out" } as Schemas.Status },
   }))
   await page.goto("/")
-  await expect(status(page)).toContainText("couldn't check everything")
+  await expect(status(page)).toContainText("Couldn't check everything")
 })
 
 test("a server's memory and disk are on Home, and lead to the server", async ({ page }) => {
@@ -100,7 +100,7 @@ test("without a project, Home offers to create the first one", async ({ page }) 
   }))
   await page.goto("/")
   await expect(page.getByRole("main")).toContainText("Create your first project")
-  await expect(page.getByRole("button", { name: "New project" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Create project" })).toBeVisible()
   await page.getByRole("link", { name: "View services already in the cluster" }).click()
   await expect(page).toHaveURL(/\/projects#other-services$/)
 })

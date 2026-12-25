@@ -47,7 +47,7 @@ test("by label, the list shows which servers match", async ({ page }) => {
   await drawer.getByRole("button", { name: "disk=ssd" }).click()
   await expect(drawer.getByRole("checkbox", { name: "vps-3" })).toBeChecked()
   await expect(drawer.getByRole("checkbox", { name: "vps-1" })).not.toBeChecked()
-  await expect(drawer.getByText("Labels do not match").first()).toBeVisible()
+  await expect(drawer.getByText("Labels don't match").first()).toBeVisible()
 })
 
 test("a service whose data is on one server stays there", async ({ page }) => {
@@ -66,7 +66,9 @@ test("a person who cannot view servers reads why there is no choice", async ({ p
     route.fulfill({ status: 403, json: { type: "/problems/forbidden", status: 403 } }),
   )
   await page.goto(web)
-  await expect(page.getByText("You need permission to view servers to change this")).toBeVisible()
+  await expect(
+    page.getByText("You don't have permission to view servers, so you can't change this."),
+  ).toBeVisible()
   await expect(page.getByRole("button", { name: "Edit Where it runs" })).toHaveCount(0)
 })
 

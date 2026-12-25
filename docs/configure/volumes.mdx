@@ -10,7 +10,7 @@ To keep files uploaded to an application, open the service's **Settings** → **
 - Know the path the application writes data to, such as `/data`. Files in the container that aren't on a disk disappear when the replica is replaced.
 - The cluster must have an available storage class, and you must have permission to add disks and modify the service.
 - If Helm, Argo CD, or Flux manages the service, make changes in the original values or Git repository.
-- For backups, the cluster must have K8up installed, and you'll need writable S3-compatible storage and access keys. An administrator can register an [storage location](../cluster/s3-destinations.mdx) so you can select it in the backup form.
+- For backups, the cluster must have K8up installed, and you'll need writable S3-compatible storage and access keys. An administrator can register a [storage location](../cluster/s3-destinations.mdx) so you can select it in the backup form.
 - When you upgrade the K8up Helm chart, Helm doesn't update the CRDs in `crds/`. After upgrading, run `kubectl apply` yourself to apply the new CRDs.
 
 ![Storage and disk backup settings for the redis service](../images/shots/service-storage.avif)

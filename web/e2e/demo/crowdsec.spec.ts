@@ -47,7 +47,7 @@ test("a person who may not run commands in CrowdSec sees that, not an empty list
   )
   const drawer = await open(page)
   await expect(drawer.getByRole("region", { name: "Blocked now" })).toContainText(
-    "This needs more rights.",
+    "You don't have permission to do this.",
   )
   await expect(drawer).not.toContainText("No address is blocked right now.")
 })

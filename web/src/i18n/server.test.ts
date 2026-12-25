@@ -63,10 +63,10 @@ describe("server sentences", () => {
   test("a select picks the case for the value, and none when the value is absent", () => {
     const key = "diagnosis.runFailed.why.gaveUp"
     expect(say("en", key, { exitCode: "1" })).toBe(
-      "The task gave up after its retries; the last run ended with exit code 1.",
+      "The task stopped retrying. The last run ended with exit code 1.",
     )
     expect(say("en", key, { backoffLimit: "0", exitCode: "1" })).toBe(
-      "The task doesn't retry a failed run; this one ended with exit code 1.",
+      "The task doesn't retry a failed run. This run ended with exit code 1.",
     )
     expect(say("zh-TW", key, { backoffLimit: "0", exitCode: "1" })).toBe(
       "這項工作失敗後不會重試，這次的結束碼是 1。",
@@ -77,7 +77,7 @@ describe("server sentences", () => {
     const key = "diagnosis.probeFailure.why.liveness"
     const params = { periodDefault: "false", thresholdDefault: "false", threshold: "2" }
     expect(say("en", key, { ...params, period: "60", total: "120" })).toBe(
-      "The cluster checks every 1 minute and restarts the container after 2 failures in a row (about 2 minutes).",
+      "The cluster checks every 1 minute and restarts the container after 2 consecutive failures (about 2 minutes).",
     )
     expect(say("en", key, { ...params, period: "90", total: "180" })).toContain("every 90 seconds")
     expect(say("zh-TW", key, { ...params, period: "60", total: "120" })).toBe(

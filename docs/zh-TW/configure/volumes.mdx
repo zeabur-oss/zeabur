@@ -10,7 +10,7 @@ description: 為服務掛載持續保存的磁碟、擴充容量，並用 K8up �
 - 知道應用程式寫入資料的路徑，例如 `/data`。容器裡不在磁碟上的檔案，副本替換後就會消失。
 - 叢集有可用的儲存類別，你也有權新增磁碟、修改服務。
 - 服務由 Helm、Argo CD 或 Flux 管理時，要回到原本的 values 或 Git 儲存庫修改。
-- 要使用備份，叢集要裝 K8up，並準備可寫入的 S3 相容儲存空間和存取金鑰。管理員可以先登錄 [存放位置](../cluster/s3-destinations.mdx)，備份表單就能直接選用。
+- 要使用備份，叢集要裝 K8up，並準備可寫入的 S3 相容儲存空間和存取金鑰。管理員可以先登錄[存放位置](../cluster/s3-destinations.mdx)，備份表單就能直接選用。
 - 升級 K8up 的 Helm chart 時，Helm 不會更新 `crds/` 裡的 CRD，升級後要自己 `kubectl apply` 新版的 CRD。
 
 ![服務 redis 的儲存空間與磁碟備份設定](../images/shots/service-storage.avif)

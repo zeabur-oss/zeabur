@@ -24,9 +24,9 @@ export const serverZhTw = {
   "sentence.diagnosis.imagePull.why": () =>
     "叢集要先下載映像檔才能啟動容器。下載失敗時會反覆重試，重試間隔越來越長。",
   "sentence.diagnosis.probeFailure.why.liveness": (p: P) =>
-    `${!p.period || p.period === "none" ? "存活檢查連續失敗幾次後，叢集就會重新啟動容器。" : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `預設情況下，叢集每 ${duration(p.period)}檢查一次。連續失敗 ${p.threshold ?? ""} 次，也就是約 ${duration(p.total)}後，叢集就會重新啟動容器。` : `叢集每 ${duration(p.period)}檢查一次。連續失敗 ${p.threshold ?? ""} 次，也就是約 ${duration(p.total)}後，叢集就會重新啟動容器。預設檢查間隔是 ${duration(p.period)}。`}` : `叢集每 ${duration(p.period)}檢查一次。連續失敗 ${p.threshold ?? ""} 次，也就是約 ${duration(p.total)}後，叢集就會重新啟動容器。${p.thresholdDefault === "true" ? `失敗次數門檻預設為 ${p.threshold ?? ""} 次。` : ""}`}`}`,
+    `${!p.period || p.period === "none" ? "存活檢查連續失敗幾次後，叢集就會重新啟動容器。" : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `預設情況下，叢集每 ${duration(p.period)}檢查一次，連續失敗 ${p.threshold ?? ""} 次（約 ${duration(p.total)}）就會重新啟動容器。` : `叢集每 ${duration(p.period)}檢查一次，連續失敗 ${p.threshold ?? ""} 次（約 ${duration(p.total)}）就會重新啟動容器。預設檢查間隔是 ${duration(p.period)}。`}` : `叢集每 ${duration(p.period)}檢查一次，連續失敗 ${p.threshold ?? ""} 次（約 ${duration(p.total)}）就會重新啟動容器。${p.thresholdDefault === "true" ? `失敗次數門檻預設為 ${p.threshold ?? ""} 次。` : ""}`}`}`,
   "sentence.diagnosis.probeFailure.why.readiness": (p: P) =>
-    `${!p.period || p.period === "none" ? "就緒檢查失敗期間，容器不會從私有位址收到流量。" : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `預設情況下，叢集每 ${duration(p.period)}檢查一次。連續失敗 ${p.threshold ?? ""} 次，也就是約 ${duration(p.total)}後，容器就不會從私有位址收到流量，直到檢查再次通過。` : `叢集每 ${duration(p.period)}檢查一次。連續失敗 ${p.threshold ?? ""} 次，也就是約 ${duration(p.total)}後，容器就不會從私有位址收到流量，直到檢查再次通過。預設檢查間隔是 ${duration(p.period)}。`}` : `叢集每 ${duration(p.period)}檢查一次。連續失敗 ${p.threshold ?? ""} 次，也就是約 ${duration(p.total)}後，容器就不會從私有位址收到流量，直到檢查再次通過。${p.thresholdDefault === "true" ? `失敗次數門檻預設為 ${p.threshold ?? ""} 次。` : ""}`}`}`,
+    `${!p.period || p.period === "none" ? "就緒檢查失敗期間，容器不會從私有位址收到流量。" : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `預設情況下，叢集每 ${duration(p.period)}檢查一次，連續失敗 ${p.threshold ?? ""} 次（約 ${duration(p.total)}）後，容器就不會從私有位址收到流量，直到檢查再次通過。` : `叢集每 ${duration(p.period)}檢查一次，連續失敗 ${p.threshold ?? ""} 次（約 ${duration(p.total)}）後，容器就不會從私有位址收到流量，直到檢查再次通過。預設檢查間隔是 ${duration(p.period)}。`}` : `叢集每 ${duration(p.period)}檢查一次，連續失敗 ${p.threshold ?? ""} 次（約 ${duration(p.total)}）後，容器就不會從私有位址收到流量，直到檢查再次通過。${p.thresholdDefault === "true" ? `失敗次數門檻預設為 ${p.threshold ?? ""} 次。` : ""}`}`}`,
   "sentence.diagnosis.probeFailure.why.startup": (p: P) => {
     if (!p.period || p.period === "none")
       return "其他檢查會等啟動檢查通過。沒有在時限內通過時，叢集會重新啟動容器。"
@@ -517,7 +517,7 @@ export const serverZhTw = {
   "sentence.trace.targetPort.unknown": (p: P) =>
     `無法讀取容器，所以沒有檢查 ${p.endpoint ?? ""} 轉送到的連接埠。`,
   "sentence.trace.targetPort.notReached": (p: P) =>
-    `未檢查：${p.endpoint ?? ""} 沒有符合的連接埠。`,
+    `未檢查：流量還沒到 ${p.endpoint ?? ""} 的連接埠就停住了。`,
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} 把流量轉送到連接埠 ${p.targetPort ?? ""}，但容器沒有宣告這個連接埠${!p.ports || p.ports === "none" ? "" : `，宣告的是 ${p.ports ?? ""}`}。`,
   "sentence.trace.targetPort.undeclared": (p: P) =>

@@ -46,7 +46,7 @@ test("a missing field is named next to it, and nothing is planned", async ({ pag
 test("a refused deploy says why in the form", async ({ page }) => {
   await page.goto(form("error-pages"))
   await deploy(page).click()
-  await expect(page.getByRole("alert")).toContainText("already exist in project shop")
+  await expect(page.getByRole("alert")).toContainText("Project shop already contains")
   await expect(page).toHaveURL(/\/create\/template\/error-pages$/)
 })
 
@@ -83,7 +83,7 @@ test("a service's settings and the YAML are edited from the form", async ({ page
   await page.getByRole("button", { name: "More settings" }).click()
   await page.getByRole("button", { name: "Configure memos" }).click()
   const settings = page.getByRole("dialog", { name: "Configure memos" })
-  await expect(settings.getByRole("textbox", { name: "Volume size" })).toBeVisible()
+  await expect(settings.getByRole("textbox", { name: "Disk size" })).toBeVisible()
   // Done keeps the edit; only Deploy sends the form.
   await settings.getByRole("button", { name: "Done" }).click()
   await expect(settings).toBeHidden()

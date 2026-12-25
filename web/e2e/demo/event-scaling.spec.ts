@@ -31,10 +31,10 @@ test("the number of replicas is one field, and the hours are under it", async ({
   await expect(drawer).toContainText("3 replicas run at other times")
   await drawer.getByLabel("End", { exact: true }).fill("02:00")
   await expect(drawer.getByLabel("End (next day)")).toHaveValue("02:00")
-  await drawer.getByLabel("Most replicas").fill("3")
+  await drawer.getByLabel("Maximum replicas").fill("3")
   await drawer.getByRole("button", { name: "Add to changes" }).click()
   await expect(drawer).toContainText("Enter a whole number from 4 to 1000.")
-  await drawer.getByLabel("Most replicas").fill("10")
+  await drawer.getByLabel("Maximum replicas").fill("10")
   await drawer.getByRole("button", { name: "Add to changes" }).click()
   await expect(settings).toContainText("Up to 10 replicas")
   await expect(settings).toContainText("09:00 to 02:00 the next day")
@@ -81,11 +81,13 @@ test("a missing component is installed along with the first hours", async ({ pag
 
 test("a service that is stopped outside its hours says so", async ({ page }) => {
   await page.goto("/projects/analytics/services/Deployment/rollup-daily")
-  await expect(page.getByText("0 for now. The service starts at its hours")).toBeVisible()
+  await expect(
+    page.getByText("0 for now. The service starts during its scheduled hours"),
+  ).toBeVisible()
   await page.goto("/projects/analytics/services/Deployment/rollup-daily?tab=settings")
   const settings = settingsOf(page)
   await settings.getByRole("button", { name: "Edit By time of day" }).click()
   await page.getByRole("button", { name: /^Remove Every day/ }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Add to changes" }).click()
-  await expect(settings).toContainText("The number above then holds at all times")
+  await expect(settings).toContainText("The replica count above then applies at all times")
 })

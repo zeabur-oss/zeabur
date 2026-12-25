@@ -142,7 +142,7 @@ test("a crashing container shows what it mounts and opens the Secret behind it",
   page,
 }) => {
   await openFiles(page, "crashing")
-  await expect(panel(page).getByText(/^The replica is not running/)).toBeVisible({
+  await expect(panel(page).getByText(/^The replica isn't running/)).toBeVisible({
     timeout: 30_000,
   })
   await panel(page).getByRole("button", { name: "Edit keeper-secret" }).click()
@@ -152,7 +152,7 @@ test("a crashing container shows what it mounts and opens the Secret behind it",
 test("a distroless image's claim is read through a debug container", async ({ page }) => {
   await openFiles(page, "distroless")
   const offer = panel(page)
-  await expect(offer).toContainText("The files of this image can't be shown", { timeout: 30_000 })
+  await expect(offer).toContainText("Can't show the files in this image", { timeout: 30_000 })
   await offer.getByRole("button", { name: "Add a debug container", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "Add a debug container" })
   // The review names the op as the terminal does.

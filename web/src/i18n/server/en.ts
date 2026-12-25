@@ -422,9 +422,7 @@ export const serverEn = {
       ? "Check whether these servers are on and whether their network and kubelet are working. Drain and replace any server that won't recover."
       : `Check whether server ${p.node ?? ""} is on and whether its network and kubelet are working. If it won't recover, drain and replace it.`,
   "sentence.diagnosis.nodeNotReady.cause": (p: P) =>
-    Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} servers are not ready.`
-      : `${p.node ?? ""} is not ready.`,
+    Number(p.nodes) > 1 ? `${p.nodes ?? ""} servers aren't ready.` : `${p.node ?? ""} isn't ready.`,
   "sentence.diagnosis.nodeNotReady.why": () =>
     "A server that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
   "sentence.diagnosis.nodeNotReady.fix": (p: P) =>
@@ -470,7 +468,7 @@ export const serverEn = {
       ? "Services may be stopped for lack of memory at any moment."
       : "When it fills up, services are stopped to free memory.",
   "sentence.diagnosis.nodeMemoryFull.fix": () =>
-    "Set memory limits on the services that use the most, stop one you do not need, or add memory.",
+    "Set memory limits on the services that use the most, stop one you don't need, or add memory.",
   "sentence.diagnosis.nodeDiskFull.cause": (p: P) =>
     Number(p.nodes) > 1
       ? `${p.nodes ?? ""} servers have disks nearly full (up to ${p.percent ?? ""}%).`
@@ -565,7 +563,7 @@ export const serverEn = {
   "sentence.trace.targetPort.unknown": (p: P) =>
     `Couldn't read the containers, so the port ${p.endpoint ?? ""} sends to wasn't checked.`,
   "sentence.trace.targetPort.notReached": (p: P) =>
-    `Not checked: ${p.endpoint ?? ""} has no matching port.`,
+    `Not checked: traffic stops before it reaches a port of ${p.endpoint ?? ""}.`,
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}.`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
@@ -609,9 +607,9 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `Make ${p.endpoint ?? ""}'s selector match ${p.service ?? ""}'s labels, or point the route at ${p.service ?? ""}'s own private address.`,
   "sentence.gap.databaseWithoutOperator.s3": (p: P) =>
-    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} supports S3 backups, and failover between replicas. The new database starts empty, so export the data and import it there.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
+    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} supports S3 backups, multiple replicas, and automatic failover between replicas. The new database starts empty, so export the data and import it there.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
   "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
-    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} runs Dragonfly, with snapshots on a disk and failover between replicas if you turn them on. Redis clients can connect to it. The new database starts empty, so copy over the data you need.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
+    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} runs Dragonfly. You can turn on disk snapshots and automatic failover between replicas. Redis clients can connect directly. The new database starts empty, so copy over the data you need.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} stores ${p.software ?? ""} data at ${p.path ?? ""}, which isn't on a disk. The data is lost every time the replica is replaced.`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>

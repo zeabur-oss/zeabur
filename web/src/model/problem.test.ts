@@ -80,7 +80,7 @@ describe("problem text", () => {
 
   test("without a keyed fix, the kind's fix comes from the catalogue", () => {
     const text = problemText(translator(zhTW), "zh-TW", refused())
-    expect(text.headline).toBe("你不能列出 nodes。")
+    expect(text.headline).toBe("你沒有列出 nodes 的權限。")
     expect(text.fix).toBe(zhTW["problem.fix.forbidden"])
     // The refusal is said by the summary; the server's English sentence is folded away.
     expect(text.why).toBe(undefined)

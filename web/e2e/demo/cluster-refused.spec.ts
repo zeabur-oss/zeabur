@@ -10,7 +10,7 @@ test("without the right to read the backups, the tab names it and the other tabs
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Backups" }).click()
   // The overview has a "Details" button too.
-  await expect(page.getByRole("main")).toContainText("needs more rights")
+  await expect(page.getByRole("main")).toContainText("needs more permissions")
   await page.getByRole("button", { name: "Details", exact: true }).click()
   await expect(page.getByRole("main")).toContainText("list deployments.apps")
   await expect(page.getByRole("button", { name: "Copy ClusterRole" })).toBeEnabled()
@@ -24,7 +24,7 @@ test("without the right to read the components, the tab names it and the other t
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Components" }).click()
   // The overview has a "Details" button too.
-  await expect(page.getByRole("main")).toContainText("needs more rights")
+  await expect(page.getByRole("main")).toContainText("needs more permissions")
   await page.getByRole("button", { name: "Details", exact: true }).click()
   await expect(page.getByRole("main")).toContainText(
     "get/list customresourcedefinitions.apiextensions.k8s.io",
@@ -82,7 +82,7 @@ for (const { open, path = open.slice(1), group = "", lists } of [
       await unread(page, path, list, resource, group)
       await page.goto(open)
       const section = page.getByRole("region", { name: region.trim(), exact: true })
-      await expect(section).toContainText("needs more rights")
+      await expect(section).toContainText("needs more permissions")
       await expect(section).not.toContainText(/\bno\b.*\byet\b/i)
       await section.getByRole("button", { name: "Details", exact: true }).click()
       await expect(section).toContainText(`list ${resource}${group && `.${group}`}`)
@@ -96,6 +96,6 @@ for (const [list, resource, setup] of [
     await unread(page, "cluster/backups", list, resource, VELERO)
     await page.goto("/cluster/backups")
     const settings = page.getByRole("region", { name: "Settings", exact: true })
-    await expect(settings).toContainText("needs more rights")
+    await expect(settings).toContainText("needs more permissions")
     await expect(settings.getByRole("button", { name: setup })).toHaveCount(0)
   })

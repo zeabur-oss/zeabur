@@ -36,7 +36,7 @@ describe("a Pod Security warning", () => {
     const nginx = [object("nginx", [restricted])]
     expect(kubeNotes(zh, nginx, "baseline")).toStrictEqual([
       {
-        text: "nginx 在變更前就沒有達到「嚴格」的安全標準。此專案不要求這項標準。要達到標準，可以到服務的「設定」調整安全性。",
+        text: "nginx 在變更前就沒有達到「嚴格」的安全標準。這個專案不要求這項標準。要符合標準，到服務的「設定」修改安全性。",
         health: "idle",
         raw: [restricted],
         open: false,
@@ -51,7 +51,7 @@ describe("a Pod Security warning", () => {
     const [note] = kubeNotes(zh, [object("nginx", [restricted])], "restricted")
     expect(note?.health).toBe("fail")
     expect(note?.text).toBe(
-      "nginx 在變更前就沒有達到「嚴格」的安全標準。此專案要求達到「嚴格」，所以新的副本會無法啟動。請先到服務的「設定」調整安全性。",
+      "nginx 在變更前就沒有達到「嚴格」的安全標準。這個專案要求達到「嚴格」，所以新副本無法啟動。先到服務的「設定」修改安全性。",
     )
   })
 
@@ -78,7 +78,7 @@ describe("a Pod Security warning", () => {
     const volume = { path: "spec.template.spec.volumes[name=host].hostPath.path", after: "/" }
     const nginx = [object("nginx", [restricted], { changes: [volume] })]
     expect(kubeNotes(zh, nginx, "baseline")[0]?.text).toBe(
-      "nginx 沒有達到「嚴格」的安全標準。此專案不要求這項標準。要達到標準，可以到服務的「設定」調整安全性。",
+      "nginx 沒有達到「嚴格」的安全標準。這個專案不要求這項標準。要符合標準，到服務的「設定」修改安全性。",
     )
   })
 

@@ -30,7 +30,7 @@ test("a channel that can't send names the reason, and its secret is typed again"
   await page.goto("/projects/shop/settings")
   const row = page.getByRole("region", { name: "Notify when something goes wrong" })
   await expect(row).toContainText("Can't send to Webhook")
-  await row.getByRole("button", { name: /^Enter again/ }).click()
+  await row.getByRole("button", { name: /^Edit channel/ }).click()
   await expect(page.getByRole("dialog")).toContainText("When to notify")
 })
 
@@ -101,7 +101,7 @@ test("a project that is a reserved namespace offers only to stop being one", asy
   })
   await page.goto("/projects/lab/settings")
   const main = page.getByRole("main")
-  await expect(main).toContainText("Kubernetes or Zeabur keeps this namespace for its own use")
+  await expect(main).toContainText("Kubernetes or Zeabur OSS keeps this namespace for its own use")
   await expect(main.getByRole("button", { name: "Delete" })).toHaveCount(0)
   await main.getByRole("button", { name: "Remove", exact: true }).click()
   await expect(page.getByRole("dialog")).toBeVisible()

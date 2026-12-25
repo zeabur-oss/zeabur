@@ -57,7 +57,9 @@ test("security keys only can't be saved before the administrator has one", async
 
 test("the address for kubectl leaves the DNS records as they are", async ({ page }) => {
   const records = [{ type: "ALIAS", value: "lb.example.org" }]
-  const saved = await setting<PublicAddressesSetting>(page, "public-addresses", () => ({ records }))
+  const saved = await setting<PublicAddressesSetting>(page, "public-addresses", () => ({
+    records,
+  }))
   await page.goto("/cluster/settings")
   await expect(row(page, "Addresses and HTTPS")).toContainText("lb.example.org, set by hand")
   await page.getByRole("button", { name: "Edit: Address for kubectl" }).click()
@@ -82,7 +84,7 @@ test("a setting that can't be read says so, and offers no form", async ({ page }
   }))
   await page.goto("/cluster/settings")
   const signIn = row(page, "Sign-in")
-  await expect(signIn).toContainText("You don't have permission to see this setting")
+  await expect(signIn).toContainText("You don't have permission to view this setting")
   await expect(signIn.getByRole("button")).toBeHidden()
 })
 

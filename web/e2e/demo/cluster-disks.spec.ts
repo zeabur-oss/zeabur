@@ -47,7 +47,7 @@ test("a list that misses disks says so", async ({ page }) => {
     await route.fulfill({ response, json: { ...(await response.json()), errors: [error] } })
   })
   await page.goto("/cluster/disks")
-  await expect(page.getByRole("main")).toContainText("Not every disk could be read")
+  await expect(page.getByRole("main")).toContainText("Couldn't read some disks")
 })
 
 test("with one server there is nothing to filter by server", async ({ page }) => {
