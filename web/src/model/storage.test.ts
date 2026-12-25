@@ -63,7 +63,7 @@ const refused: ProjectStorage = {
   },
 }
 
-const claim = { origin: origin("data"), claim: "data", storageClass: "local-path" }
+const claim = { owned: false, origin: origin("data"), claim: "data", storageClass: "local-path" }
 
 describe("classes", () => {
   test("a claim that names no class is on the default", () => {

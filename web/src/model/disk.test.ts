@@ -34,6 +34,7 @@ const longhornLocal: StorageClass = { ...longhorn, name: "fast", kind: "local", 
 const claim = (name: string, over: Partial<ClaimStorage> = {}): ClaimStorage => ({
   origin: origin("PersistentVolumeClaim", name),
   claim: name,
+  owned: false,
   ...over,
 })
 
