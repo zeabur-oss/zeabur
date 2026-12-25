@@ -33,6 +33,7 @@ use zeabur_core::problem::{Denied, Problem, Status};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
+use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 
 /// What a [`Cluster`] call answers: a boxed future, so the port can be a trait object
@@ -147,6 +148,12 @@ pub trait Cluster: Send + Sync {
     /// kube-apiserver's `gitVersion` (`/version`, readable by every authenticated person through
     /// the default `system:public-info-viewer` role).
     fn version(&self) -> Answer<'_, String>;
+
+    /// The JSON Schema of `kind`, from kube-apiserver's OpenAPI v3 documents
+    /// ([`crate::kind_schema`]); `None` when the cluster does not describe the kind.
+    /// Every authenticated person may read it through the default `system:discovery` role; a
+    /// cluster that removed that binding refuses it with `403`.
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>>;
 
     /// The body of kube-apiserver's `/readyz?verbose`, one `[+]name ok` or `[-]name failed: …`
     /// line per check [k8s-health], whether the server is ready (`200`) or not (`500`). Every

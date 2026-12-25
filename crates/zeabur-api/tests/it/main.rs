@@ -61,6 +61,7 @@ mod reloader;
 mod rollout;
 mod s3_destinations;
 mod scenes;
+mod schemas;
 mod source_upload;
 mod storage;
 mod store_fences;

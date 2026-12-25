@@ -244,6 +244,7 @@ macro_rules! handlers {
             resources::objects::list,
             resources::objects::get,
             resources::creatable::list,
+            resources::schemas::get,
             resources::config::config_maps,
             resources::config::reveal_secret,
             resources::config::secret_keys,

@@ -23,6 +23,7 @@ use kube::api::DynamicObject;
 use zeabur_core::problem::Denied;
 use zeabur_model::table::Table;
 
+use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 use crate::port::{
     Answer, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods, ExecRequest,
@@ -113,6 +114,11 @@ impl<C: Cluster> Cluster for Recording<C> {
     fn version(&self) -> Answer<'_, String> {
         self.note("version".to_owned());
         self.inner.version()
+    }
+
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>> {
+        self.note(format!("kind_schema {}", kind.kind));
+        self.inner.kind_schema(kind)
     }
 
     fn readyz(&self) -> Answer<'_, String> {

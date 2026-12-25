@@ -115,4 +115,9 @@ mod tests {
         )
         .await;
     }
+
+    #[tokio::test]
+    async fn a_kind_is_described_with_every_schema_it_refers_to() {
+        contract::a_kind_is_described_with_every_schema_it_refers_to(&cluster()).await;
+    }
 }

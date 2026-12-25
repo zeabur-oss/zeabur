@@ -65,7 +65,7 @@ type RawStatus = serde_json::Value;
 /// How many kinds are listed at the same time.
 const CONCURRENCY: usize = 8;
 /// The path segment for the core group, whose name is empty.
-const CORE: &str = "core";
+pub(super) const CORE: &str = "core";
 
 /// Kinds controllers create on their own, as `(group, resource)`.
 pub(crate) const GENERATED: [(&str, &str); 6] = [

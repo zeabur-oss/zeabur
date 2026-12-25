@@ -17,6 +17,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::storage::v1::StorageClass;
+use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
     clippy::disallowed_types,
@@ -31,9 +32,11 @@ use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::{Table, TableColumnDefinition, TableRow};
 
 mod files;
+mod kind_schemas;
 
 pub use files::{MemoryFiles, MemoryNode};
 
+use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
     Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods,
@@ -105,12 +108,14 @@ pub struct State {
     ///
     /// Edge: objects of any kind, as kube-apiserver stores them.
     pub dynamic: Vec<DynamicObject>,
+    /// The definitions of custom kinds, whose schemas [`Cluster::kind_schema`] answers.
+    pub definitions: Vec<CustomResourceDefinition>,
     /// The `additionalPrinterColumns` of a served custom resource's CRD, by resource key
     /// (`widgets.example.com`); a resource not here has none, and its Table shows `Age`.
     pub printer_columns: BTreeMap<String, Vec<PrinterColumn>>,
     /// Cluster-wide reads refused with `403 Forbidden`, by resource as [`ResourceRef::key`]
     /// names it: `nodes`, `pods`, `nodes.metrics.k8s.io`, `events.events.k8s.io`,
-    /// `plans.upgrade.cattle.io`.
+    /// `plans.upgrade.cattle.io`; or by path, `/openapi/v3`.
     pub forbidden_resources: BTreeSet<String>,
     /// Reads refused with `403 Forbidden` in every namespace, by resource as
     /// [`ResourceRef::key`] names it (`secrets`, `httproutes.gateway.networking.k8s.io`): a
@@ -1071,6 +1076,16 @@ impl Cluster for MemoryCluster {
 
     fn version(&self) -> Answer<'_, String> {
         Box::pin(async move { Ok(self.lock()?.version.clone()) })
+    }
+
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>> {
+        Box::pin(async move {
+            let state = self.allowed(None)?;
+            if state.forbidden_resources.contains("/openapi/v3") {
+                return Err(forbidden("/openapi/v3"));
+            }
+            kind_schemas::kind_schema(&state, kind).map_err(|e| ClusterError::Decode(e.to_string()))
+        })
     }
 
     fn readyz(&self) -> Answer<'_, String> {

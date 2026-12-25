@@ -1086,4 +1086,11 @@ mod tests {
         )
         .await;
     }
+
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn contract_a_kind_is_described_with_every_schema_it_refers_to() {
+        let sandbox = Sandbox::new("zeabur-contract", rules()).await;
+        contract::a_kind_is_described_with_every_schema_it_refers_to(sandbox.user()).await;
+    }
 }

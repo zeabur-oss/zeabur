@@ -21,11 +21,12 @@
 //! `pods`, `nodes.metrics.k8s.io`, `events.events.k8s.io`, `plans.upgrade.cattle.io`), to see a
 //! section's permission state; the listed kinds but `pods` are also refused in every namespace
 //! (`secrets`, `httproutes.gateway.networking.k8s.io`: a project's pages show them refused in
-//! place), and `pods/exec` refuses every terminal. `services/proxy` in `ZEABUR_DEMO_FORBID` refuses
-//! the sample metrics store, whose history and disk use are made up like the live usage. A
-//! system-upgrade-controller Plan resolves a newer patch, so the cluster page shows one; the demo
-//! makes no outbound request: domains resolve from a fixed table (`dns`), and every image is
-//! read from a made-up registry (`Registry`) that says it listens on 8080 as user 101.
+//! place), `/openapi/v3` refuses the schemas of kinds, and `pods/exec` refuses every terminal.
+//! `services/proxy` in `ZEABUR_DEMO_FORBID` refuses the sample metrics store, whose history and
+//! disk use are made up like the live usage. A system-upgrade-controller Plan resolves a newer
+//! patch, so the cluster page shows one; the demo makes no outbound request: domains resolve from a
+//! fixed table (`dns`), and every image is read from a made-up registry (`Registry`) that says it
+//! listens on 8080 as user 101.
 //!
 //! Velero runs with a location on R2, a daily schedule and a week of backups, the newest failed:
 //! `ZEABUR_DEMO_VELERO=none` leaves it uninstalled, `location` keeps only the location. Each backup
@@ -125,6 +126,7 @@ use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_core::problem::Problem;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
+use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::memory::{MemoryCluster, MemoryFiles, PrinterColumn, State};
@@ -853,6 +855,21 @@ fn demo_data() -> Scene {
     data
 }
 
+/// The custom kinds whose schemas the YAML editor can check, as their components define them.
+fn definitions() -> Vec<CustomResourceDefinition> {
+    [
+        include_str!("../../../fixtures/crds/cloudnative-pg.yaml"),
+        include_str!("../../../fixtures/crds/k8up.yaml"),
+        include_str!("../../../fixtures/crds/keda.yaml"),
+        include_str!("../../../fixtures/crds/mariadb-operator.yaml"),
+    ]
+    .into_iter()
+    .flat_map(|crds| {
+        serde_saphyr::from_multiple::<CustomResourceDefinition>(crds).expect("valid definitions")
+    })
+    .collect()
+}
+
 /// The scenes `ZEABUR_DEMO_SCENES` names, comma-separated.
 fn scenes() -> Vec<String> {
     std::env::var("ZEABUR_DEMO_SCENES")
@@ -1058,6 +1075,7 @@ fn state() -> State {
         .chain(scenes().iter().map(|name| namespace(name, true)))
         .collect(),
         objects,
+        definitions: definitions(),
         printer_columns: printer_columns(),
         events: data.events,
         nodes: data.nodes,
