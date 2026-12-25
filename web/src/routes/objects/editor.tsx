@@ -160,7 +160,7 @@ function DiscardOne({ edits, objectKey }: { edits: ObjectEdits; objectKey: strin
       className="self-start"
       onClick={() => edits.drop(objectKey)}
     >
-      {t("objects.discardOne", label(edit.ref))}
+      {t("objects.discardOne")}
     </Button>
   )
 }

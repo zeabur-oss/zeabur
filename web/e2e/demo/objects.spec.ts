@@ -162,7 +162,7 @@ test("the edit of an object that someone else deleted can be discarded alone", a
   )
   await goToObject(page, /Service\/api/)
   await goToObject(page, /ConfigMap\/shared-config/)
-  await page.getByRole("button", { name: "Discard the edits to ConfigMap/shared-config" }).click()
+  await page.getByRole("button", { name: "Discard edits to this object" }).click()
   await expect(edited(page)).toHaveCount(1)
   await expect(reviewButton(page)).toBeVisible()
 })

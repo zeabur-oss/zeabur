@@ -2288,7 +2288,7 @@ export const zhCN: Messages = {
   "objects.gone": (name) => `${name} 已经不存在`,
   "objects.editedCount": (n) => `已修改 ${n} 个对象`,
   "objects.editMany": (n) => `编辑 ${n} 个对象`,
-  "objects.discardOne": (what) => `放弃 ${what} 的变更`,
+  "objects.discardOne": "放弃这个对象的变更",
   "objects.errorIn": (what) => `${what} 有错误`,
   "yaml.lineIs": (line, what) => `第 ${line} 行：${what}`,
   "yaml.goToLine": (line) => `前往第 ${line} 行`,
