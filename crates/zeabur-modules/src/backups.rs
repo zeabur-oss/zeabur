@@ -874,9 +874,8 @@ mod tests {
             .collect();
         let of = |runs: Vec<Run>| {
             let findings = Findings {
-                schedules: Vec::new(),
                 runs,
-                unread: Vec::new(),
+                ..Findings::default()
             };
             coverage(std::slice::from_ref(&data), &[findings])[0].backed_up
         };

@@ -38,6 +38,7 @@ const data = (coverage: Partial<Schemas.BackupCoverage>[] = []): Schemas.Project
     state: "unscheduled",
     scheduledBy: [],
     points: [],
+    backedUp: false,
     errors: [],
     ...c,
   })),
