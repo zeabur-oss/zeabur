@@ -29,7 +29,7 @@ test("a crashing replica opens on the run with the error, and a healthy one on i
 test("a link to the run before a restart leaves the saved logs", async ({ page }) => {
   await page.goto(logs("worker"))
   await chooseRun(page, "Last 24 hours")
-  await expect(page.getByText("Log history isn't turned on")).toBeVisible()
+  await expect(lines(page)).toContainText("receipt sent")
   const crashing = (await openReplicas(page)).getByRole("listitem").first()
   await crashing.getByRole("link", { name: "Logs from before the restart" }).click()
   await expect(run(page)).toHaveText("Before the last restart")

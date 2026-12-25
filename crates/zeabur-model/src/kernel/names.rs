@@ -79,8 +79,9 @@ pub const NODE_SHELL_NAMESPACE: &str = "zeabur-node-shell";
 /// who could run a pod there could run it as a token.
 pub const API_TOKENS_NAMESPACE: &str = "zeabur-api-tokens";
 
-/// The namespace of the S3 destinations of the cluster, with their keys in Secrets. It is never a
-/// project: a member who may read its Secrets has the keys of every destination.
+/// The namespace of the cluster's S3 destinations, with their keys in Secrets.
+///
+/// It is never a project: a member with a role in it could read the keys of every destination.
 pub const S3_DESTINATIONS_NAMESPACE: &str = "zeabur-s3-destinations";
 
 /// What a namespace kept for cluster administrators holds, such as `"node shells"`; `None` for any

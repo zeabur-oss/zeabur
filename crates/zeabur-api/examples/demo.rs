@@ -122,12 +122,12 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
-use zeabur_core::problem::Problem;
+use zeabur_core::problem::{Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::memory::{MemoryCluster, MemoryFiles, PrinterColumn, State};
+use zeabur_kube::memory::{MemoryCluster, MemoryFiles, PrinterColumn, ProxyTextAnswer, State};
 use zeabur_kube::{
     Cluster, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
@@ -1093,6 +1093,7 @@ fn state() -> State {
     let live = pod_metrics(&pods);
     PODS.get_or_init(|| pods);
     let answer: zeabur_kube::memory::ProxyAnswer = store;
+    let log_store: ProxyTextAnswer = log_store;
     let log = (1..=40)
         .map(|i| {
             format!(
@@ -1781,6 +1782,11 @@ fn state() -> State {
         proxied: BTreeMap::from([(
             zeabur_api::settings::default_metrics_store().to_string(),
             answer,
+        )]),
+        // The log store, at the chart's default address.
+        proxied_text: BTreeMap::from([(
+            zeabur_api::settings::default_logs_store().to_string(),
+            log_store,
         )]),
         forbidden_resources: std::env::var("ZEABUR_DEMO_FORBID")
             .map_or_default(|list| list.split(',').map(str::to_owned).collect()),
@@ -3102,11 +3108,11 @@ struct Run {
     clippy::cast_possible_truncation,
     reason = "sample restart times, rounded to a second"
 )]
-fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
+fn store(path: &str) -> Result<Value, Status> {
     if std::env::var("ZEABUR_DEMO_FORBID")
         .is_ok_and(|list| list.split(',').any(|r| r == "services/proxy"))
     {
-        return Err(zeabur_core::problem::Status::new(
+        return Err(Status::new(
             403,
             "Forbidden",
             "services \"vmsingle-vm-victoria-metrics-k8s-stack:8428\" is forbidden: User \
@@ -3320,6 +3326,253 @@ fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
         ])
     };
     json!({"status": "success", "data": {"resultType": "matrix", "result": result}})
+}
+
+/// One request of the sample store: `ended` is when Traefik wrote its line.
+struct SampleRequest {
+    ended: Timestamp,
+    seconds: f64,
+    method: &'static str,
+    path: &'static str,
+    status: u16,
+    client: &'static str,
+    response_bytes: u64,
+}
+
+/// Method, path, status code, usual seconds.
+const PAGES: [(&str, &str, u16, f64); 10] = [
+    ("GET", "/", 200, 0.03),
+    ("GET", "/products", 200, 0.05),
+    ("GET", "/products/ceramic-mug-350ml", 200, 0.06),
+    ("GET", "/api/cart", 200, 0.02),
+    ("POST", "/api/cart/items", 201, 0.05),
+    ("GET", "/assets/app-4f1c.js", 304, 0.004),
+    ("GET", "/api/orders/10482", 200, 0.08),
+    ("GET", "/favicon.ico", 404, 0.003),
+    ("POST", "/api/checkout", 200, 0.4),
+    (
+        "GET",
+        "/collections/summer-2026/table-and-kitchen/handmade-ceramics",
+        200,
+        0.09,
+    ),
+];
+const VISITORS: [&str; 5] = [
+    "203.0.113.24",
+    "198.51.100.7",
+    "203.0.113.180",
+    "192.0.2.61",
+    "2001:db8:41::9f",
+];
+
+/// The requests to `service` that ended from `start` to `end`, oldest first, in step with the
+/// charts of [`requests`]. The sample store keeps the last 6 hours.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "sample numbers are small and not negative"
+)]
+fn sample_requests(service: &str, start: Timestamp, end: Timestamp) -> Vec<SampleRequest> {
+    let now = clock().as_second();
+    let per_minute = (hash(service) % 240 + 30) as f64;
+    let first = start.as_second().max(now - 6 * 3_600).div_euclid(60);
+    let last = end.as_second().min(now).div_euclid(60);
+    (first..=last)
+        .flat_map(|minute| {
+            let at = minute * 60;
+            let mut noise = Noise::new(&format!("request:{service}:{minute}"));
+            let daily = 0.4_f64.mul_add(
+                ((at % 86_400) as f64 / 86_400.0)
+                    .mul_add(std::f64::consts::TAU, -1.2)
+                    .sin(),
+                1.0,
+            );
+            let burst = (now - 36 * 60..now - 28 * 60).contains(&at);
+            let count = (per_minute * daily * noise.next().mul_add(0.3, 0.85)) as usize;
+            let mut requests: Vec<SampleRequest> = (0..count)
+                .filter_map(|_| {
+                    let page = noise.next() * PAGES.len() as f64;
+                    let &(method, path, status, usual) = PAGES.get(page as usize)?;
+                    let visitor = noise.next() * VISITORS.len() as f64;
+                    let ended = at * 1000 + (noise.next() * 60_000.0) as i64;
+                    let mut request = SampleRequest {
+                        ended: Timestamp::from_millisecond(ended).unwrap_or_default(),
+                        seconds: usual * noise.next().mul_add(1.6, 0.5),
+                        method,
+                        path,
+                        status,
+                        client: VISITORS.get(visitor as usize)?,
+                        response_bytes: noise.next().mul_add(48_000.0, 300.0) as u64,
+                    };
+                    if burst && noise.next() < 0.12 {
+                        request.method = "POST";
+                        request.path = "/api/checkout";
+                        request.status = 504;
+                        request.seconds = noise.next().mul_add(0.09, 30.0);
+                        request.response_bytes = 162;
+                    }
+                    Some(request)
+                })
+                .collect();
+            requests.sort_by_key(|request| request.ended);
+            requests
+        })
+        .filter(|request| request.ended >= start && request.ended < end)
+        .collect()
+}
+
+/// The sample log store: Traefik's lines about requests, and what services wrote while they
+/// answered them. It knows only the queries Zeabur writes.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a `ProxyTextAnswer`, which may fail"
+)]
+fn log_store(path_and_query: &str) -> Result<String, Status> {
+    let query = path_and_query
+        .split_once('?')
+        .map_or("", |(_, query)| query);
+    let asked: BTreeMap<String, String> = form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect();
+    let text = |key: &str| asked.get(key).map_or("", String::as_str);
+    let time = |key: &str| text(key).parse().unwrap_or_else(|_| clock());
+    let (start, end) = (time("start"), time("end"));
+    let limit = text("limit").parse().unwrap_or(usize::MAX);
+    let logsql = text("query");
+    let lines = if logsql.contains("KubernetesServiceName") {
+        request_lines(logsql, start, end, limit)
+    } else {
+        service_lines(logsql, start, end, limit)
+    };
+    Ok(lines
+        .iter()
+        .flat_map(|line| [line.to_string(), "\n".to_owned()])
+        .collect())
+}
+
+/// What follows `before` in `logsql`, up to the first character that is no digit.
+fn number(logsql: &str, before: &str) -> Option<u64> {
+    let (_, rest) = logsql.split_once(before)?;
+    rest.split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn request_lines(logsql: &str, start: Timestamp, end: Timestamp, limit: usize) -> Vec<Value> {
+    let service = label(logsql, "KubernetesServiceName:in(\"");
+    let host = format!(
+        "{}.example.com",
+        label(logsql, "KubernetesServiceNamespace:=\"")
+    );
+    let class = number(logsql, "DownstreamStatus:>=").map(|code| code / 100);
+    let slower = number(logsql, "Duration:>").map(std::time::Duration::from_nanos);
+    let search = label(logsql, "request:*\"");
+    let found = sample_requests(service, start, end)
+        .into_iter()
+        .rev()
+        .filter(|request| {
+            class.is_none_or(|class| u64::from(request.status) / 100 == class)
+                && slower.is_none_or(|slower| request.seconds > slower.as_secs_f64())
+                && format!("{} {}", request.method, request.path)
+                    .to_lowercase()
+                    .contains(search)
+        });
+    if logsql.contains("stats by") {
+        let mut counts: BTreeMap<u16, u64> = BTreeMap::new();
+        for request in found {
+            *counts.entry(request.status).or_default() += 1;
+        }
+        return counts
+            .iter()
+            .map(|(status, requests)| {
+                json!({"DownstreamStatus": status.to_string(), "requests": requests.to_string()})
+            })
+            .collect();
+    }
+    found
+        .take(limit)
+        .map(|request| {
+            let duration = SignedDuration::from_secs_f64(request.seconds);
+            json!({
+                "_time": request.ended,
+                "StartUTC": request.ended - duration,
+                "Duration": duration.as_nanos().to_string(),
+                "DownstreamStatus": request.status.to_string(),
+                "RequestMethod": request.method,
+                "RequestHost": host,
+                "RequestPath": request.path,
+                "RequestProtocol": "HTTP/2.0",
+                "ClientHost": request.client,
+                "RequestContentSize": if request.method == "POST" { "218" } else { "0" },
+                "DownstreamContentSize": request.response_bytes.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// A service's own lines: one per request, and for one that failed, why. `worker` answers no
+/// requests and writes a line per receipt.
+fn service_lines(logsql: &str, start: Timestamp, end: Timestamp, limit: usize) -> Vec<Value> {
+    let service = label(logsql, "kubernetes.pod_name:~\"^")
+        .split("-[")
+        .next()
+        .unwrap_or_default();
+    let line = |at: Timestamp, message: String| {
+        let replica = if hash(&message) % 2 == 0 {
+            "abcde"
+        } else {
+            "fghij"
+        };
+        json!({
+            "_time": at,
+            "_msg": message,
+            "kubernetes.pod_name": format!("{service}-7c9d8-{replica}"),
+            "kubernetes.container_name": "app",
+        })
+    };
+    let until = end + SignedDuration::from_secs(60);
+    let mut lines: Vec<(Timestamp, Value)> = sample_requests(service, start, until)
+        .into_iter()
+        .enumerate()
+        .flat_map(|(i, request)| {
+            let began = request.ended - SignedDuration::from_secs_f64(request.seconds);
+            let milliseconds = (request.seconds * 1000.0).ceil();
+            if service == "worker" {
+                let message = format!("level=info msg=\"receipt sent\" order={} ms={milliseconds}", 10_400 + i);
+                return vec![(request.ended, line(request.ended, message))];
+            }
+            if request.status < 500 {
+                let message = format!(
+                    "level=info msg=\"{} {}\" status={} ms={milliseconds}",
+                    request.method, request.path, request.status
+                );
+                return vec![(request.ended, line(request.ended, message))];
+            }
+            let order = 10_400 + i;
+            let failed = "checkout failed: dial tcp 10.43.88.12:8080: i/o timeout";
+            [
+                (0, format!("level=info msg=\"checkout started\" order={order}")),
+                (10, format!("level=warn msg=\"payments did not answer, retrying\" order={order} attempt=1")),
+                (20, format!("level=warn msg=\"payments did not answer, retrying\" order={order} attempt=2")),
+                (30, format!("level=error msg=\"{failed}\" order={order}")),
+            ]
+            .into_iter()
+            .map(|(after, message)| {
+                let at = began + SignedDuration::from_secs(after);
+                (at, line(at, message))
+            })
+            .collect()
+        })
+        .filter(|(at, _)| *at >= start && *at < end)
+        .collect();
+    lines.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    lines
+        .into_iter()
+        .take(limit)
+        .map(|(_, line)| line)
+        .collect()
 }
 
 const GIB: u64 = 1 << 30;

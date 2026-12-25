@@ -108,7 +108,7 @@ export const en = {
   "problem.title.changed": "It changed after you reviewed it",
   "problem.title.managed": "Another tool manages it",
   "problem.title.plan-expired": "These changes expired",
-  "problem.title.system-namespace": "Kubernetes keeps this name for itself",
+  "problem.title.system-namespace": "This name is reserved",
   "problem.title.invalid": "The cluster rejected the change",
   "problem.title.refused": "Zeabur cannot make this change",
   "problem.title.too-many-requests": "The cluster is busy",
@@ -153,7 +153,7 @@ export const en = {
   "problemPage.rule.plan-expired":
     "Zeabur writes the changes exactly as you reviewed them. They expire after a few minutes, so what is applied still matches the cluster.",
   "problemPage.rule.system-namespace":
-    "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components. They cannot become projects.",
+    "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components, and Zeabur keeps its own namespaces such as zeabur-s3-destinations. They cannot become projects.",
   "problemPage.rule.invalid":
     "The cluster checks each object against its schema and rules before it stores it. It refused this one, and named the fields that are not valid.",
   "problemPage.rule.refused":
@@ -1461,6 +1461,52 @@ export const en = {
   "logs.historyProxyHint":
     "Zeabur reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
   "logs.historyUnavailable": "The log store did not respond.",
+  "logs.source": "Show",
+  "logs.source.app": "Application",
+  "logs.around": (time: string) => `Around ${time}`,
+  "logs.duringRequest": (start: string, end: string) =>
+    `From ${start} to ${end}. Lines written in that time are highlighted.`,
+  "logs.backToRequests": "Back to requests",
+  "requests.time": "Time",
+  "requests.between": (from: string, to: string) => `${from} to ${to}`,
+  "requests.search": "Search method or path",
+  "requests.anyDuration": "Any response time",
+  "requests.slowerThan": (duration: string) => `Over ${duration}`,
+  "requests.status": "Status",
+  "requests.all": "All",
+  "requests.method": "Method",
+  "requests.url": "URL",
+  "requests.earlier": "Load earlier requests",
+  "requests.most": (n: number) =>
+    `Up to ${n} requests are listed. Choose a shorter time range or add a filter to see earlier ones.`,
+  "requests.latest": (n: number) => `Latest ${n} requests`,
+  "requests.count": (n: number) => plural(n, "request", "requests"),
+  "requests.onlyDomains": "Only requests that came through a domain",
+  "requests.started": "Started",
+  "requests.ended": "Ended",
+  "requests.connected": "Connected for",
+  "requests.client": "Visitor address",
+  "requests.received": "Request size",
+  "requests.sent": "Response size",
+  "requests.protocol": "Protocol",
+  "requests.seeLogs": "See the logs from then",
+  "requests.noMatch": "No requests match.",
+  "requests.clear": "Clear filters",
+  "requests.none": (range: string) => `No requests in the last ${range}`,
+  "requests.noneThen": "No requests in this time range",
+  "requests.noDomain": "This service has no domain",
+  "requests.noDomainWhat":
+    "Only requests that come through a domain are listed here. Connections from other services in the cluster are not.",
+  "requests.outdated":
+    "If someone did visit, update Traefik. New requests are listed from then on.",
+  "requests.elsewhere": "Requests are not recorded on this cluster",
+  "requests.elsewhereWhat":
+    "The list comes from the Traefik that Zeabur installs. This cluster's domains are served by something else.",
+  "requests.needsStore": "The request list needs VictoriaLogs",
+  "requests.needsStoreWhat":
+    "Requests are kept from the moment it is installed. Earlier ones are not added.",
+  "requests.installStore": "Install VictoriaLogs",
+  "requests.whatRead": "Reading this project's requests",
   "dock.show": "Show terminal",
   "dock.hide": "Hide terminal",
   "dock.resize": "Terminal height",
@@ -2224,7 +2270,7 @@ export const en = {
   "projectSettings.readOnly": "You can see these but not change them.",
   "projectSettings.getAccess": "How to get access",
   "projectSettings.system":
-    "Kubernetes keeps this namespace for its own components, so it can't be a project.",
+    "Kubernetes or Zeabur keeps this namespace for its own use, so it can't be a project.",
   "apiTokens.title": "API tokens",
   "apiTokens.about":
     "Scripts and CI use an API token to call the Kubernetes API, with roles in projects like a member's. Every token expires.",
@@ -4798,6 +4844,7 @@ export const en = {
   "usage.rangeEnds": (time: string) =>
     `The 7-day chart updates every 30 minutes and currently ends at ${time}. Choose a shorter range to see newer data.`,
   "usage.viewComponent": "View component",
+  "usage.openRequests": "Select to see these requests",
   "usage.noDomain": "This service has no domain, so there are no requests to count.",
   "usage.noDomainWhat":
     "Only requests through a domain are counted, not connections from other services in the cluster.",
@@ -5287,7 +5334,7 @@ export const en = {
     p.name ? `Another tool manages ${p.name}.` : "Another tool manages this.",
   "sentence.problem.summary.plan-expired": () => "These changes expired.",
   "sentence.problem.summary.system-namespace": (p: P) =>
-    `${p.name ?? "This name"} belongs to Kubernetes itself.`,
+    `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur.`,
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
   "sentence.problem.summary.refused": () => "Zeabur didn't send this change to the cluster.",

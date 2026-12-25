@@ -1,5 +1,6 @@
 import * as z from "zod/mini"
 
+import { requestClasses, slowerThan, type RequestSearch } from "@/model/request-log"
 import { ranges, splits, type Range, type Split } from "@/model/usage"
 
 /** A service's tabs, in their order. */
@@ -84,6 +85,8 @@ const flag = z.catch(
   undefined,
 )
 
+const instant = z.iso.datetime()
+
 /** What Files shows of a replica. */
 interface FilesSearch {
   /** The container whose files or logs show; the replica's first when absent. */
@@ -94,7 +97,8 @@ interface FilesSearch {
   file?: string
 }
 
-interface ServiceSearch extends FilesSearch {
+/** On Logs: the service's requests, or with `request` what the service wrote around one. */
+interface ServiceSearch extends FilesSearch, RequestSearch {
   /** Overview when absent. */
   tab?: ServiceTab
   /** The tab's own view when absent. */
@@ -129,17 +133,49 @@ export const serviceSearch = z.pipe(
     file: text,
     domain: text,
     route: text,
+    source: choice(["requests"]),
+    status: choice(requestClasses),
+    search: text,
+    slowerThan: z.catch(z.optional(z.literal(slowerThan)), undefined),
+    from: z.catch(z.optional(instant), undefined),
+    to: z.catch(z.optional(instant), undefined),
+    request: z.catch(
+      z.optional(
+        z.object({
+          startedAt: instant,
+          endedAt: instant,
+          status: z.optional(z.number()),
+          method: z.string(),
+          path: z.string(),
+        }),
+      ),
+      undefined,
+    ),
   }),
   z.transform(
-    ({ tab, mode, pod, previous, range, split, domain, route, ...files }): ServiceSearch => ({
+    ({
+      tab,
+      mode,
+      pod,
+      previous,
+      container,
+      path,
+      file,
+      range,
+      split,
+      domain,
+      route,
+      ...list
+    }): ServiceSearch => ({
+      ...(tab === "logs" ? list : undefined),
       tab: tab === "overview" ? undefined : tab,
       mode: mode && tab === serviceModes[mode] ? mode : undefined,
       pod,
       previous: tab === "logs" ? previous : undefined,
-      container: tab === "logs" ? files.container : undefined,
+      container: tab === "logs" ? container : undefined,
       range,
       split,
-      ...(tab === "files" ? openFile(files) : undefined),
+      ...(tab === "files" ? openFile({ container, path, file }) : undefined),
       ...(tab === "networking" && domain ? { domain, route } : undefined),
     }),
   ),

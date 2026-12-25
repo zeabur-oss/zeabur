@@ -44,6 +44,9 @@
   --grid-template-columns-dns-record: 7rem minmax(0, 1fr) minmax(0, 1fr);
   --grid-template-columns-drain: minmax(0, 10rem) minmax(0, 1fr);
   --grid-template-columns-evicted: minmax(0, 1fr) auto;
+  --grid-template-columns-request: 0.875rem 4rem 3rem 3.5rem minmax(0, 1fr) 5.5rem;
+  --grid-template-columns-request-dated: 0.875rem 7rem 3rem 3.5rem minmax(0, 1fr) 5.5rem;
+  --grid-template-columns-request-facts: repeat(auto-fill, minmax(10.5rem, 1fr));
   --translate-tooltip: calc(100% + 0.5rem);
   --height-palette: min(60vh, 420px);
   --height-frame: max(60vh, 420px);

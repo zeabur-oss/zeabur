@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { namespaceQuery, projectQuery } from "@/api/queries"
 import { membersQuery } from "@/api/members"
-import { AccessDialog } from "@/components/adopt"
+import { AccessDialog, AdoptButton } from "@/components/adopt"
 import { CopyButton } from "@/components/bits"
 import { Notifications } from "@/components/notifications"
 import { useAnchor } from "@/components/part-nav"
@@ -77,7 +77,11 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
         </EditRow>
         <NamespaceRow name={project} />
         {namespace.system ? (
-          <GroupRow title={t("projectSettings.shown")} sub={t("projectSettings.system")} />
+          <GroupRow title={t("projectSettings.shown")} sub={t("projectSettings.system")}>
+            {namespace.adopted ? (
+              <AdoptButton namespace={project} adopted label={t("projectSettings.removeAction")} />
+            ) : null}
+          </GroupRow>
         ) : null}
       </SettingsGroup>
       {namespace.system || namespace.deleting ? null : <StopProject project={project} />}

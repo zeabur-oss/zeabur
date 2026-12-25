@@ -14,7 +14,7 @@ import {
 } from "recharts"
 
 import { useI18n } from "@/i18n"
-import { MarkShape, type TrendProps } from "@/routes/service/trend-mark"
+import { MarkShape, type ChartProps } from "@/routes/service/trend-mark"
 import {
   ChartContainer,
   ChartTooltip,
@@ -83,7 +83,9 @@ export default function TrendChart({
   unit,
   most = Infinity,
   label,
-}: TrendProps) {
+  hint,
+  onPress,
+}: ChartProps) {
   const time = useTimeFormats((times.at(-1) ?? 0) - (times[0] ?? 0))
   const rows = times.map((at, i) => ({
     time: at,
@@ -104,6 +106,7 @@ export default function TrendChart({
         syncId="usage"
         syncMethod={closest}
         accessibilityLayer
+        onClick={onPress && (({ activeLabel }) => onPress(activeLabel))}
         margin={{ top: 12, right: 8, bottom: 0, left: 0 }}
       >
         <CartesianGrid vertical={false} />
@@ -151,7 +154,7 @@ export default function TrendChart({
             <ChartTooltipContent
               labelFormatter={(_, payload) => {
                 const at = payload?.[0]?.payload?.time
-                return typeof at === "number" ? time.full(at) : ""
+                return typeof at === "number" ? [time.full(at), hint] : ""
               }}
               formatter={(value, name) => (
                 <span className="flex w-full items-center justify-between gap-4">
