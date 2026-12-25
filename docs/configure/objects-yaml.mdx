@@ -212,5 +212,5 @@ The first two commands confirm that the objects exist. The `-o yaml` output matc
 | **Not finished** | Check why the object was rejected. Choose **Delete the 1 just created**, or close the window and fix the remaining objects. |
 | Editing or deleting says the object is managed by Helm, Argo CD, or Flux | Make the change in that tool's values or Git repository. |
 | **Created by hello, which overwrites direct changes.** | Another object generated this object, such as a replica. Select **Go to hello** and edit that object. |
-| **This kind's fields can't be read, so typos aren't marked while you type.** | The cluster doesn't publish the fields of this custom resource, or you don't have permission to read them. The cluster still checks your changes before they apply. |
+| **This kind's fields couldn't be read, so typos aren't marked while you type.** | The cluster doesn't publish the fields of this custom resource, or you don't have permission to read them. The cluster still checks your changes before they apply. |
 | Applying says the object has changed | Someone changed it while you were editing. Reopen the YAML and make the changes again. |

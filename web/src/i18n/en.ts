@@ -2438,7 +2438,7 @@ export const en = {
   "objects.madeBy": (maker: string) => `Created by ${maker}`,
   "objects.partOf": (root: string) => `Part of ${root}`,
   "objects.missing": "Doesn't exist",
-  "objects.unknown": "Can't be read",
+  "objects.unknown": "Couldn't be read",
   "objects.replicas": (n: number) => (n === 1 ? `${n} replica` : `${n} replicas`),
   "objects.replicasWhy": (root: string) => `Each one runs a copy of ${root}`,
   "objects.runs": (n: number) => (n === 1 ? `${n} run` : `${n} runs`),
@@ -2492,7 +2492,8 @@ export const en = {
   "objects.unplaced.missing": (what: string) => `${what}, which it needs, doesn't exist`,
   "objects.unplaced.onlyTiedTo": (what: string) =>
     `only ${what} is related to it, and that belongs to no service either`,
-  "objects.unplaced.unread": (what: string) => `${what} can't be read, so its service isn't known`,
+  "objects.unplaced.unread": (what: string) =>
+    `${what} couldn't be read, so its service isn't known`,
   "objects.unplacedRow": (kind: string, why: string) => `${kind}, ${why}`,
   "objects.pointsTo": (field: string, what: string) => `${field} points to ${what}`,
   "objects.namedIn": (holder: string, field: string) => `Named in ${field} of ${holder}`,
@@ -2505,7 +2506,7 @@ export const en = {
   "objects.hasError": "Error",
   "objects.edited": "Edited",
   "objects.unchecked":
-    "This kind's fields can't be read, so typos aren't marked while you type. The cluster still checks your changes before they apply.",
+    "This kind's fields couldn't be read, so typos aren't marked while you type. The cluster still checks your changes before they apply.",
   "objects.belongsNowhere": (why: string) => `This object isn't part of any service: ${why}.`,
   "objects.copyYaml": "Copy YAML",
   "objects.showStatus": "Show status",
