@@ -27,6 +27,7 @@
 //! [builder]: https://github.com/zeabur-oss/builder
 //! [keel]: https://keel.sh/docs/#policies
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use zeabur_builder_api::annotations::{PLAN, PLAN_FRESH, REBUILD, UPLOAD_TOKEN_REQUEST};
 use zeabur_builder_api::build::{
@@ -106,6 +107,23 @@ pub(crate) fn build_path(path: &str) -> bool {
                 .is_some_and(|first| first != b'.' && path_byte(first))
                 && segment.bytes().all(path_byte)
         })
+}
+
+/// Refuses an upload token request that the `Build` does not take.
+pub(crate) fn check_upload_request(request: &str) -> Result<(), PlanError> {
+    if request.is_empty()
+        || request.len() > MAX_UPLOAD_REQUEST
+        || !request
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return Err(error(
+            ErrorKind::BadRequest,
+            "invalid_request",
+            "The upload request must be 1 to 63 letters, digits, dots, dashes or underscores.",
+        ));
+    }
+    Ok(())
 }
 
 const fn path_byte(byte: u8) -> bool {
@@ -200,7 +218,7 @@ impl Planner<'_> {
         let path = pointer(&["metadata", "annotations", REBUILD]);
         let now = self.input.now;
         let operations = annotation(&build, REBUILD).map_or_else(
-            || set_key(&current, "annotations", REBUILD, now),
+            || set_key(current, "annotations", REBUILD, now),
             |before| vec![test(&path, json!(before)), replace(&path, json!(now))],
         );
         self.patch(index, operations)
@@ -208,7 +226,7 @@ impl Planner<'_> {
 
     /// The working copy of the `Build` at `index`, as Zeabur Builder's type.
     fn typed_build(&self, index: usize) -> Result<Build, PlanError> {
-        serde_json::from_value(self.current(index))
+        Build::deserialize(self.current(index))
             .map_err(|e| error(ErrorKind::Invalid, "unreadable_build", e.to_string()))
     }
 
@@ -228,18 +246,7 @@ impl Planner<'_> {
     }
 
     pub(crate) fn upload_token(&mut self, name: &str, request: &str) -> Result<(), PlanError> {
-        if request.is_empty()
-            || request.len() > MAX_UPLOAD_REQUEST
-            || !request
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-        {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "invalid_request",
-                "The upload request must be 1 to 63 letters, digits, dots, dashes or underscores.",
-            ));
-        }
+        check_upload_request(request)?;
         let (index, build, _) = self.archive_build(name)?;
         let path = pointer(&["metadata", "annotations", UPLOAD_TOKEN_REQUEST]);
         let current = self.current(index);
@@ -252,7 +259,7 @@ impl Planner<'_> {
             ));
         }
         let operations = before.map_or_else(
-            || set_key(&current, "annotations", UPLOAD_TOKEN_REQUEST, request),
+            || set_key(current, "annotations", UPLOAD_TOKEN_REQUEST, request),
             |before| vec![test(&path, json!(before)), replace(&path, json!(request))],
         );
         self.patch(index, operations)
@@ -360,7 +367,7 @@ impl Planner<'_> {
                 (Some(before), Some(value)) => {
                     vec![test(&path, before), replace(&path, json!(value))]
                 }
-                (None, Some(value)) => set_key(&current, "annotations", key, &value),
+                (None, Some(value)) => set_key(current, "annotations", key, &value),
                 (Some(before), None) => vec![test(&path, before), remove(&path)],
                 (None, None) => continue,
             };
@@ -461,7 +468,7 @@ impl Planner<'_> {
             ));
         }
         let index = self.build(&change.build)?;
-        let before = self.current(index);
+        let before = self.current(index).clone();
         for (field, value) in [
             (SourcePath::ContextDir, &change.context_dir),
             (SourcePath::Dockerfile, &change.dockerfile),
@@ -483,7 +490,7 @@ impl Planner<'_> {
                 format!("A Build takes at most {MAX_ENV} build variables."),
             ));
         }
-        if self.current(index) == before {
+        if *self.current(index) == before {
             return Err(error(
                 ErrorKind::BadRequest,
                 "unchanged",
@@ -505,7 +512,7 @@ impl Planner<'_> {
                 test(&path, json!(before)),
                 replace(&path, json!(PLAN_FRESH)),
             ],
-            (None, true) => set_key(&current, "annotations", PLAN, PLAN_FRESH),
+            (None, true) => set_key(current, "annotations", PLAN, PLAN_FRESH),
             (Some(before), false) => vec![test(&path, json!(before)), remove(&path)],
         };
         self.patch(index, operations)

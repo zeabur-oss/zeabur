@@ -311,9 +311,7 @@ pub(crate) fn made_invitation(
 }
 
 /// Makes an invitation for the `User` `user` (as read, with its `uid`) lasting `seconds` from
-/// `now`, and returns its link. Then it deletes the member's other invitations, so an older link
-/// stops working. Every request deletes the others only after its own invitation exists, so of
-/// two made at once the later sweep removes the other: never two links stay valid.
+/// `now`, and returns its link. Then it ends the member's other links ([`end_others`]).
 pub(crate) async fn issue(
     cluster: &dyn Cluster,
     namespace: &str,
@@ -332,20 +330,67 @@ pub(crate) async fn issue(
         WriteBody::Create(to_json(&made.invitation)?),
     )
     .await?;
-    let username = user.name();
+    end_others(cluster, namespace, user.name(), &name).await?;
+    Ok((link(issuer, &made.token), name, made.expires_at))
+}
+
+/// Deletes `username`'s invitations but the one named `kept`, so an older link stops working.
+/// Every request calls this only after its own invitation exists, so of two made at once the later
+/// sweep removes the other: never two links stay valid.
+///
+/// # Errors
+///
+/// A problem that says that an older link may still work.
+pub(crate) async fn end_others(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    username: &str,
+    kept: &str,
+) -> Result<(), ApiError> {
+    delete_others(cluster, namespace, username, kept)
+        .await
+        .map_err(|ApiError(cause)| {
+            let mut problem = Problem::new(
+                Kind::ClusterError,
+                format!(
+                    "The new link for {username} is made, but an older one may still work. {}",
+                    cause.detail
+                ),
+            );
+            problem.summary = Message::new("members.olderLink").with("name", username);
+            problem.fix_for_occasion(
+                "Create a new link: that ends the older ones.",
+                Message::new("members.olderLink.fix"),
+            );
+            problem.kubernetes = cause.kubernetes;
+            ApiError::from(problem)
+        })
+}
+
+async fn delete_others(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    username: &str,
+    kept: &str,
+) -> Result<(), ApiError> {
     let all = read::<Invitation>(cluster, namespace, IdentityKind::Invitation)
         .await
         .map_err(|e| read_error(e, namespace, IdentityKind::Invitation))?;
     if let Read::Objects(all) = all {
-        for earlier in all
+        for other in all
             .objects
             .iter()
-            .filter(|i| i.spec.user == username && i.name() != name)
+            .filter(|i| i.spec.user == username && i.name() != kept)
         {
-            delete(cluster, IdentityKind::Invitation, namespace, earlier).await?;
+            delete(cluster, IdentityKind::Invitation, namespace, other).await?;
+        }
+        // It could be theirs.
+        if let Some(error) = all.undecoded.into_iter().next() {
+            let error = zeabur_kube::ClusterError::Status(error);
+            return Err(read_error(error, namespace, IdentityKind::Invitation));
         }
     }
-    Ok((link(issuer, &made.token), name, made.expires_at))
+    Ok(())
 }
 
 /// Reads `username`'s `User`; `None` when there is none.
