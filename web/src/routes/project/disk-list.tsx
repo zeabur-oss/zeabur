@@ -6,6 +6,7 @@ import HardDriveIcon from "~icons/ph/hard-drive"
 
 import { useDiskDeletion } from "@/components/disks/deletion"
 import { missingCopies, placeWords, useRoom } from "@/components/disks/words"
+import { useGate } from "@/components/gate"
 import { GroupRow } from "@/components/group"
 import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot } from "@/components/status"
@@ -25,20 +26,39 @@ import {
   TableRow,
 } from "@zeabur-oss/design-system/components/table"
 
-export interface DiskListProps {
+/** Where one disk of a list is. */
+export interface DiskAt {
   project: string
-  disks: ProjectDisk[]
+  /** Its project as the list says it, when the list has disks of several. */
+  label?: string
+  /** A component's: listed, with nothing to do on it here. */
+  component?: boolean
+}
+
+export interface DiskListProps<D extends ProjectDisk = ProjectDisk> {
+  disks: D[]
   nameOf: (shown: ProjectDisk) => string
   /** Every disk shares one server: room and place would repeat in each row. */
   shared: boolean
-  /** Whether the person may change the project's disks. */
-  mayChange: boolean
-  onOpen: (key: string) => void
+  at: (shown: D) => DiskAt
+  /** The list has a column that says each disk's project. */
+  projects?: boolean
+  onOpen: (shown: D) => void
 }
 
-export function DiskList(props: DiskListProps) {
+export function DiskList<D extends ProjectDisk>({ disks, at, onOpen, ...list }: DiskListProps<D>) {
   const t = useT()
-  const { disks, shared } = props
+  const { shared, projects } = list
+  const rows = disks.map((shown) => {
+    const where = at(shown)
+    return {
+      ...list,
+      ...where,
+      shown,
+      onOpen: () => onOpen(shown),
+      key: `${where.project}/${shown.key}`,
+    }
+  })
   return (
     <>
       <TableContainer className="max-lg:hidden">
@@ -46,6 +66,7 @@ export function DiskList(props: DiskListProps) {
           <TableHeader>
             <TableRow>
               <TableHead>{t("data.name")}</TableHead>
+              {projects ? <TableHead>{t("disk.cluster.project")}</TableHead> : null}
               {shared ? (
                 <TableHead>{t("storage.mountPath")}</TableHead>
               ) : (
@@ -60,25 +81,29 @@ export function DiskList(props: DiskListProps) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {disks.map((shown) => (
-              <DiskRow key={shown.key} {...props} shown={shown} />
+            {rows.map(({ key, ...row }) => (
+              <DiskRow key={key} {...row} />
             ))}
           </TableBody>
         </Table>
       </TableContainer>
       <Card variant="list" className="lg:hidden">
-        {disks.map((shown) => (
-          <DiskItem key={shown.key} {...props} shown={shown} />
+        {rows.map(({ key, ...row }) => (
+          <DiskItem key={key} {...row} />
         ))}
       </Card>
     </>
   )
 }
 
-type OneProps = DiskListProps & { shown: ProjectDisk }
+type OneProps = DiskAt &
+  Pick<DiskListProps, "nameOf" | "shared" | "projects"> & {
+    shown: ProjectDisk
+    onOpen: () => void
+  }
 
 function DiskRow(props: OneProps) {
-  const { shown, shared } = props
+  const { shown, shared, projects, label } = props
   return (
     <TableRow>
       <TableCell>
@@ -93,6 +118,11 @@ function DiskRow(props: OneProps) {
           </span>
         </span>
       </TableCell>
+      {projects ? (
+        <TableCell>
+          <span className="text-secondary">{label}</span>
+        </TableCell>
+      ) : null}
       {shared ? (
         <TableCell>{shown.kind === "service" ? <Second shown={shown} /> : "—"}</TableCell>
       ) : (
@@ -113,7 +143,7 @@ function DiskRow(props: OneProps) {
 }
 
 function DiskItem(props: OneProps) {
-  const { shown, shared } = props
+  const { shown, shared, label } = props
   const room = useRoom()(shown.disk)
   return (
     <GroupRow
@@ -125,19 +155,46 @@ function DiskItem(props: OneProps) {
         </span>
       }
       sub={
-        shared ? (
-          <Second shown={shown} />
-        ) : (
-          <span className="flex flex-col">
-            <span>{room.room}</span>
-            {shown.disk.unlimited && room.note ? <span>{room.note}</span> : null}
-            <Place shown={shown} />
-          </span>
-        )
+        shared ? <SharedSub shown={shown} label={label} /> : <RoomSub shown={shown} label={label} />
       }
     >
       <DiskAction {...props} />
     </GroupRow>
+  )
+}
+
+type SubProps = Pick<OneProps, "shown" | "label">
+
+/** Under a name on a narrow screen, where one server has every disk. */
+function SharedSub({ shown, label }: SubProps) {
+  return (
+    <span className="flex flex-col">
+      {label ? <span>{label}</span> : null}
+      <Second shown={shown} />
+    </span>
+  )
+}
+
+/** Under a name on a narrow screen: the room, then the project and the place. */
+function RoomSub({ shown, label }: SubProps) {
+  const t = useT()
+  const room = useRoom()(shown.disk)
+  const { place, unlimited } = shown.disk
+  return (
+    <span className="flex flex-col">
+      <span>{room.room}</span>
+      {unlimited && room.note ? <span>{room.note}</span> : null}
+      {label ? (
+        <>
+          <span>
+            {[label, place && placeWords(t, place)].filter(Boolean).join(t("common.sep"))}
+          </span>
+          <MissingCopies shown={shown} />
+        </>
+      ) : (
+        <Place shown={shown} />
+      )}
+    </span>
   )
 }
 
@@ -208,28 +265,30 @@ function Room({ shown }: { shown: ProjectDisk }) {
 function Place({ shown: { disk } }: { shown: ProjectDisk }) {
   const t = useT()
   if (!disk.place) return <span>—</span>
-  const missing = missingCopies(t, disk.place)
   return (
     <span className="flex flex-col text-secondary">
       <span>{placeWords(t, disk.place)}</span>
-      {missing ? <span className="text-warn-strong">{missing}</span> : null}
+      <MissingCopies shown={{ disk }} />
     </span>
   )
 }
 
-function DiskAction({ project, shown, nameOf, mayChange, onOpen }: OneProps) {
+function MissingCopies({ shown: { disk } }: { shown: Pick<ProjectDisk, "disk"> }) {
   const t = useT()
+  const missing = disk.place ? missingCopies(t, disk.place) : undefined
+  return missing ? <span className="text-warn-strong">{missing}</span> : null
+}
+
+function DiskAction({ project, component, shown, nameOf, onOpen }: OneProps) {
+  const t = useT()
+  const mayChange = useGate(project, "changeServices").open
+  if (component) return null
   if (shown.kind === "unused" && mayChange)
     return <RemoveDisk project={project} claim={shown.key} />
   const edits = mayChange && shown.kind === "service" && shown.users[0]?.kind !== "Job"
   const word = edits ? t("common.edit") : t("common.view")
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      aria-label={`${word} ${nameOf(shown)}`}
-      onClick={() => onOpen(shown.key)}
-    >
+    <Button variant="ghost" size="sm" aria-label={`${word} ${nameOf(shown)}`} onClick={onOpen}>
       {word}
     </Button>
   )

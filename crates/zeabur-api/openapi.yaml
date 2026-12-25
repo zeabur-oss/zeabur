@@ -363,6 +363,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/claims:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
+        all namespaces, else namespace by namespace; what is refused is named in `errors`.
+      operationId: listClusterClaims
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterClaimList"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/components/crowdsec/allow:
     post:
       tags:
@@ -10745,6 +10764,39 @@ components:
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
+    ClusterClaimList:
+      type: object
+      description: The claims of the cluster.
+      required:
+      - id
+      - items
+      - components
+      - partial
+      - errors
+      properties:
+        components:
+          type: array
+          items:
+            type: string
+          description: |-
+            Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+            catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
+        id:
+          type: string
+          description: "`cluster/claims`."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectReference"
+          description: Each claim, by namespace and name.
+        partial:
+          type: boolean
+          description: "The list stopped at 5,000 claims: there are more."
     ClusterCoverage:
       oneOf:
       - type: object

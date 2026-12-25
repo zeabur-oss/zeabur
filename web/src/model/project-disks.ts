@@ -27,9 +27,9 @@ export type ProjectDisk = { key: string; disk: Disk } & (
 
 export interface ProjectDisksSource {
   /** Without the workloads of databases. */
-  project: Project
+  project: Pick<Project, "services">
   /** The claims of the whole project, database workloads included. */
-  whole: Project
+  whole: Pick<Project, "services" | "resources">
   storage?: ProjectStorage
   databases: readonly Database[]
   usage: readonly VolumeUsage[]
@@ -52,7 +52,7 @@ export function projectDisks(source: ProjectDisksSource): ProjectDisk[] {
   const left = names
     .filter((name) => !covered.has(name))
     .map((name) => looseDisk(source, name, claims.get(name)))
-  return [...mounted, ...owned, ...left].toSorted(order)
+  return [...mounted, ...owned, ...left].toSorted(diskOrder)
 }
 
 /** One for each set of claims a service mounts; services that share one are its users. */
@@ -110,7 +110,7 @@ function databaseDisk(
 }
 
 function looseDisk(
-  { storage, complete }: ProjectDisksSource,
+  { storage, usage, complete }: ProjectDisksSource,
   name: string,
   claim: Claim | undefined,
 ): ProjectDisk {
@@ -124,6 +124,8 @@ function looseDisk(
       storageClass,
       unlimited: sharesServer(stored, storageClass),
       size: sizeOf(stored[0], claim),
+      // A component's disk is mounted and so measured, though no service of a project is.
+      fill: databaseFill(usage, [name]),
       place: placeOf(stored, storageClass),
     },
   }
@@ -147,7 +149,7 @@ export function diskName(shown: ProjectDisk, titleOf: (service: Service) => stri
 }
 
 /** What needs someone first, what nothing uses last. */
-function order(a: ProjectDisk, b: ProjectDisk): number {
+export function diskOrder(a: ProjectDisk, b: ProjectDisk): number {
   return (
     Number(a.kind === "unused") - Number(b.kind === "unused") ||
     healthRank[a.disk.fill?.health ?? "idle"] - healthRank[b.disk.fill?.health ?? "idle"] ||

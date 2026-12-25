@@ -4584,6 +4584,25 @@ export type ClusterBackups = {
 }
 
 /**
+ * The claims of the cluster.
+ */
+export type ClusterClaimList = {
+  /**
+   * Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+   * catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+   */
+  components: string[]
+  /** What could not be read. */
+  errors: Status[]
+  /** `cluster/claims`. */
+  id: string
+  /** Each claim, by namespace and name. */
+  items: ObjectReference[]
+  /** The list stopped at 5,000 claims: there are more. */
+  partial: boolean
+}
+
+/**
  * What the cluster's Velero backups do for one project.
  */
 export type ClusterCoverage =
@@ -15298,6 +15317,23 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListClusterClaimsUrl = () => {
+  return `/api/v1/cluster/claims`
+}
+
+/**
+ * @summary The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
+all namespaces, else namespace by namespace; what is refused is named in `errors`.
+ */
+export const listClusterClaims = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterClaimList> => {
+  return zeaburFetch<ClusterClaimList>(getListClusterClaimsUrl(), {
     ...options,
     method: "GET",
   })

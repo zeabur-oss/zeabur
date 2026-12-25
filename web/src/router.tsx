@@ -7,6 +7,7 @@ import {
 import { RouteError, RoutePending } from "@/components/route-states"
 import { route as account } from "@/routes/account.route"
 import { route as clusterBackups } from "@/routes/cluster/backups.route"
+import { route as clusterDisks } from "@/routes/cluster/disks.route"
 import { route as clusterEvents } from "@/routes/cluster/events.route"
 import { route as components } from "@/routes/cluster/components.route"
 import {
@@ -43,6 +44,7 @@ import { route as settings } from "@/routes/settings.route"
 //   /                                          Home: what needs you, grouped by where it comes
 //                                              from, then the projects
 //   /cluster                                   the cluster: version, attention, servers, usage
+//   /cluster/disks                             every disk and each server's room, filtered in the URL
 //   /cluster/events                            the cluster's Kubernetes events, filtered in the URL
 //   /cluster/backups                           Velero's backups: where they go, the schedule, each
 //                                              run
@@ -91,6 +93,7 @@ export const router = createRouter({
     cluster.addChildren([
       clusterOverview,
       clusterEvents,
+      clusterDisks,
       clusterBackups,
       clusterNotifications,
       clusterServer,
