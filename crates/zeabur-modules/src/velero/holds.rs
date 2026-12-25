@@ -8,7 +8,7 @@
 //! [velero-filtering]: https://velero.io/docs/v1.18/resource-filtering/
 //! [velero-fsb]: https://velero.io/docs/v1.18/file-system-backup/
 
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector;
+use zeabur_model::adapters::selector::is_empty;
 
 use super::crd::BackupSpec;
 
@@ -156,13 +156,9 @@ impl BackupSpec {
     /// Whether it takes every object of the namespaces and kinds it names: labels and a resource
     /// policy leave some out, and only Velero reads those.
     fn takes_every_object(&self) -> Holds {
-        let everything = LabelSelector::default();
         let any = self.or_label_selectors.as_deref().unwrap_or_default();
-        let by_label = self
-            .label_selector
-            .as_ref()
-            .is_some_and(|selector| *selector != everything)
-            || !any.is_empty() && !any.contains(&everything);
+        let by_label = !self.label_selector.as_ref().is_none_or(is_empty)
+            || !any.is_empty() && !any.iter().any(is_empty);
         if by_label || self.resource_policy.is_some() {
             Holds::Unclear
         } else {
@@ -275,6 +271,11 @@ mod tests {
                 Holds::Unclear,
             ),
             (json!({"labelSelector": {}}), Holds::Yes),
+            (json!({"labelSelector": {"matchLabels": {}}}), Holds::Yes),
+            (
+                json!({"orLabelSelectors": [{"matchExpressions": []}]}),
+                Holds::Yes,
+            ),
             (
                 json!({"orLabelSelectors": [{"matchLabels": {"app": "web"}}]}),
                 Holds::Unclear,
