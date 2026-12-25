@@ -477,6 +477,14 @@ async fn build_plan(
         zeabur: state.terminals.as_deref(),
     };
     let catalog = crate::cluster::catalog::current(state).await.templates;
+    let request = super::compose::open(
+        cluster.as_ref(),
+        &catalog,
+        project,
+        &state.settings.terminal.debug_image,
+        request,
+    )
+    .await?;
     templates::check_forms(&catalog, &request)?;
     s3_destinations::check_copies(cluster.as_ref(), &request).await?;
     let candidate = release_store::prepare(

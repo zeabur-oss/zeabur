@@ -11,6 +11,7 @@ import { useNewConnections } from "@/components/connect"
 import { NameField } from "@/components/form-field"
 import { useObjectStorage } from "@/components/object-storage"
 import { useDeployOf } from "@/components/plan/deploy"
+import type { PlanAsk } from "@/components/plan/planner"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
@@ -19,12 +20,7 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { useTyped } from "@/lib/typed"
 import { nameProblem } from "@/model/databases"
 import { nameFromImage } from "@/model/image-service"
-import {
-  bucketProblem,
-  createObjectStorage,
-  newObjectStorage,
-  pendingObjectStorage,
-} from "@/model/object-storage"
+import { bucketProblem, newObjectStorage, pendingObjectStorage } from "@/model/object-storage"
 import { chosenClass } from "@/model/storage"
 
 /** The form of a new object store and what is wrong with it. */
@@ -59,9 +55,9 @@ export function ObjectStorageForm({ project }: { project: string }) {
     form,
     (made) => void navigate(objectStorageLink(project, made)),
   )
-  const ask = () => ({
+  const ask = (): PlanAsk => ({
     title: t("s3.planCreate", form.name),
-    changes: [...createObjectStorage(form, templates), ...connections.changes()],
+    changes: [{ op: "createObjectStorage", ...form }, ...connections.changes()],
     notes: connections.notes(),
     view: router.buildLocation(objectStorageLink(project, form)).href,
   })

@@ -1707,6 +1707,47 @@ export type ImageServiceChange = {
 }
 
 /**
+ * The files `env_file` names, and `.env`, as in [`ComposeRequest::env_files`].
+ */
+export type ComposeChangeEnvFiles = { [key: string]: string }
+
+/**
+ * The public hostname of each service that gets one, by Kubernetes name.
+ */
+export type ComposeChangePublished = { [key: string]: string }
+
+/**
+ * A [`crate::Change::Compose`].
+ */
+export type ComposeChange = {
+  /** The files `env_file` names, and `.env`, as in [`ComposeRequest::env_files`]. */
+  envFiles?: ComposeChangeEnvFiles
+  /** The services an operator makes in place of their image, by Kubernetes name. */
+  managed?: string[]
+  /** The public hostname of each service that gets one, by Kubernetes name. */
+  published?: ComposeChangePublished
+  /** The Compose file, YAML. */
+  yaml: string
+}
+
+/**
+ * A [`Change::CreateObjectStorage`].
+ */
+export type NewObjectStorage = {
+  /** The S3 names of its buckets. */
+  buckets?: string[]
+  /** The store's name. */
+  name: string
+  /** The disk its files are on, a Kubernetes quantity such as `10Gi`. */
+  storage: string
+  /**
+   * The StorageClass of its disks; the cluster's default when left out.
+   * @nullable
+   */
+  storageClass?: string | null
+}
+
+/**
  * The `stringData` keys whose values the apply makes as random bytes, by key. The plan
  * shows a stand-in for each.
  */
@@ -2137,6 +2178,12 @@ export type Change =
     }
   | (ImageServiceChange & {
       op: "createImageService"
+    })
+  | (ComposeChange & {
+      op: "compose"
+    })
+  | (NewObjectStorage & {
+      op: "createObjectStorage"
     })
   | (CopyS3KeysChange & {
       op: "copyS3Keys"
@@ -6517,6 +6564,29 @@ export type Finding =
     }
 
 /**
+ * What an operator makes in place of a service's image.
+ */
+export type ManagedService = {
+  /**
+   * How many members it has.
+   * @minimum 0
+   */
+  members: number
+  /**
+   * The port services reach it on.
+   * @minimum 0
+   */
+  port: number
+  /** The disk of each member, a Kubernetes quantity. */
+  storage: string
+  /**
+   * The version it runs, when that is not the image's.
+   * @nullable
+   */
+  version?: string | null
+}
+
+/**
  * What a variable that points at a database holds.
  */
 export type Part = (typeof Part)[keyof typeof Part]
@@ -6583,10 +6653,12 @@ export type ComposeService = {
    * @nullable
    */
   image?: string | null
+  managed?: ManagedService | null
   /** Its Kubernetes name, a DNS label. */
   name: string
   /**
-   * The TCP ports it listens on (`ports` targets, then `expose`), without repeats.
+   * The TCP ports it listens on (`ports` targets, then `expose`), without repeats. A database
+   * image whose service names none has its usual port.
    * @items.minimum 0
    */
   ports: number[]

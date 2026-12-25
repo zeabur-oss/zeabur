@@ -2869,6 +2869,14 @@ export const en = {
     `Create service ${name} and the build that runs the folder you uploaded.`,
   "confirm.createBuiltServiceGit": (name: string) =>
     `Create service ${name} and the build that runs your repository.`,
+  "confirm.compose": (hosts: string[]) =>
+    hosts.length > 0
+      ? `Create the services in the Compose file. Anyone on the internet can open ${hosts.join(", ")}.`
+      : "Create the services in the Compose file, reachable only from inside the cluster.",
+  "confirm.createObjectStorage": (name: string, buckets: string[]) =>
+    buckets.length > 0
+      ? `Create object storage ${name} with ${plural(buckets.length, "bucket", "buckets")}: ${buckets.join(", ")}.`
+      : `Create object storage ${name}.`,
   "confirm.createImageService": (name: string) => `Create service ${name} from its image.`,
   "confirm.createImageServicePublic": (name: string, host: string) =>
     `Create service ${name} from its image, open to anyone on the internet at ${host}.`,

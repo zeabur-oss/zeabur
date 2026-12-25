@@ -9,13 +9,15 @@ use zeabur_kube::Cluster;
 use zeabur_model::ImagePolicy;
 use zeabur_modules::databases::{DatabaseProvider, Engine};
 use zeabur_modules::{k8up, seaweedfs};
+use zeabur_plan::compose::{ComposeChange, convert};
 use zeabur_plan::{BuildSource, Change, Update, created_object};
 use zeabur_telemetry::{
     AccessLimit, DatabaseKind, DomainKind, Feature, RestoreKind, Source, UpdatePolicy,
 };
 
 use crate::handlers::AppState;
-use crate::projects::templates::PAGE_SERVER_TEMPLATE;
+use crate::projects::compose::template_of;
+use crate::projects::templates::{PAGE_SERVER_TEMPLATE, object_storage};
 use crate::settings::{Settings, domains};
 
 /// What receives a feature after the call that used it succeeded; it decides whether to send.
@@ -60,6 +62,27 @@ impl Found {
     }
 }
 
+/// The features of a [`Change::Compose`]: its images, and the template of each service an
+/// operator makes.
+fn composed(compose: &ComposeChange, templates: &zeabur_catalog::Catalog, found: &mut Found) {
+    found.hosts.extend(compose.published.values().cloned());
+    let Ok(conversion) = convert(&compose.file(), "") else {
+        return;
+    };
+    for service in conversion.services {
+        if !compose.managed.contains(&service.name) {
+            if service.image.is_some() {
+                found.feature(Feature::ServiceCreated(Source::Image));
+            }
+        } else if let Some(id) = service
+            .counterpart
+            .and_then(|c| templates.id(template_of(c)))
+        {
+            found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
+        }
+    }
+}
+
 fn read(changes: &[Change], templates: &zeabur_catalog::Catalog) -> Found {
     let mut found = Found::default();
     let mut workloads = 0;
@@ -74,6 +97,12 @@ fn read(changes: &[Change], templates: &zeabur_catalog::Catalog) -> Found {
             if let Some(id) = templates.id(PAGE_SERVER_TEMPLATE) {
                 found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
             }
+        } else if let Change::CreateObjectStorage(_) = change {
+            if let Some(id) = templates.id(object_storage::TEMPLATE) {
+                found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
+            }
+        } else if let Change::Compose(compose) = change {
+            composed(compose, templates, &mut found);
         } else if let Change::CreateBuiltService(service) = change {
             found.feature(Feature::ServiceCreated(match service.build.source {
                 BuildSource::Upload { .. } => Source::Upload,
@@ -367,6 +396,21 @@ mod tests {
             ))]
         );
         assert_eq!(found.hosts, ["rss.example.com"]);
+    }
+
+    #[test]
+    fn a_compose_file_is_found_by_what_makes_each_service() {
+        let found = found(&changes(json!([{"op": "compose",
+            "yaml": "services:\n  db: {image: 'postgres:17'}\n  web: {image: 'web:1', ports: ['80']}\n",
+            "managed": ["db"], "published": {"web": "web.example.com"}}])));
+        assert_eq!(
+            found.features,
+            [
+                Feature::ServiceCreated(Source::Template("postgresql".to_owned())),
+                Feature::ServiceCreated(Source::Image),
+            ]
+        );
+        assert_eq!(found.hosts, ["web.example.com"]);
     }
 
     #[test]
