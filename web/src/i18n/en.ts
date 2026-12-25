@@ -3220,7 +3220,6 @@ export const en = {
   "gap.createDatabase": "Create a database",
   "fix.resources": (container: string) => `Set CPU and memory for ${container}`,
   "fix.readiness": (container: string) => `Add a traffic check to ${container}`,
-  "fix.addVolume": (container: string, path: string) => `Keep ${path} of ${container} on a volume`,
   "fix.isolateProject": (project: string) => `Isolate the services of ${project}`,
   "fix.warnRestricted": (project: string) => `Add the warn label to ${project}`,
   "gap.unreadable": "Some checks need rights you don't have.",
@@ -6372,6 +6371,8 @@ export const en = {
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
+  "preview.loss.container": (name: string, paths: string) =>
+    `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
   "preview.loss.statefulSet": (name: string, claim: string) =>
     `${name} deletes the disks it made from ${claim}, with their data.`,
   "preview.removals": "Settings this removes",

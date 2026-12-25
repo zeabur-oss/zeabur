@@ -2929,7 +2929,6 @@ export const zhTW: Messages = {
   "gap.createDatabase": "建立資料庫",
   "fix.resources": (container: string) => `為 ${container} 設定 CPU 和記憶體`,
   "fix.readiness": (container: string) => `為 ${container} 加上就緒檢查`,
-  "fix.addVolume": (container, path) => `把 ${container} 的 ${path} 存到磁碟區`,
   "fix.isolateProject": (project: string) => `隔離 ${project} 的服務`,
   "fix.warnRestricted": (project: string) => `為 ${project} 加上 warn 標籤`,
   "gap.unreadable": "部分檢查需要你沒有的權限。",
@@ -5781,6 +5780,8 @@ export const zhTW: Messages = {
     `會刪除磁碟 ${claim}${paths ? `，以及 ${paths} 裡的資料` : ""}。`,
   "preview.loss.emptyDir": (name, volume, paths) =>
     `${name} 把 ${paths || volume} 放在暫存空間，替換副本時會清空。`,
+  "preview.loss.container": (name, paths) =>
+    `${name} 的 ${paths} 裡的資料，因為沒有存在磁碟上。請先匯出。`,
   "preview.loss.statefulSet": (name, claim) =>
     `${name} 會刪除從 ${claim} 建立的磁碟，資料也會一起刪除。`,
   "preview.removals": "會移除的設定",

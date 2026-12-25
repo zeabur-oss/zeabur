@@ -2921,7 +2921,6 @@ export const zhCN: Messages = {
   "gap.createDatabase": "创建数据库",
   "fix.resources": (container: string) => `为 ${container} 设置 CPU 和内存`,
   "fix.readiness": (container: string) => `为 ${container} 添加就绪检查`,
-  "fix.addVolume": (container, path) => `把 ${container} 的 ${path} 存到卷上`,
   "fix.isolateProject": (project: string) => `隔离 ${project} 的服务`,
   "fix.warnRestricted": (project: string) => `为 ${project} 加上 warn 标签`,
   "gap.unreadable": "部分检查需要你没有的权限。",
@@ -5758,6 +5757,8 @@ export const zhCN: Messages = {
     `会删除磁盘 ${claim}${paths ? `，以及 ${paths} 里的数据` : ""}。`,
   "preview.loss.emptyDir": (name, volume, paths) =>
     `${name} 把 ${paths || volume} 放在临时空间，替换副本时会清空。`,
+  "preview.loss.container": (name, paths) =>
+    `${name} 的 ${paths} 里的数据，因为没有存在磁盘上。请先导出。`,
   "preview.loss.statefulSet": (name, claim) =>
     `${name} 会一并删除从 ${claim} 创建的磁盘和里面的数据。`,
   "preview.removals": "会移除的设置",
