@@ -1571,12 +1571,12 @@ pub async fn transfer(
             let _cleaned = remove(target, &new).await;
         }
         Transfer::Move => {
-            if let Ok(None) = stat(target, from).await {
+            if matches!(stat(target, from).await, Ok(None)) {
                 let _back = put(target, how, &new, from).await;
             }
         }
     }
-    if let Ok(None) = stat(target, to).await {
+    if matches!(stat(target, to).await, Ok(None)) {
         let _back = succeed(target, &rename_command(&old, to), 0).await;
     }
     let mut at = Vec::new();

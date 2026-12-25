@@ -143,6 +143,11 @@ mod tests {
         !(new && object.is_some()) && (wanted.is_none() || tag.as_deref() == wanted)
     }
 
+    fn error(status: StatusCode, code: &str) -> Response {
+        let body = format!("<Error><Code>{code}</Code></Error>");
+        (status, body).into_response()
+    }
+
     /// Plays a path-style S3 gateway for bucket `uploads`, refusing a request that does not carry
     /// a signature by `ACCESS`.
     #[expect(
@@ -166,22 +171,14 @@ mod tests {
             && !raw.unwrap_or_default().contains(SECRET);
         if !signed {
             held.lock().unwrap().unsigned += 1;
-            return (
-                StatusCode::FORBIDDEN,
-                "<Error><Code>AccessDenied</Code></Error>",
-            )
-                .into_response();
+            return error(StatusCode::FORBIDDEN, "AccessDenied");
         }
         let (bucket, key) = path.split_once('/').unwrap_or((path, ""));
         assert_eq!(bucket, "uploads");
         let mut held = held.lock().unwrap();
         let aborts = method == Method::DELETE;
         if !holds(headers, held.objects.get(key)) {
-            return (
-                StatusCode::PRECONDITION_FAILED,
-                "<Error><Code>PreconditionFailed</Code></Error>",
-            )
-                .into_response();
+            return error(StatusCode::PRECONDITION_FAILED, "PreconditionFailed");
         }
         match (method, key) {
             (Method::GET, "") => held.oversized_listing.map_or_else(
@@ -247,11 +244,7 @@ mod tests {
                     bytes.clone(),
                 )
                     .into_response(),
-                None => (
-                    StatusCode::NOT_FOUND,
-                    "<Error><Code>NoSuchKey</Code></Error>",
-                )
-                    .into_response(),
+                None => error(StatusCode::NOT_FOUND, "NoSuchKey"),
             },
             (Method::DELETE, key) => {
                 held.objects.remove(key);
