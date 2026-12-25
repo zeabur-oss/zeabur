@@ -1,5 +1,5 @@
 // The disks of a project: what is full, what nothing uses, and one action on each.
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import HardDriveIcon from "~icons/ph/hard-drive"
 
 import type { Schemas } from "@/api/client"
@@ -61,22 +61,15 @@ export function Disks({
         onExpand={onOpen}
       />
       {filter}
-      {disks.length === 0 ? (
-        read.complete ? (
-          <NoDisks />
-        ) : null
-      ) : found.length === 0 ? (
-        <p className="type-body text-secondary">{t("data.noMatch")}</p>
-      ) : (
+      <DiskResults total={disks.length} found={found.length} complete={read.complete}>
         <DiskList
-          project={project}
           disks={found}
           nameOf={nameOf}
           shared={sharedServer(disks) !== undefined}
-          mayChange={gate.open}
-          onOpen={onOpen}
+          at={() => ({ project })}
+          onOpen={(shown) => onOpen(shown.key)}
         />
-      )}
+      </DiskResults>
       {disks.length > 0 ? <VolumeUseMissing reason={read.missing} /> : null}
       {opened && selected ? (
         <OpenedDisk
@@ -127,6 +120,25 @@ function Unread({ read }: { read: ReturnType<typeof useProjectDisks> }) {
       {read.complete ? null : <p className="type-body text-secondary">{t("data.unread")}</p>}
     </>
   )
+}
+
+/** The list, or why there is none: no disk at all, or none that matches. */
+export function DiskResults({
+  total,
+  found,
+  complete,
+  children,
+}: {
+  total: number
+  found: number
+  /** A list that misses some is not said to be empty. */
+  complete: boolean
+  children: ReactNode
+}) {
+  const t = useT()
+  if (total === 0) return complete ? <NoDisks /> : null
+  if (found === 0) return <p className="type-body text-secondary">{t("data.noMatch")}</p>
+  return children
 }
 
 function NoDisks() {

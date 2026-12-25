@@ -2691,6 +2691,14 @@ export type BackupCoverage = {
    * every unreadable one that names it.
    */
   points: BackupRun[]
+  /**
+   * When the newest backup that can restore it on its own ended: for a claim, a succeeded
+   * K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+   * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
+   * standing says it.
+   * @nullable
+   */
+  restorableTo?: string | null
   /** The schedules covering it (`<provider>:<namespace>/<name>`), active ones only. */
   scheduledBy: string[]
   /** How its backups stand. */
@@ -3857,6 +3865,84 @@ export type CertificateDates = {
 }
 
 /**
+ * The values it names, such as the container and the exit code.
+ */
+export type MessageParams = { [key: string]: string }
+
+/**
+ * A sentence a client words in its own language: a stable key and the values it names.
+ *
+ * Zeabur never sends prose for diagnoses, gaps and the plain-language parts of a problem, so
+ * every interface translates them the same way and a key's meaning is part of the contract.
+ */
+export type Message = {
+  /** The sentence, such as `diagnosis.crashLoop.cause.exitCode`. */
+  key: string
+  /** The values it names, such as the container and the exit code. */
+  params?: MessageParams
+}
+
+/**
+ * An image a release replaced.
+ */
+export type ImageChange = {
+  /** The image of this release. */
+  after: string
+  /** The image of the release before. */
+  before: string
+}
+
+/**
+ * The tool behind a field manager, by its name.
+ */
+export type ManagerTool = (typeof ManagerTool)[keyof typeof ManagerTool]
+
+export const ManagerTool = {
+  zeabur: "zeabur",
+  helm: "helm",
+  argoCd: "argoCd",
+  flux: "flux",
+  kubectl: "kubectl",
+  autoscaler: "autoscaler",
+  controller: "controller",
+  other: "other",
+} as const
+
+/**
+ * Who wrote, as far as `managedFields` say.
+ */
+export type Writer = {
+  /** The field manager. */
+  manager: string
+  /**
+   * `Apply` or `Update`.
+   * @nullable
+   */
+  operation?: string | null
+  /**
+   * The subresource written, such as `scale`.
+   * @nullable
+   */
+  subresource?: string | null
+  /** The tool it is. */
+  tool: ManagerTool
+}
+
+/**
+ * A change made before a service began to fail.
+ */
+export type ChangeBefore = {
+  /** When. */
+  at: string
+  /** What changed, one short sentence for each part, as the timeline says it. */
+  changed: Message[]
+  /** The images it replaced. */
+  images?: ImageChange[]
+  object?: ObjectReference | null
+  writer?: Writer | null
+}
+
+/**
  * Whether alerts reach anyone.
  */
 export type ChannelsOutcome = (typeof ChannelsOutcome)[keyof typeof ChannelsOutcome]
@@ -3957,6 +4043,27 @@ export type ChartState = {
    * @minimum 0
    */
   workloads: number
+}
+
+/**
+ * What a check found.
+ */
+export type CheckOutcome = (typeof CheckOutcome)[keyof typeof CheckOutcome]
+
+export const CheckOutcome = {
+  fine: "fine",
+  note: "note",
+  notRead: "notRead",
+} as const
+
+/**
+ * One thing that was looked at.
+ */
+export type Check = {
+  /** In one sentence: `failure.check.<logs|config|memory|node>.<…>`. */
+  message: Message
+  /** What was found. */
+  outcome: CheckOutcome
 }
 
 /**
@@ -4581,6 +4688,25 @@ export type ClusterBackups = {
   totalBackups?: number | null
   /** What the Backups tab says first. */
   verdict: BackupVerdict
+}
+
+/**
+ * The claims of the cluster.
+ */
+export type ClusterClaimList = {
+  /**
+   * Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+   * catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+   */
+  components: string[]
+  /** What could not be read. */
+  errors: Status[]
+  /** `cluster/claims`. */
+  id: string
+  /** Each claim, by namespace and name. */
+  items: ObjectReference[]
+  /** The list stopped at 5,000 claims: there are more. */
+  partial: boolean
 }
 
 /**
@@ -7625,24 +7751,6 @@ export type FailedWrite = {
 }
 
 /**
- * The values it names, such as the container and the exit code.
- */
-export type MessageParams = { [key: string]: string }
-
-/**
- * A sentence a client words in its own language: a stable key and the values it names.
- *
- * Zeabur never sends prose for diagnoses, gaps and the plain-language parts of a problem, so
- * every interface translates them the same way and a key's meaning is part of the contract.
- */
-export type Message = {
-  /** The sentence, such as `diagnosis.crashLoop.cause.exitCode`. */
-  key: string
-  /** The values it names, such as the container and the exit code. */
-  params?: MessageParams
-}
-
-/**
  * What went wrong, in categories a person can act on. An open set: clients must expect new
  * values and treat an unknown one by its HTTP status.
  */
@@ -8020,6 +8128,8 @@ export const DiagnosisSeverity = {
 export type Diagnosis = {
   /** The cause, in one sentence. */
   cause: Message
+  /** `cause` says only what is seen: nothing the cluster records tells why. */
+  causeUnknown?: boolean
   /**
    * The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
    * knows it.
@@ -9305,16 +9415,6 @@ export type Hop = {
 }
 
 /**
- * An image a release replaced.
- */
-export type ImageChange = {
-  /** The image of this release. */
-  after: string
-  /** The image of the release before. */
-  before: string
-}
-
-/**
  * Why an image's configuration could not be read.
  */
 export type UnreadableReason = (typeof UnreadableReason)[keyof typeof UnreadableReason]
@@ -9489,6 +9589,17 @@ export type IssuedTokenView = {
   /** The bearer token. */
   token: string
 }
+
+/**
+ * Whether a change came shortly before the failure.
+ */
+export type JustBefore = (typeof JustBefore)[keyof typeof JustBefore]
+
+export const JustBefore = {
+  changed: "changed",
+  nothing: "nothing",
+  unclear: "unclear",
+} as const
 
 /**
  * A copy of a destination's keys that a plan does not update.
@@ -10404,22 +10515,6 @@ export type MaintenancePlan = {
   /** The write; empty when the node already is as asked. */
   writes: ClusterWrite[]
 }
-
-/**
- * The tool behind a field manager, by its name.
- */
-export type ManagerTool = (typeof ManagerTool)[keyof typeof ManagerTool]
-
-export const ManagerTool = {
-  zeabur: "zeabur",
-  helm: "helm",
-  argoCd: "argoCd",
-  flux: "flux",
-  kubectl: "kubectl",
-  autoscaler: "autoscaler",
-  controller: "controller",
-  other: "other",
-} as const
 
 /**
  * The requests the recommender suggests for one container.
@@ -11342,6 +11437,8 @@ export type NodeShellView = {
  * The node shell pods.
  */
 export type NodeShells = {
+  /** How long a shell runs at most, in seconds. */
+  deadlineSeconds: number
   /** The namespace the shells run in, never a project's. */
   namespace: string
   /** Oldest first. */
@@ -13767,6 +13864,29 @@ export type ServerFrame =
     }
 
 /**
+ * What is known of a failure whose cause is not.
+ */
+export type ServiceFailure = {
+  /** What people and tools changed up to `since`, newest first, at most five. */
+  changes: ChangeBefore[]
+  /** What was looked at. */
+  checks: Check[]
+  /** Reads the person was refused. */
+  errors: Status[]
+  /** `projects/<project>/services/<kind>/<name>/failure`. */
+  id: string
+  /** Whether a change came shortly before `since`. */
+  justBefore: JustBefore
+  rollback?: PlanRequest | null
+  /**
+   * The earliest failure on record of the replicas that fail now. Absent when none fails, or
+   * the cluster holds no time.
+   * @nullable
+   */
+  since?: string | null
+}
+
+/**
  * A service's CPU, memory and restarts over a range, one sample per pod and time.
  */
 export type ServiceMetrics = {
@@ -14184,26 +14304,6 @@ export type TemplateReadme = {
 export type TerminalAccessRequest = {
   /** A `Role` and its `RoleBinding` to the person, as YAML ready to apply. */
   yaml: string
-}
-
-/**
- * Who wrote, as far as `managedFields` say.
- */
-export type Writer = {
-  /** The field manager. */
-  manager: string
-  /**
-   * `Apply` or `Update`.
-   * @nullable
-   */
-  operation?: string | null
-  /**
-   * The subresource written, such as `scale`.
-   * @nullable
-   */
-  subresource?: string | null
-  /** The tool it is. */
-  tool: ManagerTool
 }
 
 /**
@@ -15321,6 +15421,23 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListClusterClaimsUrl = () => {
+  return `/api/v1/cluster/claims`
+}
+
+/**
+ * @summary The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
+all namespaces, else namespace by namespace; what is refused is named in `errors`.
+ */
+export const listClusterClaims = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterClaimList> => {
+  return zeaburFetch<ClusterClaimList>(getListClusterClaimsUrl(), {
     ...options,
     method: "GET",
   })
@@ -18441,6 +18558,26 @@ export const getServiceEvidence = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<EvidenceBundle> => {
   return zeaburFetch<EvidenceBundle>(getGetServiceEvidenceUrl(project, kind, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceFailureUrl = (project: ProjectName, kind: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/failure`
+}
+
+/**
+ * @summary What is known of a failure whose cause is not: since when the service fails, what changed
+before, and what was looked at. For a service with a diagnosis whose `causeUnknown` is set.
+ */
+export const getServiceFailure = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceFailure> => {
+  return zeaburFetch<ServiceFailure>(getGetServiceFailureUrl(project, kind, name), {
     ...options,
     method: "GET",
   })

@@ -121,6 +121,14 @@ export const serviceSearch = z.pipe(
   })),
 )
 
+/** The search of a project's data page: Disks when `tab` is absent. */
+export const dataSearch = z.pipe(
+  z.object({ tab: choice(["disks", "backups"]) }),
+  z.transform(({ tab }): { tab?: "backups" } => ({
+    tab: tab === "backups" ? tab : undefined,
+  })),
+)
+
 /** A database's tabs, in their order. */
 export const databaseTabs = ["overview", "logs", "backups", "events", "settings"] as const
 export type DatabaseTab = (typeof databaseTabs)[number]
@@ -215,6 +223,10 @@ export const clusterEventsSearch = z.object({
   q: text,
 })
 export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
+
+/** Cluster → Disks: the search, and the disks of one server or those nothing uses. */
+export const clusterDisksSearch = z.object({ q: text, server: text, unused: choice(["1"]) })
+export type ClusterDisksSearch = z.output<typeof clusterDisksSearch>
 
 /** Cluster → Components: the search, and the component whose details are open. */
 export const componentsSearch = z.object({ q: text })

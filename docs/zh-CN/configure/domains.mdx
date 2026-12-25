@@ -109,7 +109,7 @@ description: 将域名连接到服务，配置 HTTPS 证书、重定向与访客
 
 ### 创建通配符域名的签发者
 
-Let's Encrypt 只用 DNS-01 验证签发通配符证书。集群管理员需要用 `kubectl` 创建 DNS-01 签发者，让 cert-manager 的 DNS-01 solver 使用 DNS 服务商的 API 令牌完成验证。令牌只存放在集群中的 Secret，也就是集群存放机密数据的地方，Zeabur 开源版不经手。**集群** → **设置**的**证书**只列出签发者和状态，不能添加。
+Let's Encrypt 只用 DNS-01 验证签发通配符证书。集群管理员需要用 `kubectl` 创建 DNS-01 签发者，让 cert-manager 的 DNS-01 solver 使用 DNS 服务商的 API 令牌完成验证。令牌只存放在集群中的 Secret，也就是集群存放机密数据的地方，Zeabur 开源版不经手。**集群** → **设置**的 **HTTPS 证书**只列出签发者和状态，不能添加。
 
 以下以 Cloudflare 为例。先创建 API 令牌，将 DNS 编辑权限限制在要使用的那个 zone，再将下方的占位符替换为你的令牌：
 
@@ -149,7 +149,7 @@ EOF
 kubectl get clusterissuer letsencrypt-dns
 ```
 
-等 `READY` 显示 `True`，回到 Zeabur 开源版的**集群** → **设置**的**证书**，就能看到 `letsencrypt-dns` 和就绪状态。配置通配符域名时，在**签发者**中选择 `letsencrypt-dns`。
+等 `READY` 显示 `True`，回到 Zeabur 开源版的**集群** → **设置**，点击 **HTTPS 证书**的**查看**，就能看到 `letsencrypt-dns` 和就绪状态。配置通配符域名时，在**签发者**中选择 `letsencrypt-dns`。
 
 使用 Route 53、Cloud DNS、DigitalOcean 或 Azure DNS 等其他提供商时，换成对应的 solver，再按照 [cert-manager 的 DNS-01 文档](https://cert-manager.io/docs/configuration/acme/dns01/)配置凭证与权限。
 

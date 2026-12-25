@@ -5,6 +5,8 @@ description: See what runs on a server, add nodes, prepare a server for maintena
 
 Go to **Cluster** → **Overview** → **Servers** to see how each server is and how full its CPU, memory, and disk are. Kubernetes calls a server a node, and so do the commands on this page. To run services on another host, see [Add a node](#add-a-node). Before taking a host down, open the server and click **Maintain**.
 
+**Cluster** → **Disks** shows how much room each server has left and lists every disk in the cluster with its project and where it is kept. Filter by server, or by **Unused** to find disks you can delete. The disks of cluster components are listed for reference and can't be changed there. If some disks can't be read with your permissions, the page says so.
+
 ![Servers in the cluster overview](../images/shots/cluster-nodes.avif)
 
 The percentages are what the server uses now, measured by metrics-server. Without it, CPU and memory show what replicas reserve instead, marked as reserved. Disk use comes from the metrics store. A dash means that the figure could not be read.
@@ -136,7 +138,9 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 
 ## Open a server terminal
 
-A **Server terminal** opens a shell with full root access on the host. Sign in with an admin account and click **Terminal** on the server. Review the terminal replica that will be created and the time limit, then click **Open terminal**.
+A **Server terminal** opens a shell with full root access on the host. Sign in with an admin account and click **Terminal** on the server. It opens in the panel at the bottom. You can also open the panel from the sidebar and choose the server under **Servers**.
+
+The first terminal creates the namespace `zeabur-node-shell`. If that namespace exists but doesn't allow privileged replicas, Zeabur OSS shows the change it needs, and you confirm it before the terminal opens.
 
 <Callout type="warn">
 The server terminal can modify every file, process, and network interface on the host. Actions in this terminal bypass Zeabur OSS and Kubernetes permission checks and can't be undone.
