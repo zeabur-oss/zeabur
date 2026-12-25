@@ -77,7 +77,7 @@ Passwords stay in secrets, and services read them through secret references. If 
 
 **Will be created** lists the database with its version and storage, and **View YAML** has every object. Then select **Create**. The services you picked keep running and are updated once the database is ready.
 
-The database's page opens. Wait for **Running**, and check the replica count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and replica status.
+The database's page opens. Wait for **Running**, and check the replica count. If a newly created database shows **Unknown**, check **Logs** and its **Events** for the operator and replica status.
 
 </Step>
 </Steps>
@@ -749,7 +749,7 @@ A MongoDB created from a Compose file starts with automatic updates off.
 
 - To change **Replicas**, CPU and memory, or **Storage per replica**, edit them in **Settings**, then select **Review changes**. Storage can only increase, and the storage class must support expansion. Dragonfly's snapshot volume size is set at creation; the settings form doesn't support expanding it.
 - If you can't find a database engine, check its operator in **Components**. If the page explicitly says you don't have permission to read it, ask an administrator for the required permission.
-- If a database stays **Unknown** or isn't ready after creation, check **Events** and **Logs** to confirm that the operator, volumes, node resources, and image are available.
+- If a database stays **Unknown** or isn't ready after creation, check **Logs** and its **Events** to confirm that the operator, volumes, node resources, and image are available.
 - If you can't set up PostgreSQL backups, first check that the Barman Cloud plugin is installed and you can read it. The plugin comes with the CloudNativePG component, and **How to install** on the **Backups** tab lists the commands.
 - If a backup fails, read the reason in **Backups** and check the S3 endpoint, bucket, keys, and network. MySQL also needs enough space to allocate a temporary volume for the backup job.
 - If **Connect to a service** doesn't list the target, check that the project has an app service you can modify. Services managed by other tools and data services aren't included in this menu.

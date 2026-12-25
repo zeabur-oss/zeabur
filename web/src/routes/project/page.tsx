@@ -199,7 +199,7 @@ function Header({
                 />
               ) : null}
               <span className="flex items-center gap-3">
-                {added ? <CreateServiceButton project={project} /> : null}
+                {added && view ? <CreateServiceButton project={project} /> : null}
                 <ProjectMenu project={project} data={data} unreadable={unreadable} />
               </span>
             </span>

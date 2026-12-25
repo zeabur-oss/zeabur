@@ -6,9 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
 import { buildsQuery, releasesQuery, serviceTimelineQuery } from "@/api/queries"
-import { activityOf, releasesOf } from "@/model/changes"
-import type { Event } from "@/model/service"
-import { origin, projectBuilds, service } from "@/test/fixtures"
+import { releasesOf } from "@/model/changes"
+import { projectBuilds, service } from "@/test/fixtures"
 import { DeploymentsTab } from "@/routes/service/deployments"
 
 function emptyTab(
@@ -33,7 +32,6 @@ function emptyTab(
       createElement(DeploymentsTab, {
         project: "shop",
         service: service({ kind, name }),
-        events: [],
         onTab: () => {},
       }),
     ),
@@ -68,12 +66,6 @@ describe("An empty Deployments tab", () => {
     expect(html).toContain("Zeabur cannot read some objects")
     expect(html).not.toContain("a new deployment shows up here")
   })
-
-  test("still shows the service's recent warnings", () => {
-    const html = emptyTab("CronJob", "nightly", [entry("warning", "2026-10-04T00:00:00Z")])
-    expect(html).toMatch(/Recent events/)
-    expect(html).not.toMatch(/No recent warnings/)
-  })
 })
 
 const release = (revision: number, created: string): Schemas.WorkloadRelease => ({
@@ -85,16 +77,6 @@ const release = (revision: number, created: string): Schemas.WorkloadRelease => 
   pods: { ready: 0, total: 0 },
   template: {},
   templateYaml: "",
-})
-
-const event = (type: string, lastSeen: string, id: string): Event => ({
-  id,
-  type,
-  lastSeenAt: lastSeen,
-  reason: "BackOff",
-  note: "",
-  count: 1,
-  origin: origin("Event", id),
 })
 
 const entry = (kind: Schemas.EntryKind, at: string, revision?: number): Schemas.TimelineEntry => ({
@@ -117,31 +99,5 @@ describe("A service's releases", () => {
     )
     expect(rows.map((r) => r.release.revision)).toStrictEqual([2, 3, 1])
     expect(rows.map((r) => r.entry?.kind)).toStrictEqual(["release", undefined, undefined])
-  })
-})
-
-const kinds = (activity: ReturnType<typeof activityOf>) =>
-  activity.map((h) => (h.kind === "warning" ? h.event.id : h.entry.kind))
-
-describe("A service's recent activity", () => {
-  test("is the warning events the cluster still holds, newest first, without a timeline", () => {
-    const activity = activityOf([
-      event("Warning", "2026-10-02T00:00:00Z", "early"),
-      event("Normal", "2026-10-04T00:00:00Z", "n"),
-      event("Warning", "2026-10-04T00:00:00Z", "late"),
-    ])
-    expect(kinds(activity)).toStrictEqual(["late", "early"])
-  })
-
-  test("takes the timeline over events and leaves its releases to the release rows", () => {
-    const activity = activityOf(
-      [event("Warning", "2026-10-04T00:00:00Z", "w")],
-      [
-        entry("write", "2026-10-02T00:00:00Z"),
-        entry("release", "2026-10-03T00:00:00Z", 2),
-        entry("warning", "2026-10-04T00:00:00Z"),
-      ],
-    )
-    expect(kinds(activity)).toStrictEqual(["warning", "write"])
   })
 })

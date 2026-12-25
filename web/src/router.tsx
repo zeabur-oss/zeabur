@@ -75,13 +75,14 @@ import { route as settings } from "@/routes/settings.route"
 //                                              the form that deploys or upgrades a template
 //   /projects/$project/create/yaml             objects written as YAML, created through a plan
 //   /projects/$project/services/$kind/$name    one service: ?tab=logs|deployments|networking|
-//                                              variables|settings (Overview when absent), or a
-//                                              view from its menu (events, yaml); Settings'
-//                                              parts as #anchors
+//                                              variables|settings (Overview when absent), Logs
+//                                              with ?source=requests|events, and Settings' parts
+//                                              as #anchors
 //   /projects/$project/databases/$engine/$name one database an operator runs: ?tab=logs|backups|
-//                                              events|settings (Overview when absent), and
-//                                              Settings' YAML view (?mode=yaml)
-//   /projects/$project/object-storage/$name    one object store: ?tab=files|logs|events|settings, Files with ?bucket= and ?prefix=
+//                                              settings (Overview when absent), its events
+//                                              (?tab=logs&source=events), and Settings' YAML
+//                                              view (?mode=yaml)
+//   /projects/$project/object-storage/$name    one object store: ?tab=files|logs|settings, Files with ?bucket= and ?prefix=
 //   /settings                                  personal preferences: language and theme
 //   /account                                   your account: who you are, your role in each
 //                                              project, a link to manage how you sign in

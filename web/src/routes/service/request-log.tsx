@@ -3,10 +3,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
+import GlobeIcon from "~icons/ph/globe"
+import ListIcon from "~icons/ph/list-bullets"
+import WarningIcon from "~icons/ph/warning"
 
 import { toProblem, type Schemas } from "@/api/client"
 import { capabilitiesQuery, refresh, requestLogQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { useI18n, useT } from "@/i18n"
@@ -20,6 +24,7 @@ import {
   requestClasses,
   slowerThan,
   whyNoRequests,
+  type NoRequests as NoRequestsReason,
   type RequestClass,
   type RequestSearch,
 } from "@/model/request-log"
@@ -29,14 +34,6 @@ import { ComponentAction } from "@/routes/service/component-action"
 import { useDuration, useRequestTimes } from "@/routes/service/request-format"
 import { RequestHead, RequestRow } from "@/routes/service/request-row"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -46,20 +43,12 @@ type Change = (change: RequestSearch) => void
 /** `time` holds the first list's time, so newer requests do not push out the earlier ones. */
 type Asked = { filters: string; limit: number; time?: { from: string; to: string } }
 
-export function RequestLog({
-  project,
-  service,
-  picker,
-  search,
-  onSearch,
-}: {
-  project: string
-  service: Service
-  picker: ReactNode
-  search: RequestSearch
-  onSearch: Change
-}) {
-  const t = useT()
+/** Nothing is written to the list, so no filter changes it. */
+const isUnrecorded = (log: Schemas.ServiceRequestLog | undefined, why: NoRequestsReason) =>
+  listItems(log?.requests)?.length === 0 && why !== "no-match" && why !== "none"
+
+/** The requests of `search`, with more of them or newer ones on request. */
+function useRequestList(project: string, service: Service, search: RequestSearch) {
   // More requests are asked for one list; another filter or time starts over.
   const filters = JSON.stringify(listParams(search, 0))
   const [asked, setAsked] = useState<Asked>({ filters, limit: PAGE })
@@ -80,13 +69,33 @@ export function RequestLog({
     setAsked({ filters, limit })
     void refresh(queryOf(search), true)
   }
+  return { log, more, newest }
+}
+
+export function RequestLog({
+  project,
+  service,
+  picker,
+  search,
+  onSearch,
+}: {
+  project: string
+  service: Service
+  picker: ReactNode
+  search: RequestSearch
+  onSearch: Change
+}) {
+  const { log, more, newest } = useRequestList(project, service, search)
   const error = log.isError ? undefined : unreadError(log.data?.requests)
   const unread = log.isError || error !== undefined
+  const { data: capabilities } = useQuery(capabilitiesQuery)
+  const why = whyNoRequests(search, service, capabilities)
+  const unrecorded = isUnrecorded(log.data, why)
   return (
     <div className="flex min-h-105 flex-1 flex-col overflow-hidden rounded-xl border border-v2-border bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-main p-3">
         {picker}
-        {unread ? null : <Filters search={search} onSearch={onSearch} />}
+        {unread || unrecorded ? null : <Filters search={search} onSearch={onSearch} />}
       </div>
       {log.isError ? (
         <div className="flex-1 p-4">
@@ -96,34 +105,20 @@ export function RequestLog({
         <Unread error={error} log={log.data} onRetry={() => void log.refetch()} />
       ) : (
         <>
-          <StatusBar search={search} onSearch={onSearch} counts={log.data?.counts} />
-          {log.data ? (
-            <Listed
-              project={project}
-              service={service}
-              log={log.data}
-              search={search}
-              onSearch={onSearch}
-              stale={log.isPlaceholderData}
-              onMore={more}
-            />
-          ) : (
-            <div className="flex flex-1 p-3">
-              <Skeleton className="min-h-80 flex-1" />
-            </div>
+          {unrecorded ? null : (
+            <StatusBar search={search} onSearch={onSearch} counts={log.data?.counts} />
           )}
-          <Footer log={log.data}>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="ml-auto"
-              onClick={newest}
-              disabled={log.isFetching}
-            >
-              <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-              {t("logs.refresh")}
-            </Button>
-          </Footer>
+          <Listed
+            project={project}
+            service={service}
+            log={log.data}
+            search={search}
+            onSearch={onSearch}
+            why={why}
+            stale={log.isPlaceholderData}
+            onMore={more}
+          />
+          <Footer log={log.data} busy={log.isFetching} onRefresh={newest} />
         </>
       )}
     </div>
@@ -300,22 +295,40 @@ function Listed({
   log,
   search,
   onSearch,
+  why,
   stale,
   onMore,
 }: {
   project: string
   service: Service
-  log: Schemas.ServiceRequestLog
+  /** Undefined until the first read ends. */
+  log?: Schemas.ServiceRequestLog
   search: RequestSearch
   onSearch: Change
+  /** Why there is no request, when there is none. */
+  why: NoRequestsReason
   /** Of the filters chosen before, while the new ones are read. */
   stale: boolean
   onMore: (log: Schemas.ServiceRequestLog) => void
 }) {
   const t = useT()
+  if (!log)
+    return (
+      <div className="flex flex-1 p-3">
+        <Skeleton className="min-h-80 flex-1" />
+      </div>
+    )
   const requests = listItems(log.requests) ?? []
   if (requests.length === 0 && !stale)
-    return <NoRequests project={project} service={service} search={search} onSearch={onSearch} />
+    return (
+      <NoRequests
+        project={project}
+        service={service}
+        search={search}
+        onSearch={onSearch}
+        why={why}
+      />
+    )
   const dated = Date.parse(log.end) - Date.parse(log.start) > 12 * 3_600_000 || !isRecent(log.start)
   return (
     <div
@@ -350,7 +363,15 @@ function Listed({
   )
 }
 
-function Footer({ log, children }: { log?: Schemas.ServiceRequestLog; children: ReactNode }) {
+function Footer({
+  log,
+  busy,
+  onRefresh,
+}: {
+  log?: Schemas.ServiceRequestLog
+  busy: boolean
+  onRefresh: () => void
+}) {
   const t = useT()
   const count = listItems(log?.requests)?.length
   return (
@@ -359,35 +380,11 @@ function Footer({ log, children }: { log?: Schemas.ServiceRequestLog; children: 
         <span>{t(log?.truncated ? "requests.latest" : "requests.count", count)}</span>
       )}
       <span>{t("requests.onlyDomains")}</span>
-      {children}
+      <Button variant="ghost" size="xs" className="ml-auto" onClick={onRefresh} disabled={busy}>
+        <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
+        {t("logs.refresh")}
+      </Button>
     </div>
-  )
-}
-
-function Message({
-  title,
-  text,
-  picture,
-  children,
-}: {
-  title: string
-  text?: ReactNode
-  picture?: "no-results" | "empty"
-  children?: ReactNode
-}) {
-  return (
-    <Empty className="flex-1">
-      <EmptyHeader>
-        {picture ? (
-          <EmptyMedia>
-            <Illustration kind={picture} seed="requests" className="w-24" />
-          </EmptyMedia>
-        ) : null}
-        <EmptyTitle>{title}</EmptyTitle>
-        {text ? <EmptyDescription>{text}</EmptyDescription> : null}
-      </EmptyHeader>
-      {children}
-    </Empty>
   )
 }
 
@@ -396,61 +393,68 @@ function NoRequests({
   service,
   search,
   onSearch,
+  why,
 }: {
   project: string
   service: Service
   search: RequestSearch
   onSearch: Change
+  why: NoRequestsReason
 }) {
   const t = useT()
-  const { data: capabilities } = useQuery(capabilitiesQuery)
-  const why = whyNoRequests(search, service, capabilities)
   const { from, range = "1h" } = search
   const none = from ? t("requests.noneThen") : t("requests.none", t(`usage.rangeLong.${range}`))
   switch (why) {
     case "no-match":
       return (
-        <Message title={t("requests.noMatch")} picture="no-results">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              onSearch({ status: undefined, search: undefined, slowerThan: undefined })
-            }
-          >
-            {t("requests.clear")}
-          </Button>
-        </Message>
+        <NothingFound
+          title={t("requests.noMatch")}
+          query={search.search}
+          clear={t("common.clearFilters")}
+          onClear={() => onSearch({ status: undefined, search: undefined, slowerThan: undefined })}
+          framed
+        />
       )
     case "no-domain":
       return (
-        <Message title={t("requests.noDomain")} text={t("requests.noDomainWhat")}>
+        <EmptyPage
+          framed
+          icon={GlobeIcon}
+          title={t("requests.noDomain")}
+          text={t("requests.noDomainWhat")}
+        >
           <Link
             {...serviceLink(project, service, { tab: "networking" })}
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             {t("usage.setDomain")}
           </Link>
-        </Message>
+        </EmptyPage>
       )
     case "outdated":
       return (
-        <Message title={none} text={t("requests.outdated")}>
+        <EmptyPage framed icon={ListIcon} title={none} text={t("requests.outdated")}>
           <ViewTraefik />
-        </Message>
+        </EmptyPage>
       )
     case "elsewhere":
       return (
-        <Message title={t("requests.elsewhere")} text={t("requests.elsewhereWhat")}>
+        <EmptyPage
+          framed
+          icon={ListIcon}
+          title={t("requests.elsewhere")}
+          text={t("requests.elsewhereWhat")}
+        >
           <ViewTraefik />
-        </Message>
+        </EmptyPage>
       )
     case "none":
       return (
-        <Message
+        <EmptyPage
+          framed
+          icon={ListIcon}
           title={none}
           text={range === "7d" || from ? undefined : t("usage.noRequestsWhat")}
-          picture="empty"
         />
       )
   }
@@ -473,9 +477,14 @@ function Unread({
   const t = useT()
   if (isNotInstalled(error))
     return (
-      <Message title={t("requests.needsStore")} text={t("requests.needsStoreWhat")}>
+      <EmptyPage
+        framed
+        icon={ListIcon}
+        title={t("requests.needsStore")}
+        text={t("requests.needsStoreWhat")}
+      >
         <ComponentAction id="victoria-logs">{t("requests.installStore")}</ComponentAction>
-      </Message>
+      </EmptyPage>
     )
   if (isRefused(error))
     return (
@@ -492,7 +501,9 @@ function Unread({
       </div>
     )
   return (
-    <Message
+    <EmptyPage
+      framed
+      icon={WarningIcon}
       title={t("logs.historyUnavailable")}
       text={
         <span className="font-mono break-words" translate="no">
@@ -503,6 +514,6 @@ function Unread({
       <Button variant="outline" size="sm" onClick={onRetry}>
         {t("logs.refresh")}
       </Button>
-    </Message>
+    </EmptyPage>
   )
 }

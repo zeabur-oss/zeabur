@@ -40,7 +40,7 @@ test("the search finds an event by its original reason", async ({ page }) => {
   await expect(main).not.toContainText("worker")
 
   await page.goto("/cluster/events?q=Nothing")
-  await expect(main).toContainText("No events match.")
+  await expect(main).toContainText("No events match")
   await expect(main).toContainText("about one hour")
   await page.getByRole("button", { name: "Clear filters" }).click()
   await expect(main).toContainText("worker keeps restarting")
@@ -53,7 +53,7 @@ test("an empty list says when not every event was read", async ({ page }) => {
   })
   await page.goto("/cluster/events?q=Nothing")
   const main = page.getByRole("main")
-  await expect(main).toContainText("None of the events that were read match.")
+  await expect(main).toContainText("None of the events that were read match")
   await expect(main).toContainText("some may be missing")
 })
 
@@ -70,9 +70,7 @@ test("without the right to list events, the tab names it and the other tabs stay
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Events" }).click()
   // The overview has a "Details" button too.
-  await expect(page.getByRole("main")).toContainText(
-    "Seeing the cluster's events needs more rights",
-  )
+  await expect(page.getByRole("main")).toContainText("You can't see the cluster's events")
   await page.getByRole("button", { name: "Details" }).click()
   await expect(page.getByRole("main")).toContainText("list events.events.k8s.io")
   await expect(page.getByRole("button", { name: "Copy ClusterRole" })).toBeEnabled()

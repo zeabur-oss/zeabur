@@ -8,6 +8,7 @@ import SquaresFourIcon from "~icons/ph/squares-four"
 import type { Schemas } from "@/api/client"
 import { projectsUsageQuery } from "@/api/queries"
 import { OpenComponentButton } from "@/components/component-installs"
+import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { ColumnNames, Sheet } from "@/components/section"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
@@ -35,13 +36,6 @@ import {
   type UseByProject,
 } from "@/model/project"
 import type { ProjectsSearch } from "@/routes/search"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import {
   SegmentedBar,
   USAGE_COLOR_NORMAL,
@@ -528,14 +522,7 @@ export function ProjectCollection({
       </div>
       {unread ? <UsageNote state={unread} /> : null}
       {shown.length === 0 ? (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyMedia>
-              <Illustration kind="no-results" seed="projects" />
-            </EmptyMedia>
-            <EmptyDescription>{t("projects.noMatch", query.trim())}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <NothingFound title={t("projects.noMatch", query.trim())} onClear={() => onFilter("")} />
       ) : list ? (
         <ProjectRows projects={shown} label={label} usage={usage} />
       ) : (

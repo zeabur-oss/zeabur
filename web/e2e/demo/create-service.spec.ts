@@ -183,9 +183,7 @@ test("someone who may only view the project sees why it is closed", async ({ pag
     page.getByRole("main").getByRole("button", { name: "Create service" }),
   ).toBeDisabled()
   await page.goto(create)
-  await expect(page.getByRole("main")).toContainText(
-    "You can view shop but not add services to it.",
-  )
+  await expect(page.getByRole("main")).toContainText("You can't add services to shop")
   await expect(search(page)).toHaveCount(0)
 })
 

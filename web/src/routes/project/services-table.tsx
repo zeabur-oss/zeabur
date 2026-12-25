@@ -7,6 +7,7 @@ import DatabaseIcon from "~icons/ph/database"
 
 import { Segmented } from "@/components/bits"
 import { DatabaseState } from "@/components/databases"
+import { NothingFound } from "@/components/empty-page"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus, useStatusWord } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -173,38 +174,43 @@ export function ServicesTable({
         </span>
       </div>
 
-      <div className="relative max-h-frame overflow-auto rounded-xl border border-v2-border bg-card">
-        <table className="w-full table-fixed text-sm" aria-label={t("project.services")}>
-          <thead className="sticky top-0 z-1 bg-card">
-            <tr>
-              {sortable("name", t("data.name"), "pl-4")}
-              {sortable("status", t("table.status"))}
-              <th className={cn(head, "pr-4 max-sm:hidden")}>{t("table.domain")}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {rows.length === 0 ? (
+      {rows.length === 0 ? (
+        <NothingFound
+          title={t("services.noMatch")}
+          query={query}
+          clear={t("common.clearFilters")}
+          onClear={() => {
+            setQuery("")
+            set({ q: undefined, status: undefined, kind: undefined })
+          }}
+        />
+      ) : (
+        <div className="relative max-h-frame overflow-auto rounded-xl border border-v2-border bg-card">
+          <table className="w-full table-fixed text-sm" aria-label={t("project.services")}>
+            <thead className="sticky top-0 z-1 bg-card">
               <tr>
-                <td colSpan={3} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  {t("services.noMatch")}
-                </td>
+                {sortable("name", t("data.name"), "pl-4")}
+                {sortable("status", t("table.status"))}
+                <th className={cn(head, "pr-4 max-sm:hidden")}>{t("table.domain")}</th>
               </tr>
-            ) : null}
-            {shown.map((row) =>
-              row.database ? (
-                <DatabaseLine key={rowKey(row)} project={project} database={row.database} />
-              ) : (
-                <ServiceLine
-                  key={rowKey(row)}
-                  project={project}
-                  data={data}
-                  service={row.service}
-                />
-              ),
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y">
+              {shown.map((row) =>
+                row.database ? (
+                  <DatabaseLine key={rowKey(row)} project={project} database={row.database} />
+                ) : (
+                  <ServiceLine
+                    key={rowKey(row)}
+                    project={project}
+                    data={data}
+                    service={row.service}
+                  />
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
       {shown.length < rows.length || (phone && expanded) ? (
         <Button
           variant="ghost"
