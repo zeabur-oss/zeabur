@@ -401,15 +401,7 @@ pub(super) async fn prepare(
     };
     if recorded {
         let (record, encoded) = revision(index.active)?;
-        let digest = checksum(&encoded);
-        // Another upgrade recorded the active revision since.
-        if index.history.get(&index.active) != Some(&digest) {
-            return Err(error(Error::Stale));
-        }
-        return Ok(Some(Candidate {
-            objects: marked(&record, &rendered, index.active, digest)?,
-            record: Vec::new(),
-        }));
+        return already_recorded(&index, &record, &encoded, &rendered).map(Some);
     }
     let mut numbers = (0..NUMBERS).filter_map(|n| active.checked_add(1 << n));
     let (number, record, encoded, saved) = loop {
@@ -430,6 +422,24 @@ pub(super) async fn prepare(
         objects: marked(&record, &rendered, number, digest)?,
         record: vec![saved, indexed],
     }))
+}
+
+/// The active revision of `index`, which the stopped apply recorded: only its objects are left.
+fn already_recorded(
+    index: &Index,
+    record: &Revision,
+    encoded: &[u8],
+    rendered: &Rendered,
+) -> Result<Candidate, ApiError> {
+    let digest = checksum(encoded);
+    // Another upgrade recorded the active revision since.
+    if index.history.get(&index.active) != Some(&digest) {
+        return Err(error(Error::Stale));
+    }
+    Ok(Candidate {
+        objects: marked(record, rendered, index.active, digest)?,
+        record: Vec::new(),
+    })
 }
 
 /// The objects `record` asks for, each marked as revision `number` and still the object the
