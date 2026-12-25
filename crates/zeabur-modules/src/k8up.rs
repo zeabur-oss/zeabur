@@ -182,6 +182,12 @@ fn only_volume(schedule: &K8upSchedule) -> Option<&str> {
     labelled_volume(labels).filter(|_| alone)
 }
 
+/// Whether `schedule` has a time for its backups; without one it runs none.
+fn has_time(schedule: &K8upSchedule) -> bool {
+    let backup = schedule.spec.backup.as_ref();
+    backup.is_some_and(|b| filled(b.schedule.as_ref()).is_some())
+}
+
 /// The backend a `Schedule`'s backups use: the backup's own, else the schedule's.
 fn backend(schedule: &K8upSchedule) -> Option<&Backend> {
     let spec = &schedule.spec;
@@ -295,7 +301,8 @@ pub struct Stop {
 /// What stopping the backups of `claim` deletes. `None` when no schedule backs it up alone.
 ///
 /// The selector decides, not the name. A schedule that does not read is the claim's when it has
-/// [`VOLUME_LABEL`] with the claim's name.
+/// [`VOLUME_LABEL`] with the claim's name. Of several, it is the one that the page shows: the first
+/// by name with a backup time.
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone.
 #[must_use]
@@ -308,13 +315,19 @@ pub fn stop(schedules: &[DynamicObject], claim: &str) -> Option<Stop> {
         .iter()
         .map(|object| (object, try_parsed(object).ok()))
         .collect();
-    let at = read.iter().position(|(object, schedule)| {
-        schedule.as_ref().map_or_else(
-            || labelled_volume(object.metadata.labels.as_ref()),
-            only_volume,
-        ) == Some(claim)
-    })?;
-    let (object, own) = read.get(at)?;
+    let (at, (object, own)) = read
+        .iter()
+        .enumerate()
+        .filter(|(_, (object, schedule))| {
+            schedule.as_ref().map_or_else(
+                || labelled_volume(object.metadata.labels.as_ref()),
+                only_volume,
+            ) == Some(claim)
+        })
+        .min_by_key(|(_, (object, schedule))| {
+            let runs = schedule.as_ref().is_some_and(has_time);
+            (!runs, object.metadata.name.as_ref())
+        })?;
     let pod_config = own
         .as_ref()
         .and_then(|s| Inherited::of(s).pod_config_ref)
@@ -658,12 +671,7 @@ pub fn covering_schedule(schedules: &[DynamicObject], volume: &Volume) -> Option
     let mut covering: Vec<K8upSchedule> = each::<K8upSchedule>(schedules, &mut Vec::new())
         .into_iter()
         .filter(|s| {
-            s.spec
-                .backup
-                .as_ref()
-                .and_then(|b| filled(b.schedule.as_ref()))
-                .is_some()
-                && !covered(schedule_selectors(s), std::slice::from_ref(volume)).is_empty()
+            has_time(s) && !covered(schedule_selectors(s), std::slice::from_ref(volume)).is_empty()
         })
         .collect();
     covering.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
@@ -1551,6 +1559,25 @@ mod tests {
                 "{case}"
             );
         }
+    }
+
+    #[test]
+    fn stopping_ends_the_schedule_that_runs() {
+        let of = |name: &str, time: Option<&str>| {
+            let mut made = schedule(json!({"backup": {"schedule": time,
+                "labelSelectors": [{"matchLabels": {VOLUME_LABEL: "uploads"}}]}}));
+            made.metadata.name = Some(name.to_owned());
+            made
+        };
+        let all = [of("archived", None), of("nightly", Some("0 3 * * *"))];
+        assert_eq!(
+            stop(&all, "uploads").map(|s| s.schedule).as_deref(),
+            Some("nightly")
+        );
+        assert_eq!(
+            stop(&all[..1], "uploads").map(|s| s.schedule).as_deref(),
+            Some("archived")
+        );
     }
 
     #[test]
