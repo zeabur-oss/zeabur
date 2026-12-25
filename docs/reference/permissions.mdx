@@ -86,7 +86,9 @@ This restriction doesn't apply to anyone with `zeabur-manage` permission on that
 Developers can read the project's secrets, create replicas, edit workloads, and run commands in containers. This gives them access to secrets mounted by workloads and lets them run with the permissions of any ServiceAccount in the project. Don't put admin credentials or ServiceAccounts with more permissions than the team should have in the project.
 </Callout>
 
-The Developer role can't write RBAC objects or ServiceAccounts and has no `bind`, `escalate`, `impersonate`, `nodes/proxy`, or service/pod proxy permissions, so developers can't grant themselves more permissions.
+The Developer role can write ServiceAccounts, because a new database or object storage gets one of its own. The role can't write RBAC objects and has no `bind`, `escalate`, `impersonate`, `nodes/proxy`, or service/pod proxy permissions, so developers can't grant themselves more permissions.
+
+A ServiceAccount that a developer creates gets the permissions already granted to its name. These can come from a role binding that an admin created earlier, or from a cloud that trusts ServiceAccounts by name or annotation. Admins should limit that cloud trust to ServiceAccounts that developers can't create, such as those in a namespace that isn't a project.
 
 Viewers can't read secrets or logs, but they can read config files and workload configurations. They can also see passwords written directly in those places.
 

@@ -124,8 +124,8 @@ zeabur-project-viewer:
     verbs: [get, list, watch]
 
 # Run and change a project: the viewer's reads and logs, plus what deploying, variables, restarts and
-# terminals write. Narrower than the built-in `edit`: no ServiceAccount writes or impersonation,
-# no service or pod proxy, no deletecollection.
+# terminals write. Narrower than the built-in `edit`: no ServiceAccount impersonation, no service or
+# pod proxy, no deletecollection.
 zeabur-project-developer:
   - apiGroups: [""]
     resources:
@@ -148,6 +148,14 @@ zeabur-project-developer:
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [""]
     resources: [services, configmaps, persistentvolumeclaims]
+    verbs: [create, update, patch, delete]
+  # The catalog gives a database or an object store a ServiceAccount of its own. The role may not
+  # write RoleBindings, so it gives an account no rights. An account gets those that an administrator
+  # already bound to its name, or that a cloud gives to its name or annotations. The built-in `edit`
+  # role may write them too.
+  # https://kubernetes.io/docs/reference/access-authn-authz/rbac/#user-facing-roles
+  - apiGroups: [""]
+    resources: [serviceaccounts]
     verbs: [create, update, patch, delete]
   # Creating a pod runs it as any ServiceAccount of the project, with that account's rights.
   # https://kubernetes.io/docs/concepts/security/rbac-good-practices/#workload-creation

@@ -223,6 +223,8 @@ pub(crate) mod tests {
         let developer = &roles[ProjectRole::Developer.cluster_role()];
         let viewer = &roles[ProjectRole::Viewer.cluster_role()];
         let changed = [
+            // The catalog's templates give each its own.
+            "serviceaccounts",
             "clusters.postgresql.cnpg.io",
             "backups.postgresql.cnpg.io",
             "scheduledbackups.postgresql.cnpg.io",
