@@ -66,13 +66,14 @@ export const warningsAbout = (gaps: Listed[], object: { kind: string; name: stri
     (gap) => gap.severity === "warning" && !isBroken(gap),
   )
 
+/** Whether the container has no memory limit. One that has it keeps it as it is written. */
+export const lacksMemoryLimit = (gap: Gap) =>
+  gap.fix.type === "setResources" &&
+  (gap.message.params?.missing?.split(",").includes("limits.memory") ?? false)
+
 /** Whether the only thing missing is what the container reserves. */
 export const onlyRequests = (row: SuggestionRow) =>
-  row.gaps.every(
-    (gap) =>
-      gap.fix.type === "setResources" &&
-      !gap.message.params?.missing?.split(",").includes("limits.memory"),
-  )
+  row.gaps.every((gap) => gap.fix.type === "setResources" && !lacksMemoryLimit(gap))
 
 /** A finding that the row's drawer can change with one value. */
 export interface Setting {
@@ -110,6 +111,9 @@ export function stepOf(row: SuggestionRow, project: Project | undefined, t: Tran
   if (!first || !project) return { as: "look" }
   const every = (types: readonly string[]) => gaps.every((gap) => types.includes(gap.fix.type))
   if (every(["enforceNetworkPolicies"])) return { as: "none" }
+  const component = componentOf(first)
+  if (component && gaps.every((gap) => componentOf(gap) === component))
+    return { as: "install", component }
   if (gaps.length > 1 && every(backupTypes)) return { as: "backups" }
   if (every(setTypes)) {
     const [settable, rest] = [
@@ -124,13 +128,19 @@ export function stepOf(row: SuggestionRow, project: Project | undefined, t: Tran
         rest,
       }
   }
-  if (gaps.length > 1 || first.fix.type === "createDatabase") return { as: "look" }
-  if (first.fix.type === "installComponent")
-    return { as: "install", component: first.fix.component }
+  if (gaps.length > 1 || first.fix.type === "createDatabase" || cutsPublicPorts(first))
+    return { as: "look" }
   const { ask, form } = fixOf(first, project, t)
   if (ask) return { as: "plan", type: first.fix.type, ask }
   return form ? { as: "open", form } : { as: "look" }
 }
+
+const componentOf = ({ fix }: Gap) => (fix.type === "installComponent" ? fix.component : undefined)
+
+/** The policies of the fix also stop public ports, which only the finding's own sentence says. */
+const cutsPublicPorts = (gap: Gap) =>
+  gap.fix.type === "createPolicies" &&
+  (gap.message.params?.cuts?.split(",").includes("published") ?? false)
 
 function settingOf(gap: Listed, project?: Project): Setting {
   const container = containerOf(gap)

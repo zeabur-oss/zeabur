@@ -2,13 +2,23 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import { rowsOf, setAsk, skipChange, stepOf, warningsAbout } from "@/model/suggestions"
+import {
+  lacksMemoryLimit,
+  rowsOf,
+  setAsk,
+  skipChange,
+  stepOf,
+  warningsAbout,
+} from "@/model/suggestions"
 import { listedGap, project as projectOf, service } from "@/test/fixtures"
 
 const t: Translate = (key, ..._args: unknown[]) => key
 
 const project = projectOf({
-  services: ["api", "worker", "report"].map((name) => service({ name })),
+  services: [
+    ...["api", "worker", "report"].map((name) => service({ name })),
+    service({ name: "chart", provenance: { tool: "Helm" } }),
+  ],
 })
 
 const limits = (name: string, memory = "256Mi", requests = "128Mi") =>
@@ -80,6 +90,51 @@ describe("stepOf", () => {
       rest: [{ about: "Deployment/worker" }],
     })
     expect(step(check("worker"))).toMatchObject({ as: "open" })
+  })
+
+  test("a memory limit that a container has is sent as it is written", () => {
+    const has = limits("worker", "500M")
+    has.message.params = { missing: "requests.cpu,requests.memory" }
+    const set = step(limits("api"), has)
+    if (set.as !== "set") throw new Error(`sets the services, not ${set.as}`)
+    expect(set.settings.map(({ gap }) => lacksMemoryLimit(gap))).toStrictEqual([true, false])
+    const ask = setAsk(
+      set.settings.map((setting) => ({ setting })),
+      "title",
+      project,
+      t,
+    )
+    expect(ask.changes[1]).toMatchObject({ limits: { memory: "500M" } })
+  })
+
+  test("a service that another tool manages is listed apart, because the plan would be refused", () => {
+    expect(step(limits("api"), limits("chart"))).toMatchObject({
+      as: "set",
+      settings: [{ gap: { about: "Deployment/api" } }],
+      rest: [{ about: "Deployment/chart" }],
+    })
+    expect(step(limits("chart"))).toMatchObject({ as: "open" })
+  })
+
+  test("several findings that need one component install it", () => {
+    const volume = (claim: string) =>
+      listedGap({
+        rule: "volume-without-backup",
+        about: `PersistentVolumeClaim/${claim}`,
+        fix: { type: "installComponent", component: "k8up" },
+      })
+    expect(step(volume("a"), volume("b"))).toStrictEqual({ as: "install", component: "k8up" })
+  })
+
+  test("a policy that also stops public ports is explained before its plan", () => {
+    const open = (cuts: string) =>
+      listedGap({
+        rule: "no-network-policy",
+        message: { key: "gap.noNetworkPolicy", params: { services: "api", cuts } },
+        fix: { type: "createPolicies", policies: [] },
+      })
+    expect(step(open("otherNamespaces"))).toMatchObject({ as: "plan" })
+    expect(step(open("otherNamespaces,published"))).toStrictEqual({ as: "look" })
   })
 
   test("several volumes without backups open the backups", () => {

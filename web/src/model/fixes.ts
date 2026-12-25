@@ -10,8 +10,20 @@ type Gap = Schemas.Gap
 type Project = Schemas.Project
 type WorkloadRef = Schemas.WorkloadRef
 
+/** The tool that manages the gap's service. The server refuses a plan that edits such a service,
+ * because the tool would undo it. */
+export const toolOf = ({ service }: Gap, project: Project) =>
+  project.services.find((s) => s.id === service)?.provenance.tool ?? undefined
+
+const editsService: readonly string[] = [
+  "setResources",
+  "addReadinessCheck",
+] satisfies Gap["fix"]["type"][]
+
 /** The plan that closes a gap, or `undefined` when a person must choose or act elsewhere. */
-export function fixPlan({ fix }: Gap, project: Project, t: Translate): PlanAsk | undefined {
+export function fixPlan(gap: Gap, project: Project, t: Translate): PlanAsk | undefined {
+  const { fix } = gap
+  if (editsService.includes(fix.type) && toolOf(gap, project)) return undefined
   switch (fix.type) {
     case "setResources": {
       const { container, requests, limits } = fix.values
