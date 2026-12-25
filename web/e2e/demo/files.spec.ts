@@ -464,3 +464,18 @@ test.describe("on a phone", () => {
     await expect(row(page, "public")).toBeAttached()
   })
 })
+
+test("a replica or a bucket in the address that is gone is not replaced by another", async ({
+  page,
+}) => {
+  await page.goto(`${web}?tab=files&pod=web-gone&path=/etc`)
+  await expect(panel(page)).toContainText("This replica is gone")
+  await expect(list(page)).toBeHidden()
+  await panel(page).getByRole("button", { name: "Choose a replica" }).click()
+  await page.getByRole("menuitem").first().click()
+  await expect(path(page)).toContainText("etc")
+
+  await page.goto(`${store}?tab=files&bucket=gone`)
+  await expect(panel(page)).toContainText("The bucket gone is gone")
+  await expect(list(page)).toBeHidden()
+})

@@ -2532,6 +2532,8 @@ export type PlannedWrite =
       /** The operations. */
       operations: { [key: string]: unknown }[]
       type: "patch"
+      /** The `metadata.uid` of the object as read; the apply tests it first. */
+      uid: string
     }
   | {
       /**
@@ -2540,6 +2542,12 @@ export type PlannedWrite =
        */
       body: { [key: string]: unknown }
       type: "mergePatch"
+      /**
+       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
+       * makes the object.
+       * @nullable
+       */
+      uid?: string | null
     }
   | {
       /**
@@ -2563,6 +2571,12 @@ export type PlannedWrite =
       /** The fields this write takes over from other managers, as a conflict names them. */
       take?: string[]
       type: "apply"
+      /**
+       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
+       * makes the object.
+       * @nullable
+       */
+      uid?: string | null
     }
   | {
       /** The operations. */
@@ -3329,20 +3343,11 @@ export type BackupsPlanRequest =
       op: "restore"
     }
   | {
-      /** The project the routes leave. */
-      from: string
-      op: "moveDomains"
-      /** The project they move to. */
-      to: string
-    }
-  | {
       /** The backup. */
       backup: string
-      /** The namespace in the backup. */
+      /** The project, in the backup and in the cluster. */
       namespace: string
       op: "attachDomains"
-      /** The project the routes go to. */
-      to: string
     }
 
 /**
@@ -3401,10 +3406,6 @@ export type VeleroBackupInventory = {
   cronJobs: string[]
   /** The routes, `Kind/name`. */
   routes: string[]
-  /** The Secrets. */
-  secrets: string[]
-  /** The Services, whose in-cluster addresses name the namespace. */
-  services: string[]
 }
 
 /**
@@ -3451,10 +3452,8 @@ export type BackupsPlan = {
    * any, the plan writes nothing and apply refuses it.
    */
   held?: HeldDomain[]
-  /** The hostnames a `moveDomains` or `attachDomains` plan moves or brings back. */
+  /** The hostnames an `attachDomains` plan brings back. */
   hosts?: string[]
-  /** The routes a `moveDomains` plan leaves, because a tool manages them. */
-  managed?: string[]
   /**
    * The restore a `restore` or `attachDomains` plan creates; absent while `held` is not
    * empty.
@@ -14026,6 +14025,22 @@ export type PublicAddresses = {
 }
 
 /**
+ * The addresses to change; the ones left out stay as they are.
+ */
+export type PublicAddressesChange = {
+  /**
+   * kube-apiserver's `https` URL; empty: not known.
+   * @nullable
+   */
+  apiServer?: string | null
+  /**
+   * The DNS records a domain should have, in order; empty: made from the Ingresses' status.
+   * @nullable
+   */
+  records?: DnsRecord[] | null
+}
+
+/**
  * The addresses people reach the cluster on.
  */
 export type PublicAddressesSetting = PublicAddresses & {
@@ -20845,18 +20860,18 @@ export const getSetPublicAddressesUrl = () => {
 }
 
 /**
- * @summary Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-records and no address go back to the records the Ingresses' status gives. Writes the settings
+ * @summary Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+out stays. No records go back to those the Ingresses' status gives. Writes the settings
 ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
 Zeabur's namespace.
  */
 export const setPublicAddresses = async (
-  publicAddresses: PublicAddresses,
+  publicAddressesChange: PublicAddressesChange,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<PublicAddressesSetting> => {
   return zeaburFetch<PublicAddressesSetting>(getSetPublicAddressesUrl(), {
     ...options,
-    ...jsonRequestOptions("PUT", publicAddresses, options?.headers),
+    ...jsonRequestOptions("PATCH", publicAddressesChange, options?.headers),
   })
 }
 

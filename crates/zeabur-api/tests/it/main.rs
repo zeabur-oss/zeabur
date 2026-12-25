@@ -69,6 +69,7 @@ mod storage;
 mod store_fences;
 #[cfg(test)]
 mod support;
+mod task_runs;
 mod templates;
 mod terminal;
 mod timeline;

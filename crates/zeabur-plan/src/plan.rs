@@ -1061,11 +1061,14 @@ impl<'a> Planner<'a> {
             }
             let after_from_dry_run = keys.is_some();
             let write = if let Some(merge) = merge {
-                Write::MergePatch { body: merge.body() }
+                Write::MergePatch {
+                    uid: uid.clone(),
+                    body: merge.body(),
+                }
             } else if let Some(keys) = keys {
                 let mut operations = keys.operations();
                 operations.splice(0..0, precondition(working.original.as_ref()));
-                Write::Patch { operations }
+                Write::patch(uid.as_deref(), operations)
             } else if working.original.is_none() {
                 Write::Create {
                     body: working.current.clone(),
@@ -1074,7 +1077,7 @@ impl<'a> Planner<'a> {
                 let mut operations = Vec::with_capacity(working.operations.len() + 1);
                 operations.extend(precondition(working.original.as_ref()));
                 operations.extend(working.operations);
-                Write::Patch { operations }
+                Write::patch(uid.as_deref(), operations)
             };
             let change = self
                 .created

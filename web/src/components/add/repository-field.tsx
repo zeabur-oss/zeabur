@@ -36,6 +36,8 @@ export interface GitHubSource {
   /** The repository picked, while the source is GitHub. */
   picked?: GitHubRepository
   setPicked: (picked: GitHubRepository | null) => void
+  /** What the person chose, without the fallbacks. */
+  typed: readonly unknown[]
 }
 
 /** GitHub is the first choice when the project may build from an installation; with `current`,
@@ -62,6 +64,7 @@ export function useGitHubSource(project: string, current = ""): GitHubSource {
     setSource,
     picked: source === "github" ? (picked ?? undefined) : undefined,
     setPicked,
+    typed: [chosen, pickedOne],
   }
 }
 

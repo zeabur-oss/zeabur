@@ -1,7 +1,8 @@
 //! What a plan reads before it edits an object as YAML, deletes it or restarts it: the object
 //! itself. The same for the Zeabur Builder `Build` it builds again, changes the options of, or
-//! tells of Keel. A plan that sets or removes a service's `Build` reads every `Build` of the
-//! project: whether the service has one, and which others read its credentials or make its images.
+//! tells of Keel. A plan that sets or removes a service's `Build`, or deletes a service with what
+//! it uses, reads every `Build` of the project: whether the service has one, and which others read
+//! its credentials or make its images.
 
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_plan::servers::ServersChange;
@@ -78,7 +79,12 @@ pub(super) async fn edited_objects(
         }
     }
     if with_builds {
-        for build in project_builds(cluster, project).await? {
+        // A service is deleted without its `Build` when the person may not list them.
+        let needed = request
+            .changes
+            .iter()
+            .any(|c| matches!(c, Change::SetBuild(_) | Change::RemoveBuild { .. }));
+        for build in project_builds(cluster, project, needed).await? {
             if !out
                 .iter()
                 .any(|f| f.resource == build.resource && f.name == build.name)
@@ -122,8 +128,13 @@ fn edited<'a>(change: &'a Change, builds: &'a ResourceRef) -> Option<(&'a Resour
     None
 }
 
-/// The project's `Build`s, with one list; none where Zeabur Builder is not installed.
-async fn project_builds(cluster: &dyn Cluster, project: &str) -> Result<Vec<Fetched>, ApiError> {
+/// The project's `Build`s, with one list; none where Zeabur Builder is not installed, or where the
+/// person may not list them and they are not `needed`.
+async fn project_builds(
+    cluster: &dyn Cluster,
+    project: &str,
+    needed: bool,
+) -> Result<Vec<Fetched>, ApiError> {
     let resource = zeabur_plan::builds::builds();
     let reference = zeabur_kube::ResourceRef::new(
         &resource.group,
@@ -134,6 +145,13 @@ async fn project_builds(cluster: &dyn Cluster, project: &str) -> Result<Vec<Fetc
     let listed = cluster
         .list_objects(&reference, Some(project))
         .await
+        .or_else(|e| {
+            if !needed && e.is_refused() {
+                Ok(None)
+            } else {
+                Err(e)
+            }
+        })
         .map_err(|e| {
             read_problem(
                 e,

@@ -131,6 +131,45 @@ test("an image is deployed with one click, and only what is missing is asked", a
   await expect(page).toHaveURL(/\/services\/Deployment\/landing/)
 })
 
+test("a click on Deploy waits for the image to be read, and an edit drops it", async ({ page }) => {
+  let answer = () => {}
+  const read = () => new Promise<void>((resolve) => (answer = resolve))
+  let held = read()
+  await page.route("**/api/v1/projects/shop/images/inspect", async (route) => {
+    await held
+    await route.continue()
+  })
+  const planned: string[] = []
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    planned.push(route.request().postData() ?? "")
+    const response = await route.fetch()
+    const plan = await response.json()
+    // A plan with a high risk opens its review.
+    await route.fulfill({ response, json: { ...plan, risk: { ...plan.risk, level: "high" } } })
+  })
+  await page.goto(`${create}/image`)
+  await main(page).getByRole("button", { name: "More settings" }).click()
+  const button = main(page).getByRole("button", { name: "Deploy", exact: true })
+  await field(page, "Image").fill("nginx:1.29")
+  await button.click()
+  await expect(button).toBeDisabled()
+  await field(page, "Name").fill("typed-later")
+  await expect(button).toBeEnabled()
+  answer()
+  await expect(field(page, "Port")).toHaveValue("8080")
+  expect(planned).toEqual([])
+
+  held = read()
+  await field(page, "Image").fill("nginx:1.28")
+  await button.click()
+  await expect(button).toBeDisabled()
+  expect(planned).toEqual([])
+  answer()
+  await expect(page.getByRole("dialog", { name: "Deploy typed-later" })).toBeVisible()
+  // The review plans the same changes again.
+  expect([...new Set(planned)]).toEqual([expect.stringMatching(/"nginx:1.28".*"port":8080/)])
+})
+
 test("a plan with something to decide is confirmed once, in its review", async ({ page }) => {
   const sent: string[] = []
   page.on("request", (request) => {
