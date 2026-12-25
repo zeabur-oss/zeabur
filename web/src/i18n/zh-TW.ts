@@ -4935,6 +4935,8 @@ export const zhTW: Messages = {
   "sentence.members.resetSelf.fix": () => "改從帳號頁新增通行密鑰，或請其他管理員處理。",
   "sentence.members.removeSelf": () => "你不能移除自己",
   "sentence.members.removeSelf.fix": () => "請其他管理員移除你。",
+  "sentence.members.notAllRead": (p) =>
+    `無法讀取 ${p.name} 所有的登入方式和登入狀態，所以沒有移除任何東西`,
   "sentence.members.olderLink": (p) => `已產生給 ${p.name} 的新連結，但舊連結可能還能用`,
   "sentence.members.olderLink.fix": () => "再產生一次新連結，舊連結就會失效。",
   "sentence.members.noIssuer": () => "未設定 Zeabur Identity 的網址",

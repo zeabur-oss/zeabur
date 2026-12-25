@@ -58,7 +58,7 @@ The chart doesn't bind roles to anyone. When an admin invites or updates a membe
 | Object | Scope and contents |
 |---|---|
 | `ClusterRoleBinding zeabur-member-<username>` | Binds `zeabur-member` to `zeabur:<username>` |
-| `RoleBinding zeabur-member-<username>` in each project | Binds the project's developer or viewer role to the same user |
+| `RoleBinding zeabur-member-<username>:<role>` in each project | Binds the project's developer or viewer role to the same user |
 | `RoleBinding zeabur-registry-zeabur-member-<username>` in the build registry's namespace (`zot` by default) | Binds `zeabur-registry-client` to the same user while they are a Developer in at least one project |
 
 These bindings have the labels `zeabur.com/member: <username>` and `app.kubernetes.io/managed-by: zeabur`. If you remove Zeabur OSS with `helm uninstall`, you must delete them yourself. See [Permissions after uninstalling](../leave/uninstall.mdx#member-permissions-and-admission-policies).
@@ -107,7 +107,7 @@ An [API token](./api-tokens.mdx) gets roles the same way a member does. Its subj
 | Object | Scope and contents |
 |---|---|
 | `ClusterRoleBinding zeabur-api-token-<name>` | Binds `zeabur-member` to the ServiceAccount |
-| `RoleBinding zeabur-api-token-<name>` in each project | Binds the project's developer or viewer role to the same ServiceAccount |
+| `RoleBinding zeabur-api-token-<name>:<role>` in each project | Binds the project's developer or viewer role to the same ServiceAccount |
 | `RoleBinding zeabur-registry-zeabur-api-token-<name>` in the build registry's namespace | Binds `zeabur-registry-client` to the same ServiceAccount while the token is a Developer in at least one project |
 
 These bindings and the ServiceAccount have the labels `zeabur.com/api-token: <name>` and `app.kubernetes.io/managed-by: zeabur`.
