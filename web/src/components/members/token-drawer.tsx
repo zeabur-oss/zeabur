@@ -8,6 +8,7 @@ import { ProjectRoles, useAccessWords, type Chosen } from "@/components/members/
 import { StepDrawer } from "@/components/members/frame"
 import { MemberPlan, useMemberPlan, type PlanWords } from "@/components/members/member-plan"
 import { Lifetime, TokenExpiry, TokenProjects } from "@/components/members/token-parts"
+import { TokenRights } from "@/components/members/token-rights"
 import { useTokenShown } from "@/components/members/token-shown"
 import { ReviewFooter } from "@/components/plan/plan-drawer"
 import { useT } from "@/i18n"
@@ -123,6 +124,7 @@ export function TokenDrawer({
           chosen={chosen}
           onChosen={setChosen}
         />
+        <TokenRights name={token.name} />
         <Delete name={token.name} manage={manage} onDeleted={onClose} />
       </div>
     </StepDrawer>

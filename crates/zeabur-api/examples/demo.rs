@@ -312,7 +312,46 @@ fn member_roles() -> Vec<DynamicObject> {
         binding.metadata.namespace = Some(String::new());
         from_typed(binding)
     }));
+    objects.extend(chart_roles());
+    // Made with kubectl: the token reads what its roles in Zeabur do not give.
+    objects.push(from(json!({
+        "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+        "metadata": {"name": "read-secrets", "namespace": "", "resourceVersion": "1"},
+        "rules": [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"]}],
+    })));
+    objects.push(from(json!({
+        "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+        "metadata": {"name": "grafana-secrets", "namespace": "payments", "resourceVersion": "1"},
+        "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "read-secrets"},
+        "subjects": [{"kind": "ServiceAccount", "name": "grafana", "namespace": "zeabur-api-tokens"}],
+    })));
     objects
+}
+
+/// The chart's member roles, with the rules Kubernetes gathers for the project roles.
+fn chart_roles() -> Vec<DynamicObject> {
+    let rules: BTreeMap<String, Vec<Value>> = serde_saphyr::from_str(include_str!(
+        "../../../deploy/chart/zeabur/files/member-roles.yaml"
+    ))
+    .expect("the chart's rules");
+    let sets: BTreeMap<String, Vec<String>> = serde_saphyr::from_str(include_str!(
+        "../../../deploy/chart/zeabur/files/member-role-sets.yaml"
+    ))
+    .expect("the chart's rule sets");
+    sets.into_iter()
+        .map(|(role, names)| {
+            let gathered: Vec<&Value> = names
+                .iter()
+                .filter_map(|name| rules.get(name))
+                .flatten()
+                .collect();
+            from(json!({
+                "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+                "metadata": {"name": role, "namespace": "", "resourceVersion": "1"},
+                "rules": gathered,
+            }))
+        })
+        .collect()
 }
 
 /// The address Traefik writes into every Ingress's status.

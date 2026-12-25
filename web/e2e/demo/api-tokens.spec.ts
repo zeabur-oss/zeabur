@@ -77,3 +77,15 @@ test("the tokens open for a person who may not read the members", async ({ page 
   await main.getByRole("tab", { name: "API tokens" }).click()
   await expect(main.getByRole("button", { name: "backup-bot" })).toBeVisible()
 })
+
+test("rights given outside Zeabur are told apart in the token's drawer", async ({ page }) => {
+  await page.goto("/members/tokens")
+  await page.getByRole("button", { name: "grafana" }).click()
+  const rights = page.getByRole("dialog").getByRole("region", { name: "What it can do now" })
+  const payments = rights.getByRole("listitem").filter({ hasText: "payments" })
+  await expect(payments).toContainText("Can read secret values")
+  await expect(payments).toContainText("Given outside Zeabur: RoleBinding grafana-secrets")
+  await expect(rights.getByRole("listitem").filter({ hasText: "shop" })).not.toContainText(
+    "outside",
+  )
+})

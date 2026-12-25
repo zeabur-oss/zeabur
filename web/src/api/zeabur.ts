@@ -14350,6 +14350,51 @@ export type Timeline = {
 }
 
 /**
+ * Something an API token may do, and the one request that stands for it.
+ */
+export type TokenAct = (typeof TokenAct)[keyof typeof TokenAct]
+
+export const TokenAct = {
+  see: "see",
+  deploy: "deploy",
+  readLogs: "readLogs",
+  readSecrets: "readSecrets",
+  runCommands: "runCommands",
+  giveRights: "giveRights",
+} as const
+
+/**
+ * What an API token can do in one place.
+ */
+export type TokenPlace = {
+  /** What it can do there. A namespace leaves out what it can do in the whole cluster. */
+  can: TokenAct[]
+  /**
+   * The namespace; absent for the whole cluster.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The bindings there that give it rights and that Zeabur did not make, or that were changed
+   * since.
+   */
+  outside: ObjectReference[]
+}
+
+/**
+ * What an API token can do now.
+ */
+export type TokenRightsView = {
+  /**
+   * How many more namespaces have a binding for it and were not asked about.
+   * @minimum 0
+   */
+  notChecked: number
+  /** Where it can do something: the whole cluster first, then each namespace by name. */
+  places: TokenPlace[]
+}
+
+/**
  * A tools pod of the person's.
  */
 export type ToolsPodStatus = {
@@ -16576,6 +16621,24 @@ export const planMemberChange = async (
   return zeaburFetch<MemberPlan>(getPlanMemberChangeUrl(), {
     ...options,
     ...jsonRequestOptions("POST", memberChange, options?.headers),
+  })
+}
+
+export const getGetTokenRightsUrl = (name: string) => {
+  return `/api/v1/members/tokens/${encodeURIComponent(String(name))}/rights`
+}
+
+/**
+ * @summary What the token can do, from kube-apiserver. Only a person who may create a
+`SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
+ */
+export const getTokenRights = async (
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TokenRightsView> => {
+  return zeaburFetch<TokenRightsView>(getGetTokenRightsUrl(name), {
+    ...options,
+    method: "GET",
   })
 }
 

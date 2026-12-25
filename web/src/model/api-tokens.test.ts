@@ -2,11 +2,13 @@ import { describe, expect, it } from "bun:test"
 
 import {
   expired,
+  rightsLines,
   serverOf,
   sortTokens,
   validAddress,
   validName,
   withServer,
+  type TokenPlace,
 } from "@/model/api-tokens"
 
 describe("names", () => {
@@ -24,6 +26,27 @@ describe("expiry", () => {
     expect(expired("2026-11-05T23:59:59Z", now)).toBe(true)
     expect(expired("2026-11-06T00:00:01Z", now)).toBe(false)
     expect(expired(undefined, now)).toBe(false)
+  })
+})
+
+describe("what a token can do", () => {
+  it("is one line for projects with the same rights, and one for each given outside", () => {
+    const place = (
+      namespace: string | undefined,
+      can: TokenPlace["can"],
+      outside: string[] = [],
+    ) => ({
+      namespace,
+      can,
+      outside: outside.map((name) => ({ kind: "RoleBinding", name })),
+    })
+    const lines = rightsLines([
+      place(undefined, ["readLogs"], ["everywhere"]),
+      place("blog", ["see"]),
+      place("payments", ["see"], ["by-hand"]),
+      place("shop", ["see"]),
+    ])
+    expect(lines.map(({ names }) => names)).toEqual([[], ["blog", "shop"], ["payments"]])
   })
 })
 

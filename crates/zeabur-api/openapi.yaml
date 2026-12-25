@@ -2096,6 +2096,37 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/members/tokens/{name}/rights":
+    get:
+      tags:
+      - members
+      summary: |-
+        What the token can do, from kube-apiserver. Only a person who may create a
+        `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
+      operationId: getTokenRights
+      parameters:
+      - name: name
+        in: path
+        description: The token's name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenRightsView"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/members/{username}/credentials/{id}":
     delete:
       tags:
@@ -26683,6 +26714,58 @@ components:
           - $ref: "#/components/schemas/Writer"
             description: Who wrote, for a write, and for a release whose write is still known.
           - type: "null"
+    TokenAct:
+      type: string
+      description: Something an API token may do, and the one request that stands for it.
+      enum:
+      - see
+      - deploy
+      - readLogs
+      - readSecrets
+      - runCommands
+      - giveRights
+    TokenPlace:
+      type: object
+      description: What an API token can do in one place.
+      required:
+      - can
+      - outside
+      properties:
+        can:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenAct"
+          description: >-
+            What it can do there. A namespace leaves out what it can do in the whole
+            cluster.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: The namespace; absent for the whole cluster.
+        outside:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectReference"
+          description: |-
+            The bindings there that give it rights and that Zeabur did not make, or that were changed
+            since.
+    TokenRightsView:
+      type: object
+      description: What an API token can do now.
+      required:
+      - places
+      - notChecked
+      properties:
+        notChecked:
+          type: integer
+          description: How many more namespaces have a binding for it and were not asked about.
+          minimum: 0
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenPlace"
+          description: "Where it can do something: the whole cluster first, then each namespace by name."
     Tool:
       type: string
       description: A deployment tool that would revert a direct edit on its next sync or upgrade.

@@ -307,6 +307,11 @@ pub trait Cluster: Send + Sync {
     /// [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access
     fn review_access<'a>(&'a self, request: &'a Denied) -> Answer<'a, bool>;
 
+    /// Whether kube-apiserver's authorizers allow `who` `request`, from one `SubjectAccessReview`,
+    /// which the person needs the right to create. `who` has to name every group the
+    /// authenticator would give: the review does not add them.
+    fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool>;
+
     /// The objects of a built-in kind, which kube-apiserver always serves, in `namespace` (every
     /// namespace, or a cluster-scoped kind, when `None`), as kube-apiserver sent them: no
     /// discovery check first, and a refusal is an error. Read them typed with

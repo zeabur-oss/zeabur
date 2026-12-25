@@ -122,6 +122,8 @@ A token can't:
 - Change nodes, cluster components, or cluster backups.
 - Read or change anything in `zeabur-api-tokens`, so it can't request more tokens.
 
+Click a token to see **What it can do now**. Zeabur OSS asks Kubernetes, so rights given with `kubectl` or Helm are there too, with the name of the binding that gives them. Only admins see this.
+
 ### Never give CI an admin kubeconfig
 
 There's no admin token. An admin account needs a passkey, or a password and an authenticator code, to sign in. A token with full rights would get around that. It could also create identities of its own, so deleting the token would not take its access away.
