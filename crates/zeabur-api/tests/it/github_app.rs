@@ -463,7 +463,7 @@ mod tests {
         let WriteBody::JsonPatch(ops) = grants else {
             panic!("{grants:?}")
         };
-        assert_eq!(ops[1]["value"], json!({"4242": "blog"}), "{ops}");
+        assert_eq!(ops[2]["value"], json!({"4242": "blog"}), "{ops}");
     }
 
     #[tokio::test]

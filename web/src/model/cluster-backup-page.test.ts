@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import {
+  chosenPoint,
   causeOf,
   historyOf,
   nextStep,
@@ -227,4 +228,17 @@ test("a backup older than the times a project lists can still be restored", () =
     ["shop", false, ["old"]],
     ["wiki", true, ["old"]],
   ])
+})
+
+test("a restore never takes another backup for the chosen one that is gone", () => {
+  const point = (backup: string) => ({
+    backup,
+    at: "2026-09-01T03:00:00Z",
+    partial: false,
+    fsBackup: true,
+  })
+  const points = [point("new"), point("old")]
+  expect(chosenPoint(points, "old")?.backup).toBe("old")
+  expect(chosenPoint(points, "deleted")).toBeUndefined()
+  expect(chosenPoint(points, undefined)?.backup).toBe("new")
 })

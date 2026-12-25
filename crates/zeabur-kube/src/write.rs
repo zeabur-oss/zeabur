@@ -115,10 +115,7 @@ pub(crate) async fn write(
 ) -> Result<Written, ClusterError> {
     checked(
         &request.target,
-        !matches!(
-            request.body,
-            WriteBody::Create(_) | WriteBody::CreateAs { .. }
-        ),
+        !matches!(request.body, WriteBody::Create(_)),
     )?;
     let built = built(request)?;
     let (body, mut warnings) = request::send(client, built).await?;
@@ -232,12 +229,19 @@ fn built(request: &WriteRequest) -> Result<http::Request<Vec<u8>>, ClusterError>
         WriteBody::CreateAs {
             field_manager,
             object,
-        } => request::create(
-            &collection_path(&request.target),
-            object,
-            field_manager,
-            request.dry_run,
-        ),
+        } => {
+            let params = PatchParams {
+                field_manager: Some((*field_manager).to_owned()),
+                ..patch_params
+            };
+            let mut object = object.clone();
+            let version = serde_json::json!({
+                "metadata": {"resourceVersion": WriteBody::NO_OBJECT_VERSION}
+            });
+            json_patch::merge(&mut object, &version);
+            path.patch(name, &params, &Patch::Apply(object))
+                .map_err(|e| built_wrong(&e))
+        }
         WriteBody::JsonPatch(operations) => path
             .patch(name, &patch_params, &json_patch(operations)?)
             .map_err(|e| built_wrong(&e)),

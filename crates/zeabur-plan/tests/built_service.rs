@@ -165,7 +165,7 @@ mod tests {
             },
         )
         .unwrap();
-        let Write::Patch { operations } = &planned.objects[0].write else {
+        let Write::Patch { operations, .. } = &planned.objects[0].write else {
             panic!("build options patch the Build");
         };
         let patch: json_patch::Patch = serde_json::from_value(json!(operations)).unwrap();
@@ -966,10 +966,10 @@ mod tests {
     /// The `stringData` a key edit of the Secret `name` writes.
     fn string_data<'a>(plan: &'a Plan, name: &str) -> &'a Value {
         match write(plan, "Secret", name).expect("the Secret is written") {
-            Write::Create { body } | Write::MergePatch { body } | Write::Apply { body, .. } => {
+            Write::Create { body } | Write::MergePatch { body, .. } | Write::Apply { body, .. } => {
                 &body["stringData"]
             }
-            Write::Patch { operations } => operations
+            Write::Patch { operations, .. } => operations
                 .iter()
                 .find(|op| op["op"] == "add" && op["path"] == "/stringData")
                 .map(|op| &op["value"])

@@ -435,6 +435,7 @@ impl Planner<'_> {
             owned.made.insert(ObjectName::of("NetworkPolicy", &policy));
             owned.offered.push((resource, policy));
         }
+        self.offer_builds(workload, &mut owned)?;
         let (chosen, stays) = owned.choose(with);
         let at = self.warnings.len();
         let mut objects = Vec::new();
@@ -443,7 +444,11 @@ impl Planner<'_> {
             if self.deletes(kind, object) {
                 continue;
             }
-            self.delete(resource, object, None)?;
+            if kind == "Build" {
+                self.delete_build(object)?;
+            } else {
+                self.delete(resource, object, None)?;
+            }
             objects.push(ObjectName::of(kind, object));
         }
         if !objects.is_empty() {

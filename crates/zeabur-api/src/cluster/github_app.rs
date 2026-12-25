@@ -921,15 +921,11 @@ fn put(
                 json!({"op": "add", "path": "/data", "value": to_json(data)?}),
             ];
             operations.extend(extra);
+            let write = Write::patch(before.metadata.uid.as_deref(), operations);
             let before = (target.kind != "Secret")
                 .then(|| to_json(before))
                 .transpose()?;
-            ClusterWrite::new(
-                target,
-                Write::Patch { operations },
-                before.as_ref(),
-                Some(shown),
-            )
+            ClusterWrite::new(target, write, before.as_ref(), Some(shown))
         }
     })
 }
@@ -1005,7 +1001,8 @@ async fn save(
                 json!({"op": "add", "path": "/stringData", "value": written}),
                 json!({"op": "add", "path": "/metadata/annotations", "value": kept}),
             ];
-            ClusterWrite::new(target, Write::Patch { operations }, None, Some(&shown))
+            let write = Write::patch(before.metadata.uid.as_deref(), operations);
+            ClusterWrite::new(target, write, None, Some(&shown))
         }
     };
     let mut warnings = Vec::new();
