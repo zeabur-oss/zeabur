@@ -429,15 +429,26 @@ spec:
               value: uploads
 ```
 
-刪除儲存貯體或整個物件儲存，就是刪除這些物件：
+### 刪除一個儲存貯體
+
+回收政策是 `Delete` 時，儲存貯體裡的檔案會一起刪除，請先複製要保留的內容：
 
 ```sh
 kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
-kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
-kubectl -n shop delete seaweed files
 ```
 
-先刪儲存貯體，再刪帳號，最後刪 Seaweed，和介面的**刪除物件儲存**順序相同。`Delete` 回收政策的儲存貯體會連同檔案刪除。
+### 刪除整個物件儲存
+
+下面依序刪除儲存貯體、帳號和 Seaweed，和介面的**刪除物件儲存**順序相同。回收政策是 `Delete` 的儲存貯體，裡面的檔案也會一起刪除。還有其他儲存貯體時加進第一個指令，其他金鑰的物件加進第二個指令：
+
+```sh
+(
+  set -euo pipefail
+  kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
+  kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
+  kubectl -n shop delete seaweed files
+)
+```
 
 ## 無法連線或沒有金鑰時
 

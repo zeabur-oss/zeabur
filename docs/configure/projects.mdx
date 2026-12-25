@@ -217,10 +217,17 @@ spec:
               kubernetes.io/metadata.name: shop
 ```
 
-Turn off isolation:
+To turn off isolation, delete every NetworkPolicy that limits incoming connections to all replicas. While one of them is left, only the connections it allows get in. List them first:
 
 ```sh
-kubectl -n demo delete networkpolicy zeabur-project
+kubectl -n demo get networkpolicy \
+  -o custom-columns=NAME:.metadata.name,PODS:.spec.podSelector,TYPES:.spec.policyTypes
+```
+
+The ones to delete show `map[]` under `PODS` and `Ingress` under `TYPES`. In this example, they're the two above:
+
+```sh
+kubectl -n demo delete networkpolicy zeabur-allow-from-shop zeabur-project
 ```
 
 ### Verify the settings

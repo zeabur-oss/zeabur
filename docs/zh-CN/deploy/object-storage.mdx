@@ -429,15 +429,26 @@ spec:
               value: uploads
 ```
 
-删除存储桶或整个对象存储，就是删除这些对象：
+### 删除一个存储桶
+
+回收策略是 `Delete` 时，存储桶中的文件会一起删除，请先复制要保留的内容：
 
 ```sh
 kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
-kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
-kubectl -n shop delete seaweed files
 ```
 
-先删除存储桶，再删除账号，最后删除 Seaweed，与界面的**删除对象存储**顺序相同。使用 `Delete` 回收策略的存储桶会连同文件一起删除。
+### 删除整个对象存储
+
+下面依次删除存储桶、账号和 Seaweed，与界面的**删除对象存储**顺序相同。回收策略是 `Delete` 的存储桶，其中的文件也会一起删除。还有其他存储桶时加到第一条命令，其他密钥的对象加到第二条命令：
+
+```sh
+(
+  set -euo pipefail
+  kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
+  kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
+  kubectl -n shop delete seaweed files
+)
+```
 
 ## 无法连接或没有密钥时
 

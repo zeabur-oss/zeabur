@@ -429,15 +429,26 @@ spec:
               value: uploads
 ```
 
-To delete a bucket or the entire object storage, delete these objects:
+### Delete one bucket
+
+With the `Delete` reclaim policy, this also deletes the files in the bucket. Copy what you want to keep first:
 
 ```sh
 kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
-kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
-kubectl -n shop delete seaweed files
 ```
 
-Delete buckets first, then the account, and finally Seaweed. This is the same order used by **Delete object storage** in the interface. Deleting buckets with the `Delete` reclaim policy also deletes their files.
+### Delete the entire object storage
+
+This deletes the buckets, then the account, and finally Seaweed, in the same order as **Delete object storage** in the interface. Files in buckets with the `Delete` reclaim policy are deleted too. Add your other buckets to the first command, and the objects of your other keys to the second:
+
+```sh
+(
+  set -euo pipefail
+  kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
+  kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
+  kubectl -n shop delete seaweed files
+)
+```
 
 ## If you can't connect or keys are missing
 

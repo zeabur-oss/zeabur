@@ -62,12 +62,16 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 
 **Tailscale**
 
+面板和伺服器上的服務共用 TCP 443，照下面的步驟設定後，服務的公開網域也不再對網際網路開放。
+
 1. 在伺服器安裝 Tailscale 並加入團隊的 tailnet。
 2. 把兩個網域指向伺服器的 Tailscale 位址（`100.` 開頭），或用 split DNS 只在 tailnet 內解析。
 3. 防火牆對網際網路關閉 TCP 443，只允許 `tailscale0` 介面進來。
 4. 成員的電腦也安裝 Tailscale，加入同一個 tailnet。
 
 **Cloudflare Zero Trust**
+
+TCP 443 維持開放，服務的公開網域照常使用。
 
 1. 在伺服器執行 `cloudflared`，建立 Tunnel，把兩個網域轉到 `https://localhost:443`，並開啟 `noTLSVerify`。
 2. 兩個網域的 DNS 紀錄用橘色雲朵（經過 Cloudflare）。
@@ -76,7 +80,6 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 有幾個連線不能關：
 
 - `access.mode: domain` 時，Let's Encrypt 用 HTTP-01 驗證，TCP 80 要對網際網路開放。改用 DNS-01 簽發憑證就可以關掉，見[建立萬用字元網域的簽發者](../configure/domains.mdx#建立萬用字元網域的簽發者)。
-- 服務自己的公開網域照舊對外，不受影響。
 - RKE2 的節點加入用 TCP 9345，和 Kubernetes API 一樣不經過面板，只開給節點。
 
 ## Kubernetes API
