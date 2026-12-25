@@ -126,6 +126,8 @@ JSON 最外层是 `checks` 数组，每一项都有 `name`、`status`、`finding
 
 集群中没有 Zeabur 开源版面板时，`zeaburctl doctor` 会跳过 Zeabur Identity 的检查，因为只有面板需要 Zeabur Identity。只用 `zeaburctl ui` 打开的集群没有面板。doctor 会在你能看到的项目中，查找带有 `app.kubernetes.io/name=zeabur` label 的 Deployment。读不到 Namespace 或某个项目的 Deployment 时，就照常检查。
 
+`setup-rights` 检查安装时使用的管理员权限是否还留着。chart 的 `zeabur-components` Job 用这个权限安装 cert-manager，最后一步会删除自己的 ClusterRoleBinding，交还权限。Job 已不再运行，ClusterRoleBinding 却还在时，这一项是 `warning`，`fix` 会列出删除用的 `kubectl delete clusterrolebinding` 命令。Job 还在运行时，会说明安装尚未完成。无法列出 ClusterRoleBinding 或读取这个 Job 时，这一项是 `skipped`。
+
 kube-apiserver 是否信任 Zeabur Identity 的 issuer，记录在控制平面的 `AuthenticationConfiguration` 文件中，RBAC 无法读取，因此这一项会标记为未检查。要检查的话，到控制平面的主机上读取这个文件。
 
 ## `lint`
