@@ -123,6 +123,46 @@ test("Save opens the review at once while its code loads", async ({ page }) => {
   await expect(panel).toBeVisible()
 })
 
+test("a popup pressed before its code arrives opens when it does, by click and by key", async ({
+  page,
+}) => {
+  // Holds back the popups' code (@zeabur-oss/design-system's popup.tsx) until `release`.
+  const hold = async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.unrouteAll()
+    await page.route(/\/assets\/popup-parts-[^/]*\.js$/, async (route) => {
+      await held
+      await route.continue()
+    })
+    return release
+  }
+  const language = page.getByRole("button", {
+    name: /^Cluster .*, signed in as /,
+  })
+  const english = page.getByRole("menuitem", { name: "English" })
+
+  let release = await hold()
+  await page.goto("/")
+  await expect(language).toHaveAttribute("aria-haspopup", "menu")
+  await expect(language).toHaveAttribute("aria-expanded", "false")
+  await language.click()
+  await expect(english).toBeHidden()
+  release()
+  await expect(english).toBeVisible()
+  await expect(language).toHaveAttribute("aria-expanded", "true")
+  await page.keyboard.press("Escape")
+  await expect(language).toBeFocused()
+
+  release = await hold()
+  await page.reload()
+  await language.focus()
+  await page.keyboard.press("Enter")
+  release()
+  await expect(english).toBeVisible()
+  await page.unrouteAll()
+})
+
 for (const scheme of ["light", "dark"] as const) {
   for (const width of [390, 1440, 1960]) {
     test(`saves the waiting states as screenshots at ${width} px, ${scheme}`, async ({ page }) => {
