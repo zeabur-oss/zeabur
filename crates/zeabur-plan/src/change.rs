@@ -881,6 +881,7 @@ impl Change {
                 let workload = crate::owned::workload_of(resource, name).is_some();
                 ChangeReads {
                     made: *owned && !workload,
+                    builds: *owned && workload,
                     ..none
                 }
             }

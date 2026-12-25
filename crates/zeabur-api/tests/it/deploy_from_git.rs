@@ -290,6 +290,98 @@ mod tests {
     }
 
     /// The build options form's answer is a draft whose changes plan.
+    /// Given `site`, which runs `image`, and Builds of the same repository, when `site` is planned
+    /// to be deleted, then the answer's warnings and what it deletes.
+    async fn deletion_with(image: &str, builds: Vec<Value>, with: Value) -> (Value, Vec<String>) {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let deployment = json!({"metadata": {"name": "site", "namespace": "shop",
+                    "resourceVersion": "3"},
+                "spec": {"selector": {"matchLabels": {"app": "site"}},
+                    "template": {"metadata": {"labels": {"app": "site"}},
+                        "spec": {"containers": [{"name": "site", "image": image}]}}}});
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects
+                .deployments
+                .push(serde_json::from_value(deployment).unwrap());
+            for build in builds {
+                s.dynamic.push(serde_json::from_value(build).unwrap());
+            }
+        });
+        let mut change = json!({"op": "delete", "name": "site", "owned": true,
+            "resource": {"group": "apps", "version": "v1", "resource": "deployments"}});
+        if !with.is_null() {
+            change["with"] = with;
+        }
+        let request = json!({"changes": [change]});
+        let (status, planned) = send(
+            &git_app(&cluster),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&request),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let deleted = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| {
+                let name = |key: &str| o["target"][key].as_str().unwrap().to_owned();
+                format!("{}/{}", name("kind"), name("name"))
+            })
+            .collect();
+        (planned["warnings"].clone(), deleted)
+    }
+
+    /// A `Build` of the repository of `site`, whose newest image has `tag`.
+    fn build_named(name: &str, tag: &str, labels: &Value) -> Value {
+        let mut build = build();
+        build["metadata"] = json!({"name": name, "namespace": "shop", "resourceVersion": "4",
+            "labels": labels});
+        build["status"] =
+            json!({"latestImage": format!("zot.zot.svc:5000/shop/site:{tag}@sha256:abc")});
+        build
+    }
+
+    /// Given two Builds that push to the repository of `site`, one labelled for it and one that
+    /// made another tag, when `site` is deleted, then only its own Build goes, and it is kept when
+    /// the person does not choose it.
+    #[tokio::test]
+    async fn deleting_a_service_offers_its_own_build_only() {
+        let image = "zot.zot.svc:5000/shop/site:pending";
+        let builds = || {
+            vec![
+                build_named("nightly", "n1", &json!({})),
+                build_named("site", "v2", &json!({"zeabur.com/service": "site"})),
+            ]
+        };
+        let (_, deleted) = deletion_with(image, builds(), Value::Null).await;
+        assert_eq!(deleted, ["Deployment/site", "Build/site"]);
+        let (warnings, deleted) = deletion_with(image, builds(), json!([])).await;
+        assert_eq!(deleted, ["Deployment/site"]);
+        assert_eq!(
+            warnings,
+            json!([{"type": "stays", "object": {"kind": "Build", "name": "site"},
+                "reason": "notSelected"}])
+        );
+    }
+
+    /// Given a Build without Zeabur's label whose newest image `site` runs, when `site` is
+    /// deleted, then the review offers the Build and does not choose it.
+    #[tokio::test]
+    async fn a_build_someone_else_made_is_offered_and_not_chosen() {
+        let builds = vec![build_named("web", "v2", &json!({}))];
+        let image = "zot.zot.svc:5000/shop/site:v2";
+        let (warnings, deleted) = deletion_with(image, builds, Value::Null).await;
+        assert_eq!(deleted, ["Deployment/site"]);
+        assert_eq!(
+            warnings,
+            json!([{"type": "stays", "object": {"kind": "Build", "name": "web"},
+                "reason": "notSelected"}])
+        );
+    }
+
     #[tokio::test]
     async fn the_build_options_are_a_draft_that_plans() {
         let cluster = cluster();
