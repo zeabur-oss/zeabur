@@ -1156,12 +1156,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Remove", exact: true }).click()
-  await confirmPlan(
-    page,
-    `Remove ${other} from Zeabur OSS`,
-    "Stop showing as a project",
-    "Nothing in it is deleted.",
-  )
+  await confirmPlan(page, `Remove ${other} from Zeabur OSS`, "Remove", "Services keep running")
   await page.goto("/projects")
   await expect(others.getByRole("link", { name: other })).toBeVisible({ timeout: 15_000 })
 })

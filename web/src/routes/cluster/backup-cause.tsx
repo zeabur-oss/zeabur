@@ -45,12 +45,16 @@ function useDetail(cause: Cause, data: Schemas.ClusterBackups): string {
     notice.state === "told"
       ? t("clusterBackups.cause.told", t("common.list", notice.channels))
       : t(`clusterBackups.cause.${notice.state === "nobody" ? "nobody" : "toldUnknown"}`)
-  return [
-    cause.affected > 0 ? t("clusterBackups.cause.affects", cause.affected) : "",
-    cause.kind === "data" ? t("common.list", cause.projects) : told,
-  ]
-    .filter(Boolean)
-    .join(t("common.sep"))
+  if (cause.kind === "data" && cause.projects.length > 0)
+    return t(
+      "clusterBackups.cause.affectsProjects",
+      cause.affected,
+      t("common.list", cause.projects),
+    )
+  return t("common.sentences", [
+    cause.affected > 0 ? t("clusterBackups.cause.affects", cause.affected) : undefined,
+    cause.kind === "data" ? undefined : told,
+  ])
 }
 
 export function CauseCard({

@@ -35,7 +35,7 @@ test("type a new version and add a registry login, then remove it", async ({ pag
 
   await section.getByRole("button", { name: "Add login" }).click()
   const login = page.getByRole("dialog")
-  await expect(login.getByLabel("Registry", { exact: true })).toHaveValue("ghcr.io")
+  await expect(login.getByLabel("Image registry address", { exact: true })).toHaveValue("ghcr.io")
   await login.getByLabel("Username").fill("tester")
   await login.getByLabel("Password").fill("demo-password")
   await login.getByRole("button", { name: "Add to changes" }).click()

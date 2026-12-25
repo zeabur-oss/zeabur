@@ -239,7 +239,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await expect(form).toContainText("It has no size limit of its own")
   await form.getByRole("radio", { name: /A copy on each of 2 servers/ }).click()
   await expect(form.getByRole("textbox", { name: "Size" })).toBeVisible()
-  await expect(form).toContainText("files already in /uploads are not moved")
+  await expect(form).toContainText("files already in /uploads aren't moved")
   await expect(form).toContainText("they all have to run on one server")
   await expect(form).not.toContainText("ReadWriteOnce")
 

@@ -78,7 +78,9 @@ test("who may not see the components reads whom to ask, without a button", async
     lastCounted: new Date(Date.parse(body.end) - 20 * 60_000).toISOString(),
   }))
   await page.reload()
-  await expect(main).toContainText("memory are not affected. Ask a cluster administrator.")
+  await expect(main).toContainText(
+    "another source and aren't affected. Ask a cluster administrator.",
+  )
   await expect(button).toHaveCount(0)
 
   await page.route("**/services/deployment/web/metrics*", async (route) => {

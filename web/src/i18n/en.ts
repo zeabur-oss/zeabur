@@ -149,7 +149,7 @@ export const en = {
   "problemPage.rule.changed":
     "Zeabur OSS writes a change only onto the version you reviewed. If someone, or a tool such as a deploy tool or an autoscaler, changed the object after that, nothing is written, so no one's change is lost.",
   "problemPage.rule.managed":
-    "Another tool (Helm, Argo CD or Flux) manages this object and puts its own version back at its next sync or upgrade. A change made here would be undone, so Zeabur OSS refuses it.",
+    "Another tool (Helm, Argo CD, or Flux) manages this object and puts its own version back at its next sync or upgrade. A change made here would be undone, so Zeabur OSS refuses it.",
   "problemPage.rule.plan-expired":
     "Zeabur OSS writes the changes exactly as you reviewed them. They expire after a few minutes, so what is applied still matches the cluster.",
   "problemPage.rule.system-namespace":
@@ -481,9 +481,9 @@ export const en = {
     "Replicas already running here, such as a scheduled job, are left alone. New ones start on other servers.",
   "reserve.system": "System parts on this server are affected",
   "reserve.system.now": (node: string) =>
-    `They stop on ${node} at once and can't start there again. Sites whose domain points to this server, metrics or disks can stop working.`,
+    `They stop on ${node} at once and can't start there again. Sites whose domain points to this server, metrics, or disks can stop working.`,
   "reserve.system.later": (node: string) =>
-    `They keep running, but can't start on ${node} again after an update or a restart. Then sites whose domain points to this server, metrics or disks can stop working.`,
+    `They keep running, but can't start on ${node} again after an update or a restart. Then sites whose domain points to this server, metrics, or disks can stop working.`,
   "reserve.system.zeabur": "Zeabur OSS is one of them, so this page may stop responding briefly.",
   "reserve.system.zeaburLater":
     "Zeabur OSS is one of them, so this page may briefly stop responding then.",
@@ -753,7 +753,7 @@ export const en = {
   "projects.create": "Create project",
   "projects.clusterName": "Name in the cluster",
   "projects.clusterNameHint":
-    "Lowercase letters, digits and hyphens. It is used in addresses and kubectl commands, and can't change later.",
+    "Lowercase letters, digits, and hyphens. It is used in addresses and kubectl commands, and can't change later.",
   "projects.clusterNameIs": "Its name in the cluster is",
   "projects.clusterNameFixed": ", which can't change later.",
   "projects.clusterNameChange": "Change",
@@ -842,7 +842,7 @@ export const en = {
   "deletion.dataDeletedOf": (s: string) => `The data of ${s} is deleted too.`,
   "deletion.dataKept": (s: string) => `The data of ${s} stays in the cluster.`,
   "deletion.dataUnknown": (s: string) => `Can't tell whether the data for ${s} will be kept.`,
-  "deletion.config": "Domains, variables and secrets",
+  "deletion.config": "Domains, variables, and secrets",
   "deletion.configHint": "You won't be able to reach the project through these domains.",
   "deletion.backUpFirst": "Back up first",
   "deletion.backUpVolume": (claim: string) => `Back up ${claim} now`,
@@ -1224,7 +1224,7 @@ export const en = {
   "failure.changes": "Changes before this started",
   "failure.checks": "What was checked",
   "failure.topic.logs": "Logs",
-  "failure.topic.config": "Image, variables and secrets",
+  "failure.topic.config": "Image, variables, and secrets",
   "failure.topic.memory": "Memory",
   "failure.topic.node": "Server",
   "failure.topic.history": "Earlier logs",
@@ -1256,14 +1256,15 @@ export const en = {
   "recent.noDeployments": (range: string) => `No deployments in the last ${range}`,
   "recent.noReleases": "The cluster has no record of this service's deployments",
   "recent.noSamples": (range: string) => `No measurements in the last ${range}`,
-  "recent.samplesSince": (time: string) => `Restarts, memory and CPU are recorded from ${time} on.`,
+  "recent.samplesSince": (time: string) =>
+    `Restarts, memory, and CPU are recorded from ${time} on.`,
   "recent.inAll": (n: number) => `${plural(n, "restart", "restarts")} in all`,
   "recent.oomTimes": (n: number) => `${n} out of memory`,
   "recent.latest": "Latest values",
   "recent.now": "Now",
   "recent.laneLabel": (what: string, range: string, value: string) =>
     `${what} over the last ${range}, now ${value}`,
-  "recent.storeFailed": "Couldn't read the history of restarts, memory and CPU.",
+  "recent.storeFailed": "Couldn't read the history of restarts, memory, and CPU.",
   "recent.lastStopOnly": "Only the last restart of each container is known.",
   "recent.nothing": "No deployments or restarts yet",
   "recent.wentBack":
@@ -1406,7 +1407,7 @@ export const en = {
   "resources.limits": "Maximum",
   "connections.title": "Related services",
   "connections.to": "Connects to",
-  "connections.from": "Connections from",
+  "connections.from": "Used by",
   "connections.variables": "View variables",
   "connections.variablesOf": (service: string) => `View variables for ${service}`,
 
@@ -1564,7 +1565,7 @@ export const en = {
   "clusterTools.about":
     "This terminal includes kubectl and helm and acts as you across the cluster. kubectl starts in the default namespace. The terminal runs in a temporary container that gets deleted when you're done.",
   "clusterTools.tab": "cluster",
-  "storeFence.title": "Let only the store's own components, Zeabur OSS and Zeabur Proxy connect",
+  "storeFence.title": "Let only the store's own components, Zeabur OSS, and Zeabur Proxy connect",
   "storeFence.what": "Planning connection rules for the store (NetworkPolicy)",
   "storeFence.lead":
     "After you apply the change, project replicas can't reach the store. Only the store's own components, Zeabur OSS, and Zeabur Proxy can still connect. When you use zeaburctl ui or Zeabur Desktop on your computer, they read the store through the Kubernetes API server (kube-apiserver). You can see history only when the store and kube-apiserver run on the same server.",
@@ -1874,7 +1875,7 @@ export const en = {
     `This device is in ${zone}. kubectl and most logs use UTC.`,
   "settings.terminal": "Connect from a terminal",
   "settings.terminalLead":
-    "A kubeconfig that signs in with Zeabur Identity lets you run kubectl, zeaburctl ui and zeaburctl up as yourself. To have a coding agent such as Claude Code or Codex write it, copy this prompt into the agent:",
+    "A kubeconfig that signs in with Zeabur Identity lets you run kubectl, zeaburctl ui, and zeaburctl up as yourself. To have a coding agent such as Claude Code or Codex write it, copy this prompt into the agent:",
   "settings.terminalPrompt": (origin: string, page: string, apiServer?: string) =>
     `Write a kubeconfig that signs me in to my Zeabur OSS cluster with my own account by following the section "Sign in with kubectl" of ${page}.\nZeabur OSS is at ${origin}.${apiServer ? `\nThe Kubernetes API is at ${apiServer}.` : ""}\nFind the CA certificate, the API address, and the issuer as the page says. If you read them with an admin kubeconfig or on the server, copy only these values into the new kubeconfig, never the admin credentials.\nThen run kubectl auth whoami with the new kubeconfig. If it asks me to sign in in my browser, wait until I do, then show me the command output.`,
   "settings.terminalApiServer": "The Kubernetes API address your administrator set:",
@@ -2129,7 +2130,7 @@ export const en = {
   "components.chart.check.fieldConflict":
     "Find the tool that sets these fields in the logs, remove them there, then install again.",
   "components.chart.check.timeout":
-    "Check that the servers have enough CPU, memory and disk space, then install again.",
+    "Check that the servers have enough CPU, memory, and disk space, then install again.",
   "components.chart.check.chartNotFound":
     "Check that the servers can reach the Helm chart's repository, then install again.",
   "components.chart.check.gone": "Install again to see why it fails.",
@@ -2200,9 +2201,9 @@ export const en = {
   "access.ask": (ns: string) =>
     `Ask a cluster administrator for permission to patch the namespace ${ns}.`,
   "access.askManage": (ns: string) =>
-    `Ask a cluster administrator for permission to patch the namespace ${ns} and to zeabur-manage it. Without zeabur-manage, the Zeabur OSS admission policy lets a patch change only the project's name, description and icon.`,
+    `Ask a cluster administrator for permission to patch the namespace ${ns} and to zeabur-manage it. Without zeabur-manage, the Zeabur OSS admission policy lets a patch change only the project's name, description, and icon.`,
   "access.detailsOnly":
-    "With this permission you can change the project's name, description and icon. The Zeabur OSS admission policy keeps the namespace's labels as they are.",
+    "With this permission you can change the project's name, description, and icon. The Zeabur OSS admission policy keeps the namespace's labels as they are.",
   "access.alsoLabels":
     "This permission also lets you change the namespace's other labels, including its Pod Security levels (pod-security.kubernetes.io/*). Kubernetes can't limit it to one label.",
   "access.role": "A ClusterRole limited to this namespace with resourceNames:",
@@ -2224,9 +2225,9 @@ export const en = {
   "apiTokens.name": "Name",
   "apiTokens.column.expiry": "Expiry",
   "apiTokens.nameHint":
-    "Say what uses it, such as github-actions. Use lower-case letters, digits and hyphens.",
+    "Say what uses it, such as github-actions. Use lowercase letters, digits, and hyphens.",
   "apiTokens.nameProblem":
-    "Use lower-case letters, digits and hyphens, up to 63 characters. Start and end with a letter or digit.",
+    "Use lowercase letters, digits, and hyphens, up to 63 characters. Start and end with a letter or digit.",
   "apiTokens.projectsHint":
     "Choose what this token can do in each project. For work across the cluster, use an admin's own kubeconfig.",
   "apiTokens.noneChosen": "No project chosen: this token can't use any project.",
@@ -2371,7 +2372,7 @@ export const en = {
   "projectSettings.removeHint": "Services keep running. They just stop showing here.",
   "projectSettings.removeAction": "Remove",
   "projectSettings.delete": "Delete project",
-  "projectSettings.deleteHint": "Deletes every service, disk and setting for good.",
+  "projectSettings.deleteHint": "Deletes every service, disk, and setting for good.",
   "pauseAll.stops": (n: number) => `${plural(n, "service", "services")} will stop.`,
   "pauseAll.stopsDomains": (n: number) =>
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
@@ -2411,7 +2412,7 @@ export const en = {
   "objects.count": (n: number) => plural(n, "object", "objects"),
   "objects.other.title": "Other resources",
   "objects.other.description":
-    "Objects that belong to no service, database or disk, with the columns kubectl get shows.",
+    "Objects that belong to no service, database, or disk, with the columns kubectl get shows.",
   "objects.other.state": "State",
   "objects.none": "This project has no objects.",
   "objects.noMatch": (query: string) => `No objects match “${query}”.`,
@@ -2441,7 +2442,7 @@ export const en = {
   "create.empty": "Write the objects as YAML, or insert an example.",
   "create.inOrder": "In the order written",
   "create.inOrderHint":
-    "The review shows the order they are created in: config files, secrets, disks and service accounts first, then Services, then workloads, then the rest.",
+    "The review shows the order they are created in: config files, secrets, disks, and service accounts first, then Services, then workloads, then the rest.",
   "create.docLine": (document: number, line: number) => `Document ${document}, line ${line}`,
   "create.docLineField": (document: number, line: number, field: string) =>
     `Document ${document}, line ${line}, ${field}`,
@@ -2609,7 +2610,7 @@ export const en = {
     `${names} ${n === 1 ? "stops" : "stop"}: nothing serves ${n === 1 ? "it" : "them"} until scaled up again.`,
   "risk.deletesKeys": "A deleted value can't be restored here.",
   "risk.rollback":
-    "Changes to the image, variables, resources and other settings made after that revision are undone.",
+    "Changes to the image, variables, resources, and other settings made after that revision are undone.",
   "risk.storage":
     "A disk can't shrink once it grows, and changing its mount path replaces the replicas.",
   "risk.removesDomain": "Requests to a removed domain no longer reach this project.",
@@ -2752,7 +2753,7 @@ export const en = {
   "confirm.alsoAffects": (names: string) => `Also affects ${names}.`,
   "confirm.addDomain": (host: string, service: string) => `Serve ${service} at ${host}.`,
   "confirm.port": (service: string, from: number, to: number) =>
-    `${service} moves from port ${from} to ${to}: its container port, health checks and PORT change, and its private addresses send traffic to ${to}.`,
+    `${service} moves from port ${from} to ${to}: its container port, health checks, and PORT change, and its private addresses send traffic to ${to}.`,
   "confirm.image": (service: string, from: string, to: string) =>
     `The image of ${service} changes from ${from} to ${to}.`,
   "confirm.imageTo": (service: string, to: string) => `The image of ${service} changes to ${to}.`,
@@ -2782,7 +2783,7 @@ export const en = {
   "confirm.renameDomain": (from: string) => `Links to ${from} stop working.`,
   "confirm.removeDomain": (host: string) => `Requests to ${host} no longer reach this project.`,
   "confirm.rollback": (revision: number) =>
-    `Changes to the image, variables, resources and other settings made after revision ${revision} are undone.`,
+    `Changes to the image, variables, resources, and other settings made after revision ${revision} are undone.`,
   "confirm.notRolledBack": "A rollback leaves config file and secret contents as they are.",
   "confirm.noShrink": "A disk can't shrink after it grows.",
   "confirm.addVolume": (size: string, service: string) => `${service} gets a new ${size} disk.`,
@@ -2870,7 +2871,7 @@ export const en = {
     `Only ${list} can open the domains of Ingress ${route}. Any other address gets 403 Forbidden.`,
   "confirm.ipAllowOff": (route: string) => `Anyone can open the domains of Ingress ${route} again.`,
   "confirm.egressLimit": (name: string, list: string) =>
-    `${name} can connect only to ${list}, this project and DNS.`,
+    `${name} can connect only to ${list}, this project, and DNS.`,
   "confirm.egressLimitNone": (name: string) => `${name} can connect only to this project and DNS.`,
   "confirm.egressLimitOff": (name: string) => `${name} can connect anywhere again.`,
   "confirm.maintenance": (host: string) =>
@@ -3100,8 +3101,8 @@ export const en = {
   "vars.secretExists": "A secret with this name already exists. Choose it above.",
   "vars.keyTaken": "Another variable or change already uses this key. Choose another key.",
   "vars.badSecretName":
-    "Use lowercase letters, digits, hyphens and dots, and start and end with a letter or digit.",
-  "vars.badKey": "Use letters, digits, hyphens, underscores and dots.",
+    "Use lowercase letters, digits, hyphens, and dots, and start and end with a letter or digit.",
+  "vars.badKey": "Use letters, digits, hyphens, underscores, and dots.",
   "vars.overriddenByEnv": "Not used: a variable set on the service has this name.",
   "vars.overriddenBy": (source: string) => `Not used: ${source}, read later, has this name.`,
   "vars.dotenv": "Variables as .env",
@@ -3122,7 +3123,7 @@ export const en = {
   "vars.done": "Done",
   "vars.keyNamed": (key: string) => `Key ${key}`,
   "vars.editNamed": (name: string) => `Edit ${name}`,
-  "vars.elsewhere": "From config files, secrets and the system",
+  "vars.elsewhere": "From config files, secrets, and the system",
   "vars.dotenvMulti":
     "This service has several containers, so its variables are edited in the list.",
   "vars.moveNamed": (name: string) => `Move ${name} to a secret`,
@@ -3131,7 +3132,7 @@ export const en = {
   "vars.problem.empty": "Enter a name.",
   "vars.problem.invalid": "Use letters, digits, _, - and ., not starting with a digit.",
   "vars.problem.duplicate": "Another variable has this name.",
-  "vars.problem.taken": "A config file, secret or Kubernetes already sets this name.",
+  "vars.problem.taken": "A config file, secret, or Kubernetes already sets this name.",
   "vars.editThere": "Change it where it is kept",
   "vars.inSecret": (secret: string, key: string) => `${key} in secret ${secret}`,
   "vars.fromDatabase": (database: string) => `From database ${database}`,
@@ -3317,7 +3318,7 @@ export const en = {
   "alerts.output": "Falco's message",
   "alerts.recent": "Up to 100 recent alerts per project; when full, Falco drops the oldest first.",
   "alerts.recentNodes": "Up to 100 recent server alerts; when full, Falco drops the oldest first.",
-  "alerts.seeing": "Seeing runtime alerts",
+  "alerts.seeing": "Viewing runtime alerts",
   "alerts.filter": "Filter alerts",
   "dataBackups.list": "Databases and disks",
   "dataBackups.restorableTo": "Can be restored to",
@@ -3343,10 +3344,10 @@ export const en = {
   "dataBackups.wholeNone": "If the project is deleted by mistake, it can't be restored.",
   "dataBackups.canRestoreTo": (time: string) => `Can be restored to ${time}`,
   "dataBackups.wholeFailed": "The last backup didn't fully succeed.",
-  "dataBackups.holds": "Includes services, settings and domains.",
-  "dataBackups.holdsDisks": "Includes services, settings, domains and the files on disks.",
+  "dataBackups.holds": "Includes services, settings, and domains.",
+  "dataBackups.holdsDisks": "Includes services, settings, domains, and the files on disks.",
   "dataBackups.holdsBut": (names: string) =>
-    `Includes services, settings and domains, but not the files of ${names}.`,
+    `Includes services, settings, and domains, but not the files of ${names}.`,
   "dataBackups.databasesApart": "Restore databases on their own rows.",
   "dataBackups.restoreProject": "Restore project",
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
@@ -3430,7 +3431,7 @@ export const en = {
   "volumeRestore.sameAs": (size: string, storageClass: string) =>
     `Same size and storage class as the original: ${size}, ${storageClass}.`,
   "volumeRestore.badName":
-    "Use 1 to 63 lowercase letters, digits or hyphens. Start and end with a letter or digit, and don't reuse the original disk's name.",
+    "Use 1 to 63 lowercase letters, digits, or hyphens. Start and end with a letter or digit, and don't reuse the original disk's name.",
   // Cluster → Backups (Velero)
   "cluster.backups": "Backups",
   "clusterBackups.what": "the cluster's backups",
@@ -3470,7 +3471,7 @@ export const en = {
   "clusterBackups.cancel": "Cancel",
   "clusterBackups.bucket": "Bucket",
   "clusterBackups.endpoint": "Endpoint",
-  "clusterBackups.endpointHint": "Leave empty for AWS S3. For R2, B2 or MinIO, their S3 address.",
+  "clusterBackups.endpointHint": "Leave empty for AWS S3. For R2, B2, or MinIO, their S3 address.",
   "clusterBackups.awsS3": "AWS S3",
   "clusterBackups.folder": "Folder",
   "clusterBackups.folderHint": "Optional. Keeps these backups apart from other files.",
@@ -3508,7 +3509,7 @@ export const en = {
   "clusterBackups.checked": "checked",
   "clusterBackups.inside":
     "This endpoint looks like storage inside this cluster. If the cluster is lost, its backups go with it.",
-  "clusterBackups.problem.bucket": "3 to 63 lowercase letters, digits, dots and hyphens.",
+  "clusterBackups.problem.bucket": "3 to 63 lowercase letters, digits, dots, and hyphens.",
   "clusterBackups.problem.endpoint": "An http:// or https:// address.",
   "clusterBackups.problem.prefix": 'No spaces or "..".',
   "clusterBackups.problem.keys": "Both keys are needed.",
@@ -3547,7 +3548,7 @@ export const en = {
   "clusterBackups.errors": (n: number) => plural(n, "error", "errors"),
   "clusterBackups.warnings": (n: number) => plural(n, "warning", "warnings"),
   "clusterBackups.failure.locationUnavailable":
-    "Velero couldn't reach the backup location. Check the bucket, endpoint and keys.",
+    "Velero couldn't reach the backup location. Check the bucket, endpoint, and keys.",
   "clusterBackups.failure.invalid": "Velero refused the backup's settings.",
   "clusterBackups.failure.itemsFailed":
     "Some objects or files on disks weren't copied. The rest is saved. Velero's logs for this backup name each one.",
@@ -3604,7 +3605,7 @@ export const en = {
   "clusterBackups.rewrite.note": (source: string, into: string) =>
     `Values that name ${source}.svc will name ${into}.svc.`,
   "clusterBackups.rewrite.none": (source: string) =>
-    `No variable, config file or secret in the new project names ${source}.`,
+    `No variable, config file, or secret in the new project names ${source}.`,
   "clusterBackups.thing.Restore": (name: string) => `restore ${name}, which starts now`,
   "clusterBackups.plan.location": "Set where backups go",
   "clusterBackups.plan.schedule": "Set the backup schedule",
@@ -3644,10 +3645,12 @@ export const en = {
   "clusterBackups.cause.running": "Backing up",
   "clusterBackups.cause.ok": "Backups are running as planned",
   "clusterBackups.cause.next": (at: string) => `Next backup ${at}`,
-  "clusterBackups.cause.affects": (n: number) => `Affects ${plural(n, "project", "projects")}`,
-  "clusterBackups.cause.told": (channels: string) => `A notice goes to ${channels}`,
-  "clusterBackups.cause.nobody": "Nobody is told",
-  "clusterBackups.cause.toldUnknown": "Can't tell whether anyone is told",
+  "clusterBackups.cause.affects": (n: number) => `Affects ${plural(n, "project", "projects")}.`,
+  "clusterBackups.cause.affectsProjects": (n: number, names: string) =>
+    `Affects ${plural(n, "project", "projects")}: ${names}.`,
+  "clusterBackups.cause.told": (channels: string) => `A notice goes to ${channels}.`,
+  "clusterBackups.cause.nobody": "Nobody is notified.",
+  "clusterBackups.cause.toldUnknown": "Can't tell whether anyone is notified.",
   "clusterBackups.step.updateKeys": "Update the keys",
   "clusterBackups.step.checkLocation": "Check the location",
   "clusterBackups.step.addLocation": "Set a location",
@@ -3681,7 +3684,7 @@ export const en = {
   "clusterBackups.form.create": (into: string, source: string) =>
     `Make the new project ${into}; ${source} keeps running`,
   "clusterBackups.form.recreate": (source: string) => `Make ${source} again under its own name`,
-  "clusterBackups.form.copy": "Restore its services, settings and the files on its disks",
+  "clusterBackups.form.copy": "Restore its services, settings, and the files on its disks",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
   "clusterBackups.form.domains":
@@ -3751,10 +3754,10 @@ export const en = {
   "clusterBackups.project.noVelero": "The cluster has no backups set up.",
   "clusterBackups.project.open": "Open cluster backups",
   "notify.title": "Notifications",
-  "notify.what": "Seeing the notification channels",
+  "notify.what": "Viewing the notification channels",
   "notify.notInstalled": "Notifications need alerting",
   "notify.notInstalledBody":
-    "Alerts come from the metrics component (VictoriaMetrics), which watches builds, rollouts, crashes, databases, backups, disks and certificates. Install it from Components, then come back here to add a channel.",
+    "Alerts come from the metrics component (VictoriaMetrics), which watches builds, rollouts, crashes, databases, backups, disks, and certificates. Install it from Components, then come back here to add a channel.",
   "notify.install": "Install metrics",
   "notify.rules.missing":
     "Zeabur OSS alert rules aren't installed, so channels receive only alerts from other rules.",
@@ -3776,8 +3779,8 @@ export const en = {
   "notify.noEvents": "Choose at least one",
   "notify.name": "Name",
   "notify.nameHint": (max: number) =>
-    `Use up to ${max} lowercase letters, digits or hyphens in total, starting with a letter.`,
-  "notify.nameProblem": "Use lower-case letters, digits and hyphens, starting with a letter.",
+    `Use up to ${max} lowercase letters, digits, or hyphens in total, starting with a letter.`,
+  "notify.nameProblem": "Use lowercase letters, digits, and hyphens, starting with a letter.",
   "notify.sendTo": "Send to",
   "notify.optional": (label: string) => `${label} (optional)`,
   "notify.chatIdProblem": "Enter a nonzero integer, such as -1001234567.",
@@ -3909,7 +3912,7 @@ export const en = {
   "add.problem.image.empty": "Enter the image to run.",
   "add.problem.image.invalid": "An image reference, like ghcr.io/acme/web:1.4.",
   "add.problem.name.empty": "Enter a name.",
-  "add.problem.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
+  "add.problem.name.invalid": "Lowercase letters, digits, and hyphens, starting with a letter.",
   "add.problem.name.long": "At most 40 characters.",
   "add.problem.name.taken": "Something in this project already has this name.",
   "add.problem.port.missing":
@@ -3937,14 +3940,14 @@ export const en = {
   "add.registryServer": "Image registry address",
   "add.registryUser": "Username",
   "add.registryPassword": "Password",
-  "add.problem.registry": "Enter the image registry address, username and password.",
+  "add.problem.registry": "Enter the image registry address, username, and password.",
   "add.noSecrets":
     "You don't have permission to create secrets in this project, so environment variables go directly in the Deployment and private image registries aren't available.",
   "add.noVolume": "You don't have permission to add disks in this project.",
   "add.fullYaml": "Full YAML",
   "add.patchHint":
     "Edit the generated operations in order. Keep name tests before list edits. Remove an override to use the template default.",
-  "add.patchError": "Check the patch paths, operation order and tests.",
+  "add.patchError": "Check the patch paths, operation order, and tests.",
   "add.pinValue": "Pin current value",
   "add.followTemplate": "Restore template default",
   "add.exportDocs": "Export the YAML and apply it yourself",
@@ -3980,7 +3983,7 @@ export const en = {
   "add.configureService": (name: string) => `Configure ${name}`,
   "add.serviceChanged": "The service list changed. Cancel and choose a service again.",
   "add.identityError":
-    "Keep the object’s API version, kind, name, namespace and template metadata.",
+    "Keep the object’s API version, kind, name, namespace, and template metadata.",
   "add.previousYaml": "Your previous YAML",
   "add.needsReview": "Resolve the conflicting changes",
   "add.changedObject":
@@ -4118,7 +4121,7 @@ export const en = {
   "add.composeFinding.sharedVolume": (volume: string) =>
     `Services share the volume ${volume} in Compose, but each gets its own disk after import.`,
   "add.composeFinding.renamed": (from: string, to: string) =>
-    `${from} is renamed ${to}, because names can only use lowercase letters, digits and hyphens. Services that reach it as ${from} need the new name.`,
+    `${from} is renamed ${to}, because names can only use lowercase letters, digits, and hyphens. Services that reach it as ${from} need the new name.`,
   "add.composeFinding.unreadable": (field: string) =>
     `${field} is left out: couldn't read its value to tell what permissions the service asks for.`,
   "add.field.repository": "Repository",
@@ -4281,7 +4284,7 @@ export const en = {
   "db.sizeDetail": (cpu: string, memory: string, limit: string) =>
     `Each replica reserves ${cpu} and ${memory} of memory, and may use up to ${limit}.`,
   "db.name.empty": "Give it a name.",
-  "db.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
+  "db.name.invalid": "Lowercase letters, digits, and hyphens, starting with a letter.",
   "db.name.long": "At most 30 characters.",
   "db.name.taken": "A database of this name exists.",
   "db.updateSingle":
@@ -4291,7 +4294,7 @@ export const en = {
   "db.automaticUpdatesOff":
     "Patch releases no longer install on their own. When one is available, update here.",
   "db.automaticUpdatesHint": (single: boolean) =>
-    `Checks for a patch release every day and installs it, ${single ? "with a short interruption" : "replacing one replica at a time"}. Each check sends Percona the database's ID, the Kubernetes version, the platform, the number of replicas and which features are on.`,
+    `Checks for a patch release every day and installs it, ${single ? "with a short interruption" : "replacing one replica at a time"}. Each check sends Percona the database's ID, the Kubernetes version, the platform, the number of replicas, and which features are on.`,
   "db.noRedundancy": (backedUp: boolean) =>
     `With one replica, nothing takes over if it fails, and its data is on one disk.${backedUp ? "" : " Set up backups."}`,
   "db.replicaSetHint": "With three replicas, a replica set keeps running when one fails.",
@@ -4366,7 +4369,7 @@ export const en = {
   "connect.noTargets": "No service in this project that you may change.",
   "connect.already": "Connected",
   "connect.variable": "Variable name",
-  "connect.badName": "Letters, digits and _, not starting with a digit.",
+  "connect.badName": "Letters, digits, and _, not starting with a digit.",
   "connect.extras": (names: string) => `Also add ${names}`,
   "connect.adds": "Variables added",
   "connect.note.postgresql": (secret: string) =>
@@ -4398,7 +4401,7 @@ export const en = {
   "s3.new": "Create object storage",
   "s3.planCreate": (name: string) => `Create object storage ${name}`,
   "s3.name.empty": "Give it a name.",
-  "s3.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
+  "s3.name.invalid": "Lowercase letters, digits, and hyphens, starting with a letter.",
   "s3.name.long": "At most 30 characters.",
   "s3.name.taken": "Object storage of this name exists.",
   "s3.field.storage": "Storage",
@@ -4407,10 +4410,10 @@ export const en = {
     `Expand the disk for ${name} from ${from} to ${to}. The operator expands it in place, and the files stay on the disk.`,
   "s3.field.bucket": "Bucket",
   "s3.bucketHint": "Optional. Add more later.",
-  "s3.bucketRule": "3 to 63 lowercase letters, digits, dots and hyphens.",
+  "s3.bucketRule": "3 to 63 lowercase letters, digits, dots, and hyphens.",
   "s3.bucket.empty": "Give it a name.",
   "s3.bucket.invalid":
-    "3 to 63 lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit.",
+    "3 to 63 lowercase letters, digits, dots, and hyphens, starting and ending with a letter or digit.",
   "s3.bucket.taken": "This store already has a bucket of this name.",
   "s3.updateRestarts":
     "The update restarts each part. You can't access your files during the restart.",
@@ -4468,14 +4471,14 @@ export const en = {
   "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,
   "s3.field.keyName": "Name",
   "s3.keyNameHint": (store: string) =>
-    `Lowercase letters, digits and hyphens. The key is named ${store}-<name>.`,
+    `Lowercase letters, digits, and hyphens. The key is named ${store}-<name>.`,
   "s3.keyBuckets": "Buckets it can use",
   "s3.keyAccessHint":
     "Read only lists and downloads files. Read and write also uploads and deletes them.",
   "s3.keyNoBucketsYet": "This store has no buckets yet. Create a bucket first.",
   "s3.key.empty": "Give it a name.",
   "s3.key.invalid":
-    "Use lowercase letters, digits and hyphens, and start and end with a letter or digit. The store's name, a hyphen and the key name can take up to 63 characters together.",
+    "Use lowercase letters, digits, and hyphens, and start and end with a letter or digit. The store's name, a hyphen, and the key name can take up to 63 characters together.",
   "s3.key.reserved":
     "The name app is reserved for the key created for services. Pick another name.",
   "s3.key.taken": "This store already has a key of this name.",
@@ -4704,7 +4707,7 @@ export const en = {
     `In your browser's time zone, ${zone}. That is ${utc}.${clocksChange ? " When daylight saving time starts or ends, backups run an hour later or earlier." : ""}`,
   "db.backup.keep": "Keep, in days",
   "db.backup.problem.endpoint": "An http:// or https:// address.",
-  "db.backup.problem.bucket": "A bucket name: lowercase letters, digits, dots and hyphens.",
+  "db.backup.problem.bucket": "A bucket name: lowercase letters, digits, dots, and hyphens.",
   "db.backup.problem.keys": "Both keys are needed.",
   "db.backup.problem.keep": "From 1 to 365 days.",
   "db.backup.plan": (name: string) => `Back up ${name}`,
@@ -4852,7 +4855,7 @@ export const en = {
   "usage.chooseStore": "Choose another store",
   "usage.needsStoreHint": (service: string) =>
     `The search was for ${service}. Any Prometheus-compatible store works, such as Prometheus or VictoriaMetrics. Choose its Kubernetes Service in Settings.`,
-  "usage.whatHistory": "Seeing usage history",
+  "usage.whatHistory": "Viewing usage history",
   "usage.proxyHint":
     "Zeabur OSS reads the metrics store through the Kubernetes API using your identity. Anyone allowed to do that can read every project's metrics, so usually only administrators have that permission.",
   "usage.memberHint":
@@ -4883,7 +4886,7 @@ export const en = {
   "usage.p50": "Half within",
   "usage.requestsSource":
     "Requests are from Traefik's access log: only those through a domain, about 2 minutes late",
-  "usage.needsRequestMetrics": "Requests, error rate and response time need Request metrics.",
+  "usage.needsRequestMetrics": "Requests, error rate, and response time need Request metrics.",
   "usage.needsRequestMetricsWhat":
     "Counting starts once it is installed. Earlier requests aren't added.",
   "usage.installRequestMetrics": "Install Request metrics",
@@ -4965,7 +4968,7 @@ export const en = {
   "clusterSettings.address.foundNow": (list: string) => `${list} now`,
   "clusterSettings.address.useFoundHint": "Uses the address the cluster reports",
   "clusterSettings.address.useOwn": "Set it by hand",
-  "clusterSettings.address.useOwnHint": "When a CDN, a load balancer or a router is in front",
+  "clusterSettings.address.useOwnHint": "When a CDN, a load balancer, or a router is in front",
   "clusterSettings.address.field": "IP address or domain",
   "clusterSettings.address.fieldHint": "The record type on the right follows the address",
   "clusterSettings.address.value": (n: number) => `Address ${n}`,
@@ -5186,7 +5189,7 @@ export const en = {
   "invite.title": "Invite a member",
   "invite.username": "Username",
   "invite.usernameHint": "Lower-case letters, digits, - and . only. It can't be changed later.",
-  "invite.invalid": "Use lower-case letters, digits, - and . only, at most 63 characters.",
+  "invite.invalid": "Use lowercase letters, digits, - and . only, at most 63 characters.",
   "invite.taken": (user: string) => `${user} is already a member.`,
   "invite.displayName": "Display name",
   "invite.optional": "(optional)",
@@ -5241,7 +5244,7 @@ export const en = {
     `${name} can no longer change ${projects}.`,
   "roles.openTerminals": "Open terminal sessions keep working until they end.",
   "roles.becomesAdmin": (name: string) =>
-    `${name} becomes an admin account with full control of the cluster, including all projects, servers and members. After that, ${name} can't sign in using only a password, GitHub or Google.`,
+    `${name} becomes an admin account with full control of the cluster, including all projects, servers, and members. After that, ${name} can't sign in using only a password, GitHub or Google.`,
   "reset.title": (name: string) => `Reset sign-in for ${name}?`,
   "reset.consequence": (name: string, parts: string) =>
     `${name} loses ${parts} now. Until someone opens the new link, nobody can sign in as ${name}.`,
@@ -5254,7 +5257,7 @@ export const en = {
   "reset.tokens": "A device that is signed in now can keep working for up to 10 minutes.",
   "remove.title": (name: string) => `Remove ${name}?`,
   "remove.consequence": (name: string) =>
-    `${name} can no longer sign in: their passkeys, linked accounts, password, sessions and setup links are removed.`,
+    `${name} can no longer sign in: their passkeys, linked accounts, password, sessions, and setup links are removed.`,
   "remove.stays": "Their projects and services stay.",
   "remove.bindings": (user: string) =>
     `Projects and services stay. Role bindings for ${user} that other tools or people made also stay.`,
@@ -5428,9 +5431,9 @@ export const en = {
   "origin.unknown": "Other problems",
   "origin.code.hint": "The app's own code or command stops it; its logs say why.",
   "origin.configuration.hint":
-    "A setting of this service causes it: a variable, a limit, a check or an address.",
+    "A setting of this service causes it: a variable, a limit, a check, or an address.",
   "origin.cluster.hint":
-    "The problem comes from the service's cluster: its servers, quotas or available resources.",
+    "The problem comes from the service's cluster: its servers, quotas, or available resources.",
   "origin.upstream.hint": "Something outside the cluster causes it, such as an image registry.",
   "origin.unknown.hint": "The causes are unknown. Each row shows what the cluster reported.",
   "fixer.clusterAdmin": "Ask a cluster administrator.",
@@ -5572,7 +5575,7 @@ export const en = {
   "part.storage": "Storage",
   "part.display-name": "Display name",
   "form.nameHint":
-    "Changes only the name shown here. Domains, addresses and the Kubernetes name stay the same, and nothing restarts.",
+    "Changes only the name shown here. Domains, addresses, and the Kubernetes name stay the same, and nothing restarts.",
   "confirm.serviceName": (name: string, title: string) =>
     `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
   "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,
@@ -5760,7 +5763,7 @@ export const en = {
   "tasks.add": "Add scheduled task",
   "tasks.paused": "Paused",
   "tasks.badName": (max: number) =>
-    `Use up to ${max} characters: lowercase English letters, digits and hyphens, starting and ending with a letter or digit.`,
+    `Use up to ${max} characters: lowercase English letters, digits, and hyphens, starting and ending with a letter or digit.`,
   "tasks.needCommand": "Enter the command to run.",
   "tasks.needSchedule": "Enter when it runs.",
   "tasks.badKeep": "Enter a whole number from 0 to 100.",
@@ -5768,7 +5771,7 @@ export const en = {
     `Add scheduled task ${name} from ${service}`,
   "tasks.addTitle": (service: string) => `Add a scheduled task to ${service}`,
   "tasks.addHint": (service: string) =>
-    `The task copies the image, variables and disks of ${service} when you create it, and every run uses that copy. If the image of ${service} changes later, the task keeps the old one.`,
+    `The task copies the image, variables, and disks of ${service} when you create it, and every run uses that copy. If the image of ${service} changes later, the task keeps the old one.`,
   "tasks.command": "Command",
   "tasks.commandHint": "Runs in a shell, from the image's working folder.",
   "tasks.schedule": "Schedule",
@@ -6039,7 +6042,7 @@ export const en = {
   "addr.nodePortOnly": (port: number) => `Node port ${port}`,
   "addr.nodeHint":
     "Node ports are from 30000 to 32767 by default. To connect through a server, its firewall must allow the port.",
-  "ip.out.only": (list: string) => `Only ${list}, this project and DNS`,
+  "ip.out.only": (list: string) => `Only ${list}, this project, and DNS`,
   "ip.out.none": "Only this project and DNS",
   "ip.edit": "Edit",
   "ip.editOut": (name: string) => `Edit where ${name} can connect`,
@@ -6582,7 +6585,7 @@ export const en = {
   "sentence.files.readOnly.fix": () => "Change the mount in Settings to write here.",
   "sentence.files.mountPoint": (p: P) => `${p.path} is or holds a mount point.`,
   "sentence.files.mountPoint.fix": () =>
-    "A mount point can't be moved, copied, renamed or deleted. Work with the files inside it.",
+    "A mount point can't be moved, copied, renamed, or deleted. Work with the files inside it.",
   "sentence.files.noTools": (p: P) => `Container ${p.container} has no ${p.command}.`,
   "sentence.files.noTools.fix": () => "Add a debug container to read its disks.",
   "sentence.files.notFound": (p: P) => `${p.path} isn't there.`,

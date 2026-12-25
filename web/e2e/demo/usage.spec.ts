@@ -108,7 +108,7 @@ test("each reason for missing usage has its own words and one next step", async 
   const main = page.getByRole("main")
   await answers(404)
   await page.goto("/projects/shop/services/Deployment/web")
-  await main.getByRole("button", { name: "Metrics Server is not installed" }).click()
+  await main.getByRole("button", { name: "Metrics Server isn't installed" }).click()
   await expect(page).toHaveURL(/tab=usage/)
   await expect(main.getByRole("button", { name: "Install Metrics Server" })).toBeVisible()
   await expect(main).toContainText("256 MiB")

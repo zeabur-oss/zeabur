@@ -66,7 +66,7 @@ test("a domain's page has every setting, by keyboard on a phone", async ({ page 
   for (const name of [
     "HTTPS certificate",
     "Redirect",
-    "Password",
+    "Password protection",
     "Allowed IP addresses",
     "Error page",
   ])

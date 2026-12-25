@@ -133,7 +133,7 @@ test("a history that could not be read does not look like nothing happened", asy
   )
   await page.goto(service("web"))
   await expect(recent(page)).toContainText(
-    "Couldn't read the history of restarts, memory and CPU.",
+    "Couldn't read the history of restarts, memory, and CPU.",
     { timeout: 30_000 },
   )
   await expect(recent(page)).toContainText("Couldn't read the deployment history.")
