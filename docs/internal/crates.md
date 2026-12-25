@@ -38,9 +38,10 @@ flowchart BT
   plan[zeabur-plan] --> graph
   release[zeabur-release]
   timeline[zeabur-timeline] --> gaps & plan
+  apply[zeabur-apply] --> kube & plan & recommend
   recommend[zeabur-catalog] --> kube
   registry[zeabur-registry] --> core
-  api[zeabur-api] --> registry & kube & gaps & plan & timeline & release & recommend & modules
+  api[zeabur-api] --> registry & kube & gaps & plan & apply & timeline & release & recommend & modules
   zeabur([zeabur]) --> api & ui & auth
   local[zeabur-local] --> api & ui
   zeaburctl([zeaburctl]) --> local
@@ -66,6 +67,7 @@ Arrows point from a crate to what it may depend on (transitive edges omitted).
 | 3 | [`zeabur-plan`](../../crates/zeabur-plan) | change plans, minimal apply bodies, impact |
 | 3 | [`zeabur-catalog`](../../crates/zeabur-catalog) | capability detection, install guides and templates from the Zeabur Catalog API |
 | 4 | [`zeabur-timeline`](../../crates/zeabur-timeline) | a service's or a project's timeline, assembled from releases, field managers' writes, warnings and terminations |
+| 4 | [`zeabur-apply`](../../crates/zeabur-apply) | how the reviewed writes of a plan reach the cluster: their order, dry runs, sealed values, and what a refusal or a lost answer becomes |
 | 5 | [`zeabur-api`](../../crates/zeabur-api) | the HTTP API and its OpenAPI document |
 | 6 | [`zeabur-local`](../../crates/zeabur-local) | the local service: the API with a person's kubeconfig and the web interface on a loopback port, as `zeaburctl ui` starts it |
 | 6 | [`zeabur`](../../crates/zeabur) | **binary**: the in-cluster server |

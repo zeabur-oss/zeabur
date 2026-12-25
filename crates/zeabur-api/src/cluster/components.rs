@@ -129,8 +129,7 @@ use crate::conflicts::conflicts;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::writes::refusals::verb;
-use crate::writes::{Stopped, after};
+use crate::writes::after;
 
 #[expect(
     clippy::disallowed_types,
@@ -1683,7 +1682,7 @@ fn read_problem(error: EngineClusterError, what: &str) -> ApiError {
 /// # Errors
 ///
 /// The refusal of a missing value; else the write the step stopped at, as
-/// [`crate::writes::run()`] answers one.
+/// [`zeabur_apply::run()`] answers one.
 async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObject>, ApiError> {
     let stopped = match apply_next(&PersonCluster::new(cluster), plan).await {
         Ok(applied) => return Ok(written(writes_of(plan, applied.step), &applied.written)),
@@ -1707,7 +1706,7 @@ async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObj
         .into_iter()
         .filter_map(|write| {
             let request = request(write)?;
-            Some(crate::writes::Step {
+            Some(zeabur_apply::Step {
                 shown: format!("{} {}", request.target.kind, request.target.name),
                 request,
                 change: None,
@@ -1716,11 +1715,13 @@ async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObj
         })
         .collect::<Vec<_>>();
     let at = stopped.written.len();
-    let verb = steps.get(at).map_or("patch", |s| verb(&s.request.body));
-    let mut problem = crate::writes::problem(
+    let verb = steps
+        .get(at)
+        .map_or("patch", |s| zeabur_apply::refusals::verb(&s.request.body));
+    let mut problem = zeabur_apply::problem(
         cluster,
         &steps,
-        Stopped {
+        zeabur_apply::Stopped {
             applied: written(writes, &stopped.written),
             step: at,
             dry_run: stopped.dry_run,
