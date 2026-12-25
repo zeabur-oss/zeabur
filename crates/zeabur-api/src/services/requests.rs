@@ -42,7 +42,8 @@ pub struct ServiceRequests {
     /// The time of the range's last step: the range is `range` long and ends here.
     pub end: Timestamp,
     /// When requests were last counted in the project, whether or not there was one. Absent when
-    /// they never were in the last 7 days: the Request metrics component is not installed.
+    /// they never were in the last 7 days: the Request metrics component is not installed. It may
+    /// be after `end`, by less than a step.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_counted: Option<Timestamp>,
     /// How fast the range's requests were answered.
@@ -154,14 +155,16 @@ struct Readings {
     latency: Quantiles,
 }
 
-/// Reads `queries`; only the first when nothing was ever counted.
+/// Reads `queries`; only the first when nothing was ever counted. That one asks about `now`: the
+/// range may end up to a step earlier, before the first minute was counted.
 async fn read_all(
     source: Source<'_>,
     queries: &Queries,
     times: &[i64],
     step: i64,
+    now: i64,
 ) -> Result<Readings, Missed> {
-    let last_counted = ask(source, &queries.last_counted, times, None).await?;
+    let last_counted = ask(source, &queries.last_counted, &[now], None).await?;
     let Some(last_counted) = requests::last_counted(&last_counted).map_err(unexpected)? else {
         return Ok(Readings::default());
     };
@@ -216,7 +219,8 @@ pub(crate) async fn get(
 
     let store = metrics_store(cluster.as_ref(), &state.settings).await;
     let step = requests::step(range);
-    let times = requests::times(range, (state.clock)().as_second());
+    let now = (state.clock)().as_second();
+    let times = requests::times(range, now);
     let mut answer = ServiceRequests {
         id: format!("{}/requests", id::service(&project, workload_kind, &name)),
         source: HistorySource {
@@ -238,7 +242,7 @@ pub(crate) async fn get(
     let direct = Source::Store(store.read(cluster.as_ref(), state.store_http.as_ref()));
     let through_proxy = through_proxy(&state, handoff.as_ref(), store.source, &project);
     let (readings, proxied) = read(through_proxy, direct, |source| {
-        Box::pin(read_all(source, &queries, &times, step))
+        Box::pin(read_all(source, &queries, &times, step, now))
     })
     .await;
     if proxied {

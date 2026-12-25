@@ -39,6 +39,8 @@ export const test = base.extend<{ cspViolations: string[] }>({
         }
       })
       await use(seen)
+      // A page that polls can have a read in a test's `page.route` when the test ends.
+      await page.unrouteAll({ behavior: "ignoreErrors" })
       expect(seen, "Content Security Policy violations").toEqual([])
     },
     { auto: true },
