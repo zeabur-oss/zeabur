@@ -426,8 +426,8 @@ impl Planner<'_> {
         };
         let index = self.root(resource, name)?;
         let current = self.current(index);
-        Self::refuse_managed(&meta_of(&current)?, &resource.resource, name)?;
-        let kind: String = read_at(&current, "/kind")?.unwrap_or_default();
+        Self::refuse_managed(&meta_of(current)?, &resource.resource, name)?;
+        let kind: String = read_at(current, "/kind")?.unwrap_or_default();
         if !places(&resource.api_version(), &kind) {
             return Err(error(
                 ErrorKind::Invalid,
@@ -435,7 +435,7 @@ impl Planner<'_> {
                 format!("The nodes of a {kind} cannot be chosen here."),
             ));
         }
-        if choice_of(&current, &resource.api_version(), &kind, servers).is_none() {
+        if choice_of(current, &resource.api_version(), &kind, servers).is_none() {
             return Err(error(
                 ErrorKind::Invalid,
                 "custom_servers",
@@ -444,8 +444,8 @@ impl Planner<'_> {
                 ),
             ));
         }
-        let wanted = with_choice(&current, &resource.api_version(), &kind, choice, servers)?;
-        let operations = edit_operations(&current, &wanted);
+        let wanted = with_choice(current, &resource.api_version(), &kind, choice, servers)?;
+        let operations = edit_operations(current, &wanted);
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::BadRequest,

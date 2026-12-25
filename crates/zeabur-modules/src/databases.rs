@@ -28,6 +28,7 @@ use utoipa::ToSchema;
 )]
 use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::Conventions;
+pub(crate) use zeabur_model::adapters::images::tag;
 use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
@@ -871,13 +872,6 @@ pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
         }
     }
     value
-}
-
-/// The tag of an image reference, before any digest.
-pub(crate) fn tag(image: &str) -> Option<&str> {
-    let named = image.split('@').next()?;
-    let last = named.rsplit('/').next()?;
-    last.split_once(':').map(|(_, tag)| tag)
 }
 
 /// Serializes a [`State`] as its [`ServiceStatus`].

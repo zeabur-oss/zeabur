@@ -72,15 +72,15 @@ impl Planner<'_> {
                 ),
             ));
         }
-        self.impact.insert(reference.clone());
         let operations = match (before, enabled) {
             (Some(before), true) => {
                 vec![test(&path, before), replace(&path, json!("true"))]
             }
-            (None, true) => set_key(&current, "annotations", ConfigReload::AUTO, "true"),
+            (None, true) => set_key(current, "annotations", ConfigReload::AUTO, "true"),
             (Some(before), false) => vec![test(&path, before), remove(&path)],
             (None, false) => Vec::new(),
         };
+        self.impact.insert(reference.clone());
         self.patch(index, operations)
     }
 }

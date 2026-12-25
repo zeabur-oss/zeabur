@@ -17,7 +17,7 @@ use zeabur_model::{LocalObjectRef, ObjectReference, Relation, RelationKind, Work
 
 use crate::attribution::{relations_of, selects, spec_references};
 use crate::ownership::OwnerGraph;
-use crate::pods::{Chain, chain};
+use crate::pods::{Chain, Controllers};
 use crate::snapshot::{Snapshot, name_of};
 use crate::workload::workloads;
 
@@ -64,10 +64,11 @@ pub enum Controller {
 pub fn evidence(snapshot: &Snapshot) -> Evidence {
     let all = workloads(snapshot);
     let relations = relations_of(snapshot, &all, &OwnerGraph::new(snapshot));
+    let controllers = Controllers::new(snapshot);
     let mut pods = Vec::new();
     for pod in &snapshot.pods {
         let name = name_of(&pod.metadata);
-        let controller = match chain(snapshot, &pod.metadata) {
+        let controller = match controllers.chain(&pod.metadata) {
             Chain::Workload(kind, uid) => all
                 .iter()
                 .find(|w| w.kind() == kind && w.meta().uid.as_deref() == Some(uid))
