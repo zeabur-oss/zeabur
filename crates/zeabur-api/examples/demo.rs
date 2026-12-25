@@ -2314,7 +2314,8 @@ fn velero() -> Vec<DynamicObject> {
         "apiVersion": "apps/v1", "kind": "Deployment",
         "metadata": {"name": "velero", "namespace": "velero",
             "labels": {"app.kubernetes.io/name": "velero"}},
-        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1,
+            "conditions": [{"type": "Available", "status": "True"}]}
     }));
     if mode == "location" {
         return vec![server, location];

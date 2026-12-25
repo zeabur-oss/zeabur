@@ -1,0 +1,207 @@
+import { describe, expect, test } from "bun:test"
+
+import type { Schemas } from "@/api/client"
+import {
+  causeOf,
+  historyOf,
+  nextStep,
+  projectRows,
+  rowsOfBackup,
+} from "@/model/cluster-backup-page"
+
+const project = (name: string, patch: Partial<Schemas.BackupProject> = {}) =>
+  ({
+    project: name,
+    restorableTo: "2026-10-25T03:00:00Z",
+    points: [],
+    scheduled: true,
+    data: [],
+    targets: [],
+    errors: [],
+    ...patch,
+  }) satisfies Schemas.BackupProject
+
+const data = (
+  state: Schemas.ClusterBackups["verdict"]["state"],
+  patch: Partial<Schemas.ClusterBackups> = {},
+): Schemas.ClusterBackups => ({
+  verdict: { state, health: "ok" },
+  namespace: "velero",
+  serverAvailable: true,
+  notice: { state: "nobody", channels: [] },
+  locations: { items: [] },
+  schedules: { items: [] },
+  backups: { items: [] },
+  restores: { items: [] },
+  errors: [],
+  providers: [],
+  totalBackups: 0,
+  canChange: { allowed: true, denied: false },
+  canRestore: { allowed: true, denied: false },
+  ...patch,
+})
+
+const failing = {
+  target: { kind: "database", name: "orders" },
+  state: "failing",
+  scheduledBy: [],
+  points: [],
+  backedUp: false,
+  errors: [],
+} satisfies Schemas.BackupCoverage
+
+describe("a project's row", () => {
+  test("names the data no finished backup holds, not the data that could not be read", () => {
+    const [row] = projectRows(
+      [
+        project("shop", {
+          data: [
+            { target: { kind: "volume", name: "cache" }, state: "unscheduled", backedUp: false },
+            { target: { kind: "volume", name: "data" }, state: "failing", backedUp: true },
+            { target: { kind: "volume", name: "odd" }, state: "unknown", backedUp: false },
+          ],
+        }),
+      ],
+      [],
+    )
+    expect(row?.missing).toEqual(["cache"])
+    expect(row?.unread).toBe(true)
+  })
+
+  test("a project that a restore brought back is listed once, as a live one", () => {
+    const rows = projectRows([project("wiki")], [{ project: "wiki", points: [] }])
+    expect(rows.map((r) => [r.project, r.deleted])).toEqual([["wiki", false]])
+  })
+
+  test("a deleted project goes as far back as its newest complete backup", () => {
+    const point = (backup: string, partial: boolean) => ({
+      backup,
+      partial,
+      at: `2026-10-2${backup}T03:00:00Z`,
+      fsBackup: true,
+    })
+    const [row] = projectRows(
+      [],
+      [{ project: "blog", points: [point("5", true), point("4", false)] }],
+    )
+    expect(row?.restorableTo).toBe("2026-10-24T03:00:00Z")
+  })
+})
+
+describe("the first line", () => {
+  test("a location at fault is the cause, with every project it stops", () => {
+    const cause = causeOf(
+      data("locationUnavailable", {
+        keysFrom: "r2-backups",
+        locations: {
+          items: [
+            {
+              name: "default",
+              namespace: "velero",
+              default: true,
+              provider: "aws",
+              bucket: "backups",
+              state: "failing",
+              phase: "Unavailable",
+              problem: "accessDenied",
+            },
+          ],
+        },
+      }),
+      projectRows([project("shop"), project("tools")], []),
+    )
+    expect(cause).toMatchObject({
+      kind: "location",
+      location: { name: "r2-backups", problem: "accessDenied" },
+      affected: 2,
+    })
+  })
+
+  test("good backups of the cluster do not hide a project whose own backups fail", () => {
+    const rows = projectRows([project("shop", { targets: [failing] }), project("tools")], [])
+    expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
+  })
+
+  test("a newer backup of another project does not hide a project whose last backup failed", () => {
+    const whole = { ...failing, target: { kind: "namespace", name: "shop" } } as const
+    const rows = projectRows([project("shop", { targets: [whole] }), project("tools")], [])
+    expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
+  })
+
+  test("a schedule set up elsewhere is neither resumed nor run now from here", () => {
+    const paused = data("paused")
+    expect(nextStep(paused, causeOf(paused, []))).toBe("addSchedule")
+    const good = data("ok")
+    expect(nextStep(good, causeOf(good, []))).toBeUndefined()
+  })
+
+  test("a project without data whose schedule could not be read is not called safe", () => {
+    const whole = {
+      ...failing,
+      target: { kind: "namespace", name: "shop" },
+      state: "unknown",
+    } as const
+    expect(causeOf(data("ok"), projectRows([project("shop", { targets: [whole] })], [])).kind).toBe(
+      "unknown",
+    )
+  })
+
+  test("a project that could not be read is not called safe", () => {
+    const rows = projectRows(
+      [project("shop", { errors: [{ message: "refused", code: 403, reason: "Forbidden" }] })],
+      [],
+    )
+    expect(causeOf(data("ok"), rows).kind).toBe("unknown")
+  })
+})
+
+test("backups and restores are one history, newest first", () => {
+  const object = { apiVersion: "velero.io/v1", kind: "Backup", namespace: "velero", name: "b" }
+  const history = historyOf(
+    data("ok", {
+      backups: {
+        items: [
+          {
+            name: "b",
+            namespaces: [],
+            excluded: [],
+            fsBackup: true,
+            outcome: "succeeded",
+            startedAt: "2026-10-24T03:00:00Z",
+            errors: 0,
+            warnings: 0,
+            object,
+          },
+        ],
+      },
+      restores: {
+        items: [
+          {
+            name: "r",
+            backup: "b",
+            namespaces: ["shop"],
+            outcome: "succeeded",
+            startedAt: "2026-10-25T03:00:00Z",
+            errors: 0,
+            warnings: 0,
+            object: { ...object, kind: "Restore", name: "r" },
+          },
+        ],
+      },
+    }),
+  )
+  expect(history.map((entry) => entry.type)).toEqual(["restore", "backup"])
+})
+
+test("a backup older than the times a project lists can still be restored", () => {
+  const point = { backup: "old", at: "2026-09-01T03:00:00Z", partial: false, fsBackup: true }
+  const rows = rowsOfBackup(projectRows([project("shop"), project("tools")], []), {
+    point,
+    live: ["shop"],
+    deleted: ["wiki"],
+  })
+  expect(rows.map((r) => [r.project, r.deleted, r.points.map((p) => p.backup)])).toEqual([
+    ["shop", false, ["old"]],
+    ["wiki", true, ["old"]],
+  ])
+})
