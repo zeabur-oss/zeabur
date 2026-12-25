@@ -108,7 +108,7 @@ pub struct PlanResponse {
     pub preview: preview::Preview,
     /// How much the asked changes can hurt, which decides how they are confirmed.
     pub risk: risk::Risk,
-    /// What the workloads it creates miss: resource requests and limits, health checks.
+    /// The databases it creates whose data goes with their container.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<zeabur_model::Gap>,
 }

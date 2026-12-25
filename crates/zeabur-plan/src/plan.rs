@@ -792,6 +792,11 @@ impl<'a> Planner<'a> {
                 build_cpu,
             } => self.build_limits(build_memory.as_deref(), build_cpu.as_deref()),
             Change::WarnRestricted => self.warn_restricted(),
+            Change::SkipSuggestion {
+                rule,
+                about,
+                skipped,
+            } => self.skip_suggestion(*rule, about, *skipped),
             Change::ScheduleTask {
                 from,
                 container,

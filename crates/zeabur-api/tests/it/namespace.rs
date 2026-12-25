@@ -290,6 +290,22 @@ mod tests {
         assert_eq!(manager["canAdopt"], json!({"allowed": true}));
     }
 
+    #[tokio::test]
+    async fn nobody_may_adopt_a_namespace_of_the_cluster() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let mut system = s.namespaces[0].clone();
+            system.metadata.name = Some("kube-system".to_owned());
+            system.metadata.labels = None;
+            s.namespaces.push(system);
+        });
+        let uri = "/api/v1/projects/kube-system/namespace";
+        let (status, body) = send(&TestApi::new(&cluster).router(), "GET", uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["canChange"], json!({"allowed": true}));
+        assert_eq!(body["canAdopt"], json!({"allowed": false, "denied": true}));
+    }
+
     fn node(name: &str, memory: &str, cpu: &str) -> zeabur_kube::k8s_openapi::api::core::v1::Node {
         serde_json::from_value(json!({
             "metadata": {"name": name, "uid": format!("uid-{name}")},
