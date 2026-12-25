@@ -80,11 +80,12 @@ import { route as settings } from "@/routes/settings.route"
 //                                              variables|settings (Overview when absent), Logs
 //                                              with ?source=requests|events, and Settings' parts
 //                                              as #anchors
-//   /projects/$project/databases/$engine/$name one database an operator runs: ?tab=logs|backups|
-//                                              settings (Overview when absent), its events
-//                                              (?tab=logs&source=events), and Settings' YAML
-//                                              view (?mode=yaml)
-//   /projects/$project/object-storage/$name    one object store: ?tab=files|logs|settings, Files with ?bucket= and ?prefix=
+//   /projects/$project/databases/$engine/$name one database an operator runs: ?tab=logs|
+//                                              connection|backups|files|settings (Overview when
+//                                              absent), its events (?tab=logs&source=events),
+//                                              and Settings' YAML view (?mode=yaml)
+//   /projects/$project/object-storage/$name    one object store: ?tab=logs|connection|files|
+//                                              settings, Files with ?bucket= and ?prefix=
 //   /settings                                  personal preferences: language and theme
 //   /account                                   your account: who you are, your role in each
 //                                              project, a link to manage how you sign in

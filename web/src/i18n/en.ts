@@ -1007,7 +1007,6 @@ export const en = {
   "service.copyName": "Copy name for kubectl",
   "service.more": "More",
   "service.moreTabs": "Show more tabs",
-  "service.views": "Views",
   "service.delete": "Delete service",
   "service.notFound": "This service doesn't exist",
   "service.created": (date: string) => `Created ${date}`,
@@ -1021,6 +1020,7 @@ export const en = {
   "tab.storage": "Storage",
   "tab.events": "Events",
   "tab.usage": "Usage",
+  "tab.connection": "Connection",
   "tab.files": "Files",
   "ops.restart": "Restart",
   "ops.later": "Arrives in a later version.",
@@ -1251,7 +1251,6 @@ export const en = {
   "overview.managed": (tool: string) => `Managed by ${tool}`,
   "overview.seeAll": "See all",
   "overview.updateImage": "Update image",
-  "overview.inCluster": "In the cluster",
   "overview.updates": "Its state updates by itself",
   "overview.seeConnection": "See connection details",
   "overview.connection": "Connection details",
@@ -1957,8 +1956,8 @@ export const en = {
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
       : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
   "components.restarts": (name: string) =>
-    `${name} moves these databases to a new image. Each one restarts, one member at a time.`,
-  "components.restartStops": "one member, so it stops for a short time",
+    `${name} moves these databases to a new image. Each one restarts, one replica at a time.`,
+  "components.restartStops": "one replica, so it is unavailable for a short time",
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.conflicts": (n: number) =>
@@ -4438,7 +4437,7 @@ export const en = {
   "db.name.empty": "Give it a name.",
   "db.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "db.name.long": "At most 30 characters.",
-  "db.name.taken": "A database of this name exists.",
+  "db.name.taken": "A database or object storage in this project already has this name.",
   "db.updateSingle":
     "This database has one replica. It is unavailable while the update restarts it.",
   "db.updateRolling": "The update restarts one replica at a time.",
@@ -4471,8 +4470,6 @@ export const en = {
   "db.membersReady": (ready: number, total: number) => `${ready}/${total} ready`,
   "db.tab.backups": "Backups",
   "db.delete": "Delete database",
-  "db.settings": "Database settings",
-  "db.computeHint": "How many replicas run, and the CPU and memory each one gets.",
   "db.componentUnfinished": (name: string) =>
     `${name} is not fully installed, so a new database would not start. Apply its changes first.`,
   "db.openComponent": (name: string) => `Open ${name}`,
@@ -4482,19 +4479,10 @@ export const en = {
   "db.storage.shrink": (current: string) => `It can grow, not go below ${current}.`,
   "db.storage.operatorFixed": (engine: string) =>
     `The ${engine} operator does not grow its snapshot volume. Set the size when you create it.`,
-  "db.reshape": (name: string) => `Change ${name}`,
   "db.tabs": "Database sections",
   "db.fact.engine": "Engine",
-  "db.seeVolumes": (n: number): string => (n === 1 ? "See the volume" : "See the volumes"),
-  "db.fact.storage": "Storage",
   "db.fact.created": "Created",
   "db.fact.operator": "Operator says",
-  "db.connect": "Connect",
-  "db.inCluster": "These work only inside the cluster.",
-  "db.outside.title": "Connect from outside the cluster",
-  "db.outside.steps":
-    "Run these commands on your computer with kubectl and your kubeconfig for this cluster. Leave port-forward running, then connect your client to the connection string.",
-  "db.outside.forward": "Forward a port",
   "db.outside.username": "Read the username",
   "db.outside.password": "Read the password",
   "db.outside.refused": (reason: string) =>
@@ -4502,8 +4490,6 @@ export const en = {
   "db.outside.docs": "Steps to connect from your computer",
   "db.noDatabase":
     "This cluster has no app database. Services connect as moco-writable, which can create one.",
-  "db.noAuth": (engine: string) =>
-    `This ${engine} has no password: anything in the cluster can connect to it.`,
   "db.export": "Export",
   "db.exportHint": (tool: string) =>
     `Runs ${tool} on the primary with your terminal access and downloads the dump it makes.`,
@@ -4541,7 +4527,19 @@ export const en = {
   "connect.waitsReady": (services: string, database: string) =>
     `${services} switch to the new version once ${database} is ready; the old version keeps running until then.`,
   "connect.readBy": (services: string) => `Connected to ${services}.`,
-  "connect.none": "Not connected to a service yet.",
+  "connect.used": "Services that use it",
+  "connect.cannot": "Can't connect a service automatically",
+  "connect.viewVariables": "View variables",
+  "connect.s3Variables": (n: number) => plural(n, "S3 variable", "S3 variables"),
+  "connection.from": "Connect from",
+  "connection.fromCluster": "In the cluster",
+  "connection.fromComputer": "Your computer",
+  "connection.needsRole": "Only the Developer role and above can see it.",
+  "connection.forward": "Run this in a terminal and leave it running",
+  "connection.pasteUri": "Connect with this connection string",
+  "connection.fillS3": "Enter these in your S3 tool",
+  "connection.needsKubectl": "Set up kubectl first.",
+  "connect.none": "Not connected to a service yet",
   "connect.bucket": "Bucket",
   "connect.note.s3": (secret: string) =>
     `The keys stay in secret ${secret}; the service only points to them.`,
@@ -4555,11 +4553,7 @@ export const en = {
   "s3.name.empty": "Give it a name.",
   "s3.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "s3.name.long": "At most 30 characters.",
-  "s3.name.taken": "Object storage of this name exists.",
-  "s3.field.storage": "Storage",
-  "s3.grow": (name: string) => `Grow the storage of ${name}`,
-  "s3.growSentence": (name: string, from: string, to: string) =>
-    `Grow the volume of ${name} from ${from} to ${to}. The operator grows it in place, and its files stay.`,
+  "s3.name.taken": "A database or object storage in this project already has this name.",
   "s3.field.bucket": "Bucket",
   "s3.bucketHint": "Optional. Add more later.",
   "s3.bucketRule": "3 to 63 lowercase letters, digits, dots and hyphens.",
@@ -4570,19 +4564,21 @@ export const en = {
   "s3.updateRestarts": "The update restarts each part. You can't reach the files while it does.",
   "s3.updateNoReturn": (version: string) =>
     `After the update, you may not be able to go back to ${version}. Back up important files first.`,
-  "s3.oneCopy":
-    "One copy: each part runs once and the files are on one volume. Nothing takes over if its node fails.",
+  "s3.oneCopy": (server?: string) =>
+    `The files are only on ${server ?? "one server"}. If that server fails, they are unavailable until it is back.`,
   "s3.noOperator": "To create object storage, install the SeaweedFS Operator.",
   "s3.refused": "You don't have permission to read object storage.",
   "s3.empty": "No object storage yet.",
   "s3.notFound": "This object storage isn't in the project",
   "s3.bucketCount": (count: number) => (count === 1 ? "1 bucket" : `${count} buckets`),
   "s3.delete": "Delete object storage",
-  "s3.fact.parts": "Parts",
   "s3.endpoint": "Endpoint",
   "s3.region": "Region",
   "s3.accessKey": "Access key ID",
   "s3.secretKey": "Secret access key",
+  "s3.browse": "Browse files",
+  "s3.full": "Disk full",
+  "s3.fullHint": "New files can't be uploaded. Existing files can still be downloaded.",
   "s3.buckets": "Buckets",
   "s3.newBucket": "New bucket",
   "s3.noBuckets": "No buckets yet",
@@ -4640,6 +4636,17 @@ export const en = {
   "db.database": "Database",
   "db.username": "Username",
   "db.password": "Password",
+  "db.noPassword": "No password",
+  "db.noPasswordHint": "Any program in the cluster can read and write its data.",
+  "db.credentials": "Username and password",
+  "db.credentialsIn": (operator: string) => `Set where ${operator} is configured`,
+  "db.managed": "Management",
+  "db.managedBy": (operator: string) => `Managed by ${operator}`,
+  "db.managedHint": "Change the replicas, resources and disk in the YAML.",
+  "db.editYaml": "Edit YAML",
+  "db.singleReplica": "One replica. While it is down, the database is unavailable.",
+  "db.usesNow": (amount: string) => `Uses ${amount} now.`,
+  "db.memoryBelowUse": (used: string) => `It uses ${used} now. Set the maximum higher than that.`,
   "db.uri": "Connection string",
   "db.reveal": "Reveal",
   "db.hide": "Hide",
@@ -5423,6 +5430,9 @@ export const en = {
     "Add a passkey from your account instead, or ask another admin.",
   "sentence.members.removeSelf": () => "You can't remove yourself",
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
+  "sentence.members.olderLink": (p: P) =>
+    `The new link for ${p.name} was created, but an older one may still work`,
+  "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own admin rights",
@@ -5671,6 +5681,7 @@ export const en = {
   "settings.group.storage": "Disks and schedules",
   "settings.group.run": "How it runs",
   "settings.group.name": "Name",
+  "settings.group.advanced": "Advanced",
   "settings.group.nameAndDelete": "Name and deletion",
   "settings.createdAt": "Created",
   "settings.deleteHint": "A review shows what goes with it before anything is deleted.",
@@ -5842,7 +5853,8 @@ export const en = {
   "runsOn.yaml": "View YAML",
   "runsOn.yaml.hide": "Hide YAML",
   "runsOn.custom": "The current rules are set in YAML. Change them there",
-  "runsOn.database.single": "This database has one member, so it is unavailable while it restarts.",
+  "runsOn.database.single":
+    "This database has one replica, so it is unavailable for a short time while it restarts.",
   "runsOn.forbidden": "You need permission to view servers to change this",
   "confirm.servers.all": (service: string) => `${service} can run on any server with room.`,
   "confirm.servers.wait": (service: string, servers: string) =>
@@ -6709,7 +6721,6 @@ export const en = {
   "bucketFiles.noBuckets": "Create one on Overview, then upload files to it here.",
   "bucketFiles.openOverview": "Open Overview",
   "bucketFiles.refusedWhat": (bucket: string) => `browse the files in ${bucket}`,
-  "bucketFiles.browse": (bucket: string) => `Browse the files in ${bucket}`,
   "sentence.files.kernel": () => "/proc, /sys and /dev are kernel interfaces, not ordinary files.",
   "sentence.files.kernel.fix": () => "Read them in the terminal.",
   "sentence.files.imageUnreachable": (p: P) =>
@@ -6732,6 +6743,9 @@ export const en = {
   "sentence.files.mountPoint": (p: P) => `${p.path} is or holds a mount point.`,
   "sentence.files.mountPoint.fix": () =>
     "A mount point can't be moved, copied, renamed or deleted. Work with the files inside it.",
+  "sentence.files.mountUnknown": (p: P) =>
+    `Couldn't tell where the volume at ${p.path} really is, so nothing was deleted or moved.`,
+  "sentence.files.mountUnknown.fix": () => "Look at the folder in the terminal, and do it there.",
   "sentence.files.noTools": (p: P) => `Container ${p.container} has no ${p.command}.`,
   "sentence.files.noTools.fix": () => "Add a debug container to read its volumes.",
   "sentence.files.notFound": (p: P) => `${p.path} isn't there.`,

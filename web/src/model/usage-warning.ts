@@ -6,7 +6,7 @@ import type { Service } from "@/model/service"
 
 /** Each container's usage in its busiest pod, by container name: cores and bytes. */
 export function busiest(
-  service: Service,
+  service: Pick<Service, "pods">,
   usage: Schemas.ProjectUsage | undefined,
 ): Map<string, { cpu: number; memory: number }> {
   const pods = new Set(service.pods.map((p) => p.name))

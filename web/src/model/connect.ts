@@ -265,21 +265,21 @@ export function disconnection(
   const own = env.find((e) => e.name === variable)
   const database = own ? databaseOfEnv(own, env, databases) : undefined
   if (!own || !database) return undefined
-  const going = new Set([variable])
-  const urls = own.source.kind === "Literal" ? [own] : []
-  if (own.source.kind === "Secret")
-    for (const e of env)
-      if (references(e).includes(variable) && databaseOfEnv(e, env, databases) === database) {
-        going.add(e.name)
-        urls.push(e)
-      }
-  for (const url of urls)
-    for (const name of references(url)) {
-      const sibling = env.find((e) => e.name === name)
-      const elsewhere = env.some((e) => !going.has(e.name) && references(e).includes(name))
-      if (sibling && bySecret(sibling, databases) === database && !elsewhere) going.add(name)
-    }
+  const urls = urlsWith(own, env).filter((e) => databaseOfEnv(e, env, databases) === database)
+  const going = new Set([variable, ...urls.map((e) => e.name)])
+  const read = new Set(env.filter((e) => !going.has(e.name)).flatMap(references))
+  for (const name of urls.flatMap(references)) {
+    const sibling = env.find((e) => e.name === name)
+    if (sibling && !read.has(name) && bySecret(sibling, databases) === database) going.add(name)
+  }
   return { database, names: env.map((e) => e.name).filter((n) => going.has(n)) }
+}
+
+/** The URL `own` is, or the URLs that read it as their password. */
+function urlsWith(own: Env, env: Env[]): Env[] {
+  if (own.source.kind === "Literal") return [own]
+  if (own.source.kind !== "Secret") return []
+  return env.filter((e) => references(e).includes(own.name))
 }
 
 /** The plan's change for disconnecting: the variables removed, the database left as it is. */
@@ -291,6 +291,80 @@ export function disconnectChange(target: Target, container: string, names: strin
     changes: names.map((name) => ({ op: "remove", name })),
   }
 }
+
+/** What a service reads of one database or store, by the container that has the variables. */
+export interface Reader {
+  service: Service
+  parts: { container: string; names: string[] }[]
+}
+
+/** The Secrets that hold a password or key of a database or store. */
+const secretsOf = ({ app, connection }: Connectable) =>
+  new Set([app?.secretName, connection.secretName].filter(Boolean))
+
+/** Whether a value names the database's own Service, by any of its cluster names. */
+function pointsAt({ connection }: Connectable) {
+  const [service = "", namespace = ""] = connection.host.split(".")
+  const escaped = [service, namespace].map((s) => s.replace(/[^\w-]/g, "\\$&"))
+  const host = new RegExp(
+    `(^|//|[@,])${escaped[0]}(\\.${escaped[1]}(\\.svc(\\.[\\w.-]+)?)?)?:${connection.port}(?!\\d)`,
+  )
+  return (value: string | null | undefined) => service !== "" && host.test(value ?? "")
+}
+
+/** The variables of a container that read the database or store: its Secret, an address of it, a
+ * value with either in it, and the region and bucket that go with an S3 key. A database restored
+ * from another shares its Secret, so what the address of one of `others` needs is left out. */
+function readsOf(env: Env[], database: Connectable, others: Connectable[]): string[] {
+  const secrets = secretsOf(database)
+  const here = pointsAt(database)
+  const there = others.map(pointsAt)
+  const elsewhere = env.filter((e) => !here(e.value) && there.some((at) => at(e.value)))
+  const kept = new Set(elsewhere.flatMap((e) => [e.name, ...references(e)]))
+  const direct = new Set(
+    env
+      .filter((e) =>
+        e.source.kind === "Secret"
+          ? secrets.has(e.source.name ?? "") && !kept.has(e.name)
+          : here(e.value),
+      )
+      .map((e) => e.name),
+  )
+  const beside = new Set(
+    database.engine === "s3"
+      ? [...direct].flatMap((name) => {
+          const stem = /^(.*)S3_(ENDPOINT|ACCESS_KEY_ID|SECRET_ACCESS_KEY)$/.exec(name)?.[1]
+          return stem === undefined ? [] : [`${stem}S3_REGION`, `${stem}S3_BUCKET`]
+        })
+      : [],
+  )
+  return env
+    .filter(
+      (e) => direct.has(e.name) || beside.has(e.name) || references(e).some((r) => direct.has(r)),
+    )
+    .map((e) => e.name)
+}
+
+/** The services that read a database or store, not one of `others`. Its own workloads are left
+ * out. */
+export const readersOf = (
+  services: Service[],
+  database: Connectable,
+  others: Connectable[] = [],
+): Reader[] =>
+  services
+    .filter((s) => !s.dataStore)
+    .map((service) => ({
+      service,
+      parts: service.containers
+        .map((c) => ({ container: c.name, names: readsOf(c.env, database, others) }))
+        .filter(({ names }) => names.length > 0),
+    }))
+    .filter(({ parts }) => parts.length > 0)
+
+/** The plan's changes for disconnecting a reader: its variables removed, the database left. */
+export const disconnectReader = ({ service, parts }: Reader): Change[] =>
+  parts.map(({ container, names }) => disconnectChange(service, container, names))
 
 /** What a database the drawer is about to create will be, for connecting services to it. */
 export function pendingDatabase(form: NewDatabase, project: string): Connectable {

@@ -438,6 +438,25 @@ pub fn resolve_command(path: &FilePath) -> Vec<String> {
     argv(&["readlink", "-f", "--", path.as_str()])
 }
 
+/// Each of `paths` that exists, up to a NUL, then the path with every link resolved, on a line.
+#[must_use]
+pub fn real_paths_command(paths: &[FilePath]) -> Vec<String> {
+    let mut command = argv(&["find"]);
+    command.extend(paths.iter().map(|p| p.as_str().to_owned()));
+    command.extend(argv(&[
+        "-maxdepth",
+        "0",
+        "-print0",
+        "-exec",
+        "readlink",
+        "-f",
+        "--",
+        "{}",
+        ";",
+    ]));
+    command
+}
+
 /// The folder a command starts in, links resolved: the program's own, from the image or the
 /// container's `workingDir`.
 #[must_use]
@@ -588,6 +607,49 @@ fn parse_stat_line<'a>(input: &'a [u8], path: &[u8]) -> Option<(Stat, &'a [u8])>
         },
         input,
     ))
+}
+
+/// Reads what [`real_paths_command`] printed for `paths`: the real path of each, `None` for one it
+/// printed none for.
+///
+/// A path can hold a line break. So what is before each NUL must end with one of `paths`, in their
+/// order, and only one may fit; `None` for any other output.
+#[must_use]
+pub fn parse_real_paths(output: &[u8], paths: &[FilePath]) -> Option<Vec<Option<FilePath>>> {
+    let mut parts = std::str::from_utf8(output).ok()?.split('\0');
+    let last = parts.next_back()?;
+    let mut real = vec![None; paths.len()];
+    // The path the next line belongs to.
+    let mut printed = None;
+    for part in parts {
+        let next = printed.map_or(0, |at: usize| at + 1);
+        let mut fits = paths
+            .iter()
+            .enumerate()
+            .skip(next)
+            .filter_map(|(at, path)| {
+                let line = part.strip_suffix(path.as_str())?;
+                (line.is_empty() || line.ends_with('\n')).then_some((at, line))
+            });
+        let (at, line) = fits.next()?;
+        if fits.any(|(_, other)| other != line) {
+            return None;
+        }
+        keep_line(&mut real, printed, line)?;
+        printed = Some(at);
+    }
+    keep_line(&mut real, printed, last)?;
+    Some(real)
+}
+
+/// Keeps `line`, empty or a path and a line break, as the real path of `printed`; `None` when it is
+/// neither.
+fn keep_line(real: &mut [Option<FilePath>], printed: Option<usize>, line: &str) -> Option<()> {
+    if !line.is_empty() {
+        let path = FilePath::parse(line.strip_suffix('\n')?)?;
+        *real.get_mut(printed?)? = Some(path);
+    }
+    Some(())
 }
 
 fn token(input: &[u8]) -> Option<(&str, &[u8])> {
@@ -879,7 +941,8 @@ pub async fn list(
     if let Some(filter) = filter.map(str::to_lowercase).filter(|f| !f.is_empty()) {
         names.retain(|name| name.to_lowercase().contains(&filter));
     }
-    names.sort_by(|a, b| by_name(a, b));
+    // The order of `by_name`, with each name made lower case once: a folder can hold very many.
+    names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
     let total = names.len();
     names.truncate(limit);
     let paths: Vec<FilePath> = names.iter().filter_map(|n| folder.join(n)).collect();
@@ -1106,6 +1169,29 @@ pub async fn resolve(target: Target<'_>, path: &FilePath) -> Result<FilePath, Fi
     let text = String::from_utf8_lossy(&output);
     let text = text.strip_suffix('\n').unwrap_or(&text);
     FilePath::parse(text).ok_or_else(|| FileError::Protocol(format!("readlink printed {text:?}")))
+}
+
+/// Each of `paths` with every link in it resolved, by one command; `None` for one that does not
+/// exist or that the container's user may not reach.
+///
+/// # Errors
+///
+/// [`FileError::CommandNotFound`] without `find`, [`FileError::Protocol`] when its output does not
+/// read, or when the command fails.
+pub async fn real_paths(
+    target: Target<'_>,
+    paths: &[FilePath],
+) -> Result<Vec<Option<FilePath>>, FileError> {
+    let cap = paths.len() * 2 * (MAX_PATH + 1);
+    // `find` exits with 1 when one of the paths does not exist, and prints the others.
+    let output = run(target, &real_paths_command(paths), cap).await?;
+    if let ExitStatus::Failed(message) = output.status {
+        return Err(FileError::failed(message));
+    }
+    let real = parse_real_paths(&output.stdout, paths).filter(|_| !output.cut);
+    real.ok_or_else(|| {
+        FileError::Protocol("where the paths and the mounts really are does not read".to_owned())
+    })
 }
 
 /// The folder the container's program starts in.
@@ -1692,6 +1778,35 @@ mod tests {
             parse_found(b"/./etc/hosts\0", &FilePath::root()),
             [path("/etc/hosts")]
         );
+    }
+
+    #[test]
+    fn a_real_path_is_never_taken_for_that_of_another_path() {
+        let asked = [path("/srv/missing"), path("/var/run/app"), path("/closed")];
+        let real = |p: &str| Some(path(p));
+        assert_eq!(
+            parse_real_paths(b"/var/run/app\0/run/app\n/closed\0", &asked),
+            Some(vec![None, real("/run/app"), None])
+        );
+        assert_eq!(parse_real_paths(b"", &asked), Some(vec![None, None, None]));
+        // A line break in a real path, and in a path asked for.
+        assert_eq!(
+            parse_real_paths(b"/a\0/x\n/c\n/b\0/b\n", &[path("/a"), path("/b")]),
+            Some(vec![real("/x\n/c"), real("/b")])
+        );
+        // "/a" resolves to "/x" before "/y\n/b", or to "/x\n/y" before "/b".
+        let unsure = [path("/a"), path("/y\n/b"), path("/b")];
+        for output in [
+            b"/a\0/x\n/y\n/b\0/b\n".as_slice(),
+            b"/closed\0/closed\n/var/run/app\0/run/app\n",
+            b"/other\0/other\n",
+            b"/var/run/app\0/run/app",
+            b"/var/run/app\0relative\n",
+            b"/run/app\n",
+        ] {
+            assert_eq!(parse_real_paths(output, &unsure), None);
+            assert_eq!(parse_real_paths(output, &asked), None);
+        }
     }
 
     /// A name holding a line break that looks like another entry cannot shift or invent one.

@@ -13706,6 +13706,11 @@ export type SeaweedObjectStorage = {
   accessKey?: SeaweedAccessKey | null
   /** Its buckets, by name. */
   buckets: SeaweedBucket[]
+  /**
+   * The `PersistentVolumeClaims` of its volume servers, which hold the files, by name; empty
+   * when they cannot be read.
+   */
+  claims: string[]
   /** Its `status.conditions`, as the operator writes them. */
   conditions: Condition[]
   connection?: DatabaseConnection | null
@@ -20558,8 +20563,8 @@ export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
+claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
  */
 export const planVolumeBackups = async (
   project: ProjectName,

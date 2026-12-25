@@ -368,12 +368,12 @@ impl<'a> Planner<'a> {
         hostname: &str,
     ) -> Result<Vec<Value>, PlanError> {
         let current = self.current(index);
-        let annotations = meta_of(&current)?.annotations;
+        let annotations = meta_of(current)?.annotations;
         let named = annotations
             .as_ref()
             .and_then(|a| a.get(CLUSTER_ISSUER).or_else(|| a.get(ISSUER)))
             .cloned();
-        let tls = tls_of(&current)?;
+        let tls = tls_of(current)?;
         let mut operations = Vec::new();
         let unfit = named
             .as_deref()
@@ -520,7 +520,7 @@ impl<'a> Planner<'a> {
         }
         let index = self.route_index(route)?;
         let (operations, tls_changed) =
-            backend(route.kind).rename_host(&self.current(index), from, &to)?;
+            backend(route.kind).rename_host(self.current(index), from, &to)?;
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::NotFound,
@@ -547,7 +547,7 @@ impl<'a> Planner<'a> {
             return self.delete_route(route, hostname);
         }
         let index = self.route_index(route)?;
-        let operations = backend(route.kind).remove_host(&self.current(index), hostname)?;
+        let operations = backend(route.kind).remove_host(self.current(index), hostname)?;
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::NotFound,

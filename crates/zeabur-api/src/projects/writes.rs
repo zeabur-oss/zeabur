@@ -57,7 +57,7 @@ use edits::edited_objects;
 use namespace::compute_namespace;
 pub(super) use namespace::node_capacity;
 use releases::releases_to_roll_back;
-use secrets::{copied_values, secret_values};
+use secrets::{as_text, copied_values, read_values, secret_values};
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,
@@ -903,12 +903,12 @@ async fn check_takes(
 
 /// Writes into the Secrets of `writes` the values the plan left to the apply: a new deploy key,
 /// the keys of an S3 destination and the values of another Secret read as the person, and new
-/// random values.
+/// random values for the keys that the Secret does not have.
 ///
 /// # Errors
 ///
-/// What [`deploy_keys::private_key`], [`s3_destinations::keys`], [`copied_values`] and
-/// [`random_value`] refuse;
+/// What [`deploy_keys::private_key`], [`s3_destinations::keys`], [`copied_values`],
+/// [`read_values`], [`as_text`] and [`random_value`] refuse;
 /// `400` for a fill on a write without `stringData`.
 async fn fill(
     cluster: &dyn Cluster,
@@ -933,8 +933,19 @@ async fn fill(
                     values.extend(copied_values(cluster, project, copy).await?);
                 }
                 Fill::Random { values: random } => {
+                    // A merge is into a Secret that exists. A value it has stays: the password
+                    // of a backup repository opens the backups taken with it.
+                    let mut held = if matches!(reviewed.write, Write::MergePatch { .. }) {
+                        read_values(cluster, project, &reviewed.target.name).await?
+                    } else {
+                        std::collections::BTreeMap::new()
+                    };
                     for (key, how) in random {
-                        values.push((key.clone(), random_value(*how)?));
+                        let value = match held.remove(key) {
+                            Some(value) => as_text(&reviewed.target.name, key, value)?,
+                            None => random_value(*how)?,
+                        };
+                        values.push((key.clone(), value));
                     }
                 }
                 Fill::OwnerUid => {}

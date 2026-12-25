@@ -33,6 +33,11 @@ export interface VolumeFill {
   replicas: number
 }
 
+/** Whether nothing more fits: SeaweedFS makes its volumes read-only [at 1% free].
+ *
+ * [at 1% free]: https://github.com/seaweedfs/seaweedfs/blob/master/weed/command/volume.go */
+export const isFull = ({ share }: Pick<VolumeFill, "share">) => share >= 0.99
+
 export type MissingReason = Exclude<ProviderState, "installed"> | "not-collected"
 
 /** Why some of `fills` are missing: the store was not read, or it holds nothing for them. */

@@ -594,7 +594,7 @@ impl Planner<'_> {
         edit: impl FnOnce(&mut Vec<String>),
     ) -> Result<(), PlanError> {
         let current = self.current(index);
-        let listed = meta_of(&current)?
+        let listed = meta_of(current)?
             .annotations
             .and_then(|a| a.get(MIDDLEWARES_ANNOTATION).cloned());
         let mut entries: Vec<String> = listed
