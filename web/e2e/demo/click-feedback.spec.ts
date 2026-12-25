@@ -1,18 +1,14 @@
 import type { Page } from "@playwright/test"
 
-import * as api from "./api.ts"
-import { expect, test } from "./fixtures.ts"
+import * as api from "../api.ts"
+import { expect, test } from "../fixtures.ts"
 
-// A click answers before its data or code arrives. Runs where ui.spec.ts runs, with its variables.
+// A click answers before its data or code arrives.
 // With ZEABUR_E2E_SHOTS set, the last test saves what the waiting states look like there.
-const namespace = process.env.ZEABUR_E2E_NAMESPACE ?? ""
-const editor = "editor"
+const namespace = "shop"
+const service = "web"
 const project = `/projects/${encodeURIComponent(namespace)}`
 const shots = process.env.ZEABUR_E2E_SHOTS
-
-test.beforeAll(() => {
-  if (!namespace) throw new Error("ZEABUR_E2E_NAMESPACE is not set")
-})
 
 function released() {
   let release!: () => void
@@ -60,10 +56,10 @@ const underBar = (page: Page) => page.evaluate(() => window.underBar)
 
 async function saveWhileHeld(page: Page) {
   const release = await holdPlanChunk(page)
-  await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
+  await page.goto(`${project}/services/Deployment/${service}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await panel.getByRole("button", { name: "Edit NOTE" }).click()
-  await panel.getByRole("textbox", { name: "Value of NOTE" }).fill("click-feedback")
+  await panel.getByRole("button", { name: "Edit NODE_ENV" }).click()
+  await panel.getByRole("textbox", { name: "Value of NODE_ENV" }).fill("click-feedback")
   await page.getByRole("button", { name: "Review changes", exact: true }).click()
   return { release, panel }
 }
@@ -116,7 +112,7 @@ test("a navigation to a page already loaded shows no progress", async ({ page })
 
 test("Save opens the review at once while its code loads", async ({ page }) => {
   const { release, panel } = await saveWhileHeld(page)
-  const dialog = page.getByRole("dialog", { name: `Save changes to ${editor}` })
+  const dialog = page.getByRole("dialog", { name: `Save changes to ${service}` })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole("status")).toContainText("Checking changes…")
   await expect(dialog.getByRole("button", { name: "Save variables" })).toHaveCount(0)
@@ -125,6 +121,46 @@ test("Save opens the review at once while its code loads", async ({ page }) => {
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await expect(dialog).toBeHidden()
   await expect(panel).toBeVisible()
+})
+
+test("a popup pressed before its code arrives opens when it does, by click and by key", async ({
+  page,
+}) => {
+  // Holds back the popups' code (@zeabur-oss/design-system's popup.tsx) until `release`.
+  const hold = async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.unrouteAll()
+    await page.route(/\/assets\/popup-parts-[^/]*\.js$/, async (route) => {
+      await held
+      await route.continue()
+    })
+    return release
+  }
+  const language = page.getByRole("button", {
+    name: /^Cluster .*, signed in as /,
+  })
+  const english = page.getByRole("menuitem", { name: "English" })
+
+  let release = await hold()
+  await page.goto("/")
+  await expect(language).toHaveAttribute("aria-haspopup", "menu")
+  await expect(language).toHaveAttribute("aria-expanded", "false")
+  await language.click()
+  await expect(english).toBeHidden()
+  release()
+  await expect(english).toBeVisible()
+  await expect(language).toHaveAttribute("aria-expanded", "true")
+  await page.keyboard.press("Escape")
+  await expect(language).toBeFocused()
+
+  release = await hold()
+  await page.reload()
+  await language.focus()
+  await page.keyboard.press("Enter")
+  release()
+  await expect(english).toBeVisible()
+  await page.unrouteAll()
 })
 
 for (const scheme of ["light", "dark"] as const) {
@@ -141,7 +177,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.unrouteAll({ behavior: "wait" })
 
       const saved = await saveWhileHeld(page)
-      const dialog = page.getByRole("dialog", { name: `Save changes to ${editor}` })
+      const dialog = page.getByRole("dialog", { name: `Save changes to ${service}` })
       await expect(dialog.getByRole("status")).toContainText("Checking changes…")
       await page.screenshot({ path: `${shots}/dialog-${width}-${scheme}.png` })
       saved.release()

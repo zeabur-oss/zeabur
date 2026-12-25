@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./e2e/demo-server": "./e2e/demo-server.ts",
     "./e2e/fixtures": "./e2e/fixtures.ts"
   },
   "scripts": {

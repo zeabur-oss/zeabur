@@ -10,6 +10,7 @@ use super::cluster::{REGISTRY_CONTAINER, REGISTRY_HOST};
 use super::{DevCluster, identity_release};
 use crate::checkout::{self, Pin};
 use crate::output;
+use crate::process::{BUILD, INSTALL, QUICK};
 
 pub(crate) const BUSYBOX: &str = "busybox:1.37";
 /// Zeabur's chart, whose `identity` dependency names the Zeabur Identity release to install.
@@ -20,8 +21,10 @@ const PROXY_DEV: &str = "docker.io/library/zeabur-proxy:dev";
 
 /// One plain busybox image: Docker's containerd store keeps busybox as a multi-platform index.
 pub(crate) fn busybox(dev: &DevCluster) -> Result<(), String> {
-    dev.cmd("docker").args(["pull", "-q", BUSYBOX]).quiet()?;
-    dev.cmd("docker")
+    dev.cmd("docker", INSTALL)
+        .args(["pull", "-q", BUSYBOX])
+        .quiet()?;
+    dev.cmd("docker", INSTALL)
         .args(["build", "-q", "-t", BUSYBOX, "-"])
         .input(format!("FROM {BUSYBOX}\nLABEL com.zeabur.test=busybox\n"))
         .quiet()
@@ -69,8 +72,10 @@ pub(crate) fn build(
     let (zeabur, proxy) = match zeabur_image {
         None => {
             let script = dev.root.join("scripts/build-image.sh");
-            dev.cmd(&script).arg(ZEABUR_DEV).run()?;
-            dev.cmd(&script).args([PROXY_DEV, "zeabur-proxy"]).run()?;
+            dev.cmd(&script, BUILD).arg(ZEABUR_DEV).run()?;
+            dev.cmd(&script, BUILD)
+                .args([PROXY_DEV, "zeabur-proxy"])
+                .run()?;
             let zeabur = content_tag(dev, ZEABUR_DEV)?;
             let proxy = content_tag(dev, PROXY_DEV)?;
             push.extend([zeabur.clone(), proxy.clone()]);
@@ -78,7 +83,7 @@ pub(crate) fn build(
         }
         Some(image)
             if dev
-                .cmd("docker")
+                .cmd("docker", QUICK)
                 .args(["image", "inspect", image])
                 .attempt() =>
         {
@@ -137,7 +142,7 @@ fn no_release(tag: &str) -> String {
 fn build_identity(dev: &DevCluster, src: &Path) -> Result<String, String> {
     let src = fs::canonicalize(src)
         .map_err(|e| format!("Zeabur Identity's source {}: {e}", src.display()))?;
-    dev.cmd("nix")
+    dev.cmd("nix", BUILD)
         .arg("develop")
         .arg(&src)
         .args(["--command", "bash", "-c"])
@@ -197,14 +202,16 @@ pub(crate) fn content_tag(dev: &DevCluster, image: &str) -> Result<String, Strin
 }
 
 pub(crate) fn image_id(dev: &DevCluster, image: &str) -> Result<String, String> {
-    dev.cmd("docker")
+    dev.cmd("docker", QUICK)
         .args(["image", "inspect", "--format", "{{.Id}}", image])
         .read()
         .map(|id| id.trim().to_owned())
 }
 
 pub(crate) fn tag(dev: &DevCluster, image: &str, tagged: &str) -> Result<(), String> {
-    dev.cmd("docker").args(["tag", image, tagged]).quiet()?;
+    dev.cmd("docker", QUICK)
+        .args(["tag", image, tagged])
+        .quiet()?;
     dev.record_image(tagged)
 }
 
@@ -240,7 +247,7 @@ pub(crate) fn push(dev: &DevCluster, images: &[String]) -> Result<(), String> {
             version.unwrap_or("latest")
         );
         tag(dev, image, &pushed)?;
-        dev.cmd("docker")
+        dev.cmd("docker", INSTALL)
             .args(["push", "--quiet", &pushed])
             .quiet()?;
     }
@@ -251,7 +258,7 @@ pub(crate) fn push(dev: &DevCluster, images: &[String]) -> Result<(), String> {
 /// so the push address is `127.0.0.1`, not `localhost`, which can resolve to `::1` alone.
 fn host_port(dev: &DevCluster) -> Result<String, String> {
     let ports = dev
-        .cmd("docker")
+        .cmd("docker", QUICK)
         .args(["port", REGISTRY_CONTAINER, "5000/tcp"])
         .read()
         .map_err(|e| format!("the cluster has no registry (run `down`, then `up`): {e}"))?;

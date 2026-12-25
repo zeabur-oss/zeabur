@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::output::say;
-use crate::process::Cmd;
+use crate::process::{Cmd, QUICK};
 
 /// The kinds a scene holds, in the order they are written.
 const KINDS: [&str; 6] = [
@@ -61,7 +61,7 @@ pub(crate) fn capture(name: &str, description: &str) -> Result<(), String> {
         .ok_or("the clock is out of range")?;
     let mut documents = Vec::new();
     for kind in KINDS {
-        let json = Cmd::new("kubectl")
+        let json = Cmd::new("kubectl", QUICK)
             .args(["get", kind, "-n", name, "-o", "json"])
             .read()?;
         let list: List = serde_json::from_str(&json).map_err(|e| format!("{kind}: {e}"))?;
@@ -75,9 +75,12 @@ pub(crate) fn capture(name: &str, description: &str) -> Result<(), String> {
             documents.push(item);
         }
     }
-    let version: Version =
-        serde_json::from_str(&Cmd::new("kubectl").args(["version", "-o", "json"]).read()?)
-            .map_err(|e| e.to_string())?;
+    let version: Version = serde_json::from_str(
+        &Cmd::new("kubectl", QUICK)
+            .args(["version", "-o", "json"])
+            .read()?,
+    )
+    .map_err(|e| e.to_string())?;
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../fixtures/scenes")
         .join(name);

@@ -1,5 +1,7 @@
 [profile.default]
-slow-timeout = "5s"
+# Marked slow after 5 seconds, stopped after 5 minutes.
+slow-timeout = { period = "5s", terminate-after = 60 }
+global-timeout = "20m"
 
 [test-groups]
 # The cluster tests that make and delete CloudNativePG's stand-in CRDs.

@@ -10,6 +10,9 @@ use kube::discovery::ApiResource;
 use serde_json::json;
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use zeabur_test_support::sandbox::Sandbox;
+use zeabur_test_support::wait::until;
+
+use crate::waits::served;
 
 pub(crate) const GROUP: &str = "postgresql.cnpg.io";
 
@@ -30,11 +33,12 @@ pub(crate) async fn stand_ins(sandbox: &Sandbox, kinds: &[&str]) {
     for kind in kinds {
         let plural = format!("{}s", kind.to_lowercase());
         let name = format!("{plural}.{GROUP}");
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-        loop {
-            match crds.get_opt(&name).await.unwrap() {
-                Some(crd) if crd.metadata.deletion_timestamp.is_some() => {}
-                Some(_) => break,
+        until(
+            &format!("room for the CRD {name}"),
+            Duration::from_secs(120),
+            async || match crds.get_opt(&name).await.unwrap() {
+                Some(crd) if crd.metadata.deletion_timestamp.is_some() => Err("still terminating"),
+                Some(_) => Ok(()),
                 None => {
                     let crd: CustomResourceDefinition = serde_json::from_value(json!({
                         "metadata": {"name": name},
@@ -48,43 +52,37 @@ pub(crate) async fn stand_ins(sandbox: &Sandbox, kinds: &[&str]) {
                     .unwrap();
                     sandbox.delete_crd(&name);
                     crds.create(&PostParams::default(), &crd).await.unwrap();
-                    break;
+                    Ok(())
                 }
-            }
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "the CRD {name} is still terminating"
-            );
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+            },
+        )
+        .await;
         // kube-apiserver serves custom resources from its CRD cache, which can still hold an
         // earlier test's terminating CRD of the same name, and discovery can still list that
         // CRD. The establishing controller reads that cache, so once this CRD is Established,
         // the cache holds it; discovery follows it after that.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-        while !crds.get(&name).await.unwrap().status.is_some_and(|status| {
-            status
-                .conditions
-                .unwrap_or_default()
-                .iter()
-                .any(|condition| condition.type_ == "Established" && condition.status == "True")
-        }) {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "the stand-in CRD {name} is not established"
-            );
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-        while !admin
-            .list_api_group_resources(&format!("{GROUP}/v1"))
-            .await
-            .is_ok_and(|list| list.resources.iter().any(|r| r.name == plural))
-        {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "the stand-in CRD {name} is not served"
-            );
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+        until(
+            &format!("the CRD {name} to be established"),
+            Duration::from_secs(60),
+            async || {
+                let conditions = crds
+                    .get(&name)
+                    .await
+                    .unwrap()
+                    .status
+                    .and_then(|status| status.conditions)
+                    .unwrap_or_default();
+                if conditions
+                    .iter()
+                    .any(|c| c.type_ == "Established" && c.status == "True")
+                {
+                    Ok(())
+                } else {
+                    Err(format!("{conditions:?}"))
+                }
+            },
+        )
+        .await;
+        served(&admin, GROUP, &plural).await;
     }
 }

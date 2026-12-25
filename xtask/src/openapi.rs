@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::output;
-use crate::process::{Cmd, on_path};
+use crate::process::{BUILD, Cmd, on_path};
 
 /// Rewrites both files from the handlers.
 pub(crate) fn generate() -> Result<(), String> {
@@ -17,7 +17,7 @@ pub(crate) fn generate() -> Result<(), String> {
     if !root.join("web/node_modules").is_dir() {
         return Err("web/node_modules is missing; run `bun ci` in web/ first".to_owned());
     }
-    Cmd::new("cargo")
+    Cmd::new("cargo", BUILD)
         .args([
             "nextest",
             "run",
@@ -29,7 +29,7 @@ pub(crate) fn generate() -> Result<(), String> {
         .env("ZEABUR_UPDATE_OPENAPI", "1")
         .current_dir(&root)
         .run()?;
-    Cmd::new("bun")
+    Cmd::new("bun", BUILD)
         .args(["run", "gen:api"])
         .current_dir(root.join("web"))
         .run()?;

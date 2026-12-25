@@ -27,7 +27,6 @@ const withNamespaceChange = (page: Page) =>
   })
 
 test.beforeEach(({ page }) => ownNodeShells(page))
-test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }))
 
 test("one press opens a server's terminal, and the page behind it stays", async ({ page }) => {
   await page.goto("/cluster")

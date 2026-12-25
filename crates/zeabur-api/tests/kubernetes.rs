@@ -52,9 +52,14 @@ mod templates;
 #[cfg(test)]
 #[path = "kubernetes/terminal.rs"]
 mod terminal;
+#[cfg(test)]
+#[path = "kubernetes/waits.rs"]
+mod waits;
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use axum::Router;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
@@ -67,8 +72,10 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
     use zeabur_kube::k8s_openapi::api::rbac::v1::{Role, RoleBinding};
     use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
+    use zeabur_test_support::wait::until;
 
     use crate::common::{app, apply_body, plan_and_apply, planned_and_applied, send};
+    use crate::waits::answered;
 
     const SECRET_VALUE: &str = "s3cr3t-value-that-must-not-leak";
 
@@ -208,18 +215,15 @@ mod tests {
         // kube-apiserver's RBAC authorizer reads bindings from a watch cache, so a deletion takes
         // effect within moments rather than on the very next request. Zeabur adds no cache of its
         // own: the first request after the cache catches up is refused.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let (status, body) = loop {
+        let (status, body) = until("a refusal", Duration::from_secs(5), async || {
             let (status, body) = call(&app, "GET", &format!("/api/v1/projects/{ns}")).await;
-            if status != StatusCode::OK {
-                break (status, body);
+            if status == StatusCode::OK {
+                Err("still allowed")
+            } else {
+                Ok((status, body))
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "still allowed 5 s after the binding was deleted"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        };
+        })
+        .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         let problem: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(problem["kubernetes"]["reason"], "Forbidden");
@@ -531,21 +535,23 @@ mod tests {
         // The controller makes a ReplicaSet only for the template it sees: patched before it has
         // seen the first, the Deployment has one release, not two.
         let replica_sets = api("apps", "v1", "ReplicaSet");
-        let mut seen = false;
-        for _ in 0..60 {
-            if !replica_sets
-                .list(&kube::api::ListParams::default())
-                .await
-                .unwrap()
-                .items
-                .is_empty()
-            {
-                seen = true;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        }
-        assert!(seen, "no ReplicaSet for busybox:1.37");
+        until(
+            "the first ReplicaSet",
+            Duration::from_secs(30),
+            async || {
+                let made = replica_sets
+                    .list(&kube::api::ListParams::default())
+                    .await
+                    .unwrap()
+                    .items;
+                if made.is_empty() {
+                    Err("no ReplicaSet")
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .await;
         deployments
             .patch("web", &kube::api::PatchParams::default(), &kube::api::Patch::Merge(json!({
                 "spec": {"template": {"spec": {"containers": [{"name": "web", "image": "busybox:1.36"}]}}}})))
@@ -578,24 +584,16 @@ mod tests {
         // Two releases, once the controller has made the second ReplicaSet and moved the
         // Deployment's revision annotation to it; it writes the ReplicaSet first.
         let releases_uri = format!("/api/v1/projects/{ns}/services/deployment/web/releases");
-        let mut releases = Value::Null;
-        for _ in 0..60 {
-            let (status, body) = call(&app, "GET", &releases_uri).await;
-            assert_eq!(status, StatusCode::OK, "{body}");
-            releases = serde_json::from_str(&body).unwrap();
-            if releases["items"].as_array().is_some_and(|i| i.len() == 2)
+        let releases = answered(&app, &releases_uri, Duration::from_secs(30), |releases| {
+            releases["items"].as_array().is_some_and(|i| i.len() == 2)
                 && releases["items"][0]["current"] == true
-            {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        }
+        })
+        .await;
         assert_eq!(
             releases["items"][0]["images"],
             json!(["busybox:1.36"]),
             "{releases}"
         );
-        assert_eq!(releases["items"][0]["current"], true, "{releases}");
         let old = releases["items"][1]["revision"].as_i64().unwrap();
 
         // Rollback: the template's image goes back.
@@ -1025,20 +1023,21 @@ mod tests {
     ///
     /// [k8s-sync]: https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/deployment/sync.go
     async fn settled(deployments: &Api<kube::api::DynamicObject>, name: &str) -> Value {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            let object = serde_json::to_value(deployments.get(name).await.unwrap()).unwrap();
-            if object.pointer("/status/observedGeneration")
-                == object.pointer("/metadata/generation")
-            {
-                return object;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the Deployment controller did not catch up; last seen {object}"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
+        until(
+            "the Deployment controller to catch up",
+            Duration::from_secs(30),
+            async || {
+                let object = serde_json::to_value(deployments.get(name).await.unwrap()).unwrap();
+                if object.pointer("/status/observedGeneration")
+                    == object.pointer("/metadata/generation")
+                {
+                    Ok(object)
+                } else {
+                    Err(object)
+                }
+            },
+        )
+        .await
     }
 
     /// A plan is the server's dry run of each write, so it shows what kube-apiserver stores,
@@ -1274,20 +1273,11 @@ mod tests {
         set_rules(read(&ns)).await;
         let namespace_uri = format!("/api/v1/projects/{ns}/namespace");
         // RBAC follows a Role's change within moments; wait for the answer wanted.
-        let can_change = |wanted: bool| {
-            let app = app.clone();
-            let uri = namespace_uri.clone();
-            async move {
-                for _ in 0..50 {
-                    let (status, body) = call(&app, "GET", &uri).await;
-                    let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-                    if status == StatusCode::OK && body["canChange"]["allowed"] == wanted {
-                        return body;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                }
-                panic!("canChange.allowed never became {wanted}");
-            }
+        let can_change = async |wanted: bool| {
+            answered(&app, &namespace_uri, Duration::from_secs(10), |namespace| {
+                namespace["canChange"]["allowed"] == wanted
+            })
+            .await
         };
         let namespace = can_change(false).await;
         assert_eq!(namespace["adopted"], false);
@@ -1359,18 +1349,14 @@ mod tests {
         )
         .await;
         // Quota admission refuses everything until the quota controller has filled the status.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while quotas
-            .get("limits")
-            .await
-            .unwrap()
-            .data
-            .pointer("/status/used")
-            .is_none()
-        {
-            assert!(std::time::Instant::now() < deadline, "no quota status");
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        }
+        until("the quota's status", Duration::from_secs(60), async || {
+            let quota = quotas.get("limits").await.unwrap().data;
+            match quota.pointer("/status/used") {
+                Some(_) => Ok(()),
+                None => Err(quota),
+            }
+        })
+        .await;
 
         let preset = json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
             "metadata": {"name": "zeabur-isolate-web"},
@@ -1398,16 +1384,21 @@ mod tests {
                                              "command": ["sleep", "3600"]}]}}}}),
         )
         .await;
-        let document = until(&app, &format!("/api/v1/projects/{ns}"), 120, |document| {
-            document["services"].as_array().is_some_and(|services| {
-                services.iter().any(|s| {
-                    s["name"] == "blocked"
-                        && s["diagnoses"]
-                            .as_array()
-                            .is_some_and(|d| d.iter().any(|d| d["kind"] == "quotaBlocked"))
+        let document = answered(
+            &app,
+            &format!("/api/v1/projects/{ns}"),
+            Duration::from_secs(120),
+            |document| {
+                document["services"].as_array().is_some_and(|services| {
+                    services.iter().any(|s| {
+                        s["name"] == "blocked"
+                            && s["diagnoses"]
+                                .as_array()
+                                .is_some_and(|d| d.iter().any(|d| d["kind"] == "quotaBlocked"))
+                    })
                 })
-            })
-        })
+            },
+        )
         .await;
         let blocked = document["services"]
             .as_array()
@@ -1456,16 +1447,21 @@ mod tests {
         )
         .await;
         let is_volume = |d: &Value| d["cause"]["key"] == "diagnosis.configMissing.cause.volume";
-        let document = until(&app, &format!("/api/v1/projects/{ns}"), 120, |document| {
-            document["services"].as_array().is_some_and(|services| {
-                services.iter().any(|s| {
-                    s["name"] == "mounts"
-                        && s["diagnoses"]
-                            .as_array()
-                            .is_some_and(|d| d.iter().any(is_volume))
+        let document = answered(
+            &app,
+            &format!("/api/v1/projects/{ns}"),
+            Duration::from_secs(120),
+            |document| {
+                document["services"].as_array().is_some_and(|services| {
+                    services.iter().any(|s| {
+                        s["name"] == "mounts"
+                            && s["diagnoses"]
+                                .as_array()
+                                .is_some_and(|d| d.iter().any(is_volume))
+                    })
                 })
-            })
-        })
+            },
+        )
         .await;
         let mounts = document["services"]
             .as_array()
@@ -1484,23 +1480,6 @@ mod tests {
             diagnosis["cause"]["params"],
             json!({"container": "app", "volume": "v", "object": "Secret", "name": "no-secret"})
         );
-    }
-
-    /// Asks `uri` until `done` holds of its answer, for at most `seconds`.
-    async fn until(app: &Router, uri: &str, seconds: u64, done: impl Fn(&Value) -> bool) -> Value {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
-        loop {
-            let (status, body) = call(app, "GET", uri).await;
-            let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-            if status == StatusCode::OK && done(&body) {
-                return body;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "{uri} after {seconds} s: {status} {body}"
-            );
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        }
     }
 
     /// Live usage from k3s's own metrics-server, as a person with only Kubernetes' `view` role
@@ -1610,12 +1589,17 @@ mod tests {
         );
 
         // metrics-server leaves a pod out until it has two scrapes of it.
-        let usage = until(&app, &format!("/api/v1/projects/{ns}/usage"), 120, |u| {
-            u["pods"]["items"].as_array().is_some_and(|pods| {
-                pods.iter()
-                    .any(|p| p["pod"].as_str().unwrap_or_default().starts_with("web-"))
-            })
-        })
+        let usage = answered(
+            &app,
+            &format!("/api/v1/projects/{ns}/usage"),
+            Duration::from_secs(120),
+            |u| {
+                u["pods"]["items"].as_array().is_some_and(|pods| {
+                    pods.iter()
+                        .any(|p| p["pod"].as_str().unwrap_or_default().starts_with("web-"))
+                })
+            },
+        )
         .await;
         let web = usage["pods"]["items"]
             .as_array()
@@ -1628,7 +1612,7 @@ mod tests {
 
         // `view` has no `services/proxy`: the store refuses the person.
         let history_uri = format!("/api/v1/projects/{ns}/services/deployment/web/metrics");
-        let history = until(&app, &history_uri, 30, |h| {
+        let history = answered(&app, &history_uri, Duration::from_secs(30), |h| {
             h["samples"]["error"]["code"] != 503
         })
         .await;
@@ -1656,7 +1640,7 @@ mod tests {
                    "subjects": [{"kind": "ServiceAccount", "name": PERSON, "namespace": ns}]}),
         )
         .await;
-        let history = until(&app, &history_uri, 240, |h| {
+        let history = answered(&app, &history_uri, Duration::from_secs(240), |h| {
             h["samples"]["items"].as_array().is_some_and(|items| {
                 items.iter().any(|i| i["usage"]["cpu"].is_string())
                     && items.iter().any(|i| i["usage"]["memory"].is_string())

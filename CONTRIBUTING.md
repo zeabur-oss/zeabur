@@ -67,7 +67,8 @@ Each CI job in `.github/workflows/ci.yml` runs `nix develop -c scripts/ci/<job>.
 `desktop`); the workflow only checks out, installs Nix and restores caches. So a job runs the same
 on any Linux machine with Nix, and Docker for the cluster jobs: `nix develop -c scripts/ci/lint.sh`.
 A pull request runs `lint` (format, clippy, docs, cargo-deny, unsafe-report, levels and chart in a
-row), `test`, `ui` and `desktop`. The merge queue, the nightly run and a manual run add `no-ui`,
+row), `test`, `ui`, `demo`, `cluster-ui` (the browser tests in local mode, on a cluster) and
+`desktop`. The merge queue, the nightly run and a manual run add `no-ui`,
 `cluster` and `e2e`. The Nightly workflow (`.github/workflows/nightly.yml`) calls CI on a schedule or by hand and adds `fuzz`, `canary` (Zeabur Proxy
 against VictoriaLogs) and `e2e-full` (the browser specs that need Zeabur Builder and the database
 operators). A nightly-only job (`fuzz`, `canary`, `e2e-full`) that fails opens or updates the issue
@@ -227,8 +228,8 @@ What to test, at which level, and what not to test: [docs/internal/testing.md](d
 - **Unit and integration tests** run anywhere: `cargo nextest run --workspace`. They include the
   language-neutral cases in [`fixtures/`](fixtures/README.md).
 - **Cluster tests** and **end-to-end tests** are `#[ignore]`d and require a disposable cluster
-  where you are cluster admin: the development cluster below, which CI's `cluster` and `e2e`
-  jobs use too.
+  where you are cluster admin: the development cluster below, which CI's `cluster`,
+  `cluster-ui` and `e2e` jobs use too.
 
 ### Development cluster
 

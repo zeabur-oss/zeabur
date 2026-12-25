@@ -15,7 +15,7 @@ that level cannot see: wiring, a real kube-apiserver, a real browser [pyramid].
 | API tests over the in-memory cluster | `crates/zeabur-api/tests/it`, one test binary (helpers shared with the cluster tests in `tests/common`) | the HTTP API end to end: routes, status codes, problems, what leaves the server |
 | Cluster tests on k3s | `crates/*/tests/kubernetes.rs`, `#[ignore]`d ([CONTRIBUTING](../../CONTRIBUTING.md#tests)); each test's namespace and person come from `zeabur-test-support`'s `sandbox` | what only kube-apiserver decides: acting as the person, RBAC refusals, `test` preconditions, field managers, concurrent writes. The in-memory cluster is a fake; what it claims about kube-apiserver is checked here, by one suite of write behaviors run against both (`crates/zeabur-kube/tests/contract`) [swe-doubles] |
 | Scenes | [`fixtures/scenes`](../../fixtures/scenes), objects of one namespace captured from a real cluster on a VM (`make.sh` makes the state, `cargo xtask capture-scene` reads it). The API tests (`tests/it/scenes.rs`), the demo (`ZEABUR_DEMO_SCENES`) and `web/e2e/demo` load the same scene | that the API and the pages read what a real cluster writes: a crash loop as kubelet reports it, a rollback as the Deployment controller records it. Times are offsets from the capture, so a test fixes its clock and asserts the conclusion, not how many objects there are |
-| Browser tests (Playwright) | `web/e2e` (local mode, `scripts/e2e-ui.sh`) and `web/e2e/full` (in a cluster with Zeabur Identity, `scripts/e2e.sh`; the specs that need Zeabur Builder or the database operators run in the nightly `e2e-full` job) | user journeys and what only a browser shows: the CSP, masked values on screen, keyboard use, passkey sign-in. Logic in the interface is tested with `bun test` [e2e-good] |
+| Browser tests (Playwright) | `web/e2e` (local mode, `scripts/e2e-ui.sh`, on every pull request) and `web/e2e/full` (in a cluster with Zeabur Identity, `scripts/e2e.sh`; the specs that need Zeabur Builder or the database operators run in the nightly `e2e-full` job) | user journeys and what only a browser shows: the CSP, masked values on screen, keyboard use, passkey sign-in. Logic in the interface is tested with `bun test` [e2e-good] |
 | Zeabur Proxy's canary | `scripts/e2e-proxy.sh` (`cargo xtask e2e-proxy`), in a cluster with VictoriaLogs and `proxy.enabled` (and VictoriaMetrics for the metrics part) | that a person reads no other namespace's log lines or series, however the request is put. A check that fails for a known reason outside Zeabur OSS prints `skip` with the reason and the run goes on. The proxy's attack table, property and fuzz target cover its parser in `cargo test` and the `fuzz` job (nightly). It runs in the `canary` job, nightly; a failure opens or updates the issue "Nightly canary failing" |
 
 ### Browser test files
@@ -28,18 +28,19 @@ mode, one cluster-admin person):
 | `ui.spec.ts` | the journeys through the pages: reading, writing through a plan, masked values, keyboard use |
 | `layout.spec.ts` | the page's frame and edges: nothing but the sidebar and main scrolls, at a phone and a desktop width, also with 40 services when `ZEABUR_E2E_CROWDED` names such a project (no job sets it yet) |
 | `motion.spec.ts` | the promised motion: the design system's timings, reduced motion, no layout shift on Home, the system's theme from the first frame |
-| `click-feedback.spec.ts` | a click answers before its data or code arrives |
 | `dock.spec.ts` | the terminal dock under every page |
 | `files.spec.ts` | a replica's files, also of an image with no shell |
-| `log-history.spec.ts` | the states of log history, with Zeabur Proxy stubbed (local mode runs without it) |
-| `problems.spec.ts` | the states a test cluster does not reach on its own, stubbed |
-| `usage.spec.ts` | the usage and history pages in every state, stubbed |
 
-In `web/e2e/demo` (the demo server with the scenes, `scripts/e2e-demo.sh`, in the `ui` job of every
-pull request):
+In `web/e2e/demo` (the demo server with the scenes, `scripts/e2e-demo.sh`, in the `demo` job of
+every pull request; each test starts a server of its own, so no test sees what another changed):
 
 | File | Why |
 |---|---|
+| `click-feedback.spec.ts` | a click answers before its data or code arrives |
+| `log-history.spec.ts` | the states of log history, with Zeabur Proxy stubbed |
+| `problems.spec.ts`, `usage-states.spec.ts` | states the demo does not reach on its own, stubbed |
+| `terminal-idle.spec.ts` | a terminal the server closed keeps its tab and reopens |
+| `account-card.spec.ts` | long names stay readable and aligned in the account card |
 | `page-states.spec.ts` | states a project seldom has read right on the page: an address of something that does not exist, a database that starts, a copy the browser refuses |
 | `database-backups.spec.ts` | a restore over a volume stays closed until the person confirms that its files go, a list of backups that could not be read never reads as no backup, and each engine offers only what its operator can do |
 | `members.spec.ts` | a person who has not joined is on the page once with the state of their link, a role changes without choosing the project first, a reset names what it removes, and a link not yet copied is not lost by closing |
@@ -92,8 +93,12 @@ Removing or weakening one of these tests needs another test of the same promise 
 ## Waiting and isolation
 
 - **Poll with a deadline, never sleep.** Wait for a condition, give up at a deadline, and say what
-  was last seen. Waiting on asynchronous work, often with a fixed sleep, is the most common cause
+  was last seen; cluster tests do it with `zeabur_test_support::wait::until`. Waiting on
+  asynchronous work, often with a fixed sleep, is the most common cause
   of flaky tests [flaky] [nondeterminism]; Playwright's `waitForTimeout` is not used [playwright].
+- **Everything has a limit.** `Cmd` in `xtask` needs one, `kubectl delete` gets a `--timeout`, and
+  nextest and Playwright stop a test, and a run, that takes too long. A job's own limit is the last
+  one: it ends the job without saying what hung.
 - **No shared state.** Each API test builds its own in-memory cluster. Each cluster test works in
   a namespace of its own with a random name and deletes it, and any cluster-scoped object, from a
   drop guard, so a failed run leaves nothing behind; tests assume they share the cluster [sig-e2e].
