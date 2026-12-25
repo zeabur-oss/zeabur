@@ -284,8 +284,8 @@ pub(super) fn secret_values(plan: &Plan) -> SecretValues {
     values
 }
 
-/// What the created workloads miss, by the rules that read one object alone: resource requests
-/// and limits, and health checks.
+/// The created databases whose data goes with their container, by the one rule that reads a
+/// workload alone.
 pub(super) fn gaps(project: &str, plan: &Plan) -> Vec<Gap> {
     let mut snapshot = zeabur_graph::Snapshot {
         namespace: project.to_owned(),
@@ -305,7 +305,7 @@ pub(super) fn gaps(project: &str, plan: &Plan) -> Vec<Gap> {
     let projection = zeabur_graph::project(&snapshot);
     let traits = zeabur_gaps::ClusterTraits::default();
     zeabur_gaps::evaluate(
-        &[&zeabur_gaps::ResourceLimits, &zeabur_gaps::HealthChecks],
+        &[&zeabur_gaps::EphemeralData],
         &zeabur_gaps::Input {
             project: &projection,
             snapshot: &snapshot,

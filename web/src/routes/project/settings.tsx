@@ -58,7 +58,7 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
   const readOnly = !mayChange(namespace)
   const notifications = useAnchor<HTMLDivElement>("project-notifications")
   // A build that ran out of memory links to the limits themselves.
-  const buildsAsked = useLocation({ select: (l) => l.hash === "builds" })
+  const asked = useLocation({ select: (l) => l.hash })
   return (
     <>
       {readOnly ? <ReadOnlyNote namespace={namespace} /> : null}
@@ -68,11 +68,11 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
         <Notifications project={project} title={t("projectSettings.notify")} />
       </div>
       <SettingsGroup title={t("projectSettings.advanced")}>
-        <ConnectionsRow project={project} />
+        <ConnectionsRow project={project} asked={asked === "connections"} />
         <EditRow
           title={t("projectSettings.build")}
           sub={buildText(t, namespace)}
-          asked={buildsAsked}
+          asked={asked === "builds"}
         >
           {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
         </EditRow>
@@ -157,12 +157,12 @@ function MembersCard({ project, data }: { project: string; data?: Schemas.Member
   )
 }
 
-function ConnectionsRow({ project }: { project: string }) {
+function ConnectionsRow({ project, asked }: { project: string; asked: boolean }) {
   const t = useT()
   const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy
   if (!reach) return null
   return (
-    <EditRow title={t("projectSettings.reach")} sub={reachText(t, reachOf(reach))}>
+    <EditRow title={t("projectSettings.reach")} sub={reachText(t, reachOf(reach))} asked={asked}>
       {(close) => <ReachDrawer project={project} reach={reach} onClose={close} />}
     </EditRow>
   )
