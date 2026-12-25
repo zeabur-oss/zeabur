@@ -190,6 +190,37 @@ export function FoldedRows<Item>({
   )
 }
 
+const NAMES_SHOWN = 5
+
+/** Names in one sentence. The first five show, and a button has the others. */
+export function FoldedNames({ names }: { names: readonly string[] }) {
+  const t = useT()
+  const [all, setAll] = useState(false)
+  const more = names.length - NAMES_SHOWN
+  return (
+    <p className="type-meta wrap-anywhere text-secondary">
+      <span translate="no">
+        {more > 0 && !all
+          ? names.slice(0, NAMES_SHOWN).join(t("common.dot"))
+          : t("common.list", [...names])}
+      </span>
+      {more > 0 ? (
+        <>
+          {" "}
+          <button
+            type="button"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+            className="font-medium text-main underline-offset-4 hover:underline"
+          >
+            {all ? t("services.showFewer") : t("common.more", more)}
+          </button>
+        </>
+      ) : null}
+    </p>
+  )
+}
+
 /** A word a first-time user may not know: pressing it says what it means in one sentence. */
 export function Explain({ means, children }: { means: string; children: ReactNode }) {
   return (

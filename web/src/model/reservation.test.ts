@@ -13,6 +13,7 @@ import {
   reservationForm,
   reservationRequest,
   tick,
+  tickAll,
   unticked,
   validKey,
 } from "@/model/reservation"
@@ -45,6 +46,20 @@ const reservation = (
 const names = (services: Schemas.ReservationService[]) => services.map((s) => s.workload.name)
 
 describe("who can use a server", () => {
+  it("clears and selects the whole list, except what another tool writes", () => {
+    const data = reservation([
+      service("api", { here: true }),
+      service("web", { here: true }),
+      service("chart", { here: true, allowed: true, fixed: helm }),
+      service("elsewhere"),
+    ])
+    const ticked = (form: ReturnType<typeof reservationForm>) =>
+      names(data.services.filter((s) => isTicked(s, form)))
+    const cleared = tickAll(data.services, reservationForm(data), false)
+    expect(ticked(cleared)).toEqual(["chart"])
+    expect(ticked(tickAll(data.services, cleared, true))).toEqual(["api", "web", "chart"])
+  })
+
   it("starts with what runs on an open server, except what another tool writes", () => {
     const data = reservation([
       service("api", { here: true }),

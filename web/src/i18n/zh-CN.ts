@@ -415,6 +415,8 @@ export const zhCN: Messages = {
   "reserve.for": (services) => `保留给 ${services.join("、")}`,
   "reserve.nobody": "已保留，还没有指定服务",
   "reserve.services": "可以使用的服务",
+  "reserve.selectAll": "全选",
+  "reserve.clearAll": "全部取消",
   "reserve.services.none": "还没有指定服务，可以从上方搜索并添加",
   "reserve.here": "正在这台运行",
   "reserve.add": "添加服务",

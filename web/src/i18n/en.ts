@@ -450,6 +450,8 @@ export const en = {
     `Reserved for ${new Intl.ListFormat("en").format(services)}`,
   "reserve.nobody": "Reserved, with no service chosen yet",
   "reserve.services": "Services that can use it",
+  "reserve.selectAll": "Select all",
+  "reserve.clearAll": "Clear all",
   "reserve.services.none": "No services chosen. Search above to add one.",
   "reserve.here": "running here",
   "reserve.add": "Add a service",

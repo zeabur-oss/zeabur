@@ -9,10 +9,12 @@ import {
   isTicked,
   listed,
   tick,
+  tickAll,
   unticked,
   workloadKey,
   type ReservationForm,
 } from "@/model/reservation"
+import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
   Combobox,
@@ -78,9 +80,35 @@ function Services({ services, form, onChange }: FormProps & { services: Service[
   const t = useT()
   const rows = listed(services, form)
   const more = addable(services, form)
+  const choosable = rows.filter((s) => !s.fixed)
+  const ticked = choosable.filter((s) => isTicked(s, form)).length
   return (
     <section aria-label={t("reserve.services")} className="flex min-w-0 flex-col gap-3">
-      <h3 className="text-sm font-medium text-main">{t("reserve.services")}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h3 className="text-sm font-medium text-main">{t("reserve.services")}</h3>
+        {choosable.length > 1 ? (
+          <div className="-mr-2.5 flex">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={ticked === choosable.length}
+              onClick={() => onChange(tickAll(services, form, true))}
+            >
+              {t("reserve.selectAll")}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={ticked === 0}
+              onClick={() => onChange(tickAll(services, form, false))}
+            >
+              {t("reserve.clearAll")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
       {more.length > 0 ? (
         <AddService services={more} onAdd={(s) => onChange(add(form, s.workload))} />
       ) : null}
