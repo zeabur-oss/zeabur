@@ -57,8 +57,28 @@ test("a system namespace opens, and cannot be added", async ({ page }) => {
     .getByRole("link", { name: "kube-system" })
     .click()
   await expect(page.getByRole("main")).toContainText("System components")
+  await expect(page.getByRole("main")).toContainText("coredns")
   await expect(page.getByRole("button", { name: "Add to Zeabur" })).toHaveCount(0)
 
   await page.goto("/projects/kube-system/settings")
   await expect(page).toHaveURL(/\/projects\/kube-system$/)
+})
+
+test("Zeabur's own namespaces and its components are system components", async ({ page }) => {
+  await page.goto("/projects")
+  const others = page.getByRole("list", { name: "Other services in the cluster" })
+  await expect(others.getByRole("link", { name: "intranet" })).toBeVisible()
+  for (const name of ["zeabur-s3-destinations", "observability"])
+    await expect(others.getByRole("link", { name })).toHaveCount(0)
+  await page.getByRole("switch", { name: "Show system components" }).click()
+  for (const name of ["zeabur-s3-destinations", "observability"])
+    await expect(others.getByRole("link", { name })).toBeVisible()
+})
+
+test("a namespace without services says so once, with the way to add it", async ({ page }) => {
+  await page.goto("/projects/default")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("No services here")
+  await expect(main).not.toContainText("These services are not in Zeabur yet")
+  await expect(main.getByRole("button", { name: "Add to Zeabur" })).toBeVisible()
 })

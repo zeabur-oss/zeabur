@@ -599,7 +599,9 @@ export const zhCN: Messages = {
   "outside.body":
     "加入后会出现在首页，也可以在这里新建服务、调整项目设置。正在运行的服务不受影响。",
   "outside.system": "系统组件",
-  "outside.systemBody": "集群或 Zeabur 要靠它们才能运作，不能加入成为项目。",
+  "outside.systemBody": "集群或 Zeabur 要靠它们才能运作。",
+  "outside.empty": "这里没有服务",
+  "outside.emptyBody": "加入 Zeabur 后，就能在这里新建服务。",
   "home.otherServices": "查看集群里原有的服务",
   "projects.columnName": "名称",
   "projects.filter": "搜索项目或域名",

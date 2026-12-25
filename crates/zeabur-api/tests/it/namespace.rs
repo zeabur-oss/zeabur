@@ -613,15 +613,51 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_namespace_zeabur_keeps_for_administrators_is_a_system_one() {
+    async fn the_namespaces_of_zeabur_and_of_platform_components_are_system_ones() {
         let cluster = cluster();
         cluster.update(|s| {
-            s.namespaces.push(
-                serde_json::from_value(json!({"metadata": {"name": "zeabur-api-tokens"}})).unwrap(),
-            );
+            s.namespaces.extend([
+                namespace("zeabur", &json!({})),
+                namespace("zeabur-api-tokens", &json!({})),
+                namespace("zeabur-s3-destinations", &json!({})),
+                namespace("observability", &json!({"zeabur.com/platform": "true"})),
+            ]);
         });
-        let created = summary(&app(&cluster), "zeabur-api-tokens").await;
-        assert_eq!(created["system"], true, "{created}");
+        let app = TestApi::new(&cluster)
+            .with_settings(Settings {
+                namespace: Some("zeabur".to_owned()),
+                ..Settings::default()
+            })
+            .router();
+        for (name, system) in [
+            ("zeabur", true),
+            ("zeabur-api-tokens", true),
+            ("zeabur-s3-destinations", true),
+            ("observability", true),
+            ("shop", false),
+        ] {
+            assert_eq!(summary(&app, name).await["system"], system, "{name}");
+            let path = format!("/api/v1/projects/{name}/namespace");
+            let (_, alone) = send(&app, "GET", &path, None).await;
+            assert_eq!(alone["system"], system, "{alone}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_namespace_of_s3_destinations_is_never_a_project() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces
+                .push(namespace("zeabur-s3-destinations", &json!({})));
+        });
+        let (status, problem) = plan_and_apply(
+            &app(&cluster),
+            "zeabur-s3-destinations",
+            json!([{"op": "adopt"}]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["type"], "/problems/system-namespace");
     }
 
     #[tokio::test]

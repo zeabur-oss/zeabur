@@ -101,7 +101,7 @@ Zeabur 開源版只替 Namespace 加上專案標籤 `zeabur.com/project: "true"`
 | --- | --- |
 | **已經有同名的 Namespace，可以改為使用既有的 Namespace。** | 換一個名稱，或到**叢集裡的其他服務**把那個 Namespace 加進 Zeabur 開源版。 |
 | 加入或移出專案時，叢集回覆 **Only an admin can change the namespace's labels** | 只有管理員能改 Namespace 的標籤，請管理員操作。 |
-| **這是 Kubernetes 留給自身元件的 Namespace，不能當作專案。** | `kube-` 開頭的 Namespace 和伺服器終端機用的 `zeabur-node-shell` 都不能當作專案。 |
+| **這是 Kubernetes 留給自身元件的 Namespace，不能當作專案。** | `kube-` 開頭的 Namespace 不能當作專案。`zeabur-node-shell`、`zeabur-api-tokens` 和 `zeabur-s3-destinations` 只有管理員能使用，也不能當作專案。 |
 | 建立專案時，檢查畫面沒有隔離這一項 | 叢集裡沒有標了 `zeabur.com/platform: "true"` 的 Namespace。Zeabur 開源版找不到 Ingress controller 在哪裡，所以不隔離，以免公開網域打不開。Ingress controller 是把網域的流量轉給服務的元件。請管理員替 Ingress controller 所在的 Namespace 加上標籤，再到**網路**按**隔離**。 |
 | 隔離後公開網域打不開 | Ingress controller 所在的 Namespace 沒有 `zeabur.com/platform: "true"` 標籤。替那個 Namespace 加上標籤，或在 `zeabur-project` 加一條允許連入的規則。 |
 

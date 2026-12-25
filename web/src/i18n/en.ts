@@ -660,8 +660,9 @@ export const en = {
   "outside.body":
     "Once added, they show on Home, and you can create services here and change the project's settings. What runs now stays as it is.",
   "outside.system": "System components",
-  "outside.systemBody":
-    "The cluster or Zeabur needs them to work, so they can't be added as a project.",
+  "outside.systemBody": "The cluster or Zeabur needs them to work.",
+  "outside.empty": "No services here",
+  "outside.emptyBody": "Add it to Zeabur, and you can create services here.",
   "home.otherServices": "View services already in the cluster",
   "projects.columnName": "Name",
   "projects.filter": "Search projects or domains",

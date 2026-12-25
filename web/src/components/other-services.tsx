@@ -66,7 +66,7 @@ function Namespaces({ namespaces }: { namespaces: Schemas.ProjectSummary[] }) {
       ) : (
         <Sheet>
           <ColumnNames className={cn("grid gap-x-2 px-4 @2xl:gap-x-6", columns(usage))}>
-            <span>{t("projectSettings.namespace")}</span>
+            <span>{t("projects.columnName")}</span>
             {usage ? (
               <>
                 <span className="text-right">{t("cluster.cpu")}</span>

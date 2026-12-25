@@ -600,7 +600,9 @@ export const zhTW: Messages = {
   "outside.body":
     "加入後會出現在首頁，也可以在這裡新增服務、調整專案設定。正在執行的服務不受影響。",
   "outside.system": "系統元件",
-  "outside.systemBody": "叢集或 Zeabur 要靠它們才能運作，不能加入成為專案。",
+  "outside.systemBody": "叢集或 Zeabur 要靠它們才能運作。",
+  "outside.empty": "這裡沒有服務",
+  "outside.emptyBody": "加入 Zeabur 後，就能在這裡新增服務。",
   "home.otherServices": "檢視叢集裡原有的服務",
   "projects.columnName": "名稱",
   "projects.filter": "搜尋專案或網域",

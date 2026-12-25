@@ -127,20 +127,19 @@ mod tests {
         ui: UiArgs,
     }
 
-    fn settings(options: &[&str]) -> Result<Settings, String> {
-        Cli::try_parse_from(["ui"].iter().chain(options))
-            .unwrap()
+    fn settings(issuer: &str) -> Result<Settings, String> {
+        Cli::parse_from(["ui", "--cluster-issuer", issuer])
             .ui
             .settings()
     }
 
     #[test]
     fn new_domains_get_their_certificates_from_the_named_issuer() {
-        let named = settings(&["--cluster-issuer", "letsencrypt"]).unwrap();
+        let named = settings("letsencrypt").unwrap();
         assert_eq!(named.domains.cluster_issuer.as_deref(), Some("letsencrypt"));
-        let empty = settings(&["--cluster-issuer", ""]).unwrap();
+        let empty = settings("").unwrap();
         assert_eq!(empty.domains.cluster_issuer, None);
-        let error = settings(&["--cluster-issuer", "Let's Encrypt"]).unwrap_err();
+        let error = settings("Let's Encrypt").unwrap_err();
         assert!(error.starts_with("--cluster-issuer:"), "{error}");
     }
 }

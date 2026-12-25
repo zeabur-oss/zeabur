@@ -9,17 +9,10 @@ import { projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { useDatabases } from "@/components/databases"
 import { CreateServiceButton } from "@/components/add/menu"
-import { OutsideNotice } from "@/components/outside-notice"
+import { OutsideEmpty, OutsideNotice } from "@/components/outside-notice"
 import { Freshness } from "@/components/freshness"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
-import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
@@ -108,7 +101,7 @@ function ProjectBody({
         unreadable={unreadable}
         view={empty ? undefined : view}
       />
-      {outside ? (
+      {outside && !empty ? (
         <PageColumn className="mb-4">
           <OutsideNotice namespace={outside} />
         </PageColumn>
@@ -116,7 +109,9 @@ function ProjectBody({
       <BuildWarning errors={unreadable} />
       {empty ? (
         outside ? (
-          <NoServices />
+          <PageColumn className="mb-12">
+            <OutsideEmpty namespace={outside} />
+          </PageColumn>
         ) : (
           <NextStep project={project} />
         )
@@ -126,22 +121,6 @@ function ProjectBody({
         <ListView project={project} data={data} unreadable={unreadable} />
       )}
     </>
-  )
-}
-
-function NoServices() {
-  const t = useT()
-  return (
-    <PageColumn className="mb-12">
-      <Empty variant="outline">
-        <EmptyHeader>
-          <EmptyMedia>
-            <Illustration kind="empty" seed="services" />
-          </EmptyMedia>
-          <EmptyTitle>{t("home.noServices")}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    </PageColumn>
   )
 }
 

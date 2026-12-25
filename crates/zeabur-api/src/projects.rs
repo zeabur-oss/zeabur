@@ -82,7 +82,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use futures_util::StreamExt as _;
-use zeabur_core::names::{LABEL_PROJECT, never_a_project};
+use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
@@ -144,17 +144,18 @@ pub(crate) async fn list(
     let mut items: Vec<ProjectSummary> = namespaces
         .into_iter()
         .filter_map(|namespace| {
-            let name = namespace.metadata.name?;
-            let deleting = namespace.metadata.deletion_timestamp.is_some();
-            let adopted = namespace
-                .metadata
+            let metadata = namespace.metadata;
+            let name = metadata.name.clone()?;
+            let deleting = metadata.deletion_timestamp.is_some();
+            let adopted = metadata
                 .labels
+                .as_ref()
                 .is_some_and(|labels| labels.contains_key(LABEL_PROJECT));
             Some(ProjectSummary {
                 id: id::project(&name),
                 origin: ObjectReference::complete("v1", "Namespace", None, &name),
-                system: never_a_project(&name),
-                details: ProjectDetails::from_annotations(namespace.metadata.annotations.as_ref()),
+                system: namespace::holds_components(&state.settings, &metadata),
+                details: ProjectDetails::from_annotations(metadata.annotations.as_ref()),
                 name,
                 adopted,
                 workloads: None,
