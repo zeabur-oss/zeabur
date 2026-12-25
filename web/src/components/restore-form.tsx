@@ -42,8 +42,6 @@ interface RestoreFormProps {
   name: string
   moments: Moment[]
   range?: TimeRange
-  /** Why the range starts later than the oldest backup, or is missing. */
-  rangeNote?: string
   /** The backup the person chose in the list. */
   start?: string
   places?: Places
@@ -53,8 +51,8 @@ interface RestoreFormProps {
     hint?: string
     problem: (name: string) => string | undefined
   }
-  /** What to know before the chosen backup is restored, or a time when none is chosen. */
-  note?: (backup?: string) => string | undefined
+  /** What to know before the chosen backup is restored, or the time when none is chosen. */
+  note?: (backup?: string, time?: Date) => string | undefined
   /** What happens, in order, for the time in words. */
   steps: (when: string, into: Form["into"], name: string) => string[]
   /** What the restored data will not have. */
@@ -73,7 +71,8 @@ export function RestoreForm(props: RestoreFormProps) {
   const held = form.into === "current" && places?.held
   const choice = held ? undefined : restoreChoice(form, moments, range, problem)
   const when = useWhen(form, moments)
-  const note = props.note?.(form.mode === "backup" ? form.backup : undefined)
+  const note =
+    form.mode === "backup" ? props.note?.(form.backup) : props.note?.(undefined, form.time)
   const lines = props.steps(when, form.into, form.name)
   const { step, failure, busy, start } = useStart(project, onClose, () =>
     choice
@@ -102,9 +101,6 @@ export function RestoreForm(props: RestoreFormProps) {
     >
       <ReviewForm onReview={start}>
         <WhenField form={form} set={set} moments={moments} range={range} />
-        {props.rangeNote && (form.mode === "time" || !range) ? (
-          <p className="type-meta text-secondary">{props.rangeNote}</p>
-        ) : null}
         {note ? <p className="type-body text-secondary">{note}</p> : null}
         {places ? <WhereField places={places} into={form.into} set={set} /> : null}
         {form.into === "new" ? (

@@ -19,6 +19,7 @@ import {
   placeUnknown,
   pointInTime,
   pointServices,
+  possibleGap,
   recoveryRange,
   restoredName,
   restoreKin,
@@ -66,9 +67,12 @@ export function DatabaseRestore({
       name={database.name}
       moments={points.map((p) => ({ id: p.backup, at: p.time }))}
       range={recoveryRange(database)}
-      rangeNote={rangeNote(t, locale, database)}
       start={start}
-      note={(backup) => (placeUnknown(database, backup) ? t("restore.db.placeUnknown") : undefined)}
+      note={(backup, time) => {
+        if (placeUnknown(database, backup)) return t("restore.db.placeUnknown")
+        const gap = time && possibleGap(database, time)
+        return gap && t(`restore.db.${gap.reason}`, formatDayTime(gap.at, locale))
+      }}
       newName={{
         label: t("db.restore.name"),
         initial: freeName(restoredName(database.name, new Date()), taken),
@@ -87,12 +91,6 @@ export function DatabaseRestore({
       onClose={onClose}
     />
   )
-}
-
-/** Why not every time since the oldest backup can be chosen. */
-function rangeNote(t: Translate, locale: Locale, database: Database) {
-  const found = database.backups.standing.archiveBreak
-  return found ? t(`restore.db.${found.reason}`, formatDayTime(found.at, locale)) : undefined
 }
 
 /** `name`, or the first of `name-2`, `name-3`… nothing has. */

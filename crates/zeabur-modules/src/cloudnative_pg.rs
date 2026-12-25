@@ -54,8 +54,9 @@
 //!   changed. A plugin that another tool turned off and on is not seen.
 //!
 //! A base backup that finished after such an event starts a complete archive, since it waits for
-//! its own segments. So the times start at the end of the first one that began after the last
-//! event. Older backups can still be restored, each as it was. The new `Cluster` names
+//! its own segments. So a time before the end of the first one that began after the last event may
+//! not be reachable. It is offered, and says so: the restore makes a new database, so one that
+//! fails loses nothing. The new `Cluster` names
 //! the time as `recoveryTarget.targetTime` in RFC 3339, and CloudNativePG picks the newest backup
 //! that ended before it [cnpg-recovery].
 //!
@@ -329,16 +330,19 @@ fn schedule_changed(name: &str, scheduled: &[DynamicObject]) -> Option<Timestamp
 }
 
 /// The last event that can leave a gap in the archive: see the module's "Recovery window".
-fn last_break(promoted: Timestamp, schedule_changed: Option<Timestamp>) -> ArchiveBreak {
-    match schedule_changed.filter(|at| *at > promoted) {
-        Some(at) => ArchiveBreak {
-            reason: ArchiveBreakReason::ScheduleChanged,
-            at,
-        },
-        None => ArchiveBreak {
-            reason: ArchiveBreakReason::PrimaryChanged,
-            at: promoted,
-        },
+fn last_break(
+    promoted: Timestamp,
+    schedule_changed: Option<Timestamp>,
+    runs: &[Run],
+) -> ArchiveBreak {
+    let (reason, at) = match schedule_changed.filter(|at| *at > promoted) {
+        Some(at) => (ArchiveBreakReason::ScheduleChanged, at),
+        None => (ArchiveBreakReason::PrimaryChanged, promoted),
+    };
+    ArchiveBreak {
+        reason,
+        at,
+        complete_from: first_backup_after(at, runs),
     }
 }
 
@@ -429,9 +433,9 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         ));
         return None;
     };
-    let archive_break = Some(last_break(promoted, schedule_changed)).filter(|b| b.at > first);
+    let archive_break = Some(last_break(promoted, schedule_changed, runs)).filter(|b| b.at > first);
     Some(RecoveryWindow {
-        earliest_at: archive_break.map_or(Some(first), |b| first_backup_after(b.at, runs)),
+        earliest_at: first,
         lag_seconds,
         stopped_at,
         archive_break,
@@ -1261,7 +1265,7 @@ mod tests {
             database("shop", pg, std::slice::from_ref(&store), &[], &[])
                 .backups
                 .recovery_window
-                .map(|w| (w.earliest_at.unwrap(), w.lag_seconds, w.stopped_at))
+                .map(|w| (w.earliest_at, w.lag_seconds, w.stopped_at))
         };
         let first: Timestamp = "2026-10-20T03:05:00Z".parse().unwrap();
         let cases = [
@@ -1309,7 +1313,7 @@ mod tests {
 
     /// The store's first point is 20 October; the archive may have a gap at any event after it.
     #[test]
-    fn the_recovery_window_starts_at_the_first_backup_after_what_can_leave_a_gap() {
+    fn the_log_is_complete_from_the_first_backup_after_what_can_leave_a_gap() {
         const MADE: &str = "2026-10-19T09:00:00Z";
         let found = |promoted: &str, scheduled: &str, nights: &[&str]| {
             let pg = object(serde_json::json!({
@@ -1355,10 +1359,10 @@ mod tests {
                 .backups
                 .recovery_window
                 .unwrap();
-            (
-                window.earliest_at.map(|t| t.to_string()),
-                window.archive_break.map(|b| (b.reason, b.at.to_string())),
-            )
+            window.archive_break.map(|b| {
+                let complete_from = b.complete_from.map(|t| t.to_string());
+                (b.reason, b.at.to_string(), complete_from)
+            })
         };
         let nights = ["2026-10-20", "2026-10-22", "2026-10-23"];
         let from = |at: &str| Some(at.to_owned());
@@ -1366,40 +1370,34 @@ mod tests {
             (
                 "nothing since the first backup",
                 (MADE, MADE, &nights[..]),
-                (from("2026-10-20T03:05:00Z"), None),
+                None,
             ),
             (
                 "another primary",
                 ("2026-10-21T10:00:00.123456Z", MADE, &nights[..]),
-                (
+                Some((
+                    ArchiveBreakReason::PrimaryChanged,
+                    "2026-10-21T10:00:00.123456Z".to_owned(),
                     from("2026-10-22T03:05:00Z"),
-                    Some((
-                        ArchiveBreakReason::PrimaryChanged,
-                        "2026-10-21T10:00:00.123456Z".to_owned(),
-                    )),
-                ),
+                )),
             ),
             (
                 "backups on again, after another primary",
                 ("2026-10-21T10:00:00Z", "2026-10-22T12:00:00Z", &nights[..]),
-                (
+                Some((
+                    ArchiveBreakReason::ScheduleChanged,
+                    "2026-10-22T12:00:00Z".to_owned(),
                     from("2026-10-23T03:05:00Z"),
-                    Some((
-                        ArchiveBreakReason::ScheduleChanged,
-                        "2026-10-22T12:00:00Z".to_owned(),
-                    )),
-                ),
+                )),
             ),
             (
                 "another primary during the newest backup",
                 ("2026-10-23T03:01:00Z", MADE, &nights[..]),
-                (
+                Some((
+                    ArchiveBreakReason::PrimaryChanged,
+                    "2026-10-23T03:01:00Z".to_owned(),
                     None,
-                    Some((
-                        ArchiveBreakReason::PrimaryChanged,
-                        "2026-10-23T03:01:00Z".to_owned(),
-                    )),
-                ),
+                )),
             ),
         ];
         for (case, (promoted, scheduled, nights), want) in cases {

@@ -4572,9 +4572,9 @@ export const en = {
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
   "restore.db.primaryChanged": (at: string) =>
-    `The database moved to another replica (${at}). Any time can be chosen from the first backup after that. To go back further, choose a backup.`,
+    `The database moved to another replica (${at}). The log may have a gap there, so this time may not be reachable. If the restore fails, choose a backup.`,
   "restore.db.scheduleChanged": (at: string) =>
-    `The backup settings changed (${at}). Any time can be chosen from the first backup after that. To go back further, choose a backup.`,
+    `The backup settings changed (${at}). The log may have a gap there, so this time may not be reachable. If the restore fails, choose a backup.`,
   "restore.db.placeUnknown":
     "Can't tell where the backup is stored. If the storage location was changed after it was taken, the restore won't find it.",
   "restore.db.open": "Open database",

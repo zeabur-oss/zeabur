@@ -97,9 +97,7 @@ pub(crate) async fn restore(
             endpoint.as_deref().unwrap_or("the default endpoint")
         )),
         NoPoint::OutsideRange(at) => {
-            refused(format!(
-                "The backups and the archived log of database {name} are not known to cover {at}. Choose another time, or one of the backups."
-            ))
+            refused(format!("The backups of database {name} do not reach {at}."))
         }
     })?;
     let new = form.name.as_str();

@@ -485,22 +485,22 @@ pub struct ArchiveFailure {
 /// The times a new database can recover to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryWindow {
-    /// The earliest time: when the oldest backup finished that has no possible break after it.
-    /// Absent until a backup finishes after `archive_break`.
-    pub earliest_at: Option<Timestamp>,
+    /// The earliest time: when the oldest backup in the store finished.
+    pub earliest_at: Timestamp,
     /// The newest time is this many seconds before now: the archive may not hold the most
     /// recent writes yet.
     pub lag_seconds: u64,
     /// When archiving began to fail: the newest time is counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
-    /// What makes the earliest time later than the oldest backup in the store.
+    /// The last event after `earliest_at` that can leave a gap in the log.
     pub archive_break: Option<ArchiveBreak>,
     /// Nothing records where the newest backup is, so these may be times of another location.
     pub location_unknown: bool,
 }
 
 /// The last event that can leave a gap in a database's log archive. The provider does not say
-/// whether there is one, so no time from before the next backup is offered, only the backups.
+/// whether there is one. With a gap, a restore to a time behind it fails, and the backups still
+/// restore.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = DatabaseArchiveBreak)]
@@ -509,6 +509,10 @@ pub struct ArchiveBreak {
     pub reason: ArchiveBreakReason,
     /// When.
     pub at: Timestamp,
+    /// When the first backup after it finished. The log has no gap from here on. Absent until
+    /// there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub complete_from: Option<Timestamp>,
 }
 
 /// What can leave a gap in a database's log archive.

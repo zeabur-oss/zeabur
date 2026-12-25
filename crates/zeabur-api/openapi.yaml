@@ -13915,7 +13915,8 @@ components:
       type: object
       description: |-
         The last event that can leave a gap in a database's log archive. The provider does not say
-        whether there is one, so no time from before the next backup is offered, only the backups.
+        whether there is one. With a gap, a restore to a time behind it fails, and the backups still
+        restore.
       required:
       - reason
       - at
@@ -13924,6 +13925,14 @@ components:
           type: string
           format: date-time
           description: When.
+        completeFrom:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the first backup after it finished. The log has no gap from here on. Absent until
+            there is one.
         reason:
           $ref: "#/components/schemas/DatabaseArchiveBreakReason"
           description: What happened.
@@ -14005,7 +14014,7 @@ components:
         archiveBreak:
           oneOf:
           - $ref: "#/components/schemas/DatabaseArchiveBreak"
-            description: Why `any_time_from` is later than the oldest backup, or absent.
+            description: Why a time may not be reachable, for the times before its `completeFrom`.
           - type: "null"
         errors:
           type: array

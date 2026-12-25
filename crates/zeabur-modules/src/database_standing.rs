@@ -59,7 +59,7 @@ pub struct Standing {
     /// backups can.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub any_time_from: Option<Timestamp>,
-    /// Why `any_time_from` is later than the oldest backup, or absent.
+    /// Why a time may not be reachable, for the times before its `completeFrom`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_break: Option<ArchiveBreak>,
     /// Nothing records where the backups that these times need are. A restore finds them only when
@@ -151,8 +151,7 @@ fn stalled(engine: Engine, runs: &[Run], now: Timestamp) -> Vec<String> {
 fn any_time(window: &RecoveryWindow, now: Timestamp) -> Option<(Timestamp, Timestamp)> {
     let lag = SignedDuration::from_secs(i64::try_from(window.lag_seconds).ok()?);
     let to = window.stopped_at.unwrap_or(now).checked_sub(lag).ok()?;
-    let from = window.earliest_at?;
-    (to > from).then_some((from, to))
+    (to > window.earliest_at).then_some((window.earliest_at, to))
 }
 
 /// When backups stopped, for a schedule that took none at the two times after `newest`.
@@ -275,7 +274,9 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         state,
         restorable_to: window.map(|(_, to)| to).max(newest),
         any_time_from: window.map(|(from, _)| from),
-        archive_break: recovery_window.and_then(|w| w.archive_break),
+        archive_break: recovery_window
+            .filter(|_| window.is_some())
+            .and_then(|w| w.archive_break),
         any_time_location_unknown,
         next_at: active
             .iter()
@@ -293,7 +294,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
 mod tests {
     use super::*;
     use crate::backups::Schedule;
-    use crate::databases::{ArchiveBreakReason, ArchiveFailure, Backups, DatabaseProvider, Store};
+    use crate::databases::{ArchiveFailure, Backups, DatabaseProvider, Store};
 
     fn at(time: &str) -> Timestamp {
         time.parse().unwrap()
@@ -417,7 +418,7 @@ mod tests {
             vec![run("a", Outcome::Succeeded, "2026-10-25T03:00:00Z")],
         );
         db.backups.recovery_window = Some(RecoveryWindow {
-            earliest_at: Some(at("2026-10-20T03:05:00Z")),
+            earliest_at: at("2026-10-20T03:05:00Z"),
             lag_seconds: 300,
             stopped_at: None,
             archive_break: None,
@@ -438,29 +439,6 @@ mod tests {
         assert_eq!(failing.state, BackupState::Failing);
         assert_eq!(failing.restorable_to, Some(at("2026-10-26T01:53:00Z")));
         assert_eq!(failing.failing_since, Some(since));
-    }
-
-    #[test]
-    fn a_possible_gap_in_the_log_leaves_the_backups_until_the_next_one_finishes() {
-        let mut db = database(
-            POSTGRES,
-            vec![run("a", Outcome::Succeeded, "2026-10-25T03:00:00Z")],
-        );
-        let archive_break = ArchiveBreak {
-            reason: ArchiveBreakReason::PrimaryChanged,
-            at: at("2026-10-25T14:00:00Z"),
-        };
-        db.backups.recovery_window = Some(RecoveryWindow {
-            earliest_at: None,
-            lag_seconds: 300,
-            stopped_at: None,
-            archive_break: Some(archive_break),
-            location_unknown: false,
-        });
-        let found = of(&db);
-        assert_eq!(found.any_time_from, None);
-        assert_eq!(found.restorable_to, Some(at("2026-10-25T03:00:00Z")));
-        assert_eq!(found.archive_break, Some(archive_break));
     }
 
     #[test]

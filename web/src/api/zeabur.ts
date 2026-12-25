@@ -7524,11 +7524,18 @@ export const DatabaseArchiveBreakReason = {
 
 /**
  * The last event that can leave a gap in a database's log archive. The provider does not say
- * whether there is one, so no time from before the next backup is offered, only the backups.
+ * whether there is one. With a gap, a restore to a time behind it fails, and the backups still
+ * restore.
  */
 export type DatabaseArchiveBreak = {
   /** When. */
   at: string
+  /**
+   * When the first backup after it finished. The log has no gap from here on. Absent until
+   * there is one.
+   * @nullable
+   */
+  completeFrom?: string | null
   /** What happened. */
   reason: DatabaseArchiveBreakReason
 }

@@ -265,17 +265,13 @@ mod tests {
         }
     }
 
-    /// The old primary may have lost what it had not archived, and no backup has finished since: a
-    /// time is refused, and the backup from before is not.
+    /// The old primary may have lost what it had not archived, and nothing says whether it did: a
+    /// time from before the next backup can still be tried.
     #[tokio::test]
-    async fn postgresql_recovers_to_no_time_after_a_possible_gap_in_the_archive() {
+    async fn postgresql_can_be_restored_to_a_time_behind_a_possible_gap_in_the_log() {
         let cluster = postgresql_promoted_at(true, "2026-10-21T10:00:00Z");
-        for at in ["2026-10-20T07:30:05Z", "2026-10-21T10:30:00Z"] {
-            let from = json!({"type": "time", "at": at});
-            let (status, body) = draft(&cluster, "postgresql/pg", from, "copy").await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{at}: {body}");
-        }
-        created(&cluster, "postgresql/pg", backup("pg-1")).await;
+        let from = json!({"type": "time", "at": "2026-10-21T10:30:00Z"});
+        created(&cluster, "postgresql/pg", from).await;
     }
 
     /// `postgresql`, whose backup `pg-1` records that it went to `destination`.
