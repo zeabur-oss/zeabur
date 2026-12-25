@@ -268,9 +268,6 @@ export function writeThing(t: Translate, { target: write }: Schemas.ClusterWrite
     case "Namespace":
     case "ConfigMap":
       return t(`clusterBackups.thing.${write.kind}`, write.name)
-    case "Ingress":
-    case "HTTPRoute":
-      return t("clusterBackups.thing.route", write.namespace ?? "", write.name)
     case "Secret":
       return t(
         write.name === CA_SECRET ? "clusterBackups.thing.caSecret" : "clusterBackups.thing.Secret",

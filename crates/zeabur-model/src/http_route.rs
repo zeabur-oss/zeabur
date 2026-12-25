@@ -103,36 +103,6 @@ impl HttpRoute {
         })
     }
 
-    /// A copy with `metadata` in place of its own and no status: the spec as listed, with the
-    /// fields Zeabur does not read.
-    ///
-    /// Edge: copies the listed `spec` of [`HttpRoute::raw`] unchanged.
-    #[must_use]
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "copies the listed `spec` of `HttpRoute::raw` unchanged"
-    )]
-    pub fn with_metadata(&self, metadata: ObjectMeta) -> Self {
-        let raw = serde_json::json!({
-            "apiVersion": format!("{GATEWAY_GROUP}/v1"),
-            "kind": "HTTPRoute",
-            "metadata": serde_json::to_value(&metadata).unwrap_or_default(),
-            "spec": self.raw.get("spec").cloned().unwrap_or_default(),
-        });
-        Self {
-            metadata,
-            spec: self.spec.clone(),
-            status: None,
-            errors: self
-                .errors
-                .iter()
-                .filter(|e| e.causes().iter().all(|c| c.field.starts_with("spec")))
-                .cloned()
-                .collect(),
-            raw,
-        }
-    }
-
     /// Whether every field Zeabur reads of the route read.
     #[must_use]
     pub const fn reads(&self) -> bool {

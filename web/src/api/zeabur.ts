@@ -3293,20 +3293,11 @@ export type BackupsPlanRequest =
       op: "restore"
     }
   | {
-      /** The project the routes leave. */
-      from: string
-      op: "moveDomains"
-      /** The project they move to. */
-      to: string
-    }
-  | {
       /** The backup. */
       backup: string
-      /** The namespace in the backup. */
+      /** The project, in the backup and in the cluster. */
       namespace: string
       op: "attachDomains"
-      /** The project the routes go to. */
-      to: string
     }
 
 /**
@@ -3365,10 +3356,6 @@ export type VeleroBackupInventory = {
   cronJobs: string[]
   /** The routes, `Kind/name`. */
   routes: string[]
-  /** The Secrets. */
-  secrets: string[]
-  /** The Services, whose in-cluster addresses name the namespace. */
-  services: string[]
 }
 
 /**
@@ -3415,10 +3402,8 @@ export type BackupsPlan = {
    * any, the plan writes nothing and apply refuses it.
    */
   held?: HeldDomain[]
-  /** The hostnames a `moveDomains` or `attachDomains` plan moves or brings back. */
+  /** The hostnames an `attachDomains` plan brings back. */
   hosts?: string[]
-  /** The routes a `moveDomains` plan leaves, because a tool manages them. */
-  managed?: string[]
   /**
    * The restore a `restore` or `attachDomains` plan creates; absent while `held` is not
    * empty.

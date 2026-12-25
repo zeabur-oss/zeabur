@@ -75,7 +75,7 @@ Velero 透過 Velero Namespace 裡的 Secret `zeabur-backup-ca` 信任所選目�
 
 ## 從備份還原
 
-還原分三步：先還原專案，檢查服務和資料，最後接回網域。原專案還在時，備份會另存成一個新專案，原專案照常執行。原專案已經刪除時，備份用原本的名稱還原。兩種還原都不帶網域，等你確認專案沒問題，再把網域接回來。
+原專案還在時，備份會另存成一個新專案，原專案照常執行，網域也留在原專案。原專案已經刪除時，備份用原本的名稱還原，等你確認專案沒問題，再把網域接回來。
 
 <Steps>
 <Step>
@@ -95,9 +95,9 @@ Velero 透過 Velero Namespace 裡的 Secret `zeabur-backup-ca` 信任所選目�
    ![還原表單，選了已刪除的專案 wiki，說明會用原本的名稱還原](../images/shots/backup-restore-deleted.avif)
 
 3. 按**開始還原**，確認內容。清單讀自備份本身，跟現在的專案無關：
-   - 備份裡的網域不會跟著還原。Ingress、HTTPRoute 和 cert-manager 的憑證都不還原，網域在最後一步接回，憑證到時重新申請。
+   - 備份裡的網域不會跟著還原。Ingress、HTTPRoute 和 cert-manager 的憑證都不還原，所以新專案不會搶走原專案的網域。
    - 另存成新專案時，備份裡的排程工作會先暫停，避免同一件事在兩個專案各執行一次。用原名稱還原時，排程工作照常執行。
-   - 另存成新專案時，畫面會列出備份裡的服務和機密。寫著 `<服務>.<原專案>.svc` 的值還是連到原專案，還原後用**改寫位址**改掉。
+   - 另存成新專案時，寫著 `<服務>.<原專案>.svc` 的值還是連到原專案。
    - 另存成新專案時，自動部署和 Git webhook 還是送到原專案。
 
    ![檢查畫面，列出新專案、和要改寫的服務位址](../images/shots/backup-restore-plan.avif)
@@ -111,10 +111,10 @@ Velero 透過 Velero Namespace 裡的 Secret `zeabur-backup-ca` 信任所選目�
 
 ### 檢查專案
 
-還原完成後，**還原**裡的那一列有**開啟專案**，下面幾列是還要做的事：改寫位址、恢復排程工作、接回網域。
+還原完成後，**還原**裡的那一列有**開啟專案**，下面幾列說明還原沒有動到什麼。
 
 1. 按**開啟專案**，確認服務的副本都就緒、磁碟區掛上且資料正確。用資料庫自己備份的資料，照[該資料庫的還原步驟](../deploy/databases.mdx)處理。
-2. 另存成新專案時，按**改寫位址**，把指向原專案的服務位址改成新專案。
+2. 另存成新專案時，裡面的服務可能還在用原專案的位址，到各個服務的[變數](../configure/variables.mdx)修改。
 3. 確認新專案沒問題後，到每個[排程工作](../deploy/cron-jobs.mdx)按**恢復**。
 
 Velero 會略過已經存在的同名物件。另存成新專案後，原專案會繼續保留，不需要時自己刪除。
@@ -122,15 +122,17 @@ Velero 會略過已經存在的同名物件。另存成新專案後，原專案�
 </Step>
 <Step>
 
-### 接回網域
+### 設定網域
 
-按**接回網域**。Zeabur 開源版從備份讀出這個專案的網域，再檢查叢集裡有沒有其他專案正在使用。
+另存成新專案時，網域留在原專案。要移動網域，先從原專案的服務[移除網域](../configure/domains.mdx)，再加到新專案的服務。
+
+還原已經刪除的專案時，按**接回網域**。Zeabur 開源版從備份讀出這個專案的網域，再檢查叢集裡有沒有其他專案正在使用。
 
 - 沒有其他專案在用：套用後 Velero 只還原這些路由，**紀錄**會多一筆接回網域。cert-manager 會重新申請憑證。
 
   ![接回網域的檢查畫面，會從備份把 blog.example.com 接回 blog](../images/shots/backup-attach.avif)
 
-- 原專案還在用：這次不能套用。畫面會指出是哪個專案在用，例如原專案是 `blog` 時，按**從 blog 移動網域**，把網域從 `blog` 移到新專案。
+- 有其他專案在用：這次不能套用。畫面會指出是哪個專案在用，先到那裡移除網域。
 
 </Step>
 </Steps>
@@ -183,20 +185,18 @@ spec:
 
 用原名稱還原時，拿掉 `namespaceMapping` 和 `resourceModifier`，也不用建立 ConfigMap。Zeabur 開源版建立的 ConfigMap 會把 Restore 設為擁有者，刪除 Restore 時一起刪除；自己建立的要在還原完成後用 `kubectl -n velero delete configmap blog-restored` 刪掉。
 
-確認專案後，用 `kubectl get ingress -A` 確認沒有其他專案在用同一個網域，再建立只還原路由的 Restore：
+原專案已經刪除時，路由也可以還原。先用 `kubectl get ingress -A` 確認沒有其他專案在用同一個網域，再建立只還原路由的 Restore：
 
 ```yaml
 apiVersion: velero.io/v1
 kind: Restore
 metadata:
-  name: blog-restored-domains
+  name: blog-domains
   namespace: velero
 spec:
   backupName: zeabur-20261020030000
   includedNamespaces:
   - blog
-  namespaceMapping:
-    blog: blog-restored
   includedResources:
   - ingresses.networking.k8s.io
   - httproutes.gateway.networking.k8s.io

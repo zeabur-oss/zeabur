@@ -139,7 +139,6 @@ function Body({ data }: { data: Data }) {
           {...plan}
           action={plan.action ?? undefined}
           key={JSON.stringify(plan.request)}
-          onPlan={open}
           onClose={() => setPlan(undefined)}
         />
       ) : null}
