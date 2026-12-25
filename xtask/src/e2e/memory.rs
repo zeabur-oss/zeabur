@@ -11,12 +11,11 @@ use crate::output;
 /// Zeabur's budget when idle (`deploy/chart/zeabur/values.yaml`).
 const BUDGET: u64 = 30 * MIB;
 const MIB: u64 = 1024 * 1024;
-/// How many readings in a row, and how close to each other, make a stable one.
-const READINGS: usize = 3;
-const SPREAD: u64 = MIB / 4;
-/// The keep-alive connections the browser tests leave hold memory until the proxy closes them,
-/// after 90 seconds.
-const LIMIT: Duration = Duration::from_mins(3);
+/// Traefik closes a browser's idle connection to Zeabur after 90 seconds. Until then the
+/// connections hold about 14 MiB.
+const CONNECTIONS: Duration = Duration::from_secs(100);
+/// How long a pod over the budget has to get within it.
+const LIMIT: Duration = Duration::from_mins(1);
 
 /// The kubelet's Summary API, `/stats/summary`.
 #[derive(Debug, Deserialize)]
@@ -37,7 +36,7 @@ struct PodReference {
     namespace: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MemoryStats {
     /// When the kubelet read it: it answers with the same reading for several seconds.
@@ -45,11 +44,12 @@ struct MemoryStats {
     rss_bytes: u64,
 }
 
-/// The anonymous memory in bytes of Zeabur's pod, which is what Zeabur allocates, once it is stable
-/// within the budget; its last reading when that does not happen in time. The working set adds the
-/// page cache of the executable's mapped pages, which the kernel charges to the pod or not by which
-/// process read them first, so the same build reads 0 to 30 MiB more from run to run.
-pub(crate) fn idle(dev: &DevCluster) -> Result<u64, String> {
+/// The anonymous memory in bytes of Zeabur's pod, which is what Zeabur allocates, once no browser
+/// has used it since `last_used` and it is within the budget; its last reading when that does not
+/// happen in time. The working set adds the page cache of the executable's mapped pages, which the
+/// kernel charges to the pod or not by which process read them first, so the same build reads 0 to
+/// 30 MiB more from run to run.
+pub(crate) fn idle(dev: &DevCluster, last_used: Instant) -> Result<u64, String> {
     let read = |args: &[&str]| dev.kubectl().args(args).read();
     let pod = read(&[
         "-n",
@@ -63,32 +63,31 @@ pub(crate) fn idle(dev: &DevCluster) -> Result<u64, String> {
     ])?;
     let node = read(&["get", "nodes", "-o", "jsonpath={.items[0].metadata.name}"])?;
     let summary = format!("/api/v1/nodes/{node}/proxy/stats/summary");
+    let memory = || of_pod(&read(&["get", "--raw", &summary])?, &pod);
 
+    let idle = last_used + CONNECTIONS;
+    thread::sleep(idle.saturating_duration_since(Instant::now()));
+    let before = memory()?.time;
     let deadline = Instant::now() + LIMIT;
-    let mut readings: Vec<MemoryStats> = Vec::new();
     loop {
-        let reading = of_pod(&read(&["get", "--raw", &summary])?, &pod)?;
-        if readings.last().is_none_or(|last| last.time != reading.time) {
-            readings.push(reading);
-        }
-        let last = readings.last().map_or(0, |reading| reading.rss_bytes);
-        if (stable(&readings) && last <= BUDGET) || Instant::now() >= deadline {
-            output::error(&format!(
-                "idle memory: {last} bytes ({} KiB of {} KiB), reading {}",
-                last / 1024,
-                BUDGET / 1024,
-                readings.len()
-            ));
-            return Ok(last);
-        }
         thread::sleep(Duration::from_secs(5));
+        let reading = memory()?;
+        let bytes = reading.rss_bytes;
+        if (reading.time != before && bytes <= BUDGET) || Instant::now() >= deadline {
+            output::error(&format!(
+                "idle memory: {} KiB of {} KiB",
+                bytes / 1024,
+                BUDGET / 1024
+            ));
+            return Ok(bytes);
+        }
     }
 }
 
 pub(crate) fn within_budget(bytes: u64) -> Result<(), String> {
     if bytes > BUDGET {
         return Err(format!(
-            "idle anonymous memory, {bytes} bytes, is over {BUDGET} after {LIMIT:?}"
+            "idle anonymous memory, {bytes} bytes, is over {BUDGET}"
         ));
     }
     Ok(())
@@ -105,39 +104,11 @@ fn of_pod(summary: &str, pod: &str) -> Result<MemoryStats, String> {
         .ok_or_else(|| format!("the kubelet reported no memory for pod {pod}"))
 }
 
-fn stable(readings: &[MemoryStats]) -> bool {
-    let Some(last) = readings.last_chunk::<READINGS>() else {
-        return false;
-    };
-    let bytes = last.each_ref().map(|reading| reading.rss_bytes);
-    let low = bytes.iter().min();
-    let high = bytes.iter().max();
-    low.zip(high)
-        .is_some_and(|(low, high)| high - low <= SPREAD)
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{BUDGET, MIB, MemoryStats, of_pod, stable, within_budget};
-
-    fn readings(mib: &[u64]) -> Vec<MemoryStats> {
-        (0..)
-            .zip(mib)
-            .map(|(at, mib)| MemoryStats {
-                time: format!("2026-12-25T00:00:{at:02}Z"),
-                rss_bytes: mib * MIB,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn memory_is_stable_after_three_close_readings() {
-        assert!(!stable(&readings(&[14, 14])));
-        assert!(!stable(&readings(&[20, 14, 14])));
-        assert!(stable(&readings(&[20, 14, 14, 14])));
-    }
+    use super::{BUDGET, of_pod, within_budget};
 
     #[test]
     fn more_than_the_budget_fails() {

@@ -279,6 +279,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
     "Usage",
     "Networking",
     "Variables",
+    "Files",
     "Settings",
   ])
   const header = page.locator("main header").first()
@@ -297,12 +298,12 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
-  // A terminal and files belong to one replica, so they are in the header's list of replicas.
+  // A terminal belongs to one replica, so it is in the header's list of replicas.
   await expect(header.getByRole("button", { name: "Terminal", exact: true })).toHaveCount(0)
   const replicas = await openReplicas(page)
   await expect(replicas.getByTitle(pod, { exact: true })).toBeVisible()
   await expect(replicas.getByRole("button", { name: `Terminal of ${pod}` })).toBeEnabled()
-  await expect(replicas.getByRole("button", { name: `Files of ${pod}` })).toBeEnabled()
+  await expect(replicas.getByRole("link", { name: `Files of ${pod}` })).toBeVisible()
   await page.keyboard.press("Escape")
   const sections = page.getByRole("navigation", { name: "Project sections" })
   await expect(sections.getByRole("link", { name: "Projects" })).toHaveAttribute(

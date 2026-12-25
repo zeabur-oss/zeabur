@@ -13,7 +13,7 @@ import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
 import { Fact, Facts, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
-import { type BackupTime, backupTimeOf, DEFAULT_TIME } from "@/lib/backup-time"
+import { type BackupTime, backupTimeOf, newTime } from "@/lib/backup-time"
 import {
   scheduleLocation,
   scheduleProblems,
@@ -201,7 +201,7 @@ function ScheduleTime({
             size="sm"
             className="w-full"
             value={time ? "pick" : "custom"}
-            onValueChange={(value) => onChange(value === "pick" ? DEFAULT_TIME : undefined)}
+            onValueChange={(value) => onChange(value === "pick" ? newTime() : undefined)}
             items={[
               { value: "custom", label: <CustomLabel cron={custom} /> },
               { value: "pick", label: t("clusterBackups.pickTime") },

@@ -9,7 +9,7 @@ mod removal;
 
 use std::fs;
 use std::process::Output;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::dev_cluster::cluster::NODE;
 use crate::dev_cluster::{self, DevCluster, Profile, Up};
@@ -41,7 +41,7 @@ pub(crate) fn run(options: &Up) -> Result<(), String> {
 }
 
 pub(crate) fn print_idle_memory() -> Result<(), String> {
-    output::say(&memory::idle(&DevCluster::new())?.to_string());
+    output::say(&memory::idle(&DevCluster::new(), Instant::now())?.to_string());
     Ok(())
 }
 
@@ -50,10 +50,11 @@ fn check(dev: &DevCluster, profile: Profile, keep: bool) -> Result<(), String> {
     dev.cmd(dev.root.join("scripts/e2e-browser.sh"), BROWSER)
         .env("ZEABUR_E2E_IMAGE", WHOAMI)
         .run()?;
+    let last_used = Instant::now();
     restarted(dev)?;
     from_outside(dev, profile)?;
 
-    let memory = memory::idle(dev)?;
+    let memory = memory::idle(dev, last_used)?;
     dev.write(
         "measurements.json",
         &format!("{}\n", serde_json::json!({ "pod_anonymous_bytes": memory })),
