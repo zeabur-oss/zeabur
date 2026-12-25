@@ -13,7 +13,8 @@ export default defineConfig({
   workers: process.env.CI ? "100%" : undefined,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  globalTimeout: 15 * 60_000,
+  // The suite takes 7 to 15 minutes, by how fast the runner is. The job ends after 30.
+  globalTimeout: 22 * 60_000,
   // Four servers and browsers share the runner's four CPUs, so a page's first read can take longer
   // than the default of 5 seconds.
   expect: { timeout: 15_000 },

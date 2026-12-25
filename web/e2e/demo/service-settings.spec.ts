@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
 import { comeBack, expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
@@ -287,4 +288,31 @@ test("a disk of a StatefulSet is changed in place, never added or removed", asyn
   const drawer = page.getByRole("dialog")
   await expect(drawer.getByRole("textbox", { name: "Size" })).toBeVisible()
   await expect(drawer.getByRole("button", { name: /disk$/ })).toHaveCount(0)
+})
+
+test("a new disk asks for a storage class when the cluster can't choose one", async ({ page }) => {
+  await change(page, "getProjectStorage", ["shop"], (storage) => ({
+    ...storage,
+    classes:
+      "items" in storage.classes
+        ? {
+            items: storage.classes.items.map((c) => ({
+              ...c,
+              default: false,
+              provisioner: "kubernetes.io/no-provisioner",
+            })),
+          }
+        : storage.classes,
+  }))
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
+  await page.locator("#storage").getByRole("button", { name: "Add disk" }).click()
+  const form = page.getByRole("dialog", { name: "Add disk" }).first()
+  await form.getByRole("textbox", { name: "Mount path" }).fill("/uploads")
+  await expect(form.getByRole("combobox", { name: "Storage class" })).toHaveCount(0)
+  await form.getByRole("button", { name: "Add disk" }).click()
+  await expect(form).toContainText("Choose one, or the disk stays pending.")
+  await expect(page.getByRole("dialog", { name: "Add disk" })).toHaveCount(1)
+  await form.getByRole("combobox", { name: "Storage class" }).click()
+  await page.getByRole("option", { name: /local-path/ }).click()
+  await expect(form).not.toContainText("the disk stays pending")
 })

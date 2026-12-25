@@ -49,16 +49,27 @@ const volume = (
   usedBytes: (capacity - available) * GiB,
 })
 
+const deployment = { kind: "Deployment", name: "web" } as const
+const uploads = {
+  name: "uploads",
+  kind: "PersistentVolumeClaim",
+  claimName: "uploads",
+} as Schemas.Mount
+const statefulSet = { kind: "StatefulSet", name: "db" } as const
+const template = { name: "data", kind: "PersistentVolumeClaim", claimName: "data" } as Schemas.Mount
+
 describe("a volume's fill", () => {
   test("nothing measured, nothing to say", () => {
-    expect(volumeFill([], "data", "db")).toBeUndefined()
+    expect(volumeFill([], statefulSet, template)).toBeUndefined()
   })
 
   test("one claim: taken of capacity, with the server's health", () => {
-    const fill = volumeFill([volume("uploads", 10, 2.4)], "uploads", "web")
+    const fill = volumeFill([volume("uploads", 10, 2.4)], deployment, uploads)
     expect(fill).toMatchObject({ replicas: 1, health: "ok" })
     expect(fill?.takenBytes).toBeCloseTo(7.6 * GiB)
-    expect(volumeFill([volume("uploads", 10, 1.4, "warn")], "uploads", "web")?.health).toBe("warn")
+    expect(volumeFill([volume("uploads", 10, 1.4, "warn")], deployment, uploads)?.health).toBe(
+      "warn",
+    )
   })
 
   test("a StatefulSet's replicas: the fullest claim counts, others' claims do not", () => {
@@ -69,8 +80,13 @@ describe("a volume's fill", () => {
       volume("data-dbx-0", 10, 0),
       volume("data-db-extra-0", 10, 0),
     ]
-    const fill = volumeFill(items, "data", "db")
+    const fill = volumeFill(items, statefulSet, template)
     expect(fill).toMatchObject({ claim: "data-db-1", replicas: 3, health: "fail" })
+  })
+
+  test("a Deployment's disk: only the claim it names, not a replica's of the same names", () => {
+    const items = [volume("uploads", 10, 8), volume("uploads-web-0", 10, 0.5, "fail")]
+    expect(volumeFill(items, deployment, uploads)).toMatchObject({ claim: "uploads", replicas: 1 })
   })
 
   test("a database: the fullest of the claims it owns, by their exact names", () => {
@@ -88,7 +104,7 @@ describe("a volume's fill", () => {
   })
 
   test("a volume without a fill says why, never zero", () => {
-    const fill = volumeFill([volume("uploads", 10, 2.4)], "uploads", "web")
+    const fill = volumeFill([volume("uploads", 10, 2.4)], deployment, uploads)
     const refused = { error: { code: 403, reason: "Forbidden", message: "no" } }
     expect(missingReason({ items: [] }, [fill])).toBeUndefined()
     expect(missingReason({ items: [] }, [fill, undefined])).toBe("not-collected")
