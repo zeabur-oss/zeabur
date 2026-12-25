@@ -3,7 +3,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import type { Problem, Schemas } from "@/api/client"
 import { kindSchemaQuery, objectsQuery } from "@/api/queries"
 import { usePlanner } from "@/components/plan/planner"
 import { useT, writeSentence, type Translate } from "@/i18n"
@@ -68,17 +68,21 @@ export function useObjectEdits(project: string) {
     setSettled({})
     setReviewed([])
   }
-  const written = () => {
-    setEdits((held) => withoutWritten(held, reviewed))
-    setSettled((held) => withoutWritten(held, reviewed))
-    setReviewed([])
-  }
-  const planner = usePlanner(project, written, true, {
-    where: (at) => {
-      const edit = reviewed[at.change]
-      return edit ? t("yaml.at", label(edit.ref), refusedLine(edit.text, at)) : ""
+  const planner = usePlanner(project, undefined, true)
+  /** What follows the review of `asked`. */
+  const after = (asked: ObjectEdit[]) => ({
+    onApplied: () => {
+      setEdits((held) => withoutWritten(held, asked))
+      setSettled((held) => withoutWritten(held, asked))
+      setReviewed([])
     },
-    onFailed: ({ applied }) => setEdits((held) => remaining(held, applied ?? [])),
+    hooks: {
+      where: (at: Schemas.ProblemAt) => {
+        const edit = asked[at.change]
+        return edit ? t("yaml.at", label(edit.ref), refusedLine(edit.text, at)) : ""
+      },
+      onFailed: ({ applied }: Problem) => setEdits((held) => remaining(held, applied ?? [])),
+    },
   })
 
   const list = Object.values(edits)
@@ -90,13 +94,11 @@ export function useObjectEdits(project: string) {
     if (list.some(isWrong)) return
     setReviewed(list)
     const [only] = list
-    planner.plan({
-      title:
-        list.length === 1 && only
-          ? t("title.editYaml", label(only.ref))
-          : t("objects.editMany", list.length),
-      changes: changesOf(list),
-    })
+    const title =
+      list.length === 1 && only
+        ? t("title.editYaml", label(only.ref))
+        : t("objects.editMany", list.length)
+    planner.plan({ title, changes: changesOf(list) }, after(list))
   }
 
   return {

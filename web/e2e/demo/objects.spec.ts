@@ -12,8 +12,10 @@ async function openObject(page: Page, service: string, object: string) {
   await page.goto(`/projects/shop/objects?of=apps/Deployment/${service}&object=${object}`)
 }
 
-/** Types over the first `word` of the YAML, a field or the end of a line. */
+/** Types over the first `word` of the YAML, a field or the end of a line. Until the YAML has its
+ * colours a line is one element, and its middle is another word. */
 async function replace(page: Page, name: string, word: string, text: string) {
+  await expect(editor(page, name).locator(".cm-line span").first()).toBeVisible()
   await editor(page, name).getByText(word).first().dblclick()
   await page.keyboard.type(text)
   await page.keyboard.press("Escape")
@@ -94,6 +96,19 @@ test("the edits of several objects are reviewed together, line by line", async (
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await page.getByRole("button", { name: "Stay" }).click()
   await expect(listed(page, "api").getByText("Edited")).toHaveCount(2)
+})
+
+test("an applied edit is not left to review again", async ({ page }) => {
+  await openObject(page, "api", "core/v1/configmaps/shared-config")
+  await replace(page, "ConfigMap/shared-config", "Taipei", "Tokyo")
+  await reviewButton(page).click()
+  await page
+    .getByRole("dialog", { name: "Edit ConfigMap/shared-config" })
+    .getByRole("button", { name: "Save YAML" })
+    .click()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
+  await expect(reviewButton(page)).toHaveCount(0)
+  await expect(editor(page, "ConfigMap/shared-config")).toContainText("Asia/Tokyo")
 })
 
 test("a replica is read-only and leads to what makes it", async ({ page }) => {
