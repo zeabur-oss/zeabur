@@ -353,6 +353,16 @@ export function Restored({ project, database }: { project: string; database: Dat
   )
 }
 
+const readersLine = (
+  t: ReturnType<typeof useT>,
+  original: string,
+  names: string[],
+  state: ReturnType<typeof useReaders>["state"],
+) =>
+  names.length > 0
+    ? t("db.restored.readers", original, t("common.list", names))
+    : t(state === "known" ? "db.restored.noReaders" : "db.restored.readersUnknown", original)
+
 /** Who still reads the original, and the change that points them here. */
 function PointStep({
   project,
@@ -370,11 +380,6 @@ function PointStep({
   const { names, state } = useReaders(project, original)
   const ready = here.status.word === "ready" && here.restored?.stage === "restored"
   if (ready && state === "loading") return null
-  const status = !ready
-    ? t("db.restored.waiting", here.name)
-    : names.length > 0
-      ? t("db.restored.readers", original.name, t("common.list", names))
-      : t(state === "known" ? "db.restored.noReaders" : "db.restored.readersUnknown", original.name)
   const plan = () =>
     planner.plan({
       title: t("db.restored.pointTitle", here.name),
@@ -383,7 +388,7 @@ function PointStep({
     })
   return (
     <li>
-      {status}
+      {ready ? readersLine(t, original.name, names, state) : t("db.restored.waiting", here.name)}
       {ready && changes.length > 0 ? (
         <div className="mt-1.5">
           <GateTip gate={gate}>
