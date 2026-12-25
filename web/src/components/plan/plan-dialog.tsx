@@ -254,11 +254,7 @@ function usePlan(
     : {}
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const unsaid = !!ask.summary?.rows && !ask.tick && !!plan.data && losesData(plan.data)
-  const confirmation = useConfirmation(
-    project,
-    unsaid ? { ...ask, tick: () => t("plan.loss.understood") } : ask,
-  )
+  const confirmation = useConfirmation(project, ask, plan.data)
 
   const confirm = () => {
     if (!plan.data) return
@@ -344,7 +340,7 @@ function usePlan(
   const action = (
     <ApplyButton
       plan={plan}
-      high={unsaid || (level === "high" && !ask.summary?.rows)}
+      high={confirmation.high}
       unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
@@ -357,13 +353,19 @@ function usePlan(
 const losesData = ({ preview }: Schemas.PlanResponse) =>
   preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
 
-/** What the person does before the plan can be applied: the ask's tick, else the name to type. */
-function useConfirmation(project: string, ask: PlanAsk) {
+/** What the person does before the plan can be applied: the ask's tick, else the name to type. An
+ * ask with its own summary and no tick gets one when its plan loses data. */
+function useConfirmation(project: string, ask: PlanAsk, plan?: Schemas.PlanResponse) {
+  const t = useT()
   const [ticked, setTicked] = useState(false)
   const [typed, setTyped] = useState("")
-  const { tick } = ask
+  const summed = !!ask.summary?.rows
+  const unsaid = summed && !ask.tick && !!plan && losesData(plan)
+  const high = unsaid || (!summed && plan?.risk.level === "high")
+  const tick = unsaid ? () => t("plan.loss.understood") : ask.tick
   if (tick)
     return {
+      high,
       missing: !ticked,
       field: (plan: Schemas.PlanResponse) => (
         <label className="mt-4 flex items-start gap-2.5 type-body text-main">
@@ -374,6 +376,7 @@ function useConfirmation(project: string, ask: PlanAsk) {
     }
   const name = typedName(ask.changes, project)
   return {
+    high,
     missing: awaitsName(ask.changes, typed, project),
     field: () =>
       name === undefined ? null : <TypeName name={name} typed={typed} onType={setTyped} />,
