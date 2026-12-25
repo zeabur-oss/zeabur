@@ -61,7 +61,7 @@ kubectl get builds.builder.zeabur.com -A \
   -o custom-columns=PROJECT:.metadata.namespace,BUILD:.metadata.name,URL:.spec.source.git.url
 ```
 
-如果有這樣的網址，把使用者名稱和密碼改放到 Secret，做法見[建置私有儲存庫](https://github.com/zeabur-oss/builder/blob/main/docs/builds/private-repos.mdx#use-credentialsref)。SSH 網址的使用者（例如 `git@`）可以保留。
+如果有這樣的網址，把使用者名稱和密碼改放到 Secret，做法見[建置私有儲存庫](https://oss.zeabur.com/zh-TW/docs/builder/builds/private-repos#使用-credentialsref)。SSH 網址的使用者（例如 `git@`）可以保留。
 
 #### 每個 GitHub 帳號的專案清單都要儲存一次
 
@@ -113,8 +113,8 @@ kubectl -n zeabur-identity delete grants.identity.zeabur.com <名稱>
 
 只有在 v0.3 停止磁碟備份後又重新設定，而且之後備份一直失敗時要做。原因是新的密碼打不開存放舊備份的地方。
 
-- **還留著之前的密碼：**把密碼填回 Secret `<磁碟>-backup` 的 `RESTIC_PASSWORD`。之前的備份就能打開，新的備份也會存到同一個資料夾。
-- **沒有留下密碼：**之前的備份已經打不開。先停止備份，再換一個資料夾重新設定，新的備份才會執行。
+- **還留著之前的密碼**：把密碼填回 Secret `<磁碟>-backup` 的 `RESTIC_PASSWORD`。之前的備份就能打開，新的備份也會存到同一個資料夾。
+- **沒有留下密碼**：之前的備份已經打不開。先停止備份，再換一個資料夾重新設定，新的備份才會執行。
 
 #### 刪除 v0.3 留下的物件
 

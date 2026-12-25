@@ -61,7 +61,7 @@ kubectl get builds.builder.zeabur.com -A \
   -o custom-columns=PROJECT:.metadata.namespace,BUILD:.metadata.name,URL:.spec.source.git.url
 ```
 
-If you find one, put the user name and password in a Secret, as [Build private repositories](https://github.com/zeabur-oss/builder/blob/main/docs/builds/private-repos.mdx#use-credentialsref) shows. The user of an SSH address, such as `git@`, can stay.
+If you find one, put the user name and password in a Secret, as [Build private repositories](https://oss.zeabur.com/docs/builder/builds/private-repos#use-credentialsref) shows. The user of an SSH address, such as `git@`, can stay.
 
 #### Save the projects of each GitHub account once
 
