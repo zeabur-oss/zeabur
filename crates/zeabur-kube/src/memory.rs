@@ -31,6 +31,7 @@ use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::{Table, TableColumnDefinition};
 
 mod files;
+mod rbac;
 
 pub use files::{MemoryFiles, MemoryNode};
 
@@ -2053,6 +2054,20 @@ impl Cluster for MemoryCluster {
                 || (namespace.is_none() && state.cluster_wide_denied)
                 || namespace.is_some_and(|n| state.forbidden_namespaces.contains(n))
                 || refused_object))
+        })
+    }
+
+    /// Answered from the RBAC objects among [`State::dynamic`]; refused when
+    /// [`State::refused_rights`] has `create subjectaccessreviews`.
+    fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool> {
+        Box::pin(async move {
+            let state = self.lock()?;
+            if state.forbid_everything
+                || state.refused_rights.contains("create subjectaccessreviews")
+            {
+                return Err(forbidden("subjectaccessreviews"));
+            }
+            Ok(rbac::allows(&state.dynamic, who, request))
         })
     }
 

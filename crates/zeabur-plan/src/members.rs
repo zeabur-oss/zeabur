@@ -82,7 +82,9 @@ impl ProjectRole {
         }
     }
 
-    fn of_cluster_role(name: &str) -> Option<Self> {
+    /// The role whose `ClusterRole` is `name`.
+    #[must_use]
+    pub fn of_cluster_role(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|role| role.cluster_role() == name)

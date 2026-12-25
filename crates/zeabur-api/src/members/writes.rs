@@ -21,10 +21,11 @@ use super::directory::{Directory, IdentityKind, Named, Read, read, read_error, r
 use super::{API_VERSION, EXPIRES_AT_ANNOTATION, EXPIRY_BUCKET_LABEL, USER_LABEL};
 use crate::error::{ApiError, read_problem, to_json};
 
-/// How long a link made for a new member lasts, as `zeabur-identityctl invite`'s default.
+/// How long a link lasts for someone who has no way to sign in yet, as
+/// `zeabur-identityctl invite`'s default.
 pub(crate) const INVITE_SECONDS: i64 = 7 * 24 * 3600;
-/// How long a reset link lasts: long enough to reach someone, short enough to matter little if
-/// it leaks.
+/// How long a link lasts for someone who can sign in, or could until the reset that made it:
+/// long enough to reach them, short enough to matter little if it leaks.
 pub(crate) const RESET_SECONDS: i64 = 24 * 3600;
 
 /// A member's setup link.

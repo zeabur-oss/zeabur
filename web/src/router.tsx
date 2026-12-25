@@ -21,6 +21,7 @@ import { route as clusterServer } from "@/routes/cluster/server.route"
 import { route as clusterSettings } from "@/routes/cluster/settings.route"
 import { route as database } from "@/routes/database/page.route"
 import { route as home } from "@/routes/home.route"
+import { route as apiTokens } from "@/routes/api-tokens.route"
 import { route as members } from "@/routes/members.route"
 import { route as objectStorage } from "@/routes/object-storage/page.route"
 import { route as problem } from "@/routes/problem.route"
@@ -32,6 +33,7 @@ import { route as data } from "@/routes/project/data-page.route"
 import { route as createTemplate } from "@/routes/project/create-template.route"
 import { route as objects } from "@/routes/project/objects.route"
 import { route as project } from "@/routes/project/page.route"
+import { route as projectMembers } from "@/routes/project/members.route"
 import { route as projectSettings } from "@/routes/project/settings.route"
 import { route as projects } from "@/routes/projects.route"
 import { rootRoute } from "@/routes/root"
@@ -64,6 +66,7 @@ import { route as settings } from "@/routes/settings.route"
 //   /projects/$project/settings                Settings: the project's details,
 //                                              and where its alerts go
 //   /projects/$project/data                    the project's data: its disks
+//   /projects/$project/settings/members        who can use the project, and with which API tokens
 //   /projects/$project/changes                 who changed what, by day; ?service=Kind/name
 //   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
 //                                              its YAML
@@ -84,6 +87,8 @@ import { route as settings } from "@/routes/settings.route"
 //                                              project, a link to manage how you sign in
 //   /members                                   everyone Zeabur Identity signs in: invite, setup
 //                                              links, reset, remove
+//   /members/tokens                            the API tokens of scripts and CI: create, renew,
+//                                              access, delete
 //   /problems/$kind                            what one kind of problem means, and what to do
 //
 
@@ -112,12 +117,14 @@ export const router = createRouter({
     createForm,
     createObjects,
     projectSettings,
+    projectMembers,
     service,
     database,
     objectStorage,
     settings,
     account,
     members,
+    apiTokens,
     problem,
   ]),
   defaultPreload: "intent",

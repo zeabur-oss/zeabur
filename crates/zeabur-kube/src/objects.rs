@@ -726,8 +726,44 @@ pub(crate) async fn review_access(
     request: &Denied,
 ) -> Result<bool, ClusterError> {
     use k8s_openapi::api::authorization::v1::{
-        ResourceAttributes, SelfSubjectAccessReview, SelfSubjectAccessReviewSpec,
+        SelfSubjectAccessReview, SelfSubjectAccessReviewSpec,
     };
+    let review = SelfSubjectAccessReview {
+        spec: SelfSubjectAccessReviewSpec {
+            resource_attributes: Some(attributes(request)),
+            ..SelfSubjectAccessReviewSpec::default()
+        },
+        ..SelfSubjectAccessReview::default()
+    };
+    let answer = Api::<SelfSubjectAccessReview>::all(client.clone())
+        .create(&kube::api::PostParams::default(), &review)
+        .await?;
+    Ok(answer.status.is_some_and(|status| status.allowed))
+}
+
+pub(crate) async fn review_access_of(
+    client: &kube::Client,
+    who: &crate::port::Identity,
+    request: &Denied,
+) -> Result<bool, ClusterError> {
+    use k8s_openapi::api::authorization::v1::{SubjectAccessReview, SubjectAccessReviewSpec};
+    let review = SubjectAccessReview {
+        spec: SubjectAccessReviewSpec {
+            user: Some(who.username.clone()),
+            groups: Some(who.groups.clone()),
+            resource_attributes: Some(attributes(request)),
+            ..SubjectAccessReviewSpec::default()
+        },
+        ..SubjectAccessReview::default()
+    };
+    let answer = Api::<SubjectAccessReview>::all(client.clone())
+        .create(&kube::api::PostParams::default(), &review)
+        .await?;
+    Ok(answer.status.is_some_and(|status| status.allowed))
+}
+
+/// `request` as an access review asks it.
+fn attributes(request: &Denied) -> k8s_openapi::api::authorization::v1::ResourceAttributes {
     // A subresource is part of `resource` as RBAC writes it (`pods/log`); the review takes it
     // apart.
     let (resource, subresource) = match request.resource.split_once('/') {
@@ -741,25 +777,15 @@ pub(crate) async fn review_access(
     } else {
         request.namespace.clone()
     };
-    let review = SelfSubjectAccessReview {
-        spec: SelfSubjectAccessReviewSpec {
-            resource_attributes: Some(ResourceAttributes {
-                verb: Some(request.verb.clone()),
-                group: Some(request.group.clone()),
-                resource: Some(resource.to_owned()),
-                subresource,
-                name: request.name.clone(),
-                namespace,
-                ..ResourceAttributes::default()
-            }),
-            ..SelfSubjectAccessReviewSpec::default()
-        },
-        ..SelfSubjectAccessReview::default()
-    };
-    let answer = Api::<SelfSubjectAccessReview>::all(client.clone())
-        .create(&kube::api::PostParams::default(), &review)
-        .await?;
-    Ok(answer.status.is_some_and(|status| status.allowed))
+    k8s_openapi::api::authorization::v1::ResourceAttributes {
+        verb: Some(request.verb.clone()),
+        group: Some(request.group.clone()),
+        resource: Some(resource.to_owned()),
+        subresource,
+        name: request.name.clone(),
+        namespace,
+        ..Default::default()
+    }
 }
 
 pub(crate) async fn access_rules(

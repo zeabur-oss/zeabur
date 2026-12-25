@@ -12,24 +12,24 @@ description: 讓腳本和 CI 用各專案的角色呼叫 Kubernetes API，權杖
 
 ## 建立權杖
 
-1. 打開**成員**，在 **API 權杖**下按**建立權杖**。
+1. 打開**成員**，切到 **API 權杖**分頁，按**建立權杖**。
 
-   ![成員頁的 API 權杖清單：每個權杖的角色、建立者和到期時間](../images/shots/api-tokens-list.avif)
+   ![成員頁的 API 權杖分頁：每個權杖的角色、建立者和到期時間](../images/shots/api-tokens-list.avif)
 
-2. 取個看得出用途的名稱，例如 `deploy-shop`。勾選需要的專案，選**開發者**或**檢視者**，選好有效期間後按**檢查變更**。
+2. 取個看得出用途的名稱，例如 `deploy-shop`。在需要的專案旁選**開發者**或**檢視者**，至少要選一個專案。選好有效期間後按**檢查變更**。
 
-   ![建立 API 權杖視窗：名稱 deploy-shop、在 shop 是開發者、有效 30 天](../images/shots/api-token-create.avif)
+   ![建立 API 權杖的表單：名稱 deploy-shop、在 shop 是開發者、有效 30 天](../images/shots/api-token-create.avif)
 
 3. 確認變更後按**建立權杖**。
-4. 視窗會顯示權杖、kubeconfig 和叢集的 CA 憑證。權杖只會顯示這一次，先別關掉視窗，照下一節存好 kubeconfig。
+4. 選擇權杖的使用方式。**kubectl 或 CI** 會顯示可以複製或下載的 kubeconfig，**直接呼叫 API** 會顯示位址、權杖和 CA 憑證。權杖只會顯示這一次，請先存好再關閉。
 
-   ![權杖視窗：權杖、server 還空著的 kubeconfig，以及 CA 憑證](../images/shots/api-token-shown.avif)
+   ![新的權杖：可以複製或下載的 kubeconfig，以及填寫 API 位址的欄位](../images/shots/api-token-shown.avif)
 
 清單會列出每個權杖的角色、誰建立的、什麼時候到期。叢集用 `--service-account-max-token-expiration` 限制權杖效期時，kube-apiserver 會把權杖的效期縮短，清單顯示的是實際到期時間。
 
 ## 把權杖做成 kubeconfig
 
-視窗裡的 kubeconfig 已經有權杖和 CA 憑證，只差 `server`，也就是 API 位址。Zeabur 開源版只知道 kube-apiserver 在叢集內部的位址，所以要你自己填。
+kubeconfig 已經有權杖和 CA 憑證。管理員在叢集設定填過 Kubernetes API 位址時，位址也會一起帶入。沒填過時，Zeabur 開源版只知道 kube-apiserver 在叢集內部的位址，所以會請你填寫。
 
 <Steps>
 <Step>
@@ -46,20 +46,13 @@ kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
 <Step>
 ### 存成檔案
 
-按視窗裡 kubeconfig 的複製鈕，貼進一個檔案，例如 `deploy-shop.yaml`，並設成只有你能讀：
+在 **kubectl 或 CI**，畫面有位址欄位時先填上位址，再按**下載檔案**。檔名就是權杖的名稱，例如 `deploy-shop.yaml`。把檔案設成只有你能讀：
 
 ```sh
 chmod 600 deploy-shop.yaml
 ```
 
 拿到這個檔案的人，在權杖到期前都能用權杖的權限。
-</Step>
-<Step>
-### 填上位址
-
-```sh
-kubectl config set-cluster zeabur --server=https://203.0.113.10:6443 --kubeconfig deploy-shop.yaml
-```
 </Step>
 <Step>
 ### 試試看
@@ -93,7 +86,7 @@ gh secret set KUBECONFIG_DATA < deploy-shop.yaml
     kubectl set image deployment/web web=ghcr.io/acme/web:${{ github.sha }}
 ```
 
-Runner 要連得到 API 位址的 TCP 6443。權杖到期後，更新權杖，再存一次新的 kubeconfig。
+Runner 要連得到 API 位址的 TCP 6443。權杖到期後，在清單上按**更新**，再存一次新的 kubeconfig。提早更新時，原本的權杖在到期前仍可使用，你有時間換上新的。
 
 要用這份 kubeconfig 在自己的電腦上開資料庫，或從 CI 上傳資料夾，見[從自己的電腦或 CI 連線](../deploy/from-outside.mdx)。
 </Step>
@@ -101,7 +94,7 @@ Runner 要連得到 API 位址的 TCP 6443。權杖到期後，更新權杖，�
 
 ## 用 curl 連線
 
-curl 需要 API 位址、權杖和 CA 憑證。把視窗裡的 CA 憑證存成 `ca.crt`。在專案有角色的權杖，也可以從專案的 `kube-root-ca.crt` 設定檔讀出來：
+curl 需要 API 位址、權杖和 CA 憑證。在**直接呼叫 API** 複製 CA 憑證，存成 `ca.crt`。在專案有角色的權杖，也可以從專案的 `kube-root-ca.crt` 設定檔讀出來：
 
 ```sh
 kubectl -n shop get configmap kube-root-ca.crt -o jsonpath='{.data.ca\.crt}' > ca.crt
@@ -129,9 +122,11 @@ TOKEN='<權杖>'
 - 變更節點、叢集元件或叢集備份。
 - 讀取或變更 `zeabur-api-tokens` 裡的任何東西，所以沒辦法再申請權杖。
 
+如果權杖能做的事和角色不一樣，例如有人用 `kubectl` 或 Helm 另外給了權限，點開權杖就會看到差別，以及是哪個綁定給的。這是 Kubernetes 回答的結果，只有管理員看得到。
+
 ### 不要把管理員的 kubeconfig 交給 CI
 
-沒有管理員權杖。管理員帳號只能用通行密鑰登入，有完整權限的權杖會繞過這道關卡。這種權杖還能自己建立新的身分，所以刪掉權杖也收不回權限。
+沒有管理員權杖。管理員帳號要用通行密鑰，或密碼加驗證碼才能登入，有完整權限的權杖會繞過這道關卡。這種權杖還能自己建立新的身分，所以刪掉權杖也收不回權限。
 
 <Callout type="warn">
 絕對不要把管理員的 kubeconfig 放進 CI、其他服務的機密，或交給 Agent 保管。管理員的 kubeconfig 能做叢集裡所有的事，一旦外洩，整個叢集和裡面所有資料都會跟著外洩。每個權杖只在需要的專案給角色，能用檢視者就不要用開發者。
@@ -258,11 +253,11 @@ curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -X PATCH \
 
 ## 更新、變更和刪除
 
-在權杖旁邊選**更多** → **更新**，會拿到同一個名稱、同樣權限的新權杖。之前拿到的權杖，到期前都還能用。
+點開權杖後按**更新**，會拿到同一個名稱、同樣權限的新權杖。之前拿到的權杖，到期前都還能用。
 
-選**更多** → **變更權限**，可以讓權杖在其他專案有角色。之前拿到的權杖也會跟著變。
+要變更權杖的角色，在**權限**選好後按**檢查變更**，再按**儲存權限**。之前拿到的權杖也會跟著變。
 
-要讓權杖馬上失效，選**更多** → **刪除**。之前拿到的權杖全都會失效，請求會收到 `401 Unauthorized`。
+要讓權杖馬上失效，按最下方的**刪除權杖**。之前拿到的權杖全都會失效，請求會收到 `401 Unauthorized`。
 
 權杖不屬於建立它的人。建立者離開後，權杖在到期或管理員刪除之前都照樣能用。
 

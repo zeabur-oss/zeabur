@@ -371,6 +371,7 @@ macro_rules! handlers {
             members::handlers::revoke_invitation,
             members::handlers::setup_link,
             members::handlers::remove_passkey,
+            members::token_rights::get,
         }
     };
 }

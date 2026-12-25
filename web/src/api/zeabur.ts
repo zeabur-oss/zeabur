@@ -10053,6 +10053,140 @@ export type ListedLogHistoryLine =
     }
 
 /**
+ * What the person asking may do to a member.
+ */
+export type MemberActions = {
+  /**
+   * Change their access: never your own, and not when their project roles could not be read,
+   * since saving would replace roles nobody saw.
+   */
+  canChangeAccess: boolean
+  /** Remove them: never yourself. */
+  canRemove: boolean
+}
+
+/**
+ * A passkey: a way to sign in that lives on a device or in a password manager.
+ */
+export type PasskeyView = {
+  /**
+   * The authenticator model (AAGUID), when it reported one.
+   * @nullable
+   */
+  authenticator?: string | null
+  /**
+   * When it was added.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** The `Credential` object's name. */
+  id: string
+  /**
+   * The name its owner gave it, at enrolment or since.
+   * @nullable
+   */
+  label?: string | null
+  /**
+   * When it last signed in, where Zeabur Identity records it.
+   * @nullable
+   */
+  lastUsedAt?: string | null
+  /** The `Credential`. */
+  origin: ObjectReference
+  /** Whether it may be synced to the owner's other devices (the authenticator's BE flag). */
+  synced: boolean
+}
+
+/**
+ * A password, with or without a second factor. A member has at most one.
+ */
+export type PasswordView = {
+  /**
+   * When it was set.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** The `Credential` object's name. */
+  id: string
+  /**
+   * When it last signed in, where recorded.
+   * @nullable
+   */
+  lastUsedAt?: string | null
+  /** The `Credential`. */
+  origin: ObjectReference
+  /** Whether sign-in asks for an authenticator code after the password. */
+  secondFactor: boolean
+}
+
+/**
+ * What a member may do in the cluster, as far as Zeabur Identity grants it.
+ */
+export type MemberRole = (typeof MemberRole)[keyof typeof MemberRole]
+
+export const MemberRole = {
+  admin: "admin",
+  member: "member",
+} as const
+
+/**
+ * A person who can sign in.
+ */
+export type MemberView = MemberActions & {
+  /** A disabled member cannot sign in. */
+  disabled: boolean
+  /**
+   * Name shown in the interface.
+   * @nullable
+   */
+  displayName?: string | null
+  /** Groups; Kubernetes sees each as `zeabur:<group>`. */
+  groups: string[]
+  /** `members/<username>`. */
+  id: string
+  /**
+   * The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
+   * @nullable
+   */
+  lastSignInAt?: string | null
+  /** Linked GitHub or Google accounts. */
+  linked: LinkedAccountView[]
+  /** The `User`. */
+  origin: ObjectReference
+  /** Passkeys, oldest first. */
+  passkeys: PasskeyView[]
+  password?: PasswordView | null
+  /**
+   * A member's roles in projects, by project; `None` when Zeabur could not read them. An
+   * admin's are left out: their rights cover every project.
+   * @nullable
+   */
+  projects?: ProjectGrant[] | null
+  /** Admin or member. */
+  role: MemberRole
+  /**
+   * Signed-in sessions (grants) that can still renew.
+   * @minimum 0
+   */
+  sessions: number
+  /** Login name; Kubernetes sees `zeabur:<username>`. */
+  username: string
+  /** Whether this is the person asking. */
+  you: boolean
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedMemberView =
+  | {
+      items: MemberView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * CPU and memory.
  */
 export type Resources = {
@@ -10807,19 +10941,6 @@ export type MeasuredWorkload = {
 }
 
 /**
- * What the person asking may do to a member.
- */
-export type MemberActions = {
-  /**
-   * Change their access: never your own, and not when their project roles could not be read,
-   * since saving would replace roles nobody saw.
-   */
-  canChangeAccess: boolean
-  /** Remove them: never yourself. */
-  canRemove: boolean
-}
-
-/**
  * What an applied member plan made.
  */
 export type MemberApplied = {
@@ -10935,116 +11056,6 @@ export type MemberPlan = {
 }
 
 /**
- * What a member may do in the cluster, as far as Zeabur Identity grants it.
- */
-export type MemberRole = (typeof MemberRole)[keyof typeof MemberRole]
-
-export const MemberRole = {
-  admin: "admin",
-  member: "member",
-} as const
-
-/**
- * A passkey: a way to sign in that lives on a device or in a password manager.
- */
-export type PasskeyView = {
-  /**
-   * The authenticator model (AAGUID), when it reported one.
-   * @nullable
-   */
-  authenticator?: string | null
-  /**
-   * When it was added.
-   * @nullable
-   */
-  createdAt?: string | null
-  /** The `Credential` object's name. */
-  id: string
-  /**
-   * The name its owner gave it, at enrolment or since.
-   * @nullable
-   */
-  label?: string | null
-  /**
-   * When it last signed in, where Zeabur Identity records it.
-   * @nullable
-   */
-  lastUsedAt?: string | null
-  /** The `Credential`. */
-  origin: ObjectReference
-  /** Whether it may be synced to the owner's other devices (the authenticator's BE flag). */
-  synced: boolean
-}
-
-/**
- * A password, with or without a second factor. A member has at most one.
- */
-export type PasswordView = {
-  /**
-   * When it was set.
-   * @nullable
-   */
-  createdAt?: string | null
-  /** The `Credential` object's name. */
-  id: string
-  /**
-   * When it last signed in, where recorded.
-   * @nullable
-   */
-  lastUsedAt?: string | null
-  /** The `Credential`. */
-  origin: ObjectReference
-  /** Whether sign-in asks for an authenticator code after the password. */
-  secondFactor: boolean
-}
-
-/**
- * A person who can sign in.
- */
-export type MemberView = MemberActions & {
-  /** A disabled member cannot sign in. */
-  disabled: boolean
-  /**
-   * Name shown in the interface.
-   * @nullable
-   */
-  displayName?: string | null
-  /** Groups; Kubernetes sees each as `zeabur:<group>`. */
-  groups: string[]
-  /** `members/<username>`. */
-  id: string
-  /**
-   * The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
-   * @nullable
-   */
-  lastSignInAt?: string | null
-  /** Linked GitHub or Google accounts. */
-  linked: LinkedAccountView[]
-  /** The `User`. */
-  origin: ObjectReference
-  /** Passkeys, oldest first. */
-  passkeys: PasskeyView[]
-  password?: PasswordView | null
-  /**
-   * A member's roles in projects, by project; `None` when Zeabur could not read them. An
-   * admin's are left out: their rights cover every project.
-   * @nullable
-   */
-  projects?: ProjectGrant[] | null
-  /** Admin or member. */
-  role: MemberRole
-  /**
-   * Signed-in sessions (grants) that can still renew.
-   * @minimum 0
-   */
-  sessions: number
-  /** Login name; Kubernetes sees `zeabur:<username>`. */
-  username: string
-  /** Whether this is the person asking. */
-  you: boolean
-}
-
-/**
  * Whether setup links can be made and redeemed here.
  */
 export type SetupLinks = {
@@ -11092,7 +11103,7 @@ export type MembersView = {
   /** Pending invitations, soonest to expire first. */
   invitations: ListedInvitationView
   /** Members, by user name. */
-  items: MemberView[]
+  items: ListedMemberView
   /**
    * Whether members can be given Developer or Viewer in chosen projects (the chart's member
    * roles are installed).
@@ -14947,6 +14958,56 @@ export type Timeline = {
 }
 
 /**
+ * Something an API token may do, and the requests of which any one lets it.
+ */
+export type TokenAct = (typeof TokenAct)[keyof typeof TokenAct]
+
+export const TokenAct = {
+  see: "see",
+  deploy: "deploy",
+  readLogs: "readLogs",
+  readSecrets: "readSecrets",
+  runCommands: "runCommands",
+  giveRights: "giveRights",
+} as const
+
+/**
+ * How an API token's rights in one place differ from its role there.
+ */
+export type TokenPlace = {
+  /** What its role gives and it cannot do. */
+  missing: TokenAct[]
+  /**
+   * What it can do there that its role does not give. A namespace leaves out what it can do in
+   * the whole cluster.
+   */
+  more: TokenAct[]
+  /**
+   * The namespace; absent for the whole cluster.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The bindings there that give it rights and that Zeabur did not make, or that were changed
+   * since.
+   */
+  outside: ObjectReference[]
+}
+
+/**
+ * Where an API token's rights differ from its roles in Zeabur.
+ */
+export type TokenRightsView = {
+  /**
+   * How many more namespaces have a binding for it and were not asked about.
+   * @minimum 0
+   */
+  notChecked: number
+  /** The places with a difference: the whole cluster first, then each namespace by name. */
+  places: TokenPlace[]
+}
+
+/**
  * A tools pod of the person's.
  */
 export type ToolsPodStatus = {
@@ -17372,6 +17433,24 @@ export const planMemberChange = async (
   })
 }
 
+export const getGetTokenRightsUrl = (name: string) => {
+  return `/api/v1/members/tokens/${encodeURIComponent(String(name))}/rights`
+}
+
+/**
+ * @summary Where the token can do more or less than its roles say, from kube-apiserver. Only a person who
+may create a `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
+ */
+export const getTokenRights = async (
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TokenRightsView> => {
+  return zeaburFetch<TokenRightsView>(getGetTokenRightsUrl(name), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getRemoveMemberCredentialUrl = (username: string, id: string) => {
   return `/api/v1/members/${encodeURIComponent(String(username))}/credentials/${encodeURIComponent(String(id))}`
 }
@@ -17397,6 +17476,7 @@ export const getCreateSetupLinkUrl = (username: string) => {
 
 /**
  * @summary A new setup link for a member: to add a passkey, or (`reset`) to start over after a lost one.
+It lasts 7 days for someone who has no way to sign in yet, and 24 hours for anyone else.
  */
 export const createSetupLink = async (
   username: string,
