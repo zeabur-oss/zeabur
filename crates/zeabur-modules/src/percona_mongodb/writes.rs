@@ -11,7 +11,7 @@ use crate::database_backups::{Names, Target};
 use crate::merge_patch::{ClaimEdit, Json, Object, object, patched, spec_of};
 
 /// The image of the backup agents when the cluster names none.
-const PBM_IMAGE: &str = "percona/percona-backup-mongodb:2.15.0";
+const PBM_IMAGE: &str = "percona/percona-backup-mongodb:2.17.1";
 
 /// The storage and the task Zeabur writes.
 const STORAGE: &str = "backups";

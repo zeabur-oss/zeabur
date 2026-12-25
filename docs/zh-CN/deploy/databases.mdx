@@ -298,7 +298,7 @@ spec:
           db: app
   backup:
     enabled: false
-    image: percona/percona-backup-mongodb:2.15.0
+    image: percona/percona-backup-mongodb:2.17.1
 ```
 
 只有一个或两个副本时，需要添加 `unsafeFlags.replsetSize: true`。MongoDB 7.0 改用 `percona/percona-server-mongodb:7.0.43-23`，不需要 `GLIBC_TUNABLES`。operator 将用户 `app` 的密码存放在 `catalog-custom-user-secret` 的 `app` 中，服务连接到 `catalog-rs0`，端口为 27017。
