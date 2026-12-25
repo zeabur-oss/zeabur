@@ -124,6 +124,22 @@ impl std::fmt::Debug for ExecStream {
     }
 }
 
+/// What is kept of a process's standard error, for the message.
+pub(crate) const MAX_ERROR: usize = 4096;
+
+/// Reads [`ExecStream::error`] to its end and keeps its first 4096 bytes. A reader that stops
+/// earlier can stall the output and the exit status.
+pub async fn read_error(mut error: impl tokio::io::AsyncRead + Unpin) -> Vec<u8> {
+    use tokio::io::AsyncReadExt as _;
+    let mut kept = Vec::new();
+    let mut buffer = vec![0_u8; 8 * 1024];
+    while let Ok(n @ 1..) = error.read(&mut buffer).await {
+        let room = MAX_ERROR.saturating_sub(kept.len());
+        kept.extend_from_slice(buffer.get(..n.min(room)).unwrap_or_default());
+    }
+    kept
+}
+
 /// Reads from one cluster as one person. Implemented by [`crate::UserClient`] (kube-apiserver)
 /// and `memory::MemoryCluster` (tests, behind the `memory` feature).
 ///
