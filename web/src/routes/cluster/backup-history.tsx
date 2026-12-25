@@ -4,6 +4,7 @@ import { useState } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
 
 import type { Schemas } from "@/api/client"
+import { EmptyLine } from "@/components/empty-page"
 import { ObjectName } from "@/components/backups"
 import type { Gate } from "@/components/gate"
 import { ListRow } from "@/components/list-row"
@@ -85,7 +86,9 @@ export function History({
         <Container title={t("clusterBackups.history.title")} variant="list">
           <ul className="flex flex-col divide-y divide-main">
             {entries.length === 0 ? (
-              <li className="px-4 py-3 type-body text-secondary">{t("clusterBackups.none")}</li>
+              <li>
+                <EmptyLine>{t("clusterBackups.none")}</EmptyLine>
+              </li>
             ) : null}
             {(all ? entries : entries.slice(0, SHOWN)).map((entry) => (
               <Entry

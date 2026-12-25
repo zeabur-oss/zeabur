@@ -44,6 +44,26 @@ test("each way to deploy is found by its word, and the sidebar row is current", 
   await expect(page.locator(".cm-content")).toContainText("kind: Deployment")
 })
 
+test("a database's form opened by its address waits until the databases are read", async ({
+  page,
+}) => {
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route(/\/projects\/shop\/databases$/, async (route) => {
+    await held
+    await route.continue()
+  })
+  const [asked] = await Promise.all([
+    page.waitForRequest(/\/projects\/shop\/databases$/),
+    page.goto(`${create}/postgresql`),
+  ])
+  expect(asked.method()).toBe("GET")
+  await expect(page.getByRole("main").getByText("Loading")).toBeAttached()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0)
+  answer()
+  await expect(page.getByRole("heading", { level: 1, name: "Deploy PostgreSQL" })).toBeVisible()
+})
+
 const main = (page: Page) => page.getByRole("main")
 const field = (page: Page, name: string) => main(page).getByRole("textbox", { name, exact: true })
 const created = (page: Page) => main(page).getByRole("region", { name: "Will be created" })
@@ -148,6 +168,23 @@ test("a Compose file is read as it is pasted, then deployed", async ({ page }) =
   await expect(main(page).getByText("front", { exact: true }).first()).toBeVisible()
 })
 
+test("a database in a Compose file is made by its operator, and its service reads the key", async ({
+  page,
+}) => {
+  await page.goto(`${create}/compose`)
+  await main(page)
+    .getByRole("textbox", { name: "Compose file" })
+    .fill(
+      "services:\n  shopfront:\n    image: nginx:1.29\n    environment:\n      DATABASE_URL: postgres://postgres:pw@stock:5432/postgres\n  stock:\n    image: postgres:17\n    environment: {POSTGRES_PASSWORD: pw}\n",
+    )
+  await expect(created(page)).toContainText("PostgreSQL")
+  await main(page).getByRole("button", { name: "View YAML" }).click()
+  const yaml = page.getByRole("dialog")
+  await expect(yaml).toContainText("kind: Cluster")
+  await expect(yaml).toContainText("name: stock-app")
+  await expect(yaml).not.toContainText("postgres:17")
+})
+
 test("View YAML shows what the form creates, and creates nothing", async ({ page }) => {
   await page.goto(`${create}/postgresql`)
   await field(page, "Name").fill("ledger")
@@ -183,9 +220,7 @@ test("someone who may only view the project sees why it is closed", async ({ pag
     page.getByRole("main").getByRole("button", { name: "Create service" }),
   ).toBeDisabled()
   await page.goto(create)
-  await expect(page.getByRole("main")).toContainText(
-    "You can view shop but not add services to it.",
-  )
+  await expect(page.getByRole("main")).toContainText("You can't add services to shop")
   await expect(search(page)).toHaveCount(0)
 })
 

@@ -16,7 +16,7 @@ async function review(page: Page) {
 
 async function apply(page: Page) {
   const dialog = page.getByRole("dialog")
-  await dialog.getByRole("button", { name: /^Apply / }).click()
+  await dialog.getByRole("button", { name: /^(Apply|Create)\b/ }).click()
   await expect(dialog).toBeHidden()
 }
 
@@ -58,10 +58,24 @@ test("type a new version and add a registry login, then remove it", async ({ pag
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
   await page.getByRole("button", { name: "Discard", exact: true }).click()
   await expect(section).toContainText("api-registry")
+})
 
-  // A new service offers the login saved above.
-  await page.goto("/projects/shop")
-  await page.getByRole("main").getByRole("link", { name: "Create service" }).click()
+test("a new service offers a registry login that the project has", async ({ page }) => {
+  await page.goto("/projects/shop/create/yaml")
+  const editor = page.locator(".cm-content")
+  await expect(editor).toContainText("kind: Deployment")
+  await editor.click()
+  await page.keyboard.press("ControlOrMeta+a")
+  await page.keyboard.insertText(`apiVersion: v1
+kind: Secret
+metadata: {name: api-registry}
+type: kubernetes.io/dockerconfigjson
+stringData: {.dockerconfigjson: '{"auths": {"ghcr.io": {}}}'}
+`)
+  await page.getByRole("button", { name: "Review changes" }).click()
+  await apply(page)
+
+  await page.goto("/projects/shop/create")
   await page.getByRole("button", { name: /^Docker image/ }).click()
   const form = page.getByRole("main")
   await form.getByRole("textbox", { name: "Image", exact: true }).fill("ghcr.io/example/jobs:1")

@@ -39,6 +39,8 @@ export interface AddChoices {
     registrySetting: boolean
   }
   yaml: boolean
+  /** Whether databases and object storage are still read, so either may be offered yet. */
+  reading: boolean
   /** Nothing to offer: the person may only look. */
   none: boolean
   /** Why a service, or a database, cannot be added. */
@@ -69,9 +71,12 @@ function knownEngines(operators: Schemas.DatabaseOperator[] = []) {
 /** Object storage, when the role allows it and whether the operator is installed is known. */
 function useObjectStorageChoice(project: string | undefined) {
   const gate = useGates(project)("changeObjectStorage")
-  const data = useQuery({ ...objectStorageQuery(project ?? ""), enabled: !!project }).data
-  if (!gate.open || !data || !known(data.error)) return undefined
-  return { installed: !data.error, operator: data.component ?? undefined }
+  const { data, isPending } = useQuery({ ...objectStorageQuery(project ?? ""), enabled: !!project })
+  const choice =
+    gate.open && data && known(data.error)
+      ? { installed: !data.error, operator: data.component ?? undefined }
+      : undefined
+  return { choice, isPending }
 }
 
 /** "Deploy from Git": open, or closed by the person's role or by what the cluster lacks. */
@@ -118,9 +123,10 @@ export function useAddChoices(project: string | undefined): AddChoices | undefin
     image: imageGate.open,
     git,
     databases: offered,
-    objectStorage: store,
+    objectStorage: store.choice,
+    reading: databases.isPending || store.isPending,
     yaml,
-    none: !imageGate.open && offered.length === 0 && !store && !yaml,
+    none: !imageGate.open && offered.length === 0 && !store.choice && !yaml,
     gates: { image: imageGate, database: databaseGate },
   }
 }

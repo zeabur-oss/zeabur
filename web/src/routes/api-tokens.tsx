@@ -2,6 +2,7 @@ import { useState } from "react"
 import KeyIcon from "~icons/ph/key"
 
 import type { Schemas } from "@/api/client"
+import { EmptyPage } from "@/components/empty-page"
 import { gateOf, GateTip } from "@/components/gate"
 import { useAccessLines } from "@/components/members/access"
 import { MembersFrame } from "@/components/members/page"
@@ -87,35 +88,29 @@ function TokenList({
       <p className="type-body text-secondary">
         {t(data.projectRoles ? "apiTokens.about" : "apiTokens.noProjectRoles")}
       </p>
-      <Sheet>
-        {unread ? (
-          <div className="px-5 py-3">
-            <UnreadList error={unread} />
-          </div>
-        ) : tokens.length === 0 ? (
-          <p className="flex min-h-11 items-center px-5 type-body text-secondary">
-            {t("apiTokens.none")}
-          </p>
-        ) : (
-          <>
-            <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
-              <span>{t("apiTokens.name")}</span>
-              <span>{t("members.column.rights")}</span>
-              <span>{t("apiTokens.column.expiry")}</span>
-            </ColumnNames>
-            <FoldedRows items={tokens} limit={TOKENS_SHOWN} keyOf={(token) => token.name}>
-              {(token) => (
-                <TokenRow
-                  token={token}
-                  rights={rights({ role: "member", projects: token.projects })}
-                  manage={manage}
-                  onOpen={() => onOpen(token)}
-                />
-              )}
-            </FoldedRows>
-          </>
-        )}
-      </Sheet>
+      {unread ? (
+        <UnreadList error={unread} />
+      ) : tokens.length === 0 ? (
+        <EmptyPage icon={KeyIcon} title={t("apiTokens.none")} />
+      ) : (
+        <Sheet>
+          <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
+            <span>{t("apiTokens.name")}</span>
+            <span>{t("members.column.rights")}</span>
+            <span>{t("apiTokens.column.expiry")}</span>
+          </ColumnNames>
+          <FoldedRows items={tokens} limit={TOKENS_SHOWN} keyOf={(token) => token.name}>
+            {(token) => (
+              <TokenRow
+                token={token}
+                rights={rights({ role: "member", projects: token.projects })}
+                manage={manage}
+                onOpen={() => onOpen(token)}
+              />
+            )}
+          </FoldedRows>
+        </Sheet>
+      )}
     </section>
   )
 }

@@ -20,8 +20,9 @@ test("a project's changes say what, who and when, and one service can be picked"
 
   await main.getByRole("combobox", { name: "Service" }).click()
   await page.getByRole("option", { name: "worker" }).click()
-  await expect(main).toContainText("No changes are recorded")
-  await expect(main).toContainText("Only what the cluster still holds is shown")
+  await expect(main).toContainText("No changes are recorded for worker")
+  await main.getByRole("button", { name: "Show all services" }).click()
+  await expect(today).toContainText(/api.*Settings changed.*Zeabur/)
 })
 
 test("a change opens the service where it can be rolled back", async ({ page }) => {

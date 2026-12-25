@@ -8,7 +8,7 @@
 mod database;
 mod mariadb;
 mod mongodb;
-mod object_storage;
+pub(crate) mod object_storage;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -336,7 +336,20 @@ fn generated_secrets(
         .collect()
 }
 
-fn at(change: usize, problem: Problem) -> ApiError {
+/// The change that deploys `template` as it is now, with `inputs`.
+pub(super) fn template_change(template: &Template, inputs: BTreeMap<String, String>) -> Change {
+    Change::Template(TemplateChange {
+        record_release: false,
+        edits: BTreeMap::new(),
+        template: template.id.clone(),
+        revision: template.revision.clone(),
+        domain: None,
+        inputs,
+        display_name: None,
+    })
+}
+
+pub(super) fn at(change: usize, problem: Problem) -> ApiError {
     ApiError::from(Problem {
         at: Some(ProblemAt {
             change,

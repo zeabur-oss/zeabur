@@ -1,34 +1,13 @@
 import type { UseQueryResult } from "@tanstack/react-query"
-import type { ComponentType, ReactNode, SVGProps } from "react"
+import type { ReactNode } from "react"
 import FileIcon from "~icons/ph/file"
 
 import type { FileBody } from "@/api/file-pages"
+import { EmptyPage } from "@/components/empty-page"
 import { useSize } from "@/components/files/uploads"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
-
-/** What stands in the middle when there is nothing else to show. */
-export function Nothing({
-  icon: Shape,
-  title,
-  children,
-  action,
-}: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>
-  title: string
-  children?: ReactNode
-  action?: ReactNode
-}) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-secondary">
-      <Shape aria-hidden="true" className="size-10 text-tertiary" />
-      <p>{title}</p>
-      {children}
-      {action}
-    </div>
-  )
-}
 
 /** A file's image, its text as `children` draw it, or why there is neither. */
 export function Contents({
@@ -65,10 +44,12 @@ export function Contents({
     )
   if (data.text !== undefined) return children(data.text)
   return (
-    <Nothing
+    <EmptyPage
+      framed
       icon={FileIcon}
       title={data.tooLarge ? t("files.tooLarge", size(data.size)) : t("files.noPreview")}
-      action={action}
-    />
+    >
+      {action}
+    </EmptyPage>
   )
 }

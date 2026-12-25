@@ -29,18 +29,6 @@ export interface ImageService {
   /** The private registry's login: typed in, or a Secret of the project. */
   pull?: Pick<Schemas.ImageServiceChange, "registry" | "pullSecret">
   security: Profile
-  /** The container's command and arguments, when not the image's. */
-  command?: string[]
-  args?: string[]
-  /** Ports besides `port` the Kubernetes Service carries. */
-  morePorts?: number[]
-  /** Hosts and ports an init container waits for before the app starts, with its image. */
-  waitFor?: { hosts: { host: string; port: number }[]; image: string }
-}
-
-export interface DomainSettings {
-  suffixes?: string[]
-  clusterIssuer?: string | null
 }
 
 export const newImageService = (): ImageService => ({
@@ -179,7 +167,7 @@ export function imageChange(form: ImageService): Schemas.ImageServiceChange {
   return {
     name: form.name,
     image: form.image.trim(),
-    ...(port ? { port, morePorts: form.morePorts ?? [] } : {}),
+    ...(port ? { port } : {}),
     ...(port && form.publicUrl ? { host: form.host.trim() } : {}),
     variables: form.variables,
     secretVariables: form.secretVariables,
@@ -187,9 +175,6 @@ export function imageChange(form: ImageService): Schemas.ImageServiceChange {
     replicas: form.replicas,
     ...form.pull,
     security: form.security,
-    command: form.command ?? [],
-    args: form.args ?? [],
-    ...(form.waitFor ? { waitFor: form.waitFor } : {}),
   }
 }
 

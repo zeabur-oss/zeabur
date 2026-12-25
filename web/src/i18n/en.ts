@@ -1,6 +1,6 @@
 // English: the source of every message key. The other locales are typed as `Messages`, so a key
 // missing there (or added there only) is a TypeScript error.
-import { didEn, weekdayName, type P } from "@/i18n/sentence-parts"
+import { didEn, weekdayName, readableSize, type P } from "@/i18n/sentence-parts"
 import { core } from "@/i18n/en-core"
 import { fixes } from "@/i18n/en-fixes"
 import { serverEn } from "@/i18n/server/en"
@@ -66,6 +66,9 @@ export const en = {
   // Common
   "common.colon": ": ",
   "common.retry": "Try again",
+  "common.clearSearch": "Clear search",
+  "common.clearFilters": "Clear filters",
+  "common.searchedFor": (query: string) => `Searched for “${query}”.`,
   "common.all": "All",
   "common.copy": "Copy",
   "copy.refused": "Your browser didn't allow copying",
@@ -172,6 +175,7 @@ export const en = {
   "refused.details": "Details",
   "refused.missing": "Missing rights",
   "refused.see": (what: string) => `Seeing ${what}`,
+  "refused.page": (what: string) => `You can't see ${what}`,
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -261,11 +265,9 @@ export const en = {
   "clusterEvents.server": "Server",
   "clusterEvents.servers": "Servers",
   "clusterEvents.times": (n: number) => `${n} times`,
-  "clusterEvents.noneRead": "None of the events that were read match.",
+  "clusterEvents.noneRead": "None of the events that were read match",
   "clusterEvents.filter": "Search services and messages",
-  "clusterEvents.clear": "Clear filters",
-  "clusterEvents.none": "No events.",
-  "clusterEvents.noMatch": "No events match.",
+  "clusterEvents.noMatch": "No events match",
   "clusterEvents.kept": "Kubernetes keeps events for about one hour.",
   "clusterEvents.newest": (shown: number, total: number) =>
     `Showing the newest ${shown} of ${total} events. Narrow the filters to find older ones.`,
@@ -557,7 +559,7 @@ export const en = {
   "cluster.sortWorst": "Worst first",
   "cluster.sortName": "Name",
   "cluster.filterNodes": "Filter servers",
-  "cluster.noNodeMatch": (query: string) => `No servers match “${query}”.`,
+  "cluster.noNodeMatch": (query: string) => `No servers match “${query}”`,
   "node.word.notReady": "Not ready",
   "node.memory.parts": "Memory by part",
   "node.memory.system": (bytes: string) => `System ${bytes}`,
@@ -744,7 +746,6 @@ export const en = {
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
-  "projects.noneBody": "Create your first project.",
   "projects.new": "New project",
   "projects.newBody":
     "A project keeps related services and databases together. After you create it, you can add services.",
@@ -808,7 +809,7 @@ export const en = {
   "home.otherServices": "View services already in the cluster",
   "projects.columnName": "Name",
   "projects.filter": "Search projects or domains",
-  "projects.noMatch": (query: string) => `No projects match “${query}”.`,
+  "projects.noMatch": (query: string) => `No projects match “${query}”`,
 
   // Project
   "project.notFound": (name: string) => `There's no project named ${name}`,
@@ -823,7 +824,10 @@ export const en = {
   "projectChanges.allServices": "All services",
   "projectChanges.today": "Today",
   "projectChanges.yesterday": "Yesterday",
-  "projectChanges.none": "No changes are recorded.",
+  "projectChanges.none": "No changes are recorded",
+  "projectChanges.noneOf": (name?: string) =>
+    `No changes are recorded for ${name ?? "this service"}`,
+  "projectChanges.showAll": "Show all services",
   "projectChanges.held": "Only what the cluster still holds is shown.",
   "projectChanges.newestOnly": "Only the newest changes are shown.",
   "projectChanges.view": "View",
@@ -831,6 +835,7 @@ export const en = {
   "project.services": "Services",
   "project.events": "Events",
   "project.noServices": "No services yet",
+  "project.noServicesBody": "Deploy your own code, or create a database or a ready-made app.",
   "project.ungrouped": "Ungrouped",
   "project.deleting": "Deleting…",
   "deletion.addedLater": "Anything added after you opened this is deleted too.",
@@ -899,9 +904,13 @@ export const en = {
   "overview.degradedCount": (n: number) => `${n} not ready`,
   "events.show": "Show events",
   "events.warnings": "Warnings",
-  "events.noWarnings": "No warnings.",
+  "events.noWarnings": "No warnings in the last hour",
   "events.empty": "No recent events. Kubernetes keeps events for about an hour.",
   "events.label": "Events, newest first",
+  "events.none": "No events in the last hour",
+  "events.noneWhat": "A replica that restarts or fails a health check shows up here.",
+  "events.nonePod": "No events for this replica in the last hour",
+  "events.allPods": "Show all replicas",
   "events.warning": "Warning",
   "events.normal": "Normal",
   "events.forPod": "Replica",
@@ -922,7 +931,7 @@ export const en = {
   "services.allKinds": "All kinds",
   "services.count": (shown: number, total: number) =>
     shown === total ? plural(total, "service", "services") : `${shown} of ${total}`,
-  "services.noMatch": "No services match.",
+  "services.noMatch": "No services match",
   "services.showAll": (n: number) => `Show all ${n}`,
   "services.showFewer": "Show fewer",
   "names.show": "Show names",
@@ -1433,8 +1442,9 @@ export const en = {
   "logs.info": "Info",
   "logs.download": "Download logs",
   "logs.lines": "Log lines",
-  "logs.empty": "This replica hasn't written anything yet.",
-  "logs.noMatch": "No lines match.",
+  "logs.empty": "This replica hasn't written anything yet",
+  "logs.noMatch": "No lines match",
+  "logs.showAll": "Show all lines",
   "logs.jump": "Jump to latest",
   "logs.ended": "Stream ended",
   "logs.connecting": "Connecting…",
@@ -1456,13 +1466,13 @@ export const en = {
   "logs.historyLatest": (n: number) => `Latest ${n} lines`,
   "logs.historyNotInstalled": "Log history isn't turned on",
   "logs.historyNotInstalledBody":
-    "Logs come from running replicas only. To keep history, install VictoriaLogs from Components in Settings. If your log store runs somewhere else, set its Service with --logs-service, or with logsStore.service in the Helm chart.",
+    "Logs come from running replicas only. Install VictoriaLogs to keep new logs from then on.",
   "logs.whatHistory": "Reading this project's log history",
   "logs.historyRoles":
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
   "logs.historyProxyHint":
     "Zeabur reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
-  "logs.historyUnavailable": "The log store did not respond.",
+  "logs.historyUnavailable": "The log store did not respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
   "logs.around": (time: string) => `Around ${time}`,
@@ -1492,8 +1502,7 @@ export const en = {
   "requests.sent": "Response size",
   "requests.protocol": "Protocol",
   "requests.seeLogs": "See the logs from then",
-  "requests.noMatch": "No requests match.",
-  "requests.clear": "Clear filters",
+  "requests.noMatch": "No requests match",
   "requests.none": (range: string) => `No requests in the last ${range}`,
   "requests.noneThen": "No requests in this time range",
   "requests.noDomain": "This service has no domain",
@@ -1605,10 +1614,11 @@ export const en = {
   "nodeShell.gone": "The session ended and its terminal replica was removed.",
 
   // Variables
-  "vars.emptyBody": "No variables yet. Add one to change a setting without building a new image.",
   "vars.envGroup": "Environment variables",
+  "vars.none": "No environment variables yet",
+  "vars.noneHint": "Add them one by one, or switch to .env to paste several at once.",
   "vars.filter": "Filter variables",
-  "vars.noMatch": "No variable matches.",
+  "vars.noMatch": "No variables match",
   "vars.fromCluster": "Provided by the system",
   "vars.reveal": (secret: string) => `Show values in ${secret}`,
   "vars.hide": (secret: string) => `Hide values in ${secret}`,
@@ -1629,8 +1639,6 @@ export const en = {
   "net.publicNeedsPrivate":
     "A domain sends requests to the service's private address, so it needs one first.",
   "net.privateEmpty": (name: string) => `${name} has no private address`,
-  "net.privateEmptyBody":
-    "Other services and its public domains can send it traffic only once it has one.",
   "net.port": (port: string) => `Port ${port}`,
   "net.anyPort": "The only port",
   "net.addPrivate": "Add a private address",
@@ -1727,7 +1735,7 @@ export const en = {
   "data.replicaPath": (path: string, n: number) => `${path}, one for each of ${n} replicas`,
   "data.delete": "Delete",
   "data.filter": "Filter disks",
-  "data.noMatch": "No disks match.",
+  "data.noMatch": "No disks match",
   "data.unread": "Not every disk could be read, so some may be missing here.",
   "data.none": "This project has no disks",
   "data.noneHint": "When a service has to keep files, add a disk in its Settings.",
@@ -1788,6 +1796,7 @@ export const en = {
   "disk.cluster.project": "Project",
   "disk.cluster.component": "Cluster component",
   "disk.cluster.all": "All disks",
+  "disk.cluster.none": "No disks yet",
   "disk.cluster.left": (size: string) => `${size} left`,
   "disk.cluster.view": (server: string) => `View disks on ${server}`,
   "disk.cluster.search": "Search disks",
@@ -1894,7 +1903,6 @@ export const en = {
   "components.word.installed": "Installed",
   "components.search": "Search components",
   "components.none": "No component matches",
-  "components.clearSearch": "Clear search",
   "components.can": "Can be installed",
   "components.canWhy":
     "Install one when you need it. Creating a database or deploying from Git also asks for the components it needs.",
@@ -2209,7 +2217,7 @@ export const en = {
   "apiTokens.title": "API tokens",
   "apiTokens.about":
     "CI and programs use a token to work on your projects, so nobody has to sign in.",
-  "apiTokens.none": "No API tokens yet. Create one for a script or CI job.",
+  "apiTokens.none": "No API tokens yet",
   "apiTokens.create": "Create token",
   "apiTokens.createTitle": "Create an API token",
   "apiTokens.name": "Name",
@@ -2310,6 +2318,7 @@ export const en = {
   "projectMembers.added": (name: string, project: string) => `Added ${name} to ${project}`,
   "projectMembers.member": "Member",
   "projectMembers.pick": "Pick a member",
+  "projectMembers.noMatch": "No members match",
   "projectMembers.everyone": "Everyone who is a member can already use this project.",
   "projectMembers.notYet": "Not a member yet?",
   "projectMembers.role": "Role",
@@ -2402,8 +2411,8 @@ export const en = {
   "objects.other.description":
     "Objects that belong to no service, database or disk, with the columns kubectl get shows.",
   "objects.other.state": "State",
-  "objects.none": "This project has no objects.",
-  "objects.noMatch": (query: string) => `No objects match “${query}”.`,
+  "objects.none": "This project has no objects",
+  "objects.noMatch": (query: string) => `No objects match “${query}”`,
   "objects.owner": (kind: string) => `by ${kind}`,
   "objects.empty": "Empty",
   "objects.scanning": "Scanning…",
@@ -2869,6 +2878,14 @@ export const en = {
     `Create service ${name} and the build that runs the folder you uploaded.`,
   "confirm.createBuiltServiceGit": (name: string) =>
     `Create service ${name} and the build that runs your repository.`,
+  "confirm.compose": (hosts: string[]) =>
+    hosts.length > 0
+      ? `Create the services in the Compose file. Anyone on the internet can open ${hosts.join(", ")}.`
+      : "Create the services in the Compose file, reachable only from inside the cluster.",
+  "confirm.createObjectStorage": (name: string, buckets: string[]) =>
+    buckets.length > 0
+      ? `Create object storage ${name} with ${plural(buckets.length, "bucket", "buckets")}: ${buckets.join(", ")}.`
+      : `Create object storage ${name}.`,
   "confirm.createImageService": (name: string) => `Create service ${name} from its image.`,
   "confirm.createImageServicePublic": (name: string, host: string) =>
     `Create service ${name} from its image, open to anyone on the internet at ${host}.`,
@@ -2980,6 +2997,7 @@ export const en = {
   "title.rollback": (service: string, revision: number) => `Roll back ${service} to #${revision}`,
   "releases.none": "Each time the image or a setting changes, a new deployment shows up here.",
   "deployments.title": "Deployments",
+  "deployments.see": "See deployments",
   "deployments.unknown": "Change not recorded",
   "deployments.unknownBody":
     "The cluster no longer keeps the deployment before this one, so there is nothing to compare it with.",
@@ -2993,12 +3011,7 @@ export const en = {
   "deployments.yaml": "View YAML diff",
   "deployments.rollbackTo": "Roll back to this version",
   "deployments.rollback": "Roll back",
-  "deployments.noWarnings": "No recent warnings",
   "deployments.seeLogs": "View logs",
-  "deployments.see": "See deployments",
-  "deployments.allEvents": "See all events",
-  "deployments.events": "Recent events",
-  "deployments.warningsUnread": "The history could not be read, so recent warnings may be missing",
   "releases.noneTask": "Jobs and CronJobs keep no releases.",
   "releases.current": "in use",
   "releases.compare": "Compare",
@@ -3313,7 +3326,7 @@ export const en = {
   "dataBackups.unused": "Unused disk",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
-  "dataBackups.noMatch": "Nothing matches.",
+  "dataBackups.noMatch": "No databases or disks match",
   "dataBackups.unread": "Not every backup could be read, so some may be missing or unknown.",
   "dataBackups.outage": (place: string) => `Backups to ${place} are failing`,
   "dataBackups.since": (time: string) => `Nothing new has been saved since ${time}.`,
@@ -3334,6 +3347,7 @@ export const en = {
   "dataBackups.restoreProject": "Restore project",
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
   "dataBackups.none.data": "This project has no databases or disks",
+  "dataBackups.none.why": "Backups cover the data in databases and disks.",
   "restore.volume.noService": "No service uses this disk",
   "restore.volume.checkNew": "You check the files on the new disk",
   "volumeRestore.noSnapshot": "No stored backup of this disk was found.",
@@ -3930,10 +3944,9 @@ export const en = {
   "add.exportDocsAnchor": "export-the-yaml-and-apply-it",
   "add.editYaml": "Edit as YAML",
   "add.planImage": (name: string) => `Deploy ${name}`,
-  "add.viewer": (project: string) =>
-    `You can view ${project} but not add services to it. That needs a developer or admin role.`,
-  "add.emptyBody": "Pick what to run. You check the changes before anything is created.",
   "add.group.services": "Services",
+  "add.viewer.title": (project: string) => `You can't add services to ${project}`,
+  "add.viewer.ask": "That needs a developer or admin role in the project. Ask an admin.",
   "add.group.data": "Databases and storage",
   "add.group.dataHint":
     "Passwords are generated for you, and the connection details can go straight into a service's variables.",
@@ -4407,7 +4420,7 @@ export const en = {
   "s3.secretKey": "Secret access key",
   "s3.buckets": "Buckets",
   "s3.newBucket": "New bucket",
-  "s3.noBuckets": "No buckets yet.",
+  "s3.noBuckets": "No buckets yet",
   "s3.usage": (size: string, objects: number) =>
     objects === 1 ? `${size}, 1 object` : `${size}, ${objects} objects`,
   "s3.noUsage": "Not counted yet",
@@ -4570,7 +4583,8 @@ export const en = {
     `The original disk ${claim} is kept. Delete it once you're sure`,
 
   "db.backup.unmanaged":
-    "This database runs on MongoDB Controllers for Kubernetes, which has no backups for a MongoDBCommunity database. Zeabur can't back it up or restore it.",
+    "The MongoDB Controllers for Kubernetes that run it have no backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",
+  "db.backup.unmanagedTitle": "Zeabur can't back up this database",
   "db.backup.none": "Not backed up",
   "db.backup.unknown":
     "Zeabur cannot tell how backups are set up, so it does not change them. The fields it could not read are listed above.",
@@ -4972,6 +4986,13 @@ export const en = {
   "clusterSettings.admins.single": "Same as everyone: signed out after 1 hour without use",
   "clusterSettings.admins.multiple": "Signed out after 15 minutes without use",
   "clusterSettings.admins.keys": "Security keys only, signed out after 15 minutes without use",
+  "clusterSettings.admins.passkey": (idle: string) =>
+    `Passkeys only, signed out after ${idle} without use`,
+  "clusterSettings.admins.any": (idle: string) =>
+    `A password alone is enough, signed out after ${idle} without use`,
+  "clusterSettings.byHand.any": "Set by hand: a password alone is enough",
+  "clusterSettings.byHand.passkey": "Set by hand: passkeys only",
+  "clusterSettings.byHand.stays": "Stays like this unless you turn on security keys only",
   "clusterSettings.admins.when": "Applies from the next sign-in",
   "clusterSettings.idle": "Sign out after this long without use",
   "clusterSettings.idle.hint": "15 minutes suits a cluster that several teams share",
@@ -5107,8 +5128,8 @@ export const en = {
   "members.denied":
     "You don't have the rights to invite or change members. Ask a cluster administrator.",
   "members.filter": "Filter members",
-  "members.none": "No one can sign in yet.",
-  "members.noMatch": "No members match.",
+  "members.none": "No one can sign in yet",
+  "members.noMatch": (query: string) => `No members match “${query}”`,
   "members.you": "(you)",
   "members.role.admin": "Admin account",
   "members.role.member": "Member",
@@ -5238,6 +5259,9 @@ export const en = {
     "Add a passkey from your account instead, or ask another admin.",
   "sentence.members.removeSelf": () => "You can't remove yourself",
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
+  "sentence.members.olderLink": (p: P) =>
+    `The new link for ${p.name} was created, but an older one may still work`,
+  "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own admin rights",
@@ -5333,6 +5357,10 @@ export const en = {
       : "This conflicts with how things are now.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
+  "sentence.problem.summary.diskShrinks": (p: P) =>
+    `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
+  "sentence.problem.summary.diskFixed": (p: P) =>
+    `The disk is ${readableSize(p.size)}, and the storage class ${p.storageClass} can't make it larger. Keep that size.`,
   "sentence.problem.summary.olderCrd": (p: P) =>
     `${p.component} needs ${p.crd} ${p.needed} or later. The cluster has ${p.found}, installed by another tool.`,
   "sentence.problem.summary.storedVersionDropped": (p: P) =>
@@ -5468,8 +5496,6 @@ export const en = {
   "event.word.runEnded": didEn("ended a run"),
   "event.word.completed": didEn("completed"),
   "changes.release": (revision: number) => `Release #${revision}`,
-  "changes.others": (n: number) => plural(n, "other change", "other changes"),
-  "changes.activity": "Recent activity",
   "common.on": "On",
   "common.off": "Off",
   "draft.fromTo": (what: string, before: string, after: string) => `${what} ${before} → ${after}`,
@@ -6086,7 +6112,6 @@ export const en = {
   "project.suggestionsBody":
     "Settings these services run without. None of them stops a service now, but each makes a problem easier to catch or avoid.",
   "project.activity": "Activity",
-  "project.next.title": "Deploy the first service",
   "freshness.failed": "Couldn't refresh",
   "freshness.justNow": "Updated just now",
   "freshness.ago": (count: number, unit: "minute" | "hour" | "day") =>
@@ -6372,7 +6397,7 @@ export const en = {
   "files.newFolder": "New folder",
   "files.uploadFiles": "Upload files",
   "files.choose": "Choose files",
-  "files.dropHere": "Drag files here to upload them to this folder",
+  "files.dropHere": "Drag files here to upload them.",
   "files.foldersLeftOut": "Folders can't be uploaded. Open the folder and drop its files.",
   "files.empty": "This folder is empty",
   "files.notFound": (text: string) => `Nothing matches “${text}”`,
@@ -6521,8 +6546,7 @@ export const en = {
   "files.waiting": "Waiting",
   "files.failed": "Failed",
   "files.of": (done: string, total: string) => `${done} of ${total}`,
-  "bucketFiles.noBuckets":
-    "This object store has no buckets. Make one on Overview, then upload files to it here.",
+  "bucketFiles.noBuckets": "Create one on Overview, then upload files to it here.",
   "bucketFiles.openOverview": "Open Overview",
   "bucketFiles.refusedWhat": (bucket: string) => `browse the files in ${bucket}`,
   "bucketFiles.browse": (bucket: string) => `Browse the files in ${bucket}`,
@@ -6548,6 +6572,9 @@ export const en = {
   "sentence.files.mountPoint": (p: P) => `${p.path} is or holds a mount point.`,
   "sentence.files.mountPoint.fix": () =>
     "A mount point can't be moved, copied, renamed or deleted. Work with the files inside it.",
+  "sentence.files.mountUnknown": (p: P) =>
+    `Couldn't tell where the volume at ${p.path} really is, so nothing was deleted or moved.`,
+  "sentence.files.mountUnknown.fix": () => "Look at the folder in the terminal, and do it there.",
   "sentence.files.noTools": (p: P) => `Container ${p.container} has no ${p.command}.`,
   "sentence.files.noTools.fix": () => "Add a debug container to read its volumes.",
   "sentence.files.notFound": (p: P) => `${p.path} isn't there.`,

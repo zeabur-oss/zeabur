@@ -65,25 +65,51 @@ pub(super) async fn secret_values(
     Ok(secret_values)
 }
 
+/// The values of the Secret `name`, read as the person.
+///
+/// # Errors
+///
+/// When the person may not read the Secret, or it is gone.
+pub(super) async fn read_values(
+    cluster: &dyn Cluster,
+    project: &str,
+    name: &str,
+) -> Result<BTreeMap<String, Vec<u8>>, ApiError> {
+    cluster.reveal_secret(project, name).await.map_err(|e| {
+        read_problem(
+            e,
+            &format!("Secret {name}"),
+            get_read("", "secrets", Some(project), name),
+        )
+    })
+}
+
+/// `value`, of `key` of the Secret `name`, as `stringData` holds it.
+///
+/// # Errors
+///
+/// `400` for a value that is not text.
+pub(super) fn as_text(name: &str, key: &str, value: Vec<u8>) -> Result<String, ApiError> {
+    String::from_utf8(value).ok().ok_or_else(|| {
+        ApiError::from(Problem::new(
+            Kind::BadRequest,
+            format!("Key {key} of Secret {name} is not text, so Zeabur does not copy it."),
+        ))
+    })
+}
+
 /// The values `copy` names, read as the person.
 ///
 /// # Errors
 ///
-/// When the person may not read the Secret, or it is gone; `409` when it no longer has a key;
-/// `400` for a value that is not text, which `stringData` cannot hold.
+/// What [`read_values`] and [`as_text`] refuse; `409` when the Secret no longer has a key.
 pub(super) async fn copied_values(
     cluster: &dyn Cluster,
     project: &str,
     copy: &SecretValues,
 ) -> Result<Vec<(String, String)>, ApiError> {
     let name = &copy.secret;
-    let mut found = cluster.reveal_secret(project, name).await.map_err(|e| {
-        read_problem(
-            e,
-            &format!("Secret {name}"),
-            get_read("", "secrets", Some(project), name),
-        )
-    })?;
+    let mut found = read_values(cluster, project, name).await?;
     copy.keys
         .iter()
         .map(|key| {
@@ -93,13 +119,7 @@ pub(super) async fn copied_values(
                     format!("Secret {name} has no key {key} any more. Plan again to see its keys."),
                 ))
             })?;
-            let value = String::from_utf8(value).ok().ok_or_else(|| {
-                ApiError::from(Problem::new(
-                    Kind::BadRequest,
-                    format!("Key {key} of Secret {name} is not text, so Zeabur does not copy it."),
-                ))
-            })?;
-            Ok((key.clone(), value))
+            Ok((key.clone(), as_text(name, key, value)?))
         })
         .collect()
 }

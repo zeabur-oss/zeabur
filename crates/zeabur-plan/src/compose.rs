@@ -2,9 +2,8 @@
 //!
 //! The conversion follows Kompose [kompose]: each Compose service with an image is a service of
 //! its own, its named volumes are claims, `environment` and `env_file` are its variables, and the
-//! ports it listens on are a Kubernetes Service. The web interface turns the result into the
-//! same objects the "Docker image" and database forms create, and plans them. Nothing keeps the
-//! Compose file.
+//! ports it listens on are a Kubernetes Service. A [`crate::Change::Compose`] creates what the
+//! "Docker image" and database forms create from it. Nothing keeps the Compose file.
 //!
 //! - **Interpolation.** `${VAR}`, `${VAR:-default}`, `${VAR-default}`, `${VAR:?error}` and `$VAR`
 //!   read the `.env` file when the request has one [interpolation]; a variable it does not set is
@@ -54,6 +53,35 @@ pub struct ComposeRequest {
     pub env_files: BTreeMap<String, String>,
 }
 
+/// A [`crate::Change::Compose`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ComposeChange {
+    /// The Compose file, YAML.
+    pub yaml: String,
+    /// The files `env_file` names, and `.env`, as in [`ComposeRequest::env_files`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env_files: BTreeMap<String, String>,
+    /// The services an operator makes in place of their image, by Kubernetes name.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub managed: BTreeSet<String>,
+    /// The public hostname of each service that gets one, by Kubernetes name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub published: BTreeMap<String, String>,
+}
+
+impl ComposeChange {
+    /// The file to [`convert`].
+    #[must_use]
+    pub fn file(&self) -> ComposeRequest {
+        ComposeRequest {
+            yaml: self.yaml.clone(),
+            env_files: self.env_files.clone(),
+        }
+    }
+}
+
 /// What a Compose file becomes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -84,13 +112,17 @@ pub struct ComposeService {
     /// The operator-managed counterpart of its image, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counterpart: Option<Counterpart>,
+    /// What its operator makes in place of the image; absent when Zeabur has no template for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed: Option<ManagedService>,
     /// The container's command (`entrypoint`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command: Vec<String>,
     /// The container's arguments (`command`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
-    /// The TCP ports it listens on (`ports` targets, then `expose`), without repeats.
+    /// The TCP ports it listens on (`ports` targets, then `expose`), without repeats. A database
+    /// image whose service names none has its usual port.
     pub ports: Vec<u16>,
     /// Compose publishes one of its ports on the host: the service may want a public domain.
     pub published: bool,
@@ -123,6 +155,35 @@ pub enum Counterpart {
     Dragonfly,
     /// `minio`: the `SeaweedFS` operator.
     ObjectStorage,
+}
+
+impl Counterpart {
+    /// The port its image listens on when the Compose file names none.
+    const fn port(self) -> u16 {
+        match self {
+            Self::Postgresql => 5432,
+            Self::Mysql | Self::Mariadb => 3306,
+            Self::Mongodb => 27017,
+            Self::Dragonfly => 6379,
+            Self::ObjectStorage => 9000,
+        }
+    }
+}
+
+/// What an operator makes in place of a service's image.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedService {
+    /// The port services reach it on.
+    pub port: u16,
+    /// How many members it has.
+    pub members: u32,
+    /// The disk of each member, a Kubernetes quantity.
+    pub storage: String,
+    /// The version it runs, when that is not the image's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// A variable of a service.
@@ -323,6 +384,11 @@ pub fn convert(request: &ComposeRequest, wait_image: &str) -> Result<Conversion,
         .collect();
     mark_shared_volumes(&mut out, &specs);
     link_databases(&mut out, &specs);
+    for service in &mut out {
+        if let (Some(counterpart), true) = (service.counterpart, service.ports.is_empty()) {
+            service.ports.push(counterpart.port());
+        }
+    }
     Ok(Conversion {
         services: out,
         missing_env_files: missing.into_iter().collect(),
@@ -641,6 +707,7 @@ fn service(
         name: name.to_owned(),
         compose_name: compose_name.to_owned(),
         counterpart: image.as_deref().and_then(counterpart),
+        managed: None,
         image,
         command: words(spec.entrypoint.read()),
         args: words(spec.command.read()),

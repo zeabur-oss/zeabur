@@ -2,19 +2,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
+import UsersThreeIcon from "~icons/ph/users-three"
 
 import type { Schemas } from "@/api/client"
 import { membersQuery } from "@/api/members"
+import { EmptyPage } from "@/components/empty-page"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -146,14 +140,10 @@ export function RowAction({ children }: { children: ReactNode }) {
 export function NotInstalled() {
   const t = useT()
   return (
-    <Empty variant="outline">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="empty" />
-        </EmptyMedia>
-        <EmptyTitle>{t("members.notInstalled")}</EmptyTitle>
-        <EmptyDescription>{t("members.notInstalledBody")}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <EmptyPage
+      icon={UsersThreeIcon}
+      title={t("members.notInstalled")}
+      text={t("members.notInstalledBody")}
+    />
   )
 }

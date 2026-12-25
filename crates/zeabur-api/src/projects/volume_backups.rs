@@ -19,7 +19,6 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
-use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::{
     Capabilities, Container, EnvFromSource, LocalObjectReference, PersistentVolumeClaim,
     PodSecurityContext, SeccompProfile, Secret, SecretEnvSource, SecretKeySelector,
@@ -27,6 +26,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_modules::database_backups::Time;
 use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
@@ -34,7 +34,8 @@ use zeabur_modules::k8up::crd::{
 };
 use zeabur_modules::k8up::{self, BACKUP_ANNOTATION, VOLUME_LABEL};
 use zeabur_plan::{
-    Change, CopyS3KeysChange, Draft, LabelVolumeChange, Random, RandomEncoding, ResourceRef,
+    Change, CopyS3KeysChange, DataEdit, DataKind, Draft, LabelVolumeChange, Random, RandomEncoding,
+    ResourceRef,
 };
 
 use super::backups::read_all;
@@ -205,9 +206,27 @@ fn key_of(secret: &str, key: &str) -> SecretKeySelector {
     }
 }
 
+/// Whether the Secret `name` of earlier backups has the repository's password, read as the person.
+/// One the person may not read counts as none: its creation is then refused.
+async fn has_password(cluster: &dyn Cluster, project: &str, name: &str) -> Result<bool, ApiError> {
+    match cluster.find::<Secret>(Some(project), name).await {
+        Ok(secret) => Ok(secret
+            .and_then(|s| s.data)
+            .is_some_and(|data| data.contains_key(PASSWORD))),
+        Err(e) if e.is_refused() => Ok(false),
+        Err(e) => Err(read_problem(
+            e,
+            &format!("Secret {name}"),
+            get_read("", "secrets", Some(project), name),
+        )),
+    }
+}
+
 /// The Secret `name` with the bucket's keys, the repository's password and the region: a
-/// `create` with typed keys, a `copyS3Keys` with a destination's. The apply makes the password.
-fn keys_secret(name: &str, form: &VolumeBackupForm) -> Result<Change, ApiError> {
+/// `create` with typed keys, or an edit of them when earlier backups left the Secret; a
+/// `copyS3Keys` with a destination's. The apply makes the password, and keeps the one of earlier
+/// backups, which opens them.
+fn keys_secret(name: &str, form: &VolumeBackupForm, kept: bool) -> Result<Change, ApiError> {
     let generate = BTreeMap::from([(
         PASSWORD.to_owned(),
         Random {
@@ -231,6 +250,20 @@ fn keys_secret(name: &str, form: &VolumeBackupForm) -> Result<Change, ApiError> 
         }
         BackupKeys::Destination { name } => Some(name.clone()),
     };
+    if kept && destination.is_none() {
+        return Ok(Change::Data {
+            kind: DataKind::Secret,
+            name: name.to_owned(),
+            changes: values
+                .into_iter()
+                .map(|(key, value)| DataEdit {
+                    op: "set".to_owned(),
+                    key,
+                    value: Some(value),
+                })
+                .collect(),
+        });
+    }
     let object = serde_json::to_value(Secret {
         metadata: ObjectMeta {
             name: Some(name.to_owned()),
@@ -365,8 +398,8 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
 }
 
 /// The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-/// a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-/// labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+/// a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
+/// claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/plan", tag = "projects",
     operation_id = "planVolumeBackups",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -374,13 +407,14 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
     request_body = VolumeBackupForm,
     responses((status = 200, body = Draft), Problems<422>))]
 pub(crate) async fn draft(
-    _person: Person,
+    Person(cluster): Person,
     Path((project, claim)): Path<(String, String)>,
     Json(form): Json<VolumeBackupForm>,
 ) -> Result<Json<Draft>, ApiError> {
     check(&claim, &form)?;
     let name = k8up::schedule_name(&claim);
-    let mut changes = vec![keys_secret(&name, &form)?];
+    let kept = has_password(cluster.as_ref(), &project, &name).await?;
+    let mut changes = vec![keys_secret(&name, &form, kept)?];
     if let BackupUser::User {
         user,
         group,

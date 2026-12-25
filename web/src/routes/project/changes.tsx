@@ -2,10 +2,12 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, type LinkProps } from "@tanstack/react-router"
 import { useMemo } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
+import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 
 import type { Schemas } from "@/api/client"
 import { projectQuery, projectChangesQuery } from "@/api/queries"
 import { useDatabases } from "@/components/databases"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedSome, Unusable } from "@/components/refused"
@@ -61,6 +63,8 @@ export function ChangesPage() {
   const navigate = route.useNavigate()
   const named = useChanged(project)
   const timeline = useQuery(projectChangesQuery(project, service))
+  const choose = (value?: string) =>
+    void navigate({ search: { service: value || undefined }, replace: true })
   const choices = [
     { value: "", label: t("projectChanges.allServices") },
     ...[...named]
@@ -76,9 +80,7 @@ export function ChangesPage() {
             size="sm"
             aria-label={t("projectChanges.service")}
             value={service ?? ""}
-            onValueChange={(value) =>
-              void navigate({ search: { service: value || undefined }, replace: true })
-            }
+            onValueChange={choose}
             items={choices}
           />
         }
@@ -86,10 +88,26 @@ export function ChangesPage() {
       {timeline.data ? (
         <>
           <Unread errors={timeline.data.errors} />
-          <Days project={project} entries={timeline.data.items} named={named} />
-          <p className="text-xs text-tertiary">
-            {t(timeline.data.truncated ? "projectChanges.newestOnly" : "projectChanges.held")}
-          </p>
+          {timeline.data.items.length > 0 ? (
+            <>
+              <Days project={project} entries={timeline.data.items} named={named} />
+              <p className="text-xs text-tertiary">
+                {t(timeline.data.truncated ? "projectChanges.newestOnly" : "projectChanges.held")}
+              </p>
+            </>
+          ) : service ? (
+            <NothingFound
+              title={t("projectChanges.noneOf", named.get(service)?.title)}
+              clear={t("projectChanges.showAll")}
+              onClear={() => choose()}
+            />
+          ) : (
+            <EmptyPage
+              icon={ClockCounterClockwiseIcon}
+              title={t("projectChanges.none")}
+              text={t("projectChanges.held")}
+            />
+          )}
         </>
       ) : timeline.isError ? (
         <Problem error={timeline.error} />
@@ -124,12 +142,6 @@ function Days({
   const t = useT()
   const { locale } = useI18n()
   const timeZone = shownZone()
-  if (entries.length === 0)
-    return (
-      <Card variant="list">
-        <p className="px-4 py-4 text-sm text-secondary">{t("projectChanges.none")}</p>
-      </Card>
-    )
   const year = new Date().getFullYear()
   const nameOf = (day: string, ago: number) => {
     if (ago === 0) return t("projectChanges.today")

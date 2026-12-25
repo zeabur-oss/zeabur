@@ -1,15 +1,9 @@
-// A row of the Deployments tab: a release, a build, or a warning.
+// A row of the Deployments tab: a release or a build.
 import { Fragment, type ReactNode } from "react"
 
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
-import type { Happening } from "@/model/changes"
 import type { Health } from "@/model/service"
-
-export const happeningKey = (happening: Happening) =>
-  happening.kind === "warning"
-    ? `warning/${happening.event.id}`
-    : `${happening.entry.kind}/${happening.at}/${happening.entry.message.key}`
 
 export function Row({
   health,
