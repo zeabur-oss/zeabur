@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test"
 
 import {
   type AccessKey,
-  KEY_LABEL,
   bucketProblem,
   createKey,
   createObjectStorage,
   keyGrants,
   keyProblem,
   keyStatements,
+  reachesAll,
   revokeKey,
   scopedKeys,
   deleteObjectStorage,
@@ -119,9 +119,6 @@ describe("object storage", () => {
       expect.arrayContaining(["s3:PutObject", "s3:DeleteObject"]),
     )
     expect(at(objects[2], "spec", "subjects")).toEqual([{ kind: "S3Identity", name: "files-cdn" }])
-    for (const object of objects) {
-      expect(at(object, "metadata", "labels")).toEqual({ [KEY_LABEL]: "files-cdn" })
-    }
   })
 
   test("a key's buckets and access read back from its statements", () => {
@@ -176,16 +173,36 @@ describe("object storage", () => {
     expect(keyGrants({ statements })).toBeUndefined()
   })
 
-  test("revoking a key deletes its key first, then its binding, policy and user", () => {
-    const names = revokeKey({ name: "files-cdn" }).map((c) =>
+  test.each([
+    [
+      "every action on everything",
+      [{ effect: "Allow", actions: ["s3:*"], resources: ["*"] }],
+      true,
+    ],
+    ["one bucket", [{ effect: "Allow", actions: ["s3:*"], resources: ["media"] }], false],
+    ["reading only", [{ effect: "Allow", actions: ["s3:GetObject"], resources: ["*"] }], false],
+    [
+      "a deny beside it",
+      [
+        { effect: "Allow", actions: ["*"], resources: ["*"] },
+        { effect: "Deny", actions: ["s3:DeleteObject"], resources: ["*"] },
+      ],
+      false,
+    ],
+    ["no policy", undefined, false],
+  ])("full access is claimed only for all of it: %s", (_, statements, all) => {
+    expect(reachesAll({ statements })).toBe(all)
+  })
+
+  test("revoking a key deletes the objects the server names, in its order", () => {
+    const objects = [
+      { kind: "S3Credentials", name: "partner" },
+      { kind: "S3Identity", name: "partner-user" },
+    ]
+    const names = revokeKey({ type: "deletes", objects }).map((c) =>
       c.op === "delete" ? `${c.resource.resource}/${c.name}` : c.op,
     )
-    expect(names).toEqual([
-      "s3credentials/files-cdn",
-      "s3policybindings/files-cdn",
-      "s3policies/files-cdn",
-      "s3identities/files-cdn",
-    ])
+    expect(names).toEqual(["s3credentials/partner", "s3identities/partner-user"])
   })
 
   test("a key's name is checked against the store's users and app, and needs a bucket", () => {
@@ -200,7 +217,7 @@ describe("object storage", () => {
     expect(keyProblem(store, "cdn", some)).toBeUndefined()
   })
 
-  test("every key but the one Zeabur makes for services is managed, even the one services use", () => {
+  test("every key but the one Zeabur makes for services is listed, even the one services use", () => {
     const key = (name: string) => ({ name }) as AccessKey
     const store = { name: "files", keys: [key("files-app"), key("files-cdn"), key("files-owner")] }
     expect(scopedKeys(store).map((k) => k.name)).toEqual(["files-cdn", "files-owner"])

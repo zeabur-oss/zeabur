@@ -97,9 +97,13 @@ When the key is ready, click **Keys** on its row and copy **Endpoint**, **Region
 
 When you no longer need the key, click the delete button on its row to revoke it. The S3 gateway refuses the key at once, and apps that use it lose access. You can't undo a revoke; make a new key instead.
 
-The page shows access and a delete button only for keys made here. For a key made outside Zeabur OSS, the page says **This key wasn't made in Zeabur, so its access isn't shown here and you can't revoke it here.** Change or revoke it where it was made.
+Keys made outside Zeabur OSS are listed too, with the access their policies give. Revoking one deletes its S3Credentials, and the S3PolicyBinding, S3Policy and S3Identity that nothing else uses. **Review changes** lists what goes. A row without a delete button says why the key can't be revoked here:
 
-The page shows the buckets and access only when the policy has just these actions. For a policy changed outside Zeabur OSS, the page says **Access set outside Zeabur**.
+- `reclaimPolicy: Retain` on its S3Credentials keeps the key in the store. Change it to `Delete`, then revoke the key.
+- Another S3Credentials has the same key. Revoke both where they were made.
+- An object of the project's object storage can't be read. Fix the object named in the notice at the top.
+
+The page lists buckets when the policies have just the actions of **Read only** or **Read and write**. For any other policy, it says **Access set outside Zeabur**.
 
 ## Add and delete buckets
 
@@ -294,8 +298,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -304,8 +306,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Policy
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -321,8 +321,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3PolicyBinding
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -336,8 +334,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Credentials
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files

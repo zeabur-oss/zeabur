@@ -4140,12 +4140,17 @@ export const en = {
   "s3.keyAccess.readWrite": "Read and write",
   "s3.keyAccessOf": (bucket: string) => `Access to ${bucket}`,
   "s3.keyCustom": "Access set outside Zeabur",
+  "s3.keyAll": "All buckets, full access",
   "s3.keyNoBuckets": "No buckets",
   "s3.keyShow": "Keys",
   "s3.keyHide": "Hide",
   "s3.revokeKey": (name: string) => `Revoke access key ${name}`,
-  "s3.keyOutside":
-    "This key wasn't made in Zeabur, so its access isn't shown here and you can't revoke it here.",
+  "s3.keyShared": (name: string) =>
+    `${name} has the same key, so deleting this one would not revoke it.`,
+  "s3.key.retained":
+    "You can't revoke it here: its reclaimPolicy is Retain, so the store keeps the key.",
+  "s3.key.unread":
+    "You can't revoke it here: some of this project's object storage settings can't be read, so Zeabur can't tell what else uses the key.",
   "s3.revokeNote":
     "Apps that use this key lose access at once. A revoked key can't come back; make a new one instead.",
   "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,

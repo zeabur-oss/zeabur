@@ -335,6 +335,17 @@ export function keyGrants(
   return grants
 }
 
+/** Whether a key may do everything in every bucket. */
+export function reachesAll(key: Pick<AccessKey, "statements">): boolean {
+  const statements = key.statements ?? []
+  return (
+    statements.every((s) => s.effect === "Allow") &&
+    statements.some(
+      (s) => s.resources.includes("*") && s.actions.some((a) => a === "*" || a === "s3:*"),
+    )
+  )
+}
+
 type Allowed = Map<string, { bucket: Set<string>; objects: Set<string> }>
 
 /** The actions allowed on each bucket and on its objects; `undefined` with a deny, a pattern or a
@@ -366,12 +377,8 @@ function targetOf(resource: string): { bucket: string; part: "bucket" | "objects
   return { bucket, part: objects ? "objects" : "bucket" }
 }
 
-/** The label Zeabur puts on the four objects of a key it makes, with the key's name; Zeabur shows
- * and revokes only keys that carry it. */
-export const KEY_LABEL = "zeabur.com/access-key"
-
 /** The objects of a new key named `<store>-<name>`: its user, its key, and a policy that allows
- * `grants` and nothing else, each with {@link KEY_LABEL}. */
+ * `grants` and nothing else. */
 export function createKey(
   store: string,
   name: string,
@@ -379,7 +386,7 @@ export function createKey(
 ): Change[] {
   const user = `${store}-${name}`
   const ref = { seaweedRef: { name: store } }
-  const metadata = { name: user, labels: { [KEY_LABEL]: user } }
+  const metadata = { name: user }
   return [
     create({
       apiVersion: API_VERSION,
@@ -412,12 +419,10 @@ export function createKey(
   ]
 }
 
-/** Revoking a key Zeabur made: its `S3Credentials` first, which stops it, then its binding,
- * policy and user. */
-export const revokeKey = (key: Pick<AccessKey, "name">): Change[] =>
-  ["S3Credentials", "S3PolicyBinding", "S3Policy", "S3Identity"].map((kind) =>
-    remove(kind, key.name),
-  )
+/** Revoking a key: the objects the server says go with it. */
+export const revokeKey = (
+  revocation: Extract<AccessKey["revocation"], { type: "deletes" }>,
+): Change[] => revocation.objects.map(({ kind, name }) => remove(kind, name))
 
 /** The keys other than `<store>-app`, the one Zeabur makes for services. */
 export const scopedKeys = (store: Pick<ObjectStorage, "keys" | "name">): AccessKey[] =>

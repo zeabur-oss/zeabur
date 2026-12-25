@@ -3769,11 +3769,16 @@ export const zhTW: Messages = {
   "s3.keyAccess.readWrite": "讀寫",
   "s3.keyAccessOf": (bucket) => `${bucket} 的存取權限`,
   "s3.keyCustom": "權限在 Zeabur 以外設定",
+  "s3.keyAll": "所有儲存貯體，可做任何操作",
   "s3.keyNoBuckets": "沒有儲存貯體",
   "s3.keyShow": "金鑰",
   "s3.keyHide": "隱藏",
   "s3.revokeKey": (name) => `撤銷存取金鑰 ${name}`,
-  "s3.keyOutside": "這把金鑰不是在 Zeabur 建立的，這裡不會顯示它的權限，也不能在這裡撤銷。",
+  "s3.keyShared": (name) => `${name} 用的是同一把金鑰，刪掉這一個並不會讓金鑰失效。`,
+  "s3.key.retained":
+    "不能在這裡撤銷：它的 reclaimPolicy 是 Retain，刪掉之後儲存服務仍會保留這把金鑰。",
+  "s3.key.unread":
+    "不能在這裡撤銷：這個專案有物件儲存的設定讀不出來，Zeabur 無法確定還有誰在用這把金鑰。",
   "s3.revokeNote": "用這把金鑰的應用程式會立刻無法存取。撤銷後無法復原，只能另建一把。",
   "s3.planKey": (key, store) => `在 ${store} 建立存取金鑰 ${key}`,
   "s3.field.keyName": "名稱",

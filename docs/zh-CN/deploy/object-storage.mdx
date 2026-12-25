@@ -97,9 +97,13 @@ CDN、备份工具或外部服务通常只需要一两个存储桶。为它另�
 
 不再需要时，点击该行的删除按钮撤销。撤销后 S3 网关会立即拒绝这把密钥，使用它的应用会无法访问。撤销无法恢复，只能另建一把。
 
-只有在这里创建的密钥会显示权限和删除按钮。不是在 Zeabur 开源版创建的密钥，页面会显示**这把密钥不是在 Zeabur 创建的，这里不会显示它的权限，也不能在这里撤销**。要修改或撤销，回到创建该密钥的地方。
+不是在 Zeabur 开源版创建的密钥也会列出来，权限按它的策略显示。撤销这种密钥会删除它的 S3Credentials，以及没有其他人在用的 S3PolicyBinding、S3Policy 和 S3Identity，**检查变更**会列出要删除的对象。没有删除按钮的密钥，该行会说明为什么不能在这里撤销：
 
-页面只在策略由这些操作组成时列出存储桶和权限。在 Zeabur 开源版之外改过的策略，页面会显示**权限在 Zeabur 之外设置**。
+- 它的 S3Credentials 设置了 `reclaimPolicy: Retain`，删除后存储服务仍会保留密钥。先改成 `Delete` 再撤销。
+- 另一个 S3Credentials 用的是同一把密钥。要回到创建它们的地方一起撤销。
+- 项目里有对象存储的对象读不出来。先修好页面上方提示列出的对象。
+
+策略只有**只读**或**读写**的操作时，页面会列出存储桶。其他策略则显示**权限在 Zeabur 之外设置**。
 
 ## 新增与删除存储桶
 
@@ -294,8 +298,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -304,8 +306,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Policy
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -321,8 +321,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3PolicyBinding
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -336,8 +334,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Credentials
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files

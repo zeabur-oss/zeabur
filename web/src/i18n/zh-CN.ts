@@ -3758,11 +3758,16 @@ export const zhCN: Messages = {
   "s3.keyAccess.readWrite": "读写",
   "s3.keyAccessOf": (bucket) => `${bucket} 的访问权限`,
   "s3.keyCustom": "权限在 Zeabur 之外设置",
+  "s3.keyAll": "所有存储桶，可做任何操作",
   "s3.keyNoBuckets": "没有存储桶",
   "s3.keyShow": "密钥",
   "s3.keyHide": "隐藏",
   "s3.revokeKey": (name) => `撤销访问密钥 ${name}`,
-  "s3.keyOutside": "这把密钥不是在 Zeabur 创建的，这里不会显示它的权限，也不能在这里撤销。",
+  "s3.keyShared": (name) => `${name} 用的是同一把密钥，删掉这一个并不会让密钥失效。`,
+  "s3.key.retained":
+    "不能在这里撤销：它的 reclaimPolicy 是 Retain，删掉之后存储服务仍会保留这把密钥。",
+  "s3.key.unread":
+    "不能在这里撤销：这个项目有对象存储的设置读不出来，Zeabur 无法确定还有谁在用这把密钥。",
   "s3.revokeNote": "使用这把密钥的应用会立即无法访问。撤销后无法恢复，只能另建一把。",
   "s3.planKey": (key, store) => `在 ${store} 中创建访问密钥 ${key}`,
   "s3.field.keyName": "名称",

@@ -54,8 +54,7 @@ mod tests {
         let named = |kind: &str, spec: Value| {
             json!({"op": "create", "object": {
                 "apiVersion": API, "kind": kind,
-                "metadata": {"name": "files-cdn",
-                    "labels": {"zeabur.com/access-key": "files-cdn"}},
+                "metadata": {"name": "files-cdn"},
                 "spec": spec}})
         };
         let store = json!({"name": "files"});
@@ -98,7 +97,6 @@ mod tests {
         let names: Vec<&str> = found.iter().filter_map(|k| k["name"].as_str()).collect();
         assert_eq!(names, ["files-app", "files-cdn"]);
         let cdn = &found[1];
-        assert_eq!(cdn["managed"], true);
         assert_eq!(cdn["secret"], "files-cdn");
         assert_eq!(
             (&cdn["idField"], &cdn["secretField"]),
@@ -108,22 +106,27 @@ mod tests {
             cdn["statements"],
             reader()[2]["object"]["spec"]["statements"]
         );
-        // Zeabur did not make the store's key this way, so it claims nothing about it.
-        assert_eq!(found[0]["managed"], false);
+        // No policy limits the store's key, so nothing is claimed about it.
         assert!(found[0].get("statements").is_none(), "{}", found[0]);
 
-        let revoke: Vec<Value> = [
-            ("s3credentials", "files-cdn"),
-            ("s3policybindings", "files-cdn"),
-            ("s3policies", "files-cdn"),
-            ("s3identities", "files-cdn"),
-        ]
-        .into_iter()
-        .map(|(resource, name)| {
-            json!({"op": "delete", "name": name, "resource":
-                {"group": "seaweed.seaweedfs.com", "version": "v1", "resource": resource}})
-        })
-        .collect();
+        assert_eq!(cdn["revocation"]["type"], "deletes");
+        let revoke: Vec<Value> = cdn["revocation"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|object| {
+                let resource = match object["kind"].as_str().unwrap() {
+                    "S3Credentials" => "s3credentials",
+                    "S3PolicyBinding" => "s3policybindings",
+                    "S3Policy" => "s3policies",
+                    "S3Identity" => "s3identities",
+                    kind => panic!("{kind}"),
+                };
+                json!({"op": "delete", "name": object["name"], "resource":
+                    {"group": "seaweed.seaweedfs.com", "version": "v1", "resource": resource}})
+            })
+            .collect();
+        assert_eq!(revoke.len(), 4, "{revoke:?}");
         planned_and_applied(&app, "lab", Value::Array(revoke)).await;
         let names: Vec<String> = keys(&app)
             .await

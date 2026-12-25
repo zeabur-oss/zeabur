@@ -671,12 +671,10 @@ fn docs_build_pod(s: &mut State) {
         .insert(format!("blog/{name}/build"), docs_build_log(failed));
 }
 
-/// The `agent` builder, ready, signing in with the key in each project's Secret `model`.
 /// A key of the object storage `files` that can only read `uploads`.
 fn cdn_key() -> Vec<DynamicObject> {
     let store = json!({"name": "files"});
-    let meta = json!({"name": "files-cdn", "namespace": "lab",
-        "labels": {"zeabur.com/access-key": "files-cdn"}});
+    let meta = json!({"name": "files-cdn", "namespace": "lab", "resourceVersion": "1"});
     [
         json!({"kind": "S3Identity", "spec": {"seaweedRef": store}}),
         json!({"kind": "S3Policy", "spec": {"seaweedRef": store, "statements": [
@@ -702,6 +700,70 @@ fn cdn_key() -> Vec<DynamicObject> {
     .collect()
 }
 
+/// Two keys of `files` made by hand: `partner`, whose policy has an IAM name of its own, and
+/// `archive`, which `SeaweedFS` keeps when its object goes.
+fn outside_keys() -> Vec<DynamicObject> {
+    let object = |kind: &str, name: &str, mut spec: Value, status: Value| {
+        if let Some(fields) = spec.as_object_mut() {
+            fields.insert("seaweedRef".into(), json!({"name": "files"}));
+        }
+        from(
+            json!({"apiVersion": "seaweed.seaweedfs.com/v1", "kind": kind,
+            "metadata": {"name": name, "namespace": "lab", "resourceVersion": "1"}, "spec": spec, "status": status}),
+        )
+    };
+    let document = json!({"Version": "2012-10-17", "Statement": [
+        {"Effect": "Allow", "Action": "s3:*", "Resource": "arn:aws:s3:::uploads/archive/*"}]});
+    vec![
+        object(
+            "S3Identity",
+            "partner",
+            json!({"name": "partner-app"}),
+            json!({}),
+        ),
+        object(
+            "S3Policy",
+            "uploads-readers",
+            json!({"name": "reader", "statements": [
+                {"effect": "Allow", "actions": ["s3:ListBucket", "s3:GetBucketLocation"],
+                    "resources": ["uploads"]},
+                {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]}),
+            json!({"policyName": "reader"}),
+        ),
+        object(
+            "S3PolicyBinding",
+            "partner-reads",
+            json!({"policyRef": {"name": "reader"}, "subjects": [{"name": "partner"}]}),
+            json!({"policyName": "reader", "attachedSubjects": ["partner-app"]}),
+        ),
+        object(
+            "S3Credentials",
+            "partner",
+            json!({"identityRef": {"name": "partner"}}),
+            json!({"phase": "Ready", "accessKey": "4QH8XW2MJR6T", "identityName": "partner-app"}),
+        ),
+        object(
+            "S3Policy",
+            "archive",
+            json!({"policyDocument": document.to_string()}),
+            json!({}),
+        ),
+        object(
+            "S3PolicyBinding",
+            "archive",
+            json!({"policyRef": {"name": "archive"}, "subjects": [{"name": "archive"}]}),
+            json!({"policyName": "archive", "attachedSubjects": ["archive"]}),
+        ),
+        object(
+            "S3Credentials",
+            "archive",
+            json!({"identityRef": {"name": "archive"}, "reclaimPolicy": "Retain"}),
+            json!({"phase": "Ready", "accessKey": "9NC5TB7KQV3Z", "identityName": "archive"}),
+        ),
+    ]
+}
+
+/// The `agent` builder, ready, signing in with the key in each project's Secret `model`.
 fn agent_builder() -> DynamicObject {
     serde_json::from_value(json!({
         "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
@@ -1685,6 +1747,7 @@ fn state() -> State {
         .chain(live)
         .chain(docs_build())
         .chain(cdn_key())
+        .chain(outside_keys())
         .chain([storefront_build(), agent_builder()])
         .chain([mongodb_community()])
         .chain(checkout_build())

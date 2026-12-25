@@ -39,6 +39,7 @@ import {
   createKey,
   deleteObjectStorage,
   keyGrants,
+  reachesAll,
   keyProblem,
   revokeKey,
   scopedKeys,
@@ -492,16 +493,16 @@ function NewBucketDrawer({
   )
 }
 
-/** The store's endpoint with a key's Secret; none until the gateway's address is known. */
+/** The store's endpoint with a key's Secret; none until the gateway's address is known, or when
+ * the Secret is in another namespace. */
 function keyConnection(store: ObjectStorage, key: AccessKey): ObjectStorage["connection"] {
-  return (
-    store.connection && {
-      ...store.connection,
-      secretName: key.secret,
-      usernameKey: key.idField,
-      passwordKey: key.secretField,
-    }
-  )
+  if (!store.connection || !key.secret) return undefined
+  return {
+    ...store.connection,
+    secretName: key.secret,
+    usernameKey: key.idField,
+    passwordKey: key.secretField,
+  }
 }
 
 function Keys({ project, store }: { project: string; store: ObjectStorage }) {
@@ -510,10 +511,10 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
   const planner = usePlanner(project)
   const [adding, setAdding] = useState(false)
   const keys = scopedKeys(store)
-  const revoke = (key: AccessKey) =>
+  const revoke = (name: string, revocation: Revocable) =>
     planner.plan({
-      title: t("s3.revokeKey", key.name),
-      changes: revokeKey(key),
+      title: t("s3.revokeKey", name),
+      changes: revokeKey(revocation),
       notes: [t("s3.revokeNote")],
     })
   return (
@@ -539,7 +540,7 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
               project={project}
               store={store}
               accessKey={key}
-              onRevoke={() => revoke(key)}
+              onRevoke={revoke}
             />
           ))}
         </ul>
@@ -552,6 +553,8 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
   )
 }
 
+type Revocable = Extract<AccessKey["revocation"], { type: "deletes" }>
+
 function KeyRow({
   project,
   store,
@@ -561,10 +564,11 @@ function KeyRow({
   project: string
   store: ObjectStorage
   accessKey: AccessKey
-  onRevoke: () => void
+  onRevoke: (name: string, revocation: Revocable) => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const { name, revocation } = accessKey
   const connection = keyConnection(store, accessKey)
   return (
     <li className="flex min-w-0 flex-col gap-2 py-2 pr-2 pl-4">
@@ -572,12 +576,15 @@ function KeyRow({
         <KeyIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate type-mono" translate="no">
-            {accessKey.name}
+            {name}
           </span>
-          {accessKey.managed ? (
-            <KeyAccess grants={keyGrants(accessKey)} />
-          ) : (
-            <span className="type-meta text-muted-foreground">{t("s3.keyOutside")}</span>
+          <KeyAccess accessKey={accessKey} />
+          {revocation.type === "deletes" ? null : (
+            <span className="type-meta text-muted-foreground">
+              {revocation.type === "shared"
+                ? t("s3.keyShared", revocation.by)
+                : t(`s3.key.${revocation.type}`)}
+            </span>
           )}
         </div>
         <KeyPhase phase={accessKey.phase} />
@@ -586,8 +593,8 @@ function KeyRow({
             {t(open ? "s3.keyHide" : "s3.keyShow")}
           </Button>
         ) : null}
-        {accessKey.managed ? (
-          <RevokeKey project={project} name={accessKey.name} onRevoke={onRevoke} />
+        {revocation.type === "deletes" ? (
+          <RevokeKey project={project} name={name} onRevoke={() => onRevoke(name, revocation)} />
         ) : null}
       </div>
       {open && connection ? (
@@ -708,15 +715,16 @@ function NewKeyDrawer({
 }
 
 /** The buckets a key reaches and its access on each. */
-function KeyAccess({ grants }: { grants: Record<string, BucketAccess> | undefined }) {
+function KeyAccess({ accessKey }: { accessKey: AccessKey }) {
   const t = useT()
-  const entries = grants ? Object.entries(grants) : []
-  if (!grants || entries.length === 0)
+  const grants = keyGrants(accessKey)
+  const entries = Object.entries(grants ?? {})
+  if (entries.length === 0) {
+    const all = reachesAll(accessKey) ? "s3.keyAll" : "s3.keyCustom"
     return (
-      <span className="type-meta text-muted-foreground">
-        {t(grants ? "s3.keyNoBuckets" : "s3.keyCustom")}
-      </span>
+      <span className="type-meta text-muted-foreground">{t(grants ? "s3.keyNoBuckets" : all)}</span>
     )
+  }
   return (
     <span className="flex flex-wrap gap-1">
       {entries.map(([bucket, access]) => (

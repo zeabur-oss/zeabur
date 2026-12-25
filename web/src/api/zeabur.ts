@@ -12845,7 +12845,28 @@ export type ProjectNamespace = ProjectDetails &
   }
 
 /**
- * One statement of an `S3Policy`, in the AWS policy shape.
+ * Whether deleting an access key's objects revokes it.
+ */
+export type SeaweedKeyRevocation =
+  | {
+      /** The `S3Credentials` first, which stops the key. */
+      objects: ObjectReference[]
+      type: "deletes"
+    }
+  | {
+      type: "retained"
+    }
+  | {
+      /** Its name. */
+      by: string
+      type: "shared"
+    }
+  | {
+      type: "unread"
+    }
+
+/**
+ * One statement of a policy, in the AWS policy shape.
  */
 export type SeaweedPolicyStatement = {
   /** S3 actions such as `s3:GetObject`, or `*` and `s3:*`. */
@@ -12867,12 +12888,6 @@ export type SeaweedAccessKey = {
   id?: string | null
   /** The Secret's key holding the access key ID. */
   idField: string
-  /**
-   * Whether Zeabur made it: its user, policy, binding and `S3Credentials` all have its name and
-   * the label `zeabur.com/access-key=<name>`, the binding gives that policy to that user alone,
-   * and deleting the `S3Credentials` deletes the key. Zeabur shows and revokes only these.
-   */
-  managed: boolean
   /** The `S3Credentials` object's name. */
   name: string
   /**
@@ -12880,14 +12895,19 @@ export type SeaweedAccessKey = {
    * @nullable
    */
   phase?: string | null
-  /** The Secret the operator writes the key to. */
-  secret: string
+  /** Whether it can be revoked, and what that deletes. */
+  revocation: SeaweedKeyRevocation
+  /**
+   * The project's Secret that holds the key; absent when it is in another namespace.
+   * @nullable
+   */
+  secret?: string | null
   /** The Secret's key holding the secret access key. */
   secretField: string
   /**
-   * The statements of the policy of a key Zeabur made, which the gateway alone decides by once
-   * a user has a policy. Absent for any other key, and when another binding also gives its user
-   * a policy or its own is a raw policy document.
+   * The statements of every policy its user has, which the gateway alone decides by once a user
+   * has a policy; empty for a disabled user. Absent when the user has no policy, or when one is
+   * not an `S3Policy` of the project or says more than statements can.
    * @nullable
    */
   statements?: SeaweedPolicyStatement[] | null

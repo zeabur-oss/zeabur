@@ -24502,10 +24502,9 @@ components:
       required:
       - name
       - user
-      - secret
       - idField
       - secretField
-      - managed
+      - revocation
       properties:
         id:
           type:
@@ -24515,12 +24514,6 @@ components:
         idField:
           type: string
           description: The Secret's key holding the access key ID.
-        managed:
-          type: boolean
-          description: |-
-            Whether Zeabur made it: its user, policy, binding and `S3Credentials` all have its name and
-            the label `zeabur.com/access-key=<name>`, the binding gives that policy to that user alone,
-            and deleting the `S3Credentials` deletes the key. Zeabur shows and revokes only these.
         name:
           type: string
           description: The `S3Credentials` object's name.
@@ -24529,9 +24522,14 @@ components:
           - string
           - "null"
           description: "`Pending`, `Ready`, `Failed` or `Terminating`, as the operator says."
+        revocation:
+          $ref: "#/components/schemas/SeaweedKeyRevocation"
+          description: Whether it can be revoked, and what that deletes.
         secret:
-          type: string
-          description: The Secret the operator writes the key to.
+          type:
+          - string
+          - "null"
+          description: The project's Secret that holds the key; absent when it is in another namespace.
         secretField:
           type: string
           description: The Secret's key holding the secret access key.
@@ -24542,9 +24540,9 @@ components:
           items:
             $ref: "#/components/schemas/SeaweedPolicyStatement"
           description: |-
-            The statements of the policy of a key Zeabur made, which the gateway alone decides by once
-            a user has a policy. Absent for any other key, and when another binding also gives its user
-            a policy or its own is a raw policy document.
+            The statements of every policy its user has, which the gateway alone decides by once a user
+            has a policy; empty for a disabled user. Absent when the user has no policy, or when one is
+            not an `S3Policy` of the project or says more than statements can.
         user:
           type: string
           description: The IAM user it belongs to.
@@ -24598,6 +24596,55 @@ components:
           - "null"
           format: int64
           description: The bytes stored, as last counted.
+    SeaweedKeyRevocation:
+      oneOf:
+      - type: object
+        description: "Yes: these go, in this order, and no other key uses them."
+        required:
+        - objects
+        - type
+        properties:
+          objects:
+            type: array
+            items:
+              $ref: "#/components/schemas/ObjectReference"
+            description: The `S3Credentials` first, which stops the key.
+          type:
+            type: string
+            enum:
+            - deletes
+      - type: object
+        description: "No: its `reclaimPolicy` keeps the key in `SeaweedFS`."
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - retained
+      - type: object
+        description: "No: another `S3Credentials` has the same key."
+        required:
+        - by
+        - type
+        properties:
+          by:
+            type: string
+            description: Its name.
+          type:
+            type: string
+            enum:
+            - shared
+      - type: object
+        description: "Not known: an IAM object or bucket of the project does not read, and may use the same key."
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - unread
+      description: Whether deleting an access key's objects revokes it.
     SeaweedObjectStorage:
       type: object
       description: One object store.
@@ -24729,7 +24776,7 @@ components:
           description: The `SeaweedFS` version, from the image tag.
     SeaweedPolicyStatement:
       type: object
-      description: One statement of an `S3Policy`, in the AWS policy shape.
+      description: One statement of a policy, in the AWS policy shape.
       required:
       - effect
       - actions
