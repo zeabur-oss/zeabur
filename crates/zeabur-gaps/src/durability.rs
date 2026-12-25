@@ -345,7 +345,6 @@ fn claims_at<'a>(
 
 #[cfg(test)]
 mod tests {
-    use zeabur_model::WorkloadRef;
 
     use super::*;
 
