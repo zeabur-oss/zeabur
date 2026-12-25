@@ -8,6 +8,7 @@
 #                               [--zeabur-image <image>] [--zeabur-chart <chart>]
 #   nix run .#dev-cluster -- down
 #   scripts/dev-cluster.sh snapshot        # cluster-scoped objects and namespace metadata
+#   scripts/dev-cluster.sh idle-memory     # the anonymous memory in bytes of Zeabur's idle pod
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

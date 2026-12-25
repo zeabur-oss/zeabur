@@ -7,6 +7,7 @@
 
 mod checkout;
 mod dev_cluster;
+mod e2e;
 mod e2e_proxy;
 mod openapi;
 mod output;
@@ -38,6 +39,10 @@ enum Task {
     /// The k3d cluster with Zeabur Identity and Zeabur at <https://zeabur.localhost>.
     #[command(subcommand)]
     DevCluster(DevCluster),
+    /// Zeabur in the cluster, end to end: `dev-cluster up`, the browser tests, the checks from
+    /// outside, the idle memory, the removal, then `dev-cluster down`. `ZEABUR_E2E_KEEP=1` keeps
+    /// the cluster, with Zeabur.
+    E2e(dev_cluster::Up),
     /// Zeabur Proxy's canary: no person reads another namespace's log lines or series. Needs a
     /// cluster where the chart runs with `proxy.enabled` and the catalog's logs capability, and
     /// KUBECONFIG pointing at it. `ZEABUR_NAMESPACE`, `ZEABUR_PROXY_SERVICE` and `ZEABUR_LOGS_URL`
@@ -67,6 +72,8 @@ enum DevCluster {
     Down,
     /// Print cluster-scoped objects and namespace metadata.
     Snapshot,
+    /// Print the anonymous memory in bytes of Zeabur's pod once it is idle.
+    IdleMemory,
     /// Check out a pinned commit or release tag from `URL` in `DIR`.
     Checkout {
         dir: PathBuf,
@@ -81,9 +88,11 @@ impl Task {
             Self::DevCluster(DevCluster::Up(options)) => dev_cluster::up(&options),
             Self::DevCluster(DevCluster::Down) => dev_cluster::down(),
             Self::DevCluster(DevCluster::Snapshot) => dev_cluster::snapshot(),
+            Self::DevCluster(DevCluster::IdleMemory) => e2e::print_idle_memory(),
             Self::DevCluster(DevCluster::Checkout { dir, pin, url }) => {
                 checkout::Pin::parse(&pin).and_then(|pin| checkout::checkout(&dir, &pin, &url))
             }
+            Self::E2e(options) => e2e::run(&options),
             Self::E2eProxy => e2e_proxy::run(),
             Self::CaptureScene { scene, description } => scene::capture(&scene, &description),
             Self::Openapi => openapi::generate(),

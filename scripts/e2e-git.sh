@@ -7,8 +7,8 @@
 # found. The old replica still serves and `rollout status` still passes, so only the run tells.
 #
 # The admin's KUBECONFIG makes a Git server reached over SSH in its own namespace. Everything in the
-# project goes through the person's kubeconfig, a Developer there. Called by scripts/e2e.sh on the
-# full profile, which has Zeabur Builder, zot and Keel:
+# project goes through the person's kubeconfig, a Developer there. Called by
+# `cargo xtask e2e` on the full profile, which has Zeabur Builder, zot and Keel:
 #   scripts/e2e-git.sh <project> <person's kubeconfig>
 set -euo pipefail
 

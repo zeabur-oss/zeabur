@@ -3,13 +3,13 @@
 
 mod catalog;
 pub(crate) mod certificates;
-mod cluster;
+pub(crate) mod cluster;
 mod full;
 mod identity;
 mod identity_release;
-mod images;
+pub(crate) mod images;
 mod registries;
-mod snapshot;
+pub(crate) mod snapshot;
 mod zeabur;
 
 use std::fs;
@@ -79,13 +79,13 @@ pub(crate) struct Up {
 
 /// This checkout and `target/dev-cluster`, and the commands that act on the cluster.
 #[derive(Debug)]
-struct DevCluster {
-    root: PathBuf,
-    state: PathBuf,
+pub(crate) struct DevCluster {
+    pub(crate) root: PathBuf,
+    pub(crate) state: PathBuf,
 }
 
 impl DevCluster {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
@@ -93,7 +93,7 @@ impl DevCluster {
         Self { root, state }
     }
 
-    fn kubeconfig(&self) -> PathBuf {
+    pub(crate) fn kubeconfig(&self) -> PathBuf {
         self.state.join("kubeconfig")
     }
 
@@ -107,13 +107,13 @@ impl DevCluster {
 
     /// A tool pointed at this cluster's kubeconfig. No attestation manifests in built images: one
     /// plain image per tag.
-    fn cmd(&self, program: impl AsRef<std::ffi::OsStr>, limit: Duration) -> Cmd {
+    pub(crate) fn cmd(&self, program: impl AsRef<std::ffi::OsStr>, limit: Duration) -> Cmd {
         Cmd::new(program, limit)
             .env("KUBECONFIG", self.kubeconfig())
             .env("BUILDX_NO_DEFAULT_ATTESTATIONS", "1")
     }
 
-    fn kubectl(&self) -> Cmd {
+    pub(crate) fn kubectl(&self) -> Cmd {
         self.cmd("kubectl", QUICK)
     }
 
@@ -125,7 +125,7 @@ impl DevCluster {
     }
 
     /// `kubectl apply` of `object`.
-    fn apply_object(&self, object: &impl serde::Serialize) -> Result<(), String> {
+    pub(crate) fn apply_object(&self, object: &impl serde::Serialize) -> Result<(), String> {
         self.apply(serde_json::to_vec(object).map_err(|e| e.to_string())?)
     }
 
@@ -161,7 +161,7 @@ impl DevCluster {
     /// deleted when a CI job ends: the pods, the events, the description and log tail of each
     /// pod that is not Ready, and the node's k3s and containerd logs with the host's memory and
     /// disk, for a pod sandbox that never starts.
-    fn diagnose(&self, namespace: &str) {
+    pub(crate) fn diagnose(&self, namespace: &str) {
         self.cmd("docker", QUICK)
             .args(["logs", "--tail=200", cluster::NODE])
             .report();
@@ -205,7 +205,7 @@ impl DevCluster {
             .map_err(|e| format!("writing {}: {e}", path.display()))
     }
 
-    fn write(&self, name: &str, content: &str) -> Result<PathBuf, String> {
+    pub(crate) fn write(&self, name: &str, content: &str) -> Result<PathBuf, String> {
         let path = self.state.join(name);
         fs::write(&path, content).map_err(|e| format!("writing {}: {e}", path.display()))?;
         Ok(path)

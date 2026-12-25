@@ -278,10 +278,16 @@ Each cluster test works in a namespace of its own with a person in it, from
 `zeabur-test-support`'s `sandbox`, and deletes it when it ends. A release `zeaburctl` embeds the
 interface: `./scripts/build-ui.sh && ZEABUR_UI_DIST=$PWD/web/dist cargo build --release -p zeaburctl`.
 
-`scripts/e2e.sh` (the `e2e` job) is `up`, the browser tests, then checks from outside
-(Zeabur OSS's service accounts have no extra rights beyond pods in `zeabur-terminals`, the idle pod's memory, removing Zeabur OSS leaves the
-cluster as it was) and `down`. It takes `up`'s options; `ZEABUR_E2E_KEEP=1` keeps the cluster and
-skips the removal check. On a cluster of `--profile full`, a browser test that would skip for want
+`cargo xtask e2e` (the `e2e` job) is `up`, the browser tests, the tests of an installed Zeabur OSS
+from outside (`xtask/src/e2e/installed`), the idle pod's memory, the removal and `down`. It takes
+`up`'s options; `ZEABUR_E2E_KEEP=1` keeps the cluster and skips the removal check. On a kept
+cluster, run the tests from outside alone (without `builds` on the default profile):
+
+```sh
+cargo nextest run --locked -p xtask --run-ignored only -E 'test(/^e2e::installed::/)'
+```
+
+On a cluster of `--profile full`, a browser test that would skip for want
 of a component fails instead.
 
 ## Web interface
