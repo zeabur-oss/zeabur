@@ -34,6 +34,11 @@ type Choice = "keep" | "move"
 /** The last dry run. The drawer closes for its terminal, and opens again as it was. */
 const tried = store<{ node: string; options: DrainOptions } | undefined>(undefined)
 
+function triedOn(node: string): DrainOptions | undefined {
+  const last = tried.get()
+  return last?.node === node ? last.options : undefined
+}
+
 /** Why the replicas of `node` cannot move; nothing when they can. */
 export function useMoveBlocker(node: string): { pending: boolean; reason?: string } {
   const t = useT()
@@ -63,8 +68,7 @@ export function MaintainDrawer({
   onClose: () => void
 }) {
   const t = useT()
-  const last = tried.get()
-  const before = last?.node === node.name ? last.options : undefined
+  const before = triedOn(node.name)
   const [choice, setChoice] = useState<Choice>(before ? "move" : start)
   const [options, setOptions] = useState<DrainOptions>(before ?? defaultDrain)
   const blocker = useMoveBlocker(node.name)
@@ -101,18 +105,12 @@ export function MaintainDrawer({
             {t("plan.cancel")}
           </Button>
           {moving ? (
-            <>
-              <Button variant="outline" size="sm" disabled={blocked} onClick={dryRun}>
-                {t("maint.dryRun")}
-              </Button>
-              <Button
-                size="sm"
-                disabled={blocked || !validTimeout(options.timeout)}
-                onClick={() => move(true)}
-              >
-                {t("maint.move.run")}
-              </Button>
-            </>
+            <MoveButtons
+              blocked={blocked}
+              options={options}
+              onDryRun={dryRun}
+              onMove={() => move(true)}
+            />
           ) : (
             <Button
               size="sm"
@@ -127,24 +125,12 @@ export function MaintainDrawer({
       }
     >
       <div className="flex flex-col gap-6">
-        <RadioGroup
-          aria-label={t("maint.choice")}
-          value={choice}
-          onValueChange={(value) => setChoice(value === "move" ? "move" : "keep")}
-        >
-          <RadioOption
-            value="keep"
-            disabled={node.cordoned}
-            label={t("maint.keep")}
-            description={node.cordoned ? t("maint.keep.already") : t("maint.keep.hint")}
-          />
-          <RadioOption
-            value="move"
-            disabled={blocker.reason !== undefined}
-            label={t("maint.move")}
-            description={blocker.reason ?? t("maint.move.hint")}
-          />
-        </RadioGroup>
+        <KeepOrMove
+          cordoned={node.cordoned}
+          blocked={blocker.reason}
+          choice={choice}
+          onChoose={setChoice}
+        />
         <WhileOff node={node.name} warnings={plan.data?.warnings ?? []} />
         {plan.isError ? <Problem error={plan.error} /> : null}
         {keep.isError ? <Problem error={keep.error} /> : null}
@@ -165,6 +151,65 @@ export function MaintainDrawer({
         ) : null}
       </div>
     </FormDrawer>
+  )
+}
+
+function KeepOrMove({
+  cordoned,
+  blocked,
+  choice,
+  onChoose,
+}: {
+  cordoned: boolean
+  /** Why the replicas cannot move. */
+  blocked: string | undefined
+  choice: Choice
+  onChoose: (choice: Choice) => void
+}) {
+  const t = useT()
+  return (
+    <RadioGroup
+      aria-label={t("maint.choice")}
+      value={choice}
+      onValueChange={(value) => onChoose(value === "move" ? "move" : "keep")}
+    >
+      <RadioOption
+        value="keep"
+        disabled={cordoned}
+        label={t("maint.keep")}
+        description={cordoned ? t("maint.keep.already") : t("maint.keep.hint")}
+      />
+      <RadioOption
+        value="move"
+        disabled={blocked !== undefined}
+        label={t("maint.move")}
+        description={blocked ?? t("maint.move.hint")}
+      />
+    </RadioGroup>
+  )
+}
+
+function MoveButtons({
+  blocked,
+  options,
+  onDryRun,
+  onMove,
+}: {
+  blocked: boolean
+  options: DrainOptions
+  onDryRun: () => void
+  onMove: () => void
+}) {
+  const t = useT()
+  return (
+    <>
+      <Button variant="outline" size="sm" disabled={blocked} onClick={onDryRun}>
+        {t("maint.dryRun")}
+      </Button>
+      <Button size="sm" disabled={blocked || !validTimeout(options.timeout)} onClick={onMove}>
+        {t("maint.move.run")}
+      </Button>
+    </>
   )
 }
 
@@ -230,7 +275,6 @@ function OnServer({
   const t = useT()
   const drain = useQuery(nodeDrainQuery(node))
   const services = drain.data?.services ?? []
-  const scratch = services.filter(({ emptyDir }) => emptyDir)
   const told = services.filter(
     (s) => s.localDisks.length > 0 || s.budgets.length > 0 || unmanaged(s),
   )
@@ -255,20 +299,11 @@ function OnServer({
                 </Entry>
               )}
             </FoldedRows>
-            {scratch.length > 0 ? (
-              <Entry health="warn" title={t("maint.scratch", scratch.length)}>
-                <p className="text-pretty text-secondary">{t("maint.scratch.why")}</p>
-                <FoldedNames names={scratch.map(nameOf)} />
-                <div className="mt-1 flex items-start gap-2">
-                  <Checkbox
-                    id="drain-scratch"
-                    checked={deleteScratch}
-                    onCheckedChange={(on) => onDeleteScratch(on === true)}
-                  />
-                  <Label htmlFor="drain-scratch">{t("maint.scratch.delete")}</Label>
-                </div>
-              </Entry>
-            ) : null}
+            <Scratch
+              services={services.filter(({ emptyDir }) => emptyDir)}
+              allowed={deleteScratch}
+              onAllow={onDeleteScratch}
+            />
             {others.length > 0 ? (
               <Entry health="idle" title={t("maint.others", others.length)}>
                 <FoldedNames names={others.map(nameOf)} />
@@ -282,6 +317,34 @@ function OnServer({
         </>
       )}
     </DrawerSection>
+  )
+}
+
+/** The services whose `emptyDir` files a move deletes, and whether it may. */
+function Scratch({
+  services,
+  allowed,
+  onAllow,
+}: {
+  services: Schemas.DrainedService[]
+  allowed: boolean
+  onAllow: (on: boolean) => void
+}) {
+  const t = useT()
+  if (services.length === 0) return null
+  return (
+    <Entry health="warn" title={t("maint.scratch", services.length)}>
+      <p className="text-pretty text-secondary">{t("maint.scratch.why")}</p>
+      <FoldedNames names={services.map(nameOf)} />
+      <div className="mt-1 flex items-start gap-2">
+        <Checkbox
+          id="drain-scratch"
+          checked={allowed}
+          onCheckedChange={(on) => onAllow(on === true)}
+        />
+        <Label htmlFor="drain-scratch">{t("maint.scratch.delete")}</Label>
+      </div>
+    </Entry>
   )
 }
 
