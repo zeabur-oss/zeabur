@@ -1113,11 +1113,11 @@ export const ProbeHandler = {
 } as const
 
 /**
- * A probe as a person asks for it.
+ * The fields of a probe that a person changes. The probe keeps each field left out.
  */
 export type ProbeRequest = {
   /**
-   * The command, for exec.
+   * The command and its arguments, for exec. No shell reads them.
    * @nullable
    */
   command?: string[] | null
@@ -1126,15 +1126,14 @@ export type ProbeRequest = {
    * @nullable
    */
   failureThreshold?: number | null
-  /** How it checks. */
-  handler: ProbeHandler
+  handler?: ProbeHandler | null
   /**
    * Seconds before the first check.
    * @nullable
    */
   initialDelaySeconds?: number | null
   /**
-   * The path, for HTTP.
+   * The path, for HTTP; `/` for a new handler.
    * @nullable
    */
   path?: string | null
@@ -1144,7 +1143,7 @@ export type ProbeRequest = {
    */
   periodSeconds?: number | null
   /**
-   * The port, for HTTP and TCP.
+   * The port, for HTTP, TCP and gRPC. A new handler of these needs it.
    * @nullable
    */
   port?: number | null
@@ -2140,10 +2139,10 @@ export type Change =
        */
       container?: string | null
       /** Limits, the same way. */
-      limits?: { [key: string]: string }
+      limits?: { [key: string]: string | null }
       op: "resources"
       /** Requests, by resource (`cpu`, `memory`, `ephemeral-storage`). */
-      requests?: { [key: string]: string }
+      requests?: { [key: string]: string | null }
       /** The workload. */
       workload: WorkloadRef
     }
@@ -2909,11 +2908,11 @@ export type BackupCoverage = {
    */
   points: BackupRun[]
   /**
-   * When the newest backup that can restore it on its own ended: for a claim, a succeeded
-   * K8up backup in the storage its K8up schedule names now, its own one or the one that selects
-   * its label; for the
-   * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
-   * standing says it.
+   * The newest time it can be restored to on its own: for a claim, when its newest K8up
+   * snapshot was taken, in the storage its K8up schedule names now, its own one or the one that
+   * selects its label; for the namespace, when its newest succeeded Velero backup ended. Absent
+   * without one, and for a database, whose standing says it. When `state` is `unknown`, there
+   * may be one that could not be read.
    * @nullable
    */
   restorableTo?: string | null
@@ -5472,6 +5471,9 @@ export type PlanWarning =
     }
   | {
       type: "nodeCapacityUnknown"
+    }
+  | {
+      type: "networkPolicyUnknown"
     }
   | {
       type: "configNotRolledBack"
@@ -8038,6 +8040,20 @@ export type DatabaseOperator = {
 }
 
 /**
+ * The services that read a database.
+ */
+export type DatabaseReaders = {
+  /** The kinds of workload that could not be read: `items` may miss some of them. */
+  errors: Status[]
+  /**
+   * Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
+   * host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
+   * database's operator are left out.
+   */
+  items: WorkloadRef[]
+}
+
+/**
  * What a new database starts from.
  */
 export type DatabaseRestoreFrom =
@@ -9055,7 +9071,7 @@ export type EventList = {
  * A service's evidence, as Markdown.
  */
 export type EvidenceBundle = {
-  /** Reads the person was refused; the text names them too. */
+  /** What could not be read; the text names it too. */
   errors: Status[]
   /** When it was read. */
   generatedAt: string
@@ -9454,8 +9470,7 @@ export type ResourceValuesLimits = { [key: string]: string }
 export type ResourceValuesRequests = { [key: string]: string }
 
 /**
- * CPU and memory requests and limits: what the container sets, and starting values for what it
- * does not.
+ * Starting values for the CPU and memory requests and limits that a container does not set.
  */
 export type ResourceValues = {
   /** The container. */
@@ -11013,12 +11028,14 @@ export type ProjectWorkloads = {
   changedAt?: string | null
   /**
    * The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
-   * labels, then the shortest. A wildcard is not listed.
+   * labels, then the shortest. A wildcard is not listed. Not read: none was found, and the
+   * Ingresses or the `HTTPRoute`s could not be read.
    */
   domains: ListedProjectDomain
   /**
-   * What `health` does not count, because it could not be read: a kind of workload, the
-   * pods, the builds or the databases.
+   * What could not be read. `health` does not count it: a kind of workload, the pods, the
+   * builds or the databases. Or `domains` has only the others: the Ingresses, the
+   * `HTTPRoute`s.
    */
   errors: Status[]
   /** How many of its services and databases are healthy, rolling out, warning or failing. */
@@ -11906,7 +11923,7 @@ export type NodeService = {
  * The services on a node.
  */
 export type NodeServices = {
-  /** What else could not be read. */
+  /** What else could not be read, such as a project whose services are then missing here. */
   errors: Status[]
   /** `cluster/nodes/<node>/services`. */
   id: string
@@ -14741,7 +14758,8 @@ export type ServiceRequestLog = {
   limit: number
   /**
    * The requests, the last to end first. Not read: `404` when there is no log store, a refusal
-   * when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+   * when the person may not read it (as in `GET …/logs/history`), else what did not answer; or
+   * why the project's Services, which tell whose requests they are, could not be read.
    */
   requests: ListedServiceRequest
   /** The log store. */
@@ -14775,7 +14793,8 @@ export type ServiceRequests = {
   /**
    * One point per step in which requests were counted, oldest first. A counted step without a
    * request has a point with 0; one that was not counted has none. Not read: `404` when there
-   * is no store, a refusal, else that it did not answer.
+   * is no store, a refusal, else that it did not answer; or why the project's Services, which
+   * tell whose requests they are, could not be read.
    */
   points: ListedRequestPoint
   /** The range. */
@@ -14827,11 +14846,13 @@ export type ServiceServer = {
 export type ServiceServers = {
   choice?: ServerChoice | null
   /**
-   * The one node that has its data, so it cannot run on another. Absent when the data can move,
-   * is on several nodes, or could not be read.
+   * The one node that has its data, so it cannot run on another. Absent when the data can move
+   * or is on several nodes, and when `errors` says that it is not known.
    * @nullable
    */
   dataOn?: string | null
+  /** What could not be read: its replicas, or the volumes that tell where its data is. */
+  errors: Status[]
   /** Its replicas tolerate every taint, so it may use every reserved node whatever the choice. */
   everywhere: boolean
   /** `projects/{project}/servers/{resource}/{name}`. */
@@ -18348,6 +18369,25 @@ export const planPerThreadCaches = async (
   return zeaburFetch<Draft>(getPlanPerThreadCachesUrl(project, engine, name), {
     ...options,
     method: "POST",
+  })
+}
+
+export const getGetDatabaseReadersUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/readers`
+}
+
+/**
+ * @summary The services that read a database, read as the person.
+ */
+export const getDatabaseReaders = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DatabaseReaders> => {
+  return zeaburFetch<DatabaseReaders>(getGetDatabaseReadersUrl(project, engine, name), {
+    ...options,
+    method: "GET",
   })
 }
 

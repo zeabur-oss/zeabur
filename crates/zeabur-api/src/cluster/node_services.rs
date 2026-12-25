@@ -87,7 +87,7 @@ pub struct NodeServices {
     /// Why nothing has `usage`: `404` when metrics-server is not installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage_error: Option<Status>,
-    /// What else could not be read.
+    /// What else could not be read, such as a project whose services are then missing here.
     pub errors: Vec<Status>,
 }
 
@@ -127,13 +127,18 @@ pub(super) fn elsewhere(node: &str, pods: &[ClusterPod]) -> BTreeMap<NodeWorkloa
 }
 
 /// The pods of the projects the person may open, for one who may not list pods in all namespaces.
+/// `errors` gets why a project or its pods could not be read.
 async fn project_pods(
     state: &AppState,
     cluster: &Arc<dyn Cluster>,
     namespaces: &[Namespace],
+    errors: &mut Vec<Status>,
 ) -> Result<Vec<ClusterPod>, ApiError> {
-    read_projects(state, cluster, namespaces.to_vec())
-        .await
+    let reads = read_projects(state, cluster, namespaces.to_vec()).await;
+    errors.extend(reads.errors);
+    let unread = reads.read.iter().filter_map(|r| r.document.unread("pods"));
+    errors.extend(unread.cloned());
+    reads
         .read
         .iter()
         .flat_map(|read| &read.snapshot.pods)
@@ -221,7 +226,7 @@ pub(crate) async fn list(
     let everywhere = wide.is_some();
     let pods = match wide {
         Some(wide) => wide.pods,
-        None => project_pods(&state, &cluster, &namespaces).await?,
+        None => project_pods(&state, &cluster, &namespaces, &mut errors).await?,
     };
 
     let mut counts = count(&node, &pods);

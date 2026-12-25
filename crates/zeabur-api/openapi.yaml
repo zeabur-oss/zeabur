@@ -3287,6 +3287,47 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/readers":
+    get:
+      tags:
+      - projects
+      summary: The services that read a database, read as the person.
+      operationId: getDatabaseReaders
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatabaseReaders"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases/{engine}/{name}/restore/plan":
     post:
       tags:
@@ -8414,11 +8455,11 @@ components:
           - "null"
           format: date-time
           description: |-
-            When the newest backup that can restore it on its own ended: for a claim, a succeeded
-            K8up backup in the storage its K8up schedule names now, its own one or the one that selects
-            its label; for the
-            namespace, a succeeded Velero backup. Absent without one, and for a database, whose
-            standing says it.
+            The newest time it can be restored to on its own: for a claim, when its newest K8up
+            snapshot was taken, in the storage its K8up schedule names now, its own one or the one that
+            selects its label; for the namespace, when its newest succeeded Velero backup ended. Absent
+            without one, and for a database, whose standing says it. When `state` is `unknown`, there
+            may be one that could not be read.
         scheduledBy:
           type: array
           items:
@@ -10442,7 +10483,7 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
       - type: object
-        description: Set or remove a liveness, readiness or startup probe of a container.
+        description: Set, change or remove a liveness, readiness or startup probe of a container.
         required:
         - workload
         - probe
@@ -10463,7 +10504,7 @@ components:
           set:
             oneOf:
             - $ref: "#/components/schemas/ProbeRequest"
-              description: The probe; absent to remove it.
+              description: The fields to change; absent to remove the probe.
             - type: "null"
           workload:
             $ref: "#/components/schemas/WorkloadRef"
@@ -10718,8 +10759,8 @@ components:
             description: The workload.
       - type: object
         description: |-
-          Set a container's CPU, memory and ephemeral storage requests and limits; those left out
-          are removed, other resources (such as GPUs) are kept.
+          Change a container's CPU, memory and ephemeral storage requests and limits. `null` removes
+          an amount, and each amount left out stays as it is.
         required:
         - workload
         - op
@@ -10733,7 +10774,9 @@ components:
             type: object
             description: Limits, the same way.
             additionalProperties:
-              type: string
+              type:
+              - string
+              - "null"
             propertyNames:
               type: string
           op:
@@ -10744,7 +10787,9 @@ components:
             type: object
             description: Requests, by resource (`cpu`, `memory`, `ephemeral-storage`).
             additionalProperties:
-              type: string
+              type:
+              - string
+              - "null"
             propertyNames:
               type: string
           workload:
@@ -14232,6 +14277,26 @@ components:
           description: |-
             Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
             restore or export them.
+    DatabaseReaders:
+      type: object
+      description: The services that read a database.
+      required:
+      - items
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: "The kinds of workload that could not be read: `items` may miss some of them."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkloadRef"
+          description: |-
+            Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
+            host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
+            database's operator are left out.
     DatabaseRestoreForm:
       type: object
       description: A new database from a backup of another.
@@ -15440,7 +15505,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: Reads the person was refused; the text names them too.
+          description: What could not be read; the text names it too.
         generatedAt:
           type: string
           format: date-time
@@ -19992,7 +20057,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: What else could not be read.
+          description: >-
+            What else could not be read, such as a project whose services are then missing
+            here.
         id:
           type: string
           description: "`cluster/nodes/<node>/services`."
@@ -21745,6 +21812,17 @@ components:
             - nodeCapacityUnknown
       - type: object
         description: |-
+          The namespaces could not be read, so whether the cluster's own ones are marked is not
+          known. The new project gets no `NetworkPolicy`.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - networkPolicyUnknown
+      - type: object
+        description: |-
           A rollback returns the pod template only; the ConfigMaps and Secrets the workload reads
           keep their current contents.
         required:
@@ -22974,9 +23052,9 @@ components:
       - startup
     ProbeRequest:
       type: object
-      description: A probe as a person asks for it.
-      required:
-      - handler
+      description: >-
+        The fields of a probe that a person changes. The probe keeps each field left
+        out.
       properties:
         command:
           type:
@@ -22984,7 +23062,7 @@ components:
           - "null"
           items:
             type: string
-          description: The command, for exec.
+          description: The command and its arguments, for exec. No shell reads them.
         failureThreshold:
           type:
           - integer
@@ -22992,8 +23070,12 @@ components:
           format: int32
           description: Failures in a row that count.
         handler:
-          $ref: "#/components/schemas/ProbeHandler"
-          description: How it checks.
+          oneOf:
+          - $ref: "#/components/schemas/ProbeHandler"
+            description: |-
+              How it checks. A new probe needs it. Another handler than the present one replaces it and
+              keeps the timings.
+          - type: "null"
         initialDelaySeconds:
           type:
           - integer
@@ -23004,7 +23086,7 @@ components:
           type:
           - string
           - "null"
-          description: The path, for HTTP.
+          description: The path, for HTTP; `/` for a new handler.
         periodSeconds:
           type:
           - integer
@@ -23016,7 +23098,7 @@ components:
           - integer
           - "null"
           format: int32
-          description: The port, for HTTP and TCP.
+          description: The port, for HTTP, TCP and gRPC. A new handler of these needs it.
         scheme:
           type:
           - string
@@ -24305,14 +24387,16 @@ components:
           $ref: "#/components/schemas/Listed_ProjectDomain"
           description: |-
             The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
-            labels, then the shortest. A wildcard is not listed.
+            labels, then the shortest. A wildcard is not listed. Not read: none was found, and the
+            Ingresses or the `HTTPRoute`s could not be read.
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
           description: |-
-            What `health` does not count, because it could not be read: a kind of workload, the
-            pods, the builds or the databases.
+            What could not be read. `health` does not count it: a kind of workload, the pods, the
+            builds or the databases. Or `domains` has only the others: the Ingresses, the
+            `HTTPRoute`s.
         health:
           $ref: "#/components/schemas/ProjectHealth"
           description: >-
@@ -25425,9 +25509,9 @@ components:
           description: The version.
     ResourceValues:
       type: object
-      description: |-
-        CPU and memory requests and limits: what the container sets, and starting values for what it
-        does not.
+      description: >-
+        Starting values for the CPU and memory requests and limits that a container
+        does not set.
       required:
       - container
       - requests
@@ -27367,7 +27451,8 @@ components:
           $ref: "#/components/schemas/Listed_ServiceRequest"
           description: |-
             The requests, the last to end first. Not read: `404` when there is no log store, a refusal
-            when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+            when the person may not read it (as in `GET …/logs/history`), else what did not answer; or
+            why the project's Services, which tell whose requests they are, could not be read.
         source:
           $ref: "#/components/schemas/HistorySource"
           description: The log store.
@@ -27422,7 +27507,8 @@ components:
           description: |-
             One point per step in which requests were counted, oldest first. A counted step without a
             request has a point with 0; one that was not counted has none. Not read: `404` when there
-            is no store, a refusal, else that it did not answer.
+            is no store, a refusal, else that it did not answer; or why the project's Services, which
+            tell whose requests they are, could not be read.
         range:
           $ref: "#/components/schemas/PrometheusRange"
           description: The range.
@@ -27497,6 +27583,7 @@ components:
       - resource
       - everywhere
       - servers
+      - errors
       properties:
         choice:
           oneOf:
@@ -27510,8 +27597,13 @@ components:
           - string
           - "null"
           description: |-
-            The one node that has its data, so it cannot run on another. Absent when the data can move,
-            is on several nodes, or could not be read.
+            The one node that has its data, so it cannot run on another. Absent when the data can move
+            or is on several nodes, and when `errors` says that it is not known.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: "What could not be read: its replicas, or the volumes that tell where its data is."
         everywhere:
           type: boolean
           description: >-

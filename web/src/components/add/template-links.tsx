@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
+import { isUnread } from "@/api/client"
 import { templateReadmeQuery } from "@/api/queries"
 import { LinkButton, quietLink } from "@/components/add/deploy-layout"
 import { Readme } from "@/components/add/template-readme"
@@ -42,7 +43,7 @@ export function TemplateLinks({
             </div>
           </DrawerLink>
         ) : null}
-        {readme.isError && template.documentation ? (
+        {isUnread(readme) && template.documentation ? (
           <OutLink href={template.documentation}>{t("add.templateGuide")}</OutLink>
         ) : null}
         {noted ? (

@@ -691,6 +691,7 @@ export const zhTW: Messages = {
   "projects.hidden": (n) => `你沒有權限檢視另外 ${n} 個專案。`,
   "projects.notRead": "無法讀取",
   "projects.partlyRead": "部分內容無法讀取",
+  "projects.domainsNotRead": "無法讀取網域",
   "projects.filterOther": "篩選 Namespace",
   "projects.noOtherMatch": (query) => `沒有符合「${query}」的 Namespace。`,
   "projects.noneDenied": "請管理員新增專案，或授予你現有專案的存取權。",
@@ -979,7 +980,6 @@ export const zhTW: Messages = {
     "每次建置都會請模型重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
   "builds.deploy": "部署最新版",
   "builds.incomplete": "建置紀錄不完整，服務狀態可能未反映最新的建置結果。",
-  "builds.stale": "無法更新建置紀錄，目前顯示上次成功讀取的資料。",
   "builds.rebuild": "重新建置",
   "builds.word.waitingUpload": "等待上傳",
   "builds.waitingUpload": (service) => `上傳資料夾或壓縮檔後，${service} 就會開始建置。`,
@@ -1677,7 +1677,7 @@ export const zhTW: Messages = {
   "disk.delete.title": (disk) => `刪除 ${disk}`,
   "disk.delete.unused": (service, path) => `${service} 會讀不到 ${path} 裡的檔案。`,
   "disk.delete.restorable": (at) => `最近的備份在${latinStart(at)}${at}，之後可以從備份還原檔案。`,
-  "disk.delete.noBackup": "這個磁碟沒有備份。",
+  "disk.delete.noBackup": "這個磁碟沒有可以還原的備份。",
   "disk.delete.backupUnknown": "無法得知這個磁碟有沒有備份。",
   "disk.delete.understood": (disk, kept) =>
     kept ? `我了解服務會讀不到 ${disk} 裡的檔案` : `我了解 ${disk} 裡的檔案會刪除`,
@@ -2136,7 +2136,7 @@ export const zhTW: Messages = {
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "請填大於 0 的數字",
   "projectSettings.pauseAll": "暫停所有服務",
-  "projectSettings.pauseAllHint": "停止執行，資料和設定都會保留",
+  "projectSettings.pauseAllHint": "服務會停止，之後可以恢復執行",
   "projectSettings.nothingToPause": "目前沒有可以暫停的服務",
   "projectSettings.pause": "暫停",
   "project.menu": "專案的其他操作",
@@ -2253,6 +2253,8 @@ export const zhTW: Messages = {
   "plan.replan": "重新檢查",
   // What an apply that stopped part way had done
   "effects.title": (title) => `沒有全部完成：${title}`,
+  "effects.unknownTitle": (title) => `不確定是否已套用：${title}`,
+  "effects.unknown": "Zeabur 沒有回應，這個變更可能已經套用，也可能還沒有。",
   "effects.list": "已經做了什麼",
   "effects.done.create": "已建立",
   "effects.done.patch": "已修改",
@@ -2408,6 +2410,8 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取節點：建置上限沒有和最大的節點比對。",
+  "warn.networkPolicyUnknown":
+    "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 讀取設定檔或機密變數：回滾不會改動這些內容。`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -2774,7 +2778,8 @@ export const zhTW: Messages = {
   "form.probePath": "路徑",
   "form.probePort": "連接埠",
   "form.probeCommand": "指令",
-  "form.probeCommandMissing": "輸入要執行的指令。",
+  "form.probeCommand.missing": "輸入要執行的指令。",
+  "form.probeCommand.unclosed": "少了一個引號。",
   "form.probePeriod": "間隔（秒）",
   "form.probeFailures": "失敗次數",
   "form.probePreset": (port: string) => `HTTP，連接埠 ${port}`,
@@ -4361,6 +4366,7 @@ export const zhTW: Messages = {
   "db.restored.keep": (name) => `${name} 不會停止，會繼續保留，不需要時請刪除。`,
   "db.restored.readers": (name, services) => `${services} 正在讀取 ${name}。`,
   "db.restored.noReaders": (name) => `沒有服務讀取 ${name}。`,
+  "db.restored.readersUnknown": (name) => `無法得知哪些服務在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就緒後，才能將服務指向此資料庫。`,
 
   // 用量與歷史
@@ -4971,6 +4977,7 @@ export const zhTW: Messages = {
   "fixer.clusterAdmin": "這需要叢集管理員處理。",
   "fixer.clusterAdmin.lead": "這需要叢集管理員處理：",
   "diagnosis.copy": "複製診斷",
+  "diagnosis.copied": "已複製診斷，內含原始日誌，貼上前先看一遍。",
   "diagnosis.copyFailed": "無法複製診斷，請再試一次。",
   "wrongPort.use": (port) => `改用連接埠 ${port}`,
   "wrongPort.plan": (service, port) => `${service} 改用連接埠 ${port}`,
@@ -5180,6 +5187,7 @@ export const zhTW: Messages = {
   "runsOn.prefer.why": "不能用時，改到其他有空間的伺服器",
   "runsOn.data": (server) => `只能在 ${server} 執行`,
   "runsOn.data.why": (server) => `資料只存在 ${server} 的磁碟`,
+  "runsOn.data.unknown": "無法讀取資料在哪台伺服器",
   "runsOn.unmatched": "目前沒有符合的伺服器",
   "runsOn.unmatched.wait": "新的副本無法啟動，要等到有符合的伺服器",
   "runsOn.unmatched.other": "會先使用其他有空間的伺服器",

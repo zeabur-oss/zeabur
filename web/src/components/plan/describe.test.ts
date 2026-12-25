@@ -176,6 +176,7 @@ group("describe", () => {
       actions: ["roll"],
       downtime: true,
       workload: api,
+      fromReplicas: 2,
       strategy: "Recreate",
     }
     const described = (change: Schemas.Change) =>
@@ -215,14 +216,21 @@ group("describe", () => {
     expect(d.action).toBe("action.rollback(5)")
   })
 
-  test("scaling names both counts, or the new one when the old is unknown", () => {
+  test("scaling names both counts as the plan has them, or the new one when it does not say", () => {
     const changes = [{ op: "scale", workload: api, replicas: 4 } as const]
-    const d = describe(t, { changes }, plan(), pods({ api: { desired: 2, ready: 2 } }))
+    const preview: Schemas.Preview = {
+      rollouts: [{ workload: api, actions: ["scale"], downtime: false, fromReplicas: 2 }],
+      dataLoss: [],
+      databases: [],
+      deletedDatabases: [],
+      domains: [],
+      removals: [],
+    }
+    const stale = pods({ api: { desired: 0, ready: 0 } })
+    const d = describe(t, { changes }, plan({ preview }), stale)
     expect(d.lines).toStrictEqual(["confirm.scale(api, 2, 4)"])
     expect(d.action).toBe("action.scale(4)")
-    expect(describe(t, { changes }, plan(), pods({})).lines).toStrictEqual([
-      "confirm.scaleTo(api, 4)",
-    ])
+    expect(describe(t, { changes }, plan(), stale).lines).toStrictEqual(["confirm.scaleTo(api, 4)"])
   })
 
   test("growing a volume states that it cannot shrink", () => {
@@ -238,50 +246,45 @@ group("describe", () => {
     expect(d.action).toBe("action.grow(20 GiB)")
   })
 
-  test("a probe says what it does, with its port and Kubernetes' default timing", () => {
+  test("a probe says what the plan leaves, though the change names one field", () => {
+    const readinessProbe = {
+      exec: { command: ["sh", "-c", "a && b"] },
+      periodSeconds: 15,
+    }
+    const livenessProbe = { httpGet: { path: "/healthz", port: 80 }, failureThreshold: 5 }
+    const set = { failureThreshold: 5 }
     const d = describe(
       t,
       {
         changes: [
-          {
-            op: "probe",
-            workload: api,
-            probe: "readiness",
-            set: { handler: "TCPSocket", port: 8080 },
-          },
+          { op: "probe", workload: api, container: "web", probe: "readiness", set },
+          { op: "probe", workload: api, probe: "liveness", set },
+          { op: "probe", workload: api, probe: "startup" },
         ],
       },
-      plan(),
+      plan({
+        objects: [
+          plannedObject({
+            target: { apiVersion: "apps/v1", plural: "deployments", ...api },
+            after: kubeObject({
+              spec: {
+                template: {
+                  spec: { containers: [{ name: "web", readinessProbe, livenessProbe }] },
+                },
+              },
+            }),
+          }),
+        ],
+      }),
       pods({}),
     )
     // Every 10 seconds and 3 failures in a row when unset.
     expect(d.lines).toStrictEqual([
-      "confirm.probeSet.readiness(api, confirm.check.tcp(8080), 10, 3)",
+      "confirm.probeSet.readiness(api, confirm.check.exec(sh -c 'a && b'), 15, 3)",
+      "confirm.probeSet.liveness(api, confirm.check.http(80, /healthz), 10, 5)",
+      "confirm.probeRemoved.startup(api)",
     ])
     expect(d.action).toBe("action.saveHealthChecks")
-  })
-
-  test("a liveness probe names its failures, and a removed probe what goes", () => {
-    const d = describe(
-      t,
-      {
-        changes: [
-          {
-            op: "probe",
-            workload: api,
-            probe: "liveness",
-            set: { handler: "HTTPGet", port: 80, path: "/healthz", failureThreshold: 5 },
-          },
-          { op: "probe", workload: api, probe: "readiness" },
-        ],
-      },
-      plan(),
-      pods({}),
-    )
-    expect(d.lines).toStrictEqual([
-      "confirm.probeSet.liveness(api, confirm.check.http(80, /healthz), 10, 5)",
-      "confirm.probeRemoved.readiness(api)",
-    ])
   })
 
   test("resources name the values they set", () => {

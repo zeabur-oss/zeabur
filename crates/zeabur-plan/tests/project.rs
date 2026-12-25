@@ -651,7 +651,7 @@ mod tests {
         let plan = plan(
             Input {
                 cluster: ClusterInputs {
-                    platform_namespaces: true,
+                    platform_namespaces: Some(true),
                     ..ClusterInputs::default()
                 },
                 ..Input::new(&snapshot, "2026-10-26T00:00:00Z")

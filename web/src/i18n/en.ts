@@ -743,6 +743,7 @@ export const en = {
     `You do not have permission to view ${plural(n, "more project", "more projects")}.`,
   "projects.notRead": "Could not read",
   "projects.partlyRead": "Could not read all",
+  "projects.domainsNotRead": "Couldn't read its domains",
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
@@ -1059,7 +1060,6 @@ export const en = {
   "builds.deploy": "Deploy newest",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
-  "builds.stale": "Build history could not be refreshed. Showing the last successful read.",
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -1842,7 +1842,7 @@ export const en = {
     `${service} no longer has the files in ${path}.`,
   "disk.delete.restorable": (at: string) =>
     `Its latest backup is from ${at}, and the files can be restored from it.`,
-  "disk.delete.noBackup": "This disk has no backup.",
+  "disk.delete.noBackup": "This disk has no backup to restore from.",
   "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept
@@ -2349,7 +2349,7 @@ export const en = {
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
   "projectSettings.pauseAll": "Pause all services",
-  "projectSettings.pauseAllHint": "Services stop. Data and settings stay.",
+  "projectSettings.pauseAllHint": "Services stop until you resume them",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -2473,6 +2473,8 @@ export const en = {
   "plan.replan": "Review again",
   // What an apply that stopped part way had done
   "effects.title": (title: string) => `Not finished: ${title}`,
+  "effects.unknownTitle": (title: string) => `Can't tell if applied: ${title}`,
+  "effects.unknown": "Zeabur didn't respond, so this change may or may not be applied.",
   "effects.list": "What was done",
   "effects.done.create": "Created",
   "effects.done.patch": "Changed",
@@ -2647,6 +2649,8 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Unable to read the nodes: the build limits were not checked against the largest node.",
+  "warn.networkPolicyUnknown":
+    "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} reads config files or secrets: a rollback leaves their contents as they are.`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -3058,7 +3062,8 @@ export const en = {
   "form.probePath": "Path",
   "form.probePort": "Port",
   "form.probeCommand": "Command",
-  "form.probeCommandMissing": "Enter a command.",
+  "form.probeCommand.missing": "Enter a command.",
+  "form.probeCommand.unclosed": "A quotation mark is missing.",
   "form.probePeriod": "Every (s)",
   "form.probeFailures": "Failures",
   "form.probePreset": (port: string) => `HTTP on ${port}`,
@@ -4783,6 +4788,7 @@ export const en = {
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
   "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
   "db.restored.noReaders": (name: string) => `No service reads ${name}.`,
+  "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 
   // Usage and history
@@ -5464,6 +5470,8 @@ export const en = {
   "fixer.clusterAdmin": "This needs a cluster administrator.",
   "fixer.clusterAdmin.lead": "This needs a cluster administrator: ",
   "diagnosis.copy": "Copy diagnosis",
+  "diagnosis.copied":
+    "Diagnosis copied. Logs are copied as they are, so check them before you paste.",
   "diagnosis.copyFailed": "Couldn't copy the diagnosis. Try again.",
   "wrongPort.use": (port: number) => `Use port ${port}`,
   "wrongPort.plan": (service: string, port: number) => `Use port ${port} for ${service}`,
@@ -5686,6 +5694,7 @@ export const en = {
   "runsOn.prefer.why": "Otherwise, it uses another server with room",
   "runsOn.data": (server: string) => `Can run only on ${server}`,
   "runsOn.data.why": (server: string) => `Its data is only on ${server}'s disk`,
+  "runsOn.data.unknown": "Couldn't read which server has its data",
   "runsOn.unmatched": "No server matches now",
   "runsOn.unmatched.wait": "New replicas cannot start until a server matches",
   "runsOn.unmatched.other": "Until one does, it uses another server with room",

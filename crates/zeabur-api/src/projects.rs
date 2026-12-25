@@ -48,6 +48,7 @@ pub mod builds;
 pub mod compose;
 pub mod database_changes;
 pub mod database_export;
+pub mod database_readers;
 pub mod database_restores;
 pub mod databases;
 pub mod deploy_keys;
@@ -280,6 +281,10 @@ async fn workloads_of(
             (Vec::new(), None)
         }
     };
+    let domains = domains.map(|found| {
+        errors.extend(found.unread);
+        found.items
+    });
     let services = projection
         .services
         .iter()
@@ -300,7 +305,7 @@ async fn workloads_of(
         health,
         paused,
         services: services.map(service_summary).collect(),
-        domains: domains.map_err(crate::views::status_of).into(),
+        domains: domains.into(),
         changed_at: changed.max(database_changed),
         errors,
     })

@@ -5,7 +5,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { isStatus, toProblem, type Schemas } from "@/api/client"
+import { isStatus, toProblem, type Schemas, isUnread } from "@/api/client"
 import { backupProjectsQuery, clusterBackupsQuery, deletedBackupProjectsQuery } from "@/api/queries"
 import { useOpenComponent } from "@/components/component-installs"
 import { gateOf, type Gate } from "@/components/gate"
@@ -46,7 +46,7 @@ export function BackupsPage() {
   return (
     <ClusterFrame tab="backups">
       <BackupsBody backups={backups} />
-      {backups.isError || refusedRead(backups) || isNotInstalled(backups.data?.error) ? (
+      {isUnread(backups) || refusedRead(backups) || isNotInstalled(backups.data?.error) ? (
         <S3Destinations />
       ) : null}
     </ClusterFrame>
@@ -54,7 +54,7 @@ export function BackupsPage() {
 }
 
 const refusedRead = (backups: UseQueryResult<Data>) =>
-  isRefused(backups.data?.error) || (backups.isError && isStatus(backups.error, 403))
+  isRefused(backups.data?.error) || (isUnread(backups) && isStatus(backups.error, 403))
 
 function BackupsBody({ backups }: { backups: UseQueryResult<Data> }) {
   const t = useT()
@@ -69,7 +69,7 @@ function BackupsBody({ backups }: { backups: UseQueryResult<Data> }) {
       />
     )
   if (backups.isPending) return <LoadingRows label={t("cluster.backups")} rows={4} />
-  if (backups.isError) return <Problem error={backups.error} />
+  if (isUnread(backups)) return <Problem error={backups.error} />
   return data ? <Body data={data} /> : null
 }
 
@@ -175,7 +175,7 @@ function NotInstalled({
           open(velero)
         }}
       />
-      {live.isError ? <Problem error={live.error} /> : null}
+      {isUnread(live) ? <Problem error={live.error} /> : null}
       {known.length > 0 ? (
         <ProjectList rows={known} stopped={false} gate={gate} onRestore={() => {}} />
       ) : null}
@@ -274,7 +274,7 @@ function ProjectsSection({
   const t = useT()
   const { live, deleted, rows } = projects
   if (live.isPending) return <LoadingRows label={t("clusterBackups.table.title")} rows={3} />
-  if (live.isError) return <Problem error={live.error} />
+  if (isUnread(live)) return <Problem error={live.error} />
   return (
     <ProjectList rows={rows} stopped={stopped} gate={gate} onRestore={onRestore}>
       <DeletedNote deleted={deleted} />

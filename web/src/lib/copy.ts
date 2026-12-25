@@ -2,8 +2,14 @@ import { useState } from "react"
 
 import { store } from "@/lib/stores"
 
+/** A text to copy, and what follows once it is copied. */
+export interface Copy {
+  text: string
+  onCopied?: () => void
+}
+
 /** Text the browser refused to copy, shown selected so that the person can copy it. */
-export const refusedCopy = store<{ text: string; onCopied?: () => void } | null>(null)
+export const refusedCopy = store<Copy | null>(null)
 
 export async function copyText(text: string, onCopied?: () => void) {
   try {

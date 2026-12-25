@@ -147,7 +147,8 @@ export function Tile({ project }: { project: ProjectItem }) {
 function Identity({ project }: { project: ProjectItem }) {
   const t = useT()
   const [domain] = domainsIn(project)
-  const services = loadedValue(project.workloads)?.health.services
+  const workloads = loadedValue(project.workloads)
+  const services = workloads?.health.services
   return (
     <div className="flex min-w-0 items-center gap-3">
       <Tile project={project} />
@@ -161,6 +162,7 @@ function Identity({ project }: { project: ProjectItem }) {
           {projectTitle(project, project.name)}
         </Link>
         {domain ? <Address domain={domain} /> : null}
+        {unreadError(workloads?.domains) ? <span>{t("projects.domainsNotRead")}</span> : null}
         {project.description ? (
           <span className="truncate" title={project.description}>
             {project.description}

@@ -290,15 +290,10 @@ mod tests {
                     container: Some(w.container.clone()),
                     probe: ProbeKind::Liveness,
                     set: Some(ProbeRequest {
-                        handler: ProbeHandler::HttpGet,
+                        handler: Some(ProbeHandler::HttpGet),
                         port: Some(w.port),
                         path: Some("/healthz".to_owned()),
-                        scheme: None,
-                        command: None,
-                        initial_delay_seconds: None,
-                        period_seconds: None,
-                        timeout_seconds: None,
-                        failure_threshold: None,
+                        ..ProbeRequest::default()
                     }),
                 },
             ),
@@ -307,7 +302,7 @@ mod tests {
                 Change::Resources {
                     workload: w.reference(),
                     container: Some(w.container.clone()),
-                    requests: BTreeMap::from([("cpu".to_owned(), "250m".to_owned())]),
+                    requests: BTreeMap::from([("cpu".to_owned(), Some("250m".to_owned()))]),
                     limits: BTreeMap::new(),
                 },
             ),

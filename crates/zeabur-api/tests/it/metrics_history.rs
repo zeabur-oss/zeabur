@@ -377,4 +377,22 @@ mod tests {
         let (status, body) = send(&app, "GET", &uri, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     }
+
+    #[tokio::test]
+    async fn requests_are_not_known_when_the_projects_services_did_not_read() {
+        for (broken, code) in [(false, 403), (true, 503)] {
+            let (app, _, memory) = app(|_| vector(&json!([])));
+            with_web(&memory);
+            memory.update(|s| {
+                if broken {
+                    s.broken.insert("list services".to_owned());
+                } else {
+                    s.forbidden_in_namespaces.insert("services".to_owned());
+                }
+            });
+            let (status, body) = send(&app, "GET", REQUESTS, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["points"]["error"]["code"], code, "{body}");
+        }
+    }
 }
