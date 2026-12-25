@@ -4321,6 +4321,10 @@ export const en = {
     `The folder packs to more than 256 MiB. Leave the largest out in .gitignore: ${largest}.`,
   "upload.problem.unpacked": (largest: string) =>
     `The files add up to more than 1 GiB. Leave the largest out in .gitignore: ${largest}.`,
+  "upload.problem.ignoreFile": (path: string) =>
+    `Couldn't read ${path}. Check that you can open it and that it's UTF-8 text, then choose the folder again.`,
+  "upload.problem.unreadable": (path: string) =>
+    `Couldn't read ${path}. Check that you can open it, then choose the folder again.`,
   "upload.problem.archiveInvalid": "Couldn't read this archive.",
   "upload.problem.archiveLink": "This archive has a link that points outside the folder.",
   "upload.problem.archivePacked": "The archive is over 256 MiB.",

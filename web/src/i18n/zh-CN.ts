@@ -3913,6 +3913,9 @@ export const zhCN: Messages = {
     `文件夹打包后超过 256 MiB。请在 .gitignore 排除最大的几项：${largest}。`,
   "upload.problem.unpacked": (largest) =>
     `文件加起来超过 1 GiB。请在 .gitignore 排除最大的几项：${largest}。`,
+  "upload.problem.ignoreFile": (path) =>
+    `无法读取 ${path}。请确认文件可以打开，并以 UTF-8 编码保存，再重新选择文件夹。`,
+  "upload.problem.unreadable": (path) => `无法读取 ${path}。请确认有打开的权限，再重新选择文件夹。`,
   "upload.problem.archiveInvalid": "无法读取此压缩包。",
   "upload.problem.archiveLink": "此压缩包中有链接指向文件夹以外的位置。",
   "upload.problem.archivePacked": "压缩包超过 256 MiB。",

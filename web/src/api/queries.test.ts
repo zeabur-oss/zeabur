@@ -1,5 +1,5 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test"
-import { QueryClient } from "@tanstack/react-query"
+import { QueryClient, QueryObserver } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
 import {
@@ -7,7 +7,11 @@ import {
   buildsQuery,
   imageInspectionQuery,
   projectQuery,
+  queryClient,
+  refreshFollowers,
+  soon,
   starting,
+  volumeRestoresQuery,
   withoutOwnedJobs,
   zeaburQuery,
 } from "@/api/queries"
@@ -128,4 +132,47 @@ test("an image is asked for by its name and a number, and forgotten once no form
   const query = imageInspectionQuery("shop", body, 7)
   expect(JSON.stringify(query.queryKey)).toBe('["project","shop","image","ghcr.io/a/b",7]')
   expect(query.gcTime).toBe(0)
+})
+
+test("what moves is read every 5 seconds, and every 30 once it has moved for 10 minutes", () => {
+  const start = Date.now()
+  const query = { state: { error: null } }
+  setSystemTime(start)
+  expect(soon(query, true)).toBe(5_000)
+  setSystemTime(start + 9 * 60_000)
+  expect(soon(query, true)).toBe(5_000)
+  setSystemTime(start + 10 * 60_000)
+  expect(soon(query, true)).toBe(30_000)
+  expect(soon(query, false)).toBe(false)
+  expect(soon(query, true)).toBe(5_000)
+})
+
+test("the restores of a disk are read again only while one runs", async () => {
+  const every = async (outcome: Schemas.BackupOutcome) => {
+    const client = new QueryClient()
+    const answer = { errors: [], restores: [{ outcome }] }
+    const fetched = spyOn(globalThis, "fetch").mockImplementation(
+      fetching(() => Response.json(answer)),
+    )
+    const asked = new QueryObserver(client, volumeRestoresQuery("shop", "data"))
+    try {
+      await asked.refetch()
+      const { refetchInterval } = asked.options
+      return typeof refetchInterval === "function"
+        ? refetchInterval(asked.getCurrentQuery())
+        : refetchInterval
+    } finally {
+      fetched.mockRestore()
+    }
+  }
+  expect(await every("running")).toBe(5_000)
+  expect(await every("succeeded")).toBe(false)
+})
+
+test("the backups that a disk can be restored from are read again when the project changed", async () => {
+  const { queryKey } = volumeRestoresQuery("shop", "data")
+  queryClient.setQueryData(queryKey, { errors: [], restores: [], snapshots: [] })
+  await refreshFollowers("shop", false)
+  expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
+  queryClient.clear()
 })
