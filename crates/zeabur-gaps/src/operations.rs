@@ -1,6 +1,6 @@
 //! Checks that join namespace objects. Findings describe observable state, never a live probe.
 
-use zeabur_graph::{Workload, workloads};
+use zeabur_graph::workloads;
 use zeabur_model::{Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity};
 
 use crate::{Input, Rule};
@@ -57,13 +57,6 @@ fn service_of(input: &Input<'_>, kind: &str, name: &str) -> Option<String> {
         .iter()
         .find(|s| s.workload.kind.as_str() == kind && s.workload.name == name)
         .map(|s| s.id.clone())
-}
-
-fn workload_gap(check: &Check, w: Workload<'_>, message: Message) -> Gap {
-    check.finding(
-        ObjectReference::object(w.kind().as_str(), w.name()),
-        message,
-    )
 }
 
 pub(crate) static METRIC: Check = Check {
@@ -213,9 +206,8 @@ fn paused(check: &Check, input: &Input<'_>) -> Vec<Gap> {
             {
                 return None;
             }
-            Some(workload_gap(
-                check,
-                Workload::Deployment(d),
+            Some(check.finding(
+                ObjectReference::object("Deployment", name(&d.metadata)),
                 Message::new("gap.paused").with("desired", wanted.to_string()),
             ))
         })

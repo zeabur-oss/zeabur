@@ -48,9 +48,9 @@ mod tests {
     fn object(kind: &str, spec: &Value) -> Value {
         let version = match kind {
             "Deployment" | "StatefulSet" => "apps/v1",
-            "PodDisruptionBudget" => "policy/v1",
+
             "HorizontalPodAutoscaler" => "autoscaling/v2",
-            "CronJob" => "batch/v1",
+
             "Ingress" => "networking.k8s.io/v1",
             _ => "v1",
         };
@@ -94,6 +94,33 @@ mod tests {
         let mut external = svc();
         external["spec"]["selector"] = Value::Null;
         assert_eq!(check("service-selector", vec![external], false), []);
+    }
+    #[test]
+    fn an_ingress_uses_a_port_that_its_service_has() {
+        let ingress = |port: Value| {
+            object(
+                "Ingress",
+                &json!({"rules":[{"http":{"paths":[{"path":"/","pathType":"Prefix","backend":{"service":{"name":"api","port":port}}}]}}]}),
+            )
+        };
+        for (wrong, right) in [
+            (json!({"number":8080}), json!({"number":80})),
+            (json!({"name":"http"}), json!({"name":"web"})),
+        ] {
+            pair(
+                "dangling-route",
+                vec![svc(), ingress(wrong)],
+                vec![svc(), ingress(right)],
+            );
+        }
+        let mut external = svc();
+        external["spec"] = json!({"type":"ExternalName","externalName":"api.example.test"});
+        let gaps = check(
+            "dangling-route",
+            vec![external, ingress(json!({"number":443}))],
+            false,
+        );
+        assert_eq!(gaps, []);
     }
     #[test]
     fn governing_service() {

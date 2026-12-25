@@ -39,7 +39,7 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
 /// What a project or the cluster is missing.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GapList {
     /// The findings: warnings first, then by rule and subject.
@@ -49,7 +49,7 @@ pub struct GapList {
 }
 
 /// One finding, and where it is listed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ListedGap {
     /// The finding.
