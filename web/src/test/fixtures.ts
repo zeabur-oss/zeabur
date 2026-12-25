@@ -415,12 +415,22 @@ export const postgresTemplate = (over: Partial<Schemas.TemplateView> = {}): Sche
 /** Zeabur Catalog's templates of the other engines and of object storage, with their resource
  * and disk inputs. */
 export const engineTemplates = (): Schemas.TemplateView[] => [
-  catalogTemplate("mongodb", [
-    templateInput("storage", text("10Gi")),
-    templateInput("cpuRequest", text("100m")),
-    templateInput("cpuLimit", text("1")),
-    templateInput("memory", text("1Gi")),
-  ]),
+  catalogTemplate(
+    "mongodb",
+    [
+      templateInput("updates", {
+        type: "string",
+        enum: ["8.0-recommended", "7.0-recommended", "disabled"],
+        default: "8.0-recommended",
+      }),
+      templateInput("members", { type: "integer", enum: [1, 3, 5], default: 1 }),
+      templateInput("storage", text("10Gi")),
+      templateInput("cpuRequest", text("100m")),
+      templateInput("cpuLimit", text("1")),
+      templateInput("memory", text("1Gi")),
+    ],
+    { version: "8.0.32-14" },
+  ),
   catalogTemplate("mysql", [
     templateInput("storage", text("10Gi")),
     templateInput("cpuRequest", text("100m")),

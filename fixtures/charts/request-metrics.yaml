@@ -68,3 +68,28 @@ spec:
             | rename DownstreamStatus as code
             | math Duration / 1e9 as seconds
             | stats by (namespace, service, code) histogram(seconds) as duration
+        # One value each minute, also 0, unless this vmalert or VictoriaLogs is down.
+        - record: request_metrics_log_lines
+          expr: >-
+            {kubernetes.pod_namespace="traefik",kubernetes.container_name="traefik"}
+            | stats count() as lines
+---
+# The vmalert of VictoriaMetrics runs this one. It gives each namespace a series
+# of its own, for readers who see only their namespace.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: request-metrics-counted
+  namespace: observability
+spec:
+  groups:
+    - name: request-metrics-counted
+      interval: 1m
+      # The other vmalert writes a minute up to 90 seconds late. Without the delay, this
+      # rule could look too early and leave out a minute that was counted.
+      eval_delay: 2m
+      rules:
+        - record: service_requests_counted
+          expr: >-
+            group by (namespace) (kube_namespace_created)
+            and on () count_over_time(request_metrics_log_lines[1m])

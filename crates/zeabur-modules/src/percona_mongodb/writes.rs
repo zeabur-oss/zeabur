@@ -30,6 +30,9 @@ pub struct ClusterEdit {
     /// The backups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<BackupEdit>,
+    /// Which releases the operator moves the cluster to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_options: Option<UpgradeOptionsEdit>,
     /// The Secrets the operator reads and writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secrets: Option<SecretsEdit>,
@@ -39,6 +42,21 @@ pub struct ClusterEdit {
     /// What the operator allows that it would refuse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsafe_flags: Option<Object>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// The automatic updates' fields Zeabur edits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeOptionsEdit {
+    /// The release of Percona's version service, or `disabled`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apply: Option<Json>,
+    /// When the operator asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<Json>,
     /// The other fields.
     #[serde(flatten)]
     pub rest: Object,
@@ -68,6 +86,9 @@ pub struct ReplsetEdit {
     /// Each member's volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_spec: Option<VolumeSpecEdit>,
+    /// The ServiceAccount its Pods run as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_account_name: Option<String>,
     /// The variables of `mongod`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<Vec<EnvEdit>>,
@@ -381,6 +402,45 @@ pub fn reshape(
     spec.unsafe_flags = (!flags.is_empty()).then_some(flags);
 }
 
+/// When the operator asks for a newer release, for a cluster without a schedule: as the catalog's
+/// template.
+const UPDATE_SCHEDULE: &str = "0 2 * * *";
+
+/// The `apply` that turns automatic updates off.
+const UPDATES_OFF: &str = "disabled";
+
+/// The `apply` that turns the automatic updates of a cluster of `version` (`8.0.32-14`) on or off.
+///
+/// When on, they stay on its release line: a bare `recommended` could move the cluster to another
+/// major version. None when the version names no release line.
+#[must_use]
+pub fn updates(on: bool, version: Option<&str>) -> Option<String> {
+    if on {
+        Some(format!("{}-recommended", release_line(version?)?))
+    } else {
+        Some(UPDATES_OFF.to_owned())
+    }
+}
+
+/// Sets which releases the operator moves the cluster to, and when it asks if that is not set.
+pub fn automatic_updates(spec: &mut ClusterEdit, apply: String) {
+    let options = spec.upgrade_options.get_or_insert_default();
+    let scheduled = matches!(&options.schedule, Some(Json::String(s)) if !s.is_empty());
+    if apply != UPDATES_OFF && !scheduled {
+        options.schedule = Some(Json::String(UPDATE_SCHEDULE.to_owned()));
+    }
+    options.apply = Some(Json::String(apply));
+}
+
+/// `8.0` of `8.0.32-14`.
+fn release_line(version: &str) -> Option<String> {
+    let mut parts = version.split('.');
+    let line = [parts.next()?, parts.next()?];
+    line.iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| line.join("."))
+}
+
 // Percona's image sets glibc.pthread.rseq=0 for TCMalloc's per-CPU caches. mongod 8 does not
 // start with them on Linux 6.19 and later; with rseq=1 TCMalloc uses per-thread caches.
 // https://jira.mongodb.org/browse/SERVER-121912
@@ -482,6 +542,29 @@ mod tests {
 
     use super::*;
     use crate::database_backups::{DEFAULT_TIME, Time};
+
+    #[test]
+    fn automatic_updates_stay_on_the_release_line_and_keep_the_other_options() {
+        let options = |spec: &ClusterEdit| to_value(&spec.upgrade_options).unwrap();
+        let mut spec = ClusterEdit::default();
+        automatic_updates(&mut spec, updates(true, Some("8.0.32-14")).unwrap());
+        assert_eq!(
+            options(&spec),
+            json!({"apply": "8.0-recommended", "schedule": "0 2 * * *"})
+        );
+
+        let mut spec: ClusterEdit = from_value(json!({"upgradeOptions":
+            {"apply": "recommended", "schedule": "0 5 * * 0", "setFCV": true}}))
+        .unwrap();
+        automatic_updates(&mut spec, updates(false, None).unwrap());
+        assert_eq!(
+            options(&spec),
+            json!({"apply": "disabled", "schedule": "0 5 * * 0", "setFCV": true})
+        );
+        for unknown in [None, Some("latest"), Some("8"), Some("v8.0")] {
+            assert_eq!(updates(true, unknown), None, "{unknown:?}");
+        }
+    }
 
     fn target() -> Target {
         Target {

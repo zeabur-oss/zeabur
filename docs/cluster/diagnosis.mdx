@@ -152,7 +152,7 @@ To send alerts to Slack or email, see [Send cluster alerts to a notification cha
 
 Once installed, Trivy Operator scans the images your services run. **Vulnerabilities** on the service **Overview** shows how many it found, by severity. Click the counts for the package, the version in the image, the version that fixes it, and a link to the advisory. The list also has passwords and keys left in the image. Only the images of the current deployment count. The row doesn't appear until the first scan finishes.
 
-To see which services to update first, open **Cluster** → **Components** and click **Find vulnerabilities in images**. The services with the most serious findings come first. Databases that an operator runs aren't in either list.
+To see which services to update first, open **Cluster** → **Components** and click **Trivy Operator**. The services with the most serious findings come first. Databases that an operator runs aren't in either list.
 
 ```sh
 kubectl -n shop get vulnerabilityreports -o wide
@@ -197,6 +197,6 @@ kubectl -n shop describe networkpolicy <name>
 
 After the fix:
 
-- The service's **Overview** shows **Ready**, and its domains have a green dot.
+- The service's **Overview** shows **Running**, and its domains have a green dot.
 - **Cluster** → **Overview** shows **Nothing needs attention.**
 - Every replica from `kubectl -n shop get pods` is `Running`, and the `READY` column is full.

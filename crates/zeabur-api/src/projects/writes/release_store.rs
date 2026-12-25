@@ -4,7 +4,8 @@
 //! A record is two writes of the plan, before the template's objects: the Secret, then the index.
 //! The index is a [conditional write], so of two upgrades planned from one revision the second is
 //! refused before it touches a workload. An apply that stops after the index leaves the revision
-//! active and partly applied, and the next upgrade or rollback starts from it.
+//! active and partly applied. The plan of what is left ([`recorded`]) is of that same revision,
+//! and the next upgrade or rollback starts from it.
 //!
 //! [conditional write]: https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources
 #![expect(
@@ -26,7 +27,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, WriteRequest,
 };
-use zeabur_plan::{Change, PlanRequest, PlannedObject, Target, Write};
+use zeabur_plan::{Change, PlanRequest, PlannedObject, ResumedObject, Target, Write};
 use zeabur_release::{
     Base, Identity, Index, Overlay, ReleaseError as Error, Revision, TYPE, checksum,
 };
@@ -129,6 +130,20 @@ impl Candidate {
     }
 }
 
+/// Whether the apply that `resume` is of wrote the index, which is now `held`.
+fn recorded(id: &Identity, held: Option<&DynamicObject>, resume: &[ResumedObject]) -> bool {
+    let Some(uid) = held.and_then(|h| h.metadata.uid.as_ref()) else {
+        return false;
+    };
+    let index = target(id, None);
+    resume.iter().any(|o| {
+        o.done
+            && o.target.kind == index.kind
+            && o.target.name == index.name
+            && o.uid.as_ref() == Some(uid)
+    })
+}
+
 /// The Secret that holds revision `n`.
 fn secret(id: &Identity, n: u32, encoded: &[u8]) -> (ObjectTarget, Write) {
     let t = target(id, Some(n));
@@ -210,6 +225,7 @@ async fn tried(
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version: None,
+        uid: None,
         write,
         change: None,
         warnings: Vec::new(),
@@ -310,6 +326,7 @@ pub(super) async fn prepare(
     project: &str,
     issuer: Option<&str>,
     request: &PlanRequest,
+    resume: &[ResumedObject],
 ) -> Result<Option<Candidate>, ApiError> {
     if !requested(request) {
         return Ok(None);
@@ -354,8 +371,9 @@ pub(super) async fn prepare(
         || (Index::default(), None),
         |(index, object)| (index, Some(object)),
     );
+    let recorded = recorded(&id, held.as_ref(), resume);
     let active = expected.unwrap_or(index.active);
-    if index.active != active {
+    if index.active != active && !recorded {
         return Err(error(Error::Stale));
     }
     let base = snapshot(&rendered, revision, domain, inputs)?;
@@ -364,9 +382,7 @@ pub(super) async fn prepare(
     } else {
         None
     };
-    let mut numbers = (0..NUMBERS).filter_map(|n| active.checked_add(1 << n));
-    let (number, record, encoded, saved) = loop {
-        let number = numbers.next().ok_or_else(invalid)?;
+    let revision = |number: u32| -> Result<(Revision, Vec<u8>), ApiError> {
         let record = match (&previous, edits) {
             (Some(previous), _) => previous
                 .clone()
@@ -381,6 +397,16 @@ pub(super) async fn prepare(
         }
         .map_err(error)?;
         let encoded = record.encode().map_err(error)?;
+        Ok((record, encoded))
+    };
+    if recorded {
+        let (record, encoded) = revision(index.active)?;
+        return already_recorded(&index, &record, &encoded, &rendered).map(Some);
+    }
+    let mut numbers = (0..NUMBERS).filter_map(|n| active.checked_add(1 << n));
+    let (number, record, encoded, saved) = loop {
+        let number = numbers.next().ok_or_else(invalid)?;
+        let (record, encoded) = revision(number)?;
         let (t, write) = secret(&id, number, &encoded);
         if let Some(saved) = tried(cluster, t, write, None).await? {
             break (number, record, encoded, saved);
@@ -396,6 +422,24 @@ pub(super) async fn prepare(
         objects: marked(&record, &rendered, number, digest)?,
         record: vec![saved, indexed],
     }))
+}
+
+/// The active revision of `index`, which the stopped apply recorded: only its objects are left.
+fn already_recorded(
+    index: &Index,
+    record: &Revision,
+    encoded: &[u8],
+    rendered: &Rendered,
+) -> Result<Candidate, ApiError> {
+    let digest = checksum(encoded);
+    // Another upgrade recorded the active revision since.
+    if index.history.get(&index.active) != Some(&digest) {
+        return Err(error(Error::Stale));
+    }
+    Ok(Candidate {
+        objects: marked(record, rendered, index.active, digest)?,
+        record: Vec::new(),
+    })
 }
 
 /// The objects `record` asks for, each marked as revision `number` and still the object the

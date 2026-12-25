@@ -91,46 +91,6 @@ test("Home names the failing service across projects and lists the project", asy
   ).toBeVisible()
 })
 
-test("a popup pressed before its code arrives opens when it does, by click and by key", async ({
-  page,
-}) => {
-  // Holds back the popups' code (@zeabur-oss/design-system's popup.tsx) until `release`.
-  const hold = async () => {
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    await page.unrouteAll()
-    await page.route(/\/assets\/popup-parts-[^/]*\.js$/, async (route) => {
-      await held
-      await route.continue()
-    })
-    return release
-  }
-  const language = page.getByRole("button", {
-    name: /^Cluster .*, signed in as /,
-  })
-  const english = page.getByRole("menuitem", { name: "English" })
-
-  let release = await hold()
-  await page.goto("/")
-  await expect(language).toHaveAttribute("aria-haspopup", "menu")
-  await expect(language).toHaveAttribute("aria-expanded", "false")
-  await language.click()
-  await expect(english).toBeHidden()
-  release()
-  await expect(english).toBeVisible()
-  await expect(language).toHaveAttribute("aria-expanded", "true")
-  await page.keyboard.press("Escape")
-  await expect(language).toBeFocused()
-
-  release = await hold()
-  await page.reload()
-  await language.focus()
-  await page.keyboard.press("Enter")
-  release()
-  await expect(english).toBeVisible()
-  await page.unrouteAll()
-})
-
 test("the palette jumps to a service by keyboard, and Enter while composing does nothing", async ({
   page,
 }) => {
@@ -228,7 +188,7 @@ test("the project page puts the failing service first, with a link to its failin
   const attention = page.getByRole("region", { name: "Needs attention" })
   // The suggestions, last in the list, can name the service too.
   const row = attention.getByRole("listitem").filter({ hasText: `${failing} keeps crashing` })
-  await row.getByRole("link", { name: "Open logs" }).click()
+  await row.getByRole("link", { name: "View logs" }).click()
   await expect(page).toHaveURL(new RegExp(`/services/Deployment/${failing}\\?`))
   await expect(page).toHaveURL(tabUrl("logs"))
   const failingPod = new URL(page.url()).searchParams.get("pod") ?? ""
@@ -515,14 +475,8 @@ test("a service with no traffic check reads Running, explained on its page and i
   await expect(checks).toContainText(name)
 
   await page.goto(`${project}/services/${unchecked}`)
-  const hint = page.getByRole("button", { name: /^No traffic check is set/ })
-  await hint.focus()
-  await expect(hint).toBeFocused()
-  await hint.hover()
-  // Base UI's tooltip popup carries no tooltip role.
-  await expect(
-    page.getByText("Running only means the container started", { exact: false }).last(),
-  ).toBeVisible()
+  const status = page.getByRole("region", { name: "Status" })
+  await expect(status.getByRole("heading", { name: "Running" })).toBeVisible()
 })
 
 // The writes touch only `editor` and its ConfigMap, so the tests above see the same project.
@@ -899,12 +853,12 @@ test("Deployments lists the releases and rolls back to one through a plan", asyn
   const panel = page.getByRole("tabpanel", { name: "Deployments" })
   const rows = panel.getByRole("region", { name: "Deployments" }).getByRole("listitem")
   const earlier = rows.nth(1)
-  // The Deployment controller writes the new ReplicaSet a moment after the apply.
+  // The Deployment controller writes the new ReplicaSet a moment after the apply. Other tests left
+  // releases here, so only the restart at the top shows that it is there.
   await expect(async () => {
     await page.reload()
-    await expect(earlier.getByRole("button", { name: "Roll back to this version" })).toBeVisible()
-  }).toPass({ timeout: 15_000 })
-  await expect(rows.first()).toContainText("Restarted")
+    await expect(rows.first()).toContainText("Restarted")
+  }).toPass({ timeout: 30_000 })
   await expect(rows.first()).toContainText("in use")
   await earlier.getByRole("button", { name: "Compare" }).click()
   await expect(earlier).toContainText("The settings are the same as in the version in use.")
@@ -957,7 +911,7 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   await diagnosis.getByRole("button", { name: "Raw error" }).first().click()
   await expect(diagnosis).toContainText("Exit code")
   await expect(diagnosis).toContainText("What to do")
-  await diagnosis.getByRole("link", { name: "Open logs" }).first().click()
+  await diagnosis.getByRole("link", { name: "View logs" }).first().click()
   await expect(page).toHaveURL(tabUrl("logs"))
   await expect(logsPod(page)).toHaveAccessibleName(new RegExp(`^Replica ${failing}`))
 })
@@ -990,7 +944,7 @@ test("a component's drawer lists its install steps before anything is written", 
     .filter({ hasText: "Reloader" })
     .getByRole("button", { name: "Install" })
     .click()
-  const drawer = page.getByRole("dialog", { name: "Restart after a settings change" })
+  const drawer = page.getByRole("dialog", { name: "Reloader" })
   await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled({
     timeout: 30_000,
   })

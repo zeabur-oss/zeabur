@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { ApiError, toProblem, type Problem } from "@/api/client"
 import type { Listed } from "@/api/file-pages"
 import { queryClient } from "@/api/queries"
-import { freeName, goingTo } from "@/components/files/entries"
+import { freeName, goingTo, placed, type Answer, type Names } from "@/components/files/entries"
 import type { FileSource } from "@/components/files/source"
 import { useSize, type Upload } from "@/components/files/uploads"
 import { useT } from "@/i18n"
@@ -13,11 +13,10 @@ import { join, nameOf, parentOf } from "@/api/paths"
 /** An entry made, moved or uploaded here. */
 export type Placed = Pick<Listed, "path" | "folder">
 
-/** What to do with a name that is taken. */
-export type Answer = "skip" | "both" | "replace"
-
 export interface Question {
   names: string[]
+  /** One of them is a folder, which is not replaced: that would delete all it holds unseen. */
+  folder: boolean
   answer: (answer: Answer | undefined) => void
 }
 
@@ -31,38 +30,20 @@ const DONE = "files-done"
 
 const conflict = (error: unknown) => error instanceof ApiError && error.status === 409
 
-/** What is in a folder: the names already read, or asked for one by one when it has more. */
-async function namesIn(source: FileSource, folder: string) {
+/** What is in a folder: what was already read, or asked for one by one when it has more. */
+async function namesIn(source: FileSource, folder: string): Promise<Names> {
   const pages = (await queryClient.infiniteQuery(source.list(folder))).pages
-  const names = new Set(pages.flatMap((page) => page.items).map((entry) => entry.name))
+  const known = new Map<string, "file" | "folder">()
+  for (const { name, folder: isFolder } of pages.flatMap((page) => page.items))
+    // A bucket can hold both at one name; the folder has more to lose.
+    if (known.get(name) !== "folder") known.set(name, isFolder ? "folder" : "file")
   const last = pages.at(-1)
   const all = last?.next === undefined && last?.total === undefined
-  return {
-    add: (name: string) => names.add(name),
-    has: async (name: string) =>
-      names.has(name) || (!all && (await source.locate(join(folder, name))) !== undefined),
-  }
-}
-
-type Names = Awaited<ReturnType<typeof namesIn>>
-
-/** Where each thing goes in a folder once its taken names are answered for; `replace` when it takes
- * the place of what is there. */
-async function* placed<T>(
-  things: readonly T[],
-  folder: string,
-  names: Names,
-  answer: Answer,
-  of: (thing: T) => { name: string; folder: boolean; own: boolean },
-): AsyncGenerator<{ thing: T; to: string; replace: boolean }> {
-  for (const thing of things) {
-    const { name, folder: isFolder, own } = of(thing)
-    const taken = await names.has(name)
-    if (taken && !own && answer === "skip") continue
-    const replace = taken && !own && answer === "replace"
-    const free = taken && !replace ? await freeName(name, isFolder, names.has) : name
-    names.add(free)
-    yield { thing, to: join(folder, free), replace }
+  return async (name) => {
+    const there = known.get(name)
+    if (there || all) return there
+    const found = await source.locate(join(folder, name))
+    return found && (found.file === undefined ? "folder" : "file")
   }
 }
 
@@ -134,11 +115,18 @@ export function useWrites(
   /** Asks about the names that are taken; nothing when the person closes the question. */
   const answerFor = async (names: Names, wanted: string[]): Promise<Answer | undefined> => {
     const taken: string[] = []
-    for (const name of wanted) if (await names.has(name)) taken.push(name)
+    let hasFolder = false
+    for (const name of new Set(wanted)) {
+      const there = await names(name)
+      if (!there) continue
+      taken.push(name)
+      hasFolder ||= there === "folder"
+    }
     if (taken.length === 0) return "both"
     return await new Promise((resolve) => {
       setQuestion({
         names: taken,
+        folder: hasFolder,
         answer: (answer) => {
           setQuestion(undefined)
           resolve(answer)
@@ -216,8 +204,12 @@ export function useWrites(
 
   /** A free name for a new file or folder. */
   const nameFor = async (folder: string, isFolder: boolean) => {
-    const { has } = await namesIn(source, folder)
-    return await freeName(isFolder ? "new-folder" : "new-file.txt", isFolder, has)
+    const names = await namesIn(source, folder)
+    return await freeName(
+      isFolder ? "new-folder" : "new-file.txt",
+      isFolder,
+      async (name) => (await names(name)) !== undefined,
+    )
   }
 
   /** Makes an empty file or folder; says when its name is taken. */
@@ -225,7 +217,7 @@ export function useWrites(
     const folder = parentOf(path)
     let taken = false
     await run(t("files.making"), async () => {
-      taken = await (await namesIn(source, folder)).has(nameOf(path))
+      taken = (await (await namesIn(source, folder))(nameOf(path))) !== undefined
       if (taken) return
       await (isFolder
         ? source.makeFolder(path)

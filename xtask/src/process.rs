@@ -2,29 +2,44 @@
 
 use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tokio::io::AsyncWriteExt as _;
+
 /// How often [`wait_for`] asks again.
 const POLL: Duration = Duration::from_secs(2);
 
-/// A command line, with what to write to its standard input.
+/// The limit of a command that asks for or changes one thing.
+pub(crate) const QUICK: Duration = Duration::from_mins(2);
+/// The limit of a command that downloads or installs something.
+pub(crate) const INSTALL: Duration = Duration::from_mins(10);
+/// The limit of a command that compiles.
+pub(crate) const BUILD: Duration = Duration::from_mins(30);
+
+/// A command line, with what to write to its standard input and how long it may run.
 #[derive(Debug)]
 pub(crate) struct Cmd {
     command: Command,
     input: Option<Vec<u8>>,
+    limit: Duration,
 }
 
 impl Cmd {
-    pub(crate) fn new(program: impl AsRef<OsStr>) -> Self {
+    /// `program`, stopped with an error once it has run for `limit`.
+    ///
+    /// Only `program` itself is stopped, not what it started: to stop those too it needs a process
+    /// group of its own, which Ctrl-C in the terminal does not reach.
+    pub(crate) fn new(program: impl AsRef<OsStr>, limit: Duration) -> Self {
         let mut command = Command::new(program);
         command.stdin(Stdio::null());
         Self {
             command,
             input: None,
+            limit,
         }
     }
 
@@ -44,6 +59,11 @@ impl Cmd {
 
     pub(crate) fn env(mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> Self {
         self.command.env(key, value);
+        self
+    }
+
+    pub(crate) fn env_remove(mut self, key: impl AsRef<OsStr>) -> Self {
+        self.command.env_remove(key);
         self
     }
 
@@ -79,38 +99,25 @@ impl Cmd {
 
     /// Whether it succeeds, with nothing on the terminal.
     pub(crate) fn attempt(self) -> bool {
-        let shown = self.to_string();
-        let Self { mut command, input } = self;
-        spawn(&mut command, input, Stdio::null(), Stdio::null(), &shown)
+        self.spawn(Stdio::null(), Stdio::null())
             .is_ok_and(|output| output.status.success())
     }
 
     /// Runs it with its output on standard error, as context for a failure, whatever it returns.
     pub(crate) fn report(self) {
-        let shown = self.to_string();
-        let Self { mut command, input } = self;
-        if let Err(e) = spawn(
-            &mut command,
-            input,
-            std::io::stderr().into(),
-            Stdio::inherit(),
-            &shown,
-        ) {
+        if let Err(e) = self.spawn(std::io::stderr().into(), Stdio::inherit()) {
             crate::output::error(&e);
         }
     }
 
     /// Its whole output, whether it succeeds or not.
     pub(crate) fn output(self) -> Result<Output, String> {
-        let shown = self.to_string();
-        let Self { mut command, input } = self;
-        spawn(&mut command, input, Stdio::piped(), Stdio::piped(), &shown)
+        self.spawn(Stdio::piped(), Stdio::piped())
     }
 
     fn exec(self, out: Stdio, err: Stdio) -> Result<Output, String> {
         let shown = self.to_string();
-        let Self { mut command, input } = self;
-        let output = spawn(&mut command, input, out, err, &shown)?;
+        let output = self.spawn(out, err)?;
         if output.status.success() {
             return Ok(output);
         }
@@ -120,6 +127,44 @@ impl Cmd {
             Err(format!("{shown} failed ({})", output.status))
         } else {
             Err(format!("{shown} failed ({}): {stderr}", output.status))
+        }
+    }
+
+    fn spawn(self, out: Stdio, err: Stdio) -> Result<Output, String> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("running {self}: {e}"))?
+            .block_on(self.finish(out, err))
+    }
+
+    /// Its output, unless it reaches the limit: dropping the child then kills it.
+    async fn finish(self, out: Stdio, err: Stdio) -> Result<Output, String> {
+        let shown = self.to_string();
+        let mut command = tokio::process::Command::from(self.command);
+        command.stdout(out).stderr(err).kill_on_drop(true);
+        if self.input.is_some() {
+            command.stdin(Stdio::piped());
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|e| format!("running {shown}: {e}"))?;
+        let stdin = child.stdin.take();
+        let write = async {
+            match (self.input, stdin) {
+                (Some(input), Some(mut stdin)) => stdin.write_all(&input).await,
+                _ => Ok(()),
+            }
+        };
+        let (written, output) = tokio::time::timeout(self.limit, async {
+            tokio::join!(write, child.wait_with_output())
+        })
+        .await
+        .map_err(|_elapsed| format!("{shown} was stopped: it ran for {:?}", self.limit))?;
+        let output = output.map_err(|e| format!("waiting for {shown}: {e}"))?;
+        match written {
+            Err(e) if output.status.success() => Err(format!("writing to {shown}: {e}")),
+            _ => Ok(output),
         }
     }
 }
@@ -134,42 +179,14 @@ impl fmt::Display for Cmd {
     }
 }
 
-fn spawn(
-    command: &mut Command,
-    input: Option<Vec<u8>>,
-    out: Stdio,
-    err: Stdio,
-    shown: &str,
-) -> Result<Output, String> {
-    if input.is_some() {
-        command.stdin(Stdio::piped());
-    }
-    command.stdout(out).stderr(err);
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("running {shown}: {e}"))?;
-    let writer = match (input, child.stdin.take()) {
-        (Some(input), Some(mut stdin)) => Some(thread::spawn(move || stdin.write_all(&input))),
-        _ => None,
-    };
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("waiting for {shown}: {e}"))?;
-    if let Some(Ok(Err(e))) = writer.map(thread::JoinHandle::join)
-        && output.status.success()
-    {
-        return Err(format!("writing to {shown}: {e}"));
-    }
-    Ok(output)
-}
-
 fn stdout(output: Output) -> String {
     String::from_utf8(output.stdout)
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
 /// Asks `check` every two seconds until it succeeds or `timeout` passes; the error names what was
-/// awaited and what `check` last said.
+/// awaited and what `check` last said. A check that is under way at that time still ends: what
+/// it runs is a [`Cmd`], which has a limit.
 pub(crate) fn wait_for(
     what: &str,
     timeout: Duration,
@@ -213,11 +230,11 @@ pub(crate) fn on_path(tool: &str) -> bool {
 mod tests {
     use std::time::Duration;
 
-    use super::{Cmd, random_hex, wait_for};
+    use super::{Cmd, QUICK, random_hex, wait_for};
 
     #[test]
     fn a_failed_command_reports_its_line_and_errors() {
-        let error = Cmd::new("sh")
+        let error = Cmd::new("sh", QUICK)
             .args(["-c", "echo gone >&2; exit 3"])
             .probe()
             .unwrap_err();
@@ -226,8 +243,17 @@ mod tests {
     }
 
     #[test]
+    fn a_command_that_never_ends_is_stopped_at_its_limit() {
+        let error = Cmd::new("sleep", Duration::from_millis(100))
+            .arg("600")
+            .read()
+            .unwrap_err();
+        assert_eq!(error, "`sleep 600` was stopped: it ran for 100ms");
+    }
+
+    #[test]
     fn input_reaches_the_command() {
-        let out = Cmd::new("cat").input("to cat").read().unwrap();
+        let out = Cmd::new("cat", QUICK).input("to cat").read().unwrap();
         assert_eq!(out, "to cat");
     }
 

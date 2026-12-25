@@ -1,6 +1,6 @@
 // One measure of a service over time: its current value, the chart with its guides and marks, and
 // a legend. Charts on one page share their times, so pointing at one shows the same time in all.
-import { lazy, Suspense, type ReactNode } from "react"
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 
 import { useT } from "@/i18n"
 import { MarkShape, type TrendProps } from "@/routes/service/trend-mark"
@@ -17,7 +17,7 @@ export function TrendCard({
 }: {
   title: string
   figure?: ReactNode
-  note: string
+  note: ReactNode
   children: ReactNode
 }) {
   return (
@@ -38,21 +38,56 @@ export function TrendCard({
   )
 }
 
-export function Trend(props: TrendProps) {
+export function Trend({ pick, ...props }: TrendProps) {
   const t = useT()
   return (
     <>
       <Suspense
         fallback={<Skeleton className="h-44 w-full" aria-label={t("usage.loadingChart")} />}
       >
-        <TrendChart {...props} />
+        {pick ? <PickableChart {...props} pick={pick} /> : <TrendChart {...props} />}
       </Suspense>
-      <Legend {...props} />
+      {props.legend === false ? null : <Legend {...props} />}
     </>
   )
 }
 
-function Legend({ lines, guides, marks }: TrendProps) {
+/** A chart whose points open something. Charts show their tooltips together, and only the one
+ * pointed at has the hint. A finger shows a point first and opens it with a second tap. */
+function PickableChart({ pick, ...props }: TrendProps & Required<Pick<TrendProps, "pick">>) {
+  const [pointed, setPointed] = useState(false)
+  const last = useRef<{ touch: boolean; at?: number }>({ touch: false })
+  return (
+    <div
+      className="[&_svg]:cursor-pointer"
+      onPointerEnter={() => setPointed(true)}
+      onPointerLeave={() => setPointed(false)}
+      onPointerDown={(event) => {
+        last.current.touch = event.pointerType === "touch"
+      }}
+    >
+      <TrendChart
+        {...props}
+        hint={
+          pointed ? (
+            <span key="hint" className="block font-normal text-muted-foreground">
+              {pick.hint}
+            </span>
+          ) : null
+        }
+        onPress={(seconds) => {
+          if (seconds === undefined) return
+          const at = Number(seconds)
+          const { touch, at: before } = last.current
+          last.current.at = at
+          if (!touch || before === at) pick.open(at)
+        }}
+      />
+    </div>
+  )
+}
+
+function Legend({ lines, guides, marks }: Omit<TrendProps, "pick">) {
   const t = useT()
   const past = lines.filter((line) => line.past).length
   const kinds = (["oom", "restart"] as const).filter((kind) => marks.some((m) => m.kind === kind))

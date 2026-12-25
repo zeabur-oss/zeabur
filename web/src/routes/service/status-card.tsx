@@ -1,6 +1,5 @@
 // The first thing on a service's Overview: how it stands, why, and what to do about it.
 import { useState, type ReactNode } from "react"
-import InfoIcon from "~icons/ph/info"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
@@ -71,7 +70,6 @@ export function StatusCard({
     <OverviewState
       health={healthWith(status.health, others.length > 0 || domainTrouble)}
       word={word(status)}
-      beside={status.unchecked ? <Unchecked /> : null}
       {...(cause
         ? {
             since: <Why cause={cause} service={service} onMore={() => setOpened(cause)} />,
@@ -149,18 +147,6 @@ function Opened({
       }
       onClose={onClose}
     />
-  )
-}
-
-/** The service runs and nothing checks that it answers. */
-function Unchecked() {
-  const t = useT()
-  return (
-    <Tooltip content={t("status.uncheckedHint")}>
-      <Button variant="muted" size="icon-xs" aria-label={t("status.uncheckedHint")}>
-        <InfoIcon aria-hidden="true" />
-      </Button>
-    </Tooltip>
   )
 }
 

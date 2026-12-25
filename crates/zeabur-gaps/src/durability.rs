@@ -487,12 +487,12 @@ mod tests {
         assert_eq!(gap.message.key, "gap.databaseWithoutOperator.s3");
         assert_eq!(gap.message.params["operator"], "CloudNativePG");
         assert_eq!(gap.message.params.get("tool"), None);
-        let Fix::CreateDatabase { engine, component } = &gap.fix else {
-            panic!("a form creates the database: {:?}", gap.fix);
-        };
         assert_eq!(
-            (engine.as_str(), component.as_str()),
-            ("postgresql", "cloudnative-pg")
+            gap.fix,
+            Fix::CreateDatabase {
+                engine: "postgresql".to_owned(),
+                component: "cloudnative-pg".to_owned(),
+            }
         );
         let store =
             databases_without_operator(&on_a_volume("valkey/valkey:8", &plain), &["data-db-0"]);

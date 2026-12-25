@@ -3,7 +3,9 @@ import type { Translate } from "@/i18n"
 import { fixed, type Change, type OpsOf } from "@/components/plan/ops/op"
 import { fieldsOf } from "@/components/plan/ops/objects"
 import { plainAmount } from "@/lib/quantity"
+import { someNames } from "@/lib/some-names"
 import { windowText } from "@/model/image-updates"
+import { labelText } from "@/model/reservation"
 import { imageDifference } from "@/model/service"
 
 type WorkloadRef = Schemas.WorkloadRef
@@ -112,6 +114,23 @@ function imageSentence(
   return from ? t("confirm.image", service, from, to) : t("confirm.imageTo", service, to)
 }
 
+function serversSentence(t: Translate, service: string, choice: Schemas.ServerChoice): string {
+  switch (choice.type) {
+    case "all":
+      return t("confirm.servers.all", service)
+    case "servers":
+      return t(`confirm.servers.${choice.otherwise}`, service, someNames(t, choice.servers))
+    case "labels": {
+      const labels = Object.entries(choice.labels).map(([key, value]) => labelText(key, value))
+      return t(
+        `confirm.servers.${choice.otherwise}`,
+        service,
+        t("confirm.servers.labels", t("common.list", labels)),
+      )
+    }
+  }
+}
+
 function autoUpdateSentence(t: Translate, service: string, update: Schemas.Update): string {
   switch (update.type) {
     case "off":
@@ -153,6 +172,7 @@ export const workloadOps: OpsOf<
   | "port"
   | "configReload"
   | "securityProfile"
+  | "servers"
   | "debugContainer"
   | "clusterTools"
 > = {
@@ -254,6 +274,10 @@ export const workloadOps: OpsOf<
       ),
     action: (t, c) =>
       c.profile === "restricted" ? t("action.makeStrict") : t("action.makeCompatible"),
+  },
+  servers: {
+    sentence: (t, c) => serversSentence(t, c.name, c.choice),
+    action: (t) => t("action.save"),
   },
   debugContainer: {
     sentence: (t, c) => t("confirm.debugContainer", c.pod),

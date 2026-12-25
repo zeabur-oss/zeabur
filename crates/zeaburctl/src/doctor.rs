@@ -490,14 +490,14 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
             "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
         }
         Fix::InstallComponent { component } => format!("install {component}"),
-        Fix::CreateDatabase { engine, .. } => {
-            format!("create a {engine} database in `zeaburctl ui`, then copy the data into it")
-        }
         Fix::CreatePolicies { .. } => {
             "create the project's NetworkPolicy in `zeaburctl ui`".to_owned()
         }
         Fix::FenceStore { store } => {
             format!("create the NetworkPolicy {store} in `zeaburctl ui`")
+        }
+        Fix::CreateDatabase { engine, .. } => {
+            format!("create a {engine} database in `zeaburctl ui`, then copy the data into it")
         }
         Fix::SetResources { .. }
         | Fix::AddReadinessCheck { .. }

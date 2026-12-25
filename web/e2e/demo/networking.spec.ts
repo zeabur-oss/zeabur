@@ -58,22 +58,62 @@ test("a domain is added in a dialog that says what it still needs", async ({ pag
   )
 })
 
-test("every setting of a domain is in its menu, by keyboard on a phone", async ({ page }) => {
+test("a domain's page has every setting, by keyboard on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(url)
+  await page.getByRole("link", { name: "shop.example.com", exact: true }).press("Enter")
+  await expect(page.getByRole("heading", { name: "shop.example.com" })).toBeVisible()
+  for (const name of [
+    "HTTPS certificate",
+    "Redirect",
+    "Password",
+    "Allowed IP addresses",
+    "Error page",
+  ])
+    await expect(page.getByRole("button", { name: `Edit ${name}`, exact: true })).toBeEnabled()
+  await expect(page.getByRole("button", { name: "Start maintenance" })).toBeEnabled()
   await page
     .getByRole("button", { name: "Actions for shop.example.com", exact: true })
     .press("Enter")
-  for (const name of [
-    "Edit domain",
-    "HTTPS certificate",
-    "Redirect",
-    "Maintenance and error pages",
-  ])
+  for (const name of ["Edit domain", "Remove domain"])
     await expect(page.getByRole("menuitem", { name })).toBeEnabled()
-  await expect(page.getByRole("menuitem", { name: "Remove domain" })).toBeEnabled()
-  await page.getByRole("menuitem", { name: "Password and allowed IPs" }).press("Enter")
-  await expect(page.getByRole("dialog")).toContainText("Ask for a password")
+  await page.keyboard.press("Escape")
+  await page.getByRole("link", { name: "Networking", exact: true }).press("Enter")
+  await expect(page.getByRole("region", { name: "Domains" })).toBeVisible()
+})
+
+test("a setting waits in the draft and is taken back on its row", async ({ page }) => {
+  await page.goto(`${url}&domain=shop.example.com`)
+  const access = page.getByRole("region", { name: "Who can open it" })
+  await access.getByRole("button", { name: "Edit Password" }).click()
+  const drawer = page.getByRole("dialog", { name: "Password" })
+  await drawer.getByRole("radio", { name: "Ask for a password" }).click()
+  await drawer.getByRole("textbox", { name: "Username" }).fill("preview")
+  await drawer.getByRole("button", { name: "Generate" }).click()
+  await expect(drawer.getByRole("textbox", { name: "Password" })).not.toHaveValue("")
+  await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(access).toContainText("Visitors enter a password")
+  await expect(access).toContainText("Changed")
+  await access.getByRole("button", { name: "Undo Password" }).click()
+  await expect(access).not.toContainText("Changed")
+  await expect(access.getByRole("button", { name: "Edit Password" })).toBeVisible()
+})
+
+test("an allow list without the person's own address says so", async ({ page }) => {
+  await page.route("**/api/v1/client-address", (route) =>
+    route.fulfill({ json: { address: "198.51.100.24" } }),
+  )
+  await page.goto(`${url}&domain=shop.example.com`)
+  await page.getByRole("button", { name: "Edit Allowed IP addresses" }).click()
+  const drawer = page.getByRole("dialog", { name: "Allowed IP addresses" })
+  await drawer.getByRole("radio", { name: "Only these IP addresses" }).click()
+  const first = drawer.getByRole("textbox", { name: "IP address 1" })
+  await expect(first).toHaveValue("198.51.100.24")
+  await first.fill("203.0.113.0/24")
+  await expect(drawer).toContainText("Your address 198.51.100.24 isn't in the list")
+  await drawer.getByRole("button", { name: "Add my address" }).click()
+  await expect(drawer.getByRole("textbox", { name: "IP address 2" })).toHaveValue("198.51.100.24")
+  await expect(drawer).not.toContainText("isn't in the list")
 })
 
 test("Overview and Networking say the same about a domain", async ({ page }) => {

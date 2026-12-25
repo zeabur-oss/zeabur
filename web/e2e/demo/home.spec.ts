@@ -74,7 +74,7 @@ test("Home says that it could not check when a part of the members was not read"
   await refuse(page, "cluster/backups")
   await change<Schemas.MembersView>(page, "members", (members) => ({
     ...members,
-    items: [],
+    items: { items: [] },
     invitations: { items: [] },
     apiTokens: { error: { code: 500, message: "etcdserver: request timed out" } as Schemas.Status },
   }))

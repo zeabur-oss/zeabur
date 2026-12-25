@@ -48,7 +48,7 @@ export function ProblemGroupRow({
       }
     >
       <Link
-        {...serviceLink(project, first, { tab: action.tab, pod })}
+        {...serviceLink(project, first, { ...action, pod })}
         className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         {t(action.label)}

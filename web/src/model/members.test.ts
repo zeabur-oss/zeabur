@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import type { Problem } from "@/api/client"
 import {
+  addableTo,
   accessChanged,
   accessGains,
   accessLosses,
@@ -235,6 +236,21 @@ describe("project roles", () => {
       ["alice", "admin"],
       ["carol", "viewer"],
     ])
+  })
+
+  it("offers to a project the members it can give a role: no admin, nobody who has one", () => {
+    const offered = addableTo(
+      [
+        member("dan", { projects: [{ project: "blog", role: "developer" }] }),
+        member("carol", { projects: [{ project: "shop", role: "viewer" }] }),
+        member("alice", { role: "admin" }),
+        member("bob"),
+        // Their roles were not read: a role would replace ones nobody saw.
+        member("eve", { projects: null, canChangeAccess: false }),
+      ],
+      "shop",
+    )
+    expect(offered.map((m) => m.username)).toStrictEqual(["bob", "dan"])
   })
 
   it("offers projects, other namespaces on request, and keeps one already held", () => {

@@ -2,14 +2,13 @@
 //   ZEABUR_SHOTS_OUT   receives <set>/<locale>/<theme>/<id>.png
 //   ZEABUR_SHOTS_DEMO  the demo server (crates/zeabur-api/examples/demo.rs), for app zeabur
 //   ZEABUR_DEMO_NOW    the time now, for the demo and the browser
-import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { extname, join, resolve } from "node:path"
-import { createInterface } from "node:readline"
 import type { Page } from "@playwright/test"
+import { startDemo, type Server } from "zeabur-web/e2e/demo-server"
 import { expect, test as base } from "zeabur-web/e2e/fixtures"
 import type { App } from "./sets.ts"
 
@@ -30,8 +29,6 @@ type Shot = {
   /** Leaves the pointer where the steps left it, to show a hover state. */
   keepPointer?: boolean
 }
-
-type Server = { url: string; stop: () => Promise<void> }
 
 export const test = base.extend<
   {
@@ -90,37 +87,7 @@ export const test = base.extend<
 // Each server binds port 0 itself, so the system hands it a free port; a port chosen before the
 // server starts can be taken by another worker's server in between.
 async function start(app: App, demo: Record<string, string>): Promise<Server> {
-  return app === "zeabur" ? startDemo(demo) : startDesktop()
-}
-
-// The demo prints the address it listens on as its first line.
-async function startDemo(demo: Record<string, string>): Promise<Server> {
-  const child = spawn(demoServer(), [], {
-    env: { ...process.env, ...demo, ZEABUR_DEMO_ADDR: "127.0.0.1:0" },
-    stdio: ["ignore", "pipe", "pipe"],
-  })
-  let log = ""
-  child.stderr.on("data", (chunk) => (log += chunk))
-  const exited = new Promise((done) => child.once("exit", done))
-  const stop = async () => {
-    child.kill()
-    await exited
-  }
-  const [line] = await Promise.race([
-    once(createInterface({ input: child.stdout }), "line"),
-    exited.then(() => [undefined]),
-  ])
-  const url = /^listening on (http:\/\/\S+)$/.exec(line ?? "")?.[1]
-  if (!url) {
-    await stop()
-    throw new Error(
-      `the zeabur demo server did not start (${JSON.stringify(demo)}):\n${line ?? ""}\n${log}`,
-    )
-  }
-  // The demo's controllers settle its fixtures on their first ticks, such as a build that
-  // started days ago finishing, 400 ms after it starts.
-  await new Promise((done) => setTimeout(done, 1000))
-  return { url, stop }
+  return app === "zeabur" ? startDemo(demoServer(), demo) : startDesktop()
 }
 
 function demoServer(): string {

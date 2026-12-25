@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use futures_util::StreamExt as _;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
@@ -25,7 +25,7 @@ use crate::problems::{CONCURRENCY, read_projects};
 use crate::views::PodScan;
 
 /// What pods run for: the workload that controls them, or a pod nothing controls.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeWorkload {
     /// The namespace.

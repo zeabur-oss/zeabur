@@ -228,6 +228,7 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::Group { .. }
         | Change::Resources { .. }
         | Change::SecurityProfile { .. }
+        | Change::Servers(_)
         | Change::Edit { .. }
         | Change::Create { .. }
         | Change::CreateBuiltService(_)

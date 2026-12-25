@@ -161,8 +161,11 @@ export function ObjectsPage() {
           <ObjectSheet
             project={project}
             address={address}
+            view={search.view}
             onClose={() =>
-              void navigate({ search: (previous) => ({ ...previous, object: undefined }) })
+              void navigate({
+                search: (previous) => ({ ...previous, object: undefined, view: undefined }),
+              })
             }
           />
         </Suspense>

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest as _, Sha256};
 
 use super::DevCluster;
+use crate::process::{INSTALL, QUICK};
 
 const REPOSITORY: &str = "zeabur-oss/identity";
 const IMAGE: &str = "ghcr.io/zeabur-oss/identity@sha256:";
@@ -29,7 +30,7 @@ pub(crate) struct Release {
 /// Docker that this machine uses.
 pub(crate) fn fetch(dev: &DevCluster, tag: &str) -> Result<Option<Release>, String> {
     let docker_arch = dev
-        .cmd("docker")
+        .cmd("docker", QUICK)
         .args(["info", "--format", "{{.Architecture}}"])
         .read()?;
     let arch = archive_arch(docker_arch.trim())
@@ -51,7 +52,7 @@ pub(crate) fn fetch(dev: &DevCluster, tag: &str) -> Result<Option<Release>, Stri
             "the release has no SHA256SUMS.sigstore.json".to_owned(),
         ));
     }
-    dev.cmd("cosign")
+    dev.cmd("cosign", QUICK)
         .arg("verify-blob")
         .arg("--bundle")
         .arg(&bundle)
@@ -72,7 +73,7 @@ pub(crate) fn fetch(dev: &DevCluster, tag: &str) -> Result<Option<Release>, Stri
     let image = index_image(&read(&digests)?).map_err(context)?;
     let archive = format!("zeabur-identityctl-{tag}-linux-{arch}.tar.gz");
     let archive = checked(dev, tag, &sums, &archive, &dir).map_err(context)?;
-    dev.cmd("tar")
+    dev.cmd("tar", QUICK)
         .arg("-xzf")
         .arg(&archive)
         .arg("-C")
@@ -115,7 +116,7 @@ fn checked(
 /// Downloads `file` of release `tag` to `to`; `false` if the release has no such file.
 fn download(dev: &DevCluster, tag: &str, file: &str, to: &Path) -> Result<bool, String> {
     let status = dev
-        .cmd("curl")
+        .cmd("curl", INSTALL)
         .args(["--silent", "--show-error", "--location", "--retry", "3"])
         .args(["--write-out", "%{http_code}", "--output"])
         .arg(to)

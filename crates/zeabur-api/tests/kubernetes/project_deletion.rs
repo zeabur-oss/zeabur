@@ -17,6 +17,7 @@ use serde_json::json;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding};
 use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
+use zeabur_test_support::wait::until;
 
 use crate::cnpg;
 use crate::common::{app, plan_and_apply};
@@ -64,15 +65,19 @@ async fn a_project_with_a_database_goes_away() {
         .unwrap();
     let app = app(sandbox.user());
     // RBAC follows the Role's change within moments; plan until the plan sees the right.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    let (status, applied) = loop {
-        let (status, body) = plan_and_apply(&app, &ns, json!([{"op": "deleteProject"}])).await;
-        if status == StatusCode::OK || tokio::time::Instant::now() >= deadline {
-            break (status, body);
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    };
-    assert_eq!(status, StatusCode::OK, "{applied}");
+    let applied = until(
+        "the Role's change to count",
+        Duration::from_secs(30),
+        async || {
+            let (status, body) = plan_and_apply(&app, &ns, json!([{"op": "deleteProject"}])).await;
+            if status == StatusCode::OK {
+                Ok(body)
+            } else {
+                Err(format!("{status}: {body}"))
+            }
+        },
+    )
+    .await;
     let kinds: Vec<&str> = applied["applied"]
         .as_array()
         .unwrap()
@@ -80,23 +85,20 @@ async fn a_project_with_a_database_goes_away() {
         .filter_map(|a| a["target"]["kind"].as_str())
         .collect();
     assert_eq!(kinds, ["Namespace"], "{applied}");
-    gone(&namespaces, &ns, WAIT).await;
+    gone(&namespaces, &ns).await;
 }
 
-/// Waits until `namespace` is gone, for at most `wait`.
-async fn gone(namespaces: &Api<Namespace>, namespace: &str, wait: Duration) {
-    let deadline = tokio::time::Instant::now() + wait;
-    loop {
-        match namespaces.get_opt(namespace).await.unwrap() {
-            None => return,
-            Some(left) => assert!(
-                tokio::time::Instant::now() < deadline,
-                "the namespace is still there: {:?}",
-                left.status
-            ),
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+/// Waits until `namespace` is gone.
+async fn gone(namespaces: &Api<Namespace>, namespace: &str) {
+    until("the namespace to be gone", WAIT, async || match namespaces
+        .get_opt(namespace)
+        .await
+        .unwrap()
+    {
+        None => Ok(()),
+        Some(left) => Err(format!("{:?}", left.status)),
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -149,15 +151,20 @@ async fn a_project_held_by_a_finalizer_without_a_controller_is_force_deleted() {
 
     // The namespace controller names the finalizer in a condition once it has deleted the rest.
     let app = app(person.user());
-    let deadline = tokio::time::Instant::now() + WAIT;
-    let (status, applied) = loop {
-        let (status, body) = plan_and_apply(&app, &ns, json!([{"op": "forceDeleteProject"}])).await;
-        if status == StatusCode::OK || tokio::time::Instant::now() >= deadline {
-            break (status, body);
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    };
-    assert_eq!(status, StatusCode::OK, "{applied}");
+    let applied = until(
+        "the namespace controller to name the finalizer",
+        WAIT,
+        async || {
+            let (status, body) =
+                plan_and_apply(&app, &ns, json!([{"op": "forceDeleteProject"}])).await;
+            if status == StatusCode::OK {
+                Ok(body)
+            } else {
+                Err(format!("{status}: {body}"))
+            }
+        },
+    )
+    .await;
     let written: Vec<(&str, &str)> = applied["applied"]
         .as_array()
         .unwrap()
@@ -165,5 +172,5 @@ async fn a_project_held_by_a_finalizer_without_a_controller_is_force_deleted() {
         .filter_map(|a| Some((a["target"]["kind"].as_str()?, a["target"]["name"].as_str()?)))
         .collect();
     assert_eq!(written, [("ConfigMap", "held")], "{applied}");
-    gone(&namespaces, &ns, WAIT).await;
+    gone(&namespaces, &ns).await;
 }

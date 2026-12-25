@@ -250,6 +250,15 @@ export const hasValues = (series: Series[]) =>
 /** `empty`: the store answered and holds nothing for the service in the range. */
 export type HistoryState = ProviderState | "loading" | "empty"
 
+/** What the last read of live usage says; undefined until there was one. */
+export function usageState(read: {
+  data?: ProjectUsage
+  isError: boolean
+}): ProviderState | undefined {
+  if (read.isError) return "failed"
+  return read.data && providerState(unreadError(read.data.pods))
+}
+
 export function historyState(
   history: ServiceMetrics | undefined,
   requestFailed: boolean,
@@ -285,4 +294,12 @@ export function serviceUsage(
   const sum = sumUsage(measured(service, usage))
   if (sum.pods === 0) return undefined
   return { ...sum, outOfMemory: service.pods.some((pod) => outOfMemory(pod) !== undefined) }
+}
+
+/** The product behind a store's address (`namespace/service:port`), or its service when the name
+ * does not tell. */
+export function storeName(address: string): string {
+  const service = address.replace(/^.*\//, "").replace(/:\d+$/, "")
+  if (/^vm(single|select|auth|cluster)|victoria-?metrics/i.test(service)) return "VictoriaMetrics"
+  return /prometheus/i.test(service) ? "Prometheus" : service
 }
