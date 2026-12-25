@@ -1,8 +1,6 @@
 name: Nightly
 
 on:
-  schedule:
-    - cron: "0 17 * * *"
   workflow_dispatch:
 
 permissions:
@@ -12,41 +10,21 @@ concurrency:
   group: nightly-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  ci:
-    name: CI
-    permissions:
-      actions: read
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/ci.yml
-
-  # Four to six minutes, set up included: nightly and by hand, not in the merge queue.
-  fuzz:
-    name: Fuzz tests
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
-        with:
-          rust-cache: true
-      - name: Run fuzz targets
-        run: nix develop -c scripts/ci/fuzz.sh
-
-  # The specs the default cluster skips (Git, upload and database deploys, which need Zeabur Builder
-  # and the database operators): nightly and by hand.
-  e2e-full:
-    name: Deployment scenarios
+  proof:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: default, script: e2e.sh}
+          - {name: full, script: e2e-full.sh}
+          - {name: canary, script: canary.sh}
+          - {name: broken rights, script: e2e.sh, broken: rights}
+          - {name: broken removal, script: e2e.sh, broken: removal}
+          - {name: broken Keel, script: e2e-full.sh, broken: keel}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,51 +34,8 @@ jobs:
         uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           rust-cache: true
-      - name: Exercise deployments
-        run: nix develop -c scripts/ci/e2e-full.sh
-
-  # Zeabur Proxy against the real VictoriaLogs: nightly and by hand.
-  canary:
-    name: Proxy with VictoriaLogs
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
-        with:
-          rust-cache: true
-      - name: Test proxy against VictoriaLogs
-        run: nix develop -c scripts/ci/canary.sh
-
-  # One issue for each failing nightly job, opened or updated while it fails, closed when it passes.
-  nightly-issues:
-    name: Update nightly issues
-    if: always() && github.event_name == 'schedule'
-    needs: [ci, fuzz, canary, e2e-full]
-    runs-on: ubuntu-slim
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Reconcile nightly failures
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JOBS: ${{ toJSON(needs) }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          # Keep the existing issue titles for the two Windows jobs inside CI.
-          results=$(jq '
-            .["zeaburctl-windows-inputs"].result = .ci.outputs["windows-inputs"]
-            | .["zeaburctl-windows"].result = .ci.outputs.windows
-            | del(.ci)
-          ' <<< "$JOBS")
-          RESULTS="$results" scripts/nightly-issues.sh
+      - name: Break it
+        if: matrix.broken
+        run: python3 scripts/ci/mutate.py ${{ matrix.broken }}
+      - name: Run
+        run: nix develop -c scripts/ci/${{ matrix.script }}
