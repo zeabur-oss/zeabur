@@ -25,7 +25,9 @@ test("pausing says what stops, what stays and what still runs", async ({ page })
   await expect(dialog.getByRole("button", { name: "Pause all services" })).toBeEnabled()
 })
 
-test("pausing names the disk it deletes and does not say that data stays", async ({ page }) => {
+test("pausing names the disk it deletes first, and waits for the person to confirm it", async ({
+  page,
+}) => {
   await page.route("**/api/v1/projects/shop/plan", async (route) => {
     const response = await route.fetch()
     const plan = (await response.json()) as Schemas.PlanResponse
@@ -45,6 +47,11 @@ test("pausing names the disk it deletes and does not say that data stays", async
     "redis deletes the disks it made from data",
   )
   await expect(dialog).not.toContainText("Data and settings stay")
+  await expect(dialog).toContainText(/redis deletes the disks.*nightly-report still runs/)
+  const pause = dialog.getByRole("button", { name: "Pause all services" })
+  await expect(pause).toBeDisabled()
+  await dialog.getByRole("checkbox", { name: "I understand that this data is lost" }).click()
+  await expect(pause).toBeEnabled()
 })
 
 test("a channel that can't send names the reason, and its secret is typed again", async ({

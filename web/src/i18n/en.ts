@@ -6394,6 +6394,7 @@ export const en = {
   "preview.pendingRestart": (name: string) => `${name} keeps the old value until it restarts.`,
   "preview.downtime": "Nothing serves for a moment.",
   "preview.interrupts": "It may be down briefly.",
+  "plan.loss.understood": "I understand that this data is lost",
   "preview.dataLoss": "Data this loses",
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,

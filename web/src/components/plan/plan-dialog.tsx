@@ -168,8 +168,11 @@ function PlanSays({
     )
   const asked = ask.summary?.rows ?? []
   const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
+  const losses = <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
+  const first = losesData(plan)
   return (
     <div className="flex flex-col gap-4 empty:hidden">
+      {first ? losses : null}
       {rows.length > 0 ? (
         <Card variant="list">
           {rows.map(({ title, hint }) => (
@@ -177,7 +180,7 @@ function PlanSays({
           ))}
         </Card>
       ) : null}
-      <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
+      {first ? null : losses}
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )
@@ -251,7 +254,11 @@ function usePlan(
     : {}
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const confirmation = useConfirmation(project, ask)
+  const unsaid = !!ask.summary?.rows && !ask.tick && !!plan.data && losesData(plan.data)
+  const confirmation = useConfirmation(
+    project,
+    unsaid ? { ...ask, tick: () => t("plan.loss.understood") } : ask,
+  )
 
   const confirm = () => {
     if (!plan.data) return
@@ -337,7 +344,7 @@ function usePlan(
   const action = (
     <ApplyButton
       plan={plan}
-      high={level === "high" && !ask.summary?.rows}
+      high={unsaid || (level === "high" && !ask.summary?.rows)}
       unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
@@ -345,6 +352,10 @@ function usePlan(
   )
   return { compact: light || !!intro, title, intro, cancel, conclusion, content, action }
 }
+
+/** Whether the plan loses data that is more than scratch space. */
+const losesData = ({ preview }: Schemas.PlanResponse) =>
+  preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
 
 /** What the person does before the plan can be applied: the ask's tick, else the name to type. */
 function useConfirmation(project: string, ask: PlanAsk) {

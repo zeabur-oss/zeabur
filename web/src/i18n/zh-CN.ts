@@ -5775,6 +5775,7 @@ export const zhCN: Messages = {
   "preview.pendingRestart": (name) => `${name} 重新启动前会继续使用旧的值。`,
   "preview.downtime": "会有短暂的时间没有副本提供服务。",
   "preview.interrupts": "可能短暂中断。",
+  "plan.loss.understood": "我了解这些数据会丢失",
   "preview.dataLoss": "会丢失的数据",
   "preview.loss.claimDeleted": (claim, paths) =>
     `会删除磁盘 ${claim}${paths ? `，以及 ${paths} 里的数据` : ""}。`,

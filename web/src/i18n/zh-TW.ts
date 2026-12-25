@@ -5798,6 +5798,7 @@ export const zhTW: Messages = {
   "preview.pendingRestart": (name) => `${name} 重新啟動前會繼續使用舊的值。`,
   "preview.downtime": "會有短暫的時間沒有副本提供服務。",
   "preview.interrupts": "可能短暫中斷。",
+  "plan.loss.understood": "我了解這些資料會遺失",
   "preview.dataLoss": "會遺失的資料",
   "preview.loss.claimDeleted": (claim, paths) =>
     `會刪除磁碟 ${claim}${paths ? `，以及 ${paths} 裡的資料` : ""}。`,
