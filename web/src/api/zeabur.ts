@@ -2322,6 +2322,24 @@ export type Change =
     }
 
 /**
+ * An object of a plan whose apply stopped.
+ */
+export type ResumedObject = {
+  /** The plan deletes it. */
+  deletes?: boolean
+  /** Its write is done, and is not planned again. */
+  done?: boolean
+  /** The object, as the plan names it. */
+  target: PlanTarget
+  /**
+   * Its `uid`: of the object the plan read, or, once written, of the object kube-apiserver
+   * answered. Without it, a creation that is done counts for any object of that name.
+   * @nullable
+   */
+  uid?: string | null
+}
+
+/**
  * The form that made a plan.
  */
 export type Via = (typeof Via)[keyof typeof Via]
@@ -2474,6 +2492,8 @@ export type ApplyRequest = {
    * project's deletion waits for its databases.
    */
   changes: Change[]
+  /** The `resume` the plan was made with. */
+  resume?: ResumedObject[]
   via?: Via | null
   /** The writes of the plan's `objects`, unchanged and in order. */
   writes: ReviewedWrite[]
@@ -2517,6 +2537,30 @@ export type Attribution = {
 export type AutomaticUpdatesForm = {
   /** On or off. */
   enabled: boolean
+}
+
+/**
+ * The object that a step or check waits for.
+ */
+export type Awaited = {
+  /** Its kind. */
+  kind: string
+  /**
+   * Its name; absent for a check that selects its objects by label and finds none.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * Its namespace, where it has one and exists.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The kstatus reason, such as `JobRunning`; absent while nothing can be judged, as for a
+   * `HelmChart` whose Job helm-controller has not created.
+   * @nullable
+   */
+  reason?: string | null
 }
 
 /**
@@ -5572,7 +5616,7 @@ export type NamespaceUsage = {
   pods: number
   /** What those pods reserve. */
   requests: ResourceList
-  /** A namespace Kubernetes keeps for itself (`kube-` prefix). */
+  /** A namespace Kubernetes (`kube-` prefix) or Zeabur keeps for itself. */
   system: boolean
   /** Pods that set no limit. */
   unlimited: Unlimited
@@ -5726,6 +5770,7 @@ export type ComponentCheck = {
   state: StepState
   /** How long it may take once every step is ready, in seconds. */
   timeoutSeconds: number
+  waitsFor?: Awaited | null
 }
 
 /**
@@ -6114,6 +6159,8 @@ export type ComponentStep = {
   chart?: ChartState | null
   /** The component. */
   component: string
+  /** Names the step in `next` and in `apply`. It stays the same while the plan is carried out. */
+  id: string
   /**
    * Why it failed.
    * @nullable
@@ -6123,6 +6170,7 @@ export type ComponentStep = {
   release: string
   /** How far it has come. */
   state: StepState
+  waitsFor?: Awaited | null
   /** What it writes or deletes. */
   writes: ObjectWrite[]
 }
@@ -6201,6 +6249,12 @@ export type ComponentPlan = {
    * `secrets/<name>`).
    */
   leftovers: string[]
+  /**
+   * The `id` of the step that `apply` may write now. Absent while the plan is done, waits,
+   * needs a value or has failed.
+   * @nullable
+   */
+  next?: string | null
   /** The chart releases of the components it installs, in order; none for a removal. */
   releases: ComponentRelease[]
   /**
@@ -6215,43 +6269,13 @@ export type ComponentPlan = {
 }
 
 /**
- * What one write of `apply` left on the cluster.
- */
-export type ObjectWritten = {
-  /**
-   * `metadata.generation` after the write, for the kinds that keep one.
-   * @nullable
-   */
-  generation?: number | null
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /**
-   * Its namespace, for a namespaced object.
-   * @nullable
-   */
-  namespace?: string | null
-  /**
-   * `metadata.resourceVersion` after the write, when the cluster answered with the object.
-   * @nullable
-   */
-  resourceVersion?: string | null
-  /**
-   * `metadata.uid` after the write; absent for a deletion.
-   * @nullable
-   */
-  uid?: string | null
-}
-
-/**
  * What `apply` wrote, and the plan as it is after the writes.
  */
 export type ComponentApplied = {
   /** The plan after the writes, as `plan` answers it. */
   plan: ComponentPlan
-  /** Each object written, in order; empty when no step was due. */
-  written: ObjectWritten[]
+  /** Each object written, in order; empty when the step was not the next one. */
+  written: AppliedObject[]
 }
 
 /**
@@ -6313,12 +6337,6 @@ export type ComponentRequest = {
   /** Install or remove. */
   action: ComponentAction
   /**
-   * For `apply`: the catalog release the plan was made from; `409` when Zeabur has read
-   * another since.
-   * @nullable
-   */
-  catalogVersion?: string | null
-  /**
    * The fields Zeabur takes over from other field managers, by object: a write whose
    * `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
    */
@@ -6328,6 +6346,43 @@ export type ComponentRequest = {
    * `apply`. A release or Secret key left out keeps what is on the cluster.
    */
   values?: ComponentRequestValues
+}
+
+/**
+ * An object that a step writes, as the person reviewed it.
+ */
+export type ReviewedObject = {
+  /** The object's kind. */
+  kind: string
+  /** Its name. */
+  name: string
+  /**
+   * Its namespace, as the plan showed it.
+   * @nullable
+   */
+  namespace?: string | null
+  /** What the write does. */
+  op: WriteOp
+}
+
+/**
+ * A step as the person reviewed it.
+ */
+export type ReviewedStep = {
+  /** The step's `id`. */
+  id: string
+  /** The writes the reviewed plan listed for it; `409` when it now has another. */
+  writes: ReviewedObject[]
+}
+
+/**
+ * Which step of a reviewed plan to write.
+ */
+export type ComponentStepRequest = ComponentRequest & {
+  /** The catalog release the plan was made from; `409` when Zeabur has read another since. */
+  catalogVersion: string
+  /** The step to write. */
+  step: ReviewedStep
 }
 
 /**
@@ -9292,6 +9347,13 @@ export type Fix =
       type: "fenceStore"
     }
   | {
+      /** The component of Zeabur Catalog that runs it. */
+      component: string
+      /** The engine, as the create form names it. */
+      engine: string
+      type: "createDatabase"
+    }
+  | {
       /** The database's `Cluster`. */
       database: string
       type: "backUpDatabase"
@@ -10548,6 +10610,55 @@ export type ListedS3Destination =
     }
 
 /**
+ * One request Traefik sent to a service.
+ */
+export type ServiceRequest = {
+  /** The address it came from: the visitor's, or that of a proxy before Traefik. */
+  clientAddress: string
+  /** Seconds between the two. */
+  duration: number
+  /** When its answer was sent, or its connection closed. */
+  endedAt: string
+  /** The domain. */
+  host: string
+  /** The method (`GET`). */
+  method: string
+  /** The path, without the query string: Traefik does not log it. */
+  path: string
+  /** The protocol (`HTTP/2.0`). */
+  protocol: string
+  /**
+   * The size of the request's body, in bytes.
+   * @minimum 0
+   */
+  requestBytes: number
+  /**
+   * The size of the answer's body, in bytes.
+   * @minimum 0
+   */
+  responseBytes: number
+  /** When it reached Traefik. */
+  startedAt: string
+  /**
+   * The status code of the answer. Absent for a WebSocket connection.
+   * @minimum 0
+   * @nullable
+   */
+  status?: number | null
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedServiceRequest =
+  | {
+      items: ServiceRequest[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
  */
 export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
@@ -10797,8 +10908,7 @@ export type LogHistory = {
    * log store's `services/proxy`), else what did not answer.
    */
   lines: ListedLogHistoryLine
-  /** The range. */
-  range: PrometheusRange
+  range?: PrometheusRange | null
   /** The log store. */
   source: HistorySource
   /** Whether there were more lines in the range than returned. */
@@ -12177,6 +12287,12 @@ export type PlannedObject = {
   /** The object. */
   target: PlanTarget
   /**
+   * The `uid` of the object the plan read, which tells an object from a later one of the same
+   * name; absent for a creation.
+   * @nullable
+   */
+  uid?: string | null
+  /**
    * What kube-apiserver warned about when the plan dry-ran the write, or a Pod the write
    * starts, as the text of its `Warning` headers: Pod Security admission, a deprecated API, a
    * `ValidatingAdmissionPolicy` that warns. Empty for a write the plan does not dry-run.
@@ -13494,6 +13610,19 @@ export type ProjectObjectStorage = {
 }
 
 /**
+ * What a person asks to change in a project, as one plan.
+ */
+export type ProjectPlanRequest = {
+  /** The changes, applied in order. */
+  changes: Change[]
+  /**
+   * The objects of the plan that an earlier apply of the same changes stopped in, to plan
+   * only what is left; empty for a first plan.
+   */
+  resume?: ResumedObject[]
+}
+
+/**
  * A workload with no autoscaler yet, and the one Zeabur would create for it.
  */
 export type UnmeasuredWorkload = {
@@ -13857,6 +13986,37 @@ export type ReleaseRef = {
   name: string
   /** Its number. */
   revision: number
+}
+
+/**
+ * How many requests there were, by class of status code.
+ */
+export type RequestCounts = {
+  /**
+   * Answered with a 2xx.
+   * @minimum 0
+   */
+  "2xx": number
+  /**
+   * Answered with a 3xx.
+   * @minimum 0
+   */
+  "3xx": number
+  /**
+   * Answered with a 4xx.
+   * @minimum 0
+   */
+  "4xx": number
+  /**
+   * Answered with a 5xx.
+   * @minimum 0
+   */
+  "5xx": number
+  /**
+   * All of them, also WebSocket connections.
+   * @minimum 0
+   */
+  all: number
 }
 
 /**
@@ -14370,6 +14530,34 @@ export type ServiceMetrics = {
   source: HistorySource
   /** Seconds between two samples of a pod. */
   step: number
+}
+
+/**
+ * The requests Traefik sent to a service. Requests that do not pass Traefik, such as those
+ * between services of a project, are not among them.
+ */
+export type ServiceRequestLog = {
+  counts?: RequestCounts | null
+  /** Its end. */
+  end: string
+  /** `projects/{project}/services/{kind}/{name}/logs/requests`. */
+  id: string
+  /**
+   * The most requests returned.
+   * @minimum 0
+   */
+  limit: number
+  /**
+   * The requests, the last to end first. Not read: `404` when there is no log store, a refusal
+   * when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+   */
+  requests: ListedServiceRequest
+  /** The log store. */
+  source: HistorySource
+  /** The start of the time read. */
+  start: string
+  /** Whether there may be more than returned. */
+  truncated: boolean
 }
 
 /**
@@ -15802,10 +15990,37 @@ export type FollowPodLogsParams = {
 export type GetServiceLogHistoryParams = {
   /** `1h` (the default), `6h`, `24h` or `7d`. */
   range?: string
+  /** Lines from this time, with `to`, instead of `range`. */
+  from?: string
+  /** Lines before this time. */
+  to?: string
   /** Only this container's lines. */
   container?: string
   /**
    * The most lines, 1,000 at most (the default).
+   * @minimum 0
+   */
+  limit?: number
+}
+
+export type GetServiceRequestLogParams = {
+  /** `1h` (the default), `6h`, `24h` or `7d`. */
+  range?: string
+  /** Requests that ended from this time, with `to`, instead of `range`. */
+  from?: string
+  /** Requests that ended before this time. */
+  to?: string
+  /** Only those answered with this class of status code: `1xx`, `2xx`, `3xx`, `4xx` or `5xx`. */
+  status?: string
+  /** Only those whose method and path (`POST /api/checkout`) contain this text, in any case. */
+  search?: string
+  /**
+   * Only those that took longer than this many milliseconds, without WebSocket connections.
+   * @minimum 0
+   */
+  slowerThan?: number
+  /**
+   * The most requests, 100 by default and 1,000 at most.
    * @minimum 0
    */
   limit?: number
@@ -16232,19 +16447,19 @@ export const getApplyComponentUrl = (id: string) => {
 }
 
 /**
- * @summary Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
-each write's result and the plan after it. `409` when Zeabur has read another catalog release
-than the plan's; `422` while a required Secret key has no value or a release's values fail its
-schema.
+ * @summary Writes the step the request names, dry run first, and answers with each object written and the
+plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
+read another catalog release than the plan's, or the step has a write the review did not list;
+`422` while a required Secret key has no value or a release's values fail its schema.
  */
 export const applyComponent = async (
   id: string,
-  componentRequest: ComponentRequest,
+  componentStepRequest: ComponentStepRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ComponentApplied> => {
   return zeaburFetch<ComponentApplied>(getApplyComponentUrl(id), {
     ...options,
-    ...jsonRequestOptions("POST", componentRequest, options?.headers),
+    ...jsonRequestOptions("POST", componentStepRequest, options?.headers),
   })
 }
 
@@ -18858,12 +19073,12 @@ export const getPlanProjectUrl = (project: ProjectName) => {
  */
 export const planProject = async (
   project: ProjectName,
-  planRequest: PlanRequest,
+  projectPlanRequest: ProjectPlanRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<PlanResponse> => {
   return zeaburFetch<PlanResponse>(getPlanProjectUrl(project), {
     ...options,
-    ...jsonRequestOptions("POST", planRequest, options?.headers),
+    ...jsonRequestOptions("POST", projectPlanRequest, options?.headers),
   })
 }
 
@@ -19546,12 +19761,12 @@ export const getGetServiceLogHistoryUrl = (
 }
 
 /**
- * @summary What a service's pods logged over the last hour, 6 hours, day or week, also pods replaced
-since, as you, from the cluster's VictoriaLogs. Always `200` once the parameters are valid:
-`state` says when there is no log store, you may not read the history (`unreadable` names the
-right), or it did not answer. With Zeabur Proxy, the right is `get` on `logs.proxy.zeabur.com`
-in the project's namespace, which project developers have; otherwise it is `get` on the log
-store's `services/proxy`, which is reading every project's logs.
+ * @summary What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
+also pods replaced since, as you, from the cluster's VictoriaLogs. Always `200` once the
+parameters are valid: `state` says when there is no log store, you may not read the history
+(`unreadable` names the right), or it did not answer. With Zeabur Proxy, the right is `get` on
+`logs.proxy.zeabur.com` in the project's namespace, which project developers have; otherwise it
+is `get` on the log store's `services/proxy`, which is reading every project's logs.
  */
 export const getServiceLogHistory = async (
   project: ProjectName,
@@ -19561,6 +19776,48 @@ export const getServiceLogHistory = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<LogHistory> => {
   return zeaburFetch<LogHistory>(getGetServiceLogHistoryUrl(project, kind, name, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceRequestLogUrl = (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestLogParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/logs/requests?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/logs/requests`
+}
+
+/**
+ * @summary The requests Traefik sent to a service, one by one, as you, from its access log in the
+cluster's VictoriaLogs. The requests are those to the Kubernetes Services that select the
+workload, so two workloads behind one Service have the same. Always `200` once the parameters
+are valid: `requests` says when there is no log store, you may not read it, or it did not
+answer. The rights are those of `GET
+/api/v1/projects/{project}/services/{kind}/{name}/logs/history`.
+ */
+export const getServiceRequestLog = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  params?: GetServiceRequestLogParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceRequestLog> => {
+  return zeaburFetch<ServiceRequestLog>(getGetServiceRequestLogUrl(project, kind, name, params), {
     ...options,
     method: "GET",
   })

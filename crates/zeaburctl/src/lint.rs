@@ -58,7 +58,7 @@ enum Level {
 }
 
 /// What was found, as the API gives it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Found {
     /// Something is missing.
@@ -68,7 +68,7 @@ enum Found {
 }
 
 /// One finding.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 struct Finding {
     level: Level,
     /// Its namespace; absent for the cluster's.
@@ -94,7 +94,7 @@ struct Skipped {
 }
 
 /// Every finding of one run.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
 struct Report {
     findings: Vec<Finding>,
     /// Findings left out over the limit.
