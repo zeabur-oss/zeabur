@@ -28,8 +28,8 @@ Enter the **Mount path**, the folder the application keeps its files in, such as
 
 If the cluster has more than one kind of storage, choose a **Location**:
 
-- **A copy on each of 2 servers** (the number comes from the cluster) keeps the data usable when one server fails.
-- **On one server only** reads and writes faster, but the data can't be used when that server fails.
+- **A copy on each of 2 servers** (the number comes from the cluster) keeps the data usable when one server fails. Writes are slower, and the disk takes that many times the space. The form picks it when the cluster has it and more than one server.
+- **On one server only** reads and writes fastest and takes its space once, but the data can't be used while that server is down. Pick it for data you can make again, such as a cache.
 
 Then enter a **Size** if the form asks for one; the default is `1Gi`. K3s's built-in local storage doesn't enforce a size. A disk there shares the space of its server, so the form doesn't ask.
 
