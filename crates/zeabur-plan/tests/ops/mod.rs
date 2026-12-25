@@ -560,7 +560,7 @@ impl FixtureOp for Plan {
                     storage_classes: storage_classes.as_deref(),
                     reloader: params.reloader,
                     kinds: &kinds,
-                    platform_namespaces: false,
+                    platform_namespaces: Some(false),
                     node_capacity: None,
                     servers: None,
                 },
