@@ -20,7 +20,7 @@ use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
     OpenedPort, PageServer, PodSecurityLevel, ProbeHandler, ProbeSummary, Probes, Project,
     Provenance, Resource, ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls,
-    RunAs, Service, ServiceRole, WorkloadRef, WorkloadSelector,
+    RunAs, Service, ServiceRole, TransportProtocol, WorkloadRef, WorkloadSelector,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -306,27 +306,37 @@ fn security_profile(spec: &PodSpec) -> Option<PodSecurityLevel> {
         .then_some(PodSecurityLevel::Baseline)
 }
 
+/// The Service port that `object` opens to the internet, when it is a public port.
+///
+/// A public port is a `LoadBalancer` Service with a [public name][public_port_of] and one port.
+#[must_use]
+pub fn opened_port(object: &KubeService) -> Option<OpenedPort> {
+    let (service, port) = public_port_of(name_of(&object.metadata))?;
+    let spec = object.spec.as_ref()?;
+    let [only] = spec.ports.as_deref()? else {
+        return None;
+    };
+    (spec.type_.as_deref() == Some("LoadBalancer")).then(|| OpenedPort {
+        service: service.to_owned(),
+        port,
+        protocol: TransportProtocol::of(only.protocol.as_deref()),
+    })
+}
+
 /// A Kubernetes Service as an endpoint, as [`project`] lists it. It reads the Service alone, so
 /// one endpoint serves every workload the Service selects.
 #[must_use]
 pub fn endpoint(object: &KubeService) -> Endpoint {
     let name = name_of(&object.metadata);
-    let type_ = object.spec.as_ref().and_then(|spec| spec.type_.clone());
-    let opens = public_port_of(name)
-        .filter(|_| type_.as_deref() == Some("LoadBalancer"))
-        .map(|(service, port)| OpenedPort {
-            service: service.to_owned(),
-            port,
-        });
     Endpoint {
         name: name.to_owned(),
-        type_,
+        type_: object.spec.as_ref().and_then(|spec| spec.type_.clone()),
         cluster_ip: object
             .spec
             .as_ref()
             .and_then(|spec| spec.cluster_ip.clone()),
         ports: ports(object),
-        opens,
+        opens: opened_port(object),
         provenance: provenance(&object.metadata),
         origin: ObjectReference::object("Service", name),
     }
@@ -879,9 +889,40 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
 mod tests {
     use k8s_openapi::api::core::v1::PodSpec;
     use serde_json::json;
-    use zeabur_model::{PodSecurityLevel, RunAs};
+    use zeabur_model::{PodSecurityLevel, RunAs, TransportProtocol};
 
-    use super::{run_as, security_profile};
+    use super::{endpoint, run_as, security_profile};
+
+    #[test]
+    fn a_public_port_opens_one_protocol_of_its_number() {
+        let opens = |name: &str, ports: serde_json::Value| {
+            let service = serde_json::from_value(json!({
+                "metadata": {"name": name},
+                "spec": {"type": "LoadBalancer", "ports": ports},
+            }))
+            .unwrap();
+            endpoint(&service)
+                .opens
+                .map(|opened| (opened.service, opened.port, opened.protocol))
+        };
+        let tcp = json!({"name": "https", "port": 443});
+        let udp = json!({"name": "https", "port": 443, "protocol": "UDP"});
+        let web = |protocol| Some(("web".to_owned(), 443, protocol));
+        assert_eq!(
+            opens("web-public-443", json!([tcp])),
+            web(TransportProtocol::Tcp)
+        );
+        assert_eq!(
+            opens("web-public-443-udp", json!([udp])),
+            web(TransportProtocol::Udp)
+        );
+        assert_eq!(
+            opens("web-public-443", json!([udp])),
+            web(TransportProtocol::Udp),
+            "the Service says what is open, not its name"
+        );
+        assert_eq!(opens("web-public-443", json!([tcp, udp])), None);
+    }
 
     #[test]
     fn a_container_user_wins_over_the_pod_and_the_groups_come_along() {

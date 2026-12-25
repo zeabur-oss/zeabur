@@ -2565,6 +2565,9 @@ export const en = {
   "plan.ownedChoice": "Delete with the service",
   "plan.ownedChoiceHint":
     "Only this service uses these objects. Zeabur selected the ones it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
+  "plan.namedDisks": "Other disks with a matching name",
+  "plan.namedDisksHint":
+    "They aren't in use here and may hold the data of an older database or store of the same name. Select a disk to delete it too.",
   "plan.ownedChoiceData": "holds data",
   "plan.alsoRestart": (count: number): string =>
     count === 1 ? "Restart it too" : "Restart them too",
@@ -2796,7 +2799,8 @@ export const en = {
   "confirm.imageUpdates": (service: string, policy: ImagePolicyKey, when?: string) =>
     `${service} will take ${imageTakeEn[policy]}, checked ${when ?? "every hour"}. Each update restarts it.`,
   "confirm.renameDomain": (from: string) => `Links to ${from} stop working.`,
-  "confirm.removeDomain": (host: string) => `Requests to ${host} no longer reach this project.`,
+  "confirm.removeDomain": (host: string, route: string) =>
+    `Requests to ${host} no longer go through the route ${route}.`,
   "confirm.rollback": (revision: number) =>
     `Changes to the image, variables, resources and other settings made after revision ${revision} are undone.`,
   "confirm.notRolledBack": "A rollback leaves config file and secret contents as they are.",
@@ -2860,11 +2864,11 @@ export const en = {
   "confirm.redirectOff": (host: string) => `Stop redirecting ${host}.`,
   "confirm.envImport": (kind: string, name: string, service: string) =>
     `${service} reads every key of ${kindInSentence(kind)} ${name} as variables. Its replicas restart.`,
-  "confirm.publicPort": (port: number, name: string) =>
+  "confirm.publicPort": (port: string, name: string) =>
     `Open port ${port} of ${name} to the internet.`,
-  "confirm.publicPortExternal": (port: number, name: string, external: number) =>
+  "confirm.publicPortExternal": (port: string, name: string, external: number) =>
     `Open port ${port} of ${name} to the internet through external port ${external}.`,
-  "confirm.publicPortOff": (port: number, name: string) =>
+  "confirm.publicPortOff": (port: string, name: string) =>
     `Close port ${port} of ${name}. Clients outside the cluster can no longer connect to it.`,
   "confirm.envImportOff": (kind: string, name: string, service: string) =>
     `${service} stops reading the keys of ${kindInSentence(kind)} ${name}. Its replicas restart.`,
@@ -3476,8 +3480,8 @@ export const en = {
   "backups.volume.openSecurity": "Open security settings",
   "backups.volume.stop": "Stop backups",
   "backups.volume.planStop": (claim: string) => `Stop backups of ${claim}`,
-  "backups.volume.stopSaid": (claim: string, secret: string) =>
-    `${claim} is no longer backed up. The backups taken stay in the bucket, and secret ${secret} keeps the password that restores them.`,
+  "backups.volume.stopSaid": (claim: string) =>
+    `${claim} is no longer backed up. The backups taken stay in the bucket, and so does the secret with the password that restores them.`,
   "backups.volume.long": "This disk can't be backed up: its name is longer than 63 characters.",
   "backups.volume.notInstalled":
     "This cluster can't back up disks yet. An administrator can install what it needs.",
@@ -3640,6 +3644,7 @@ export const en = {
   "clusterBackups.copyName": "New project name",
   "clusterBackups.problem.intoTaken": "Choose a name no project uses.",
   "clusterBackups.openCopy": "Open project",
+  "clusterBackups.openOriginal": "Open original project",
   "clusterBackups.plan.copy": (source: string) => `Restore ${source} from backup`,
   "clusterBackups.copy.into": (source: string, into: string) =>
     `The backup goes into a new project, ${into}, with its own copy of every service, volume and database. ${source} is not touched.`,
@@ -3649,41 +3654,24 @@ export const en = {
     `Auto-deploy and Git webhooks still go to ${source}.`,
   "clusterBackups.copy.sameName": (source: string) =>
     `${source} no longer exists, so the backup goes back under its own name. If it is made again before you apply, what is in it is kept and only the rest is restored.`,
+  "clusterBackups.copy.domainsStay": (source: string, into: string) =>
+    `Domains stay on ${source}, and services in ${into} may still use its addresses. After the restore, you can change domains and addresses on each service's page.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
     `Domains stay out of the restore (${routes}). Once you've checked the project, bring them back with "Bring domains back".`,
   "clusterBackups.copy.domainsLastAny":
     'Domains stay out of the restore. Once you\'ve checked the project, bring them back with "Bring domains back".',
   "clusterBackups.copy.cronJobs": (n: number) =>
     `${plural(n, "scheduled job starts", "scheduled jobs start")} paused, so nothing runs twice. Resume each on its page when the new project is ready:`,
-  "clusterBackups.copy.services": (source: string, into: string, example: string) =>
-    `Values that use these services' addresses, such as ${example}.${source}.svc, still reach ${source}. Once the restore is done, "Rewrite addresses" points them at ${into}:`,
-  "clusterBackups.copy.secrets": (source: string) =>
-    `These secrets may also hold addresses in ${source}. "Rewrite addresses" reads and changes them too:`,
   "clusterBackups.copy.unread": (reason: string) =>
     `Couldn't read what the backup holds, so it can't be listed here: ${reason}`,
-  "clusterBackups.move.action": "Move domains",
   "clusterBackups.attach.action": "Bring domains back",
   "clusterBackups.attach.title": (to: string) => `Bring domains back to ${to}`,
   "clusterBackups.attach.hosts": (hosts: string, to: string) =>
     `${hosts} come back to ${to} from the backup.`,
   "clusterBackups.attach.brief": "Certificates for these domains are requested again.",
-  "clusterBackups.attach.held": (hosts: string, project: string, to: string) =>
-    `${project} serves ${hosts} right now. Move them from ${project} to ${to} instead.`,
-  "clusterBackups.attach.move": (project: string) => `Move domains from ${project}`,
+  "clusterBackups.attach.held": (hosts: string, project: string) =>
+    `${project} serves ${hosts} right now. Remove them there first, then bring the domains back.`,
   "clusterBackups.thing.ConfigMap": (name: string) => `the rule ${name} that pauses scheduled jobs`,
-  "clusterBackups.move.title": (into: string) => `Move domains to ${into}`,
-  "clusterBackups.move.hosts": (hosts: string, from: string, to: string) =>
-    `${hosts} move from ${from} to ${to}.`,
-  "clusterBackups.move.managed": (routes: string) =>
-    `A tool manages these routes, so they stay: ${routes}.`,
-  "clusterBackups.move.brief":
-    "Each domain is unreachable for a moment while it moves, and the new project gets its certificate again.",
-  "clusterBackups.rewrite.action": "Rewrite addresses",
-  "clusterBackups.rewrite.title": (into: string) => `Rewrite addresses in ${into}`,
-  "clusterBackups.rewrite.note": (source: string, into: string) =>
-    `Values that name ${source}.svc will name ${into}.svc.`,
-  "clusterBackups.rewrite.none": (source: string) =>
-    `No variable, config file or secret in the new project names ${source}.`,
   "clusterBackups.thing.Restore": (name: string) => `restore ${name}, which starts now`,
   "clusterBackups.plan.location": "Set where backups go",
   "clusterBackups.plan.schedule": "Set the backup schedule",
@@ -3701,8 +3689,6 @@ export const en = {
   "clusterBackups.thing.Schedule": "the schedule",
   "clusterBackups.thing.Backup": (name: string) => `backup ${name}, which starts now`,
   "clusterBackups.thing.Namespace": (name: string) => `project ${name}`,
-  "clusterBackups.thing.route": (namespace: string, name: string) =>
-    `route ${name} in ${namespace}`,
   "clusterBackups.kube.keys": "Keys",
   "clusterBackups.advanced": "Advanced",
   "clusterBackups.cause.accessDenied": (name: string) => `${name} refused the keys`,
@@ -3759,6 +3745,8 @@ export const en = {
   "clusterBackups.table.searched": (n: number, total: number) =>
     `Deleted projects were looked for in the newest ${n} of ${total} backups.`,
   "clusterBackups.table.empty": "No projects yet.",
+  "clusterBackups.form.backupGone": "This backup is gone. Choose another one.",
+  "clusterBackups.form.chooseBackup": "Choose a backup",
   "clusterBackups.form.noProjects": "This backup holds no project to restore.",
   "clusterBackups.form.aProject": "a project",
   "clusterBackups.form.create": (into: string, source: string) =>
@@ -3767,8 +3755,7 @@ export const en = {
   "clusterBackups.form.copy": "Restore its services, settings and the files on its disks",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
-  "clusterBackups.form.domains":
-    "Domains stay on the old project until you have checked the new one",
+  "clusterBackups.form.domains": "Domains stay on the original project",
   "clusterBackups.form.domainsGone":
     "Domains stay off until you have checked it and bring them back",
   "clusterBackups.form.missing": (names: string) => `The data of ${names} won't come back`,
@@ -3780,15 +3767,12 @@ export const en = {
   "clusterBackups.done.title": (name: string) => `${name} is restored`,
   "clusterBackups.done.partial": "Some items weren't restored",
   "clusterBackups.done.failed": (name: string) => `Restoring ${name} failed`,
-  "clusterBackups.done.variables": (source: string) => `Variables may still point at ${source}`,
-  "clusterBackups.done.variablesBody":
-    "Rewrite the addresses so the new project uses its own services.",
   "clusterBackups.done.cron": "Scheduled jobs are paused",
   "clusterBackups.done.cronBody":
     "So two projects don't run them both. Resume them in the new project when you are ready.",
-  "clusterBackups.done.domains": (source: string) => `Domains are still on ${source}`,
-  "clusterBackups.done.domainsBody":
-    "Move them once the new project works; they are briefly unreachable while moving.",
+  "clusterBackups.done.domains": (source: string) => `Domains stay on ${source}`,
+  "clusterBackups.done.domainsBody": (into: string) =>
+    `Services in ${into} may still use its addresses. Change domains and addresses on each service's page.`,
   "clusterBackups.done.domainsGone": "Domains aren't connected yet",
   "clusterBackups.done.domainsGoneBody": "Bring them back once the project works.",
   "clusterBackups.settings.allProjects": "every project",
@@ -4321,6 +4305,10 @@ export const en = {
     `The folder packs to more than 256 MiB. Leave the largest out in .gitignore: ${largest}.`,
   "upload.problem.unpacked": (largest: string) =>
     `The files add up to more than 1 GiB. Leave the largest out in .gitignore: ${largest}.`,
+  "upload.problem.ignoreFile": (path: string) =>
+    `Couldn't read ${path}. Check that you can open it and that it's UTF-8 text, then choose the folder again.`,
+  "upload.problem.unreadable": (path: string) =>
+    `Couldn't read ${path}. Check that you can open it, then choose the folder again.`,
   "upload.problem.archiveInvalid": "Couldn't read this archive.",
   "upload.problem.archiveLink": "This archive has a link that points outside the folder.",
   "upload.problem.archivePacked": "The archive is over 256 MiB.",
@@ -5443,6 +5431,10 @@ export const en = {
     `A Service named ${p.name} already exists.`,
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
     "Reload the page: this port may already be open.",
+  "sentence.problem.summary.publicPort.otherProtocolOpen": (p: P) =>
+    `Port ${p.port} is open and has the name that this port needs.`,
+  "sentence.problem.publicPort.fix.otherProtocolOpen": (p: P) =>
+    `Close port ${p.port} first. Then open both: each gets a name of its own.`,
   "sentence.problem.summary.publicPort.nameTooLong": (p: P) =>
     `${p.name} is longer than the 63 characters a Service name can have.`,
   "sentence.problem.publicPort.fix.nameTooLong": () =>
@@ -5475,6 +5467,8 @@ export const en = {
       : "This conflicts with how things are now.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
+  "sentence.problem.summary.replaced": (p: P) =>
+    `${p.name} is another object with the same name. The one you reviewed is gone.`,
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>
@@ -6125,10 +6119,10 @@ export const en = {
   "ports.waitingNodePort": (port: number) =>
     `Port ${port} waits for an address from the load balancer. Until then, clients connect to the node addresses on a port the cluster chose. A load balancer gives port ${port}.`,
   "ports.databaseOpen": "Database open to the internet",
-  "ports.close": (port: number) => `Close port ${port}`,
+  "ports.close": (port: string) => `Close port ${port}`,
   "ports.closeShort": "Close",
-  "ports.closeTitle": (port: number, name: string) => `Close port ${port} of ${name}`,
-  "ports.openTitle": (port: number, name: string) => `Open port ${port} of ${name} to the internet`,
+  "ports.closeTitle": (port: string, name: string) => `Close port ${port} of ${name}`,
+  "ports.openTitle": (port: string, name: string) => `Open port ${port} of ${name} to the internet`,
   "ports.openTitleShort": (name: string) => `Open a port of ${name}`,
   "ports.databaseTitle": (name: string) =>
     `${name} is a database. Anyone on the internet can connect to it.`,
@@ -6198,9 +6192,9 @@ export const en = {
     `Browsers remember a permanent redirect: if you remove it later, earlier visitors of ${host} still go to the old target until they clear their cache.`,
   "warn.publicDatabase": (name: string) =>
     `${name} is a database: its own password is all that protects its data from the internet.`,
-  "warn.publicPortBlocked": (port: number, policies: string) =>
+  "warn.publicPortBlocked": (port: string, policies: string) =>
     `Port ${port} will not answer: connection rule ${policies} lets nothing from the internet in. Add an ingress rule with ipBlock 0.0.0.0/0 on port ${port} to it.`,
-  "warn.publicPort": (port: number) =>
+  "warn.publicPort": (port: string) =>
     `Port ${port} opens on the nodes' addresses. If another program on a node already uses it, the port stays closed.`,
   "warn.passwordOverHttp": (hosts: string) =>
     `${hosts} has no HTTPS, so the password crosses the network in plain text.`,
@@ -6627,6 +6621,9 @@ export const en = {
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
+  "bucketFiles.gone": (bucket: string) => `The bucket ${bucket} is gone`,
+  "bucketFiles.goneText": "Choose another bucket to see its files.",
+  "bucketFiles.choose": "Choose a bucket",
   "bucketFiles.buckets": "Buckets",
   "files.stoppedContainer": (c: string) => `Container ${c} is not running`,
   "files.replica": "Replica",
@@ -6651,6 +6648,12 @@ export const en = {
   "files.note.claim": (name: string) => `On disk ${name}, kept when the replica is replaced`,
   "files.note.configMap": (name: string) => `From config file ${name}, shared by all replicas`,
   "files.note.secret": (name: string) => `From secret ${name}, shared by all replicas`,
+  "files.gone": "This replica is gone",
+  "files.goneBody": "Choose another replica to see its files.",
+  "files.goneContainer": "This container is gone",
+  "files.goneContainerBody": "Choose another container to see its files.",
+  "files.chooseReplica": "Choose a replica",
+  "files.chooseContainer": "Choose a container",
   "files.notRunningTitle": "No replica is running",
   "files.notRunningBody":
     "Files are read through a running replica. Start one, or wait for the rollout; volumes keep their files meanwhile.",

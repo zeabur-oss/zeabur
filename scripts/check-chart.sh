@@ -442,8 +442,9 @@ expect full "$(render_all -f "$chart/ci/full-values.yaml")" '[select(.kind == "O
 hook='select(.metadata.annotations."helm.sh/hook")'
 expect components "$out" "[$hook | .kind + \"/\" + .metadata.name] | sort | join(\",\")" \
   "Job/zeabur-identity-setup,Role/zeabur-identity-setup,RoleBinding/zeabur-identity-setup,ServiceAccount/zeabur-identity-setup"
-expect components "$out" "[select(.metadata.name == \"zeabur-components\") | .metadata.annotations.\"argocd.argoproj.io/hook-delete-policy\"] | unique | join(\",\")" \
-  BeforeHookCreation,HookSucceeded
+# In Argo CD the binding also goes when the Job failed; the Job stays, for its log.
+expect components "$out" "[select(.metadata.name == \"zeabur-components\") | .kind + \" \" + .metadata.annotations.\"argocd.argoproj.io/hook-delete-policy\"] | sort | join(\";\")" \
+  "ClusterRoleBinding BeforeHookCreation,HookSucceeded,HookFailed;Job BeforeHookCreation,HookSucceeded;ServiceAccount BeforeHookCreation,HookSucceeded"
 expect components "$out" 'select(.kind == "ClusterRoleBinding" and .metadata.name == "zeabur-components") | .roleRef.name' cluster-admin
 expect components "$(render_all -f "$chart/ci/full-values.yaml")" \
   'select(.kind == "Job" and .metadata.name == "zeabur-components") | .spec.template.spec | [(.initContainers[], .containers[]) | .args | join(" ")] | join(",")' \

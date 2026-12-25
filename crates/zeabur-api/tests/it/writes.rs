@@ -178,9 +178,11 @@ mod tests {
         let WriteBody::JsonPatch(operations) = &writes[0].body else {
             panic!("an env change is a JSON Patch");
         };
-        assert_eq!(operations, &object["write"]["operations"]);
+        let (uid, reviewed) = operations.as_array().unwrap().split_first().unwrap();
+        assert_eq!(uid["value"], object["write"]["uid"]);
+        assert_eq!(json!(reviewed), object["write"]["operations"]);
         assert_eq!(
-            operations[0],
+            reviewed[0],
             json!({"op": "test", "path": "/metadata/resourceVersion", "value": "41"})
         );
     }
@@ -283,14 +285,13 @@ mod tests {
         let created: Vec<&Value> = writes
             .iter()
             .map(|w| {
-                // The page server is a template, so its objects are applied as `zeabur-catalog`.
-                let WriteBody::ApplyAs {
+                // The page server is a template, so `zeabur-catalog` creates its objects.
+                let WriteBody::CreateAs {
                     field_manager: "zeabur-catalog",
                     object,
-                    force: false,
                 } = &w.body
                 else {
-                    panic!("not an apply: {:?}", w.body);
+                    panic!("not a creation: {:?}", w.body);
                 };
                 object
             })
@@ -934,15 +935,16 @@ mod tests {
         let planned = plan(
             &app,
             &json!({"changes": [{"op": "publicPort",
-                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080}]}),
+                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080,
+                "protocol": "TCP"}]}),
         )
         .await;
         assert_eq!(
             planned["warnings"],
             json!([
-                {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 8080, "health": "warn"},
+                {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 8080, "protocol": "TCP", "health": "warn"},
                 {"type": "publicPortBlocked", "workload": {"kind": "Deployment", "name": "web"},
-                    "port": 8080, "policies": ["web-isolate"]}
+                    "port": 8080, "protocol": "TCP", "policies": ["web-isolate"]}
             ]),
             "{planned}"
         );
@@ -981,7 +983,8 @@ mod tests {
             app.clone(),
             "/api/v1/projects/shop/plan",
             &json!({"changes": [{"op": "publicPort",
-                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080}]}),
+                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080,
+                "protocol": "TCP"}]}),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
@@ -1140,6 +1143,22 @@ mod tests {
                 .unwrap(),
             );
             let objects = s.objects.get_mut("shop").unwrap();
+            objects.stateful_sets.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "mongo-rs0", "namespace": "shop", "uid": "u-mongo-rs0",
+                        "ownerReferences": [{"apiVersion": "psmdb.percona.com/v1",
+                            "kind": "PerconaServerMongoDB", "name": "mongo", "uid": "u-mongo",
+                            "controller": true}]},
+                    "spec": {"replicas": 2, "serviceName": "mongo-rs0",
+                        "selector": {"matchLabels": {"app": "mongo-rs0"}},
+                        "template": {"metadata": {"labels": {"app": "mongo-rs0"}},
+                            "spec": {"containers": [{"name": "mongod", "image": "mongod:8"}]}},
+                        "volumeClaimTemplates": [{"metadata": {"name": "mongod-data"},
+                            "spec": {"accessModes": ["ReadWriteOnce"],
+                                "resources": {"requests": {"storage": "1Gi"}}}}]}
+                }))
+                .unwrap(),
+            );
             for (i, name) in [
                 "mongod-data-mongo-rs0-0",
                 "mongod-data-mongo-rs0-1",
@@ -1241,6 +1260,38 @@ mod tests {
         );
     }
 
+    /// A claim of a third member, from before the MongoDB had two, stays and is offered.
+    #[tokio::test]
+    async fn a_claim_no_member_of_the_mongodb_uses_goes_only_when_chosen() {
+        let cluster = cluster();
+        with_mongodb(&cluster, &json!([]));
+        cluster.update(|s| {
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            let mut older = claims[0].clone();
+            older.metadata.name = Some("mongod-data-mongo-rs0-2".to_owned());
+            older.metadata.uid = Some("u-older".to_owned());
+            claims.push(older);
+        });
+        let app = app(&cluster);
+        let mut request = delete(&mongodbs(), "mongo", None);
+        request["changes"][0]["owned"] = json!(true);
+        let older = json!({"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-2"});
+        let goes = |planned: &Value| {
+            let mut objects = planned["objects"].as_array().unwrap().iter();
+            objects.any(|o| o["target"]["name"] == older["name"])
+        };
+        let planned = plan(&app, &request).await;
+        assert!(!goes(&planned), "{planned}");
+        let stays = json!({"type": "stays", "object": older, "reason": "notSelected"});
+        assert!(
+            planned["warnings"].as_array().unwrap().contains(&stays),
+            "{planned}"
+        );
+        request["changes"][0]["with"] = json!([older]);
+        let planned = plan(&app, &request).await;
+        assert!(goes(&planned), "{planned}");
+    }
+
     /// Given a MongoDB with the finalizer, when it is deleted, then the plan deletes only the
     /// MongoDB and says its data claims go with it: the operator deletes them.
     #[tokio::test]
@@ -1255,6 +1306,7 @@ mod tests {
             json!([{"type": "deletesDependents",
                 "target": {"kind": "PerconaServerMongoDB", "name": "mongo"},
                 "dependents": [
+                    {"kind": "StatefulSet", "name": "mongo-rs0"},
                     {"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-0"},
                     {"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-1"}]}])
         );

@@ -94,10 +94,11 @@ export function usePlanner(
     onApplied,
     hooks,
   })
-  /** True when the ask waits in the draft instead of opening the dialog. */
-  const plan = (ask: PlanAsk): boolean => {
+  /** True when the ask waits in the draft instead of opening the dialog. `follows` is for what the
+   * page knows only as it asks: `onApplied` and `hooks` do not see a state set in the same step. */
+  const plan = (ask: PlanAsk, follows?: After): boolean => {
     if (!direct && draft?.stage(ask)) return true
-    show(ask)
+    show(ask, undefined, follows)
     return false
   }
   const dialog = open ? (

@@ -22,7 +22,11 @@ const withNamespaceChange = (page: Page) =>
       namespace: "",
       name: plan.namespace,
     }
-    const namespace = { ...first, target, write: { type: "patch" as const, operations: [] } }
+    const namespace = {
+      ...first,
+      target,
+      write: { type: "patch" as const, uid: "uid", operations: [] },
+    }
     return { ...plan, writes: [namespace, ...plan.writes] }
   })
 

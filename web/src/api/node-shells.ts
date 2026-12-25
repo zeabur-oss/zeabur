@@ -15,7 +15,6 @@ export const nodeShellsQuery = queryOptions({
   queryFn: async ({ signal }) => await zeabur.getNodeShells({ signal }),
   refetchInterval: (query) =>
     query.state.data?.shells.some((shell) => shell.phase === "starting") ? 1500 : 15_000,
-  refetchIntervalInBackground: false,
   retry: false,
 })
 

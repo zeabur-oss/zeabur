@@ -14,8 +14,10 @@
 //!   Service that stays. An object with an `ownerReference` is not offered: what leads to the
 //!   workload goes with it through the garbage collector, and the deletion lists it already; what
 //!   another object or controller owns (a database's Secrets) stays, as do the objects Helm, Argo
-//!   CD or Flux manage. A Zeabur Builder `Build` and its Git credentials are deleted by their own
-//!   changes.
+//!   CD or Flux manage.
+//! - **Builds.** A Zeabur Builder `Build` is the service's when Zeabur labelled it for the service
+//!   or when the service runs its newest image, by repository and by digest or tag. An image of the
+//!   same repository alone does not count. Its Git credentials go with it.
 //! - **The person chooses.** An offered object Zeabur made is chosen by default: one labelled
 //!   `zeabur.com/service: <service>`, which "Deploy an image", "Deploy from Git", "Add domain" and
 //!   Zeabur's other writes for a service put on what they create, or one a template's install
@@ -67,6 +69,32 @@ pub struct Owned {
 }
 
 impl Owned {
+    /// Offers the object of `meta`, chosen by default when Zeabur `made` it, or says why it
+    /// stays: `users` use it, or a tool or another object manages it.
+    pub(crate) fn offer(
+        &mut self,
+        resource: ResourceRef,
+        meta: &ObjectMeta,
+        name: &str,
+        made: bool,
+        users: Vec<WorkloadRef>,
+    ) {
+        let kind = kind_of(&resource);
+        let at = Stay::new(kind, name);
+        if !users.is_empty() {
+            self.stays.push(at.shared(users, Vec::new()));
+        } else if let Some(tool) = detect_tool(meta) {
+            self.stays.push(at.managed(tool));
+        } else if let Some(owner) = controller_of(meta) {
+            self.stays.push(at.controlled(&owner.kind, &owner.name));
+        } else {
+            if made {
+                self.made.insert(ObjectName::of(kind, name));
+            }
+            self.offered.push((resource, name.to_owned()));
+        }
+    }
+
     /// The offered objects `with` chooses, and what stays: a [`KeptReason::NotSelected`]
     /// warning for each other offered object, a [`KeptReason::UsedByRoute`] warning for a chosen
     /// certificate Secret of an Ingress that is not chosen, then [`Owned::stays`] but an object a
@@ -149,6 +177,7 @@ pub(crate) fn kind_of(resource: &ResourceRef) -> &'static str {
         "configmaps" => "ConfigMap",
         "secrets" => "Secret",
         "networkpolicies" => "NetworkPolicy",
+        "builds" => "Build",
         _ => "PersistentVolumeClaim",
     }
 }
@@ -199,10 +228,28 @@ struct Use {
     pods: BTreeSet<String>,
 }
 
+/// Whether the object of `meta` was made for one owner: an owner reference names the `uid` of the
+/// owner, or the object has the `label` that Zeabur writes on what it makes for that owner.
+///
+/// Every deletion that the person did not name asks this. A name alone does not count, because
+/// another object can have it.
+#[must_use]
+pub fn made_for(meta: &ObjectMeta, uid: Option<&str>, label: Option<(&str, &str)>) -> bool {
+    let owned = uid.is_some_and(|uid| {
+        zeabur_graph::OwnerGraph::references(meta)
+            .iter()
+            .any(|o| o.uid == uid)
+    });
+    owned
+        || label.is_some_and(|(key, value)| {
+            zeabur_model::adapters::label(meta.labels.as_ref(), key) == Some(value)
+        })
+}
+
 /// Whether Zeabur made the object of `meta` for service `name`, or a template's install made it.
 fn labelled(meta: &ObjectMeta, name: &str) -> bool {
-    let labels = meta.labels.as_ref();
-    label(labels, LABEL_SERVICE) == Some(name) || label(labels, TEMPLATE_LABEL).is_some()
+    made_for(meta, None, Some((LABEL_SERVICE, name)))
+        || label(meta.labels.as_ref(), TEMPLATE_LABEL).is_some()
 }
 
 /// The objects `snapshot` (and `http_routes`) offers to delete with `workload`.
@@ -457,9 +504,9 @@ pub fn owned(
 }
 
 /// A [`Warning::Stays`] of one object.
-struct Stay(ObjectName);
+pub(crate) struct Stay(ObjectName);
 impl Stay {
-    fn new(kind: &str, name: &str) -> Self {
+    pub(crate) fn new(kind: &str, name: &str) -> Self {
         Self(ObjectName {
             kind: kind.to_owned(),
             name: name.to_owned(),
@@ -484,12 +531,12 @@ impl Stay {
         }
     }
 
-    fn because(self, reason: KeptReason) -> Warning {
+    pub(crate) fn because(self, reason: KeptReason) -> Warning {
         self.warning(reason, Vec::new(), None, None)
     }
 
     /// Stays as `shared`: `workloads` and `pods`, pods of no workload in the snapshot, use it.
-    fn shared(self, workloads: Vec<WorkloadRef>, pods: Vec<String>) -> Warning {
+    pub(crate) fn shared(self, workloads: Vec<WorkloadRef>, pods: Vec<String>) -> Warning {
         let mut warning = self.warning(KeptReason::Shared, workloads, None, None);
         if let Warning::Stays { pods: at, .. } = &mut warning {
             *at = pods;
@@ -498,7 +545,7 @@ impl Stay {
     }
 
     /// Stays as `usedByRoute`: Ingress `route`, which stays, serves it.
-    fn used_by_route(self, route: &str) -> Warning {
+    pub(crate) fn used_by_route(self, route: &str) -> Warning {
         let route = ObjectName::of("Ingress", route);
         self.warning(KeptReason::UsedByRoute, Vec::new(), Some(route), None)
     }

@@ -1,19 +1,22 @@
 //! A CronJob's runs: the Jobs it controls, newest first, with their pods for the logs.
 //!
-//! The Jobs come from the project read the document already makes, so the list costs no other
-//! request. The CronJob's history limits keep it short; the newest 50 are sent.
+//! The page asks again while a run goes on, so this reads three lists and not the whole project.
+//! The CronJob's history limits keep the answer short; the newest 50 are sent.
 
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_core::problem::Kind;
 use zeabur_graph::controller_of;
+use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
+use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
 use zeabur_model::{Health, WorkloadKind};
 
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, list_of, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::not_found;
@@ -94,18 +97,27 @@ pub(crate) async fn runs(
     if WorkloadKind::parse(&kind) != Some(WorkloadKind::CronJob) {
         return Err(not_found(&project, &kind, &name));
     }
-    let read = crate::projects::read(cluster.as_ref(), &project, (state.clock)()).await?;
-    let Some(cron_job) = read
-        .snapshot
-        .cron_jobs
+    let namespace = Some(project.as_str());
+    let (cron_jobs, jobs, pods) = futures_util::join!(
+        cluster.list::<CronJob>(namespace),
+        cluster.list::<Job>(namespace),
+        cluster.list::<Pod>(namespace),
+    );
+    let what = format!("project {project}");
+    let cron_jobs = cron_jobs.map_err(|e| read_problem(e, &what, list_of::<CronJob>(namespace)))?;
+    let jobs = jobs.map_err(|e| read_problem(e, &what, list_of::<Job>(namespace)))?;
+    // Without the right to list pods a run has no logs to open; the rest still tells how it stands.
+    let pods = match pods.map_err(|e| read_problem(e, &what, list_of::<Pod>(namespace))) {
+        Err(error) if error.0.kind == Kind::Forbidden => Vec::new(),
+        pods => pods?,
+    };
+    let Some(cron_job) = cron_jobs
         .iter()
         .find(|c| c.metadata.name.as_deref() == Some(name.as_str()))
     else {
         return Err(not_found(&project, "CronJob", &name));
     };
-    let mut jobs: Vec<&Job> = read
-        .snapshot
-        .jobs
+    let mut jobs: Vec<&Job> = jobs
         .iter()
         .filter(|j| controlled_by(&j.metadata, "CronJob", &name))
         .collect();
@@ -117,7 +129,7 @@ pub(crate) async fn runs(
     let runs = jobs
         .into_iter()
         .take(LIMIT)
-        .map(|job| run(job, &read.snapshot.pods))
+        .map(|job| run(job, &pods))
         .collect();
     Ok(Json(TaskRuns {
         id: format!("projects/{project}/services/cronjob/{name}/runs"),
@@ -140,7 +152,7 @@ fn next_at(cron_job: &CronJob, now: Timestamp) -> Option<Timestamp> {
     cron::next(&spec.schedule, &zone, now)
 }
 
-fn run(job: &Job, pods: &[zeabur_kube::k8s_openapi::api::core::v1::Pod]) -> TaskRun {
+fn run(job: &Job, pods: &[Pod]) -> TaskRun {
     let status = job.status.as_ref();
     let condition = |kind: &str| {
         status

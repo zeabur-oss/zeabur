@@ -226,9 +226,24 @@ export type AffectedNode = {
 }
 
 /**
+ * A service's health, from worst to best: what a status dot shows.
+ */
+export type Health = (typeof Health)[keyof typeof Health]
+
+export const Health = {
+  fail: "fail",
+  warn: "warn",
+  progress: "progress",
+  ok: "ok",
+  idle: "idle",
+} as const
+
+/**
  * A service a problem reaches.
  */
 export type AffectedService = {
+  /** Its health. One that is `ok` or `idle` had the problem and runs again. */
+  health: Health
   /** Its id, `projects/<project>/services/<kind>/<name>`. */
   id: string
   /** The workload's kind. */
@@ -282,19 +297,6 @@ export type AgentCredential =
       name: string
       type: "serviceAccount"
     }
-
-/**
- * A service's health, from worst to best: what a status dot shows.
- */
-export type Health = (typeof Health)[keyof typeof Health]
-
-export const Health = {
-  fail: "fail",
-  warn: "warn",
-  progress: "progress",
-  ok: "ok",
-  idle: "idle",
-} as const
 
 /**
  * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
@@ -1003,6 +1005,17 @@ export type EnvImportChange = {
 }
 
 /**
+ * The transport protocol of a port. A Service can have the same port number once for each.
+ */
+export type TransportProtocol = (typeof TransportProtocol)[keyof typeof TransportProtocol]
+
+export const TransportProtocol = {
+  TCP: "TCP",
+  UDP: "UDP",
+  SCTP: "SCTP",
+} as const
+
+/**
  * A [`Change::PublicPort`].
  */
 export type PublicPortChange = {
@@ -1016,6 +1029,8 @@ export type PublicPortChange = {
   external?: number | null
   /** The Service port. */
   port: number
+  /** The protocol of that port: a Service can have the same number on more than one. */
+  protocol: TransportProtocol
   /** Close the port instead: delete the `LoadBalancer` Service that opened it. */
   remove?: boolean
   /** The workload's Service that has the port. */
@@ -2260,7 +2275,8 @@ export type Change =
        * With `owned`, for a workload: the objects to delete with it, from those the plan
        * offers. When left out, the offered objects Zeabur made for the service, but a
        * PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-       * plan names it.
+       * plan names it. For a MongoDB or an object store: the claims to delete with it, from
+       * those that only have the name of one of its data claims.
        * @nullable
        */
       with?: ObjectName[] | null
@@ -2531,6 +2547,8 @@ export type PlannedWrite =
       /** The operations. */
       operations: { [key: string]: unknown }[]
       type: "patch"
+      /** The `metadata.uid` of the object as read; the apply tests it first. */
+      uid: string
     }
   | {
       /**
@@ -2539,6 +2557,12 @@ export type PlannedWrite =
        */
       body: { [key: string]: unknown }
       type: "mergePatch"
+      /**
+       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
+       * makes the object.
+       * @nullable
+       */
+      uid?: string | null
     }
   | {
       /**
@@ -2562,6 +2586,12 @@ export type PlannedWrite =
       /** The fields this write takes over from other managers, as a conflict names them. */
       take?: string[]
       type: "apply"
+      /**
+       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
+       * makes the object.
+       * @nullable
+       */
+      uid?: string | null
     }
   | {
       /** The operations. */
@@ -3126,6 +3156,12 @@ export type BackupSchedule = {
    */
   note?: string | null
   object?: ObjectReference | null
+  /**
+   * The one volume it backs up, when it was made for that volume alone: stopping it stops the
+   * backups of no other.
+   * @nullable
+   */
+  onlyVolume?: string | null
   /** The schedule is paused or suspended. */
   paused: boolean
   /** The provider (module id). */
@@ -3328,20 +3364,11 @@ export type BackupsPlanRequest =
       op: "restore"
     }
   | {
-      /** The project the routes leave. */
-      from: string
-      op: "moveDomains"
-      /** The project they move to. */
-      to: string
-    }
-  | {
       /** The backup. */
       backup: string
-      /** The namespace in the backup. */
+      /** The project, in the backup and in the cluster. */
       namespace: string
       op: "attachDomains"
-      /** The project the routes go to. */
-      to: string
     }
 
 /**
@@ -3400,10 +3427,6 @@ export type VeleroBackupInventory = {
   cronJobs: string[]
   /** The routes, `Kind/name`. */
   routes: string[]
-  /** The Secrets. */
-  secrets: string[]
-  /** The Services, whose in-cluster addresses name the namespace. */
-  services: string[]
 }
 
 /**
@@ -3450,10 +3473,8 @@ export type BackupsPlan = {
    * any, the plan writes nothing and apply refuses it.
    */
   held?: HeldDomain[]
-  /** The hostnames a `moveDomains` or `attachDomains` plan moves or brings back. */
+  /** The hostnames an `attachDomains` plan brings back. */
   hosts?: string[]
-  /** The routes a `moveDomains` plan leaves, because a tool manages them. */
-  managed?: string[]
   /**
    * The restore a `restore` or `attachDomains` plan creates; absent while `held` is not
    * empty.
@@ -5549,7 +5570,7 @@ export type PlanWarning =
   | {
       /** The objects, in the order they are deleted. */
       objects: ObjectName[]
-      /** The deleted workload. */
+      /** The deleted workload, database or object store. */
       target: ObjectName
       type: "deletesOwned"
     }
@@ -5677,6 +5698,8 @@ export type PlanWarning =
       health: Health
       /** The port on the internet. */
       port: number
+      /** Its protocol. */
+      protocol: TransportProtocol
       type: "publicPort"
       /** The workload. */
       workload: WorkloadRef
@@ -5686,6 +5709,8 @@ export type PlanWarning =
       policies: string[]
       /** The port. */
       port: number
+      /** Its protocol. */
+      protocol: TransportProtocol
       type: "publicPortBlocked"
       /** The workload. */
       workload: WorkloadRef
@@ -8563,7 +8588,7 @@ export const DiagnosisKind = {
 } as const
 
 /**
- * The port a container should use instead: the lowest its image declares.
+ * The port a container should use instead: the only one its image declares.
  */
 export type PortFix = {
   /** The container. */
@@ -8971,6 +8996,8 @@ export type DrainPreview = {
 export type OpenedPort = {
   /** Its port. */
   port: number
+  /** The protocol of that port. */
+  protocol: TransportProtocol
   /** The Service. */
   service: string
 }
@@ -9046,6 +9073,8 @@ export type Port = {
    * @nullable
    */
   targetPort?: string | null
+  /** The transport protocol: the Service port's own `protocol`. */
+  transport: TransportProtocol
 }
 
 /**
@@ -14037,6 +14066,22 @@ export type PublicAddresses = {
   apiServer?: string | null
   /** The DNS records a domain should have, in order; empty: made from the Ingresses' status. */
   records?: DnsRecord[]
+}
+
+/**
+ * The addresses to change; the ones left out stay as they are.
+ */
+export type PublicAddressesChange = {
+  /**
+   * kube-apiserver's `https` URL; empty: not known.
+   * @nullable
+   */
+  apiServer?: string | null
+  /**
+   * The DNS records a domain should have, in order; empty: made from the Ingresses' status.
+   * @nullable
+   */
+  records?: DnsRecord[] | null
 }
 
 /**
@@ -20646,9 +20691,9 @@ export const getPlanStopVolumeBackupsUrl = (project: ProjectName, claim: string)
 }
 
 /**
- * @summary The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-`Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-backups taken. Nothing is written.
+ * @summary The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
+that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
+uses it. The Secret stays: its password restores the backups taken. Nothing is written.
  */
 export const planStopVolumeBackups = async (
   project: ProjectName,
@@ -20870,18 +20915,18 @@ export const getSetPublicAddressesUrl = () => {
 }
 
 /**
- * @summary Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-records and no address go back to the records the Ingresses' status gives. Writes the settings
+ * @summary Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+out stays. No records go back to those the Ingresses' status gives. Writes the settings
 ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
 Zeabur's namespace.
  */
 export const setPublicAddresses = async (
-  publicAddresses: PublicAddresses,
+  publicAddressesChange: PublicAddressesChange,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<PublicAddressesSetting> => {
   return zeaburFetch<PublicAddressesSetting>(getSetPublicAddressesUrl(), {
     ...options,
-    ...jsonRequestOptions("PUT", publicAddresses, options?.headers),
+    ...jsonRequestOptions("PATCH", publicAddressesChange, options?.headers),
   })
 }
 

@@ -42,6 +42,8 @@ import {
 const page = getRouteApi("/projects/$project/services/$kind/$name")
 
 interface Props {
+  /** Whether the page is the open one: only then the domain is followed. */
+  shown: boolean
   project: string
   service: Service
   network: Network
@@ -55,7 +57,7 @@ export function DomainPage(props: Props) {
   const { project, service, network, entry, staged, suffixes } = props
   const t = useT()
   const planner = usePlanner(project)
-  const state = useDomainStates(project, service, [entry], true).of(entry)
+  const state = useDomainStates(project, service, [entry], props.shown).of(entry)
   const [range, setRange] = useState<UptimeRange>("7d")
   const owner = routesOf(network, service).find((r) => r.name === entry.ingress)
   const { host } = entry

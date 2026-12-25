@@ -73,7 +73,7 @@ mod tests {
             ("v1", "namespaces")
         );
         assert!(!object.target.namespaced());
-        let Write::Patch { operations } = &object.write else {
+        let Write::Patch { operations, .. } = &object.write else {
             panic!("a Namespace is patched");
         };
         assert_eq!(
@@ -690,7 +690,7 @@ mod tests {
             let [object] = plan.objects.as_slice() else {
                 panic!("one object is written");
             };
-            let Write::Patch { operations } = &object.write else {
+            let Write::Patch { operations, .. } = &object.write else {
                 panic!("the object is patched");
             };
             apply_patch(stored, operations).unwrap()

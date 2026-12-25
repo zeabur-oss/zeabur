@@ -4,6 +4,7 @@ import {
   swapToVolume,
   backupUser,
   newVolumeTarget,
+  ownSchedule,
   scheduleOf,
   volumeBackupForm,
   volumeTargetProblems,
@@ -58,13 +59,24 @@ describe("volume backups", () => {
       targets: [{ kind: "volume", name: "uploads" }],
     })
     const own = backupSchedule({
-      name: "shop/uploads-backup",
+      name: "shop/nightly",
       provider: "k8up",
       targets: [{ kind: "volume", name: "uploads" }],
+      onlyVolume: "uploads",
     })
     expect(scheduleOf({ schedules: [shared, own] }, "uploads")).toBe(own)
     expect(scheduleOf({ schedules: [shared] }, "uploads")).toBe(shared)
     expect(scheduleOf({ schedules: [shared, own] }, "cache")).toBeUndefined()
+  })
+
+  test("only a schedule that backs up nothing else can be stopped from the disk", () => {
+    const every = backupSchedule({
+      name: "shop/uploads-backup",
+      provider: "k8up",
+      targets: [{ kind: "volume", name: "uploads" }],
+    })
+    expect(ownSchedule(every, "uploads")).toBe(false)
+    expect(ownSchedule({ ...every, onlyVolume: "uploads" }, "uploads")).toBe(true)
   })
 })
 

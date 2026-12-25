@@ -30,10 +30,9 @@
 //!     the copy runs no scheduled job twice [velero-modifiers];
 //!   - when the namespace no longer exists, under its own name.
 //!
-//!   Both leave out Ingresses and HTTPRoutes ([`HELD_BACK`]), so no restore claims a hostname
-//!   before the person checks the project. The domains come back in a last step: a second
-//!   `Restore` of only the routes ([`domains_restore`]), or a move from the project that serves
-//!   them ([`moved_route`]).
+//!   Both leave out Ingresses and HTTPRoutes ([`HELD_BACK`]), so no restore claims a hostname. A
+//!   copy gets none of the original's. A project back under its own name gets them in a last step,
+//!   once the person has checked it: a second `Restore` of only the routes ([`domains_restore`]).
 //! - A download: a `DownloadRequest` for a backup's contents or its list of objects
 //!   [velero-download]. Velero answers with a signed URL to the location.
 //!
@@ -1394,17 +1393,11 @@ pub fn owned_by(name: &str, uid: &str) -> Value {
     }]}})
 }
 
-/// A restore of only the routes of `source` from `backup` into the namespace `into`, which may
-/// be `source` itself [velero-restore]. Velero skips a route of the same name that is there.
+/// A restore of only the routes of `source` from `backup`, under its own name [velero-restore].
+/// Velero skips a route of the same name that is there.
 #[must_use]
-pub fn domains_restore(
-    namespace: &str,
-    name: &str,
-    backup: &str,
-    source: &str,
-    into: &str,
-) -> Restore {
-    let mut spec = restore_spec(backup, source, into);
+pub fn domains_restore(namespace: &str, name: &str, backup: &str, source: &str) -> Restore {
+    let mut spec = restore_spec(backup, source, source);
     spec.included_resources = Some(kinds(&ROUTES));
     Restore {
         metadata: meta(namespace, name),
@@ -1418,10 +1411,6 @@ pub fn domains_restore(
 #[serde(rename_all = "camelCase")]
 #[schema(as = VeleroBackupInventory)]
 pub struct Inventory {
-    /// The Services, whose in-cluster addresses name the namespace.
-    pub services: Vec<String>,
-    /// The Secrets.
-    pub secrets: Vec<String>,
     /// The CronJobs.
     pub cron_jobs: Vec<String>,
     /// The routes, `Kind/name`.
@@ -1448,12 +1437,6 @@ pub fn inventory(list: &BTreeMap<String, Vec<String>>, namespace: &str) -> Inven
             .filter(|(ns, _)| *ns == namespace)
             .map(|(_, name)| name);
         match (group, kind) {
-            ("", "Service") => out.services.extend(names.map(str::to_owned)),
-            ("", "Secret") => out.secrets.extend(
-                names
-                    .filter(|n| !n.starts_with("sh.helm.release.v1."))
-                    .map(str::to_owned),
-            ),
             ("batch", "CronJob") => out.cron_jobs.extend(names.map(str::to_owned)),
             ("networking.k8s.io", "Ingress") | ("gateway.networking.k8s.io", "HTTPRoute") => {
                 out.routes.extend(names.map(|n| format!("{kind}/{n}")));
@@ -1461,12 +1444,7 @@ pub fn inventory(list: &BTreeMap<String, Vec<String>>, namespace: &str) -> Inven
             _ => {}
         }
     }
-    for list in [
-        &mut out.services,
-        &mut out.secrets,
-        &mut out.cron_jobs,
-        &mut out.routes,
-    ] {
+    for list in [&mut out.cron_jobs, &mut out.routes] {
         list.sort();
         list.dedup();
     }
@@ -1480,16 +1458,6 @@ pub enum Route {
     Ingress(Ingress),
     /// A `gateway.networking.k8s.io/v1` `HTTPRoute`.
     HttpRoute(HttpRoute),
-}
-
-impl Serialize for Route {
-    /// The object as the cluster takes it: an `HTTPRoute` as read, with every field it has.
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Ingress(ingress) => ingress.serialize(serializer),
-            Self::HttpRoute(route) => route.serialize(serializer),
-        }
-    }
 }
 
 /// Edge: the cluster port answers a route of either kind as a [`DynamicObject`].
@@ -1560,34 +1528,6 @@ impl Route {
         out.sort();
         out.dedup();
         out
-    }
-}
-
-/// The copy of `route`, an object of one of the [`ROUTES`] kinds, that `into` gets when its
-/// hostnames move there: the same spec, labels and annotations, without its status and what the
-/// server or `kubectl` set.
-#[must_use]
-pub fn moved_route(route: &Route, into: &str) -> Route {
-    let source = route.metadata();
-    let annotations = source.annotations.clone().and_then(|mut annotations| {
-        annotations.remove("kubectl.kubernetes.io/last-applied-configuration");
-        (!annotations.is_empty()).then_some(annotations)
-    });
-    let metadata = ObjectMeta {
-        name: source.name.clone(),
-        namespace: Some(into.to_owned()),
-        labels: source.labels.clone(),
-        annotations,
-        ..ObjectMeta::default()
-    };
-    match route {
-        Route::Ingress(ingress) => Route::Ingress(Ingress {
-            metadata,
-            spec: ingress.spec.clone(),
-            status: None,
-        }),
-        // The spec is copied as read, so a field outside the standard channel moves too.
-        Route::HttpRoute(route) => Route::HttpRoute(route.with_metadata(metadata)),
     }
 }
 
@@ -2195,28 +2135,14 @@ mod tests {
 
     #[test]
     fn domains_come_back_as_a_restore_of_only_the_routes() {
-        let back = json_of(domains_restore(
-            "velero",
-            "zeabur-1-3",
-            "zeabur-1",
-            "shop",
-            "shop-2",
-        ));
+        let back = json_of(domains_restore("velero", "zeabur-1-3", "zeabur-1", "shop"));
         assert_eq!(
             back["spec"],
             json!({"backupName": "zeabur-1", "includedNamespaces": ["shop"],
-                   "namespaceMapping": {"shop": "shop-2"}, "includedResources": ROUTES})
+                   "includedResources": ROUTES})
         );
         let view = restore(&object(back));
         assert_eq!(view.resources, ROUTES);
-        let home = json_of(domains_restore(
-            "velero",
-            "zeabur-1-3",
-            "zeabur-1",
-            "shop",
-            "shop",
-        ));
-        assert_eq!(home["spec"].get("namespaceMapping"), None);
     }
 
     #[test]
@@ -2234,8 +2160,6 @@ mod tests {
         assert_eq!(
             inventory(&list, "shop"),
             Inventory {
-                services: vec!["api".to_owned(), "postgres".to_owned()],
-                secrets: vec!["db-app".to_owned()],
                 cron_jobs: vec!["nightly".to_owned()],
                 routes: vec!["Ingress/web".to_owned()],
             }
@@ -2243,28 +2167,12 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_route_keeps_its_spec_and_hosts_and_drops_what_the_server_set() {
-        let ingress = json!({
+    fn a_route_names_its_hosts() {
+        let ingress: Route = typed(json!({
             "apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
-            "metadata": {"name": "web", "namespace": "shop", "uid": "u", "resourceVersion": "9",
-                         "labels": {"app": "web"},
-                         "annotations": {"cert-manager.io/cluster-issuer": "le",
-                                         "kubectl.kubernetes.io/last-applied-configuration": "{}"},
-                         "managedFields": []},
-            "spec": {"rules": [{"host": "shop.example.com"}, {"host": "www.example.com"}]},
-            "status": {"loadBalancer": {}}
-        });
-        let ingress: Route = typed(ingress);
-        let moved = json_of(moved_route(&ingress, "shop-2"));
-        assert_eq!(
-            moved,
-            json!({
-                "apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
-                "metadata": {"name": "web", "namespace": "shop-2", "labels": {"app": "web"},
-                             "annotations": {"cert-manager.io/cluster-issuer": "le"}},
-                "spec": {"rules": [{"host": "shop.example.com"}, {"host": "www.example.com"}]}
-            })
-        );
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"rules": [{"host": "shop.example.com"}, {"host": "www.example.com"}]}
+        }));
         assert_eq!(ingress.hosts(), ["shop.example.com", "www.example.com"]);
         let route: Route = typed(json!({
             "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
@@ -2276,26 +2184,6 @@ mod tests {
             "apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"}
         }));
         assert!(other.is_err());
-    }
-
-    #[test]
-    fn a_moved_http_route_keeps_its_spec_and_names_its_kind() {
-        let route: Route = typed(json!({
-            "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
-            "metadata": {"name": "web", "namespace": "shop", "uid": "u"},
-            "spec": {"hostnames": ["shop.example.com"],
-                     "rules": [{"backendRefs": [{"name": "web", "port": 80}]}]},
-            "status": {"parents": []}
-        }));
-        let moved = json_of(moved_route(&route, "shop-2"));
-        assert_eq!(moved["spec"], json_of(&route)["spec"]);
-        assert_eq!(moved["kind"], "HTTPRoute");
-        assert_eq!(moved["apiVersion"], "gateway.networking.k8s.io/v1");
-        assert_eq!(
-            moved["metadata"],
-            json!({"name": "web", "namespace": "shop-2"})
-        );
-        assert_eq!(moved.get("status"), None);
     }
 
     #[test]

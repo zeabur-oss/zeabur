@@ -136,6 +136,27 @@ mod tests {
         assert_eq!(done["written"], json!(["ConfigMap/r2", "Secret/r2"]));
     }
 
+    /// The name of a destination can belong to a Secret that is not its own.
+    #[tokio::test]
+    async fn a_secret_of_the_same_name_is_neither_deleted_nor_changed() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        register(&app).await;
+        cluster.update(|s| {
+            let secret = s
+                .objects
+                .get_mut(NAMESPACE)
+                .and_then(|o| o.secrets.first_mut())
+                .unwrap();
+            secret.secret.metadata.labels = None;
+        });
+        let (status, problem) =
+            send(&app, "POST", &format!("{BASE}/plan"), Some(&destination())).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        let (_, done) = applied(&app, BASE, &json!({"op": "remove", "name": "r2"})).await;
+        assert_eq!(done["written"], json!(["ConfigMap/r2"]));
+    }
+
     #[tokio::test]
     async fn the_first_destination_creates_its_namespace_before_the_objects_in_it() {
         let cluster = cluster();
@@ -292,6 +313,9 @@ mod tests {
         let (planned, _) = applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
         assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
         let patch = last_merge_patch(&cluster);
+        let mut patch = patch;
+        let uid = patch["metadata"].as_object_mut().unwrap().remove("uid");
+        assert!(uid.is_some_and(|uid| uid.is_string()));
         assert_eq!(
             patch,
             json!({"stringData": {"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY,
@@ -540,7 +564,7 @@ mod tests {
         applied(&app, "/api/v1/projects/shop", &typed).await;
         let operations = last_patch(&cluster);
         assert_eq!(
-            operations.get(1..),
+            operations.get(2..),
             Some(
                 &[
                     json!({"op": "add", "path": "/stringData",

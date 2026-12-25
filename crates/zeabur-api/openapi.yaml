@@ -7307,9 +7307,9 @@ paths:
       tags:
       - projects
       summary: |-
-        The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-        `Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-        backups taken. Nothing is written.
+        The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
+        that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
+        uses it. The Secret stays: its password restores the backups taken. Nothing is written.
       operationId: planStopVolumeBackups
       parameters:
       - name: project
@@ -7651,12 +7651,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-    put:
+    patch:
       tags:
       - settings
       summary: |-
-        Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-        records and no address go back to the records the Ingresses' status gives. Writes the settings
+        Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+        out stays. No records go back to those the Ingresses' status gives. Writes the settings
         ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
         Zeabur's namespace.
       operationId: setPublicAddresses
@@ -7664,7 +7664,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PublicAddresses"
+              $ref: "#/components/schemas/PublicAddressesChange"
         required: true
       responses:
         "200":
@@ -7918,8 +7918,12 @@ components:
       - project
       - kind
       - name
+      - health
       - restarts
       properties:
+        health:
+          $ref: "#/components/schemas/Health"
+          description: Its health. One that is `ok` or `idle` had the problem and runs again.
         id:
           type: string
           description: Its id, `projects/<project>/services/<kind>/<name>`.
@@ -8791,6 +8795,13 @@ components:
               The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
               schedule.
           - type: "null"
+        onlyVolume:
+          type:
+          - string
+          - "null"
+          description: |-
+            The one volume it backs up, when it was made for that volume alone: stopping it stops the
+            backups of no other.
         paused:
           type: boolean
           description: The schedule is paused or suspended.
@@ -9025,12 +9036,7 @@ components:
           type: array
           items:
             type: string
-          description: The hostnames a `moveDomains` or `attachDomains` plan moves or brings back.
-        managed:
-          type: array
-          items:
-            type: string
-          description: The routes a `moveDomains` plan leaves, because a tool manages them.
+          description: The hostnames an `attachDomains` plan brings back.
         restore:
           type:
           - string
@@ -9167,31 +9173,11 @@ components:
             - restore
       - type: object
         description: |-
-          Move every route of `from` to `to`: delete each from `from` and create it in `to`. A route
-          that Helm, Argo CD or Flux manages stays.
-        required:
-        - from
-        - to
-        - op
-        properties:
-          from:
-            type: string
-            description: The project the routes leave.
-          op:
-            type: string
-            enum:
-            - moveDomains
-          to:
-            type: string
-            description: The project they move to.
-      - type: object
-        description: |-
-          Restore only the routes of one namespace of a backup into the project `to`. Refused while
+          Restore only the routes of one namespace of a backup, under its own name. Refused while
           another project serves one of their hostnames.
         required:
         - backup
         - namespace
-        - to
         - op
         properties:
           backup:
@@ -9199,14 +9185,11 @@ components:
             description: The backup.
           namespace:
             type: string
-            description: The namespace in the backup.
+            description: The project, in the backup and in the cluster.
           op:
             type: string
             enum:
             - attachDomains
-          to:
-            type: string
-            description: The project the routes go to.
       description: What to plan.
     BasicAuthChange:
       type: object
@@ -11076,7 +11059,8 @@ components:
               With `owned`, for a workload: the objects to delete with it, from those the plan
               offers. When left out, the offered objects Zeabur made for the service, but a
               PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-              plan names it.
+              plan names it. For a MongoDB or an object store: the claims to delete with it, from
+              those that only have the name of one of its data claims.
       - type: object
         description: |-
           Make the namespace a project: add the label `zeabur.com/project: "true"` to the
@@ -15263,7 +15247,7 @@ components:
           - $ref: "#/components/schemas/OpenedPort"
             description: |-
               For a `LoadBalancer` Service with the name Zeabur gives a public port
-              (`<service>-public-<port>`): the Service port it opens.
+              (`kernel::names::public_service_name`) and one port: the Service port it opens.
           - type: "null"
         origin:
           $ref: "#/components/schemas/ObjectReference"
@@ -21119,11 +21103,15 @@ components:
       required:
       - service
       - port
+      - protocol
       properties:
         port:
           type: integer
           format: int32
           description: Its port.
+        protocol:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: The protocol of that port.
         service:
           type: string
           description: The Service.
@@ -21957,7 +21945,7 @@ components:
       - type: object
         description: |-
           Deleting the service also deletes these objects: it made them and nothing else uses
-          them.
+          them, or the person chose them.
         required:
         - target
         - objects
@@ -21970,7 +21958,7 @@ components:
             description: The objects, in the order they are deleted.
           target:
             $ref: "#/components/schemas/ObjectName"
-            description: The deleted workload.
+            description: The deleted workload, database or object store.
           type:
             type: string
             enum:
@@ -22287,6 +22275,7 @@ components:
         required:
         - workload
         - port
+        - protocol
         - health
         - type
         properties:
@@ -22302,6 +22291,9 @@ components:
             type: integer
             format: int32
             description: The port on the internet.
+          protocol:
+            $ref: "#/components/schemas/TransportProtocol"
+            description: Its protocol.
           type:
             type: string
             enum:
@@ -22317,6 +22309,7 @@ components:
         required:
         - workload
         - port
+        - protocol
         - policies
         - type
         properties:
@@ -22329,6 +22322,9 @@ components:
             type: integer
             format: int32
             description: The port.
+          protocol:
+            $ref: "#/components/schemas/TransportProtocol"
+            description: Its protocol.
           type:
             type: string
             enum:
@@ -22536,10 +22532,12 @@ components:
             - create
       - type: object
         description: |-
-          An RFC 6902 JSON Patch whose first operation tests `metadata.generation` (or, for an
-          object without one, `metadata.resourceVersion`), and whose
-          `test` operations check every value it replaces or removes.
+          An RFC 6902 JSON Patch of the object with this `uid`, made with [`Write::patch`]. Its
+          first operation tests `metadata.generation` (or, for an object without one,
+          `metadata.resourceVersion`), and its `test` operations check every value it replaces or
+          removes.
         required:
+        - uid
         - operations
         - type
         properties:
@@ -22552,10 +22550,13 @@ components:
             type: string
             enum:
             - patch
+          uid:
+            type: string
+            description: The `metadata.uid` of the object as read; the apply tests it first.
       - type: object
         description: |-
           An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
-          it tests nothing, so the last write to a key wins.
+          it tests no value, so the last write to a key wins.
         required:
         - body
         - type
@@ -22569,6 +22570,13 @@ components:
             type: string
             enum:
             - mergePatch
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object as read; absent when an earlier write of the plan
+              makes the object.
       - type: object
         description: |-
           A `DELETE`, refused (`409`) unless the object still has this `uid` and, when given,
@@ -22594,9 +22602,9 @@ components:
             description: The object's `metadata.uid`.
       - type: object
         description: |-
-          A server-side apply of the whole object as `field_manager`. A field another manager owns
-          with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless `take`
-          lists it: then the apply is forced, and the apply checks first that every conflict is
+          A server-side apply of an object that exists, as `field_manager`. A field another manager
+          owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
+          `take` lists it: then the apply is forced, and the apply checks first that every conflict is
           listed.
 
           [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
@@ -22619,6 +22627,13 @@ components:
             type: string
             enum:
             - apply
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object as read; absent when an earlier write of the plan
+              makes the object.
       - type: object
         description: |-
           An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
@@ -22873,6 +22888,7 @@ components:
       required:
       - port
       - protocol
+      - transport
       - origin
       properties:
         addresses:
@@ -22908,6 +22924,9 @@ components:
           - string
           - "null"
           description: The target port, a number or a container port name.
+        transport:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: "The transport protocol: the Service port's own `protocol`."
     PortAddress:
       type: object
       description: "Where clients connect to a Service port: a host and a port, an IPv6 host in brackets."
@@ -22938,7 +22957,7 @@ components:
       - loadBalancer
     PortFix:
       type: object
-      description: "The port a container should use instead: the lowest its image declares."
+      description: "The port a container should use instead: the only one its image declares."
       required:
       - container
       - from
@@ -24484,6 +24503,22 @@ components:
           items:
             $ref: "#/components/schemas/DnsRecord"
           description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
+    PublicAddressesChange:
+      type: object
+      description: The addresses to change; the ones left out stay as they are.
+      properties:
+        apiServer:
+          type:
+          - string
+          - "null"
+          description: "kube-apiserver's `https` URL; empty: not known."
+        records:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/DnsRecord"
+          description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
     PublicAddressesSetting:
       allOf:
       - $ref: "#/components/schemas/PublicAddresses"
@@ -24518,6 +24553,7 @@ components:
       - workload
       - service
       - port
+      - protocol
       properties:
         external:
           type:
@@ -24533,6 +24569,9 @@ components:
           type: integer
           format: int32
           description: The Service port.
+        protocol:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: "The protocol of that port: a Service can have the same number on more than one."
         remove:
           type: boolean
           description: "Close the port instead: delete the `LoadBalancer` Service that opened it."
@@ -29145,6 +29184,15 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
+    TransportProtocol:
+      type: string
+      description: >-
+        The transport protocol of a port. A Service can have the same port number once
+        for each.
+      enum:
+      - TCP
+      - UDP
+      - SCTP
     TriggerAuthenticationRef:
       type: object
       description: The `TriggerAuthentication` or `ClusterTriggerAuthentication` of a trigger.
@@ -29946,8 +29994,6 @@ components:
         What a backup holds of one namespace, from Velero's list of the backup's
         objects.
       required:
-      - services
-      - secrets
       - cronJobs
       - routes
       properties:
@@ -29961,16 +30007,6 @@ components:
           items:
             type: string
           description: The routes, `Kind/name`.
-        secrets:
-          type: array
-          items:
-            type: string
-          description: The Secrets.
-        services:
-          type: array
-          items:
-            type: string
-          description: The Services, whose in-cluster addresses name the namespace.
     VeleroFailure:
       type: string
       description: Why a backup did not finish well, in the words the interface explains.
