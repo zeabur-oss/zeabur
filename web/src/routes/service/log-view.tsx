@@ -159,6 +159,7 @@ function Chart({ lines, matching }: { lines: Line[]; matching: Line[] }) {
     hour: "2-digit",
     minute: "2-digit",
     second: short ? "2-digit" : undefined,
+    hour12: false,
     timeZone,
   })
   return (
@@ -265,8 +266,8 @@ function Lines({
               className={cn(
                 "absolute top-0 left-0 flex min-w-full translate-y-(--start) gap-3 pr-4 hover:bg-hover",
                 wrap ? "w-full whitespace-pre-wrap break-all" : "w-max whitespace-pre",
+                during && (marked(line) ? "bg-muted" : "text-muted-foreground"),
                 line.severity === "error" && "bg-fail/[0.04]",
-                marked(line) && "bg-primary/[0.08]",
               )}
               style={{ "--start": `${item.start}px` }}
             >

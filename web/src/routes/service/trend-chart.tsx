@@ -1,6 +1,5 @@
 // The ChartConfig carries labels only: shadcn's ChartStyle would write a <style> through
 // `dangerouslySetInnerHTML`, which Trusted Types refuses.
-import { useRef, useState } from "react"
 import {
   CartesianGrid,
   Line,
@@ -14,8 +13,7 @@ import {
 } from "recharts"
 
 import { useI18n } from "@/i18n"
-import { cn } from "@/lib/utils"
-import { MarkShape, type TrendProps } from "@/routes/service/trend-mark"
+import { MarkShape, type ChartProps } from "@/routes/service/trend-mark"
 import {
   ChartContainer,
   ChartTooltip,
@@ -75,8 +73,9 @@ export default function TrendChart({
   unit,
   most = Infinity,
   label,
-  pick,
-}: TrendProps) {
+  hint,
+  onPress,
+}: ChartProps) {
   const time = useTimeFormats((times.at(-1) ?? 0) - (times[0] ?? 0))
   const rows = times.map((at, i) => ({
     time: at,
@@ -88,34 +87,14 @@ export default function TrendChart({
   const values = lines.flatMap((line) => line.values).filter((v) => v !== null)
   const top = [...values, ...guides.map((g) => g.value)].reduce((a, b) => Math.max(a, b), 0)
   const axisTop = Math.min(niceCeil(top * 1.05, unit), most)
-  // The charts show their tooltips together; only the one pointed at can be pressed.
-  const [pointed, setPointed] = useState(false)
-  // A finger shows a point first and opens it with a second tap.
-  const touched = useRef<{ touch: boolean; at?: number }>({ touch: false })
-  const press = (at: number) => {
-    const { touch, at: before } = touched.current
-    touched.current.at = at
-    if (!touch || before === at) pick?.open(at)
-  }
   return (
-    <ChartContainer
-      config={config}
-      className={cn("aspect-auto h-44 w-full", pick && "[&_svg]:cursor-pointer")}
-      aria-label={label}
-      onPointerEnter={() => setPointed(true)}
-      onPointerLeave={() => setPointed(false)}
-      onPointerDown={(event) => {
-        touched.current.touch = event.pointerType === "touch"
-      }}
-    >
+    <ChartContainer config={config} className="aspect-auto h-44 w-full" aria-label={label}>
       <LineChart
         data={rows}
         syncId="usage"
         syncMethod={closest}
         accessibilityLayer
-        onClick={({ activeLabel }) => {
-          if (activeLabel !== undefined) press(Number(activeLabel))
-        }}
+        onClick={onPress && (({ activeLabel }) => onPress(activeLabel))}
         margin={{ top: 12, right: 8, bottom: 0, left: 0 }}
       >
         <CartesianGrid vertical={false} />
@@ -153,15 +132,7 @@ export default function TrendChart({
             <ChartTooltipContent
               labelFormatter={(_, payload) => {
                 const at = payload?.[0]?.payload?.time
-                if (typeof at !== "number") return ""
-                return (
-                  <>
-                    {time.full(at)}
-                    {pick && pointed ? (
-                      <span className="block font-normal text-muted-foreground">{pick.hint}</span>
-                    ) : null}
-                  </>
-                )
+                return typeof at === "number" ? [time.full(at), hint] : ""
               }}
               formatter={(value, name) => (
                 <span className="flex w-full items-center justify-between gap-4">

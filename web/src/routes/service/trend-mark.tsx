@@ -1,3 +1,5 @@
+import type { ReactNode } from "react"
+
 export interface TrendLine {
   id: string
   name: string
@@ -36,6 +38,12 @@ export interface TrendProps {
   label: string
   /** Opens what a point stands for; `hint` says what in the point's tooltip. */
   pick?: { hint: string; open: (seconds: number) => void }
+}
+
+/** What the chart draws of `pick`: `trend.tsx` says when a point can be pressed. */
+export interface ChartProps extends Omit<TrendProps, "pick"> {
+  hint?: ReactNode
+  onPress?: (seconds: string | number | undefined) => void
 }
 
 /** Running out of memory is a triangle and another restart a dot, so shape tells them apart. */

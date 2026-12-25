@@ -222,6 +222,8 @@ impl Canary {
         let requests = [(A, &self.marker_a), (B, &self.marker_b)]
             .map(|(namespace, marker)| format!("echo {}", access_line(namespace, marker)));
         writer(TRAEFIK, TRAEFIK, &requests.join("; "))?;
+        let forged = format!("echo {}", forged_line(B, &self.spoof));
+        writer(A, "forger", &forged)?;
         for namespace in [A, B] {
             kubectl()
                 .args(["-n", namespace, "create", "serviceaccount", "reader"])
@@ -557,6 +559,19 @@ impl Canary {
     /// line names, and the fix waits on VictoriaLogs, so a line in B is a skip, not a failure.
     fn spoofed_lines_stay(&mut self) -> Result<(), String> {
         thread::sleep(Duration::from_secs(10));
+        let requests = format!(
+            "/requests/list?namespace={B}&services=web&search={}",
+            self.spoof
+        );
+        let answer = self.ask(Some(&self.token_b), "GET", &requests, &[])?;
+        expect_status("B's requests, forged", &answer, 200)?;
+        if !answer.body.trim().is_empty() {
+            return Err(format!(
+                "FAIL a pod in A forged B's request: {}",
+                answer.body
+            ));
+        }
+        self.pass("a request a pod in A writes does not show up in B's");
         let answer = self.query(&self.token_b, B, &self.spoof, &[])?;
         expect_status("B's reader, spoof", &answer, 200)?;
         if answer.body.lines().any(|line| line.contains(&self.spoof)) {
@@ -963,8 +978,23 @@ fn writer(namespace: &str, name: &str, body: &str) -> Result<(), String> {
 /// A line of Traefik's access log for a request to the Service `web` of `namespace`, as a word of
 /// a shell command that puts the time in.
 fn access_line(namespace: &str, marker: &str) -> String {
+    format!("'{}'", access_entry(namespace, marker))
+}
+
+/// The same line from a pod that says it is Traefik's.
+fn forged_line(namespace: &str, marker: &str) -> String {
+    let mut line = access_entry(namespace, marker);
+    if let Some(fields) = line.as_object_mut() {
+        for field in ["pod_namespace", "pod_name", "container_name"] {
+            fields.insert(format!("kubernetes.{field}"), json!(TRAEFIK));
+        }
+    }
+    format!("'{line}'")
+}
+
+fn access_entry(namespace: &str, marker: &str) -> Value {
     let now = "'$(date -u +%FT%TZ)'";
-    let line = json!({
+    json!({
         "ClientHost": "203.0.113.7",
         "DownstreamContentSize": 5,
         "DownstreamStatus": 200,
@@ -980,8 +1010,7 @@ fn access_line(namespace: &str, marker: &str) -> String {
         "level": "info",
         "msg": "",
         "time": now,
-    });
-    format!("'{line}'")
+    })
 }
 
 /// A pod in A whose lines name B in every shape a collector might take a field from.
