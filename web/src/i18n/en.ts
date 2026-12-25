@@ -5258,6 +5258,9 @@ export const en = {
     "Add a passkey from your account instead, or ask another admin.",
   "sentence.members.removeSelf": () => "You can't remove yourself",
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
+  "sentence.members.olderLink": (p: P) =>
+    `The new link for ${p.name} was created, but an older one may still work`,
+  "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own admin rights",
@@ -6568,6 +6571,9 @@ export const en = {
   "sentence.files.mountPoint": (p: P) => `${p.path} is or holds a mount point.`,
   "sentence.files.mountPoint.fix": () =>
     "A mount point can't be moved, copied, renamed or deleted. Work with the files inside it.",
+  "sentence.files.mountUnknown": (p: P) =>
+    `Couldn't tell where the volume at ${p.path} really is, so nothing was deleted or moved.`,
+  "sentence.files.mountUnknown.fix": () => "Look at the folder in the terminal, and do it there.",
   "sentence.files.noTools": (p: P) => `Container ${p.container} has no ${p.command}.`,
   "sentence.files.noTools.fix": () => "Add a debug container to read its volumes.",
   "sentence.files.notFound": (p: P) => `${p.path} isn't there.`,
