@@ -18,8 +18,7 @@ export const fixes = {
   "problem.fix.managed":
     "Change it where the managing tool reads it, such as Helm values or a Git repository. Restarting still works here.",
   "problem.fix.plan-expired": "Review the changes again.",
-  "problem.fix.system-namespace":
-    "Choose another name. Names starting with kube- and Zeabur's own namespaces are reserved.",
+  "problem.fix.system-namespace": "Choose a name that doesn't start with kube-.",
   "problem.fix.invalid": "Correct the fields the cluster names in the details, then try again.",
   "problem.fix.refused": "Change what the details name, then try again.",
   "problem.fix.too-many-requests": "Wait a moment and try again.",
