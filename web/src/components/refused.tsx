@@ -203,18 +203,12 @@ export function incompleteBuilds(errors: readonly Schemas.Status[]): boolean {
   )
 }
 
-export function BuildWarning({
-  errors,
-  stale,
-}: {
-  errors: readonly Schemas.Status[]
-  stale?: boolean
-}) {
+export function BuildWarning({ errors }: { errors: readonly Schemas.Status[] }) {
   const t = useT()
-  if (!stale && !incompleteBuilds(errors)) return null
+  if (!incompleteBuilds(errors)) return null
   return (
     <p role="status" className="type-body text-secondary">
-      {t(stale ? "builds.stale" : "builds.incomplete")}
+      {t("builds.incomplete")}
     </p>
   )
 }

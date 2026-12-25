@@ -6,7 +6,7 @@ import ArticleIcon from "~icons/ph/article"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 import WarningIcon from "~icons/ph/warning"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { toProblem, type Schemas, isUnread } from "@/api/client"
 import { followUrl, logHistoryQuery, logsQuery, type LogOptions } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EmptyPage } from "@/components/empty-page"
@@ -350,7 +350,7 @@ function Snapshot({
   const t = useT()
   const logs = useQuery(logsQuery(project, pod, options))
   if (logs.isPending) return <Loading />
-  if (logs.isError) {
+  if (isUnread(logs)) {
     const problem = toProblem(logs.error)
     // The kubelet had no log: a container state, not an error. Its 404 is not a pod that went away.
     const reason = problem.unavailableLog
@@ -449,7 +449,7 @@ function History({
   const t = useT()
   const history = useQuery(logHistoryQuery(project, service.kind, service.name, time, container))
   if (history.isPending) return <Loading />
-  if (history.isError) return <Failed problem={toProblem(history.error)} />
+  if (isUnread(history)) return <Failed problem={toProblem(history.error)} />
   const data = history.data
   const refresh = (
     <Button

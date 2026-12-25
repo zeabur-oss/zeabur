@@ -980,7 +980,6 @@ export const zhTW: Messages = {
     "每次建置都會請模型重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
   "builds.deploy": "部署最新版",
   "builds.incomplete": "建置紀錄不完整，服務狀態可能未反映最新的建置結果。",
-  "builds.stale": "無法更新建置紀錄，目前顯示上次成功讀取的資料。",
   "builds.rebuild": "重新建置",
   "builds.word.waitingUpload": "等待上傳",
   "builds.waitingUpload": (service) => `上傳資料夾或壓縮檔後，${service} 就會開始建置。`,

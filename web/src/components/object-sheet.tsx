@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import GitBranchIcon from "~icons/ph/git-branch"
 import XIcon from "~icons/ph/x"
 
+import { isUnread } from "@/api/client"
 import { objectQuery, projectQuery, type ObjectAddress } from "@/api/queries"
 import { DescribeYaml, type View } from "@/components/describe-yaml"
 import { ObjectOverview } from "@/components/object-overview"
@@ -97,7 +98,7 @@ export function ObjectSheet({
           <div className="px-6 py-5">
             <LoadingRows label={t("common.loading")} rows={8} />
           </div>
-        ) : object.isError ? (
+        ) : isUnread(object) ? (
           <div className="px-6 py-5">
             <Problem error={object.error} />
           </div>
