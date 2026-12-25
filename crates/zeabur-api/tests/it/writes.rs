@@ -1682,6 +1682,116 @@ mod tests {
         }
     }
 
+    /// Given web gone and its HTTPRoute still there, when what is left is planned, then the route
+    /// is deleted, but stays once it also leads to a Service of worker.
+    #[tokio::test]
+    async fn a_route_that_leads_to_another_service_by_now_is_not_deleted() {
+        let route = |services: &[&str]| {
+            let backends: Vec<Value> = services
+                .iter()
+                .map(|name| json!({"name": name, "port": 80}))
+                .collect();
+            serde_json::from_value(json!({
+                "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+                "metadata": {"name": "site", "namespace": "shop", "uid": "u-site",
+                    "resourceVersion": "5"},
+                "spec": {"hostnames": ["shop.example.test"], "rules": [{"backendRefs": backends}]}
+            }))
+            .unwrap()
+        };
+        let service = |name: &str| {
+            serde_json::from_value(json!({"metadata": {"name": name, "namespace": "shop",
+                    "uid": format!("u-{name}-service"), "resourceVersion": "7"},
+                "spec": {"selector": {"app": name}, "ports": [{"port": 80}]}}))
+            .unwrap()
+        };
+        for shared in [false, true] {
+            let cluster = cluster();
+            with_flags(&cluster);
+            cluster.update(|s| {
+                let objects = s.objects.get_mut("shop").unwrap();
+                objects.services = vec![service("web"), service("worker")];
+                objects.http_routes = vec![route(&["web"])];
+            });
+            let app = app(&cluster);
+            let request = json!({"changes": [{"op": "delete", "resource": deployments(),
+                "name": "web", "owned": true, "with": [
+                    {"kind": "HTTPRoute", "name": "site"}, {"kind": "Service", "name": "web"}]}]});
+            let planned = plan(&app, &request).await;
+            assert!(planned_names(&planned).contains(&"site"), "{planned}");
+            cluster.update(|s| {
+                let objects = s.objects.get_mut("shop").unwrap();
+                objects
+                    .deployments
+                    .retain(|d| d.metadata.name.as_deref() != Some("web"));
+                if shared {
+                    objects.http_routes = vec![route(&["web", "worker"])];
+                }
+            });
+            // The Service has the name of the Deployment: only the Deployment is done.
+            let mut left = resumed(&request, &planned, &["web"]);
+            for object in left["resume"].as_array_mut().unwrap() {
+                object["done"] = json!(object["target"]["kind"] == "Deployment");
+            }
+            let again = plan(&app, &left).await;
+            assert_eq!(planned_names(&again).contains(&"site"), !shared, "{again}");
+        }
+    }
+
+    /// Given an apply that changed the image of web and stopped before it scaled worker, when what
+    /// is left is planned, then only worker is: web already has the image. A container of worker
+    /// that is gone is an error, never a change left out.
+    #[tokio::test]
+    async fn a_change_is_left_out_only_when_it_is_made() {
+        let cluster = cluster();
+        with_flags(&cluster);
+        let app = app(&cluster);
+        let image = |name: &str, container: &str| {
+            json!({"op": "image", "workload": {"kind": "Deployment", "name": name},
+                "container": container, "image": "ghcr.io/acme/shop:next"})
+        };
+        let scale = json!({"op": "scale", "workload": {"kind": "Deployment", "name": "worker"},
+            "replicas": 3});
+        let container = |cluster: &MemoryCluster, name: &str| {
+            cluster
+                .inspect(|s| {
+                    let deployments = &s.objects["shop"].deployments;
+                    let found = deployments
+                        .iter()
+                        .find(|d| d.metadata.name.as_deref() == Some(name))
+                        .unwrap();
+                    let template = &found.spec.as_ref().unwrap().template;
+                    template.spec.as_ref().unwrap().containers[0].name.clone()
+                })
+                .unwrap()
+        };
+        let (web, worker) = (container(&cluster, "web"), container(&cluster, "worker"));
+        let request = json!({"changes": [image("web", &web), scale, image("worker", &worker)]});
+        let planned = plan(&app, &request).await;
+        cluster.update(|s| {
+            for d in &mut s.objects.get_mut("shop").unwrap().deployments {
+                let spec = d.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
+                if d.metadata.name.as_deref() == Some("web") {
+                    spec.containers[0].image = Some("ghcr.io/acme/shop:next".to_owned());
+                }
+            }
+        });
+        let left = resumed(&request, &planned, &["web"]);
+        let again = plan(&app, &left).await;
+        assert_eq!(planned_names(&again), ["worker"], "{again}");
+
+        cluster.update(|s| {
+            for d in &mut s.objects.get_mut("shop").unwrap().deployments {
+                let spec = d.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
+                if d.metadata.name.as_deref() == Some("worker") {
+                    spec.containers[0].name = "renamed".to_owned();
+                }
+            }
+        });
+        let (status, problem) = post(app, "/api/v1/projects/shop/plan", &left).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
+    }
+
     /// Given a service and its Ingress gone and their certificate still there, when what is left is
     /// planned, then the certificate stays while another Ingress serves it, though that one leads
     /// to no workload.

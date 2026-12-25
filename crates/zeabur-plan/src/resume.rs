@@ -9,16 +9,17 @@
 //! - **A deletion whose object is gone.** What went with it can no longer be found from it: a
 //!   Deployment that is gone selects no Service. The plan then deletes the other objects that the
 //!   stopped plan was to delete, each only while it has the same `uid` and nothing else uses it.
-//! - **A change that cannot be planned twice.** A hostname that is renamed is no longer there to
-//!   rename. Such a change counts as done when every other object of the stopped plan is planned
-//!   ([`made_before`], [`all_planned`]). Otherwise its refusal stands.
+//! - **A change that cannot be planned twice.** One refused because the object already is as it
+//!   asks is done ([`as_asked`]). A hostname that is renamed is no longer there to rename: such a
+//!   change counts as done when every other object of the stopped plan is planned ([`made_before`],
+//!   [`all_planned`]). Otherwise its refusal stands.
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use zeabur_graph::{Controller, controller_of};
 use zeabur_model::status::group_of;
-use zeabur_model::{LocalObjectRef, RelationKind, WorkloadRef};
+use zeabur_model::{HttpRouteExt as _, LocalObjectRef, RelationKind, WorkloadRef};
 
 use crate::change::{Change, KeptReason, ObjectName, Plan, Target, Warning, Write};
 use crate::checks::ResourceRef;
@@ -76,10 +77,26 @@ pub fn left_deletions(resume: &[ResumedObject]) -> impl Iterator<Item = &Resumed
     resume.iter().filter(|o| o.deletes && !o.done)
 }
 
+/// Whether `refusal` says that the object already is as its change asks.
+pub(crate) fn as_asked(resume: &[ResumedObject], refusal: &PlanError) -> bool {
+    !resume.is_empty()
+        && matches!(
+            refusal.code.as_str(),
+            "unchanged" | "no_changes" | "same_pages" | "already_current"
+        )
+}
+
 /// Whether `refusal` of `change` can mean that the stopped apply already made it. A refused
-/// deletion never does: its checks are what protects the object.
+/// deletion never does: its checks are what protects the object. Nor does a change of a workload
+/// whose write is still to do.
 pub(crate) fn made_before(resume: &[ResumedObject], change: &Change, refusal: &PlanError) -> bool {
+    let pending = |workload: &WorkloadRef| {
+        resume.iter().any(|o| {
+            !o.done && o.target.kind == workload.kind.as_str() && o.target.name == workload.name
+        })
+    };
     matches!(refusal.kind, ErrorKind::Conflict | ErrorKind::NotFound)
+        && !change.workload().is_some_and(pending)
         && !matches!(
             change,
             Change::Delete { .. } | Change::DeleteProject | Change::ForceDeleteProject
@@ -235,6 +252,17 @@ impl Planner<'_> {
             .filter(|r| !matches!(r.kind, RelationKind::Owner | RelationKind::ThroughOwner))
             .map(|r| &r.workload);
         let mut workloads: BTreeSet<WorkloadRef> = by_template.cloned().collect();
+        // An HTTPRoute is no part of the snapshot: it is used by what its Services select.
+        for route in self.input.http_routes {
+            if target.kind != "HTTPRoute" || route.metadata.name.as_ref() != Some(&target.name) {
+                continue;
+            }
+            for service in route.local_services() {
+                let service = LocalObjectRef::new("", "Service", service);
+                let selected = self.evidence.relations_to(&service);
+                workloads.extend(selected.map(|r| r.workload.clone()));
+            }
+        }
         let mut pods = BTreeSet::new();
         for used in self.evidence.pods_using(&object) {
             match &used.controller {

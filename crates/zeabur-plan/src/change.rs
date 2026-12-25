@@ -717,6 +717,39 @@ impl ChangeReads {
 }
 
 impl Change {
+    /// The workload the change edits, when it names one.
+    pub(crate) const fn workload(&self) -> Option<&WorkloadRef> {
+        if let Self::Env { workload, .. }
+        | Self::Restart { workload }
+        | Self::Rollback { workload, .. }
+        | Self::AddVolume { workload, .. }
+        | Self::EditMount { workload, .. }
+        | Self::SwapClaim { workload, .. }
+        | Self::RemoveVolume { workload, .. }
+        | Self::Probe { workload, .. }
+        | Self::Port { workload, .. }
+        | Self::SetServiceDisplayName { workload, .. }
+        | Self::ConfigReload { workload, .. }
+        | Self::Image { workload, .. }
+        | Self::AutoUpdate { workload, .. }
+        | Self::Group { workload, .. }
+        | Self::Scale { workload, .. }
+        | Self::Resources { workload, .. }
+        | Self::SecurityProfile { workload, .. }
+        | Self::RemoveBuild { workload } = self
+        {
+            Some(workload)
+        } else if let Self::EnvImport(change) = self {
+            Some(&change.workload)
+        } else if let Self::PublicPort(change) = self {
+            Some(&change.workload)
+        } else if let Self::SetBuild(change) = self {
+            Some(&change.workload)
+        } else {
+            None
+        }
+    }
+
     /// How the change is planned.
     #[must_use]
     pub const fn class(&self) -> PlanClass {

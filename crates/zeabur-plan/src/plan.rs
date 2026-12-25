@@ -545,9 +545,10 @@ pub fn plan_left(
 ) -> Result<Plan, PlanError> {
     let mut made = BTreeSet::new();
     let mut refused = None;
+    let mut assumed = false;
     loop {
         let refusal = match plan_of(input, request, resume, &made, &Conventions::ZEABUR) {
-            Ok(plan) if made.is_empty() || crate::resume::all_planned(&plan, resume) => {
+            Ok(plan) if !assumed || crate::resume::all_planned(&plan, resume) => {
                 return Ok(plan);
             }
             Ok(_) => return Err(refused.unwrap_or_else(no_changes)),
@@ -557,9 +558,12 @@ pub fn plan_left(
             .change
             .and_then(|index| Some((index, request.changes.get(index)?)));
         match change {
+            Some((index, _)) if crate::resume::as_asked(resume, &refusal) && made.insert(index) => {
+            }
             Some((index, change))
                 if crate::resume::made_before(resume, change, &refusal) && made.insert(index) =>
             {
+                assumed = true;
                 refused.get_or_insert(refusal);
             }
             _ => return Err(refused.unwrap_or(refusal)),
