@@ -4,9 +4,10 @@ import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { serviceVulnerabilitiesQuery } from "@/api/queries"
-import { Ago, More } from "@/components/bits"
+import { Ago } from "@/components/bits"
+import { FactValue, LineButton, OverviewFact } from "@/components/overview-card"
 import { Problem } from "@/components/problem"
-import { Entry, Fact, FoldedRows, Section } from "@/components/section"
+import { Entry, FoldedRows, Section } from "@/components/section"
 import { VulnerabilityCounts } from "@/components/vulnerability-counts"
 import { useT } from "@/i18n"
 import type { Service } from "@/model/service"
@@ -24,15 +25,18 @@ export function VulnerabilityFact({ project, service }: { project: string; servi
   const clean = data.vulnerabilities.length + data.secrets.length + data.errors.length === 0
   if (clean && !data.scannedAt) return null
   return (
-    <Fact
-      label={t("vuln.row")}
-      action={clean ? null : <More onClick={() => setOpen(true)}>{t("components.view")}</More>}
-    >
-      {clean ? <span>{t("vuln.none")}</span> : <Summary found={data} />}
+    <OverviewFact label={t("vuln.row")}>
+      {clean ? (
+        <FactValue>{t("vuln.none")}</FactValue>
+      ) : (
+        <LineButton onClick={() => setOpen(true)}>
+          <Summary found={data} />
+        </LineButton>
+      )}
       {open ? (
         <VulnerabilityDrawer name={service.name} found={data} onClose={() => setOpen(false)} />
       ) : null}
-    </Fact>
+    </OverviewFact>
   )
 }
 
@@ -40,10 +44,7 @@ function Summary({ found: { vulnerabilities, secrets } }: { found: Found }) {
   const t = useT()
   if (vulnerabilities.length + secrets.length === 0) return <span>{t("vuln.partly")}</span>
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-4">
-      <VulnerabilityCounts counts={countsOf(vulnerabilities)} />
-      {secrets.length > 0 ? <span>{t("vuln.secretCount", secrets.length)}</span> : null}
-    </span>
+    <VulnerabilityCounts vulnerabilities={countsOf(vulnerabilities)} secrets={countsOf(secrets)} />
   )
 }
 

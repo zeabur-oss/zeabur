@@ -1,9 +1,6 @@
 import { useEffect } from "react"
 
 import type { Schemas } from "@/api/client"
-import { StatusDot } from "@/components/status"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { useT } from "@/i18n"
 import { useSeen } from "@/lib/in-view"
 import { store } from "@/lib/stores"
 import { domainIn, verdictOf } from "@/model/address-reach"
@@ -77,7 +74,7 @@ export function useBrowserCheck(address: string, tls: boolean, on = true) {
   }, [url, seen])
 
   const state = result?.state ?? "checking"
-  return { ref, state, health: browserHealth[state], again: url ? () => start(url) : undefined }
+  return { ref, state, health: browserHealth[state] }
 }
 
 const browserHealth = {
@@ -86,28 +83,3 @@ const browserHealth = {
   checking: "idle",
   skipped: "idle",
 } as const
-
-/** The browser's result in one line, with a way to check again. What to do about a domain it does
- * not reach is under "Needs attention". */
-export function BrowserCheckLine({ address, tls }: { address: string; tls: boolean }) {
-  const t = useT()
-  const { ref, state, health, again } = useBrowserCheck(address, tls)
-  return (
-    <div ref={ref} className="flex flex-col gap-0.5 text-sm">
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="flex items-center gap-1.5 text-secondary" role="status">
-          <StatusDot health={health} />
-          {t(`browserCheck.${state}`)}
-        </span>
-        {again ? (
-          <Button variant="link" size="xs" disabled={state === "checking"} onClick={again}>
-            {t("browserCheck.again")}
-          </Button>
-        ) : null}
-      </span>
-      {state === "reachable" ? (
-        <span className="type-meta text-tertiary">{t("browserCheck.scope")}</span>
-      ) : null}
-    </div>
-  )
-}

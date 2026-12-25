@@ -34,3 +34,10 @@ export function countsOf(findings: { severity: Schemas.TrivySeverity }[]): Count
 
 /** The severities that occur, the most serious first. */
 export const occurring = (counts: Counts) => severities.filter((severity) => counts[severity] > 0)
+
+export const totalOf = (counts: Counts) =>
+  severities.reduce((sum, severity) => sum + counts[severity], 0)
+
+/** The most serious severity that any of them has. */
+export const worstOf = (...counts: Counts[]) =>
+  severities.find((severity) => counts.some((c) => c[severity] > 0))

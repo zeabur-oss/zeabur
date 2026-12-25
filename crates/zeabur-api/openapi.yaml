@@ -25660,6 +25660,14 @@ components:
         id:
           type: string
           description: "`projects/<project>/services/cronjob/<name>/runs`."
+        nextAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the schedule starts the next one. Absent when the CronJob is suspended, or its
+            schedule or time zone names no time.
         runs:
           type: array
           items:
@@ -27827,6 +27835,14 @@ components:
           items:
             $ref: "#/components/schemas/WorkloadRelease"
           description: Newest first. Jobs and CronJobs have none.
+        knownSince:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            The time from which every release is listed: Kubernetes removes old ones. Absent when none
+            was removed.
     WorkloadReleasePods:
       type: object
       description: How many of a release's pods there are and how many are ready.

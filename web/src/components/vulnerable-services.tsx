@@ -9,7 +9,6 @@ import { FoldedRows, Section } from "@/components/section"
 import { VulnerabilityCounts } from "@/components/vulnerability-counts"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
-import { occurring } from "@/model/vulnerabilities"
 
 type Item = Schemas.TrivyWorkload
 
@@ -41,20 +40,17 @@ export function VulnerableServices() {
 }
 
 function ServiceRow({ item: { namespace, workload, vulnerabilities, secrets } }: { item: Item }) {
-  const t = useT()
-  const exposed = occurring(secrets).reduce((sum, severity) => sum + secrets[severity], 0)
   return (
     <Link
       {...serviceLink(namespace, workload)}
-      className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 focus-inset type-body hover:bg-v2-surface-hover"
+      className="flex flex-col gap-1 px-5 py-2.5 focus-inset type-body hover:bg-v2-surface-hover"
     >
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5" translate="no">
+      <span className="flex min-w-0 flex-col gap-0.5" translate="no">
         <span className="truncate text-main">{workload.name}</span>
         <span className="truncate type-meta text-secondary">{namespace}</span>
       </span>
-      <span className="flex flex-col gap-0.5 text-secondary">
-        <VulnerabilityCounts counts={vulnerabilities} />
-        {exposed > 0 ? <span>{t("vuln.secretCount", exposed)}</span> : null}
+      <span className="text-secondary">
+        <VulnerabilityCounts vulnerabilities={vulnerabilities} secrets={secrets} />
       </span>
     </Link>
   )

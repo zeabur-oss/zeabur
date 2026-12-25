@@ -337,6 +337,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await header.getByRole("button", { name: "More", exact: true }).click()
   // The menu holds actions; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
+    /^Refresh/,
     "Copy diagnosis",
     "Copy name for kubectl",
     "Delete service",
@@ -344,7 +345,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await page.keyboard.press("Escape")
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
-  await expect(overview.getByRole("term").filter({ hasText: "Image" })).toBeVisible()
+  await expect(overview.getByRole("term").filter({ hasText: "Last deployment" })).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
@@ -967,12 +968,14 @@ test("an object's YAML is edited and planned", async ({ page }) => {
 
 test("a crash-looping service says why, with its fix and evidence", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${failing}`)
-  const diagnosis = page
+  const status = page
     .getByRole("tabpanel", { name: "Overview" })
-    .getByRole("region", { name: "Needs attention" })
-  await expect(diagnosis).toContainText(`${failing} keeps crashing and restarting.`, {
+    .getByRole("region", { name: "Status" })
+  await expect(status).toContainText(`${failing} keeps crashing and restarting.`, {
     timeout: 60_000,
   })
+  await status.getByRole("button", { name: "Why and what to do" }).click()
+  const diagnosis = page.getByRole("dialog", { name: `${failing} keeps crashing and restarting.` })
   await expect(diagnosis).toContainText(/It has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
   await diagnosis
