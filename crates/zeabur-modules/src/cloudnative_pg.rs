@@ -335,10 +335,11 @@ fn last_break(
     schedule_changed: Option<Timestamp>,
     runs: &[Run],
 ) -> ArchiveBreak {
-    let (reason, at) = match schedule_changed.filter(|at| *at > promoted) {
-        Some(at) => (ArchiveBreakReason::ScheduleChanged, at),
-        None => (ArchiveBreakReason::PrimaryChanged, promoted),
-    };
+    let (reason, at) = schedule_changed
+        .filter(|at| *at > promoted)
+        .map_or((ArchiveBreakReason::PrimaryChanged, promoted), |at| {
+            (ArchiveBreakReason::ScheduleChanged, at)
+        });
     ArchiveBreak {
         reason,
         at,
