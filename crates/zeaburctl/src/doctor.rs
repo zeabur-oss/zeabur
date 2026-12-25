@@ -578,13 +578,13 @@ async fn setup_rights(cluster: &dyn Cluster) -> Check {
         if let Some(ended) = ended(job.as_ref()) {
             check.raise(Status::Warning);
             check.findings.push(format!(
-                "ClusterRoleBinding {name} is left from the installation: Job {namespace}/{name} \
-                 {ended}"
+                "ClusterRoleBinding {name} is left over from the installation: Job \
+                 {namespace}/{name} {ended}"
             ));
             check.add_fix(&format!("kubectl delete clusterrolebinding {name}"));
         } else {
             check.findings.push(format!(
-                "the installation is not done yet: Job {namespace}/{name} still runs"
+                "the installation is not done yet: Job {namespace}/{name} is still running"
             ));
         }
     }
@@ -1419,7 +1419,7 @@ mod tests {
             assert_eq!(
                 check.findings,
                 [format!(
-                    "ClusterRoleBinding zeabur-components is left from the installation: \
+                    "ClusterRoleBinding zeabur-components is left over from the installation: \
                      Job apps/zeabur-components {ended}"
                 )]
             );
@@ -1440,7 +1440,7 @@ mod tests {
         assert_eq!(check.status, Status::Ok, "{check:#?}");
         assert_eq!(
             check.findings,
-            ["the installation is not done yet: Job apps/zeabur-components still runs"]
+            ["the installation is not done yet: Job apps/zeabur-components is still running"]
         );
         assert_eq!(check.fix, None);
     }
