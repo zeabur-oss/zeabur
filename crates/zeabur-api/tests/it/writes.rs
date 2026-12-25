@@ -175,9 +175,11 @@ mod tests {
         let WriteBody::JsonPatch(operations) = &writes[0].body else {
             panic!("an env change is a JSON Patch");
         };
-        assert_eq!(operations, &object["write"]["operations"]);
+        let (uid, reviewed) = operations.as_array().unwrap().split_first().unwrap();
+        assert_eq!(uid["value"], object["write"]["uid"]);
+        assert_eq!(json!(reviewed), object["write"]["operations"]);
         assert_eq!(
-            operations[0],
+            reviewed[0],
             json!({"op": "test", "path": "/metadata/resourceVersion", "value": "41"})
         );
     }
@@ -279,15 +281,15 @@ mod tests {
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let created: Vec<&Value> = writes
             .iter()
+            .filter(|w| !matches!(w.body, WriteBody::JsonPatch(_)))
             .map(|w| {
-                // The page server is a template, so its objects are applied as `zeabur-catalog`.
-                let WriteBody::ApplyAs {
+                // The page server is a template, so `zeabur-catalog` creates its objects.
+                let WriteBody::CreateAs {
                     field_manager: "zeabur-catalog",
                     object,
-                    force: false,
                 } = &w.body
                 else {
-                    panic!("not an apply: {:?}", w.body);
+                    panic!("not a creation: {:?}", w.body);
                 };
                 object
             })

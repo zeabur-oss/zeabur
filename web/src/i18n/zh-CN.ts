@@ -4862,6 +4862,8 @@ export const zhCN: Messages = {
     p.name ? `这项请求与 ${p.name} 当前的状态冲突。` : "这项请求与当前状态冲突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你检查之后又有了改动。` : "此对象在你检查之后又有了改动。",
+  "sentence.problem.summary.replaced": (p) =>
+    `${p.name} 是另一个同名的对象，你检查的那个已经不在了。`,
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁盘已经是 ${readableSize(p.size)}，不能缩小。请填这个大小，或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>

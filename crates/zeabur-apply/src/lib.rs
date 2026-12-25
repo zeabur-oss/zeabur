@@ -198,6 +198,51 @@ pub fn of_template(object: &Value) -> bool {
         .is_some()
 }
 
+/// Where an object has its uid.
+const UID: &str = "/metadata/uid";
+
+/// `body`, sent to the object with `uid` only. kube-apiserver takes the uid of an object as
+/// immutable, and creates none for an apply that names one [k8s-validate-meta] [k8s-apply-uid].
+///
+/// [k8s-validate-meta]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apimachinery/pkg/api/validation/objectmeta.go#L254
+/// [k8s-apply-uid]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go#L601-L607
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn with_uid(body: &Value, uid: Option<&str>) -> Value {
+    let mut body = body.clone();
+    if let Some(uid) = uid {
+        json_patch::merge(&mut body, &serde_json::json!({"metadata": {"uid": uid}}));
+    }
+    body
+}
+
+/// The uid of the object that `body` is sent to, when it names one.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+pub(crate) fn uid_in(body: &WriteBody) -> Option<&str> {
+    match body {
+        WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations) => operations
+            .as_array()?
+            .iter()
+            .find(|op| {
+                ["op", "path"].map(|key| op.get(key).and_then(Value::as_str))
+                    == [Some("test"), Some(UID)]
+            })?
+            .get("value")?
+            .as_str(),
+        WriteBody::MergePatch(body)
+        | WriteBody::Apply(body)
+        | WriteBody::ApplyAs { object: body, .. } => body.pointer(UID)?.as_str(),
+        WriteBody::Delete(preconditions) => preconditions.uid.as_deref(),
+        WriteBody::Create(_) | WriteBody::CreateAs { .. } => None,
+    }
+}
+
 /// What `write` sends. A new object of a Zeabur Catalog template, which carries the template's
 /// label, is created as the field manager `zeabur-catalog`.
 #[must_use]
@@ -208,20 +253,26 @@ pub fn body(write: &Write) -> WriteBody {
             object: body.clone(),
         },
         Write::Create { body } => WriteBody::Create(body.clone()),
-        Write::Patch { operations } => WriteBody::JsonPatch(Value::Array(operations.clone())),
-        Write::MergePatch { body } => WriteBody::MergePatch(body.clone()),
+        Write::Patch { uid, operations } => {
+            let read = serde_json::json!({"op": "test", "path": UID, "value": uid});
+            let operations = std::iter::once(read).chain(operations.iter().cloned());
+            WriteBody::JsonPatch(operations.collect())
+        }
+        Write::MergePatch { uid, body } => WriteBody::MergePatch(with_uid(body, uid.as_deref())),
         Write::Apply {
+            uid,
             body,
             field_manager: FieldManager::Zeabur,
             take,
-        } if take.is_empty() => WriteBody::Apply(body.clone()),
+        } if take.is_empty() => WriteBody::Apply(with_uid(body, uid.as_deref())),
         Write::Apply {
+            uid,
             body,
             field_manager,
             take,
         } => WriteBody::ApplyAs {
             field_manager: field_manager.name(),
-            object: body.clone(),
+            object: with_uid(body, uid.as_deref()),
             force: !take.is_empty(),
         },
         Write::EphemeralContainers { operations } => {

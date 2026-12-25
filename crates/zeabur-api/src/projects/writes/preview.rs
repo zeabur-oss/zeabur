@@ -712,6 +712,7 @@ mod tests {
             resource_version: Some("1".to_owned()),
         };
         let patch = Write::Patch {
+            uid: "uid-web".to_owned(),
             operations: Vec::new(),
         };
         let (starts, deletes) = databases(&plan_of(vec![

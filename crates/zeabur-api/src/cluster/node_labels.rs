@@ -175,7 +175,7 @@ pub(crate) async fn plan(
     Ok(Json(NodeLabelsPlan {
         writes: vec![ClusterWrite::new(
             node_target(&name),
-            Write::Patch { operations },
+            Write::patch(node.metadata.uid.as_deref(), operations),
             Some(&before),
             after.as_ref(),
         )],

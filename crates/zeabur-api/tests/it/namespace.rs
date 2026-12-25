@@ -86,11 +86,12 @@ mod tests {
         assert_eq!(shop["adopted"], true);
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         assert_eq!(writes.len(), 1);
-        // Cluster-scoped, and the patch adds the one label after pinning the resourceVersion.
+        // Cluster-scoped, and the patch adds the one label after pinning the object as read.
         assert_eq!(writes[0].target.namespace, "");
         assert_eq!(
             writes[0].body,
             WriteBody::JsonPatch(json!([
+                {"op": "test", "path": "/metadata/uid", "value": "uid-Namespace--shop"},
                 {"op": "test", "path": "/metadata/resourceVersion", "value": "5"},
                 {"op": "add", "path": "/metadata/labels/zeabur.com~1project", "value": "true"}
             ]))

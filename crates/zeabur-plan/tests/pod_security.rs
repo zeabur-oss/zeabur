@@ -64,7 +64,7 @@ mod tests {
 
     fn written(plan: &Plan, stored: &Value, kind: &str) -> Value {
         let object = plan.objects.iter().find(|o| o.target.kind == kind).unwrap();
-        let Write::Patch { operations } = &object.write else {
+        let Write::Patch { operations, .. } = &object.write else {
             panic!("{kind} is patched");
         };
         let after = apply_patch(stored, operations).unwrap();

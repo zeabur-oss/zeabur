@@ -27,6 +27,19 @@ pub async fn refused(
     if matches!(write.body, WriteBody::EphemeralContainers(_)) && error.is_not_found() {
         return ephemeral_containers_off(cluster, what, write).await;
     }
+    if let (ClusterError::Status(status), Some(uid)) = (&error, crate::uid_in(&write.body))
+        && [409, 422].contains(&status.code)
+        && let Ok(Some(current)) = cluster
+            .find_object(
+                &write.target.resource(),
+                write.target.namespace(),
+                &write.target.name,
+            )
+            .await
+        && current.metadata.uid.as_deref() != Some(uid)
+    {
+        return replaced(what);
+    }
     if let (
         ClusterError::Status(status),
         WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations),
@@ -95,6 +108,17 @@ fn moved_on(what: &str) -> Problem {
         format!("{what} changed after the plan was made."),
     );
     problem.summary = problem.summary.with("name", what);
+    problem
+}
+
+/// The `409` for an object that was deleted after its plan was made, and made again under the same
+/// name.
+fn replaced(what: &str) -> Problem {
+    let mut problem = Problem::new(
+        Kind::Changed,
+        format!("{what} is another object with the same name as the one in the plan."),
+    );
+    problem.summary = Message::new("problem.summary.replaced").with("name", what);
     problem
 }
 

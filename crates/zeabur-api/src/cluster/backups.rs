@@ -1163,7 +1163,7 @@ where
     ];
     Ok(Some(ClusterWrite::new(
         WriteTarget::of(resource, namespace, name),
-        Write::Patch { operations },
+        Write::patch(before.meta().uid.as_deref(), operations),
         Some(&current),
         Some(&after),
     )))
@@ -1269,7 +1269,7 @@ async fn location_writes(
                     destination,
                     v::CREDENTIALS_KEY,
                 ));
-                Write::Patch { operations }
+                Write::patch(existing.metadata.uid.as_deref(), operations)
             }
         };
         let mut write = ClusterWrite::new(
@@ -1335,12 +1335,13 @@ async fn ca_write(
         || Write::Create {
             body: shown.clone(),
         },
-        |existing| Write::Patch {
-            operations: vec![
+        |existing| {
+            let operations = vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion",
                        "value": version(Some(existing))}),
                 json!({"op": "add", "path": "/stringData", "value": { v::CA_KEY: pem }}),
-            ],
+            ];
+            Write::patch(existing.metadata.uid.as_deref(), operations)
         },
     );
     Ok(ClusterWrite::new(
@@ -1577,7 +1578,7 @@ async fn restore_writes(
                 fill: Some(Fill::OwnerUid),
                 ..ClusterWrite::new(
                     WriteTarget::of(&ResourceRef::of::<ConfigMap>(), namespace, name),
-                    Write::MergePatch { body },
+                    Write::MergePatch { uid: None, body },
                     Some(&modifier),
                     Some(&after),
                 )
@@ -2108,7 +2109,7 @@ fn out_of_scope(
     let creates = matches!(write.write, Write::Create { .. });
     let owns = matches!(
         (&write.write, &write.fill),
-        (Write::MergePatch { body }, Some(Fill::OwnerUid))
+        (Write::MergePatch { uid: None, body }, Some(Fill::OwnerUid))
             if *body == v::owned_by(&target.name, FILLED_AT_APPLY)
     ) && target.is("", "configmaps")
         && matches!(request, BackupsPlanRequest::Restore { .. });
@@ -2194,7 +2195,7 @@ mod tests {
             fill: Some(Fill::OwnerUid),
             ..ClusterWrite::new(
                 WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "velero", "b-1"),
-                Write::MergePatch { body },
+                Write::MergePatch { uid: None, body },
                 None,
                 None,
             )

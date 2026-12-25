@@ -537,10 +537,16 @@ async fn rules_writes(
     let after = value(&rules_object()?)?;
     Ok(vec![ClusterWrite::new(
         WriteTarget::of(&am::RULES.resource(), namespace, am::RULES_NAME),
-        Write::Apply {
-            body: after.clone(),
-            field_manager: zeabur_plan::FieldManager::Zeabur,
-            take: Vec::new(),
+        match &before {
+            None => Write::Create {
+                body: after.clone(),
+            },
+            Some(before) => Write::Apply {
+                uid: before.metadata.uid.clone(),
+                body: after.clone(),
+                field_manager: zeabur_plan::FieldManager::Zeabur,
+                take: Vec::new(),
+            },
         },
         before.as_ref().map(value).transpose()?.as_ref(),
         Some(&after),
@@ -762,7 +768,7 @@ impl Edit<'_> {
                     }));
                     ClusterWrite::new(
                         WriteTarget::of(&ResourceRef::of::<Secret>(), namespace, &object_name),
-                        Write::Patch { operations: patch },
+                        Write::patch(secret.metadata.uid.as_deref(), patch),
                         None,
                         Some(&shown),
                     )
@@ -825,7 +831,7 @@ impl Edit<'_> {
         }
         Ok(Some(ClusterWrite::new(
             WriteTarget::of(&am::CONFIGS.resource(), self.namespace, &object_name),
-            Write::Patch { operations: patch },
+            Write::patch(object.metadata.uid.as_deref(), patch),
             Some(before),
             Some(&value(&changed)?),
         )))
@@ -852,14 +858,15 @@ fn events_writes(
     let before = value(current)?;
     Ok(vec![ClusterWrite::new(
         WriteTarget::of(&am::CONFIGS.resource(), namespace, &object_name),
-        Write::Patch {
-            operations: vec![
+        Write::patch(
+            current.metadata.uid.as_deref(),
+            vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion",
                        "value": version(Some(&current.metadata))}),
                 json!({"op": "add", "path": "/spec/route/matchers",
                        "value": after.spec.route.matchers}),
             ],
-        },
+        ),
         Some(&before),
         Some(&value(&after)?),
     )])
@@ -979,8 +986,10 @@ fn out_of_scope(
     }
     let rules = am::RULES.resource();
     let fits = match &write.write {
-        Write::Apply { .. } => {
-            *request == NotificationsPlanRequest::Rules && target.is(&rules.group, &rules.resource)
+        Write::Apply { .. } | Write::Create { .. }
+            if *request == NotificationsPlanRequest::Rules =>
+        {
+            target.is(&rules.group, &rules.resource)
         }
         Write::Create { .. } if target.is("batch", "jobs") => {
             matches!(request, NotificationsPlanRequest::Test { .. })
@@ -989,7 +998,7 @@ fn out_of_scope(
             let configs = am::CONFIGS.resource();
             target.is("", "secrets") || target.is(&configs.group, &configs.resource)
         }
-        Write::MergePatch { .. } | Write::EphemeralContainers { .. } => false,
+        Write::Apply { .. } | Write::MergePatch { .. } | Write::EphemeralContainers { .. } => false,
     };
     (!fits).then_some("a notifications plan does not make that write")
 }

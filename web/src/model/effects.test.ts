@@ -25,7 +25,7 @@ const problem = (over: Partial<Problem>): Problem => ({
 const object = (name: string, over: Partial<Schemas.PlannedObject> = {}) =>
   plannedObject({
     target: { apiVersion: "apps/v1", kind: "Deployment", name, plural: "deployments" },
-    write: { type: "patch", operations: [] },
+    write: { type: "patch", uid: "uid", operations: [] },
     changes: [{ path: "spec.replicas", before: "1", after: "2" }],
     uid: "u1",
     resourceVersion: "1",

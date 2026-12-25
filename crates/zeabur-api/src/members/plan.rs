@@ -140,13 +140,13 @@ impl Computed {
         version: Option<&String>,
     ) {
         let shown = plain(object);
-        let mut operations = vec![json!({"op": "test", "path": "/metadata/uid", "value": uid})];
-        operations.extend(
-            version.map(|v| json!({"op": "test", "path": "/metadata/resourceVersion", "value": v})),
-        );
+        let operations = version
+            .map(|v| json!({"op": "test", "path": "/metadata/resourceVersion", "value": v}))
+            .into_iter()
+            .collect();
         self.writes.push(ClusterWrite::new(
             target,
-            Write::Patch { operations },
+            Write::patch(uid.map(String::as_str), operations),
             Some(&shown),
             Some(&shown),
         ));
@@ -239,7 +239,7 @@ impl Computed {
         };
         self.writes.push(ClusterWrite::new(
             target,
-            Write::Patch { operations },
+            Write::patch(user.metadata.uid.as_deref(), operations),
             Some(&before),
             Some(&after),
         ));
@@ -896,7 +896,7 @@ fn invites(write: &ClusterWrite, username: &str) -> bool {
 
 /// Whether `write` changes nothing: a patch that only tests the object as read.
 fn tests_only(write: &ClusterWrite) -> bool {
-    matches!(&write.write, Write::Patch { operations }
+    matches!(&write.write, Write::Patch { operations, .. }
         if operations.iter().all(|op| op["op"] == "test"))
 }
 
@@ -1316,7 +1316,7 @@ mod tests {
         assert_eq!(listed(&computed), ["patch User/ns/bob"]);
         let writes = &computed.writes;
         assert!(
-            matches!(&writes[0].write, Write::Patch { operations } if operations.contains(
+            matches!(&writes[0].write, Write::Patch { operations, .. } if operations.contains(
                 &json!({"op": "test", "path": "/metadata/resourceVersion", "value": "7"})
             )),
             "the patch holds only while the User is the one read"

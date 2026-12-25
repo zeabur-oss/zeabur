@@ -548,7 +548,6 @@ async fn build_plan(
             dry_run?;
         }
     }
-    apply_template_creations(&mut plan);
     for (index, warnings) in pods::dry_run(cluster.as_ref(), project, &opened, &plan).await? {
         if let Some(object) = plan.objects.get_mut(index) {
             object.warnings.extend(warnings);
@@ -576,24 +575,6 @@ async fn build_plan(
         risk,
         gaps,
     })
-}
-
-fn apply_template_creations(plan: &mut Plan) {
-    // A template's objects are applied as `zeabur-catalog`, so an upgrade's apply owns what the
-    // install wrote. A generated Secret stays a create, so a second apply is refused instead of
-    // giving it other values.
-    for object in &mut plan.objects {
-        if let Write::Create { body } = &object.write
-            && object.fills.is_empty()
-            && zeabur_apply::of_template(body)
-        {
-            object.write = Write::Apply {
-                body: body.clone(),
-                field_manager: FieldManager::Catalog,
-                take: Vec::new(),
-            };
-        }
-    }
 }
 
 /// The `kubernetes.io/arch` labels of the cluster's nodes, read as the person; empty when the
@@ -711,7 +692,8 @@ fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String
     // Zeabur so upgrades can distinguish them from defaults.
     let mut claims = Vec::new();
     for object in &plan.objects {
-        if let Write::Apply {
+        if let Write::Create { body }
+        | Write::Apply {
             body,
             field_manager: FieldManager::Catalog,
             ..
@@ -720,6 +702,7 @@ fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String
         {
             let mut claim = object.clone();
             claim.write = Write::Apply {
+                uid: claim.uid.clone(),
                 body: fields,
                 field_manager: FieldManager::Zeabur,
                 take: Vec::new(),
@@ -858,6 +841,7 @@ async fn check_takes(
             body,
             field_manager,
             take,
+            ..
         } = &mut reviewed.write
         else {
             continue;

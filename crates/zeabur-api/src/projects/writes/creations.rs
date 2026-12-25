@@ -380,7 +380,7 @@ mod tests {
                 "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
                            "name": "env"},
                 "changes": [], "owners": [],
-                "write": {"type": "patch", "operations": [
+                "write": {"type": "patch", "uid": "u", "operations": [
                     {"op": "add", "path": "/stringData", "value": {"PIN": 982_451_653}},
                     {"op": "add", "path": "/data/CODE", "value": {"nested": "c2VjcmV0LWM="}}
                 ]}

@@ -218,7 +218,7 @@ mod tests {
         for object in &plan.objects {
             let raw = match &object.write {
                 zeabur_plan::Write::Create { body } => body.clone(),
-                zeabur_plan::Write::Patch { operations } => {
+                zeabur_plan::Write::Patch { operations, .. } => {
                     zeabur_plan::json::apply_patch(object.raw_before.as_ref().unwrap(), operations)
                         .unwrap()
                 }

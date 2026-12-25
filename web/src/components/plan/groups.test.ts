@@ -29,7 +29,7 @@ const object = (
     target: { apiVersion: "apps/v1", plural: "deployments", ...target },
     changes,
     beforeYaml: "kind: x",
-    write: { type: "patch", operations: [] },
+    write: { type: "patch", uid: "uid", operations: [] },
     ...over,
   })
 

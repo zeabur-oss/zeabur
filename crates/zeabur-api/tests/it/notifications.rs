@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(rules(&app).await, "missing");
         let (planned, _) = applied(&app, CLUSTER, &json!({"op": "rules"})).await;
         assert_eq!(planned["writes"][0]["target"]["kind"], "VMRule");
-        assert_eq!(planned["writes"][0]["write"]["type"], "apply");
+        assert_eq!(planned["writes"][0]["write"]["type"], "create");
         assert_eq!(planned["writes"][0]["beforeYaml"], Value::Null);
         assert_eq!(rules(&app).await, "current");
 
