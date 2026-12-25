@@ -42,8 +42,10 @@ const WEBHOOK_DENIED: &str = "admission webhook \"";
 const POLICY_DENIED: &str = "ValidatingAdmissionPolicy '";
 
 /// `problem`, a refused write of `what` in `namespace`, as `quota-exceeded` or `policy-denied`
-/// when admission refused it; otherwise unchanged. `message` is what kube-apiserver answered, with
-/// the `values` that are hidden in what the problem quotes of it.
+/// when admission refused it; otherwise unchanged.
+///
+/// `message` is what kube-apiserver answered, with the `values` that are hidden in what the problem
+/// quotes of it.
 pub async fn refine(
     cluster: &dyn Cluster,
     namespace: &str,

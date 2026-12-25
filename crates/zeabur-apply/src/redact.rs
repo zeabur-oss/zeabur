@@ -1,5 +1,7 @@
-//! Keeps what a Secret holds out of a problem: a message from kube-apiserver or a policy may quote
-//! the object, as a `422` to a patch does. Values are hidden in the cluster's text before a problem
+//! Keeps what a Secret holds out of a problem.
+//!
+//! A message from kube-apiserver or a policy may quote the object, as a `422` to a patch does.
+//! Values are hidden in the cluster's text before a problem
 //! is made of it, so a value that is a common word changes none of Zeabur's own text.
 
 use std::collections::BTreeMap;
