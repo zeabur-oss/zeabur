@@ -3,7 +3,7 @@ title: Deploy private repositories with a GitHub App
 description: Create a GitHub App for the cluster and grant it to projects, so members can pick a GitHub repository and deploy without setting up a deploy key.
 ---
 
-After you set up the cluster's GitHub App, project members can pick a GitHub repository when they add a service. Private repositories don't need a separate deploy key or token. Create the App in **Cluster** → **Settings** → **GitHub App**, install it on the GitHub account or organization that holds the repositories, then grant it to projects. You can also select **Connect GitHub** from **Deploy from Git** in a project and follow the on-screen steps.
+After you set up the cluster's GitHub App, project members can pick a GitHub repository when they add a service. Private repositories don't need a separate deploy key or token. Create the App in **Cluster** → **Settings** → **Deploy from GitHub**, install it on the GitHub account or organization that holds the repositories, then grant it to projects. You can also select **Connect GitHub** from **Deploy from Git** in a project and follow the on-screen steps.
 
 ## Before you start
 
@@ -16,17 +16,16 @@ After you set up the cluster's GitHub App, project members can pick a GitHub rep
 <Steps>
 <Step>
 
-### Enter the App name
+### Choose the account
 
-Go to **Cluster** → **Settings** → **GitHub App**, select **Create GitHub App**, and fill in:
+Go to **Cluster** → **Settings** → **Deploy from GitHub** and select **Connect GitHub**. Choose **Your own account**, or **An organization** and enter its name. Zeabur OSS fills in the App's name. To change it or to set a webhook, open **App name and webhook**:
 
 | Field | What to enter |
 | --- | --- |
 | **Name on GitHub** | The default is "Zeabur OSS" plus the cluster name, at most 34 characters. It can't match another App's name on GitHub. |
-| **Organization** | Leave this empty to create the App under your own account. |
 | **Webhook URL** | Starts with `https://`. Fill this in only when Zeabur Builder has a webhook receiver enabled. If you leave it empty, Zeabur Builder checks GitHub once a minute for new commits. |
 
-![The Create GitHub App form, with Name on GitHub, Organization, and Webhook URL, and Continue on GitHub](../images/shots/github-app-create.avif)
+![The Connect GitHub form, with your own account or an organization, and Continue on GitHub](../images/shots/github-app-create.avif)
 
 </Step>
 <Step>
@@ -35,7 +34,7 @@ Go to **Cluster** → **Settings** → **GitHub App**, select **Create GitHub Ap
 
 Select **Continue on GitHub** and confirm on GitHub. The App is private. It can only read repository contents and write commit statuses. If you set a webhook URL, it also receives push events.
 
-GitHub sends you back to Zeabur OSS. Review the secret to save (the private key isn't shown), then select **Save the GitHub App**. Finish this step within one hour of selecting **Create GitHub App**.
+GitHub sends you back to Zeabur OSS. Review the secret to save (the private key isn't shown), then select **Save the GitHub App**. Finish this step within one hour of selecting **Continue on GitHub**.
 
 If the cluster already has an App, the new one replaces it. Services built with the old App pick up new commits again only after you grant the new App to their projects.
 
@@ -44,9 +43,9 @@ If the cluster already has an App, the new one replaces it. Services built with 
 
 ### Install it on the account that holds the repositories
 
-Select **Install on GitHub**. On GitHub, choose the account or organization, then choose **All repositories** or specific repositories. Back in Zeabur OSS, **Installed on** lists it.
+Select **Install on GitHub**. On GitHub, choose the account or organization, then choose **All repositories** or specific repositories. Back in Zeabur OSS, **Deploy from GitHub** lists it. To add more later, select **Add a GitHub account**.
 
-![The cluster's GitHub tab, with installed accounts acme and bob, each showing the projects it's granted to](../images/shots/github-app-installed.avif)
+![Deploy from GitHub in the cluster settings, with accounts acme and bob, each showing the projects it's granted to](../images/shots/github-app-installed.avif)
 
 </Step>
 <Step>
