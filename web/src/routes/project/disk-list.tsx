@@ -280,14 +280,16 @@ function MissingCopies({ shown: { disk } }: { shown: Pick<ListedDisk, "disk"> })
   return missing ? <span className="text-warn-strong">{missing}</span> : null
 }
 
+/** The rows of several projects do not say what a person may change: opening one reads it. */
 function DiskAction({ project, projects, component, shown, nameOf, onOpen }: OneProps) {
   const t = useT()
-  const mayChange = useGate(projects ? undefined : project, "changeServices").open
+  const gate = useGate(projects ? undefined : project, "changeServices")
+  const mayChange = gate.open && !projects
   if (component) return null
-  const removes = shown.kind === "unused" && mayChange
-  if (removes && !projects) return <RemoveDisk project={project} claim={shown.key} />
+  if (shown.kind === "unused" && mayChange)
+    return <RemoveDisk project={project} claim={shown.key} />
   const edits = mayChange && shown.kind === "service" && shown.users[0]?.kind !== "Job"
-  const word = removes ? t("data.delete") : edits ? t("common.edit") : t("common.view")
+  const word = edits ? t("common.edit") : t("common.view")
   return (
     <Button variant="ghost" size="sm" aria-label={`${word} ${nameOf(shown)}`} onClick={onOpen}>
       {word}

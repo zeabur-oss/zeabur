@@ -1,16 +1,13 @@
 // One disk of the cluster's list, opened. The list has what it shows and no more, so the disk's
 // project is read now: a change needs its services, and what the person may change there.
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useEffectEvent, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { namespaceQuery, projectQuery } from "@/api/queries"
-import { useBackups } from "@/components/backups"
-import { useDiskDeletion } from "@/components/disks/deletion"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { FormDrawer } from "@/components/plan/plan-drawer"
-import { PlanDialogPending } from "@/components/plan/pending"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { sameDisk, type ClusterDisk } from "@/model/cluster-disks"
@@ -33,8 +30,6 @@ export function DiskOfProject(props: Props) {
   const view = useQuery(projectQuery(shown.project))
   const rights = useQuery(namespaceQuery(shown.project))
   const mayChange = useGate(shown.project, "changeServices").open
-  const removes = shown.kind === "unused" && mayChange
-  if (removes && !rights.isPending) return <DeleteDisk {...props} />
   if (view.isPending || rights.isPending) return <Waiting {...props} />
   if (!view.data)
     return (
@@ -104,26 +99,5 @@ function Waiting({ name, open, onClose, children }: Props & { children?: ReactNo
     >
       {children ?? <LoadingRows label={t("common.loading")} rows={4} />}
     </FormDrawer>
-  )
-}
-
-/** Plans the deletion as soon as the disk's backups are known: the plan says if there is one. */
-function DeleteDisk({ shown, name, open, onClose }: Props) {
-  const t = useT()
-  const backups = useBackups(shown.project)
-  const deletion = useDiskDeletion(shown.project, name, { type: "root" })
-  const start = useEffectEvent(() => {
-    onClose()
-    deletion.start()
-  })
-  const ready = open && !backups.isPending
-  useEffect(() => {
-    if (ready) start()
-  }, [ready])
-  return (
-    <>
-      {open ? <PlanDialogPending title={t("disk.delete.title", name)} onClose={onClose} /> : null}
-      {deletion.dialog}
-    </>
   )
 }

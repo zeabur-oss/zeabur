@@ -19,14 +19,15 @@ test("every disk is in one table, and one nothing uses can be deleted", async ({
 
   await main.getByRole("searchbox", { name: "Search disks" }).pressSequentially("redis")
   await expect(table.getByRole("row", { name: /old-uploads/ })).toHaveCount(0)
-  await table.getByRole("button", { name: "Edit redis" }).click()
+  await table.getByRole("button", { name: "View redis" }).click()
   await expect(page.getByRole("dialog").getByRole("textbox", { name: "Size" })).toBeVisible()
   await page.getByRole("button", { name: "Cancel" }).click()
 
   await main.getByRole("searchbox", { name: "Search disks" }).fill("")
   await main.getByRole("button", { name: /^Unused/ }).click()
   await expect(table.getByRole("row", { name: /redis/ })).toHaveCount(0)
-  await table.getByRole("button", { name: "Delete old-uploads" }).click()
+  await table.getByRole("button", { name: "View old-uploads" }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Delete disk" }).click()
   const confirm = page.getByRole("dialog", { name: "Delete old-uploads" })
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeDisabled()
   await confirm.getByRole("checkbox").check()
