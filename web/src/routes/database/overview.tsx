@@ -8,7 +8,7 @@ import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, CopyButton, More } from "@/components/bits"
-import { DiagnosisDrawer, diagnosisKey, NextFix } from "@/components/diagnoses"
+import { DiagnosisDrawer, DiagnosisLine, diagnosisKey, NextFix } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
 import {
   FactValue,
@@ -196,15 +196,11 @@ function Beside({
   problems: Schemas.Diagnosis[]
   onOpen: (d: Schemas.Diagnosis) => void
 }) {
-  const write = useSentence()
   if (problems.length === 0) return null
   return (
     <div className="mt-3 flex flex-col items-start gap-0.5">
       {problems.map((d) => (
-        <LineButton key={diagnosisKey(d)} onClick={() => onOpen(d)}>
-          <StatusDot health={d.severity} />
-          <span className="min-w-0 font-medium break-words">{write(d.cause)}</span>
-        </LineButton>
+        <DiagnosisLine key={diagnosisKey(d)} diagnosis={d} onOpen={onOpen} />
       ))}
     </div>
   )

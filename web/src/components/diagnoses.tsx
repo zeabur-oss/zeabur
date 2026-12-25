@@ -1,3 +1,4 @@
+import { LineButton } from "@/components/overview-card"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ComponentProps, ReactNode } from "react"
@@ -12,6 +13,7 @@ import { fixLead, originSentence } from "@/components/origin"
 import { usePlanner } from "@/components/plan/planner"
 import { Layers, Raw, type RawRow } from "@/components/problem"
 import { RouteChecks } from "@/components/route-trace"
+import { StatusDot } from "@/components/status"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
@@ -429,5 +431,22 @@ function LogsAndTerminal({
         </Button>
       ) : null}
     </>
+  )
+}
+
+/** One more thing that is wrong, below a card's main state; it opens what the server says. */
+export function DiagnosisLine({
+  diagnosis,
+  onOpen,
+}: {
+  diagnosis: Schemas.Diagnosis
+  onOpen: (d: Schemas.Diagnosis) => void
+}) {
+  const write = useSentence()
+  return (
+    <LineButton onClick={() => onOpen(diagnosis)}>
+      <StatusDot health={diagnosis.severity} />
+      <span className="min-w-0 font-medium break-words">{write(diagnosis.cause)}</span>
+    </LineButton>
   )
 }

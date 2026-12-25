@@ -12,6 +12,7 @@ import { FormField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
 import type { Renaming } from "@/components/rename"
+import { serversChange, ServersRow } from "@/components/server-choice"
 import {
   ReadOnlySettings,
   SettingButton,
@@ -44,6 +45,7 @@ import {
   type Amounts,
   type Database,
 } from "@/model/databases"
+import type { Choice } from "@/model/service-servers"
 import { nameRoot, renamed } from "@/model/rename"
 import { busiest } from "@/model/usage-warning"
 import type { ServiceMode } from "@/routes/search"
@@ -100,6 +102,8 @@ interface Values extends Amounts {
   members: number
   storage: string
   name: string
+  /** The servers it may use, when the person chose others. */
+  servers?: { change: Schemas.Change; choice: Choice }
 }
 
 const valuesOf = (database: Database): Values => ({
@@ -111,6 +115,30 @@ const valuesOf = (database: Database): Values => ({
 
 const amountKeys = ["memoryLimit", "cpuLimit", "cpuRequest", "memoryRequest"] as const
 
+/** The edits that wait, what is wrong with them, and their one review. */
+function useDatabaseEdit(project: string, database: Database) {
+  const t = useT()
+  const { before, value, change, reset } = useEdits(valuesOf(database))
+  const planner = useDraftPlanner(project, reset)
+  const problems = useProblems(project, database, before, value)
+  const said = useSaid(database, before, value)
+  const restarts = shapeChanged(before, value) || value.servers
+  const onReview = () =>
+    planner.ask(planOf(project, database, before, value), {
+      title: t("draft.title", database.name),
+      summary: summaryOf(t, said),
+      notes: value.servers && value.members === 1 ? [t("runsOn.database.single")] : [],
+    })
+  const bar = {
+    said,
+    effect: restarts ? undefined : t("draft.noRestart"),
+    blocked: Object.values(problems).some(Boolean) ? t("form.computeBlocked") : undefined,
+    onDiscard: reset,
+    onReview,
+  }
+  return { value, change, problems, dialog: planner.dialog, bar }
+}
+
 function Settings({
   project,
   database,
@@ -120,20 +148,11 @@ function Settings({
   const t = useT()
   const gate = useGate(project, "changeDatabases")
   const renaming = databaseRenaming(database)
-  const { before, value, change, reset } = useEdits(valuesOf(database))
-  const planner = useDraftPlanner(project, reset)
-  const problems = useProblems(project, database, before, value)
-  const said = useSaid(database, before, value)
-  const blocked = Object.values(problems).some(Boolean) ? t("form.computeBlocked") : undefined
+  const { value, change, problems, dialog, bar } = useDatabaseEdit(project, database)
   const fixed = !!renaming.tool || !gate.open
   // Its operator is another's: Zeabur changes its name, and the rest only as YAML.
   const inYaml = database.unmanaged === true
   const unread = unreadAsWhole(database.errors)
-  const review = () =>
-    planner.ask(planOf(project, database, before, value), {
-      title: t("draft.title", database.name),
-      summary: summaryOf(t, said),
-    })
   return (
     <ReadOnlySettings value={fixed}>
       <WhyFixed tool={renaming.tool} gate={gate} />
@@ -163,14 +182,8 @@ function Settings({
           inYaml ? undefined : { label: t("db.delete"), hint: t("settings.deleteHint"), onDelete }
         }
       />
-      <EditBar
-        said={said}
-        effect={shapeChanged(before, value) ? undefined : t("draft.noRestart")}
-        blocked={blocked}
-        onDiscard={reset}
-        onReview={review}
-      />
-      {planner.dialog}
+      <EditBar {...bar} />
+      {dialog}
     </ReadOnlySettings>
   )
 }
@@ -228,10 +241,13 @@ async function planOf(
         }),
       )
     : { changes: [], notes: [] }
-  if (value.name === before.name) return shape
-  const renaming = databaseRenaming(database)
-  const name = renaming.change(renamed(value.name, renaming))
-  return { ...shape, changes: [...shape.changes, name] }
+  const changes = [...shape.changes]
+  if (value.servers) changes.push(value.servers.change)
+  if (value.name !== before.name) {
+    const renaming = databaseRenaming(database)
+    changes.push(renaming.change(renamed(value.name, renaming)))
+  }
+  return { ...shape, changes }
 }
 
 /** Each edit as `Maximum memory 256 MiB → 512 MiB`. */
@@ -252,6 +268,7 @@ function useSaid(database: Database, before: Values, value: Values): string[] {
     ...said(t("form.replicas"), String(before.members), String(value.members)),
     ...amounts,
     ...said(t("disk.title"), size(before.storage), size(value.storage)),
+    ...(value.servers ? [t("runsOn.title")] : []),
     ...said(
       t("part.display-name"),
       before.name || database.name,
@@ -431,6 +448,22 @@ function Compute({
           onChange={onChange}
         />
         <ReservedRow values={values} problems={problems} onChange={onChange} />
+        {/* The Percona Operator takes node affinity only in place of the rule that keeps the
+            members apart. */}
+        {database.engine === "mongodb" ? null : (
+          <ServersRow
+            placed={{ project, resource: databaseAddress(database), name: database.name }}
+            chosen={values.servers?.choice}
+            onChoose={(servers, choice) =>
+              onChange({
+                servers: choice && {
+                  change: serversChange(servers, database.name, choice),
+                  choice,
+                },
+              })
+            }
+          />
+        )}
       </SettingRows>
     </SettingsGroup>
   )
