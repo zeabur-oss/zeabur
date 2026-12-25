@@ -292,7 +292,9 @@ mod tests {
                      "replsets": [{"name": "rs0", "size": 1}],
                      "backup": {"enabled": false, "image": "pbm:1",
                                 "storages": {"backups": {"type": "s3", "s3": {
-                                    "bucket": "b", "prefix": "mongo", "credentialsSecret": "mongo-backups-s3"}}},
+                                    "bucket": "b", "prefix": "mongo", "credentialsSecret": "mongo-backups-s3",
+                                    "insecureSkipTLSVerify": true,
+                                    "serverSideEncryption": {"sseCustomerAlgorithm": "AES256"}}}},
                                 "tasks": [{"name": "scheduled", "enabled": true, "schedule": "0 3 * * *"}]}}});
         for (key, value) in spec.as_object().unwrap() {
             database["spec"][key] = value.clone();
@@ -338,7 +340,9 @@ mod tests {
             of_kind(&bodies, "PerconaServerMongoDBRestore")["spec"],
             json!({"clusterName": "copy", "backupSource": {
                 "type": "logical", "destination": "s3://b/mongo/2026",
-                "s3": {"bucket": "b", "prefix": "mongo", "credentialsSecret": "mongo-backups-s3"}}})
+                "s3": {"bucket": "b", "prefix": "mongo", "credentialsSecret": "mongo-backups-s3",
+                       "insecureSkipTLSVerify": true,
+                       "serverSideEncryption": {"sseCustomerAlgorithm": "AES256"}}}})
         );
         assert_eq!(
             secret_named(&bodies, "copy-secrets")["stringData"],

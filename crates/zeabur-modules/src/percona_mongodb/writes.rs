@@ -292,6 +292,12 @@ pub fn without_backups(spec: &mut ClusterEdit) {
     spec.backup.get_or_insert_default().enabled = Some(false);
 }
 
+/// A backup storage as the cluster has it.
+#[derive(Deserialize)]
+struct StoredStorage {
+    s3: Option<Json>,
+}
+
 /// The spec of the copy `name` that starts from a backup, whose users are in the Secret `users`,
 /// and the restore of the backup at `destination` in the storage `store` into it.
 ///
@@ -315,7 +321,7 @@ pub fn restore(
         .storages
         .as_ref()
         .and_then(|s| s.get(store.unwrap_or(STORAGE)))
-        .map(Storage::deserialize)
+        .map(StoredStorage::deserialize)
         .transpose()?
         .and_then(|s| s.s3);
     backup.enabled = Some(true);
