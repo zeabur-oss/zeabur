@@ -12,21 +12,31 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 /** A Secret's values, read as the person only when they ask. */
 export function useReveal(project: string, name: string) {
   const revealGate = useGate(project, "readSecrets")
-  const [secret, setSecret] = useState<{
+  const of = `${project}/${name}`
+  // Kept with the Secret it is of, so another one never shows its values.
+  const [kept, setKept] = useState<{
+    of: string
     pending?: boolean
     values?: Schemas.RevealedSecret["values"]
     problem?: ProblemBody
   }>()
-  const reveal = async () => {
-    setSecret({ pending: true })
+  const secret = kept?.of === of ? kept : undefined
+  /** The values without showing them, such as to copy one; undefined when they do not read. */
+  const read = async () => {
+    if (secret?.values) return secret.values
     try {
-      const answer = await zeabur.revealSecret(project, name, { cache: "no-store" })
-      setSecret({ values: answer.values })
+      return (await zeabur.revealSecret(project, name, { cache: "no-store" })).values
     } catch (error) {
-      setSecret({ problem: toProblem(error) })
+      setKept({ of, problem: toProblem(error) })
+      return undefined
     }
   }
-  return { secret, reveal, hide: () => setSecret(undefined), revealGate }
+  const reveal = async () => {
+    setKept({ of, pending: true })
+    const values = await read()
+    if (values) setKept({ of, values })
+  }
+  return { secret, read, reveal, hide: () => setKept(undefined), revealGate }
 }
 
 export const Mono = ({ text }: { text: string }) => (

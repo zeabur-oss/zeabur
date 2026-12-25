@@ -44,20 +44,6 @@ describe("fixPlan", () => {
     ])
   })
 
-  test("a new disk is mounted where the server said", () => {
-    const values = { container: "app", mountPath: "/var/lib/postgresql", size: "1Gi" }
-    const ask = plan({ type: "addVolume", workload: api, values })
-    expect<unknown>(ask?.changes).toStrictEqual([
-      {
-        op: "addVolume",
-        workload: api,
-        container: "app",
-        volume: { mountPath: "/var/lib/postgresql", size: "1Gi" },
-      },
-    ])
-    expect(ask?.service).toStrictEqual(api)
-  })
-
   test("a project without a warn label gets it from its own change", () => {
     expect<unknown>(plan({ type: "warnRestricted" })?.changes).toStrictEqual([
       { op: "warnRestricted" },

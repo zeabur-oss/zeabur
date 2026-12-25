@@ -6,6 +6,7 @@ import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 import type { Schemas } from "@/api/client"
 import { databaseReadersQuery, databasesQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
+import { useStoreNames } from "@/components/add/taken"
 import { useTargets } from "@/components/connect"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -41,7 +42,7 @@ export function DatabaseRestore({
   onClose: () => void
 }) {
   const { t, locale } = useI18n()
-  const taken = (useQuery(databasesQuery(project)).data?.items ?? []).map((d) => d.name)
+  const taken = useStoreNames(project)
   const points = restorePoints(database)
   const plan = async (choice: RestoreChoice) => {
     const point = pointOf(points, choice)
@@ -164,6 +165,17 @@ function CopyRow(props: CopyProps) {
   if (stage === "failed")
     return (
       <RestoreRow tone="fail" title={t("restore.db.failed", copy.name)} sub={[copy.message]}>
+        <HideButton onHide={onHide} />
+        <OpenDatabase {...props} />
+      </RestoreRow>
+    )
+  if (stage !== "restored")
+    return (
+      <RestoreRow
+        tone="warn"
+        title={t("restore.db.unknown", copy.name)}
+        sub={[t("restore.db.unknownHint")]}
+      >
         <HideButton onHide={onHide} />
         <OpenDatabase {...props} />
       </RestoreRow>
@@ -312,7 +324,8 @@ export function Restored({ project, database }: { project: string; database: Dat
   const all = useQuery(databasesQuery(project)).data?.items ?? []
   const { source } = restoreKin(database, all)
   if (!database.restored) return null
-  const { from, takenAt } = database.restored
+  const { from, takenAt, stage } = database.restored
+  const unknown = stage === "unknown"
   return (
     <Alert variant="info" role="note">
       <ArrowCounterClockwiseIcon aria-hidden="true" />
@@ -321,7 +334,10 @@ export function Restored({ project, database }: { project: string; database: Dat
       </AlertTitle>
       <AlertDescription>
         <ol className="flex list-decimal flex-col gap-1.5 pl-5">
-          {source ? <PointStep project={project} here={database} original={source} /> : null}
+          {unknown ? <li>{t("restore.db.unknown", database.name)}</li> : null}
+          {source && !unknown ? (
+            <PointStep project={project} here={database} original={source} />
+          ) : null}
           <li>{t("db.restored.check", database.name)}</li>
           {source ? (
             <li>
@@ -352,7 +368,7 @@ function PointStep({
   const gate = useGate(project, "changeServices")
   const changes = pointServices(original, here, useTargets(project))
   const { names, state } = useReaders(project, original)
-  const ready = here.status.word === "ready"
+  const ready = here.status.word === "ready" && here.restored?.stage === "restored"
   if (ready && state === "loading") return null
   const status = !ready
     ? t("db.restored.waiting", here.name)

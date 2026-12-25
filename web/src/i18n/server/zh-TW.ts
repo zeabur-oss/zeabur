@@ -555,9 +555,9 @@ export const serverZhTw = {
   "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
     `${p.service ?? ""} 直接執行 ${p.software ?? ""}，沒有 operator 管理，磁碟也沒有備份排程。${p.operator ?? ""} 執行的是 Dragonfly，可以把快照存到磁碟、執行多個副本，並在故障時自動切換。Redis 用戶端可以直接連線。新資料庫是空的，請把需要的資料複製過去。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，請在 ${p.tool} 的設定裡修改。` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
-    `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此路徑不在任何磁碟區上，每次更換副本，資料都會遺失。`,
+    `${p.container ?? ""} 的 ${p.software ?? ""} 資料在 ${p.path ?? ""}，沒有存在磁碟上。更換副本時資料會遺失，新增磁碟也會更換副本。請先匯出資料，在 ${p.path ?? ""} 新增磁碟，再匯入資料。`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此路徑沒有會保留資料的磁碟區，每次更換副本，資料都會遺失。此服務建立後就無法再新增磁碟區。請先匯出資料、刪除服務，再重新建立並把磁碟區掛載到 ${p.path ?? ""}。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
-    `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此磁碟區會隨副本一起刪除，每次更換副本，資料都會遺失。`,
+    `${p.container ?? ""} 的 ${p.software ?? ""} 資料在 ${p.path ?? ""}，只存在暫存磁碟區。更換副本時資料會遺失，換成磁碟也會更換副本。請先匯出資料，把 ${p.path ?? ""} 換成磁碟，再匯入資料。`,
 }

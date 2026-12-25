@@ -5,20 +5,53 @@ import { expect, test } from "../fixtures"
 
 const backups = (page: Page) => page.getByRole("region", { name: "Backups" })
 
-test("a restore over a volume starts only once the person confirms that its files go", async ({
+test("a restore over a volume waits until its service has stopped, then for the person's word", async ({
   page,
 }) => {
+  const users = "**/api/v1/projects/shop/volumes/*/users"
   await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings")
   await page.getByRole("button", { name: "Restore", exact: true }).click()
   const form = page.getByRole("dialog", { name: "Restore redis" })
   // A StatefulSet cannot switch to a new volume, so only the current one is left to choose.
   await expect(form.getByRole("radio", { name: /A new disk/ })).toBeDisabled()
   const start = form.getByRole("button", { name: "Clear and restore" })
+  await expect(form).toContainText("redis uses this disk. Stop it before you restore.")
+  await expect(form.getByRole("checkbox")).toHaveCount(0)
   await expect(start).toBeDisabled()
+
+  await form.getByRole("button", { name: "Stop redis" }).click()
+  const plan = page.getByRole("dialog", { name: "Stop redis" })
+  await plan.getByRole("button", { name: "Pause" }).click()
+  await expect(form.getByRole("button", { name: "Stop redis" })).toHaveCount(0)
+  const items = [{ kind: "StatefulSet", name: "redis", replicas: 0 }]
+  await page.route(users, (route) => route.fulfill({ json: { items, errors: [] } }))
+  await expect(form).toContainText("redis is stopping")
+  await expect(start).toBeDisabled()
+
+  items.length = 0
   await form.getByRole("checkbox").click()
   await expect(start).toBeEnabled()
-  await start.click()
-  await expect(page.getByRole("dialog")).toContainText("redis stops and can't be used meanwhile")
+  await expect(form).toContainText("redis stays stopped until you start it")
+})
+
+test("a copy whose restore is not confirmed offers no way to move services to it", async ({
+  page,
+}) => {
+  let stage: Schemas.DatabaseRestoreStage = "restored"
+  await page.route("**/api/v1/projects/lab/databases", async (route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as Schemas.ProjectDatabases
+    const copies = list.items
+      .filter((db) => db.name === "pg")
+      .map((db): Schemas.Database => ({ ...db, name: "pg-copy", restored: { from: "pg", stage } }))
+    await route.fulfill({ response, json: { ...list, items: [...list.items, ...copies] } })
+  })
+  await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
+  await expect(page.getByText("pg-copy is restored. Check its data")).toBeVisible()
+  stage = "unknown"
+  await page.reload()
+  await expect(page.getByText("Couldn't confirm that pg-copy has the restored data")).toBeVisible()
+  await expect(page.getByRole("button", { name: /^Switch/ })).toHaveCount(0)
 })
 
 test("backups that could not be read do not read as no backup", async ({ page }) => {

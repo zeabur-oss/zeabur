@@ -42,6 +42,7 @@ const LOSSES: Record<
 > = {
   claimDeleted: (t, _, disk, paths) => t("preview.loss.claimDeleted", disk, paths),
   emptyDir: (t, name, disk, paths) => t("preview.loss.emptyDir", name, disk, paths),
+  container: (t, name, _, paths) => t("preview.loss.container", name, paths),
   claimsOfStatefulSet: (t, name, disk) => t("preview.loss.statefulSet", name, disk),
 }
 

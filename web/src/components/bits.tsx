@@ -75,7 +75,8 @@ export function CopyButton({
   of,
   className,
 }: {
-  value: string
+  /** The text, or how to get it when the person asks for it. */
+  value: string | (() => Promise<string | undefined>)
   /** Named to a screen reader, where a page has several of these. */
   of?: string
   className?: string
@@ -83,6 +84,7 @@ export function CopyButton({
   const t = useT()
   const { copied, copy } = useCopied()
   const label = copied ? t("common.copied") : t("common.copy")
+  const text = async () => (typeof value === "string" ? value : await value())
   return (
     <Button
       variant="muted"
@@ -90,7 +92,7 @@ export function CopyButton({
       className={className}
       onClick={(event) => {
         event.stopPropagation()
-        void copy(value)
+        void text().then((found) => (found === undefined ? undefined : copy(found)))
       }}
       aria-label={of ? `${label} ${of}` : label}
       title={label}

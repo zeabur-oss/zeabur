@@ -7333,8 +7333,8 @@ paths:
       - projects
       summary: |-
         The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-        claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
-        which notes the replicas to start it again with. Nothing is written.
+        claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
+        Nothing is written.
       operationId: planVolumeRestore
       parameters:
       - name: project
@@ -7367,6 +7367,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/volumes/{claim}/users":
+    get:
+      tags:
+      - projects
+      summary: >-
+        What uses `claim`, read as the person. It can be restored into only when
+        nothing does.
+      operationId: getVolumeUsers
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: claim
+        in: path
+        description: The claim
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimUsers"
+        "403":
           content:
             application/problem+json:
               schema:
@@ -11493,6 +11525,44 @@ components:
           - string
           - "null"
           description: Its PersistentVolume (`spec.volumeName`), once bound.
+    ClaimUser:
+      type: object
+      description: A workload that uses a claim, or a pod of no workload.
+      required:
+      - kind
+      - name
+      properties:
+        kind:
+          type: string
+          description: The kind of the workload, or `Pod`.
+        name:
+          type: string
+          description: Its name.
+        replicas:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "The replicas it is set to run: 0 while its last pods end. Absent for a kind that has none."
+    ClaimUsers:
+      type: object
+      description: What uses a claim.
+      required:
+      - items
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: "What could not be read: with one, `items` may miss a user."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimUser"
+          description: >-
+            The workloads and pods that use the claim, or that can start using it on their
+            own.
     Classification:
       type: object
       description: Where a workload is listed.
@@ -13515,6 +13585,7 @@ components:
       enum:
       - claimDeleted
       - emptyDir
+      - container
       - claimsOfStatefulSet
     DataStore:
       type: string
@@ -14185,6 +14256,7 @@ components:
       - restoring
       - restored
       - failed
+      - unknown
     DatabaseRestored:
       type: object
       description: |-
@@ -16189,24 +16261,6 @@ components:
           values:
             oneOf:
             - $ref: "#/components/schemas/ReadinessValues"
-              description: What the plan sets.
-            - type: "null"
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The container's workload.
-      - type: object
-        description: Mount a new disk in a container.
-        required:
-        - workload
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - addVolume
-          values:
-            oneOf:
-            - $ref: "#/components/schemas/VolumeValues"
               description: What the plan sets.
             - type: "null"
           workload:
@@ -25418,19 +25472,21 @@ components:
             - newClaim
       - type: object
         description: |-
-          The claim itself. `workload` mounts it: it stops while the restore runs, and the files
-          the snapshot does not have are deleted.
+          The claim itself, which nothing may use ([`ClaimUsers`]). The files the snapshot does not
+          have are deleted.
         required:
-        - workload
         - type
         properties:
+          replicas:
+            type:
+            - integer
+            - "null"
+            format: int32
+            description: The replicas to start the claim's service again with. The `Restore` notes them.
           type:
             type: string
             enum:
             - claim
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The workload that mounts the claim.
       description: Where a restore writes the files.
     ResumedObject:
       type: object
@@ -26576,6 +26632,7 @@ components:
       - buckets
       - object
       - pods
+      - claims
       properties:
         accessKey:
           oneOf:
@@ -26587,6 +26644,13 @@ components:
           items:
             $ref: "#/components/schemas/SeaweedBucket"
           description: Its buckets, by name.
+        claims:
+          type: array
+          items:
+            type: string
+          description: |-
+            The `PersistentVolumeClaims` of its volume servers, which hold the files, by name; empty
+            when they cannot be read.
         conditions:
           type: array
           items:
@@ -30352,23 +30416,6 @@ components:
           description: |-
             Every claim the store has values for, by claim. Not read: `404` when there is no store, a
             refusal, else that it did not answer.
-    VolumeValues:
-      type: object
-      description: A new disk mounted at a directory.
-      required:
-      - container
-      - mountPath
-      - size
-      properties:
-        container:
-          type: string
-          description: The container.
-        mountPath:
-          type: string
-          description: Where the container sees the disk.
-        size:
-          type: string
-          description: The disk's size, a Kubernetes quantity.
     WaitFor:
       type: object
       description: Hosts an init container waits for, with the image that waits.

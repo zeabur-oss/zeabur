@@ -1,6 +1,6 @@
 // The name Zeabur shows for a service, a database or an object store: a pencil beside it in the
 // page's header, and a row in the settings.
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import CheckIcon from "~icons/ph/check"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import XIcon from "~icons/ph/x"
@@ -9,8 +9,7 @@ import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
-import { useEdit } from "@/components/plan/use-edit"
-import { ReadOnlySettings, SettingRow, SettingRows, SettingsGroup } from "@/components/setting-rows"
+import { SettingRow } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { renamed } from "@/model/rename"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
@@ -144,13 +143,10 @@ export function NameRow({
   renaming,
   value,
   onChange,
-  action,
 }: {
   renaming: Pick<Renaming, "displayName" | "fallback">
   value: string
   onChange: (value: string) => void
-  /** Beside the field, where no bar holds the edit. */
-  action?: ReactNode
 }) {
   const t = useT()
   return (
@@ -159,57 +155,16 @@ export function NameRow({
       hint={t("form.nameHint")}
       value={renaming.displayName ?? renaming.fallback}
     >
-      <div className="flex items-center gap-2">
-        <Input
-          size="sm"
-          aria-label={t("part.display-name")}
-          className="w-full sm:w-56"
-          value={value}
-          placeholder={renaming.fallback}
-          maxLength={MAX}
-          onChange={(event) => onChange(event.target.value)}
-        />
-        {action}
-      </div>
+      <Input
+        size="sm"
+        aria-label={t("part.display-name")}
+        className="w-full sm:w-56"
+        value={value}
+        placeholder={renaming.fallback}
+        maxLength={MAX}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </SettingRow>
-  )
-}
-
-/** The name of a database or an object store in its settings, with a review of its own. */
-export function NameGroup({ project, renaming }: { project: string; renaming: Renaming }) {
-  const t = useT()
-  const { value, set, reset } = useEdit(renaming.displayName ?? "")
-  const editable = useEditable(project, renaming)
-  const rename = useRename(project, renaming, reset)
-  return (
-    <ReadOnlySettings value={!editable}>
-      <SettingsGroup title={t("settings.group.name")}>
-        <SettingRows id="display-name">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              rename.review(value)
-            }}
-          >
-            <NameRow
-              renaming={renaming}
-              value={value}
-              onChange={set}
-              action={
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={renamed(value, renaming) === (renaming.displayName ?? undefined)}
-                >
-                  {t("edit.review")}
-                </Button>
-              }
-            />
-          </form>
-        </SettingRows>
-      </SettingsGroup>
-      {rename.dialog}
-    </ReadOnlySettings>
   )
 }
 

@@ -19,6 +19,8 @@ type Change = Schemas.Change
 const API_VERSION = "seaweed.seaweedfs.com/v1"
 const GROUP = "seaweed.seaweedfs.com"
 const PORT = 8333
+/** SeaweedFS takes any region; clients want one. */
+export const REGION = "us-east-1"
 
 const PLURAL: Record<string, string> = {
   Seaweed: "seaweeds",
@@ -82,6 +84,9 @@ export function bucketProblem(bucket: string, taken: string[]): BucketProblem | 
   if (taken.includes(bucket)) return "taken"
   return undefined
 }
+
+export const endpointOf = ({ host, port }: { host: string; port: number }) =>
+  `http://${host}:${port}`
 
 /** A store as far as connecting to it goes. */
 export function connectable(store: ObjectStorage): Connectable {

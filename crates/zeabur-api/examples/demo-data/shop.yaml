@@ -971,6 +971,10 @@ spec:
     - image: example
       name: postgres
   nodeName: vps-1
+  volumes:
+    - name: pgdata
+      persistentVolumeClaim:
+        claimName: orders-1
 status:
   containerStatuses:
     - image: example

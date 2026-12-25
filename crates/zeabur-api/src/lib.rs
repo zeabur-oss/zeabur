@@ -322,6 +322,7 @@ macro_rules! handlers {
             projects::object_storage_changes::update,
             projects::volume_restores::get,
             projects::volume_restores::draft,
+            projects::volume_restores::users,
             projects::builds::get,
             projects::builds::run_phases,
             projects::build_options::options,
