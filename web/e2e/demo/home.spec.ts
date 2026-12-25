@@ -67,6 +67,21 @@ test("Home says that it could not check when the backups cannot be read", async 
   await expect(status(page)).toContainText("couldn't check everything")
 })
 
+test("Home says that it could not check when a part of the members was not read", async ({
+  page,
+}) => {
+  await noProblems(page)
+  await refuse(page, "cluster/backups")
+  await change<Schemas.MembersView>(page, "members", (members) => ({
+    ...members,
+    items: [],
+    invitations: { items: [] },
+    apiTokens: { error: { code: 500, message: "etcdserver: request timed out" } as Schemas.Status },
+  }))
+  await page.goto("/")
+  await expect(status(page)).toContainText("couldn't check everything")
+})
+
 test("a server's memory and disk are on Home, and lead to the server", async ({ page }) => {
   await page.goto("/")
   const servers = page.getByRole("region", { name: "Servers" })

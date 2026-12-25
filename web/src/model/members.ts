@@ -1,7 +1,7 @@
 import type { Problem, Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { isRefusal } from "@/model/problem"
-import { listItems } from "@/lib/status"
+import { listItems, unreadError, unusable } from "@/lib/status"
 import { expired } from "@/model/api-tokens"
 import { fits } from "@/model/rules"
 
@@ -64,17 +64,22 @@ export function signInWarning(
 }
 
 /** What someone who manages members has to act on: who has neither a way to sign in nor an
- * invitation that still works, and the API tokens that expired. */
+ * invitation that still works, and the API tokens that expired. `unread` says that one may be
+ * missing because a read failed. */
 export function accessToFix(
   members: Pick<
     Schemas.MembersView,
     "items" | "invitations" | "apiTokens" | "errors" | "canManage" | "canManageTokens"
   >,
   now: number,
-): { lockedOut: string[]; expiredTokens: string[] } {
+): { lockedOut: string[]; expiredTokens: string[]; unread: boolean } {
   const invitations = listItems(members.invitations)
   // With a part unread, nobody can be said to have no way to sign in.
   const known = invitations && members.errors.length === 0 && !members.canManage.denied
+  const errors = [
+    ...(members.canManage.denied ? [] : [...members.errors, unreadError(members.invitations)]),
+    members.canManageTokens.denied ? undefined : unreadError(members.apiTokens),
+  ].filter((error) => error !== undefined)
   const invited = new Set(pendingInvitations(invitations ?? [], now).map((i) => i.username))
   const out = (m: Member) =>
     !m.disabled && signInWarning(m) === "cannot" && !invited.has(m.username)
@@ -82,6 +87,7 @@ export function accessToFix(
   return {
     lockedOut: known ? members.items.filter(out).map((m) => m.username) : [],
     expiredTokens: tokens.filter((token) => expired(token.expiresAt, now)).map((t) => t.name),
+    unread: unusable(errors).length > 0,
   }
 }
 

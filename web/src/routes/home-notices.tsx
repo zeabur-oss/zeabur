@@ -26,11 +26,12 @@ export function useNotices(): Notices {
   const backups = useQuery({ ...clusterBackupsQuery, refetchInterval: false })
   const members = useQuery(membersQuery)
   const verdict = backups.data?.verdict
+  const access = members.data && accessToFix(members.data, Date.now())
   return {
     items: [
       ...versions.items.map((item) => ({ ...item, link: item.link ?? <ClusterLink /> })),
       ...(verdict?.health === "fail" ? [backupItem(t, verdict)] : []),
-      ...(members.data ? memberItems(t, members.data, Date.now()) : []),
+      ...(access ? accessItems(t, access) : []),
     ],
     pending: versions.pending || backups.isPending || members.isPending,
     // What a person may not read is not theirs to act on.
@@ -38,6 +39,7 @@ export function useNotices(): Notices {
       versions.failed ||
       failed(backups.error) ||
       failed(members.error) ||
+      (access?.unread ?? false) ||
       (verdict?.state === "unknown" && verdict.error?.code !== 403),
   }
 }
@@ -65,8 +67,10 @@ const backupItem = (t: Translate, verdict: Schemas.BackupVerdict): ClusterItem =
   ),
 })
 
-function memberItems(t: Translate, members: Schemas.MembersView, now: number): ClusterItem[] {
-  const { lockedOut, expiredTokens } = accessToFix(members, now)
+function accessItems(
+  t: Translate,
+  { lockedOut, expiredTokens }: ReturnType<typeof accessToFix>,
+): ClusterItem[] {
   const items: ClusterItem[] = []
   if (lockedOut.length > 0)
     items.push({

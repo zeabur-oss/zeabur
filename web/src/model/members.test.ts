@@ -371,10 +371,21 @@ describe("accessToFix", () => {
     expect(toFix({ items }).lockedOut).toEqual([])
   })
 
-  it("says nobody is locked out while a part is unread", () => {
+  it("says nobody is locked out while a part is unread, and that it is unread", () => {
     const error = { code: 500 } as Schemas.Status
-    expect(toFix({ errors: [error] }).lockedOut).toEqual([])
-    expect(toFix({ invitations: { error } }).lockedOut).toEqual([])
+    expect(toFix({ errors: [error] })).toMatchObject({ lockedOut: [], unread: true })
+    expect(toFix({ invitations: { error } })).toMatchObject({ lockedOut: [], unread: true })
+    expect(toFix({ apiTokens: { error } })).toMatchObject({ expiredTokens: [], unread: true })
+    expect(toFix({}).unread).toBe(false)
+  })
+
+  it("does not count as unread what the person may not read or manage", () => {
+    const refused = { code: 403 } as Schemas.Status
+    expect(toFix({ errors: [refused], apiTokens: { error: refused } }).unread).toBe(false)
+    const error = { code: 500 } as Schemas.Status
+    const denied = { allowed: false, denied: true }
+    expect(toFix({ canManageTokens: denied, apiTokens: { error } }).unread).toBe(false)
+    expect(toFix({ canManage: denied, invitations: { error } }).unread).toBe(false)
   })
 
   it("names the tokens that expired", () => {
@@ -386,6 +397,7 @@ describe("accessToFix", () => {
     expect(toFix({ canManage: denied, canManageTokens: denied })).toEqual({
       lockedOut: [],
       expiredTokens: [],
+      unread: false,
     })
   })
 })
