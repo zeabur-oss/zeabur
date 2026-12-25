@@ -98,6 +98,30 @@ struct Skipped {
     refused: bool,
 }
 
+impl Finding {
+    /// Adds the services and domains that the same problem reaches in another project.
+    fn reaches(&mut self, same: ListedProblem) {
+        let Found::Problem(problem) = &mut self.found else {
+            return;
+        };
+        problem.services.extend(same.services);
+        problem.services.sort_by(|a, b| a.id.cmp(&b.id));
+        problem.services.dedup_by(|a, b| a.id == b.id);
+        problem.domains.extend(same.domains);
+        problem.domains.sort();
+        problem.domains.dedup();
+        self.service = only_service(problem);
+    }
+}
+
+/// The id of the service that `problem` reaches, when it is one.
+fn only_service(problem: &ListedProblem) -> Option<String> {
+    match problem.services.as_slice() {
+        [one] => Some(one.id.clone()),
+        _ => None,
+    }
+}
+
 /// Every finding of one run.
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 struct Report {
@@ -128,15 +152,20 @@ impl Report {
     }
 
     /// Adds the problems of `namespace`, or of the cluster and all its projects without one. A
-    /// problem of the cluster comes with every project it reaches and is added once.
+    /// problem of the cluster comes with every project it reaches: it is added once, with what it
+    /// reaches in each.
     fn problems(&mut self, namespace: Option<&str>, answer: Result<ProblemList, Box<Problem>>) {
         let list = match answer {
             Ok(list) => list,
             Err(problem) => return self.skip(namespace, &problem),
         };
         for problem in list.items {
-            let told = |f: &Finding| matches!(&f.found, Found::Problem(p) if p.id == problem.id);
-            if self.findings.iter().any(told) {
+            let told = self
+                .findings
+                .iter_mut()
+                .find(|f| matches!(&f.found, Found::Problem(p) if p.id == problem.id));
+            if let Some(told) = told {
+                told.reaches(problem);
                 continue;
             }
             self.findings.push(Finding {
@@ -145,10 +174,7 @@ impl Report {
                     DiagnosisSeverity::Warn => Level::Warning,
                 },
                 namespace: problem.project.clone(),
-                service: match problem.services.as_slice() {
-                    [one] => Some(one.id.clone()),
-                    _ => None,
-                },
+                service: only_service(&problem),
                 found: Found::Problem(problem),
             });
         }
@@ -591,6 +617,35 @@ mod tests {
         for key in ["diagnosis.", "gap."] {
             assert!(!text.contains(key), "{text}");
         }
+    }
+
+    #[test]
+    fn a_problem_of_the_cluster_is_told_once_with_all_that_it_reaches() {
+        let list = |project: &str| -> Result<ProblemList, Box<Problem>> {
+            Ok(from_value(json!({"errors": [], "items": [{
+                "id": "problems/component/traefik",
+                "diagnosis": {"kind": "componentDown", "severity": "fail", "pods": [],
+                    "cause": {"key": "c"}, "why": {"key": "w"}, "fix": {"key": "f"},
+                    "evidence": [], "fault": {"layer": "component", "fixer": "clusterAdmin"}, "remedy": "readEvents"},
+                "services": [{"id": format!("projects/{project}/services/Deployment/web"),
+                    "project": project, "kind": "Deployment", "name": "web",
+                    "health": "ok", "restarts": 0}],
+                "domains": [format!("{project}.example.com")],
+            }]}))
+            .unwrap())
+        };
+        let mut report = Report::default();
+        report.problems(None, list("shop"));
+        assert!(report.findings[0].service.is_some());
+        report.problems(Some("lab"), list("lab"));
+        report.problems(Some("shop"), list("shop"));
+        let [problem] = problems(&report)[..] else {
+            panic!("{report:#?}");
+        };
+        let projects: Vec<&str> = problem.services.iter().map(|s| &*s.project).collect();
+        assert_eq!(projects, ["lab", "shop"]);
+        assert_eq!(problem.domains, ["lab.example.com", "shop.example.com"]);
+        assert_eq!(report.findings[0].service, None);
     }
 
     #[tokio::test]
