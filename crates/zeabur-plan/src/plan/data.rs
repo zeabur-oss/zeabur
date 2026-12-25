@@ -137,7 +137,7 @@ impl Planner<'_> {
             }
         }
         match kind {
-            DataKind::ConfigMap => self.config_map_keys(index, name, &current, edits)?,
+            DataKind::ConfigMap => self.config_map_keys(index, name, edits)?,
             DataKind::Secret => self.secret_keys(index, name, edits)?,
         }
         self.readers(kind, name);
@@ -155,9 +155,9 @@ impl Planner<'_> {
         &mut self,
         index: usize,
         name: &str,
-        current: &Value,
         edits: &[DataEdit],
     ) -> Result<(), PlanError> {
+        let current = self.current(index);
         let mut edited = current.clone();
         let mut data = edited
             .get("data")

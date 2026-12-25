@@ -374,7 +374,7 @@ impl<'a> Planner<'a> {
                     continue;
                 }
                 let operations = before.map_or_else(
-                    || set_key(&current, map, key, value),
+                    || set_key(current, map, key, value),
                     |before| vec![test(&path, before), replace(&path, json!(value))],
                 );
                 self.patch(index, operations)?;
@@ -433,7 +433,7 @@ impl<'a> Planner<'a> {
             (Some(before), Some(target)) => {
                 vec![test(&path, before), replace(&path, json!(target))]
             }
-            (None, Some(target)) => set_key(&current, "labels", &key, target),
+            (None, Some(target)) => set_key(current, "labels", &key, target),
             (Some(before), None) => vec![test(&path, before), remove(&path)],
             (None, None) => vec![],
         };
@@ -579,7 +579,7 @@ impl<'a> Planner<'a> {
             },
         );
         self.patch(index, operations)?;
-        let replicas = read_at::<i64>(&current, "/spec/replicas")?.unwrap_or(1);
+        let replicas = read_at::<i64>(self.current(index), "/spec/replicas")?.unwrap_or(1);
         if found.kind() == WorkloadKind::DaemonSet || replicas > 1 {
             let workload = reference.clone();
             match access_mode {
@@ -616,7 +616,7 @@ impl<'a> Planner<'a> {
         let target = Self::container(found, reference, container)?;
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let mounts: Vec<VolumeMount> = list_at(
-            &self.current(index),
+            self.current(index),
             &format!("{container_pointer}/volumeMounts"),
         )?;
         let Some(at) = mounts.iter().position(|m| m.mount_path == mount_path) else {
@@ -686,7 +686,7 @@ impl<'a> Planner<'a> {
             .collect();
         let volumes_pointer = pointer(&tokens);
         let current = self.current(index);
-        let volumes = read_at::<Vec<Volume>>(&current, &volumes_pointer)?.unwrap_or_default();
+        let volumes = read_at::<Vec<Volume>>(current, &volumes_pointer)?.unwrap_or_default();
         let mounting: Vec<usize> = volumes
             .iter()
             .enumerate()
@@ -715,7 +715,7 @@ impl<'a> Planner<'a> {
             operations.push(replace(&entry, json!(to)));
         }
         if found.kind() == WorkloadKind::Deployment
-            && read_at::<String>(&current, "/spec/strategy/type")?.as_deref() != Some("Recreate")
+            && read_at::<String>(current, "/spec/strategy/type")?.as_deref() != Some("Recreate")
         {
             if let Some(strategy) = current.pointer("/spec/strategy") {
                 operations.push(test("/spec/strategy", strategy.clone()));
@@ -1089,7 +1089,7 @@ impl<'a> Planner<'a> {
         if let Some(metadata) = wanted.get_mut("metadata").and_then(Value::as_object_mut) {
             metadata.insert("namespace".to_owned(), json!(namespace));
         }
-        let mut operations = edit_operations(&self.current(index), &wanted);
+        let mut operations = edit_operations(self.current(index), &wanted);
         if keys == Some(DataKind::Secret) {
             as_string_data(&mut operations);
         }
