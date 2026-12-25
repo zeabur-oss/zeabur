@@ -3,7 +3,7 @@ title: View logs, events, and usage, and open a terminal
 description: View service logs and Kubernetes events, check CPU and memory usage, and open a terminal or browse files in a replica.
 ---
 
-When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, open the list of replicas at the top of the service's page and click **Terminal** on the replica. To view or edit files in a volume, click **Files** there.
+When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, open the list of replicas at the top of the service's page and click **Terminal** on the replica. To view or edit a replica's files, open the **Files** tab.
 
 ## Before you begin
 
@@ -106,14 +106,27 @@ If you don't have `pods/exec` permission, the terminal shows a Role and RoleBind
 
 ## Browse files
 
-Click the replica count at the top of the service's page, then click **Files** on a replica to browse its files. If the replica has several containers, select a **Container**. You can use **Upload**, **Download**, **New folder**, **Rename**, or **Delete**. Each location is labeled with its type:
+Open the **Files** tab of a service or database to see a replica's files as its program sees them. It opens in the folder the program starts in, or on the disk for a database. Choose another replica or container at the top of the sidebar. Under **Places** are the folders the replica mounts, and **Folders** has everything else. The path above the list accepts a typed path.
+
+It works like the file manager on your computer:
+
+- Double-click opens a folder or file, right-click opens a menu, and dragging moves files into a folder. On a phone, a tap opens and a long press shows the menu.
+- Drop files on the list to upload them, or use **New** to upload files and to create a file or folder.
+- The arrow keys choose a file, `Enter` opens it, `Space` previews it, and `F2` renames it. Cut, copy, paste, select all and undo use the same keys as elsewhere. **Undo** takes back a move or a rename. To remove a copy, delete it.
+- When a name is already in use, you choose to skip the file, keep both, or replace the existing one.
+- The search looks through all folders below the open one.
+- Open a text file to edit it, then click **Save changes**. A folder downloads as a `.tar` file of up to 100 MB.
+
+A database uses the files on its disk while it runs. Deleting one can stop the database from starting or lose data, so [back up the database](../deploy/databases.mdx) first.
+
+Mounted folders and files are labeled with their type:
 
 | Type | After the replica is replaced |
 | --- | --- |
 | Disk | Kept |
 | Scratch space | Deleted |
 | Image | Changes stay only in this container and disappear when it restarts |
-| Config file, secret | Read-only. Edit them in [Environment variables](./variables.mdx). |
+| Config file, secret | Kept, and shared by all replicas. They can't be moved, copied or deleted here. Edits are reviewed before they're applied. |
 
 File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't have `tar`, click **Add a debug container** to read volumes through a debug container instead. It can't read files from the image itself.
 
