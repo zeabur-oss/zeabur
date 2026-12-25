@@ -2054,7 +2054,8 @@ export const en = {
   "crowdsec.noDecisions": "New attackers aren't blocked",
   "crowdsec.noDecisions.why": "The part of CrowdSec that decides whom to block isn't running.",
   "crowdsec.unread": "Couldn't check whether CrowdSec works",
-  "crowdsec.unread.why": "CrowdSec didn't answer how many visits it has read.",
+  "crowdsec.unread.why": (answered: number, nodes: number) =>
+    `CrowdSec answered on only ${answered} of ${nodes} servers.`,
   "crowdsec.blocked": "Blocked now",
   "crowdsec.none": "No address is blocked right now.",
   "crowdsec.noMatch": "No blocked address matches.",
@@ -2296,6 +2297,8 @@ export const en = {
   "tokenRights.missing": (acts: string[], where: string) =>
     `Can't ${new Intl.ListFormat("en", { type: "disjunction" }).format(acts)} in ${where}, although its role gives that.`,
   "tokenRights.other": (where: string) => `Has other rights in ${where}, given outside Zeabur.`,
+  "tokenRights.groups": (bindings: string) => `Through a group it is in: ${bindings}`,
+  "tokenRights.unread": "You need more rights to check what this token can really do.",
   "tokenRights.notChecked": (n: number) =>
     `${plural(n, "more project was", "more projects were")} not checked.`,
   "projectSettings.name": "Name",
@@ -3277,6 +3280,9 @@ export const en = {
   "vuln.row": "Vulnerabilities",
   "vuln.label": "Known vulnerabilities",
   "vuln.none": "None found",
+  "vuln.unread": "Couldn't read the reports",
+  "vuln.notScanned": "Not scanned yet",
+  "vuln.unscanned": (containers: string) => `Not scanned: ${containers}`,
   "vuln.partly": "Some reports couldn't be read",
   "vuln.count.critical": (n: number) => `${n} critical`,
   "vuln.count.high": (n: number) => `${n} high`,
@@ -5537,7 +5543,7 @@ export const en = {
   "yaml.open": "Open YAML",
   "security.label": "Permissions at run time",
   "security.profile.mixed": "Set in YAML",
-  "security.about.mixed": "Its YAML has only some of the settings of Strict.",
+  "security.about.mixed": "Its YAML has settings that are neither Strict nor Compatible.",
   "images.version": "Version",
   "images.versionHint": "The image tag, such as 1.5.0",
   "images.digestHint": "Pinned to a digest, so it always runs this exact image",
