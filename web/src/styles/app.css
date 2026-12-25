@@ -47,6 +47,7 @@
   --translate-tooltip: calc(100% + 0.5rem);
   --height-palette: min(60vh, 420px);
   --height-frame: max(60vh, 420px);
+  --grid-template-columns-tiles: repeat(auto-fill, minmax(7rem, 1fr));
   /* A sticky table head's rule, which a collapsed border would leave behind. */
   --shadow-rule: inset 0 -1px 0 var(--color-border);
   --animate-route-progress: route-progress 1.2s ease-in-out infinite;
@@ -65,6 +66,10 @@
    only an unlayered rule overrides its offset. */
 .focus-inset:focus-visible {
   outline-offset: -2px;
+}
+/* The chosen row shows where the keyboard is. */
+[role="grid"][aria-activedescendant]:focus-visible {
+  outline: none;
 }
 /* A hit area of at least 24 by 24 CSS px (WCAG 2.5.8) around a smaller control, centred on it, so
    the layout does not move. */
