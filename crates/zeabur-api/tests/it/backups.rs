@@ -977,8 +977,7 @@ mod tests {
         // What the plan lists comes from the backup, not from the running project.
         assert_eq!(
             copy["inventory"],
-            json!({"services": ["api", "postgres"], "secrets": ["postgres-app"],
-                   "cronJobs": ["nightly"], "routes": ["Ingress/web"]})
+            json!({"cronJobs": ["nightly"], "routes": ["Ingress/web"]})
         );
 
         let name = done["restore"].as_str().unwrap();
@@ -988,8 +987,15 @@ mod tests {
             json!({"shop": "shop-copy"})
         );
         assert_eq!(made["spec"]["includedNamespaces"], json!(["shop"]));
+        // The copy takes no hostname from the original, which still serves it.
         let held = strings(&made["spec"]["excludedResources"]);
-        assert!(held.contains(&"ingresses.networking.k8s.io"), "{held:?}");
+        for kind in [
+            "ingresses.networking.k8s.io",
+            "httproutes.gateway.networking.k8s.io",
+            "certificates.cert-manager.io",
+        ] {
+            assert!(held.contains(&kind), "{held:?}");
+        }
         assert_eq!(
             made["spec"]["resourceModifier"],
             json!({"kind": "ConfigMap", "name": name})
@@ -1191,29 +1197,12 @@ mod tests {
     async fn domains_come_back_from_the_backup_unless_another_project_serves_them() {
         let cluster = with_shop();
         cluster.update(|s| {
-            s.namespaces.push(namespace("shop-copy", &json!({})));
             s.namespaces.push(namespace("blog", &json!({})));
         });
         let _velero = backup_store(&cluster).await;
         let app = app(&cluster);
 
-        let into_copy = json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "shop",
-                               "to": "shop-copy"});
-        let (status, planned) = plan(&app, &into_copy).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        assert_eq!(
-            planned["held"],
-            json!([{"host": "shop.example.com", "project": "shop"}])
-        );
-        assert_eq!(planned["writes"], json!([]));
-        assert_eq!(planned.get("restore"), None);
-        let (status, done) = apply(&app, &into_copy, &planned).await;
-        assert_eq!(status, StatusCode::OK, "{done}");
-        assert_eq!(done["written"], json!([]));
-        assert_eq!(done.get("restore"), None);
-
-        let home = json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "blog",
-                          "to": "blog"});
+        let home = json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "blog"});
         let (planned, done) = applied(&app, &home).await;
         assert_eq!(planned["hosts"], json!(["blog.example.com"]));
         assert_eq!(planned.get("held"), None);
@@ -1244,58 +1233,17 @@ mod tests {
             planned["held"],
             json!([{"host": "blog.example.com", "project": "shop"}])
         );
+        assert_eq!(planned["writes"], json!([]));
+        assert_eq!(planned.get("restore"), None);
+        let (status, done) = apply(&app, &home, &planned).await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+        assert_eq!(done["written"], json!([]));
 
-        let (status, problem) = plan(
-            &app,
-            &json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "blog",
-                    "to": "missing"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
-    }
-
-    #[tokio::test]
-    async fn moving_domains_moves_each_route_and_leaves_one_a_tool_manages() {
-        let cluster = with_shop();
         cluster.update(|s| {
-            s.namespaces.push(namespace("shop-copy", &json!({})));
-            let shop = s.objects.get_mut("shop").unwrap();
-            shop.ingresses.push(ingress(
-                "chart",
-                "shop",
-                "chart.example.com",
-                &json!({"app.kubernetes.io/managed-by": "Helm"}),
-            ));
+            s.namespaces
+                .retain(|n| n.metadata.name.as_deref() != Some("blog"));
         });
-        let app = app(&cluster);
-        let (planned, _) = applied(
-            &app,
-            &json!({"op": "moveDomains", "from": "shop", "to": "shop-copy"}),
-        )
-        .await;
-        assert_eq!(planned["hosts"], json!(["shop.example.com"]));
-        assert_eq!(planned["managed"], json!(["Ingress/chart"]));
-        let routes = |namespace: &str| {
-            cluster
-                .inspect(|s| {
-                    s.objects.get(namespace).map(|o| {
-                        o.ingresses
-                            .iter()
-                            .filter_map(|i| i.metadata.name.clone())
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .flatten()
-                .unwrap_or_default()
-        };
-        assert_eq!(routes("shop"), ["chart"]);
-        assert_eq!(routes("shop-copy"), ["web"]);
-
-        let (status, problem) = plan(
-            &app,
-            &json!({"op": "moveDomains", "from": "shop", "to": "missing"}),
-        )
-        .await;
+        let (status, problem) = plan(&app, &home).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
     }
 

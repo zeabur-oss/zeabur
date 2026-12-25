@@ -3635,6 +3635,7 @@ export const en = {
   "clusterBackups.copyName": "New project name",
   "clusterBackups.problem.intoTaken": "Choose a name no project uses.",
   "clusterBackups.openCopy": "Open project",
+  "clusterBackups.openOriginal": "Open original project",
   "clusterBackups.plan.copy": (source: string) => `Restore ${source} from backup`,
   "clusterBackups.copy.into": (source: string, into: string) =>
     `The backup goes into a new project, ${into}, with its own copy of every service, volume and database. ${source} is not touched.`,
@@ -3644,41 +3645,24 @@ export const en = {
     `Auto-deploy and Git webhooks still go to ${source}.`,
   "clusterBackups.copy.sameName": (source: string) =>
     `${source} no longer exists, so the backup goes back under its own name. If it is made again before you apply, what is in it is kept and only the rest is restored.`,
+  "clusterBackups.copy.domainsStay": (source: string, into: string) =>
+    `Domains stay on ${source}, and services in ${into} may still use its addresses. After the restore, you can change domains and addresses on each service's page.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
     `Domains stay out of the restore (${routes}). Once you've checked the project, bring them back with "Bring domains back".`,
   "clusterBackups.copy.domainsLastAny":
     'Domains stay out of the restore. Once you\'ve checked the project, bring them back with "Bring domains back".',
   "clusterBackups.copy.cronJobs": (n: number) =>
     `${plural(n, "scheduled job starts", "scheduled jobs start")} paused, so nothing runs twice. Resume each on its page when the new project is ready:`,
-  "clusterBackups.copy.services": (source: string, into: string, example: string) =>
-    `Values that use these services' addresses, such as ${example}.${source}.svc, still reach ${source}. Once the restore is done, "Rewrite addresses" points them at ${into}:`,
-  "clusterBackups.copy.secrets": (source: string) =>
-    `These secrets may also hold addresses in ${source}. "Rewrite addresses" reads and changes them too:`,
   "clusterBackups.copy.unread": (reason: string) =>
     `Couldn't read what the backup holds, so it can't be listed here: ${reason}`,
-  "clusterBackups.move.action": "Move domains",
   "clusterBackups.attach.action": "Bring domains back",
   "clusterBackups.attach.title": (to: string) => `Bring domains back to ${to}`,
   "clusterBackups.attach.hosts": (hosts: string, to: string) =>
     `${hosts} come back to ${to} from the backup.`,
   "clusterBackups.attach.brief": "Certificates for these domains are requested again.",
-  "clusterBackups.attach.held": (hosts: string, project: string, to: string) =>
-    `${project} serves ${hosts} right now. Move them from ${project} to ${to} instead.`,
-  "clusterBackups.attach.move": (project: string) => `Move domains from ${project}`,
+  "clusterBackups.attach.held": (hosts: string, project: string) =>
+    `${project} serves ${hosts} right now. Remove them there first, then bring the domains back.`,
   "clusterBackups.thing.ConfigMap": (name: string) => `the rule ${name} that pauses scheduled jobs`,
-  "clusterBackups.move.title": (into: string) => `Move domains to ${into}`,
-  "clusterBackups.move.hosts": (hosts: string, from: string, to: string) =>
-    `${hosts} move from ${from} to ${to}.`,
-  "clusterBackups.move.managed": (routes: string) =>
-    `A tool manages these routes, so they stay: ${routes}.`,
-  "clusterBackups.move.brief":
-    "Each domain is unreachable for a moment while it moves, and the new project gets its certificate again.",
-  "clusterBackups.rewrite.action": "Rewrite addresses",
-  "clusterBackups.rewrite.title": (into: string) => `Rewrite addresses in ${into}`,
-  "clusterBackups.rewrite.note": (source: string, into: string) =>
-    `Values that name ${source}.svc will name ${into}.svc.`,
-  "clusterBackups.rewrite.none": (source: string) =>
-    `No variable, config file or secret in the new project names ${source}.`,
   "clusterBackups.thing.Restore": (name: string) => `restore ${name}, which starts now`,
   "clusterBackups.plan.location": "Set where backups go",
   "clusterBackups.plan.schedule": "Set the backup schedule",
@@ -3696,8 +3680,6 @@ export const en = {
   "clusterBackups.thing.Schedule": "the schedule",
   "clusterBackups.thing.Backup": (name: string) => `backup ${name}, which starts now`,
   "clusterBackups.thing.Namespace": (name: string) => `project ${name}`,
-  "clusterBackups.thing.route": (namespace: string, name: string) =>
-    `route ${name} in ${namespace}`,
   "clusterBackups.kube.keys": "Keys",
   "clusterBackups.advanced": "Advanced",
   "clusterBackups.cause.accessDenied": (name: string) => `${name} refused the keys`,
@@ -3764,8 +3746,7 @@ export const en = {
   "clusterBackups.form.copy": "Restore its services, settings and the files on its disks",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
-  "clusterBackups.form.domains":
-    "Domains stay on the old project until you have checked the new one",
+  "clusterBackups.form.domains": "Domains stay on the original project",
   "clusterBackups.form.domainsGone":
     "Domains stay off until you have checked it and bring them back",
   "clusterBackups.form.missing": (names: string) => `The data of ${names} won't come back`,
@@ -3777,15 +3758,12 @@ export const en = {
   "clusterBackups.done.title": (name: string) => `${name} is restored`,
   "clusterBackups.done.partial": "Some items weren't restored",
   "clusterBackups.done.failed": (name: string) => `Restoring ${name} failed`,
-  "clusterBackups.done.variables": (source: string) => `Variables may still point at ${source}`,
-  "clusterBackups.done.variablesBody":
-    "Rewrite the addresses so the new project uses its own services.",
   "clusterBackups.done.cron": "Scheduled jobs are paused",
   "clusterBackups.done.cronBody":
     "So two projects don't run them both. Resume them in the new project when you are ready.",
-  "clusterBackups.done.domains": (source: string) => `Domains are still on ${source}`,
-  "clusterBackups.done.domainsBody":
-    "Move them once the new project works; they are briefly unreachable while moving.",
+  "clusterBackups.done.domains": (source: string) => `Domains stay on ${source}`,
+  "clusterBackups.done.domainsBody": (into: string) =>
+    `Services in ${into} may still use its addresses. Change domains and addresses on each service's page.`,
   "clusterBackups.done.domainsGone": "Domains aren't connected yet",
   "clusterBackups.done.domainsGoneBody": "Bring them back once the project works.",
   "clusterBackups.settings.allProjects": "every project",

@@ -9025,12 +9025,7 @@ components:
           type: array
           items:
             type: string
-          description: The hostnames a `moveDomains` or `attachDomains` plan moves or brings back.
-        managed:
-          type: array
-          items:
-            type: string
-          description: The routes a `moveDomains` plan leaves, because a tool manages them.
+          description: The hostnames an `attachDomains` plan brings back.
         restore:
           type:
           - string
@@ -9167,31 +9162,11 @@ components:
             - restore
       - type: object
         description: |-
-          Move every route of `from` to `to`: delete each from `from` and create it in `to`. A route
-          that Helm, Argo CD or Flux manages stays.
-        required:
-        - from
-        - to
-        - op
-        properties:
-          from:
-            type: string
-            description: The project the routes leave.
-          op:
-            type: string
-            enum:
-            - moveDomains
-          to:
-            type: string
-            description: The project they move to.
-      - type: object
-        description: |-
-          Restore only the routes of one namespace of a backup into the project `to`. Refused while
+          Restore only the routes of one namespace of a backup, under its own name. Refused while
           another project serves one of their hostnames.
         required:
         - backup
         - namespace
-        - to
         - op
         properties:
           backup:
@@ -9199,14 +9174,11 @@ components:
             description: The backup.
           namespace:
             type: string
-            description: The namespace in the backup.
+            description: The project, in the backup and in the cluster.
           op:
             type: string
             enum:
             - attachDomains
-          to:
-            type: string
-            description: The project the routes go to.
       description: What to plan.
     BasicAuthChange:
       type: object
@@ -29946,8 +29918,6 @@ components:
         What a backup holds of one namespace, from Velero's list of the backup's
         objects.
       required:
-      - services
-      - secrets
       - cronJobs
       - routes
       properties:
@@ -29961,16 +29931,6 @@ components:
           items:
             type: string
           description: The routes, `Kind/name`.
-        secrets:
-          type: array
-          items:
-            type: string
-          description: The Secrets.
-        services:
-          type: array
-          items:
-            type: string
-          description: The Services, whose in-cluster addresses name the namespace.
     VeleroFailure:
       type: string
       description: Why a backup did not finish well, in the words the interface explains.
