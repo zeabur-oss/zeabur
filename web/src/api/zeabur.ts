@@ -1724,6 +1724,48 @@ export const ProjectIcon = {
 } as const
 
 /**
+ * The rule a gap comes from. It is in the API by its name in kebab case.
+ */
+export type GapRule = (typeof GapRule)[keyof typeof GapRule]
+
+export const GapRule = {
+  "binding-node": "binding-node",
+  "blocked-connection": "blocked-connection",
+  "claim-lost": "claim-lost",
+  "config-subpath": "config-subpath",
+  "cron-deadline": "cron-deadline",
+  "dangling-route": "dangling-route",
+  "database-without-backup": "database-without-backup",
+  "database-without-operator": "database-without-operator",
+  "degraded-volume": "degraded-volume",
+  "dns-egress": "dns-egress",
+  "ephemeral-data": "ephemeral-data",
+  "health-checks": "health-checks",
+  "hpa-capped": "hpa-capped",
+  "hpa-conflict": "hpa-conflict",
+  "hpa-metric": "hpa-metric",
+  "hpa-requests": "hpa-requests",
+  "ingress-port": "ingress-port",
+  "ingress-service": "ingress-service",
+  "ingress-to-httproute": "ingress-to-httproute",
+  "network-policy-not-enforced": "network-policy-not-enforced",
+  "no-network-policy": "no-network-policy",
+  "paused-rollout": "paused-rollout",
+  "pdb-headroom": "pdb-headroom",
+  "pdb-overlap": "pdb-overlap",
+  "pod-security-warn": "pod-security-warn",
+  "probe-port": "probe-port",
+  "project-without-network-policy": "project-without-network-policy",
+  "resource-limits": "resource-limits",
+  "retired-ingress-controller": "retired-ingress-controller",
+  "rollout-volume": "rollout-volume",
+  "service-selector": "service-selector",
+  "stateful-service": "stateful-service",
+  "store-open": "store-open",
+  "volume-without-backup": "volume-without-backup",
+} as const
+
+/**
  * A CronJob's `concurrencyPolicy` [k8s-concurrency].
  *
  * [k8s-concurrency]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy
@@ -2173,6 +2215,15 @@ export type Change =
     }
   | {
       op: "warnRestricted"
+    }
+  | {
+      /** The services or objects, as `Kind/name` (`about` in the project's gaps). */
+      about: string[]
+      op: "skipSuggestion"
+      /** The rule. */
+      rule: GapRule
+      /** `false` lists it again. */
+      skipped: boolean
     }
   | {
       /** The command, run by `/bin/sh -c`. */
@@ -9135,66 +9186,159 @@ export type Files = {
 }
 
 /**
- * What the template or component is filled in with.
+ * Limits, the same way.
  */
-export type FixParams = { [key: string]: string }
+export type ResourceValuesLimits = { [key: string]: string }
 
 /**
- * How a gap is closed.
+ * Requests, by resource (`cpu`, `memory`).
  */
-export type FixKind = (typeof FixKind)[keyof typeof FixKind]
-
-export const FixKind = {
-  plan: "plan",
-  install: "install",
-  manual: "manual",
-} as const
+export type ResourceValuesRequests = { [key: string]: string }
 
 /**
- * The values a fix's plan sets in one container.
+ * CPU and memory requests and limits: what the container sets, and starting values for what it
+ * does not.
  */
-export type FixValues =
-  | {
-      /** The container. */
-      container: string
-      /** Limits, the same way. */
-      limits: { [key: string]: string }
-      /** Requests, by resource (`cpu`, `memory`). */
-      requests: { [key: string]: string }
-      type: "resources"
-    }
-  | {
-      /** The container. */
-      container: string
-      /** Seconds between checks. */
-      periodSeconds: number
-      /** The port. */
-      port: number
-      type: "tcpReadiness"
-    }
-  | {
-      /** The container. */
-      container: string
-      /** Where the container sees the disk. */
-      mountPath: string
-      /** The disk's size, a Kubernetes quantity. */
-      size: string
-      type: "volume"
-    }
-
-/**
- * The fix of a gap.
- */
-export type Fix = {
-  /** The plan template, component or manual action. */
-  id: string
-  /** How it is closed. */
-  kind: FixKind
-  /** What the template or component is filled in with. */
-  params?: FixParams
-  values?: FixValues | null
-  workload?: WorkloadRef | null
+export type ResourceValues = {
+  /** The container. */
+  container: string
+  /** Limits, the same way. */
+  limits: ResourceValuesLimits
+  /**
+   * The memory the container uses now, in bytes, on the pod that uses the most. The suggested
+   * memory rests on it. Absent when nothing measured it: the memory is a starting value.
+   * @minimum 0
+   * @nullable
+   */
+  memoryUsedBytes?: number | null
+  /** Requests, by resource (`cpu`, `memory`). */
+  requests: ResourceValuesRequests
 }
+
+/**
+ * A TCP readiness check on the port the Service sends traffic to.
+ */
+export type ReadinessValues = {
+  /** The container. */
+  container: string
+  /** Seconds between checks. */
+  periodSeconds: number
+  /** The port. */
+  port: number
+}
+
+/**
+ * A new disk mounted at a directory.
+ */
+export type VolumeValues = {
+  /** The container. */
+  container: string
+  /** Where the container sees the disk. */
+  mountPath: string
+  /** The disk's size, a Kubernetes quantity. */
+  size: string
+}
+
+/**
+ * How a gap is closed, and what it is closed on.
+ *
+ * A case that changes a container carries the values its plan sets. They are absent when a person
+ * must choose them on the workload's page.
+ */
+export type Fix =
+  | {
+      type: "setResources"
+      /** What the plan sets. */
+      values: ResourceValues
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      type: "addReadinessCheck"
+      values?: ReadinessValues | null
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      type: "addVolume"
+      values?: VolumeValues | null
+      /** The container's workload. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The id of the service that connects. */
+      from: string
+      /** The policy to create. */
+      policy: KubeObject
+      /** The id of the service it connects to. */
+      to: string
+      type: "allowConnection"
+      /** The workload the policy selects, on the side that blocks the connection. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The policies to create. */
+      policies: KubeObject[]
+      type: "createPolicies"
+    }
+  | {
+      type: "warnRestricted"
+    }
+  | {
+      /** The store, by the name of its policy. */
+      store: string
+      type: "fenceStore"
+    }
+  | {
+      /** The database's `Cluster`. */
+      database: string
+      type: "backUpDatabase"
+    }
+  | {
+      /** The claim. */
+      claim: string
+      type: "backUpVolume"
+      workload?: WorkloadRef | null
+    }
+  | {
+      type: "backUpCluster"
+    }
+  | {
+      /** The claim. */
+      claim: string
+      type: "seeVolumeHealth"
+      workload?: WorkloadRef | null
+    }
+  | {
+      /** The component's id. */
+      component: string
+      type: "installComponent"
+    }
+  | {
+      /** The Ingress. */
+      ingress: string
+      type: "moveToHttpRoute"
+    }
+  | {
+      /** `Ingress` or `HTTPRoute`. */
+      kind: string
+      /** The route's name. */
+      route: string
+      type: "editRoute"
+    }
+  | {
+      /** The component from Zeabur Catalog that runs it. */
+      component: string
+      /** The engine, as the create form names it. */
+      engine: string
+      type: "createDatabase"
+    }
+  | {
+      type: "enforceNetworkPolicies"
+    }
+  | {
+      type: "manual"
+    }
 
 /**
  * How much a gap matters.
@@ -9216,8 +9360,8 @@ export type Gap = {
   fix: Fix
   /** What is missing, in one sentence. */
   message: Message
-  /** The rule's stable id, such as `resource-limits`. */
-  rule: string
+  /** The rule that found it. */
+  rule: GapRule
   /**
    * The service it concerns, by id, when it concerns one.
    * @nullable
@@ -9230,13 +9374,37 @@ export type Gap = {
 }
 
 /**
+ * What a person avoids by acting on a gap, or that it already happened.
+ */
+export type GapGroup = (typeof GapGroup)[keyof typeof GapGroup]
+
+export const GapGroup = {
+  broken: "broken",
+  dataLoss: "dataLoss",
+  outage: "outage",
+  security: "security",
+} as const
+
+/**
+ * One finding, and where it is listed.
+ */
+export type ListedGap = Gap & {
+  /** What a person skips the rule for, as `Kind/name`: the service, else the object. */
+  about: string
+  /** What acting on it avoids, or `broken` when it is a problem of now. */
+  group: GapGroup
+  /** A person skipped it for the project. */
+  skipped: boolean
+}
+
+/**
  * What a project or the cluster is missing.
  */
 export type GapList = {
   /** Reads the person was refused; rules that need them did not run on their facts. */
   errors: Status[]
   /** The findings: warnings first, then by rule and subject. */
-  items: Gap[]
+  items: ListedGap[]
 }
 
 /**

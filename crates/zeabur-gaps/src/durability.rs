@@ -32,11 +32,11 @@
 
 use zeabur_graph::{OwnerGraph, created_by_claim_template};
 use zeabur_model::{
-    Citation, Container, Fix, FixKind, FixValues, Gap, Message, MountCategory, Project,
-    ResourceKind, Service, Severity, WorkloadKind, WorkloadRef, starting,
+    Citation, Container, Fix, Gap, GapRule, Message, MountCategory, Project, ResourceKind, Service,
+    Severity, VolumeValues, WorkloadKind, WorkloadRef, starting,
 };
 
-use crate::rules::{Input, Rule, container_plan};
+use crate::rules::{Input, Rule, workload_of};
 
 /// Where an official image keeps its data, by repository; `None` for an image this rule does
 /// not know.
@@ -107,8 +107,8 @@ fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
 
 /// A new disk at `directory`. `None` when a volume is mounted there already: a person must
 /// replace it, as only they know whether its data matters.
-fn new_disk(container: &Container, directory: &str) -> Option<FixValues> {
-    (!container.mounts.iter().any(|m| m.mount_path == directory)).then(|| FixValues::Volume {
+fn new_disk(container: &Container, directory: &str) -> Option<VolumeValues> {
+    (!container.mounts.iter().any(|m| m.mount_path == directory)).then(|| VolumeValues {
         container: container.name.clone(),
         mount_path: directory.to_owned(),
         size: starting::DISK.to_owned(),
@@ -120,8 +120,8 @@ fn new_disk(container: &Container, directory: &str) -> Option<FixValues> {
 pub struct EphemeralData;
 
 impl Rule for EphemeralData {
-    fn id(&self) -> &'static str {
-        "ephemeral-data"
+    fn id(&self) -> GapRule {
+        GapRule::EphemeralData
     }
 
     fn citations(&self) -> Vec<Citation> {
@@ -151,22 +151,18 @@ impl Rule for EphemeralData {
                     continue;
                 }
                 let (variant, fix) = if service.workload.kind == WorkloadKind::StatefulSet {
-                    (
-                        "statefulSet",
-                        Fix::new(FixKind::Manual, "storage.recreateWithVolume"),
-                    )
+                    ("statefulSet", Fix::Manual)
                 } else {
                     (
                         if kept.is_some() { "ephemeral" } else { "none" },
-                        container_plan(
-                            "storage.addVolume",
-                            service,
-                            new_disk(container, directory),
-                        ),
+                        Fix::AddVolume {
+                            workload: workload_of(service),
+                            values: new_disk(container, directory),
+                        },
                     )
                 };
                 gaps.push(Gap {
-                    rule: self.id().to_owned(),
+                    rule: self.id(),
                     severity: if matches!(software, "redis" | "valkey") {
                         Severity::Advice
                     } else {
@@ -186,9 +182,6 @@ impl Rule for EphemeralData {
         gaps
     }
 }
-
-/// The id of the rule for databases without an operator or a backup.
-pub const DATABASE_WITHOUT_OPERATOR: &str = "database-without-operator";
 
 /// The operator of Zeabur Catalog that runs a database.
 #[derive(Debug, Clone, Copy)]
@@ -298,14 +291,15 @@ fn without_operator(
         message = message.with("tool", tool.name());
     }
     Some(Gap {
-        rule: DATABASE_WITHOUT_OPERATOR.to_owned(),
+        rule: GapRule::DatabaseWithoutOperator,
         severity: Severity::Advice,
         subject: container.origin.clone(),
         service: Some(service.id.clone()),
         message,
-        fix: Fix::new(FixKind::Plan, "databases.create")
-            .with("engine", operator.engine)
-            .with("component", operator.component),
+        fix: Fix::CreateDatabase {
+            engine: operator.engine.to_owned(),
+            component: operator.component.to_owned(),
+        },
         citations: vec![Citation {
             title: operator.name.to_owned(),
             url: operator.documentation.to_owned(),
@@ -349,6 +343,8 @@ fn claims_at<'a>(
 
 #[cfg(test)]
 mod tests {
+    use zeabur_model::WorkloadRef;
+
     use super::*;
 
     #[test]
@@ -407,18 +403,20 @@ mod tests {
         assert_eq!(none.len(), 1);
         assert_eq!(none[0].severity, Severity::Warning);
         assert_eq!(none[0].message.key, "gap.ephemeralData.none");
-        assert_eq!(none[0].fix.id, "storage.addVolume");
+        let add = |values| Fix::AddVolume {
+            workload: WorkloadRef {
+                kind: WorkloadKind::Deployment,
+                name: "db".to_owned(),
+            },
+            values,
+        };
         assert_eq!(
-            none[0].fix.workload.as_ref().map(|w| w.name.as_str()),
-            Some("db")
-        );
-        assert_eq!(
-            none[0].fix.values,
-            Some(FixValues::Volume {
+            none[0].fix,
+            add(Some(VolumeValues {
                 container: "postgres".to_owned(),
                 mount_path: "/var/lib/postgresql/data".to_owned(),
                 size: "1Gi".to_owned(),
-            })
+            }))
         );
         // A temporary volume there: a person replaces it, so the fix sets no values.
         let scratch = gaps(
@@ -426,7 +424,7 @@ mod tests {
             &serde_json::json!([{"name": "data", "mountPath": "/var/lib/postgresql/data"}]),
         );
         assert_eq!(scratch[0].message.key, "gap.ephemeralData.ephemeral");
-        assert_eq!(scratch[0].fix.values, None);
+        assert_eq!(scratch[0].fix, add(None));
         let kept = gaps(
             &serde_json::json!([{"name": "data",
                 "persistentVolumeClaim": {"claimName": "db-data"}}]),
@@ -444,8 +442,7 @@ mod tests {
         );
         assert_eq!(none.len(), 1);
         assert_eq!(none[0].message.key, "gap.ephemeralData.statefulSet");
-        assert_eq!(none[0].fix.kind, FixKind::Manual);
-        assert_eq!(none[0].fix.values, None);
+        assert_eq!(none[0].fix, Fix::Manual);
     }
 
     #[test]
@@ -490,7 +487,13 @@ mod tests {
         assert_eq!(gap.message.key, "gap.databaseWithoutOperator.s3");
         assert_eq!(gap.message.params["operator"], "CloudNativePG");
         assert_eq!(gap.message.params.get("tool"), None);
-        assert_eq!(gap.fix.params["component"], "cloudnative-pg");
+        let Fix::CreateDatabase { engine, component } = &gap.fix else {
+            panic!("a form creates the database: {:?}", gap.fix);
+        };
+        assert_eq!(
+            (engine.as_str(), component.as_str()),
+            ("postgresql", "cloudnative-pg")
+        );
         let store =
             databases_without_operator(&on_a_volume("valkey/valkey:8", &plain), &["data-db-0"]);
         assert_eq!(

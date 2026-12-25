@@ -4,7 +4,7 @@ use super::{
     workload_gap, workloads,
 };
 
-fn config(check: &Check, input: &Input<'_>, env: bool) -> Vec<Gap> {
+pub(super) fn mount(check: &Check, input: &Input<'_>) -> Vec<Gap> {
     let mut out = Vec::new();
     for w in workloads(input.snapshot) {
         if matches!(
@@ -16,64 +16,33 @@ fn config(check: &Check, input: &Input<'_>, env: bool) -> Vec<Gap> {
         let Some(pod) = w.pod_spec() else { continue };
         let mut refs = BTreeSet::new();
         for c in running_containers(pod) {
-            if env {
-                for cfg in c
-                    .env
-                    .iter()
-                    .flatten()
-                    .filter_map(|v| Some(&v.value_from.as_ref()?.config_map_key_ref.as_ref()?.name))
-                    .chain(
-                        c.env_from
-                            .iter()
-                            .flatten()
-                            .filter_map(|v| Some(&v.config_map_ref.as_ref()?.name)),
-                    )
-                {
-                    refs.insert(format!("{} → {cfg}", c.name));
+            for m in c.volume_mounts.iter().flatten().filter(|m| {
+                m.sub_path.as_deref().is_some_and(|s| !s.is_empty())
+                    || m.sub_path_expr.as_deref().is_some_and(|s| !s.is_empty())
+            }) {
+                let Some(v) = pod.volumes.iter().flatten().find(|v| v.name == m.name) else {
+                    continue;
+                };
+                if let Some(cfg) = &v.config_map {
+                    refs.insert(format!("{} → {}", c.name, cfg.name));
                 }
-            } else {
-                for m in c.volume_mounts.iter().flatten().filter(|m| {
-                    m.sub_path.as_deref().is_some_and(|s| !s.is_empty())
-                        || m.sub_path_expr.as_deref().is_some_and(|s| !s.is_empty())
-                }) {
-                    let Some(v) = pod.volumes.iter().flatten().find(|v| v.name == m.name) else {
-                        continue;
-                    };
-                    if let Some(cfg) = &v.config_map {
-                        refs.insert(format!("{} → {}", c.name, cfg.name));
-                    }
-                    for cfg in v
-                        .projected
-                        .iter()
-                        .flat_map(|p| p.sources.iter().flatten())
-                        .filter_map(|s| s.config_map.as_ref())
-                    {
-                        refs.insert(format!("{} → {}", c.name, cfg.name));
-                    }
+                for cfg in v
+                    .projected
+                    .iter()
+                    .flat_map(|p| p.sources.iter().flatten())
+                    .filter_map(|s| s.config_map.as_ref())
+                {
+                    refs.insert(format!("{} → {}", c.name, cfg.name));
                 }
             }
         }
         if !refs.is_empty() {
-            let key = if env {
-                "gap.envConfig"
-            } else {
-                "gap.mountConfig"
-            };
-            out.push(workload_gap(
-                check,
-                w,
-                Message::new(key).with("refs", refs.into_iter().collect::<Vec<_>>().join(", ")),
-                input,
-            ));
+            let refs = refs.into_iter().collect::<Vec<_>>().join(", ");
+            let message = Message::new("gap.mountConfig").with("refs", refs);
+            out.push(workload_gap(check, w, message, input));
         }
     }
     out
-}
-pub(super) fn env(check: &Check, input: &Input<'_>) -> Vec<Gap> {
-    config(check, input, true)
-}
-pub(super) fn mount(check: &Check, input: &Input<'_>) -> Vec<Gap> {
-    config(check, input, false)
 }
 
 pub(super) fn schedule(check: &Check, input: &Input<'_>) -> Vec<Gap> {

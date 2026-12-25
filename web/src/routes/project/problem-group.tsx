@@ -11,7 +11,7 @@ import { serviceLink } from "@/lib/place"
 import { originOf } from "@/model/origin"
 import { problemCause } from "@/model/problems"
 import { serviceId, serviceTitle, worstPod, type Service } from "@/model/service"
-import { AttentionRow } from "@/routes/project/attention-row"
+import { AttentionRow } from "@/components/attention-row"
 
 /** Names a row lists before "+N". */
 const NAMES = 2

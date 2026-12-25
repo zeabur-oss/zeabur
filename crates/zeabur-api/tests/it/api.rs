@@ -2557,10 +2557,43 @@ mod tests {
                 .unwrap()
                 .starts_with("https://")
         );
-        assert_eq!(limits["fix"]["kind"], "plan");
-        assert_eq!(limits["fix"]["id"], "compute.resources");
+        assert_eq!(limits["fix"]["type"], "setResources");
         let cluster_gaps = get(&cluster(), "/api/v1/cluster/gaps").await;
         assert_eq!(cluster_gaps["items"], json!([]));
+    }
+
+    /// A suggestion that a person skipped stays in the list, marked, and is open again without
+    /// the entry on the Namespace.
+    #[tokio::test]
+    async fn a_skipped_suggestion_is_marked_until_it_is_restored() {
+        let cluster = cluster();
+        let limits = async || {
+            let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
+            let items = gaps["items"].as_array().unwrap();
+            let found = items.iter().find(|g| g["rule"] == "resource-limits");
+            found.unwrap().clone()
+        };
+        let skip = |entry: Option<String>| {
+            cluster.update(|s| {
+                let shop = s
+                    .namespaces
+                    .iter_mut()
+                    .find(|n| n.metadata.name.as_deref() == Some("shop"))
+                    .unwrap();
+                shop.metadata.annotations =
+                    entry.map(|e| [("zeabur.com/skipped-suggestions".to_owned(), e)].into());
+            });
+        };
+        let open = limits().await;
+        assert_eq!(
+            (&open["group"], &open["skipped"]),
+            (&json!("outage"), &json!(false))
+        );
+        let about = open["about"].as_str().unwrap();
+        skip(Some(format!("resource-limits/{about}")));
+        assert_eq!(limits().await["skipped"], true);
+        skip(None);
+        assert_eq!(limits().await["skipped"], false);
     }
 
     /// A project without the Pod Security warn label is advised to add it; one with any warn
@@ -2580,7 +2613,7 @@ mod tests {
             .expect("shop has no warn label");
         assert_eq!(gap["severity"], "advice");
         assert_eq!(gap["subject"]["kind"], "Namespace");
-        assert_eq!(gap["fix"]["id"], "podSecurity.warnRestricted");
+        assert_eq!(gap["fix"]["type"], "warnRestricted");
 
         cluster.update(|s| {
             let shop = s
@@ -2702,12 +2735,10 @@ mod tests {
         };
         let gap = find(&get(&cluster, "/api/v1/projects/shop/gaps").await).unwrap();
         assert_eq!(gap["severity"], "advice");
-        assert_eq!(gap["fix"]["id"], "networkPolicy.isolateProject");
-        let objects: Value =
-            serde_json::from_str(gap["fix"]["params"]["objects"].as_str().unwrap()).unwrap();
         assert_eq!(
-            objects,
-            json!([zeabur_core::isolation::project_policy("shop")])
+            gap["fix"],
+            json!({"type": "createPolicies",
+                "policies": [zeabur_core::isolation::project_policy("shop")]})
         );
         // An HTTPRoute sending traffic to web.
         cluster.update(|s| {
@@ -2732,10 +2763,7 @@ mod tests {
         assert_eq!(routed["severity"], "advice");
         assert_eq!(routed["subject"]["name"], "shop");
         assert_eq!(routed["message"]["params"]["services"], "web");
-        assert_eq!(
-            routed["fix"]["params"]["objects"],
-            gap["fix"]["params"]["objects"]
-        );
+        assert_eq!(routed["fix"], gap["fix"]);
         cluster.update(|s| {
             s.dynamic.push(
                 serde_json::from_value(json!({

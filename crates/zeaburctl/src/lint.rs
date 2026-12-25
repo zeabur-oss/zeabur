@@ -15,11 +15,11 @@ use std::process::ExitCode;
 
 use futures_util::StreamExt as _;
 use serde::Serialize;
-use zeabur_api::gaps::GapList;
+use zeabur_api::gaps::{GapList, ListedGap};
 use zeabur_api::views::{ProjectDocument, ProjectList};
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_model::{Diagnosis, DiagnosisSeverity, Gap, Severity};
+use zeabur_model::{Diagnosis, DiagnosisSeverity, Gap, GapRule, Severity};
 
 use crate::doctor::{detail, examine_failure, gap_finding, gap_fix, rule, with_params};
 use crate::failure::Failure;
@@ -58,7 +58,7 @@ enum Level {
 }
 
 /// What was found, as the API gives it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Found {
     /// Something is missing.
@@ -68,7 +68,7 @@ enum Found {
 }
 
 /// One finding.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 struct Finding {
     level: Level,
     /// Its namespace; absent for the cluster's.
@@ -82,7 +82,7 @@ struct Finding {
 }
 
 /// A read that gave nothing, so findings that need it are missing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 struct Skipped {
     /// The namespace; absent for the cluster's reads.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -94,7 +94,7 @@ struct Skipped {
 }
 
 /// Every finding of one run.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
 struct Report {
     findings: Vec<Finding>,
     /// Findings left out over the limit.
@@ -107,15 +107,17 @@ impl Report {
         match answer {
             Ok(list) => {
                 self.findings
-                    .extend(list.items.into_iter().map(|gap| Finding {
-                        level: match gap.severity {
-                            Severity::Warning => Level::Warning,
-                            Severity::Advice => Level::Advice,
+                    .extend(list.items.into_iter().filter(|listed| !listed.skipped).map(
+                        |ListedGap { gap, .. }| Finding {
+                            level: match gap.severity {
+                                Severity::Warning => Level::Warning,
+                                Severity::Advice => Level::Advice,
+                            },
+                            namespace: namespace.map(str::to_owned),
+                            service: gap.service.clone(),
+                            found: Found::Gap(gap),
                         },
-                        namespace: namespace.map(str::to_owned),
-                        service: gap.service.clone(),
-                        found: Found::Gap(gap),
-                    }));
+                    ));
                 self.unread(namespace, &list.errors);
             }
             Err(problem) => self.skip(namespace, &problem),
@@ -404,13 +406,15 @@ mod tests {
         let found = report
             .findings
             .iter()
-            .find(|f| matches!(&f.found, Found::Gap(g) if g.rule == "database-without-operator"))
+            .find(
+                |f| matches!(&f.found, Found::Gap(g) if g.rule == GapRule::DatabaseWithoutOperator),
+            )
             .unwrap();
         let json = to_value(found).unwrap();
         assert_eq!(json["level"], "advice");
         assert_eq!(json["namespace"], "shop");
         assert_eq!(json["gap"]["subject"]["name"], "db");
-        assert_eq!(json["gap"]["fix"]["params"]["component"], "cloudnative-pg");
+        assert_eq!(json["gap"]["fix"]["component"], "cloudnative-pg");
         assert!(
             report
                 .text()
@@ -538,12 +542,12 @@ mod tests {
             namespace: None,
             service: None,
             found: Found::Gap(Gap {
-                rule: String::new(),
+                rule: GapRule::ResourceLimits,
                 severity: Severity::Advice,
                 subject: zeabur_model::ObjectReference::object("Node", "a"),
                 service: None,
                 message: zeabur_model::Message::new("gap.x"),
-                fix: zeabur_model::Fix::new(zeabur_model::FixKind::Manual, "x"),
+                fix: zeabur_model::Fix::Manual,
                 citations: Vec::new(),
             }),
         };

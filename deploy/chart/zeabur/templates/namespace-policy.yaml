@@ -32,7 +32,7 @@ spec:
         !authorizer.group('').resource('namespaces').check('update').allowed()
   variables:
     - name: details
-      expression: "['zeabur.com/display-name', 'zeabur.com/description', 'zeabur.com/icon']"
+      expression: "['zeabur.com/display-name', 'zeabur.com/description', 'zeabur.com/icon', 'zeabur.com/skipped-suggestions']"
     - name: before
       expression: "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
     - name: after

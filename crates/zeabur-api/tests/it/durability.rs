@@ -51,9 +51,9 @@ mod tests {
         assert_eq!(gap["message"]["key"], "gap.ephemeralData.none");
         assert_eq!(
             gap["fix"],
-            json!({"kind": "plan", "id": "storage.addVolume",
+            json!({"type": "addVolume",
                 "workload": {"kind": "Deployment", "name": "db"},
-                "values": {"type": "volume", "container": "mysql",
+                "values": {"container": "mysql",
                     "mountPath": "/var/lib/mysql", "size": "1Gi"}})
         );
     }

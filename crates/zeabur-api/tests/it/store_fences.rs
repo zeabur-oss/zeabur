@@ -48,7 +48,7 @@ mod tests {
         gaps["items"]
             .as_array()?
             .iter()
-            .find(|g| g["rule"] == "store-open" && g["fix"]["params"]["fence"] == fence)
+            .find(|g| g["rule"] == "store-open" && g["fix"]["store"] == fence)
             .cloned()
     }
 
@@ -64,7 +64,7 @@ mod tests {
             gap["subject"]["name"],
             "vmsingle-vm-victoria-metrics-k8s-stack"
         );
-        assert_eq!(gap["fix"]["id"], "networkPolicy.fenceStore");
+        assert_eq!(gap["fix"]["type"], "fenceStore");
         let logs = open(&gaps, "zeabur-log-store").expect("the log store is open too");
         assert_eq!(logs["subject"]["name"], "vlsingle-victoria-logs");
 

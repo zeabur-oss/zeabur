@@ -304,8 +304,6 @@ export const serverEn = {
     `Ingress ${p.name ?? ""} references ${p.port ?? ""}, which Service ${p.backend ?? ""} does not expose. Check the Service port name or number.`,
   "sentence.gap.governing": (p: P) =>
     `StatefulSet ${p.name ?? ""} names a missing Service (${p.backend ?? ""}). Check serviceName and pod DNS records.`,
-  "sentence.gap.envConfig": (p: P) =>
-    `${p.name ?? ""} reads ConfigMap values into environment variables (${p.refs ?? ""}). Restart affected containers after changing these values.`,
   "sentence.gap.mountConfig": (p: P) =>
     `${p.name ?? ""} uses subPath for a volume with ConfigMap data (${p.refs ?? ""}). Recreate the pods to refresh mounted files.`,
   "sentence.gap.rolloutVolume": (p: P) =>
@@ -601,9 +599,9 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `Make ${p.endpoint ?? ""}'s selector match ${p.service ?? ""}'s labels, or point the route at ${p.service ?? ""}'s own private address.`,
   "sentence.gap.databaseWithoutOperator.s3": (p: P) =>
-    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} supports S3 backups, and failover between replicas. The new database starts empty, so export the data and import it there.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
+    `${p.service ?? ""} has no backups. A database that ${p.operator ?? ""} runs can be backed up to S3 and switch to another replica when one fails. The new database starts empty, so export the data and import it there.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
   "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
-    `${p.service ?? ""} runs ${p.software ?? ""} without an operator, and its disk has no backup schedule. ${p.operator ?? ""} runs Dragonfly, with snapshots on a disk and failover between replicas if you turn them on. Redis clients can connect to it. The new database starts empty, so copy over the data you need.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
+    `${p.service ?? ""} has no backups. ${p.operator ?? ""} runs Dragonfly, which can save snapshots to a disk and switch to another replica when one fails. Redis clients can connect to it. The new database starts empty, so copy over the data you need.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which is on no volume; it's lost whenever the replica is replaced.`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>

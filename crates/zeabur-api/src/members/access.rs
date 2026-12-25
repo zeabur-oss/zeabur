@@ -87,8 +87,8 @@ pub(crate) mod tests {
 
     use serde::Deserialize;
     use zeabur_core::names::{
-        ANNOTATION_DESCRIPTION, ANNOTATION_DISPLAY_NAME, ANNOTATION_ICON, LABEL_PROJECT,
-        MANAGE_VERB,
+        ANNOTATION_DESCRIPTION, ANNOTATION_DISPLAY_NAME, ANNOTATION_ICON,
+        ANNOTATION_SKIPPED_SUGGESTIONS, LABEL_PROJECT, MANAGE_VERB,
     };
 
     use super::*;
@@ -452,7 +452,7 @@ pub(crate) mod tests {
         let policy =
             include_str!("../../../../deploy/chart/zeabur/templates/namespace-policy.yaml");
         let details = format!(
-            "['{ANNOTATION_DISPLAY_NAME}', '{ANNOTATION_DESCRIPTION}', '{ANNOTATION_ICON}']"
+            "['{ANNOTATION_DISPLAY_NAME}', '{ANNOTATION_DESCRIPTION}', '{ANNOTATION_ICON}', '{ANNOTATION_SKIPPED_SUGGESTIONS}']"
         );
         assert!(policy.contains(&details), "{details}");
         assert!(policy.contains(&format!(".check('{MANAGE_VERB}')")));

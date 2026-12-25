@@ -1,5 +1,7 @@
 //! Autoscaler and disruption-budget checks.
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler as Hpa;
+use k8s_openapi::api::core::v1::Pod;
+use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 
 use super::{
     BTreeMap, BTreeSet, Check, Gap, Input, Message, ObjectReference, name, running_containers,
@@ -8,6 +10,26 @@ use super::{
 
 fn hpa(h: &Hpa) -> ObjectReference {
     ObjectReference::object("HorizontalPodAutoscaler", name(&h.metadata))
+}
+
+/// The id of the service whose workload is `kind/name`.
+fn service_of(input: &Input<'_>, kind: &str, name: &str) -> Option<String> {
+    input
+        .project
+        .services
+        .iter()
+        .find(|s| s.workload.kind.as_str() == kind && s.workload.name == name)
+        .map(|s| s.id.clone())
+}
+
+/// The id of the service that has a pod for which `matches` is true.
+fn service_with_pod(input: &Input<'_>, matches: impl Fn(&str) -> bool) -> Option<String> {
+    input
+        .project
+        .services
+        .iter()
+        .find(|s| s.pods.iter().any(|pod| matches(&pod.name)))
+        .map(|s| s.id.clone())
 }
 
 pub(super) fn denominator(check: &Check, input: &Input<'_>) -> Vec<Gap> {
@@ -130,7 +152,10 @@ fn conditions(check: &Check, input: &Input<'_>, limited: bool) -> Vec<Gap> {
             } else {
                 Message::new("gap.metric").with("reason", condition.reason.as_ref()?)
             };
-            Some(check.finding(hpa(h), message))
+            let target = &h.spec.as_ref()?.scale_target_ref;
+            let mut gap = check.finding(hpa(h), message);
+            gap.service = service_of(input, &target.kind, &target.name);
+            Some(gap)
         })
         .collect()
 }
@@ -162,13 +187,25 @@ pub(super) fn conflict(check: &Check, input: &Input<'_>) -> Vec<Gap> {
         .filter(|(_, names)| names.len() > 1)
         .map(|((_, kind, target), mut names)| {
             names.sort_unstable();
-            check.finding(
+            let mut gap = check.finding(
                 ObjectReference::object(kind, target),
                 Message::new("gap.conflict").with("autoscalers", names.join(", ")),
-            )
+            );
+            gap.service = service_of(input, kind, target);
+            gap
         })
         .collect()
 }
+
+/// Whether the budget's selector matches the pod.
+fn covers(budget: &PodDisruptionBudget, pod: &Pod) -> bool {
+    let selector = budget.spec.as_ref().and_then(|s| s.selector.as_ref());
+    let empty = BTreeMap::new();
+    selector.is_some_and(|selector| {
+        selector::matches(selector, pod.metadata.labels.as_ref().unwrap_or(&empty))
+    })
+}
+
 pub(super) fn budget(check: &Check, input: &Input<'_>) -> Vec<Gap> {
     input
         .snapshot
@@ -185,15 +222,23 @@ pub(super) fn budget(check: &Check, input: &Input<'_>) -> Vec<Gap> {
             {
                 return None;
             }
-            Some(check.finding(
+            let mut gap = check.finding(
                 ObjectReference::object("PodDisruptionBudget", name(&p.metadata)),
                 Message::new("gap.budget").with("count", s.expected_pods.to_string()),
-            ))
+            );
+            let covered: BTreeSet<_> = input
+                .snapshot
+                .pods
+                .iter()
+                .filter(|pod| covers(p, pod))
+                .map(|pod| name(&pod.metadata))
+                .collect();
+            gap.service = service_with_pod(input, |pod| covered.contains(pod));
+            Some(gap)
         })
         .collect()
 }
 pub(super) fn overlap(check: &Check, input: &Input<'_>) -> Vec<Gap> {
-    let empty = BTreeMap::new();
     let mut seen = BTreeSet::new();
     input
         .snapshot
@@ -212,11 +257,8 @@ pub(super) fn overlap(check: &Check, input: &Input<'_>) -> Vec<Gap> {
                 .snapshot
                 .pod_disruption_budgets
                 .iter()
-                .filter_map(|b| {
-                    let selector = b.spec.as_ref()?.selector.as_ref()?;
-                    selector::matches(selector, p.metadata.labels.as_ref().unwrap_or(&empty))
-                        .then(|| name(&b.metadata))
-                })
+                .filter(|b| covers(b, p))
+                .map(|b| name(&b.metadata))
                 .collect();
             if budgets.len() < 2 {
                 return None;
@@ -226,10 +268,12 @@ pub(super) fn overlap(check: &Check, input: &Input<'_>) -> Vec<Gap> {
             if !seen.insert(list.clone()) {
                 return None;
             }
-            Some(check.finding(
+            let mut gap = check.finding(
                 ObjectReference::object("Pod", name(&p.metadata)),
                 Message::new("gap.overlap").with("budgets", list),
-            ))
+            );
+            gap.service = service_with_pod(input, |pod| pod == name(&p.metadata));
+            Some(gap)
         })
         .collect()
 }

@@ -26,7 +26,7 @@ mod tests {
         };
         let rule = BUILTIN
             .iter()
-            .find(|r| r.id() == id)
+            .find(|r| r.id().as_str() == id)
             .expect("registered rule");
         rule.check(&Input {
             project: &p,
@@ -39,7 +39,7 @@ mod tests {
     fn pair(id: &str, hit: Vec<Value>, clear: Vec<Value>) {
         let result = check(id, hit, false);
         assert_eq!(result.len(), 1, "{id}: {result:?}");
-        assert_eq!(result.first().expect("one finding").rule, id);
+        assert_eq!(result.first().expect("one finding").rule.as_str(), id);
         assert_eq!(
             check(id, clear, false),
             Vec::<zeabur_model::Gap>::new(),
@@ -185,7 +185,6 @@ mod tests {
     }
     #[test]
     fn config_delivery() {
-        let env = deployment(&json!({"name":"app","envFrom":[{"configMapRef":{"name":"cfg"}}]}));
         let mut file = deployment(
             &json!({"name":"app","volumeMounts":[{"name":"cfg","mountPath":"/etc/config","subPath":"file"}]}),
         );
@@ -194,7 +193,6 @@ mod tests {
         let mut dir = file.clone();
         dir["spec"]["template"]["spec"]["containers"][0]["volumeMounts"][0]["subPath"] =
             Value::Null;
-        pair("config-env", vec![env], vec![file.clone()]);
         pair("config-subpath", vec![file], vec![dir]);
     }
     #[test]

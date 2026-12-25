@@ -17,7 +17,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_model::{
-    Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity, Status, WorkloadRef,
+    Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
 
 /// What a backup covers.
@@ -450,20 +450,14 @@ pub struct Installed {
     pub velero: bool,
 }
 
-/// The id of the rule for volumes no schedule covers.
-pub const VOLUME_WITHOUT_BACKUP: &str = "volume-without-backup";
-/// The id of the rule for databases no schedule covers.
-pub const DATABASE_WITHOUT_BACKUP: &str = "database-without-backup";
-
 /// The rules `volume-without-backup` and `database-without-backup`: claims and databases no active
 /// schedule covers ([`unscheduled`]).
 ///
 /// A database is a warning, as its data cannot be rebuilt and its operator backs it up natively
 /// [cnpg-backup]; a claim is advice, as many hold rebuildable data. Each fix ends in a plan: the
-/// database's backups (`backups.scheduledBackup`), or for a claim its K8up backups when K8up is
-/// installed (`backups.k8upSchedule`, on the page of the workload `owner` says mounts the claim)
-/// [k8up-schedule], else Velero's (`backups.veleroSchedule`)
-/// [velero-fs], else installing K8up.
+/// database's backups, or for a claim its K8up backups when K8up is installed (on the page of the
+/// workload `owner` says mounts the claim) [k8up-schedule], else Velero's [velero-fs], else
+/// installing K8up.
 ///
 /// [cnpg-backup]: https://cloudnative-pg.io/documentation/current/backup/
 /// [k8up-schedule]: https://docs.k8up.io/k8up/references/schedule-specification.html
@@ -480,21 +474,23 @@ pub fn gaps(
             let name = c.target.name.as_str();
             if c.target.kind == TargetKind::Database {
                 Gap {
-                    rule: DATABASE_WITHOUT_BACKUP.to_owned(),
+                    rule: GapRule::DatabaseWithoutBackup,
                     severity: Severity::Warning,
                     subject: ObjectReference::object("Cluster", name),
                     service: None,
                     message: Message::new("gap.databaseWithoutBackup").with("database", name),
-                    fix: form_fix("backups.scheduledBackup", "database", name),
+                    fix: Fix::BackUpDatabase {
+                        database: name.to_owned(),
+                    },
                     citations: vec![cite(
                         "CloudNativePG: Backup",
                         "https://cloudnative-pg.io/documentation/current/backup/",
                     )],
                 }
             } else {
-                let fix = volume_fix(name, owner(name).as_ref(), installed);
+                let fix = volume_fix(name, owner(name), installed);
                 Gap {
-                    rule: VOLUME_WITHOUT_BACKUP.to_owned(),
+                    rule: GapRule::VolumeWithoutBackup,
                     severity: Severity::Advice,
                     subject: ObjectReference::object("PersistentVolumeClaim", name),
                     service: None,
@@ -523,23 +519,20 @@ fn cite(title: &str, url: &str) -> Citation {
     }
 }
 
-/// A fix that opens the form named `id`, which plans the change.
-fn form_fix(id: &str, param: &str, value: &str) -> Fix {
-    Fix::new(FixKind::Plan, id).with(param, value)
-}
-
 /// A claim's fix: its volume's K8up backups, on the page of the workload that mounts it, the
 /// cluster's Velero schedule, or installing K8up.
-fn volume_fix(claim: &str, owner: Option<&WorkloadRef>, installed: Installed) -> Fix {
+fn volume_fix(claim: &str, owner: Option<WorkloadRef>, installed: Installed) -> Fix {
     if installed.k8up {
-        Fix {
-            workload: owner.cloned(),
-            ..form_fix("backups.k8upSchedule", "claim", claim)
+        Fix::BackUpVolume {
+            claim: claim.to_owned(),
+            workload: owner,
         }
     } else if installed.velero {
-        form_fix("backups.veleroSchedule", "claim", claim)
+        Fix::BackUpCluster
     } else {
-        Fix::new(FixKind::Install, "k8up")
+        Fix::InstallComponent {
+            component: "k8up".to_owned(),
+        }
     }
 }
 
@@ -903,9 +896,12 @@ mod tests {
         let found = gaps(&coverage, k8up, |claim| {
             (claim == "data-db-0").then(|| db.clone())
         });
-        assert_eq!(found[0].fix.id, "backups.k8upSchedule");
-        assert_eq!(found[0].fix.workload, Some(db));
+        let back_up = |claim: &str, workload| Fix::BackUpVolume {
+            claim: claim.to_owned(),
+            workload,
+        };
+        assert_eq!(found[0].fix, back_up("data-db-0", Some(db)));
         let unowned = gaps(&coverage, k8up, |_| None);
-        assert_eq!(unowned[0].fix.workload, None);
+        assert_eq!(unowned[0].fix, back_up("data-db-0", None));
     }
 }

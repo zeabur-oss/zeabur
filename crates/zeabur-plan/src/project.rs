@@ -47,12 +47,13 @@ use serde_json::{Value, json};
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
 use zeabur_model::kernel::names::{
-    ANNOTATION_BUILD_CPU, ANNOTATION_BUILD_MEMORY, Conventions, admin_only_namespace,
-    is_system_namespace,
+    ANNOTATION_BUILD_CPU, ANNOTATION_BUILD_MEMORY, ANNOTATION_SKIPPED_SUGGESTIONS, Conventions,
+    admin_only_namespace, is_system_namespace,
 };
 use zeabur_model::kernel::quantity;
 use zeabur_model::{
-    DESCRIPTION_MAX, DISPLAY_NAME_MAX, PodSecurityLevel, ProjectIcon, is_build_quantity,
+    DESCRIPTION_MAX, DISPLAY_NAME_MAX, GapGroup, GapRule, PodSecurityLevel, ProjectIcon,
+    SkippedSuggestions, is_build_quantity,
 };
 
 use crate::change::{Target, Warning};
@@ -396,6 +397,47 @@ impl Planner<'_> {
         self.patch(index, operations)
     }
 
+    pub(crate) fn skip_suggestion(
+        &mut self,
+        rule: GapRule,
+        about: &[String],
+        skipped: bool,
+    ) -> Result<(), PlanError> {
+        let (index, name) = self.namespace_object()?;
+        if !self.adopted(index)? {
+            return Err(error(
+                ErrorKind::Conflict,
+                "not_adopted",
+                format!("{name} is not a project; adopt it first."),
+            ));
+        }
+        if rule.group() == GapGroup::Broken {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "suggestion_broken",
+                format!("{rule} finds what does not work now, so it cannot be skipped."),
+            ));
+        }
+        if let Some(object) = about.iter().find(|object| !is_object(object)) {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "suggestion_object",
+                format!("{object:?} is not a kind and a name, such as Deployment/api."),
+            ));
+        }
+        let annotations = meta_of(&self.current(index))?.annotations;
+        let mut kept = SkippedSuggestions::from_annotations(annotations.as_ref());
+        for object in about {
+            kept.set(rule, object, skipped);
+        }
+        self.set_annotations(
+            index,
+            &name,
+            [(ANNOTATION_SKIPPED_SUGGESTIONS, kept.annotation().as_deref())],
+            "already has these skipped suggestions.",
+        )
+    }
+
     pub(crate) fn build_limits(
         &mut self,
         memory: Option<&str>,
@@ -510,6 +552,14 @@ impl Planner<'_> {
             ))
         }
     }
+}
+
+/// Whether `text` is `Kind/name`, without a comma, which separates the skipped suggestions.
+fn is_object(text: &str) -> bool {
+    !text.contains(',')
+        && text
+            .split_once('/')
+            .is_some_and(|(kind, name)| !kind.is_empty() && !name.is_empty())
 }
 
 fn bytes_text(bytes: u64) -> String {

@@ -10,10 +10,9 @@
     "service": "projects/demo/services/deployment/api",
     "message": {"key": "gap.healthChecks.livenessOnly", "params": {"container": "api"}},
     "fix": {
-      "kind": "plan",
-      "id": "probes.readiness",
+      "type": "addReadinessCheck",
       "workload": {"kind": "Deployment", "name": "api"},
-      "values": {"type": "tcpReadiness", "container": "api", "port": 8080, "periodSeconds": 10}
+      "values": {"container": "api", "port": 8080, "periodSeconds": 10}
     }
   }
 ]

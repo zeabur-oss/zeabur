@@ -1,7 +1,7 @@
 // Needs attention: the server's list of what is wrong, the failing backups, and the suggestions.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Fragment, useState } from "react"
+import { useState } from "react"
 
 import { isUnreachable, type Schemas } from "@/api/client"
 import { projectGapsQuery, projectProblemsQuery, projectQuery } from "@/api/queries"
@@ -9,21 +9,21 @@ import { failingCoverage, lastOf, useBackups, type Coverage } from "@/components
 import { useVerdicts } from "@/components/browser-check"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { useDatabases } from "@/components/databases"
-import { GapList } from "@/components/gaps"
+import { GapRow, useRowText } from "@/components/gaps"
+import { useGate } from "@/components/gate"
 import { Section } from "@/components/section"
-import { useI18n, useSentence, useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { PHONE, useMedia } from "@/lib/media"
 import { useOutside } from "@/lib/project-name"
-import { suggestionsOf } from "@/model/overview"
 import { partial } from "@/model/problems"
 import { outages, unlisted, type DatabaseRow, type DiskRow } from "@/model/project-backups"
 import type { Project, Service } from "@/model/service"
-import { AttentionRow } from "@/routes/project/attention-row"
+import { groups, isBroken, open, rowsOf, type SuggestionRow } from "@/model/suggestions"
+import { AttentionRow } from "@/components/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
 import { useBackupRows } from "@/routes/project/use-backup-rows"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 /** Problems the list shows before "Show all". */
@@ -134,27 +134,50 @@ function useProblems(project: string) {
   }
 }
 
-/** The improvements, for what a person manages here. */
-function useSuggestions(project: string) {
-  const gaps = useQuery(projectGapsQuery(project)).data
+/** What the server's rules found, for what a person manages here: problems, and suggestions by the
+ * groups of their page. */
+function useGapRows(project: string, data: Project) {
   const outside = useOutside(project)
-  return !outside && gaps?.items.length ? gaps : undefined
+  const gaps = open(useQuery(projectGapsQuery(project)).data?.items ?? [])
+  if (outside) return { broken: [], suggestions: [] }
+  const rows = rowsOf(
+    gaps.filter((gap) => !isBroken(gap)),
+    data,
+  )
+  return {
+    broken: rowsOf(gaps.filter(isBroken), data),
+    suggestions: groups.flatMap((group) => rows.filter((row) => row.group === group)),
+  }
 }
 
 function Attention({ project, data, className, backups }: Props & { backups: BackupLine[] }) {
   const t = useT()
   const { problems, services, unchecked } = useProblems(project)
-  const suggestions = useSuggestions(project)
-  if (problems.length === 0 && backups.length === 0 && !unchecked && !suggestions) return null
+  const { broken, suggestions } = useGapRows(project, data)
+  const editable = useGate(project, "changeServices").open
+  const found = problems.length + backups.length + broken.length + suggestions.length
+  if (found === 0 && !unchecked) return null
   const section = (
     <Section id="project-problems" title={t("attention.title")}>
       <Rows project={project} problems={problems} services={services} backups={backups} />
+      <ul className="divide-y divide-v2-border empty:hidden">
+        {broken.map((row) => (
+          <GapRow
+            key={row.rule}
+            row={row}
+            project={project}
+            document={data}
+            editable={editable}
+            health="warn"
+          />
+        ))}
+        {suggestions.length > 0 ? <Suggestions project={project} rows={suggestions} /> : null}
+      </ul>
       {unchecked ? (
         <div className="px-4 py-3">
           <ProblemsUnchecked />
         </div>
       ) : null}
-      {suggestions ? <Suggestions project={project} data={data} gaps={suggestions} /> : null}
     </Section>
   )
   return className ? <PageColumn className={className}>{section}</PageColumn> : section
@@ -218,45 +241,23 @@ function Rows({
   )
 }
 
-/** Nothing is broken: the last row, with a quieter button. */
-function Suggestions({
-  project,
-  data,
-  gaps,
-}: {
-  project: string
-  data: Project
-  gaps: Schemas.GapList
-}) {
+/** Nothing is broken: the last row, with a quieter button to their page. */
+function Suggestions({ project, rows }: { project: string; rows: SuggestionRow[] }) {
   const t = useT()
-  const write = useSentence()
-  const [open, setOpen] = useState(false)
-  const rows = suggestionsOf(gaps.items)
-  const example = rows.map((row) => (row.as === "unchecked" ? undefined : row.gap)).find(Boolean)
+  const text = useRowText()
+  const [first] = rows
   return (
-    <Fragment>
-      <ul>
-        <AttentionRow
-          title={t("project.suggestions", rows.length)}
-          detail={example ? write(example.message) : undefined}
-        >
-          <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
-            {t("project.viewSuggestions")}
-          </Button>
-        </AttentionRow>
-      </ul>
-      <Drawer
-        open={open}
-        onOpenChange={setOpen}
-        title={t("gap.title")}
-        description={t("project.suggestionsBody")}
-        closeLabel={t("common.close")}
+    <AttentionRow
+      title={t("project.suggestions", rows.length)}
+      detail={first ? text(first).title : undefined}
+    >
+      <Link
+        to="/projects/$project/suggestions"
+        params={{ project }}
+        className={buttonVariants({ variant: "ghost", size: "sm" })}
       >
-        <GapList gaps={gaps.items} project={project} document={data} />
-        {gaps.errors.length > 0 ? (
-          <p className="type-meta text-muted-foreground">{t("gap.unreadable")}</p>
-        ) : null}
-      </Drawer>
-    </Fragment>
+        {t("project.viewSuggestions")}
+      </Link>
+    </AttentionRow>
   )
 }

@@ -30,7 +30,7 @@ use std::process::ExitCode;
 
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
-use zeabur_api::gaps::GapList;
+use zeabur_api::gaps::{GapList, ListedGap};
 use zeabur_api::projects::namespace::ProjectNamespace;
 use zeabur_api::resources::objects::{ObjectDocument, ObjectList};
 use zeabur_api::views::{CapabilityList, ProjectList, Upgrades, WhoAmI};
@@ -38,7 +38,7 @@ use zeabur_catalog::ComponentUpgrade;
 use zeabur_catalog::versions::UpgradeState;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::denied::Denied;
-use zeabur_model::{FixKind, Gap, Health};
+use zeabur_model::{Fix, Gap, Health};
 
 use crate::failure::Failure;
 use crate::in_process::InProcess;
@@ -485,17 +485,32 @@ pub(crate) fn with_params(text: String, params: &BTreeMap<String, String>) -> St
 
 /// How a gap is closed, with the first source it rests on.
 pub(crate) fn gap_fix(gap: &Gap) -> String {
-    let how = match gap.fix.kind {
-        FixKind::Manual if gap.fix.id == "networkPolicy.enableEnforcement" => {
+    let how = match &gap.fix {
+        Fix::EnforceNetworkPolicies => {
             "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
         }
-        FixKind::Manual => format!("ask the cluster administrator to handle {}", gap.fix.id),
-        FixKind::Install => format!("install {}", gap.fix.id),
-        FixKind::Plan if gap.fix.id == "databases.create" => format!(
-            "create a {} database in `zeaburctl ui`, then copy the data into it",
-            gap.fix.params.get("engine").map_or("new", String::as_str)
-        ),
-        FixKind::Plan => format!("apply the {} plan in `zeaburctl ui`", gap.fix.id),
+        Fix::InstallComponent { component } => format!("install {component}"),
+        Fix::CreateDatabase { engine, .. } => {
+            format!("create a {engine} database in `zeaburctl ui`, then copy the data into it")
+        }
+        Fix::CreatePolicies { .. } => {
+            "create the project's NetworkPolicy in `zeaburctl ui`".to_owned()
+        }
+        Fix::FenceStore { store } => {
+            format!("create the NetworkPolicy {store} in `zeaburctl ui`")
+        }
+        Fix::SetResources { .. }
+        | Fix::AddReadinessCheck { .. }
+        | Fix::AddVolume { .. }
+        | Fix::AllowConnection { .. }
+        | Fix::WarnRestricted
+        | Fix::BackUpDatabase { .. }
+        | Fix::BackUpVolume { .. }
+        | Fix::BackUpCluster
+        | Fix::SeeVolumeHealth { .. }
+        | Fix::MoveToHttpRoute { .. }
+        | Fix::EditRoute { .. }
+        | Fix::Manual => "see the suggestion in `zeaburctl ui`".to_owned(),
     };
     match gap.citations.first() {
         Some(citation) => format!("{how} ({})", citation.url),
@@ -511,7 +526,7 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
         Err(problem) => return Check::from_problem(NAME, problem),
     };
     let mut check = Check::new(NAME);
-    for gap in &gaps.items {
+    for ListedGap { gap, .. } in &gaps.items {
         if gap.severity == zeabur_model::Severity::Warning {
             check.raise(Status::Warning);
         }

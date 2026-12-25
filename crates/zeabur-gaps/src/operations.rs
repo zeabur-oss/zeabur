@@ -6,7 +6,7 @@ use k8s_openapi::api::core::v1::{Container, PodSpec};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_graph::{Workload, workloads};
 use zeabur_model::adapters::selector;
-use zeabur_model::{Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity};
+use zeabur_model::{Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity};
 
 use crate::{Input, Rule};
 
@@ -16,14 +16,14 @@ mod storage;
 mod templates;
 
 pub(crate) struct Check {
-    id: &'static str,
+    id: GapRule,
     title: &'static str,
     path: &'static str,
     inspect: fn(&Self, &Input<'_>) -> Vec<Gap>,
 }
 
 impl Rule for Check {
-    fn id(&self) -> &'static str {
+    fn id(&self) -> GapRule {
         self.id
     }
     fn citations(&self) -> Vec<Citation> {
@@ -40,12 +40,12 @@ impl Rule for Check {
 impl Check {
     fn finding(&self, subject: ObjectReference, message: Message) -> Gap {
         Gap {
-            rule: self.id.to_owned(),
+            rule: self.id,
             severity: Severity::Advice,
             service: None,
             message: message.with("name", &subject.name),
             subject,
-            fix: Fix::new(FixKind::Manual, self.id),
+            fix: Fix::Manual,
             citations: self.citations(),
         }
     }
@@ -79,109 +79,103 @@ fn workload_gap(check: &Check, w: Workload<'_>, message: Message, input: &Input<
 }
 
 pub(crate) static DENOMINATOR: Check = Check {
-    id: "hpa-requests",
+    id: GapRule::HpaRequests,
     title: "Horizontal Pod Autoscaling",
     path: "tasks/run-application/horizontal-pod-autoscale",
     inspect: scaling::denominator,
 };
 pub(crate) static METRIC: Check = Check {
-    id: "hpa-metric",
+    id: GapRule::HpaMetric,
     title: "Horizontal Pod Autoscaling",
     path: "tasks/run-application/horizontal-pod-autoscale",
     inspect: scaling::metric,
 };
 pub(crate) static CAPPED: Check = Check {
-    id: "hpa-capped",
+    id: GapRule::HpaCapped,
     title: "Horizontal Pod Autoscaling",
     path: "tasks/run-application/horizontal-pod-autoscale",
     inspect: scaling::capped,
 };
 pub(crate) static CONFLICT: Check = Check {
-    id: "hpa-conflict",
+    id: GapRule::HpaConflict,
     title: "Horizontal Pod Autoscaling",
     path: "tasks/run-application/horizontal-pod-autoscale",
     inspect: scaling::conflict,
 };
 pub(crate) static BUDGET: Check = Check {
-    id: "pdb-headroom",
+    id: GapRule::PdbHeadroom,
     title: "Pod Disruption Budgets",
     path: "tasks/run-application/configure-pdb",
     inspect: scaling::budget,
 };
 pub(crate) static OVERLAP: Check = Check {
-    id: "pdb-overlap",
+    id: GapRule::PdbOverlap,
     title: "Pod Disruption Budgets",
     path: "tasks/run-application/configure-pdb",
     inspect: scaling::overlap,
 };
 pub(crate) static UNMATCHED: Check = Check {
-    id: "service-selector",
+    id: GapRule::ServiceSelector,
     title: "Service",
     path: "concepts/services-networking/service",
     inspect: routing::unmatched,
 };
 pub(crate) static MISSING: Check = Check {
-    id: "ingress-service",
+    id: GapRule::IngressService,
     title: "Ingress",
     path: "concepts/services-networking/ingress",
     inspect: routing::missing,
 };
 pub(crate) static PORT: Check = Check {
-    id: "ingress-port",
+    id: GapRule::IngressPort,
     title: "Ingress",
     path: "concepts/services-networking/ingress",
     inspect: routing::port,
 };
 pub(crate) static GOVERNING: Check = Check {
-    id: "stateful-service",
+    id: GapRule::StatefulService,
     title: "StatefulSets",
     path: "concepts/workloads/controllers/statefulset",
     inspect: routing::governing,
 };
-pub(crate) static ENV: Check = Check {
-    id: "config-env",
-    title: "ConfigMaps",
-    path: "concepts/configuration/configmap",
-    inspect: templates::env,
-};
 pub(crate) static MOUNT: Check = Check {
-    id: "config-subpath",
+    id: GapRule::ConfigSubpath,
     title: "ConfigMaps",
     path: "concepts/configuration/configmap",
     inspect: templates::mount,
 };
 pub(crate) static ROLLOUT: Check = Check {
-    id: "rollout-volume",
+    id: GapRule::RolloutVolume,
     title: "Persistent Volumes",
     path: "concepts/storage/persistent-volumes",
     inspect: storage::rollout,
 };
 pub(crate) static BINDING: Check = Check {
-    id: "binding-node",
+    id: GapRule::BindingNode,
     title: "Storage Classes",
     path: "concepts/storage/storage-classes",
     inspect: storage::binding,
 };
 pub(crate) static SCHEDULE: Check = Check {
-    id: "cron-deadline",
+    id: GapRule::CronDeadline,
     title: "CronJob",
     path: "concepts/workloads/controllers/cron-jobs",
     inspect: templates::schedule,
 };
 pub(crate) static PAUSED: Check = Check {
-    id: "paused-rollout",
+    id: GapRule::PausedRollout,
     title: "Deployments",
     path: "concepts/workloads/controllers/deployment",
     inspect: templates::paused,
 };
 pub(crate) static PROBE: Check = Check {
-    id: "probe-port",
+    id: GapRule::ProbePort,
     title: "Container probes",
     path: "tasks/configure-pod-container/configure-liveness-readiness-startup-probes",
     inspect: templates::probe,
 };
 pub(crate) static LOST: Check = Check {
-    id: "claim-lost",
+    id: GapRule::ClaimLost,
     title: "Persistent Volumes",
     path: "concepts/storage/persistent-volumes",
     inspect: storage::lost,
