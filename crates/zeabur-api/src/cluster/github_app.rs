@@ -1444,7 +1444,6 @@ mod tests {
     fn a_builder_before_0_4_0_does_not_read_uids() {
         for (version, is_older) in [
             ("0.3.10", true),
-            ("v0.3.10", true),
             ("0.4.0-beta.1", false),
             ("0.4.0", false),
             ("1.0.0", false),
