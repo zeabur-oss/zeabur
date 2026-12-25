@@ -41,7 +41,6 @@ use zeabur_catalog::ComponentUpgrade;
 use zeabur_catalog::versions::UpgradeState;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
-use zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRoleBinding;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef, UserClient};
 use zeabur_model::kernel::denied::Denied;
 use zeabur_model::{Fix, Gap, Health};
@@ -548,16 +547,23 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
     check
 }
 
+/// A `ClusterRoleBinding`, read to find the one of the chart's set-up Job.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the check reports a binding that is left; it decides no right from it"
+)]
+type SetupBinding = zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRoleBinding;
+
 /// The rights of the chart's set-up Job are gone once it no longer runs.
 ///
 /// The Job deletes its `ClusterRoleBinding` as its last step. The binding stays when the Job
 /// fails, and Zeabur has no right to delete it, so the person does.
 async fn setup_rights(cluster: &dyn Cluster) -> Check {
     const NAME: &str = "setup-rights";
-    let bindings = match cluster.list::<ClusterRoleBinding>(None).await {
+    let bindings = match cluster.list::<SetupBinding>(None).await {
         Ok(bindings) => bindings,
         Err(error) => {
-            let read = ResourceRef::of::<ClusterRoleBinding>().listed_in(None);
+            let read = ResourceRef::of::<SetupBinding>().listed_in(None);
             return unread(NAME, error, "the ClusterRoleBindings", read);
         }
     };
@@ -593,7 +599,7 @@ async fn setup_rights(cluster: &dyn Cluster) -> Check {
 
 /// The name and namespace of the set-up Job that `binding` gives its rights; `None` for any other
 /// binding. The Job, its service account and the binding share one name.
-fn setup_job(binding: &ClusterRoleBinding) -> Option<(&str, &str)> {
+fn setup_job(binding: &SetupBinding) -> Option<(&str, &str)> {
     let labels = binding.metadata.labels.as_ref()?;
     if labels.get("app.kubernetes.io/name")? != "zeabur" {
         return None;

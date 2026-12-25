@@ -26,7 +26,6 @@ use zeabur_api::cluster::components::{
 use zeabur_api::views::CapabilityList;
 use zeabur_catalog::InstallSource;
 use zeabur_core::problem::Problem;
-use zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRoleBinding;
 use zeabur_kube::k8s_openapi::jiff::SignedDuration;
 use zeabur_kube::{
     Cluster, ClusterEndpoint, Preconditions, ResourceRef, UserClient, WriteBody, WriteRequest,
@@ -108,10 +107,17 @@ pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), String> {
     Ok(())
 }
 
+/// The `ClusterRoleBinding` of the chart's set-up Job.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the Job deletes its binding; it decides no right from it"
+)]
+type SetupBinding = zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRoleBinding;
+
 /// Deletes `binding`; one that is already gone is a success.
 async fn revoke(cluster: &impl Cluster, binding: &str) -> Result<(), String> {
     let request = WriteRequest {
-        target: ResourceRef::of::<ClusterRoleBinding>().target("", binding),
+        target: ResourceRef::of::<SetupBinding>().target("", binding),
         body: WriteBody::Delete(Preconditions::default()),
         dry_run: false,
     };
@@ -416,7 +422,7 @@ mod tests {
     async fn the_rights_are_given_back_and_a_retry_finds_them_gone() {
         let cluster = bound();
         assert_eq!(revoke(&cluster, "zeabur-components").await, Ok(()));
-        let left = cluster.list::<ClusterRoleBinding>(None).await.unwrap();
+        let left = cluster.list::<SetupBinding>(None).await.unwrap();
         assert!(left.is_empty(), "{left:?}");
         assert_eq!(revoke(&cluster, "zeabur-components").await, Ok(()));
     }
