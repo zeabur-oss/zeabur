@@ -219,14 +219,13 @@ export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
 /** Cluster → Components: the search, and the component whose details are open. */
 export const componentsSearch = z.object({ q: text })
 
-const projectSortKeys = ["health", "name"] as const
-export type ProjectSortKey = (typeof projectSortKeys)[number]
+const projectOrders = ["changed", "memory", "cpu", "name"] as const
 
 /** The projects list. */
 export const projectsSearch = z.object({
   q: text,
-  sort: choice(projectSortKeys),
-  desc: flag,
+  /** Absent: the projects that need a look first. */
+  sort: choice(projectOrders),
 })
 export type ProjectsSearch = z.output<typeof projectsSearch>
 

@@ -65,7 +65,7 @@ export const mobileNav = store(false)
 /** `initial` until the person opens or closes it. */
 export const remembered = (key: string, initial: boolean) => persisted(key, z.boolean(), initial)
 
-export const projectsAsList = remembered("zeabur.projects.list", true)
+export const projectsAsList = remembered("zeabur.projects.list", false)
 
 /** The projects opened last in this browser, newest first. */
 export const openedProjects = persisted<string[]>("zeabur.projects.opened", z.array(z.string()), [])

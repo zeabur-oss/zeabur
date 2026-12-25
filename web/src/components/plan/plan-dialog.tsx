@@ -192,7 +192,7 @@ function usePlan(
   const navigate = useNavigate()
   const { ask, plan, offered, choose } = useOwnedPlan(project, given)
   const document = useQuery({
-    ...projectQuery(project, { poll: false }),
+    ...projectQuery(project),
     enabled: false,
   })
   const serviceOf = (workload: Schemas.WorkloadRef) =>
