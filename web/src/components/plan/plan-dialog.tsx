@@ -892,9 +892,8 @@ function warningText(
         (list) => t("warn.rightsMissing", list),
       )
     case "nodeCapacityUnknown":
-      return { text: t("warn.nodeCapacityUnknown"), health: "warn" }
     case "networkPolicyUnknown":
-      return { text: t("warn.networkPolicyUnknown"), health: "warn" }
+      return { text: t(`warn.${warning.type}`), health: "warn" }
     default:
       return { text: warningSentence(t, warning), health: healthOf(warning) }
   }
