@@ -2261,7 +2261,8 @@ pub(crate) async fn apply(
     Person(cluster): Person,
     Json(apply): Json<BackupsApply>,
 ) -> Result<Json<BackupsApplied>, ApiError> {
-    let cluster = cluster.as_ref();
+    let shared = cluster;
+    let cluster = shared.as_ref();
     let namespace = installed_velero(cluster).await?;
     crate::writes::in_scope(&apply.writes, |w| {
         out_of_scope(&namespace, &apply.request, w)
@@ -2269,7 +2270,7 @@ pub(crate) async fn apply(
     check_location_owner(cluster, &apply.writes).await?;
     let backup = created(&apply.writes, &velero::BACKUPS.resource()).map(|t| t.name.clone());
     let restore = created(&apply.writes, &v::RESTORES.resource()).map(|t| t.name.clone());
-    let written = crate::writes::apply(&state, cluster, apply.writes).await?;
+    let written = crate::writes::apply(&state, &shared, apply.writes).await?;
     if matches!(
         apply.request,
         BackupsPlanRequest::Schedule { .. } | BackupsPlanRequest::Pause { paused: false }

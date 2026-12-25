@@ -506,7 +506,7 @@ pub(crate) async fn apply(
 ) -> Result<Json<MaintenanceApplied>, ApiError> {
     let action = apply.request.action;
     writes::in_scope(&apply.writes, |w| out_of_scope(&name, action, w))?;
-    writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    writes::apply(&state, &cluster, apply.writes).await?;
     if action == NodeAction::Cordon {
         crate::used::tell(&state, zeabur_telemetry::Feature::NodeMaintenance);
     }

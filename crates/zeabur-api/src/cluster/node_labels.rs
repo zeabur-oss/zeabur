@@ -203,7 +203,7 @@ pub(crate) async fn apply(
             && matches!(write.write, Write::Patch { .. });
         (!made).then_some("a change of labels only patches the node")
     })?;
-    writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    writes::apply(&state, &cluster, apply.writes).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 

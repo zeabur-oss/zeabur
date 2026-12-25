@@ -95,10 +95,10 @@ async fn fill_copies(cluster: &dyn Cluster, writes: &mut [ClusterWrite]) -> Resu
 ///
 /// # Errors
 ///
-/// What [`open_sealed`] and [`fill_copies`] refuse; what [`zeabur_apply::run()`] stops at.
+/// What [`open_sealed`] and [`fill_copies`] refuse; what [`zeabur_apply::run_to_end()`] stops at.
 pub(crate) async fn apply(
     state: &AppState,
-    cluster: &dyn Cluster,
+    cluster: &Arc<dyn Cluster>,
     mut writes: Vec<ClusterWrite>,
 ) -> Result<Vec<String>, ApiError> {
     if writes
@@ -111,7 +111,7 @@ pub(crate) async fn apply(
             .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
         open_sealed(&*plan_key(state)?, &person, (state.clock)(), &mut writes)?;
     }
-    fill_copies(cluster, &mut writes).await?;
+    fill_copies(cluster.as_ref(), &mut writes).await?;
     let applied = carry_out(cluster, &writes).await?;
     Ok(applied
         .iter()

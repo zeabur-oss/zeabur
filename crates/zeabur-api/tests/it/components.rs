@@ -1493,6 +1493,35 @@ mod tests {
         assert!(dynamic(&cluster, "ClusterIssuer", "letsencrypt").is_none());
     }
 
+    /// Given an install whose browser closes after its first write, then the rest of the step is
+    /// written.
+    #[tokio::test]
+    async fn an_install_goes_on_when_its_request_ends() {
+        let cluster = cluster();
+        let gate = Arc::new(tokio::sync::Semaphore::new(1));
+        let held = Recording::new(cluster.clone()).holding_writes_of("cert-manager", &gate);
+        let app = TestApi::new(&held)
+            .signed_in(TOKEN)
+            .with_catalog(Arc::new(Api::default()))
+            .router();
+        let request =
+            tokio::spawn(async move { call(&app, "apply", "install", &catalog_version()).await });
+        let written = async |count| {
+            while written_kinds(&cluster).len() < count {
+                tokio::task::yield_now().await;
+            }
+        };
+        let patience = std::time::Duration::from_secs(10);
+        tokio::time::timeout(patience, written(1)).await.unwrap();
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        gate.add_permits(1);
+        tokio::time::timeout(patience, written(2))
+            .await
+            .expect("the write after the request ended is made");
+        assert_eq!(written_kinds(&cluster), ["Namespace", "HelmChart"]);
+    }
+
     #[tokio::test]
     async fn an_install_goes_on_after_a_lost_answer_and_a_restart() {
         let cluster = cluster();

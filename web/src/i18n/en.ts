@@ -110,7 +110,6 @@ export const en = {
   "problem.title.expired": "What was asked for has expired",
   "problem.title.changed": "It changed after you reviewed it",
   "problem.title.managed": "Another tool manages it",
-  "problem.title.plan-expired": "These changes expired",
   "problem.title.system-namespace": "This name is reserved",
   "problem.title.invalid": "The cluster rejected the change",
   "problem.title.refused": "Zeabur cannot make this change",
@@ -153,8 +152,6 @@ export const en = {
     "Zeabur writes a change only onto the version you reviewed. When someone or something (a deploy tool, an autoscaler) changed the object after that, nothing is written, so no one's change is lost.",
   "problemPage.rule.managed":
     "Another tool (Helm, Argo CD, Flux) owns this object and puts its own version back at its next sync or upgrade. A change made here would be undone, so Zeabur refuses it.",
-  "problemPage.rule.plan-expired":
-    "Zeabur writes the changes exactly as you reviewed them. They expire after a few minutes, so what is applied still matches the cluster.",
   "problemPage.rule.system-namespace":
     "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components, and Zeabur keeps its own namespaces such as zeabur-s3-destinations. They cannot become projects.",
   "problemPage.rule.invalid":
@@ -2375,11 +2372,12 @@ export const en = {
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
   "pauseAll.keeps": "Data and settings stay",
   "pauseAll.keepsHint": "Resume each service on its own page later",
-  "pauseAll.scheduled": (s: string) => `${s} still runs on schedule`,
+  "pauseAll.scheduled": (s: string, n: number) =>
+    `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
   "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings",
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again`,
-  "pauseAll.others": (s: string) => `${s} keeps running`,
+  "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here",
   "unadopt.runs": "Services keep running, and their domains still open.",
   "unadopt.others": "Other members won't see this project either",
@@ -5416,7 +5414,6 @@ export const en = {
   "sentence.problem.summary.expired": () => "What was asked for has expired.",
   "sentence.problem.summary.managed": (p: P) =>
     p.name ? `Another tool manages ${p.name}.` : "Another tool manages this.",
-  "sentence.problem.summary.plan-expired": () => "These changes expired.",
   "sentence.problem.summary.system-namespace": (p: P) =>
     `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur.`,
   "sentence.problem.summary.invalid": (p: P) =>
@@ -6404,6 +6401,7 @@ export const en = {
   "preview.pendingRestart": (name: string) => `${name} keeps the old value until it restarts.`,
   "preview.downtime": "Nothing serves for a moment.",
   "preview.interrupts": "It may be down briefly.",
+  "plan.loss.understood": "I understand that this data is lost",
   "preview.dataLoss": "Data this loses",
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
@@ -6411,8 +6409,10 @@ export const en = {
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
   "preview.loss.container": (name: string, paths: string) =>
     `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
-  "preview.loss.statefulSet": (name: string, claim: string) =>
-    `${name} deletes the disks it made from ${claim}, with their data.`,
+  "preview.loss.statefulSet": (name: string) =>
+    `The disks of ${name} are deleted with all their data.`,
+  "preview.loss.removedReplicas": (name: string) =>
+    `The disks of the removed replicas of ${name} are deleted with all their data.`,
   "preview.removals": "Settings this removes",
   "preview.removal": (path: string, name: string) => `Removes ${path} from ${name}, now`,
   "preview.leftOut": "(left out of your edit)",

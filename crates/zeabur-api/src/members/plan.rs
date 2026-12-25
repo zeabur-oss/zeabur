@@ -1129,7 +1129,8 @@ pub(crate) async fn apply(
     Person(cluster): Person,
     Json(apply): Json<MemberApply>,
 ) -> Result<Json<MemberApplied>, ApiError> {
-    let cluster = cluster.as_ref();
+    let shared = cluster;
+    let cluster = shared.as_ref();
     let namespace = state.settings.identity.namespace.as_str();
     let MemberApply { change, writes } = apply;
     crate::writes::in_scope(&writes, |w| out_of_scope(namespace, &change, w))?;
@@ -1155,7 +1156,7 @@ pub(crate) async fn apply(
         | MemberChange::CreateToken { .. } => {}
     }
     let writes = present(&state, cluster, &change, writes).await?;
-    let applied = crate::writes::carry_out(cluster, &writes).await?;
+    let applied = crate::writes::carry_out(&shared, &writes).await?;
     let invitation = writes.iter().rfind(|w| {
         w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })
     });

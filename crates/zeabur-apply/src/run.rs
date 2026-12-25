@@ -15,8 +15,10 @@
 //! An apply is not one transaction: kube-apiserver has none across objects. [`run`] answers the
 //! effects kube-apiserver confirmed, in order, and when it stops, the step it stopped at and
 //! whether that write may have been made. It takes nothing back and repeats nothing.
+//! [`run_to_end()`] does so in a task of its own, so a browser that closes stops no apply halfway.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use json_patch::PatchOperation;
 use kube::api::ObjectMeta;
@@ -59,8 +61,8 @@ pub struct Stopped {
     pub step: usize,
     /// Whether it was the step's dry run.
     pub dry_run: bool,
-    /// What the write was, once sent.
-    pub verb: &'static str,
+    /// What was sent, which can differ from the step's: see the `default` ServiceAccount.
+    pub sent: WriteBody,
     /// Why.
     pub error: ClusterError,
 }
@@ -77,6 +79,40 @@ impl Stopped {
                     .code()
                     .is_some_and(|code| [502, 504].contains(&code)))
     }
+}
+
+/// Does `writes` in a task of its own, which goes on when the caller is dropped, as a request is
+/// whose browser closes.
+///
+/// # Errors
+///
+/// Those of `writes`; `500` when the task did not end.
+pub async fn to_end<T, E>(
+    writes: impl Future<Output = Result<T, E>> + Send + 'static,
+) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: From<Box<Problem>> + Send + 'static,
+{
+    tokio::spawn(writes).await.unwrap_or_else(|error| {
+        Err(E::from(Box::new(Problem::new(
+            Kind::Internal,
+            format!("Zeabur stopped during the writes, so some may be made: {error}."),
+        ))))
+    })
+}
+
+/// [`run()`] as [`to_end`] does it.
+///
+/// # Errors
+///
+/// As [`run()`] and [`to_end`].
+pub async fn run_to_end(
+    cluster: &Arc<dyn Cluster>,
+    steps: Vec<Step>,
+) -> Result<Vec<AppliedObject>, Box<Problem>> {
+    let cluster = Arc::clone(cluster);
+    to_end(async move { run(cluster.as_ref(), &steps).await }).await
 }
 
 /// Carries out `steps` in order and returns what kube-apiserver confirmed.
@@ -119,7 +155,7 @@ async fn execute(
                         applied,
                         step: index,
                         dry_run: true,
-                        verb: refusals::verb(&request.body),
+                        sent: request.body,
                         error: ClusterError::Decode(format!(
                             "kube-apiserver gave the owner of {} no uid",
                             step.shown
@@ -152,7 +188,7 @@ async fn execute(
                             applied,
                             step: *index,
                             dry_run,
-                            verb: refusals::verb(&request.body),
+                            sent: request.body.clone(),
                             error,
                         }));
                     }
@@ -430,23 +466,25 @@ pub async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stopped) ->
         applied,
         step: index,
         dry_run,
-        verb,
+        sent,
         error,
     } = stopped;
     let Some(step) = steps.get(index) else {
         return error.into_problem("a write");
     };
-    let mut problem = refused(cluster, &step.shown, &step.request, error).await;
+    let sent = WriteRequest {
+        target: step.request.target.clone(),
+        body: sent,
+        dry_run,
+    };
+    let mut problem = refused(cluster, &step.shown, &sent, error).await;
     problem.at = step.change.map(|change| ProblemAt {
         change,
         line: None,
         field: refusals::refused_field(&problem),
     });
     let mut problem = refusals::without_values(problem, steps.iter().map(|step| &step.request));
-    let object = AppliedObject {
-        verb: verb.to_owned(),
-        ..effect(&step.request, None)
-    };
+    let object = effect(&sent, None);
     if uncertain {
         problem.detail = format!(
             "The answer to the write of {} was lost, so it may or may not be written. {}",
@@ -701,12 +739,22 @@ mod tests {
                 false,
                 false,
             ),
+            (
+                ClusterError::Status(Status::new(502, "", "Bad Gateway")),
+                false,
+                true,
+            ),
+            (
+                ClusterError::Status(Status::new(504, "Timeout", "no answer in time")),
+                false,
+                true,
+            ),
         ] {
             let stopped = Stopped {
                 applied: Vec::new(),
                 step: 0,
                 dry_run,
-                verb: "create",
+                sent: steps[0].request.body.clone(),
                 error,
             };
             let problem = problem(&cluster, &steps, stopped).await;

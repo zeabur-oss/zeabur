@@ -491,7 +491,8 @@ pub(crate) async fn apply(
     Person(cluster): Person,
     Json(request): Json<NodeShellApply>,
 ) -> Result<Json<NodeShellApplied>, ApiError> {
-    let cluster = cluster.as_ref();
+    let shared = cluster;
+    let cluster = shared.as_ref();
     require_admin(cluster, "a shell on a node", ROOT).await?;
     let identity = cluster
         .whoami()
@@ -519,7 +520,7 @@ pub(crate) async fn apply(
         namespace: NAMESPACE.to_owned(),
         node,
     };
-    crate::writes::carry_out(cluster, &writes).await?;
+    crate::writes::carry_out(&shared, &writes).await?;
     Ok(Json(applied))
 }
 

@@ -1133,7 +1133,7 @@ pub(crate) async fn apply(
     Json(apply): Json<GitHubAppApply>,
 ) -> Result<Json<GitHubAppApplied>, ApiError> {
     writes::in_scope(&apply.writes, out_of_scope)?;
-    let written = writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    let written = writes::apply(&state, &cluster, apply.writes).await?;
     crate::used::tell(&state, zeabur_telemetry::Feature::GithubAppConnected);
     Ok(Json(GitHubAppApplied { written }))
 }
