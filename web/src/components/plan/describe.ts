@@ -15,7 +15,7 @@ import { actionOfChange, rolling, sentenceOf } from "@/components/plan/ops"
 import { kindName } from "@/i18n/kind-name"
 import { editCount, partOf } from "@/model/draft"
 import { problemText } from "@/model/problem"
-import { undoOf, type PodsOf } from "@/model/undo"
+import { replicasBefore, undoOf, type PodsOf } from "@/model/undo"
 
 type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
@@ -167,7 +167,7 @@ export function describe(
   const rolled = rolledUnsaid(plan, spoken)
   const reach = reached(t, ask, plan, named)
   const lines = [
-    ...sentencesOf(t, ask, plan, podsOf, !!outcomes, !!edits),
+    ...sentencesOf(t, ask, plan, !!outcomes, !!edits),
     ...terminalLines(t, plan),
     ...rollbackLines(t, ask, plan),
     ...rolled.map((workload) => rolling(t, workload, plan)),
@@ -180,8 +180,8 @@ export function describe(
     more,
     action: actionOf(t, ask, plan.risk),
     said: [...spoken, ...rolled, ...scaled(ask, plan), ...reach.workloads],
-    cost: costOf(t, ask, plan, podsOf, mountsOf),
-    facts: factsOf(t, groups, ask, plan, podsOf),
+    cost: costOf(t, ask, plan, mountsOf),
+    facts: factsOf(t, groups, ask, plan),
     edits,
     outcomes,
     listsRemovals: !edits && ask.changes.some((c) => replacesWhole.has(c.op)),
@@ -315,7 +315,6 @@ function sentencesOf(
   t: Translate,
   ask: Asked,
   plan: Plan,
-  podsOf: PodsOf,
   outcomes: boolean,
   edits: boolean,
 ): string[] {
@@ -324,7 +323,7 @@ function sentencesOf(
   // Grouped, the rows say what variables, compute and health checks change.
   return ask.changes
     .filter((change) => !(edits && grouped.has(partOf(change))))
-    .map((change) => sentenceOf(t, change, podsOf, plan))
+    .map((change) => sentenceOf(t, change, plan))
     .filter(Boolean)
 }
 
@@ -398,13 +397,7 @@ function riskOf(
 }
 
 /** Whether data stays and whether it can be undone, where that is not obvious. */
-function costOf(
-  t: Translate,
-  ask: Asked,
-  plan: Plan,
-  podsOf: PodsOf,
-  mountsOf: MountsOf,
-): string | undefined {
+function costOf(t: Translate, ask: Asked, plan: Plan, mountsOf: MountsOf): string | undefined {
   const parts: string[] = []
   const touched = ask.changes.flatMap((c) =>
     c.op === "restart" || c.op === "scale" ? [c.workload] : [],
@@ -417,7 +410,7 @@ function costOf(
         ? t("plan.cost.dataStaysOne", one.name, t("common.list", mountsOf(one)))
         : t("plan.cost.dataStays", keeping.length),
     )
-  if (undoOf(ask.changes, podsOf)) parts.push(t("plan.cost.undo"))
+  if (undoOf(ask.changes, plan)) parts.push(t("plan.cost.undo"))
   return parts.length > 0 ? t("common.sentences", parts) : undefined
 }
 
@@ -442,22 +435,15 @@ function factsOf(
   { edits, outcomes }: Groups,
   ask: Asked,
   plan: Plan,
-  podsOf: PodsOf,
 ): Fact[] | undefined {
   if (outcomes) return outcomeFacts(t, outcomes)
-  return edits ? editFacts(t, edits, ask, plan, podsOf) : undefined
+  return edits ? editFacts(t, edits, ask, plan) : undefined
 }
 
-function editFacts(
-  t: Translate,
-  groups: readonly EditGroup[],
-  ask: Asked,
-  plan: Plan,
-  podsOf: PodsOf,
-): Fact[] {
+function editFacts(t: Translate, groups: readonly EditGroup[], ask: Asked, plan: Plan): Fact[] {
   return [
     ...countFacts(t, groups),
-    ...replicaFacts(t, ask, podsOf),
+    ...replicaFacts(t, ask, plan),
     ...serviceRolloutFacts(t, ask, plan),
   ]
 }
@@ -471,10 +457,10 @@ function countFacts(t: Translate, groups: readonly EditGroup[]): Fact[] {
   return facts
 }
 
-function replicaFacts(t: Translate, ask: Asked, podsOf: PodsOf): Fact[] {
+function replicaFacts(t: Translate, ask: Asked, plan: Plan): Fact[] {
   const scale = ask.changes.find((c) => c.op === "scale")
   if (scale?.op !== "scale") return []
-  const from = podsOf(scale.workload)?.desired
+  const from = replicasBefore(plan, scale.workload)
   if (from === undefined || from === scale.replicas) return []
   return [{ text: t("plan.fact.replicas", from, scale.replicas) }]
 }
@@ -521,7 +507,7 @@ function hasWarning(plan: Plan, code: Schemas.PlanWarning["type"]): boolean {
 /** The undo toast's title: the one change's sentence, or what the many do, counted. */
 export function undoTitle(t: Translate, undo: readonly Change[], asked: readonly Change[]): string {
   const [one] = undo
-  if (one && undo.length === 1) return sentenceOf(t, one, () => undefined)
+  if (one && undo.length === 1) return sentenceOf(t, one)
   if (undo.every((c) => c.op === "scale"))
     return asked.every((c) => c.op === "scale" && c.replicas === 0)
       ? t("undo.scaleUp", undo.length)

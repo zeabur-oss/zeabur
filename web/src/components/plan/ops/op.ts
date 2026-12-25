@@ -1,7 +1,6 @@
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import type { Messages } from "@/i18n/en"
-import type { PodsOf } from "@/model/undo"
 
 export type Change = Schemas.Change
 export type Op = Change["op"]
@@ -16,7 +15,7 @@ export type SentencePlan = Pick<Schemas.PlanResponse, "objects"> & { preview?: S
 /** What one kind of change says to the person: its sentence and its confirm button. `changes` is
  * everything asked, for a button that counts. */
 export interface OpInfo<O extends Op> {
-  sentence: (t: Translate, change: ChangeOf<O>, podsOf: PodsOf, plan?: SentencePlan) => string
+  sentence: (t: Translate, change: ChangeOf<O>, plan?: SentencePlan) => string
   action: (
     t: Translate,
     change: ChangeOf<O>,

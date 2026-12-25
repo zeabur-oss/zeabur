@@ -1689,7 +1689,7 @@ export const zhTW: Messages = {
   "disk.delete.title": (disk) => `刪除 ${disk}`,
   "disk.delete.unused": (service, path) => `${service} 會讀不到 ${path} 裡的檔案。`,
   "disk.delete.restorable": (at) => `最近的備份在${latinStart(at)}${at}，之後可以從備份還原檔案。`,
-  "disk.delete.noBackup": "這個磁碟沒有備份。",
+  "disk.delete.noBackup": "這個磁碟沒有可以還原的備份。",
   "disk.delete.backupUnknown": "無法得知這個磁碟有沒有備份。",
   "disk.delete.understood": (disk, kept) =>
     kept ? `我了解服務會讀不到 ${disk} 裡的檔案` : `我了解 ${disk} 裡的檔案會刪除`,
@@ -2148,7 +2148,7 @@ export const zhTW: Messages = {
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "請填大於 0 的數字",
   "projectSettings.pauseAll": "暫停所有服務",
-  "projectSettings.pauseAllHint": "停止執行，資料和設定都會保留",
+  "projectSettings.pauseAllHint": "服務會停止，之後可以恢復執行",
   "projectSettings.nothingToPause": "目前沒有可以暫停的服務",
   "projectSettings.pause": "暫停",
   "project.menu": "專案的其他操作",
@@ -2268,6 +2268,8 @@ export const zhTW: Messages = {
   "plan.replan": "重新檢查",
   // What an apply that stopped part way had done
   "effects.title": (title) => `沒有全部完成：${title}`,
+  "effects.unknownTitle": (title) => `不確定是否已套用：${title}`,
+  "effects.unknown": "Zeabur 沒有回應，這個變更可能已經套用，也可能還沒有。",
   "effects.list": "已經做了什麼",
   "effects.done.create": "已建立",
   "effects.done.patch": "已修改",
@@ -4423,6 +4425,7 @@ export const zhTW: Messages = {
   "db.restored.keep": (name) => `${name} 不會停止，會繼續保留，不需要時請刪除。`,
   "db.restored.readers": (name, services) => `${services} 正在讀取 ${name}。`,
   "db.restored.noReaders": (name) => `沒有服務讀取 ${name}。`,
+  "db.restored.readersUnknown": (name) => `無法得知哪些服務在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就緒後，才能將服務指向此資料庫。`,
 
   // 用量與歷史
