@@ -333,7 +333,6 @@ async fn compute_changes(
                 issuers: &issuers,
                 certificates: &certificates,
                 known_hosts: &deploy_keys::host_lines(request)?,
-                users_unread: !unread_users(&unreadable).is_empty(),
                 made: made.as_ref(),
             },
             cluster: ClusterInputs {
@@ -342,6 +341,7 @@ async fn compute_changes(
                 reloader,
                 kinds: &kinds,
                 platform_namespaces: false,
+                users_unread: !unread_users(&unreadable).is_empty(),
                 node_capacity: None,
                 servers: servers.as_deref(),
             },

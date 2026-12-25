@@ -652,7 +652,7 @@ impl Planner<'_> {
             stays.used_by_route(&route)
         } else if !(workloads.is_empty() && pods.is_empty()) {
             stays.shared(workloads, pods.into_iter().collect())
-        } else if !made || self.input.reads.users_unread {
+        } else if !made || self.input.cluster.users_unread {
             stays.because(KeptReason::NotSelected)
         } else {
             return self.delete(&secrets(), name, None);

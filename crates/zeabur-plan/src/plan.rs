@@ -94,9 +94,6 @@ pub struct Reads<'a> {
     /// The checked `known_hosts` lines of each host a deploy key of the request is for, by host
     /// as [`crate::deploy_key_host`] names it.
     pub known_hosts: &'a BTreeMap<String, String>,
-    /// Whether a list of what may use an object of the project (its pods and workloads) could not
-    /// be read: an object that seems unused may be in use.
-    pub users_unread: bool,
     /// What Zeabur made for the project's databases, when the request deletes an object other
     /// than a workload with what was made for it.
     pub made: Option<&'a crate::made::MadeReads>,
@@ -121,7 +118,6 @@ impl Default for Reads<'_> {
             issuers: &NO_ISSUERS,
             certificates: &NO_CERTIFICATES,
             known_hosts: &NO_KNOWN_HOSTS,
-            users_unread: false,
             made: None,
         }
     }
@@ -143,6 +139,9 @@ pub struct ClusterInputs<'a> {
     /// Some namespace carries [`zeabur_model::kernel::isolation::PLATFORM_LABEL`]: a new project
     /// gets its `NetworkPolicy`.
     pub platform_namespaces: bool,
+    /// Whether a list of what may use an object of the project (its pods and workloads) could not
+    /// be read: an object that seems unused may be in use.
+    pub users_unread: bool,
     /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
     /// `None` when the nodes could not be read.
     pub node_capacity: Option<&'a NodeCapacity>,
@@ -159,6 +158,7 @@ impl Default for ClusterInputs<'_> {
             reloader: None,
             kinds: &[],
             platform_namespaces: false,
+            users_unread: false,
             node_capacity: None,
             servers: None,
         }
