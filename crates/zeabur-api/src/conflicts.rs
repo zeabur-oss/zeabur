@@ -201,9 +201,9 @@ fn item_index(items: &[Value], selector: &str) -> Option<usize> {
     } else {
         let keys = split_keys(selector)?;
         // `protocol` is the only key of a list in the core types with a default that is a value.
-        let has = |item: &Value, key: &str, value: &Value| match item.get(key) {
-            Some(own) => own == value,
-            None => key == "protocol" && value == "TCP",
+        let has = |item: &Value, key: &str, value: &Value| {
+            item.get(key)
+                .map_or(key == "protocol" && value == "TCP", |own| own == value)
         };
         items
             .iter()
