@@ -3,161 +3,173 @@ import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { projectQuery, projectsQuery } from "@/api/queries"
+import { projectsQuery } from "@/api/queries"
+import { useGates } from "@/components/gate"
+import { useDeploy } from "@/components/plan/deploy"
+import { bounded } from "@/components/plan/groups"
+import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
-import { GateTip, useGates } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
-import { useT } from "@/i18n"
-import type { Gate } from "@/components/gate"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { SettingRow, SettingRows } from "@/components/settings-rows"
-import { Select } from "@zeabur-oss/design-system/components/select"
+import { useT, type Translate } from "@/i18n"
+import {
+  oneChangeEach,
+  otherPolicies,
+  reachEdit,
+  reachOf,
+  type ReachChoice,
+  type ReachEdit,
+} from "@/model/project-reach"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
+import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 
-type Ask = (title: string, changes: Promise<Schemas.Draft>) => void
-type Allowed = Schemas.NetworkPolicyAllowedNamespace
+/** Who can connect, in one sentence. */
+export const reachText = (t: Translate, { closed, from }: ReachChoice): string => {
+  if (!closed) return t("projectSettings.reachAll")
+  return from.length > 0
+    ? t("projectSettings.reachSome", bounded(t, from).text)
+    : t("projectSettings.reachNone")
+}
 
-/** Whether other projects can reach this one, and the projects let in. */
-export function NetworkSettings({ project }: { project: string }) {
+/** The changes of an edit, as the server builds them. */
+async function changesOf(project: string, { isolate, remove, allow }: ReachEdit) {
+  const drafts = await Promise.all([
+    ...remove.map((policy) => zeabur.getDisallowChanges(project, { policy })),
+    ...(isolate ? [zeabur.getIsolationChanges(project)] : []),
+    ...allow.map((from) => zeabur.getAllowChanges(project, { from })),
+  ])
+  return oneChangeEach(drafts.flatMap((draft) => draft.changes))
+}
+
+/** Which other projects may connect to this one. */
+export function ReachDrawer({
+  project,
+  reach,
+  onClose,
+}: {
+  project: string
+  reach: Schemas.NetworkPolicyReachability
+  onClose: () => void
+}) {
   const t = useT()
-  const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy
-  const planner = usePlanner(project)
   const gate = useGates(project)("changeNetworkPolicies")
-  const [failure, setFailure] = useState<unknown>(undefined)
-  /** Plans the changes the server builds. */
-  const ask: Ask = (title, request) => {
+  const [choice, setChoice] = useState<ReachChoice>(() => reachOf(reach))
+  const [failure, setFailure] = useState<unknown>()
+  const { deploy, deploying, refusal, dialog } = useDeploy(project, onClose)
+  const title = t("projectSettings.reach")
+  const others = otherPolicies(reach)
+  const save = async () => {
+    if (deploying || !gate.open) return
     setFailure(undefined)
-    void request.then(({ changes }) => planner.plan({ title, changes })).catch(setFailure)
+    try {
+      const changes = await changesOf(project, reachEdit(reach, choice))
+      if (changes.length === 0) return onClose()
+      await deploy({
+        title: t("title.reach", project),
+        changes,
+        summary: {
+          lines: [reachText(t, choice)],
+          action: t("projectSettings.save"),
+          rows: [{ title: t("reach.someHint"), hint: t("reach.noRestart") }],
+        },
+      })
+    } catch (error) {
+      setFailure(error)
+    }
   }
-  if (!reach) return null
   return (
-    <section>
-      <SettingRows>
-        <SettingRow
-          label={t("network.isolation")}
-          description={reach.projectPolicy ? t("network.isolated") : t("network.open")}
+    <FormDrawer
+      title={title}
+      onClose={onClose}
+      footer={
+        <ReviewFooter
+          note={t("reach.noRestart")}
+          onCancel={onClose}
+          onReview={() => void save()}
+          disabled={deploying}
+          gate={gate}
+          label={t("projectSettings.save")}
+        />
+      }
+    >
+      <ReviewForm onReview={() => void save()}>
+        <RadioGroup
+          aria-label={title}
+          value={choice.closed ? "some" : "all"}
+          onValueChange={(value) => setChoice({ ...choice, closed: value === "some" })}
+          disabled={!gate.open}
         >
-          {reach.projectPolicy ? null : (
-            <GateTip gate={gate}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  ask(t("fix.isolateProject", project), zeabur.getIsolationChanges(project))
-                }
-              >
-                {t("network.isolate")}
-              </Button>
-            </GateTip>
-          )}
-        </SettingRow>
-        {reach.projectPolicy ? (
+          <RadioOption value="all" label={t("reach.all")} description={t("reach.allHint")} />
+          <RadioOption value="some" label={t("reach.some")} description={t("reach.someHint")} />
+        </RadioGroup>
+        {choice.closed ? (
           <AllowedProjects
             project={project}
-            allowed={reach.allowedNamespaces}
-            gate={gate}
-            ask={ask}
+            now={reachOf(reach).from}
+            from={choice.from}
+            disabled={!gate.open}
+            onChange={(from) => setChoice({ closed: true, from })}
           />
         ) : null}
-      </SettingRows>
-      {failure ? <Problem error={failure} /> : null}
-      {planner.dialog}
-    </section>
+        {others.length > 0 ? (
+          <p className="text-xs text-secondary">
+            {t("reach.others", others.length, bounded(t, others).text)}
+          </p>
+        ) : null}
+        {refusal ? <Problem problem={refusal} /> : null}
+        {failure ? <Problem error={failure} /> : null}
+      </ReviewForm>
+      {dialog}
+    </FormDrawer>
   )
 }
 
 function AllowedProjects({
   project,
-  allowed,
-  gate,
-  ask,
+  now,
+  from,
+  disabled,
+  onChange,
 }: {
   project: string
-  allowed: Allowed[]
-  gate: Gate
-  ask: Ask
+  /** Those let in now, which can be namespaces that are not projects. */
+  now: string[]
+  from: string[]
+  disabled: boolean
+  onChange: (from: string[]) => void
 }) {
   const t = useT()
   const projects = useQuery(projectsQuery).data?.items ?? []
-  const choices = projects
-    .filter((p) => p.adopted && !p.system && p.name !== project)
-    .map((p) => p.name)
-    .filter((name) => !allowed.some((a) => a.namespace === name))
+  const others = projects.filter((p) => p.adopted && !p.system && p.name !== project)
+  const names = [...new Set([...others.map((p) => p.name), ...now])].toSorted()
   return (
-    <>
-      {allowed.map((a) => (
-        <SettingRow
-          key={a.policy}
-          label={<span translate="no">{a.namespace}</span>}
-          description={t("network.allowedHint", a.policy)}
-        >
-          <GateTip gate={gate}>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                ask(
-                  t("network.disallowTitle", a.namespace, project),
-                  zeabur.getDisallowChanges(project, { policy: a.policy }),
-                )
-              }
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 type-body font-medium text-main">{t("reach.allowed")}</legend>
+      {names.length > 0 ? (
+        <Card variant="list">
+          {names.map((name) => (
+            <label
+              key={name}
+              className="flex items-center gap-3 px-4 py-3 text-sm font-medium wrap-anywhere text-main"
+              translate="no"
             >
-              {t("network.disallow")}
-            </Button>
-          </GateTip>
-        </SettingRow>
-      ))}
-      <SettingRow
-        label={t("network.allow")}
-        description={choices.length > 0 ? t("network.allowHint") : t("network.noOthers")}
-        className="max-sm:items-stretch"
-      >
-        {choices.length > 0 ? (
-          <AllowPicker project={project} choices={choices} gate={gate} ask={ask} />
-        ) : null}
-      </SettingRow>
-    </>
-  )
-}
-
-function AllowPicker({
-  project,
-  choices,
-  gate,
-  ask,
-}: {
-  project: string
-  choices: string[]
-  gate: Gate
-  ask: Ask
-}) {
-  const t = useT()
-  const [chosen, setChosen] = useState("")
-  const pick = choices.includes(chosen) ? chosen : (choices[0] ?? "")
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <Select
-        size="sm"
-        value={pick}
-        onValueChange={setChosen}
-        aria-label={t("network.allow")}
-        translate="no"
-        className="min-w-0 sm:w-48"
-        items={choices.map((name) => ({ value: name, label: name }))}
-      />
-      <GateTip gate={gate}>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            ask(
-              t("network.allowTitle", pick, project),
-              zeabur.getAllowChanges(project, { from: pick }),
-            )
-          }
-        >
-          {t("network.allowAction")}
-        </Button>
-      </GateTip>
-    </span>
+              <Checkbox
+                aria-label={name}
+                checked={from.includes(name)}
+                disabled={disabled}
+                onCheckedChange={(on) =>
+                  onChange(on === true ? [...from, name] : from.filter((n) => n !== name))
+                }
+              />
+              {name}
+            </label>
+          ))}
+        </Card>
+      ) : null}
+      {names.length === 0 || from.length === 0 ? (
+        <p className="text-xs text-secondary">
+          {t(names.length === 0 ? "reach.noOthers" : "reach.noneTicked")}
+        </p>
+      ) : null}
+    </fieldset>
   )
 }
