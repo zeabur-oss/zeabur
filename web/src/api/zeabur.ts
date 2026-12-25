@@ -15494,7 +15494,8 @@ export type Upgrades = {
    */
   minor?: string | null
   /**
-   * The next minor's build a Plan resolved (upgrade one minor at a time); absent otherwise.
+   * The next minor's build a Plan resolved, or the next minor alone (`v1.35`) when the Plan is
+   * further ahead (upgrade one minor at a time); absent otherwise.
    * @nullable
    */
   nextMinor?: string | null
