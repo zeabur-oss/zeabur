@@ -264,7 +264,8 @@ zeabur-project-developer:
     resources: [vmalertmanagerconfigs]
     verbs: [get, list, watch, create, update, patch, delete]
   # The project's own Namespace, through the RoleBinding. templates/namespace-policy.yaml lets
-  # this change only the project's details: name, description and icon.
+  # this change only the project's details: name, description, icon and
+  # skipped suggestions.
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, patch]

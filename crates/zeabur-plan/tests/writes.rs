@@ -290,15 +290,10 @@ mod tests {
                     container: Some(w.container.clone()),
                     probe: ProbeKind::Liveness,
                     set: Some(ProbeRequest {
-                        handler: ProbeHandler::HttpGet,
+                        handler: Some(ProbeHandler::HttpGet),
                         port: Some(w.port),
                         path: Some("/healthz".to_owned()),
-                        scheme: None,
-                        command: None,
-                        initial_delay_seconds: None,
-                        period_seconds: None,
-                        timeout_seconds: None,
-                        failure_threshold: None,
+                        ..ProbeRequest::default()
                     }),
                 },
             ),
@@ -307,7 +302,7 @@ mod tests {
                 Change::Resources {
                     workload: w.reference(),
                     container: Some(w.container.clone()),
-                    requests: BTreeMap::from([("cpu".to_owned(), "250m".to_owned())]),
+                    requests: BTreeMap::from([("cpu".to_owned(), Some("250m".to_owned()))]),
                     limits: BTreeMap::new(),
                 },
             ),
@@ -611,7 +606,7 @@ mod tests {
                     .values()
                     .find(|o| o["kind"] == object.target.kind.as_str() && o["metadata"]["name"] == object.target.name.as_str())
                     .unwrap();
-                let Write::Patch { operations } = &object.write else {
+                let Write::Patch { operations, .. } = &object.write else {
                     return Err(TestCaseError::fail(format!("{} is not patched", object.target.name)));
                 };
                 let written = apply_patch(stored, operations).map_err(|e| TestCaseError::fail(e.to_string()))?;

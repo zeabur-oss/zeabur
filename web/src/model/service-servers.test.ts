@@ -31,6 +31,7 @@ const servers = [
 const now = (more: Partial<Schemas.ServiceServers> = {}): Schemas.ServiceServers => ({
   id: "projects/shop/servers/deployments.apps/web",
   resource: { group: "apps", version: "v1", resource: "deployments" },
+  errors: [],
   everywhere: false,
   servers,
   ...more,
@@ -56,7 +57,7 @@ describe("the servers a service may use", () => {
     expect(serversChoice(with3, servers)).toEqual({ type: "all", reserved: ["vps-3"] })
   })
 
-  test("taking one off keeps the others; ticking it again is all servers", () => {
+  test("ticking the last server names each server and does not choose all servers", () => {
     const without = tickServer(all, servers, "vps-1", false)
     expect(serversChoice(without, servers)).toEqual({
       type: "servers",
@@ -64,7 +65,15 @@ describe("the servers a service may use", () => {
       otherwise: "wait",
     })
     const back = tickServer(without, servers, "vps-1", true)
-    expect(serversChoice(back, servers)).toEqual({ type: "all", reserved: [] })
+    expect(serversChoice(back, servers)).toEqual({
+      type: "servers",
+      servers: ["vps-1", "vps-2"],
+      otherwise: "wait",
+    })
+    expect(serversChoice(tickAll(back, servers, true), servers)).toEqual({
+      type: "all",
+      reserved: [],
+    })
   })
 
   test("clearing all servers keeps the tick of the reserved one", () => {

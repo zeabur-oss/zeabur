@@ -26,6 +26,27 @@ use zeabur_telemetry::Feature;
 
 use crate::common::{apply_body, send};
 
+/// The `resume` the browser sends once the apply of `planned` stopped with `problem`; `earlier`
+/// is that of `planned`, when it was itself of what was left.
+pub(crate) fn resume_of(planned: &Value, problem: &Value, earlier: &[Value]) -> Vec<Value> {
+    let applied = problem["applied"].as_array().map_or(&[][..], Vec::as_slice);
+    let planned: Vec<Value> = planned["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(index, o)| {
+            let done = applied.get(index);
+            json!({"target": o["target"], "deletes": o["write"]["type"] == "delete",
+                "done": done.is_some(), "uid": done.map_or(&o["uid"], |a| &a["uid"])})
+        })
+        .collect();
+    let before = earlier
+        .iter()
+        .filter(|o| !planned.iter().any(|p| p["target"] == o["target"]));
+    before.cloned().chain(planned.clone()).collect()
+}
+
 /// The features a test's API reported.
 pub(crate) type Seen = Arc<Mutex<Vec<Feature>>>;
 

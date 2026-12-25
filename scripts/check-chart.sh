@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the Helm chart without a cluster: `helm lint`, then what the chart promises in every
-# rendering (no rights for Zeabur itself beyond pods in the terminal namespace, its token only at a
-# path of its own, one replica, a locked-down container),
+# rendering (the exact rights of Zeabur itself, its token only at a path of its own, one replica, a
+# locked-down container),
 # and that values.schema.json refuses values that would install a broken Zeabur.
 # Run inside `nix develop`.
 #   scripts/check-chart.sh
@@ -44,18 +44,50 @@ expect() { # $1 = values name, $2 = rendered YAML, $3 = yq expression, $4 = expe
   [[ "$got" == "$4" ]] || fail "$1: $3 is '$got', expected '$4'"
 }
 
+# What Zeabur's server may do as itself, beyond what every signed-in person may: each binding that
+# names the ServiceAccount its Deployment runs as (or a group of ServiceAccounts it is in), with
+# the rules of the role it binds.
+server_rights() { # $1 = everything rendered (render_all)
+  yq -o=json -I=0 '.' <<<"$1" | jq -rs '
+    (.[] | select(.kind == "Deployment" and .metadata.name == "zeabur")
+      | .metadata.namespace + ":" + .spec.template.spec.serviceAccountName) as $account
+    | ($account | split(":")[0]) as $namespace
+    | . as $all
+    | .[] | select(.kind == "RoleBinding" or .kind == "ClusterRoleBinding")
+    | select(any(.subjects[]?; .namespace + ":" + .name == $account
+        or IN(.name; "system:serviceaccount:" + $account, "system:serviceaccounts",
+          "system:serviceaccounts:" + $namespace)))
+    | . as $binding
+    | [$all[] | select(.kind == $binding.roleRef.kind and .metadata.name == $binding.roleRef.name
+        and (.kind == "ClusterRole" or .metadata.namespace == $binding.metadata.namespace)) | .rules[]?]
+    | "\($binding.metadata.namespace // "every namespace"): \($binding.roleRef.kind) \($binding.roleRef.name) \(tojson)"' | sort
+}
+
+# A right of the server's own that is not in this list: say what it is for in
+# docs/reference/security.mdx, "Sign-in and credentials", in the three languages.
+expect_server_rights() { # $1 = values name, $2 = everything rendered, $3 = the terminal namespace
+  local got want
+  got=$(server_rights "$2")
+  want=$(
+    sort <<EOF
+zeabur: Role zeabur-catalog [{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["zeabur-catalog"],"verbs":["get","patch"]}]
+$3: Role zeabur-terminals [{"apiGroups":[""],"resources":["pods"],"verbs":["create","get","list","delete"]},{"apiGroups":[""],"resources":["pods/exec"],"verbs":["create","get"]}]
+EOF
+  )
+  [[ "$got" == "$want" ]] || fail "$1: as itself, the server may do"$'\n'"$got"$'\n'"expected"$'\n'"$want"
+}
+
 for values in "$chart"/ci/*-values.yaml; do
   name=$(basename "$values" -values.yaml)
   helm lint --strict --quiet "$chart" -f "$values" >/dev/null || fail "$name: helm lint failed"
   out=$(render -f "$values")
   terminals=$(yq '.terminal.namespace // "zeabur-terminals"' "$values")
 
-  # Zeabur's own rights are pods in the terminal namespace only: one RoleBinding to its
-  # ServiceAccount, no ClusterRoleBinding, and its token only at a path of its own. The other Roles
-  # let people read Zeabur's settings (`get` on the ConfigMap zeabur-settings) and the S3
-  # destinations (the ConfigMaps of their namespace). The ClusterRoles are the member roles, which
-  # Zeabur binds per member, the rule sets the project roles aggregate, and Zeabur Proxy's logs
-  # and metrics readers.
+  # Zeabur's own rights are exactly two RoleBindings, no other ServiceAccount of Zeabur's has any,
+  # and its token is only at a path of its own. The other Roles let people read Zeabur's settings
+  # (`get` on the ConfigMap zeabur-settings) and the S3 destinations (the ConfigMaps of their
+  # namespace). The ClusterRoles are the member roles, which Zeabur binds per member, the rule sets
+  # the project roles aggregate, and Zeabur Proxy's logs and metrics readers.
   expect "$name" "$out" '[select(.kind == "ClusterRoleBinding")] | length' 0
   expect "$name" "$out" '[select(.kind == "ClusterRole") | .metadata.name] | sort | join(",")' \
     zeabur-gateway-routes-reader,zeabur-member,zeabur-project-builds-read,zeabur-project-builds-write,zeabur-project-developer,zeabur-project-developer-rules,zeabur-project-viewer,zeabur-project-viewer-rules,zeabur-proxy-logs-reader,zeabur-proxy-metrics-reader,zeabur-registry-client
@@ -111,15 +143,13 @@ for values in "$chart"/ci/*-values.yaml; do
   expect "$name" "$out" \
     '[select(.kind == "ClusterRole") | select(.rules | any_c(.resources | any_c(test("^(secrets|pods/(exec|attach|portforward|ephemeralcontainers))$")))) | .metadata.name] | join(",")' \
     zeabur-project-developer-rules,zeabur-registry-client
+  expect_server_rights "$name" "$(render_all -f "$values")" "$terminals"
   expect "$name" "$out" \
-    "[select(.kind == \"RoleBinding\") | (.metadata.namespace + \"/\" + .metadata.name + \">\" + .roleRef.name) as \$b | .subjects[] | select(.kind == \"ServiceAccount\") | \$b + \">\" + .namespace + \"/\" + .name] | join(\",\")" \
-    "zeabur/zeabur-catalog>zeabur-catalog>zeabur/zeabur,$terminals/zeabur-terminals>zeabur-terminals>zeabur/zeabur"
+    '[select(.kind == "RoleBinding") | .subjects[] | select(.kind == "ServiceAccount") | .namespace + "/" + .name] | unique | join(",")' \
+    zeabur/zeabur
   expect "$name" "$out" \
     "[select(.kind == \"Role\" and .metadata.namespace != \"$terminals\") | .metadata.namespace + \"/\" + .metadata.name + \":\" + (.rules[] | [.apiGroups, .resources, .resourceNames // [], .verbs] | map(join(\",\")) | join(\"|\"))] | sort | join(\" \")" \
     'kube-public/zeabur-info-reader:|configmaps|zeabur-info|get zeabur-s3-destinations/zeabur-s3-destinations-reader:|configmaps||get,list zeabur/zeabur-catalog:|configmaps|zeabur-catalog|get,patch zeabur/zeabur-settings-reader:|configmaps|zeabur-settings|get'
-  expect "$name" "$out" \
-    "[select(.kind == \"Role\" and .metadata.namespace == \"$terminals\") | .metadata.name + \":\" + (.rules[] | [.apiGroups, .resources, .resourceNames // [], .verbs] | map(join(\",\")) | join(\"|\"))] | join(\" \")" \
-    'zeabur-terminals:|pods||create,get,list,delete zeabur-terminals:|pods/exec||create,get'
   expect "$name" "$out" \
     "select(.kind == \"Namespace\" and .metadata.name == \"$terminals\") | .metadata.labels[\"pod-security.kubernetes.io/enforce\"]" \
     restricted

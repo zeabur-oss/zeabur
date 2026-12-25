@@ -291,7 +291,7 @@ function Unreadable({ data }: { data?: ServiceRequests }) {
       text={
         data && error ? (
           <span className="font-mono break-words" translate="no">
-            {data.source.service}: {error.message}
+            {error.details ? error.message : `${data.source.service}: ${error.message}`}
           </span>
         ) : undefined
       }

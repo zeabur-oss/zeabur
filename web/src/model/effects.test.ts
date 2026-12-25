@@ -26,7 +26,7 @@ const problem = (over: Partial<Problem>): Problem => ({
 const object = (name: string, over: Partial<Schemas.PlannedObject> = {}) =>
   plannedObject({
     target: { apiVersion: "apps/v1", kind: "Deployment", name, plural: "deployments" },
-    write: { type: "patch", operations: [] },
+    write: { type: "patch", uid: "uid", operations: [] },
     changes: [{ path: "spec.replicas", before: "1", after: "2" }],
     uid: "u1",
     resourceVersion: "1",
@@ -62,7 +62,6 @@ describe("how an apply ended", () => {
     ["the answer of one write is lost", "stopped", refusal({ unknown: written("web") })],
     ["a tool owns the object", "refused", refusal({ kind: "managed", managedBy: "Helm" })],
     ["a name is taken", "refused", refusal({ kind: "already-exists" })],
-    ["the plan expired", "refused", refusal({ kind: "plan-expired", status: 410 })],
     [
       "the cluster fails at a write",
       "refused",
@@ -155,6 +154,19 @@ describe("what a new plan is told of the one that stopped", () => {
       ["a", undefined, false, true],
       ["b", undefined, false, false],
     ])
+  })
+
+  test("what the person edited in an object taken as created is still to write", () => {
+    const edited = object("a", {
+      write: { type: "apply", body: kubeObject({ kind: "Deployment" }) },
+      changes: [],
+    })
+    const stopped = resumeOf(
+      plan(creation("a"), edited),
+      problem({ unknown: written("a", "create") }),
+    )
+    expect(accepted(stopped, written("a", "create")).map(({ done }) => done)).toEqual([true, false])
+    expect(leftOf(plan(edited))).toEqual([edited])
   })
 
   test("an object that already is as asked is not left to write", () => {

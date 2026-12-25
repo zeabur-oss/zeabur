@@ -1,7 +1,10 @@
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 
-import { refreshProject } from "@/api/queries"
+import { isUnreachable } from "@/api/client"
+import { clusterQuery, refreshProject } from "@/api/queries"
+import { refetchStale, useStaleSince } from "@/api/stale"
 import { StatusDot } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { MenuItem } from "@zeabur-oss/design-system/components/menu"
@@ -9,6 +12,7 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useI18n, useT } from "@/i18n"
 import { formatTime, updatedWords } from "@/lib/format"
 import { useNow } from "@/lib/page-visible"
+import { usePlace } from "@/lib/place"
 import { cn } from "@/lib/utils"
 
 const spinAtLeast = 400
@@ -28,27 +32,49 @@ export function UpdatedAt({ at }: { at: number }) {
   )
 }
 
-/**
- * When the page last heard from the cluster, and a button that asks again. A failed refresh says
- * so instead of looking current, and the button stays to try again.
- */
-export function Freshness({
-  project,
-  updatedAt,
-  failed,
-}: {
-  project: string
-  updatedAt: number
-  failed: boolean
-}) {
+/** When the page last heard from the cluster, and a button that asks again. */
+export function Freshness({ project, updatedAt }: { project: string; updatedAt: number }) {
+  if (!updatedAt) return null
+  return (
+    <span className="flex items-center gap-1 type-meta text-muted-foreground">
+      <UpdatedAt at={updatedAt} />
+      <RefreshButton refresh={() => refreshProject(project, { logs: false })} />
+    </span>
+  )
+}
+
+/** Below the page's header bar while something on the page could not be read again: the page keeps
+ * what it read before. The first read of a part says for itself why it failed (`isUnread`). */
+export function StaleNotice() {
+  const t = useT()
+  const since = useStaleSince()
+  // Home and the cluster pages name the cluster that does not answer in their own banner.
+  const { route } = usePlace()
+  const bannered = route === "/" || route.startsWith("/cluster")
+  const down = isUnreachable(useQuery(clusterQuery).error)
+  const shown = since > 0 && !(bannered && down)
+  return (
+    <div role="status">
+      {shown ? (
+        <div className="flex flex-wrap items-center gap-x-2 border-b border-main px-4 py-1.5 type-meta text-secondary md:px-6">
+          <StatusDot health="warn" />
+          <span className="text-main">{t("freshness.failed")}</span>
+          <UpdatedAt at={since} />
+          <RefreshButton refresh={refetchStale} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function RefreshButton({ refresh: ask }: { refresh: () => Promise<void> }) {
   const t = useT()
   const [refreshing, setRefreshing] = useState(false)
-  if (!updatedAt) return null
   const refresh = async () => {
     setRefreshing(true)
     const started = Date.now()
     try {
-      await refreshProject(project, { logs: false })
+      await ask()
     } finally {
       const left = spinAtLeast - (Date.now() - started)
       if (left > 0) await new Promise((resolve) => window.setTimeout(resolve, left))
@@ -56,30 +82,21 @@ export function Freshness({
     }
   }
   return (
-    <span role="status" className="flex items-center gap-1 type-meta text-muted-foreground">
-      {failed ? (
-        <span className="flex items-center gap-1.5 text-warn-strong">
-          <StatusDot health="warn" />
-          {t("freshness.failed")}
-        </span>
-      ) : null}
-      <UpdatedAt at={updatedAt} />
-      <Tooltip content={t("freshness.refresh")}>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={() => void refresh()}
-          disabled={refreshing}
-          aria-busy={refreshing}
-          aria-label={t("freshness.refresh")}
-        >
-          <ArrowClockwiseIcon
-            aria-hidden="true"
-            className={cn(refreshing && "motion-safe:animate-spin motion-reduce:animate-pulse")}
-          />
-        </Button>
-      </Tooltip>
-    </span>
+    <Tooltip content={t("freshness.refresh")}>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        onClick={() => void refresh()}
+        disabled={refreshing}
+        aria-busy={refreshing}
+        aria-label={t("freshness.refresh")}
+      >
+        <ArrowClockwiseIcon
+          aria-hidden="true"
+          className={cn(refreshing && "motion-safe:animate-spin motion-reduce:animate-pulse")}
+        />
+      </Button>
+    </Tooltip>
   )
 }
 

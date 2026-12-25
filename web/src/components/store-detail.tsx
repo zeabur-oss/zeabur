@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
+import { isUnread } from "@/api/client"
 import { objectQuery, type ObjectAddress } from "@/api/queries"
 import { EventList } from "@/components/events"
 import { LoadingRows } from "@/components/page"
@@ -61,7 +62,7 @@ export function ObjectYaml({ project, address }: { project: string; address: Obj
   const t = useT()
   const object = useQuery(objectQuery(project, address))
   if (object.isPending) return <LoadingRows label={t("common.loading")} rows={8} />
-  if (object.isError) return <Problem error={object.error} />
+  if (isUnread(object)) return <Problem error={object.error} />
   return (
     <YamlView
       project={project}

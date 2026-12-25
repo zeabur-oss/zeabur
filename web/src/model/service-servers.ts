@@ -62,7 +62,8 @@ export function isTaken(server: Server, form: ServersForm): boolean {
   return form.ticked.includes(server.name) || (form.all && !server.reserved)
 }
 
-/** Every server that is not reserved ticked one by one is the same as all of them. */
+/** One server ticked or not. Ticking the last one is not "All servers", which includes the ones
+ * that join later. */
 export function tickServer(
   form: ServersForm,
   servers: Server[],
@@ -74,8 +75,7 @@ export function tickServer(
   const others = [...before, ...gone].filter((n) => n !== name)
   const ticked = on ? [...others, name] : others
   const open = servers.filter((s) => !s.reserved)
-  const all = open.length > 0 && open.every((s) => ticked.includes(s.name))
-  return { ...form, all, ticked }
+  return { ...form, all: form.all && open.every((s) => ticked.includes(s.name)), ticked }
 }
 
 /** All servers, or none of them; the reserved ones stay as they are. */
@@ -156,6 +156,9 @@ export function concludes({ servers, dataOn }: Servers, form: ServersForm): Conc
   }
   return { type: wait ? "only" : "prefer", names, stuck }
 }
+
+/** Where the data is did not read, so it may keep the service on one server. */
+export const isDataUnknown = ({ dataOn, errors }: Servers) => !dataOn && errors.length > 0
 
 /** The choice of the form, when it is one and differs from what the cluster has. */
 export function changedChoice({ servers, choice }: Servers, form: ServersForm): Choice | undefined {

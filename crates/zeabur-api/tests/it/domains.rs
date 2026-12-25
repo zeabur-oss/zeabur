@@ -157,7 +157,7 @@ mod tests {
                              {"type": "TXT", "value": "hello there"}]);
         let setting = call(
             &cluster,
-            "PUT",
+            "PATCH",
             "/api/v1/settings/public-addresses",
             Some(&json!({"records": records, "apiServer": "https://k8s.example.com:6443"})),
         )
@@ -188,12 +188,20 @@ mod tests {
 
         let cleared = call(
             &cluster,
-            "PUT",
+            "PATCH",
             "/api/v1/settings/public-addresses",
-            Some(&json!({"records": [], "apiServer": null})),
+            Some(&json!({"records": []})),
         )
         .await;
         assert_eq!(cleared["records"], json!([]));
+        assert_eq!(cleared["apiServer"], "https://k8s.example.com:6443");
+        let cleared = call(
+            &cluster,
+            "PATCH",
+            "/api/v1/settings/public-addresses",
+            Some(&json!({"apiServer": ""})),
+        )
+        .await;
         assert!(cleared.get("apiServer").is_none());
         let domains = call(&cluster, "GET", "/api/v1/settings/domains", None).await;
         assert_eq!(
@@ -212,7 +220,7 @@ mod tests {
         ] {
             let (status, problem) = send(
                 &app(&cluster),
-                "PUT",
+                "PATCH",
                 "/api/v1/settings/public-addresses",
                 Some(&body),
             )
@@ -226,7 +234,7 @@ mod tests {
         assert_eq!(setting["canChange"]["allowed"], false, "{setting}");
         let (status, _) = send(
             &app(&cluster),
-            "PUT",
+            "PATCH",
             "/api/v1/settings/public-addresses",
             Some(&json!({"apiServer": "https://k8s.example.com:6443"})),
         )

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
+import { isUnread } from "@/api/client"
 import { objectEventsQuery, type ObjectAddress } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EventList } from "@/components/events"
@@ -182,7 +183,7 @@ function ObjectEvents({ project, kind, name }: { project: string; kind: string; 
   const t = useT()
   const events = useQuery(objectEventsQuery(project, kind, name))
   if (events.isPending) return <LoadingRows label={t("common.loading")} rows={3} />
-  if (events.isError)
+  if (isUnread(events))
     return <Problem error={events.error} what={t("refused.see", t("project.events"))} />
   return <EventList events={events.data.items} oneObject />
 }

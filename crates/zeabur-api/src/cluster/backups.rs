@@ -1226,7 +1226,7 @@ where
     ];
     Ok(Some(ClusterWrite::new(
         WriteTarget::of(resource, namespace, name),
-        Write::Patch { operations },
+        Write::patch(before.meta().uid.as_deref(), operations),
         Some(&current),
         Some(&after),
     )))
@@ -1332,7 +1332,7 @@ async fn location_writes(
                     destination,
                     v::CREDENTIALS_KEY,
                 ));
-                Write::Patch { operations }
+                Write::patch(existing.metadata.uid.as_deref(), operations)
             }
         };
         let mut write = ClusterWrite::new(
@@ -1398,12 +1398,13 @@ async fn ca_write(
         || Write::Create {
             body: shown.clone(),
         },
-        |existing| Write::Patch {
-            operations: vec![
+        |existing| {
+            let operations = vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion",
                        "value": version(Some(existing))}),
                 json!({"op": "add", "path": "/stringData", "value": { v::CA_KEY: pem }}),
-            ],
+            ];
+            Write::patch(existing.metadata.uid.as_deref(), operations)
         },
     );
     Ok(ClusterWrite::new(
@@ -1681,7 +1682,7 @@ async fn restore_writes(
                 fill: Some(Fill::OwnerUid),
                 ..ClusterWrite::new(
                     WriteTarget::of(&ResourceRef::of::<ConfigMap>(), namespace, name),
-                    Write::MergePatch { body },
+                    Write::MergePatch { uid: None, body },
                     Some(&modifier),
                     Some(&after),
                 )
@@ -2213,7 +2214,7 @@ fn out_of_scope(
     let creates = matches!(write.write, Write::Create { .. });
     let owns = matches!(
         (&write.write, &write.fill),
-        (Write::MergePatch { body }, Some(Fill::OwnerUid))
+        (Write::MergePatch { uid: None, body }, Some(Fill::OwnerUid))
             if *body == v::owned_by(&target.name, FILLED_AT_APPLY)
     ) && target.is("", "configmaps")
         && matches!(request, BackupsPlanRequest::Restore { .. });
@@ -2260,7 +2261,8 @@ pub(crate) async fn apply(
     Person(cluster): Person,
     Json(apply): Json<BackupsApply>,
 ) -> Result<Json<BackupsApplied>, ApiError> {
-    let cluster = cluster.as_ref();
+    let shared = cluster;
+    let cluster = shared.as_ref();
     let namespace = installed_velero(cluster).await?;
     crate::writes::in_scope(&apply.writes, |w| {
         out_of_scope(&namespace, &apply.request, w)
@@ -2268,7 +2270,7 @@ pub(crate) async fn apply(
     check_location_owner(cluster, &apply.writes).await?;
     let backup = created(&apply.writes, &velero::BACKUPS.resource()).map(|t| t.name.clone());
     let restore = created(&apply.writes, &v::RESTORES.resource()).map(|t| t.name.clone());
-    let written = crate::writes::apply(&state, cluster, apply.writes).await?;
+    let written = crate::writes::apply(&state, &shared, apply.writes).await?;
     if matches!(
         apply.request,
         BackupsPlanRequest::Schedule { .. } | BackupsPlanRequest::Pause { paused: false }
@@ -2300,7 +2302,7 @@ mod tests {
             fill: Some(Fill::OwnerUid),
             ..ClusterWrite::new(
                 WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "velero", "b-1"),
-                Write::MergePatch { body },
+                Write::MergePatch { uid: None, body },
                 None,
                 None,
             )

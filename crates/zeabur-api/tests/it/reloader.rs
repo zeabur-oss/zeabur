@@ -200,7 +200,7 @@ mod tests {
             panic!("the setting is a JSON Patch");
         };
         assert_eq!(
-            operations[1],
+            operations[2],
             json!({"op": "add", "path": "/metadata/annotations/reloader.stakater.com~1auto",
                    "value": "true"})
         );

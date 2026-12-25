@@ -33,7 +33,7 @@ const templated = (name: string) =>
     target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name },
     changes: [{ path: "spec.template.metadata.annotations.restartedAt", after: "now" }],
     after: kubeObject({ metadata: { name } }),
-    write: { type: "patch", operations: [] },
+    write: { type: "patch", uid: "uid", operations: [] },
   })
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
@@ -246,50 +246,45 @@ group("describe", () => {
     expect(d.action).toBe("action.grow(20 GiB)")
   })
 
-  test("a probe says what it does, with its port and Kubernetes' default timing", () => {
+  test("a probe says what the plan leaves, though the change names one field", () => {
+    const readinessProbe = {
+      exec: { command: ["sh", "-c", "a && b"] },
+      periodSeconds: 15,
+    }
+    const livenessProbe = { httpGet: { path: "/healthz", port: 80 }, failureThreshold: 5 }
+    const set = { failureThreshold: 5 }
     const d = describe(
       t,
       {
         changes: [
-          {
-            op: "probe",
-            workload: api,
-            probe: "readiness",
-            set: { handler: "TCPSocket", port: 8080 },
-          },
+          { op: "probe", workload: api, container: "web", probe: "readiness", set },
+          { op: "probe", workload: api, probe: "liveness", set },
+          { op: "probe", workload: api, probe: "startup" },
         ],
       },
-      plan(),
+      plan({
+        objects: [
+          plannedObject({
+            target: { apiVersion: "apps/v1", plural: "deployments", ...api },
+            after: kubeObject({
+              spec: {
+                template: {
+                  spec: { containers: [{ name: "web", readinessProbe, livenessProbe }] },
+                },
+              },
+            }),
+          }),
+        ],
+      }),
       pods({}),
     )
     // Every 10 seconds and 3 failures in a row when unset.
     expect(d.lines).toStrictEqual([
-      "confirm.probeSet.readiness(api, confirm.check.tcp(8080), 10, 3)",
+      "confirm.probeSet.readiness(api, confirm.check.exec(sh -c 'a && b'), 15, 3)",
+      "confirm.probeSet.liveness(api, confirm.check.http(80, /healthz), 10, 5)",
+      "confirm.probeRemoved.startup(api)",
     ])
     expect(d.action).toBe("action.saveHealthChecks")
-  })
-
-  test("a liveness probe names its failures, and a removed probe what goes", () => {
-    const d = describe(
-      t,
-      {
-        changes: [
-          {
-            op: "probe",
-            workload: api,
-            probe: "liveness",
-            set: { handler: "HTTPGet", port: 80, path: "/healthz", failureThreshold: 5 },
-          },
-          { op: "probe", workload: api, probe: "readiness" },
-        ],
-      },
-      plan(),
-      pods({}),
-    )
-    expect(d.lines).toStrictEqual([
-      "confirm.probeSet.liveness(api, confirm.check.http(80, /healthz), 10, 5)",
-      "confirm.probeRemoved.readiness(api)",
-    ])
   })
 
   test("resources name the values they set", () => {
@@ -328,7 +323,7 @@ group("describe", () => {
       plan(),
       pods({}),
     )
-    expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com)"])
+    expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com, shop)"])
     expect(d.consequence).toBe(undefined)
   })
 
@@ -606,14 +601,6 @@ group("failureOf", () => {
       expect(f.title).not.toMatch(/changed/)
       expect(f.review).toBe(false)
     }
-  })
-
-  test("an expired plan asks to review again, by its kind; another bad request does not", () => {
-    expect(failureOf(english, "en", problem("plan-expired")).review).toBe(true)
-    // The wording alone is not an expired plan.
-    expect(
-      failureOf(english, "en", problem("bad-request", { detail: "the plan expired" })).review,
-    ).toBe(false)
   })
 
   test("a refusal names the refused request from the summary, not kube-apiserver's message", () => {

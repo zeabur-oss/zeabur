@@ -203,45 +203,6 @@ export const foreignPolicy = (service: Service) => {
 export const shortSha = (sha?: string | null) =>
   sha ? sha.replace(/^sha256:/, "").slice(0, 7) : undefined
 
-const BUILD_RESOURCE = {
-  group: "builder.zeabur.com",
-  version: "v1alpha1",
-  resource: "builds",
-}
-const SECRET_RESOURCE = { version: "v1", resource: "secrets" }
-
-/**
- * What deleting `service` deletes besides its workload: each Build whose image no other service
- * runs, and the `<build>-git` Secret "Deploy from Git" made for it when no other Build reads it.
- */
-export function buildDeletions(
-  service: Service,
-  services: readonly Service[],
-  builds: readonly Build[],
-): Schemas.Change[] {
-  const others = services.filter((s) => s.kind !== service.kind || s.name !== service.name)
-  const gone = [...new Set(builtContainers(service, builds).map((b) => b.build))].filter((build) =>
-    others.every((s) => builtContainers(s, [build]).length === 0),
-  )
-  const kept = builds.filter((b) => !gone.includes(b))
-  return gone.flatMap((build) => buildDeletion(build, kept))
-}
-
-/** Deleting `build`, with the `<build>-git` Secret "Deploy from Git" made for it when no Build in
- * `kept` reads it. */
-const buildDeletion = (build: Build, kept: readonly Build[]): Schemas.Change[] => [
-  { op: "delete", resource: BUILD_RESOURCE, name: build.name },
-  ...(build.credentials?.own && kept.every((b) => b.credentials?.name !== build.credentials?.name)
-    ? [
-        {
-          op: "delete" as const,
-          resource: SECRET_RESOURCE,
-          name: build.credentials.name,
-        },
-      ]
-    : []),
-]
-
 /** What the build's `Ready=False` condition says, when it says something. */
 export function notReadyMessage(build: Build): string | undefined {
   return (

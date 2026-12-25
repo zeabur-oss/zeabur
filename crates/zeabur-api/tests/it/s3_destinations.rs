@@ -292,6 +292,9 @@ mod tests {
         let (planned, _) = applied(&app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
         assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
         let patch = last_merge_patch(&cluster);
+        let mut patch = patch;
+        let uid = patch["metadata"].as_object_mut().unwrap().remove("uid");
+        assert!(uid.is_some_and(|uid| uid.is_string()));
         assert_eq!(
             patch,
             json!({"stringData": {"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY,
@@ -540,7 +543,7 @@ mod tests {
         applied(&app, "/api/v1/projects/shop", &typed).await;
         let operations = last_patch(&cluster);
         assert_eq!(
-            operations.get(1..),
+            operations.get(2..),
             Some(
                 &[
                     json!({"op": "add", "path": "/stringData",

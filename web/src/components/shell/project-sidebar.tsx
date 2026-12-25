@@ -1,7 +1,7 @@
 import type { Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { Link, type LinkProps } from "@tanstack/react-router"
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 import CubeIcon from "~icons/ph/cube"
@@ -94,8 +94,8 @@ function useIsProject(project: string) {
 
 const advancedSection = remembered("zeabur.column.advanced", false)
 
-/** Past this many services only the groups with a problem start open. */
-const OPEN_ALL = 12
+/** A group with more services than this starts closed. */
+const OPEN_GROUP = 10
 
 export function ProjectSidebar({ project }: { project: string }) {
   const t = useT()
@@ -269,28 +269,14 @@ function Services({ project, data }: { project: string; data?: Project }) {
   const databases = useQuery(databasesQuery(project)).data?.items ?? []
   const roots = data ? projectRoots(data.services, data.owners ?? []) : []
   const groups = groupListed(roots, databases)
-  if (groups.length > 0)
-    return (
-      <ServiceGroups
-        project={project}
-        groups={groups}
-        many={roots.length + databases.length > OPEN_ALL}
-      />
-    )
+  if (groups.length > 0) return <ServiceGroups project={project} groups={groups} />
   return data ? <p className="px-2 py-1 text-xs text-tertiary">{t("project.noServices")}</p> : null
 }
 
-function ServiceGroups({
-  project,
-  groups,
-  many,
-}: {
-  project: string
-  groups: ListedGroup[]
-  many: boolean
-}) {
+function ServiceGroups({ project, groups }: { project: string; groups: ListedGroup[] }) {
   const t = useT()
   const place = usePlace()
+  const [chosen, setChosen] = useState<Record<string, boolean>>({})
   const isCurrent = (service: Service) => !place.entry && place.service === serviceId(service)
   const isDatabase = (database: Database) =>
     place.database === `${databaseKind(database)}/${database.name}`
@@ -364,7 +350,11 @@ function ServiceGroups({
               </span>
             }
             active={active}
-            defaultOpen={!many || trouble.length > 0 || active}
+            // Held open by the page shown, a click is not a choice to remember.
+            open={active || (chosen[group.key] ?? group.items.length <= OPEN_GROUP)}
+            onOpenChange={(open) => {
+              if (!active) setChosen((previous) => ({ ...previous, [group.key]: open }))
+            }}
           >
             {group.items.map((item) => node(item, true))}
           </SidebarMenu>

@@ -5,6 +5,7 @@ import HardDrivesIcon from "~icons/ph/hard-drives"
 import StackIcon from "~icons/ph/stack"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
+import { unreadWhy, isUnread } from "@/api/client"
 import { databasesQuery, nodesQuery, projectQuery, toolsQuery } from "@/api/queries"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods } from "@/components/dock/tabs"
@@ -131,9 +132,9 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
         />
       ) : null}
       <PlacePanel>
-        {[view.error, databases.error].map((error, i) =>
-          error ? <Problem key={i} error={error} /> : null,
-        )}
+        {[view, databases]
+          .map(unreadWhy)
+          .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
         {choice || view.data ? (
           <Chosen project={project} choice={choice} tools={tools?.pods ?? []} />
         ) : null}
@@ -240,7 +241,7 @@ function Servers() {
   const t = useT()
   const nodes = useQuery(nodesQuery)
   if (nodes.isPending) return <LoadingRows label={t("common.loading")} rows={3} />
-  if (nodes.isError) return <Problem error={nodes.error} />
+  if (isUnread(nodes)) return <Problem error={nodes.error} />
   return (
     <ul className="flex flex-col gap-0.5">
       {nodes.data.items.map((node) => {
