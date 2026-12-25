@@ -3,5 +3,5 @@ operation: mutation.plan
 params:
   request:
     changes:
-      - {op: publicPort, workload: {kind: Deployment, name: web}, service: web, port: 8080}
+      - {op: publicPort, workload: {kind: Deployment, name: web}, service: web, port: 8080, protocol: TCP}
       - {op: port, workload: {kind: Deployment, name: web}, from: 8080, to: 3000}

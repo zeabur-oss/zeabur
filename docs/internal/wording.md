@@ -27,7 +27,8 @@ sends with a problem, the sign-in pages `zeabur` serves, `zeaburctl`'s output an
    *disk* (磁碟), Secret is *secret* (機密變數), ConfigMap is *config file* (設定檔). The kind
    name appears only where a reader needs it for `kubectl`: in YAML, on the Objects page
    and as a secondary label beside the plain word (the Objects page, an object's title), never
-   in a heading or a sentence. Other kinds and fields (Deployment, selector, `replicas`) stay as
+   in a heading or a sentence. The one exception is **No Pod using it** on a disk (see the term
+   list). Other kinds and fields (Deployment, selector, `replicas`) stay as
    they are and may repeat. Interpolations, numbers, defaults and code stay exact.
 6. **Errors never echo a secret**, and they keep the raw cause (details, copy) out of the
    headline.
@@ -127,7 +128,7 @@ why. Add a row before introducing a new concept.
 | cluster | 叢集 | 集群 | |
 | server (a Kubernetes node) | 伺服器 | 服务器 | On the cluster pages, and where a sentence says where files are kept or what fails with a machine, as a disk's row does. A sentence that means the K3s or RKE2 server role says control-plane server (控制平面伺服器／控制平面服务器); "node" stays in commands, YAML and names such as node port |
 | namespace | Namespace | Namespace | Kubernetes kind, as the dashboard writes it. Only where the namespace is what's chosen (use an existing namespace); a name kept by Kubernetes is a name, not a namespace |
-| replica (a Pod; also a database's server: CNPG `spec.instances`, a replica set's `size`) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本), a database's replicas (主要副本 for the primary). Never 成員, which names a person on the Members page, or 執行個體/实例. YAML and the Objects page say Pod |
+| replica (a Pod; also a database's server: CNPG `spec.instances`, a replica set's `size`) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本), a database's replicas (主要副本 for the primary). Never 成員, which names a person on the Members page, or 執行個體/实例. YAML and the Objects page say Pod, and so does a disk without a known service or database: **No Pod using it** (目前沒有 Pod 使用／目前没有 Pod 使用) |
 | container | 容器 | 容器 | |
 | server (a Kubernetes node) | 伺服器 | 服务器 | On the cluster pages. A sentence that means the K3s or RKE2 server role says control-plane server (控制平面伺服器／控制平面服务器); "node" stays in commands, YAML and names such as node port |
 | image | 映像檔 | 镜像 | |
@@ -138,6 +139,7 @@ why. Add a row before introducing a new concept.
 | Usage tab, resource usage | 用量 | 用量 | Dashboard's Usage tab |
 | Overview | 概覽 | 概览 | |
 | Data (a project's page for its disks) | 資料 | 数据 | The sidebar row and page title |
+| No Pod using it (a disk) | 目前沒有 Pod 使用 | 目前没有 Pod 使用 | No known service or database has the disk, and no Pod mounts it now. Never Unused (未使用): a stopped service or a scheduled job may still need it. It says Pod, not replica, because a replica belongs to a service |
 | Settings | 設定 | 设置 | |
 | General (settings section) | 一般設定 | 通用设置 | |
 | Description | 描述 | 描述 | |

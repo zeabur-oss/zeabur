@@ -30,6 +30,7 @@ import { DescribeYaml } from "@/components/describe-yaml"
 import { plannedObjects } from "@/components/plan/planned-objects"
 import { DataLosses, PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
+import { deletesService } from "@/model/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
 import { RefusedAgain, UncertainNow } from "@/components/plan/stopped"
@@ -60,6 +61,7 @@ import { generatedSecrets } from "@/model/app-templates"
 import { destinationOf } from "@/model/destination"
 import { leftOf } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
+import { portName } from "@/model/public-ports"
 import { projectDeletionOf, restoreAfterDeletion } from "@/model/project-deletion"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
@@ -302,7 +304,12 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
           grouped={grouped}
         />
       ) : null}
-      <OwnedChoice offered={offered} disabled={plan.isFetching} onChoose={choose} />
+      <OwnedChoice
+        service={deletesService(ask.changes)}
+        offered={offered}
+        disabled={plan.isFetching}
+        onChoose={choose}
+      />
       {plan.data && !plan.isFetching ? (
         <>
           <Readers
@@ -1124,9 +1131,13 @@ function accessWarning(
     case "publicPort":
       return warning.dataStore
         ? t("warn.publicDatabase", warning.workload.name)
-        : t("warn.publicPort", warning.port)
+        : t("warn.publicPort", portName(warning.port, warning.protocol))
     case "publicPortBlocked":
-      return t("warn.publicPortBlocked", warning.port, t("common.list", warning.policies))
+      return t(
+        "warn.publicPortBlocked",
+        portName(warning.port, warning.protocol),
+        t("common.list", warning.policies),
+      )
     default:
       return routeWarning(t, warning)
   }

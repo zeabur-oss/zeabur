@@ -220,9 +220,13 @@ pub struct Service {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_as: Option<crate::RunAs>,
     /// The security profile its template has the settings of, `restricted` or `baseline`; absent
-    /// when it has a mix of the two.
+    /// when it has a mix of the two, or `reachesHost`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pod_security: Option<crate::PodSecurityLevel>,
+    /// Its pods can access the node they run on: a host namespace or path, a privileged
+    /// container, or a capability the `baseline` level refuses.
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub reaches_host: bool,
     /// How a Deployment, StatefulSet or DaemonSet selects its pods (`spec.selector`); absent
     /// for a Job or CronJob.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -468,6 +472,7 @@ mod tests {
             image_updates: None,
             run_as: None,
             pod_security: None,
+            reaches_host: false,
             selector: None,
             diagnoses: Vec::new(),
             role: ServiceRole::Worker,

@@ -22,7 +22,7 @@ test("a service says what is wrong in its image, and which version fixes it", as
   )
 })
 
-test("a scanned image without findings says so, and one never scanned says nothing", async ({
+test("a scanned image without findings says so, and one never scanned says that", async ({
   page,
 }) => {
   await page.goto("/projects/shop/services/Deployment/api")
@@ -31,7 +31,7 @@ test("a scanned image without findings says so, and one never scanned says nothi
   await page.goto("/projects/shop/services/Deployment/worker")
   await answered
   await expect(page.getByRole("main")).toContainText("Recent history")
-  await expect(page.getByText("Vulnerabilities", { exact: true })).toHaveCount(0)
+  await expect(page.getByRole("main")).toContainText("Not scanned yet")
 })
 
 test("a secret shows while the report of vulnerabilities is missing", async ({ page }) => {

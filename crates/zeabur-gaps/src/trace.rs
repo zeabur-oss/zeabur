@@ -940,14 +940,7 @@ fn certificate(
 fn accepted(route: &HttpRoute) -> Hop {
     let name = route.route_name();
     let evidence = ObjectReference::field("HTTPRoute", name, "status.parents".to_owned());
-    let conditions: Vec<_> = route
-        .gateway_parent_statuses()
-        .flat_map(|p| p.conditions.iter().flatten())
-        .collect();
-    if let Some(refused) = conditions
-        .iter()
-        .find(|c| c.refuses(&["Accepted", "ResolvedRefs"]))
-    {
+    if let Some(refused) = route.refusal() {
         return hop(HopStep::Route, HopStatus::Failed, "notAccepted")
             .with("route", name)
             .with("condition", refused.r#type.as_str())
@@ -959,9 +952,10 @@ fn accepted(route: &HttpRoute) -> Hop {
             ))
             .evidence(evidence);
     }
-    if conditions
-        .iter()
-        .any(|c| c.is("Accepted", ConditionStatus::True))
+    if route
+        .gateway_parent_statuses()
+        .filter_map(zeabur_model::accepted)
+        .any(|c| c.status == ConditionStatus::True)
     {
         hop(HopStep::Route, HopStatus::Ok, "accepted").with("route", name)
     } else {

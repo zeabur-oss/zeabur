@@ -1,0 +1,69 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Seaweed",
+        "name": "files"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "mount0-files-volume-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "3"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "files-master-files-master-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "4"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "Seaweed",
+        "name": "files"
+      },
+      "dependents": [
+        {
+          "kind": "StatefulSet",
+          "name": "files-master"
+        },
+        {
+          "kind": "StatefulSet",
+          "name": "files-volume"
+        }
+      ]
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "mount0-files-volume-0"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "files-master-files-master-0"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "mount0-files-volume-1"
+      },
+      "reason": "notSelected"
+    }
+  ]
+}

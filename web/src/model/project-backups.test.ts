@@ -28,7 +28,7 @@ const database = (name: string, standing: Schemas.DatabaseBackupStanding): Datab
 
 const disk = (claim: string): ProjectDisk => ({
   key: claim,
-  kind: "unused",
+  kind: "other",
   disk: { claims: [claim], unlimited: false },
 })
 

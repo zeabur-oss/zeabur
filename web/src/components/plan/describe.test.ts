@@ -33,7 +33,7 @@ const templated = (name: string) =>
     target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name },
     changes: [{ path: "spec.template.metadata.annotations.restartedAt", after: "now" }],
     after: kubeObject({ metadata: { name } }),
-    write: { type: "patch", operations: [] },
+    write: { type: "patch", uid: "uid", operations: [] },
   })
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
@@ -323,7 +323,7 @@ group("describe", () => {
       plan(),
       pods({}),
     )
-    expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com)"])
+    expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com, shop)"])
     expect(d.consequence).toBe(undefined)
   })
 

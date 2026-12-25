@@ -60,6 +60,15 @@ pub(super) async fn with_plurals(
     Ok(request)
 }
 
+/// The lists of [`USERS`] in `unreadable`.
+pub(super) fn unread_users(unreadable: &[Status]) -> Vec<String> {
+    unreadable
+        .iter()
+        .map(Status::resource)
+        .filter(|r| USERS.contains(&r.as_str()))
+        .collect()
+}
+
 /// Refuses deleting a workload with what only it uses (`owned`) when the person may not list
 /// what could use those objects (`unreadable`): an object a pod or workload they cannot see
 /// uses would look as if only the workload used it.
@@ -67,11 +76,7 @@ pub(super) fn refuse_unread_users(
     request: &PlanRequest,
     unreadable: &[Status],
 ) -> Result<(), ApiError> {
-    let unread: Vec<String> = unreadable
-        .iter()
-        .map(Status::resource)
-        .filter(|r| USERS.contains(&r.as_str()))
-        .collect();
+    let unread = unread_users(unreadable);
     if unread.is_empty() {
         return Ok(());
     }
@@ -153,8 +158,8 @@ pub(super) fn deleted(
 }
 
 /// The reclaim policy of the PersistentVolume of each claim `request` deletes, a deleted MongoDB's
-/// data claims, a deleted service's claims and those the apply of `resume` was still to delete
-/// included (`objects` holds the MongoDB as read), as
+/// data claims (also those the plan only offers), a deleted service's claims and those the apply of
+/// `resume` was still to delete included (`objects` holds the MongoDB as read), as
 /// the person may read it [k8s-reclaim]; a volume they may not read is left out, and the plan says
 /// the policy is unknown.
 ///
@@ -201,7 +206,9 @@ pub(super) async fn reclaim_policies(
             .iter()
             .find(|f| &f.resource == resource && f.name == name)
         {
-            claims.extend(zeabur_plan::data_claims(resource, &found.object, snapshot)?);
+            let data = zeabur_plan::data_claims(resource, &found.object, snapshot)?;
+            claims.extend(data.made);
+            claims.extend(data.named);
         }
     }
     let mut out = BTreeMap::new();
@@ -344,6 +351,7 @@ pub(super) async fn public_ports_blocked(
             Some(zeabur_plan::Warning::PublicPortBlocked {
                 workload: public.workload.clone(),
                 port: public.port,
+                protocol: public.protocol,
                 policies,
             })
         })

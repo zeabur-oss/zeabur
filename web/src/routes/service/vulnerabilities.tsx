@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { serviceVulnerabilitiesQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { FactValue, LineButton, OverviewFact } from "@/components/overview-card"
@@ -11,23 +11,32 @@ import { Entry, FoldedRows, Section } from "@/components/section"
 import { VulnerabilityCounts } from "@/components/vulnerability-counts"
 import { useT } from "@/i18n"
 import type { Service } from "@/model/service"
-import { countsOf, severityHealth, severityIn } from "@/model/vulnerabilities"
+import { countsOf, missedIn, severityHealth, severityIn } from "@/model/vulnerabilities"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
 type Found = Schemas.ServiceVulnerabilities
 
-/** Nothing until a report of the service's images is there. */
+/** Nothing while the component that scans images is not installed. */
 export function VulnerabilityFact({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const { data } = useQuery(serviceVulnerabilitiesQuery(project, service.kind, service.name))
+  const query = useQuery(serviceVulnerabilitiesQuery(project, service.kind, service.name))
+  if (isUnread(query))
+    return (
+      <OverviewFact label={t("vuln.row")}>
+        <FactValue>{t("vuln.unread")}</FactValue>
+      </OverviewFact>
+    )
+  const { data } = query
   if (!data) return null
+  if (data.error?.code === 404) return null
   const clean = data.vulnerabilities.length + data.secrets.length + data.errors.length === 0
-  if (clean && !data.scannedAt) return null
   return (
     <OverviewFact label={t("vuln.row")}>
       {clean ? (
-        <FactValue>{t("vuln.none")}</FactValue>
+        <FactValue>
+          {missedIn(data) ? <Missed found={data} /> : <span>{t("vuln.none")}</span>}
+        </FactValue>
       ) : (
         <LineButton onClick={() => setOpen(true)}>
           <Summary found={data} />
@@ -40,11 +49,30 @@ export function VulnerabilityFact({ project, service }: { project: string; servi
   )
 }
 
-function Summary({ found: { vulnerabilities, secrets } }: { found: Found }) {
-  const t = useT()
-  if (vulnerabilities.length + secrets.length === 0) return <span>{t("vuln.partly")}</span>
+function Summary({ found }: { found: Found }) {
+  const { vulnerabilities, secrets } = found
   return (
-    <VulnerabilityCounts vulnerabilities={countsOf(vulnerabilities)} secrets={countsOf(secrets)} />
+    <span className="flex min-w-0 flex-col">
+      <VulnerabilityCounts
+        vulnerabilities={countsOf(vulnerabilities)}
+        secrets={countsOf(secrets)}
+      />
+      <Missed found={found} />
+    </span>
+  )
+}
+
+/** What was not checked, in one line. */
+function Missed({ found }: { found: Found }) {
+  const t = useT()
+  const missed = missedIn(found)
+  if (!missed) return null
+  return (
+    <span className="min-w-0 break-words text-secondary">
+      {missed === "unscanned"
+        ? t("vuln.unscanned", t("common.list", found.unscanned))
+        : t(`vuln.${missed}`)}
+    </span>
   )
 }
 
@@ -58,7 +86,7 @@ function VulnerabilityDrawer({
   onClose: () => void
 }) {
   const t = useT()
-  const { vulnerabilities, secrets, errors, scannedAt } = found
+  const { vulnerabilities, secrets, errors, scannedAt, unscanned } = found
   const containers = new Set([...vulnerabilities, ...secrets].map((finding) => finding.container))
   const several = containers.size > 1
   return (
@@ -74,6 +102,11 @@ function VulnerabilityDrawer({
         {scannedAt ? (
           <p className="type-meta text-secondary">
             {t("vuln.scanned")} <Ago iso={scannedAt} />
+          </p>
+        ) : null}
+        {unscanned.length > 0 ? (
+          <p className="type-body text-secondary">
+            {t("vuln.unscanned", t("common.list", unscanned))}
           </p>
         ) : null}
         {errors.map((error) => (

@@ -522,9 +522,14 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadErr
             && replicas(Some(before))?.unwrap_or(1) > replicas(object.after.as_ref())?.unwrap_or(1);
         if replaced || scaled_down {
             for container in list_at::<Container>(before, "/spec/template/spec/containers")? {
+                let env = container.env.iter().flatten();
                 let mounts = container.volume_mounts.iter().flatten();
                 let directory = container.image.as_deref().and_then(|image| {
-                    zeabur_gaps::data_in_container(image, mounts.map(|m| m.mount_path.as_str()))
+                    zeabur_gaps::data_in_container(
+                        image,
+                        env.map(|v| (v.name.as_str(), v.value.as_deref())),
+                        mounts.map(|m| m.mount_path.as_str()),
+                    )
                 });
                 if let Some(directory) = directory {
                     out.push(DataLoss {
@@ -732,6 +737,7 @@ mod tests {
             resource_version: Some("1".to_owned()),
         };
         let patch = Write::Patch {
+            uid: "uid-web".to_owned(),
             operations: Vec::new(),
         };
         let (starts, deletes) = databases(&plan_of(vec![

@@ -7,3 +7,4 @@ params:
         workload: {kind: StatefulSet, name: db}
         service: db
         port: 5432
+        protocol: TCP

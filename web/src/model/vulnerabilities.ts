@@ -35,6 +35,14 @@ export function countsOf(findings: { severity: Schemas.TrivySeverity }[]): Count
 /** The severities that occur, the most serious first. */
 export const occurring = (counts: Counts) => severities.filter((severity) => counts[severity] > 0)
 
+/** What an answer without a finding does not cover; undefined when all of it was checked. */
+export function missedIn(found: Schemas.ServiceVulnerabilities) {
+  if (found.complete) return undefined
+  if (found.error) return "unread"
+  if (found.errors.length > 0) return "partly"
+  return found.scannedAt ? "unscanned" : "notScanned"
+}
+
 export const totalOf = (counts: Counts) =>
   severities.reduce((sum, severity) => sum + counts[severity], 0)
 

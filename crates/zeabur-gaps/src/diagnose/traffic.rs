@@ -341,17 +341,10 @@ pub(super) fn unreachable(
     }
 }
 
-/// An `HTTPRoute` to the service that a parent did not accept, or whose backends it did not
-/// resolve.
+/// An `HTTPRoute` to the service that no Gateway serves, because one refuses it or a backend.
 fn refused_route(found: &mut Found, service: &str, route: &HttpRoute) {
     let route_name = route.metadata.name.as_deref().unwrap_or_default();
-    let refused = route
-        .status
-        .iter()
-        .flat_map(|status| status.parents.iter().flatten())
-        .flat_map(|parent| parent.conditions.iter().flatten())
-        .find(|condition| condition.refuses(&["Accepted", "ResolvedRefs"]));
-    if let Some(condition) = refused {
+    if let Some(condition) = route.refusal() {
         // The controller's message names what it could not resolve ("service port 8081 not
         // found"); some leave it empty.
         let message = condition.message.as_deref().unwrap_or_default();

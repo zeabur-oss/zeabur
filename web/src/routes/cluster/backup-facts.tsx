@@ -1,11 +1,10 @@
-// What a restore or a domain move does, under the writes of its plan.
+// What a restore does, under the writes of its plan.
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { useT } from "@/i18n"
 import { reasonOf } from "@/lib/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Button } from "@zeabur-oss/design-system/components/button"
 
 type Copy = Schemas.RestoreCopy
 
@@ -38,7 +37,6 @@ export function CopyFacts({ copy }: { copy: Copy }) {
   const t = useT()
   const inventory = copy.inventory
   const routes = inventory?.routes ?? []
-  const services = inventory?.services ?? []
   return (
     <div className="flex flex-col gap-3">
       {copy.sameName ? (
@@ -47,9 +45,10 @@ export function CopyFacts({ copy }: { copy: Copy }) {
         <>
           <p>{t("clusterBackups.copy.into", copy.source, copy.into)}</p>
           <p>{t("clusterBackups.copy.keep", copy.source)}</p>
+          <p>{t("clusterBackups.copy.domainsStay", copy.source, copy.into)}</p>
         </>
       )}
-      {inventory && routes.length === 0 ? null : (
+      {!copy.sameName || (inventory && routes.length === 0) ? null : (
         <p>
           {routes.length > 0
             ? t("clusterBackups.copy.domainsLast", t("common.list", routes))
@@ -57,17 +56,10 @@ export function CopyFacts({ copy }: { copy: Copy }) {
         </p>
       )}
       {copy.sameName || !inventory ? null : (
-        <>
-          <Listed
-            text={t("clusterBackups.copy.cronJobs", inventory.cronJobs.length)}
-            names={inventory.cronJobs}
-          />
-          <Listed
-            text={t("clusterBackups.copy.services", copy.source, copy.into, services[0] ?? "")}
-            names={services}
-          />
-          <Listed text={t("clusterBackups.copy.secrets", copy.source)} names={inventory.secrets} />
-        </>
+        <Listed
+          text={t("clusterBackups.copy.cronJobs", inventory.cronJobs.length)}
+          names={inventory.cronJobs}
+        />
       )}
       {copy.error ? (
         <p className="type-meta text-muted-foreground">
@@ -83,45 +75,8 @@ export function CopyFacts({ copy }: { copy: Copy }) {
   )
 }
 
-/** What a domain move does, under the writes. */
-export function MoveFacts({
-  plan,
-  from,
-  to,
-}: {
-  plan: Schemas.BackupsPlan
-  from: string
-  to: string
-}) {
-  const t = useT()
-  const hosts = plan.hosts ?? []
-  const managed = plan.managed ?? []
-  return (
-    <div className="flex flex-col gap-2">
-      {hosts.length > 0 ? (
-        <p>{t("clusterBackups.move.hosts", t("common.list", hosts), from, to)}</p>
-      ) : null}
-      {managed.length > 0 ? (
-        <p className="type-meta text-muted-foreground">
-          {t("clusterBackups.move.managed", t("common.list", managed))}
-        </p>
-      ) : null}
-      <p className="type-meta text-muted-foreground">{t("clusterBackups.move.brief")}</p>
-    </div>
-  )
-}
-
-/** What bringing domains back from a backup does, or which project still serves them and the
- * move that frees them. */
-export function AttachFacts({
-  plan,
-  to,
-  onMove,
-}: {
-  plan: Schemas.BackupsPlan
-  to: string
-  onMove: (from: string) => void
-}) {
+/** What bringing domains back from a backup does, or which project still serves them. */
+export function AttachFacts({ plan, project: to }: { plan: Schemas.BackupsPlan; project: string }) {
   const t = useT()
   const held = plan.held ?? []
   const hosts = plan.hosts ?? []
@@ -139,22 +94,14 @@ export function AttachFacts({
         <Alert key={project} variant="warn" role="note">
           <WarningIcon aria-hidden="true" />
           <AlertDescription>
-            <div className="flex flex-col items-start gap-2">
-              <span>
-                {t(
-                  "clusterBackups.attach.held",
-                  t(
-                    "common.list",
-                    held.filter((h) => h.project === project).map((h) => h.host),
-                  ),
-                  project,
-                  to,
-                )}
-              </span>
-              <Button size="xs" variant="outline" onClick={() => onMove(project)}>
-                {t("clusterBackups.attach.move", project)}
-              </Button>
-            </div>
+            {t(
+              "clusterBackups.attach.held",
+              t(
+                "common.list",
+                held.filter((h) => h.project === project).map((h) => h.host),
+              ),
+              project,
+            )}
           </AlertDescription>
         </Alert>
       ))}

@@ -17,7 +17,7 @@ mod bucket_files;
 mod certificates;
 mod change_events;
 mod change_impact;
-mod claims;
+mod cluster_disks;
 mod cluster_name;
 mod cluster_tools;
 #[cfg(test)]
@@ -69,6 +69,7 @@ mod storage;
 mod store_fences;
 #[cfg(test)]
 mod support;
+mod task_runs;
 mod templates;
 mod terminal;
 mod timeline;

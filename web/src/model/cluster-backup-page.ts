@@ -88,6 +88,11 @@ export const rowsOfBackup = (
 /** The backup a restore starts with: the newest one that brings everything back. */
 export const firstPoint = (points: readonly Point[]) => points.find((p) => !p.partial) ?? points[0]
 
+/** The point a restore uses: the chosen one, nothing once that one is gone, or the one it starts
+ * with while none is chosen. */
+export const chosenPoint = (points: readonly Point[], backup: string | undefined) =>
+  backup === undefined ? firstPoint(points) : points.find((p) => p.backup === backup)
+
 export type CauseKind =
   | "location"
   | "serverDown"
@@ -196,11 +201,12 @@ function kindOf(data: Data, failing: ProjectRow[], unread: boolean): CauseKind {
   return unread ? "unknown" : kind
 }
 
-/** The one thing to say first: what stops backups, else whose data fails, else how it goes. */
-export function causeOf(data: Data, rows: readonly ProjectRow[]): Cause {
+/** The one thing to say first: what stops backups, else whose data fails, else how it goes.
+ * `read` when the last read of the projects worked. */
+export function causeOf(data: Data, rows: readonly ProjectRow[], read: boolean): Cause {
   const live = rows.filter((r) => !r.deleted)
   const failing = live.filter((r) => r.failed || r.failing.length > 0)
-  const unread = live.some((r) => r.unread)
+  const unread = !read || live.some((r) => r.unread)
   const kind = kindOf(data, failing, unread)
   const schedule = mainSchedule(data)
   const stopped = live.filter((r) => !schedule || covers(schedule, r.project))

@@ -1,0 +1,88 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Seaweed",
+        "name": "files"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "mount0-files-volume-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "3"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "files-master-files-master-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "4"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "mount0-files-volume-1"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "7"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "Seaweed",
+        "name": "files"
+      },
+      "dependents": [
+        {
+          "kind": "StatefulSet",
+          "name": "files-master"
+        },
+        {
+          "kind": "StatefulSet",
+          "name": "files-volume"
+        }
+      ]
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "mount0-files-volume-0"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "files-master-files-master-0"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "mount0-files-volume-1"
+    },
+    {
+      "type": "deletesOwned",
+      "target": {
+        "kind": "Seaweed",
+        "name": "files"
+      },
+      "objects": [
+        {
+          "kind": "PersistentVolumeClaim",
+          "name": "mount0-files-volume-1"
+        }
+      ]
+    }
+  ]
+}

@@ -44,7 +44,13 @@ test("a service has the first type that fits it", () => {
         provenance: {},
         type: "LoadBalancer",
         ports: [
-          { port: 25565, protocol: "TCP", nodePort: 30565, origin: origin("Service", "game") },
+          {
+            port: 25565,
+            protocol: "TCP",
+            transport: "TCP",
+            nodePort: 30565,
+            origin: origin("Service", "game"),
+          },
         ],
       },
     ],

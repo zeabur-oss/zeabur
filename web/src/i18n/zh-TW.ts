@@ -310,6 +310,7 @@ export const zhTW: Messages = {
   "cluster.versionOf": (version, tested) => `${version}，已測試 ${tested}`,
   "cluster.showMembers": (n) => `顯示全部 ${n} 個`,
   "cluster.notChecked": "可讀取的部分沒有問題，但叢集有些部分無法檢查。",
+  "cluster.partlyChecked": "叢集有些部分無法檢查，可能還有其他項目。",
   "cluster.cannotCheck": "無法檢查：無法連上叢集。",
   "cluster.notRead": "未讀取：無法連上叢集。",
   "cluster.apiServer": "Kubernetes API",
@@ -329,6 +330,7 @@ export const zhTW: Messages = {
   "node.cordoned": (n, node) => (n === 1 ? `${node} 維護中` : `${n} 台伺服器維護中`),
   "node.cordoned.why": "不會放入新的副本，執行中的副本會留在上面。",
   "node.cordoned.fix": "維護完成後，到伺服器的頁面結束維護。",
+  "node.wrong": (n, node) => (n === 1 ? `${node} 需要處理` : `${n} 台伺服器需要處理`),
   "node.noRoom": (n, node) =>
     n === 1 ? `${node} 可能放不下新的副本` : `${n} 台伺服器可能放不下新的副本`,
   "node.noRoom.fix": "調低上面服務的保留量，或新增伺服器。",
@@ -443,6 +445,10 @@ export const zhTW: Messages = {
   "reserve.quiet": (node) => `不會影響執行中的服務，之後未勾選的服務無法在 ${node} 啟動。`,
   "reserve.lost": (n) => `${n} 個副本會永久移除`,
   "reserve.lost.why": "這些副本不屬於任何服務，移除後不會重新啟動。",
+  "reserve.stuck": (n) => `${n} 個服務的副本無法移到其他伺服器`,
+  "reserve.stuck.why": (node) =>
+    `磁碟只在 ${node} 上，或目前沒有其他伺服器可以執行這些副本。套用後，這些副本可能會停止，停止後就無法重新啟動。沒有其他副本的服務會停止運作。`,
+  "reserve.stuck.confirm": "我了解這些副本停止後可能無法恢復。",
   "reserve.stops": (n) => `${n} 個服務會短暫中斷`,
   "reserve.stops.why": "新的副本就緒之前，沒有其他副本可以接手。",
   "reserve.replaced": (n) => `${n} 個服務會更換副本`,
@@ -618,6 +624,7 @@ export const zhTW: Messages = {
   "maint.move": "把副本移到其他伺服器",
   "maint.move.hint": "適合停機較久，或準備移除伺服器。",
   "maint.move.noServer": "目前沒有其他伺服器可以接收新的副本。",
+  "maint.move.notRead": "讀不到其他伺服器，暫時無法移走副本。",
   "maint.move.noTerminal": "移走副本要用 kubectl 終端機，但你無法在此叢集使用。",
   "maint.move.run": "移走副本",
   "maint.move.first": "先移走副本",
@@ -634,17 +641,21 @@ export const zhTW: Messages = {
     `${node} 是唯一負責管理叢集的伺服器，停機時 Zeabur 也可能無法開啟。`,
   "maint.off.noMajority": (node) =>
     `負責管理叢集的伺服器要有過半數運作。少了 ${node} 就不夠，Zeabur 也可能無法開啟。`,
+  "maint.off.serversNotChecked": (node) => `如果是，${node} 停機時無法開啟 Zeabur，也無法部署。`,
   "maint.affects": "移走副本對服務的影響",
   "maint.affects.none": "這台伺服器上沒有服務。",
   "maint.checking": "正在檢查上面的服務",
   "maint.effect.localVolume": (claim, node) =>
     `磁碟 ${claim} 只在 ${node} 上，所以服務無法移動，${node} 恢復前會停止運作。`,
-  "maint.effect.noOtherNode": "其他伺服器都沒有它要求的標籤，要等到有符合的伺服器才會啟動。",
+  "maint.effect.noOtherNode": "目前沒有其他伺服器可以執行這個服務，要等到有才會啟動。",
+  "maint.effect.notChecked": "無法確認其他伺服器能不能執行這個服務，移走後可能無法啟動。",
   "maint.effect.held": "這個服務目前不能再少任何副本，移走時會等其他副本恢復。",
   "maint.effect.heldAlone": "這個服務不能少掉唯一的副本，請先增加副本，否則移走時會停在這裡等待。",
   "maint.effect.turns": (n) => `這個服務一次最多只能少 ${n} 個副本，會分批移走。`,
   "maint.effect.unmanaged": "刪除後不會重建。除非在選項中允許刪除，否則指令會停在這裡。",
   "maint.effect.interrupted": "其他伺服器上沒有可用的副本，會短暫中斷。",
+  "maint.scratch": (n) => `${n} 個副本的暫存空間會清空`,
+  "maint.scratch.why": "移走副本時會刪除裡面的檔案，磁碟上的檔案會保留。",
   "maint.brief": (n) => `${n} 個服務會短暫中斷`,
   "maint.brief.why": "其他伺服器上沒有可用的副本，移過去重新啟動後才會恢復。",
   "maint.others": (n) => `其他 ${n} 個服務`,
@@ -676,6 +687,9 @@ export const zhTW: Messages = {
   "maint.warn.lastControlPlane": "這是最後一台控制平面伺服器，移除後叢集會停止運作。",
   "maint.warn.fewControlPlanes": (n) =>
     `移除後只剩 ${n} 台控制平面伺服器。少於三台時，只要再有一台故障，控制平面就會停止運作。`,
+  "maint.warn.serversNotChecked":
+    "讀不到叢集的伺服器。這台可能是唯一的伺服器，或最後一台控制平面伺服器。",
+  "maint.warn.dataNotChecked": "無法確認有沒有資料只在這台主機上，移除後可能會遺失。",
   "maint.warn.podsLeft": (n) => `上面還有 ${n} 個副本。`,
   "maint.warn.localVolumes": (services) =>
     `${listZh("zh-TW", services)} 的磁碟區只在這台主機上。移除後，服務無法在其他伺服器啟動。`,
@@ -1652,8 +1666,12 @@ export const zhTW: Messages = {
   "disk.cluster.left": (size) => `剩 ${size}`,
   "disk.cluster.view": (server) => `檢視 ${server} 的磁碟`,
   "disk.cluster.search": "搜尋磁碟",
-  "disk.cluster.unused": (n) => `未使用 ${n}`,
+  "disk.withoutPod": "目前沒有 Pod 使用",
+  "disk.cluster.withoutPod": (n) => `目前沒有 Pod 使用 ${n}`,
   "disk.cluster.partial": "磁碟太多，沒有全部列出。",
+  "disk.cluster.refused": "沒有權限列出整個叢集的磁碟。",
+  "disk.cluster.byProject": "各專案的磁碟",
+  "disk.gone": "這個磁碟已經不存在。",
   "disk.cluster.filter": "顯示",
   "disk.cluster.server": "伺服器",
   "disk.fact.room": "空間",
@@ -1683,6 +1701,7 @@ export const zhTW: Messages = {
   "disk.delete": "刪除磁碟",
   "disk.delete.hint": "磁碟和裡面的檔案會一起刪除",
   "disk.delete.title": (disk) => `刪除 ${disk}`,
+  "disk.delete.withoutPod": "已停止的服務和沒在執行的排程工作都不會有 Pod，但可能還需要這個磁碟。",
   "disk.delete.unused": (service, path) => `${service} 會讀不到 ${path} 裡的檔案。`,
   "disk.delete.restorable": (at) => `最近的備份在${latinStart(at)}${at}，之後可以從備份還原檔案。`,
   "disk.delete.noBackup": "這個磁碟沒有可以還原的備份。",
@@ -1880,7 +1899,8 @@ export const zhTW: Messages = {
   "crowdsec.noDecisions": "不會封鎖新的攻擊者",
   "crowdsec.noDecisions.why": "CrowdSec 負責決定要封鎖誰的程式沒有在執行。",
   "crowdsec.unread": "無法確認 CrowdSec 是否正常",
-  "crowdsec.unread.why": "CrowdSec 沒有回報檢查了多少次造訪。",
+  "crowdsec.unread.why": (answered, nodes) =>
+    `${nodes} 台伺服器中，只有 ${answered} 台的 CrowdSec 有回應。`,
   "crowdsec.blocked": "封鎖中的位址",
   "crowdsec.none": "目前沒有封鎖任何位址。",
   "crowdsec.noMatch": "沒有符合的位址。",
@@ -2095,6 +2115,8 @@ export const zhTW: Messages = {
     `在 ${where} 還可以${acts.join("、")}，超出角色的權限。`,
   "tokenRights.missing": (acts, where) => `在 ${where} 不能${acts.join("、")}，但角色應該可以。`,
   "tokenRights.other": (where) => `在 ${where} 還有其他權限，不是在 Zeabur 設定的。`,
+  "tokenRights.groups": (bindings) => `來自所屬的群組：${bindings}`,
+  "tokenRights.unread": "你的權限不足，無法檢查這個權杖實際可以做什麼。",
   "tokenRights.notChecked": (n) => `另外 ${n} 個專案沒有檢查。`,
   "projectSettings.name": "名稱",
   "projectSettings.nameHint": (ns) =>
@@ -2335,6 +2357,9 @@ export const zhTW: Messages = {
   "plan.ownedChoice": "與服務一起刪除",
   "plan.ownedChoiceHint":
     "只有此服務使用這些物件。Zeabur 已勾選自己建立的物件，其他物件沒有勾選：Zeabur 看不到的程式可能仍在使用這些物件，例如透過 Kubernetes API 讀取物件的應用程式。",
+  "plan.namedDisks": "其他名稱相符的磁碟",
+  "plan.namedDisksHint":
+    "這裡沒有用到，可能存有以前同名資料庫或物件儲存的資料。勾選的磁碟會一併刪除。",
   "plan.ownedChoiceData": "存有資料",
   "plan.alsoRestart": () => "一併重新啟動",
   "plan.restartByItself": "下次自動重新啟動",
@@ -2528,7 +2553,7 @@ export const zhTW: Messages = {
   "confirm.imageUpdates": (service, policy, when) =>
     `${service} 會自動更新到${imageTakeZhTW[policy]}，${when ? `${when}檢查` : "每小時檢查一次"}。每次更新都會重新啟動服務。`,
   "confirm.renameDomain": (from) => `連到 ${from} 的連結會失效。`,
-  "confirm.removeDomain": (host) => `傳送到 ${host} 的請求不會再進入此專案。`,
+  "confirm.removeDomain": (host, route) => `傳送到 ${host} 的請求不會再經過路由 ${route}。`,
   "confirm.rollback": (revision) =>
     `修訂版本 ${revision} 之後對映像檔、變數、資源等設定的變更都會撤銷。`,
   "confirm.notRolledBack": "回滾不會改動設定檔和機密變數的內容。",
@@ -3043,6 +3068,9 @@ export const zhTW: Messages = {
   "vuln.row": "漏洞",
   "vuln.label": "已知漏洞",
   "vuln.none": "沒有發現",
+  "vuln.unread": "無法讀取報告",
+  "vuln.notScanned": "尚未掃描",
+  "vuln.unscanned": (containers) => `尚未掃描：${containers}`,
   "vuln.partly": "有些報告讀不到",
   "vuln.count.critical": (n) => `${n} 個嚴重`,
   "vuln.count.high": (n) => `${n} 個高風險`,
@@ -3086,7 +3114,6 @@ export const zhTW: Messages = {
   "dataBackups.unsupported": "Zeabur 無法備份這個資料庫",
   "dataBackups.failing": "最近的備份失敗",
   "dataBackups.inProject": "整個專案的備份裡有這些檔案",
-  "dataBackups.unused": "未使用的磁碟",
   "dataBackups.disk": "磁碟",
   "dataBackups.filter": "篩選資料庫和磁碟",
   "dataBackups.noMatch": "沒有符合的資料庫或磁碟",
@@ -3153,8 +3180,8 @@ export const zhTW: Messages = {
   "backups.volume.openSecurity": "開啟安全性設定",
   "backups.volume.stop": "停止備份",
   "backups.volume.planStop": (claim) => `停止備份 ${claim}`,
-  "backups.volume.stopSaid": (claim, secret) =>
-    `不再備份 ${claim}。已完成的備份會留在儲存貯體，機密變數 ${secret} 也會保留還原所需的密碼。`,
+  "backups.volume.stopSaid": (claim) =>
+    `不再備份 ${claim}。已完成的備份會留在儲存貯體，存放還原密碼的機密變數也會保留。`,
   "backups.volume.long": "此磁碟的名稱超過 63 個字元，無法備份。",
   "backups.volume.notInstalled": "此叢集還不能備份磁碟，可請管理員安裝需要的元件。",
   "backups.volume.openK8up": "開啟元件",
@@ -3306,6 +3333,7 @@ export const zhTW: Messages = {
   "clusterBackups.copyName": "新專案名稱",
   "clusterBackups.problem.intoTaken": "已有專案使用此名稱，請改用其他名稱。",
   "clusterBackups.openCopy": "開啟專案",
+  "clusterBackups.openOriginal": "開啟原本的專案",
   "clusterBackups.plan.copy": (source) => `從備份還原 ${source}`,
   "clusterBackups.copy.into": (source, into) =>
     `備份會還原到新專案 ${into}，服務、磁碟區和資料庫都是另外一份。${source} 不會變動。`,
@@ -3313,34 +3341,21 @@ export const zhTW: Messages = {
   "clusterBackups.copy.webhooks": (source) => `自動部署和 Git webhook 仍然會送到 ${source}。`,
   "clusterBackups.copy.sameName": (source) =>
     `${source} 已經不存在，備份會用原本的名稱還原。如果套用前又有人建立了同名專案，裡面已有的內容會保留，只還原缺少的部分。`,
+  "clusterBackups.copy.domainsStay": (source, into) =>
+    `網域會留在 ${source}，${into} 的服務也可能還在用原專案的位址。還原後，可以到各個服務的頁面修改網域和位址。`,
   "clusterBackups.copy.domainsLast": (routes) =>
     `網域不會跟著還原（${routes}）。確認專案無誤後，再按「接回網域」。`,
   "clusterBackups.copy.domainsLastAny": "網域不會跟著還原。確認專案無誤後，再按「接回網域」。",
   "clusterBackups.copy.cronJobs": (n) =>
     `${n} 個排程工作會先暫停，避免同一件工作執行兩次。確認新專案無誤後，到各自的頁面恢復：`,
-  "clusterBackups.copy.services": (source, into, example) =>
-    `使用這些服務位址的值（例如 ${example}.${source}.svc）仍會連線到 ${source}。還原完成後，用「改寫位址」改為 ${into}：`,
-  "clusterBackups.copy.secrets": (source) =>
-    `這些機密變數也可能包含 ${source} 的位址，「改寫位址」會一併讀取並修改：`,
   "clusterBackups.copy.unread": (reason) => `無法讀取備份內容，所以無法在此列出：${reason}`,
-  "clusterBackups.move.action": "移動網域",
   "clusterBackups.attach.action": "接回網域",
   "clusterBackups.attach.title": (to) => `把網域接回 ${to}`,
   "clusterBackups.attach.hosts": (hosts, to) => `會從備份把 ${hosts} 接回 ${to}。`,
   "clusterBackups.attach.brief": "這些網域的憑證會重新申請。",
-  "clusterBackups.attach.held": (hosts, project, to) =>
-    `${project} 目前正在使用 ${hosts}，請改為從 ${project} 移到 ${to}。`,
-  "clusterBackups.attach.move": (project) => `從 ${project} 移動網域`,
+  "clusterBackups.attach.held": (hosts, project) =>
+    `${project} 正在使用 ${hosts}。先到那裡移除，再接回網域。`,
   "clusterBackups.thing.ConfigMap": (name) => `暫停排程工作的規則 ${name}`,
-  "clusterBackups.move.title": (into) => `把網域移到 ${into}`,
-  "clusterBackups.move.hosts": (hosts, from, to) => `${hosts} 會從 ${from} 移到 ${to}。`,
-  "clusterBackups.move.managed": (routes) => `這些路由由工具管理，不會移動：${routes}。`,
-  "clusterBackups.move.brief": "移動時每個網域會短暫無法連線，新專案會重新取得憑證。",
-  "clusterBackups.rewrite.action": "改寫位址",
-  "clusterBackups.rewrite.title": (into) => `改寫 ${into} 的位址`,
-  "clusterBackups.rewrite.note": (source, into) => `含有 ${source}.svc 的值會改為 ${into}.svc。`,
-  "clusterBackups.rewrite.none": (source) =>
-    `新專案中沒有任何變數、設定檔或機密變數含有 ${source}。`,
   "clusterBackups.thing.Restore": (name) => `還原 ${name}，會立即開始`,
   "clusterBackups.plan.location": "設定備份存放位置",
   "clusterBackups.plan.schedule": "設定備份排程",
@@ -3358,7 +3373,6 @@ export const zhTW: Messages = {
   "clusterBackups.thing.Schedule": "排程",
   "clusterBackups.thing.Backup": (name) => `備份 ${name}，會立即開始`,
   "clusterBackups.thing.Namespace": (name) => `專案 ${name}`,
-  "clusterBackups.thing.route": (namespace, name) => `${namespace} 的路由 ${name}`,
   "clusterBackups.kube.keys": "金鑰",
   "clusterBackups.advanced": "進階",
   "clusterBackups.cause.accessDenied": (name) => `${name} 拒絕存取`,
@@ -3412,6 +3426,8 @@ export const zhTW: Messages = {
   "clusterBackups.table.searched": (n, total) =>
     `只在最新的 ${n} 份備份裡尋找已刪除的專案，共 ${total} 份。`,
   "clusterBackups.table.empty": "還沒有專案。",
+  "clusterBackups.form.backupGone": "這份備份已經不在了，請選擇另一份。",
+  "clusterBackups.form.chooseBackup": "選擇備份",
   "clusterBackups.form.noProjects": "這份備份裡沒有可以還原的專案。",
   "clusterBackups.form.aProject": "專案",
   "clusterBackups.form.create": (into, source) => `建立新專案 ${into}，${source} 照常運作`,
@@ -3419,7 +3435,7 @@ export const zhTW: Messages = {
   "clusterBackups.form.copy": "還原服務、設定和磁碟裡的檔案",
   "clusterBackups.form.copyNoFiles": "還原服務和設定",
   "clusterBackups.form.pause": (step) => `${step}，排程工作先暫停`,
-  "clusterBackups.form.domains": "網域留在原本的專案，等你檢查後再移過去",
+  "clusterBackups.form.domains": "網域留在原本的專案",
   "clusterBackups.form.domainsGone": "網域先不接上，等你檢查後再接回",
   "clusterBackups.form.missing": (names) => `${names} 的資料不會還原`,
   "clusterBackups.form.missingBody": "這些資料沒有備份，新專案裡會是空的",
@@ -3430,12 +3446,11 @@ export const zhTW: Messages = {
   "clusterBackups.done.title": (name) => `${name} 已還原完成`,
   "clusterBackups.done.partial": "有些項目沒有還原",
   "clusterBackups.done.failed": (name) => `${name} 還原失敗`,
-  "clusterBackups.done.variables": (source) => `變數可能仍連線到 ${source}`,
-  "clusterBackups.done.variablesBody": "改寫連線位址後，新專案才會使用自己的服務",
   "clusterBackups.done.cron": "排程工作已暫停",
   "clusterBackups.done.cronBody": "避免兩個專案重複執行，檢查後到新專案恢復",
-  "clusterBackups.done.domains": (source) => `網域仍在 ${source}`,
-  "clusterBackups.done.domainsBody": "確認新專案正常後再移動，期間會短暫無法連線",
+  "clusterBackups.done.domains": (source) => `網域留在 ${source}`,
+  "clusterBackups.done.domainsBody": (into) =>
+    `${into} 的服務可能還在用它的位址。網域和位址都在各個服務的頁面修改`,
   "clusterBackups.done.domainsGone": "網域還沒接上",
   "clusterBackups.done.domainsGoneBody": "確認專案正常後再接回",
   "clusterBackups.settings.allProjects": "包含所有專案",
@@ -3920,6 +3935,9 @@ export const zhTW: Messages = {
     `資料夾打包後超過 256 MiB。請在 .gitignore 排除最大的幾項：${largest}。`,
   "upload.problem.unpacked": (largest) =>
     `檔案加起來超過 1 GiB。請在 .gitignore 排除最大的幾項：${largest}。`,
+  "upload.problem.ignoreFile": (path) =>
+    `無法讀取 ${path}。請確認檔案可以開啟，並以 UTF-8 編碼儲存，再重新選擇資料夾。`,
+  "upload.problem.unreadable": (path) => `無法讀取 ${path}。請確認有開啟的權限，再重新選擇資料夾。`,
   "upload.problem.archiveInvalid": "無法讀取此壓縮檔。",
   "upload.problem.archiveLink": "此壓縮檔中有連結指向資料夾以外的位置。",
   "upload.problem.archivePacked": "壓縮檔超過 256 MiB。",
@@ -4940,6 +4958,10 @@ export const zhTW: Messages = {
     "在你自己的終端機執行 kubectl 和 helm，用的是和 Zeabur 同一份 kubeconfig。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已經有名為 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "請重新整理頁面，此連接埠可能已經開放。",
+  "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
+    `連接埠 ${p.port} 已經開放，而且用了這個連接埠需要的名稱。`,
+  "sentence.problem.publicPort.fix.otherProtocolOpen": (p) =>
+    `請先關閉連接埠 ${p.port}，再重新開放兩者，名稱就會分開。`,
   "sentence.problem.summary.publicPort.nameTooLong": (p) =>
     `${p.name} 超過 Service 名稱的 63 個字元上限。`,
   "sentence.problem.publicPort.fix.nameTooLong": () => "改用名稱較短的 Service，再試一次。",
@@ -4965,6 +4987,8 @@ export const zhTW: Messages = {
     p.name ? `這項要求和 ${p.name} 目前的狀態衝突。` : "這項要求和目前的狀態衝突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你檢查之後又有變更。` : "此物件在你檢查之後又有變更。",
+  "sentence.problem.summary.replaced": (p) =>
+    `${p.name} 是另一個同名的物件，你檢查的那個已經不在了。`,
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。請填這個大小，或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
@@ -5119,6 +5143,7 @@ export const zhTW: Messages = {
   "security.label": "執行權限",
   "security.profile.mixed": "在 YAML 中設定",
   "security.about.mixed": "YAML 中只有「嚴格」的部分設定",
+  "security.about.reachesHost": "這個服務可以存取所在的伺服器，要在 YAML 裡變更",
   "images.version": "版本",
   "images.versionHint": "映像檔標籤，例如 1.5.0",
   "images.digestHint": "以摘要指定，一律執行同一份映像檔",
@@ -5999,6 +6024,9 @@ export const zhTW: Messages = {
   "files.outOfReach": "無法讀取這裡的檔案",
   "files.uploadsOver": "上傳結束",
   "files.uploadsDone": (n, folder) => `已上傳 ${n} 個檔案到 ${folder}`,
+  "bucketFiles.gone": (bucket) => `儲存貯體 ${bucket} 已經不在了`,
+  "bucketFiles.goneText": "請選擇另一個儲存貯體來查看檔案。",
+  "bucketFiles.choose": "選擇儲存貯體",
   "bucketFiles.buckets": "儲存貯體",
   "files.stoppedContainer": (c) => `容器 ${c} 未執行`,
   "files.replica": "副本",
@@ -6021,6 +6049,12 @@ export const zhTW: Messages = {
   "files.note.claim": (name) => `來自磁碟 ${name}，更換副本後，這裡的檔案仍會保留`,
   "files.note.configMap": (name) => `來自設定檔 ${name}，所有副本共用這些檔案`,
   "files.note.secret": (name) => `來自機密變數 ${name}，所有副本共用這些檔案`,
+  "files.gone": "這個副本已經不在了",
+  "files.goneBody": "請選擇另一個副本來查看檔案。",
+  "files.goneContainer": "這個容器已經不在了",
+  "files.goneContainerBody": "請選擇另一個容器來查看檔案。",
+  "files.chooseReplica": "選擇副本",
+  "files.chooseContainer": "選擇容器",
   "files.notRunningTitle": "沒有正在執行的副本",
   "files.notRunningBody":
     "檔案需由正在執行的副本讀取。請啟動一個副本，或等待部署完成，磁碟區中的檔案會保留。",

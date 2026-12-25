@@ -10,7 +10,7 @@ export interface IgnoreFile {
   text: string
 }
 
-const dirname = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")))
+export const dirname = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")))
 
 /** Docker's patterns start at the top; gitignore anchors with a leading slash. */
 function anchored(text: string): string {
@@ -30,7 +30,7 @@ export function excluder(files: readonly IgnoreFile[]) {
   let docker: Ignore | undefined
   for (const file of files) {
     if (file.kind === "git") git.set(file.folder, ignore().add(file.text))
-    else if (file.folder === "") docker = ignore().add(anchored(file.text))
+    else docker = ignore().add(anchored(file.text))
   }
   const folders = new Map<string, boolean>()
 
@@ -64,12 +64,15 @@ export function excluder(files: readonly IgnoreFile[]) {
   }
 
   return {
+    /** Whether the folder at `path`, or one above it, is left out. */
+    folder: folderOut,
     /** Whether the file at `path` is left out. */
     file: (path: string) => folderOut(dirname(path)) || decided(path, false),
   }
 }
 
-export const isIgnoreFile = (path: string): "git" | "docker" | undefined => {
-  const name = path.split("/").pop()
-  return name === ".gitignore" ? "git" : name === ".dockerignore" ? "docker" : undefined
+/** Which ignore file `path` is, if any; a `.dockerignore` counts only at the top. */
+export const ignoreKindOf = (path: string): "git" | "docker" | undefined => {
+  if (path === ".dockerignore") return "docker"
+  return path.split("/").pop() === ".gitignore" ? "git" : undefined
 }

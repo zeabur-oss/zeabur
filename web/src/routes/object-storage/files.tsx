@@ -11,9 +11,11 @@ import { useGate, useGateReason } from "@/components/gate"
 import { Problem } from "@/components/problem"
 import { isRefusal, Refused } from "@/components/refused"
 import { useT } from "@/i18n"
+import { named } from "@/lib/named"
 import type { ObjectStorage } from "@/model/object-storage"
 import { bucketSource } from "@/routes/object-storage/bucket-source"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Select } from "@zeabur-oss/design-system/components/select"
 
 /** A folder of a bucket, or an object open in it. */
 export interface BucketAt {
@@ -42,8 +44,27 @@ export function BucketFilesTab({
   const t = useT()
   const size = useSize()
   const why = useGateReason()(useGate(project, "changeObjectStorage"))
-  const bucket = (store.buckets.find((b) => b.s3Name === asked) ?? store.buckets[0])?.s3Name
-  if (bucket === undefined) return <NoBuckets onOverview={onOverview} />
+  if (store.buckets.length === 0) return <NoBuckets onOverview={onOverview} />
+  const bucket = named(store.buckets, asked, (b) => b.s3Name)?.s3Name
+  if (bucket === undefined)
+    return (
+      <EmptyPage
+        icon={HardDrivesIcon}
+        title={t("bucketFiles.gone", asked ?? "")}
+        text={t("bucketFiles.goneText")}
+      >
+        <Select
+          size="sm"
+          aria-label={t("bucketFiles.choose")}
+          value=""
+          onValueChange={(next) => onOpen({ bucket: next })}
+          items={[
+            { value: "", label: t("bucketFiles.choose") },
+            ...store.buckets.map((b) => ({ value: b.s3Name, label: b.s3Name })),
+          ]}
+        />
+      </EmptyPage>
+    )
   const place: BucketPlace = { project, store: store.name, bucket }
   return (
     <FileManager

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import {
+  chosenPoint,
   causeOf,
   historyOf,
   nextStep,
@@ -109,6 +110,7 @@ describe("the first line", () => {
         },
       }),
       projectRows([project("shop"), project("tools")], []),
+      true,
     )
     expect(cause).toMatchObject({
       kind: "location",
@@ -121,7 +123,7 @@ describe("the first line", () => {
     const rows = projectRows([project("shop")], [])
     const said = (verdict: Partial<Schemas.BackupVerdict>) => {
       const found = data("ok")
-      return causeOf({ ...found, verdict: { ...found.verdict, ...verdict } }, rows)
+      return causeOf({ ...found, verdict: { ...found.verdict, ...verdict } }, rows, true)
     }
     const since = "2026-10-22T03:00:00Z"
     expect(said({ state: "missed", schedule: "zeabur", since })).toMatchObject({
@@ -142,20 +144,20 @@ describe("the first line", () => {
 
   test("good backups of the cluster do not hide a project whose own backups fail", () => {
     const rows = projectRows([project("shop", { targets: [failing] }), project("tools")], [])
-    expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
+    expect(causeOf(data("ok"), rows, true)).toMatchObject({ kind: "data", projects: ["shop"] })
   })
 
   test("a newer backup of another project does not hide a project whose last backup failed", () => {
     const whole = { ...failing, target: { kind: "namespace", name: "shop" } } as const
     const rows = projectRows([project("shop", { targets: [whole] }), project("tools")], [])
-    expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
+    expect(causeOf(data("ok"), rows, true)).toMatchObject({ kind: "data", projects: ["shop"] })
   })
 
   test("a schedule set up elsewhere is neither resumed nor run now from here", () => {
     const paused = data("paused")
-    expect(nextStep(paused, causeOf(paused, []))).toBe("addSchedule")
+    expect(nextStep(paused, causeOf(paused, [], true))).toBe("addSchedule")
     const good = data("ok")
-    expect(nextStep(good, causeOf(good, []))).toBeUndefined()
+    expect(nextStep(good, causeOf(good, [], true))).toBeUndefined()
   })
 
   test("a project without data whose schedule could not be read is not called safe", () => {
@@ -164,9 +166,9 @@ describe("the first line", () => {
       target: { kind: "namespace", name: "shop" },
       state: "unknown",
     } as const
-    expect(causeOf(data("ok"), projectRows([project("shop", { targets: [whole] })], [])).kind).toBe(
-      "unknown",
-    )
+    expect(
+      causeOf(data("ok"), projectRows([project("shop", { targets: [whole] })], []), true).kind,
+    ).toBe("unknown")
   })
 
   test("a project that could not be read is not called safe", () => {
@@ -174,7 +176,27 @@ describe("the first line", () => {
       [project("shop", { errors: [{ message: "refused", code: 403, reason: "Forbidden" }] })],
       [],
     )
-    expect(causeOf(data("ok"), rows).kind).toBe("unknown")
+    expect(causeOf(data("ok"), rows, true).kind).toBe("unknown")
+  })
+})
+
+describe("while the projects are not known", () => {
+  test.each([
+    ["loading or failed, with none read", []],
+    ["failed, with an earlier list", projectRows([project("shop")], [])],
+  ])("good backups are not called good: %s", (_, rows) => {
+    expect(causeOf(data("ok"), rows, false).kind).toBe("unknown")
+    expect(causeOf(data("running"), rows, false).kind).toBe("unknown")
+  })
+
+  test("a project partly read is not covered by the others", () => {
+    const refused = { message: "refused", code: 403, reason: "Forbidden" }
+    const rows = projectRows([project("shop", { errors: [refused] }), project("tools")], [])
+    expect(causeOf(data("ok"), rows, true).kind).toBe("unknown")
+  })
+
+  test("what is known to stop backups is still said", () => {
+    expect(causeOf(data("noSchedule"), [], false).kind).toBe("noSchedule")
   })
 })
 
@@ -227,4 +249,17 @@ test("a backup older than the times a project lists can still be restored", () =
     ["shop", false, ["old"]],
     ["wiki", true, ["old"]],
   ])
+})
+
+test("a restore never takes another backup for the chosen one that is gone", () => {
+  const point = (backup: string) => ({
+    backup,
+    at: "2026-09-01T03:00:00Z",
+    partial: false,
+    fsBackup: true,
+  })
+  const points = [point("new"), point("old")]
+  expect(chosenPoint(points, "old")?.backup).toBe("old")
+  expect(chosenPoint(points, "deleted")).toBeUndefined()
+  expect(chosenPoint(points, undefined)?.backup).toBe("new")
 })

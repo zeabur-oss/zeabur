@@ -451,7 +451,7 @@ mod tests {
         let port = |remove: bool| {
             change(
                 json!({"op": "publicPort", "workload": workload(), "service": "api",
-                "port": 5432, "remove": remove}),
+                "port": 5432, "protocol": "TCP", "remove": remove}),
             )
         };
         assert_eq!(

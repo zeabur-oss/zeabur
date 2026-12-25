@@ -241,7 +241,11 @@ function Connect({
     git.access === "deployKey",
     onClose,
   )
-  const { run: review } = useAfterRead(git.problems.url === "pending", () => {
+  const read = {
+    pending: git.problems.url === "pending",
+    typed: [form, container, ...github.typed],
+  }
+  const { run: review } = useAfterRead(read, () => {
     setTried(true)
     if (Object.values(problems).some(Boolean)) return
     step.plan({

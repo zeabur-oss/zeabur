@@ -60,7 +60,7 @@ const workloadKey = (w: Schemas.WorkloadRef) => `${w.kind}/${w.name}`
 
 type Keys = { [Op in Change["op"]]?: (change: Extract<Change, { op: Op }>) => string }
 
-const domainKey = (change: { hostname: string }) => `domain:${change.hostname}`
+const domainKey = (route: { name: string }, host: string) => `domain:${route.name}/${host}`
 const hostKey = (change: { op: string; route: { name: string }; hostname: string }) =>
   `${change.op}:${change.route.name}/${change.hostname}`
 const routeKey = (change: { op: string; route: { name: string } }) =>
@@ -75,9 +75,9 @@ const keys: Keys = {
   scale: (c) => `scale:${workloadKey(c.workload)}`,
   resources: (c) => `resources:${workloadKey(c.workload)}:${c.container ?? ""}`,
   probe: (c) => `probe:${workloadKey(c.workload)}:${c.container ?? ""}:${c.probe}`,
-  addDomain: domainKey,
-  removeDomain: domainKey,
-  renameDomain: (c) => `domain:${c.from}`,
+  addDomain: (c) => `domain:${c.hostname}`,
+  removeDomain: (c) => domainKey(c.route, c.hostname),
+  renameDomain: (c) => domainKey(c.route, c.from),
   certificate: hostKey,
   redirect: hostKey,
   maintenance: hostKey,

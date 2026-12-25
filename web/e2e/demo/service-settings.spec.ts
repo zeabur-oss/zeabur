@@ -192,6 +192,19 @@ test("a security setting put back follows the cluster again", async ({ page }) =
   await expect(review(page)).toBeHidden()
 })
 
+test("a service that can access its server says so, and takes no other profile", async ({
+  page,
+}) => {
+  await changing(page, "shop", (s) =>
+    s.name === "web" ? { ...s, podSecurity: undefined, reachesHost: true } : s,
+  )
+  const settings = await open(page)
+  await expect(settings).toContainText("It can access the server it runs on.")
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  await expect(security).toHaveText(/Set in YAML/)
+  await expect(security).toBeDisabled()
+})
+
 test("the edit of a disk that is gone goes with it", async ({ page }) => {
   let gone = false
   await changing(page, "lab", (s) =>
