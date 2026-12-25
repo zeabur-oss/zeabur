@@ -179,6 +179,27 @@ fn account(database: &str, name: String, mounts_token: Option<bool>) -> ServiceA
     }
 }
 
+/// The ServiceAccount of its own that the copy `name` of `source` needs, which the `runners` then
+/// name.
+///
+/// A database made from the catalogue owns the account `<name>-workload` of its Pods, so the copy
+/// has one of its own, to outlive the original. None when the Pods run as another account, which
+/// stays.
+fn own_account<'a>(
+    source: &str,
+    name: &str,
+    runners: impl Iterator<Item = &'a mut Option<String>>,
+) -> Option<ServiceAccount> {
+    let theirs = format!("{source}-workload");
+    let own = format!("{name}-workload");
+    let mut owned = false;
+    for runner in runners.filter(|r| r.as_ref() == Some(&theirs)) {
+        *runner = Some(own.clone());
+        owned = true;
+    }
+    owned.then(|| account(name, own, Some(false)))
+}
+
 /// The objects that make the database `name` in `namespace` from `point` of `source`.
 ///
 /// # Errors
@@ -231,7 +252,13 @@ fn mongodb(
     metadata: ObjectMeta,
     destination: &str,
 ) -> Result<Copy, serde_json::Error> {
-    let mut spec = spec_of(&source.object)?;
+    let mut spec: percona_mongodb::writes::ClusterEdit = spec_of(&source.object)?;
+    let runners = spec.replsets.iter_mut().flatten();
+    let own = own_account(
+        &source.name,
+        name,
+        runners.map(|r| &mut r.service_account_name),
+    );
     let users = KeptSecret {
         from: source.connection.secret_name.clone(),
         into: format!("{name}-secrets"),
@@ -246,11 +273,15 @@ fn mongodb(
         destination,
     )?;
     restore.metadata.labels = Some(made_for(name));
+    let mut objects: Vec<Json> = own
+        .map(serde_json::to_value)
+        .transpose()?
+        .into_iter()
+        .collect();
+    objects.push(database(source, metadata, &spec)?);
+    objects.push(serde_json::to_value(restore)?);
     Ok(Copy {
-        objects: vec![
-            database(source, metadata, &spec)?,
-            serde_json::to_value(restore)?,
-        ],
+        objects,
         kept: Some(users),
         password: None,
     })
@@ -296,6 +327,8 @@ fn mariadb(
     taken: &str,
 ) -> Result<Copy, serde_json::Error> {
     let mut spec: mariadb_operator::writes::ClusterEdit = spec_of(&source.object)?;
+    let runner = std::iter::once(&mut spec.service_account_name);
+    let own = own_account(&source.name, name, runner);
     let root = format!("{name}-root");
     let app = format!("{name}-app");
     let kept = spec
@@ -309,17 +342,15 @@ fn mariadb(
     let store = source.backups.store.as_ref();
     mariadb_operator::writes::restore(
         &mut spec,
-        &source.name,
-        name,
         (root, app.clone()),
         store.map_or_default(|s| s.name.as_str()),
         taken,
     )?;
-    let own = mariadb_operator::writes::workload_account(name);
-    let mut objects = Vec::new();
-    if spec.service_account_name.as_ref() == Some(&own) {
-        objects.push(serde_json::to_value(account(name, own, Some(false)))?);
-    }
+    let mut objects: Vec<Json> = own
+        .map(serde_json::to_value)
+        .transpose()?
+        .into_iter()
+        .collect();
     objects.push(database(source, metadata, &spec)?);
     Ok(Copy {
         objects,

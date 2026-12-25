@@ -396,8 +396,10 @@ export function PlanDialog(props: PlanProps) {
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>
       <DialogContent variant={compact ? "compact" : "wide"}>
         <div className="flex items-center gap-2 border-b px-5 py-3">
-          <div className="min-w-0 flex-1 truncate">
-            <DialogTitle>{props.ask.title}</DialogTitle>
+          <div className="min-w-0 flex-1">
+            <div className="truncate">
+              <DialogTitle>{props.ask.title}</DialogTitle>
+            </div>
             {intro ? <DialogDescription>{intro}</DialogDescription> : null}
           </div>
           <DialogClose

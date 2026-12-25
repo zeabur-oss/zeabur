@@ -2512,6 +2512,14 @@ export type Attribution = {
 }
 
 /**
+ * Whether the operator updates the database on its own.
+ */
+export type AutomaticUpdatesForm = {
+  /** On or off. */
+  enabled: boolean
+}
+
+/**
  * The request kube-apiserver refused with `403`, as Zeabur made it.
  *
  * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
@@ -7604,6 +7612,12 @@ export type Database = {
   /** The object's `apiVersion`. */
   apiVersion: string
   app?: DatabaseAppUser | null
+  /**
+   * Whether its operator moves it to newer patch releases on its own; absent for an operator
+   * that has no such setting.
+   * @nullable
+   */
+  automaticUpdates?: boolean | null
   backupAbilities?: DatabaseBackupAbilities | null
   /** Its backups. */
   backups: DatabaseBackups
@@ -13245,7 +13259,7 @@ export type ProjectNamespace = ProjectDetails &
   }
 
 /**
- * One statement of an `S3Policy`, in the AWS policy shape.
+ * One statement of a policy, in the AWS policy shape.
  */
 export type SeaweedPolicyStatement = {
   /** S3 actions such as `s3:GetObject`, or `*` and `s3:*`. */
@@ -13257,9 +13271,50 @@ export type SeaweedPolicyStatement = {
 }
 
 /**
+ * What an access key may do.
+ */
+export type SeaweedKeyAccess =
+  | {
+      /** Its statements; the gateway refuses everything else. */
+      statements: SeaweedPolicyStatement[]
+      type: "policy"
+    }
+  | {
+      type: "applying"
+    }
+  | {
+      type: "outside"
+    }
+
+/**
+ * Whether deleting an access key's objects revokes it.
+ */
+export type SeaweedKeyRevocation =
+  | {
+      /**
+       * The `S3Credentials` first, which stops the key, then the binding, policy and identity
+       * of the same name that nothing else uses.
+       */
+      objects: ObjectReference[]
+      type: "deletes"
+    }
+  | {
+      type: "retained"
+    }
+  | {
+      /** Its name. */
+      by: string
+      type: "shared"
+    }
+  | {
+      type: "unread"
+    }
+
+/**
  * An access key of the store, from an `S3Credentials`.
  */
 export type SeaweedAccessKey = {
+  access?: SeaweedKeyAccess | null
   /**
    * The access key ID, once the operator made it; it is not secret.
    * @nullable
@@ -13267,12 +13322,6 @@ export type SeaweedAccessKey = {
   id?: string | null
   /** The Secret's key holding the access key ID. */
   idField: string
-  /**
-   * Whether Zeabur made it: its user, policy, binding and `S3Credentials` all have its name and
-   * the label `zeabur.com/access-key=<name>`, the binding gives that policy to that user alone,
-   * and deleting the `S3Credentials` deletes the key. Zeabur shows and revokes only these.
-   */
-  managed: boolean
   /** The `S3Credentials` object's name. */
   name: string
   /**
@@ -13280,17 +13329,15 @@ export type SeaweedAccessKey = {
    * @nullable
    */
   phase?: string | null
-  /** The Secret the operator writes the key to. */
-  secret: string
-  /** The Secret's key holding the secret access key. */
-  secretField: string
+  /** Whether it can be revoked, and what that deletes. */
+  revocation: SeaweedKeyRevocation
   /**
-   * The statements of the policy of a key Zeabur made, which the gateway alone decides by once
-   * a user has a policy. Absent for any other key, and when another binding also gives its user
-   * a policy or its own is a raw policy document.
+   * The project's Secret that holds the key; absent when it is in another namespace.
    * @nullable
    */
-  statements?: SeaweedPolicyStatement[] | null
+  secret?: string | null
+  /** The Secret's key holding the secret access key. */
+  secretField: string
   /** The IAM user it belongs to. */
   user: string
 }
@@ -13387,6 +13434,11 @@ export type SeaweedObjectStorage = {
   object: SeaweedObjectStorageObject
   /** The `Seaweed` object. */
   origin: ObjectReference
+  /**
+   * A newer release of this line available from the catalog, on request.
+   * @nullable
+   */
+  patchVersion?: string | null
   /**
    * The pods it owns, by name, along owner references; empty when they
    * cannot be read.
@@ -14619,6 +14671,14 @@ export type StoreFencePlan = {
 export type StoreStorageForm = {
   /** Each volume server's disk, a quantity such as `20Gi`; it only grows. */
   storage: string
+}
+
+/**
+ * The version the person saw in settings.
+ */
+export type StoreUpdateForm = {
+  /** The requested release. */
+  version: string
 }
 
 /**
@@ -17644,6 +17704,27 @@ export const getProjectDatabases = async (
   })
 }
 
+export const getPlanAutomaticUpdatesUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/automatic-updates/plan`
+}
+
+/**
+ * @summary The edit that turns a MongoDB's automatic updates on or off, read as the person. When on, they
+stay on its release line.
+ */
+export const planAutomaticUpdates = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  automaticUpdatesForm: AutomaticUpdatesForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanAutomaticUpdatesUrl(project, engine, name), {
+    ...options,
+    ...jsonRequestOptions("POST", automaticUpdatesForm, options?.headers),
+  })
+}
+
 export const getPlanDatabaseBackupNowUrl = (project: ProjectName, engine: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/backups/now/plan`
 }
@@ -18586,6 +18667,26 @@ export const planStoreStorage = async (
   return zeaburFetch<Draft>(getPlanStoreStorageUrl(project, store), {
     ...options,
     ...jsonRequestOptions("POST", storeStorageForm, options?.headers),
+  })
+}
+
+export const getPlanStoreUpdateUrl = (project: ProjectName, store: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/update/plan`
+}
+
+/**
+ * @summary The edit that gives the store `store` the image of the catalog's newer release, read as the
+person. Nothing is written.
+ */
+export const planStoreUpdate = async (
+  project: ProjectName,
+  store: string,
+  storeUpdateForm: StoreUpdateForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanStoreUpdateUrl(project, store), {
+    ...options,
+    ...jsonRequestOptions("POST", storeUpdateForm, options?.headers),
   })
 }
 

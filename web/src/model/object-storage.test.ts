@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test"
 
 import {
   type AccessKey,
-  KEY_LABEL,
   bucketProblem,
   createKey,
   createObjectStorage,
   keyGrants,
   keyProblem,
   keyStatements,
+  revokedOutside,
   revokeKey,
   scopedKeys,
   deleteObjectStorage,
@@ -23,54 +23,29 @@ const made = (changes: ReturnType<typeof createObjectStorage>) =>
   changes.flatMap((c) => (c.op === "create" && isMade(c.object) ? [c.object] : []))
 
 describe("object storage", () => {
-  test("a new store is a Seaweed, one IAM user with full access, and its buckets", () => {
-    const objects = made(
-      createObjectStorage({ ...newObjectStorage(engineTemplates()), buckets: ["uploads"] }),
-    )
+  test("a new store is the catalog's template, one IAM user with full access, and its buckets", () => {
+    const templates = engineTemplates()
+    const form = { ...newObjectStorage(templates), storageClass: "ssd", buckets: ["uploads"] }
+    const changes = createObjectStorage(form, templates)
+    expect(changes[0]).toMatchObject({
+      op: "template",
+      template: "seaweedfs",
+      inputs: { storeName: "files", storage: "10Gi", storageClass: "ssd" },
+    })
+    const objects = made(changes)
     expect(
       objects.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
     ).toEqual([
-      "Seaweed/files",
       "S3Identity/files-app",
       "S3Credentials/files-app",
       "S3Policy/files-app",
       "S3PolicyBinding/files-app",
       "Bucket/files-uploads",
     ])
-    const seaweed = objects[0]
-    for (const part of ["master", "volume", "filer", "s3"])
-      expect(at(seaweed, "spec", part, "podSecurityContext", "runAsNonRoot")).toBe(true)
-    expect(at(seaweed, "spec", "master", "persistence", "enabled")).toBe(true)
-    expect(at(objects[5], "spec")).toMatchObject({
+    expect(at(objects[4], "spec")).toMatchObject({
       name: "uploads",
       seaweedRef: { name: "files" },
     })
-  })
-
-  test("every SeaweedFS server asks for CPU and memory and has a memory limit", () => {
-    const [seaweed] = made(
-      createObjectStorage({ ...newObjectStorage(engineTemplates()), storage: "20Gi" }),
-    )
-    for (const part of ["master", "volume", "filer", "s3"]) {
-      expect(at(seaweed, "spec", part, "requests", "cpu")).toBeString()
-      expect(at(seaweed, "spec", part, "requests", "memory")).toBeString()
-      expect(at(seaweed, "spec", part, "limits", "memory")).toBeString()
-    }
-    expect(at(seaweed, "spec", "volume", "requests", "storage")).toBe("20Gi")
-  })
-
-  test.each([
-    ["3Gi", 3 * 1024],
-    ["10Gi", 10 * 1024],
-    ["10Ti", 10 * 1024 * 1024],
-  ])("a %s store has volumes for many buckets within its disk", (storage, mib) => {
-    const [seaweed] = made(createObjectStorage({ ...newObjectStorage(engineTemplates()), storage }))
-    const size = Number(at(seaweed, "spec", "master", "volumeSizeLimitMB"))
-    const count = Number(at(seaweed, "spec", "volume", "maxVolumeCounts"))
-    expect(count).toBeGreaterThanOrEqual(7 * 10)
-    expect(size).toBeLessThanOrEqual(30_000)
-    expect(size * count).toBeLessThanOrEqual(mib)
-    expect(size * (count + 1)).toBeGreaterThan(mib)
   })
 
   test("deleting goes through the buckets and IAM objects before the Seaweed", () => {
@@ -79,9 +54,15 @@ describe("object storage", () => {
       buckets: [{ name: "files-uploads" }],
       iam: [origin("S3Identity", "files-app"), origin("S3Credentials", "files-app")],
     }
-    expect(deleteObjectStorage(store).map((c) => c.op === "delete" && c.resource.resource)).toEqual(
-      ["buckets", "s3identities", "s3credentials", "seaweeds"],
-    )
+    const changes = deleteObjectStorage(store)
+    expect(changes.map((c) => c.op === "delete" && c.resource.resource)).toEqual([
+      "buckets",
+      "s3identities",
+      "s3credentials",
+      "seaweeds",
+    ])
+    // With the service account and the administrator key made for it.
+    expect(changes.at(-1)).toMatchObject({ name: "files", owned: true })
   })
 
   test("bucket names follow the server's bucket rule", () => {
@@ -119,23 +100,19 @@ describe("object storage", () => {
       expect.arrayContaining(["s3:PutObject", "s3:DeleteObject"]),
     )
     expect(at(objects[2], "spec", "subjects")).toEqual([{ kind: "S3Identity", name: "files-cdn" }])
-    for (const object of objects) {
-      expect(at(object, "metadata", "labels")).toEqual({ [KEY_LABEL]: "files-cdn" })
-    }
   })
 
   test("a key's buckets and access read back from its statements", () => {
     const grants = { media: "read", uploads: "readWrite" } as const
-    expect(keyGrants({ statements: keyStatements(grants) })).toEqual(grants)
+    expect(keyGrants(keyStatements(grants))).toEqual(grants)
     const arn = keyStatements({ media: "read" }).map((s) => ({
       ...s,
       resources: s.resources.map((r) => `arn:aws:s3:::${r}`),
     }))
-    expect(keyGrants({ statements: arn })).toEqual({ media: "read" })
+    expect(keyGrants(arn)).toEqual({ media: "read" })
   })
 
   test.each([
-    ["no statements Zeabur can read", undefined],
     ["a deny", [{ effect: "Deny", actions: ["s3:GetObject"], resources: ["media/*"] }]],
     ["every action", [{ effect: "Allow", actions: ["s3:*"], resources: ["media/*"] }]],
     [
@@ -173,19 +150,30 @@ describe("object storage", () => {
       ],
     ],
   ])("a key whose policy has %s is not shown as limited", (_, statements) => {
-    expect(keyGrants({ statements })).toBeUndefined()
+    expect(keyGrants(statements)).toBeUndefined()
   })
 
-  test("revoking a key deletes its key first, then its binding, policy and user", () => {
-    const names = revokeKey({ name: "files-cdn" }).map((c) =>
+  test("revoking a key deletes the objects the server names, in its order", () => {
+    const objects = [
+      { kind: "S3Credentials", name: "partner" },
+      { kind: "S3Identity", name: "partner-user" },
+    ]
+    const names = revokeKey({ type: "deletes", objects }).map((c) =>
       c.op === "delete" ? `${c.resource.resource}/${c.name}` : c.op,
     )
-    expect(names).toEqual([
-      "s3credentials/files-cdn",
-      "s3policybindings/files-cdn",
-      "s3policies/files-cdn",
-      "s3identities/files-cdn",
-    ])
+    expect(names).toEqual(["s3credentials/partner", "s3identities/partner-user"])
+  })
+
+  test("objects made outside Zeabur that go with a key are named", () => {
+    const revocation = {
+      type: "deletes" as const,
+      objects: [
+        { kind: "S3Credentials", name: "partner" },
+        { kind: "S3Policy", name: "partner" },
+      ],
+    }
+    expect(revokedOutside({ access: { type: "outside" }, revocation })).toEqual(["S3Policy"])
+    expect(revokedOutside({ access: { type: "applying" }, revocation })).toEqual([])
   })
 
   test("a key's name is checked against the store's users and app, and needs a bucket", () => {
@@ -200,7 +188,7 @@ describe("object storage", () => {
     expect(keyProblem(store, "cdn", some)).toBeUndefined()
   })
 
-  test("every key but the one Zeabur makes for services is managed, even the one services use", () => {
+  test("every key but the one Zeabur makes for services is listed, even the one services use", () => {
     const key = (name: string) => ({ name }) as AccessKey
     const store = { name: "files", keys: [key("files-app"), key("files-cdn"), key("files-owner")] }
     expect(scopedKeys(store).map((k) => k.name)).toEqual(["files-cdn", "files-owner"])

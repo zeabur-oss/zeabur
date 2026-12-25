@@ -374,6 +374,31 @@ mod tests {
         assert_eq!(secret["stringData"]["MONGODB_BACKUP_PASSWORD"], "p4ss");
     }
 
+    /// A catalogue database owns its workload account, so the copy has its own.
+    #[tokio::test]
+    async fn mongodb_runs_the_copy_with_an_account_of_its_own() {
+        let restored = async |account: &str| {
+            let replsets = json!([{"name": "rs0", "size": 1, "serviceAccountName": account}]);
+            let cluster = mongodb(&json!({"replsets": replsets}));
+            created(&cluster, "mongodb/mongo", backup("mongo-1"))
+                .await
+                .0
+        };
+        let runner = |bodies: &[Value]| {
+            of_kind(bodies, "PerconaServerMongoDB")["spec"]["replsets"][0]["serviceAccountName"]
+                .clone()
+        };
+        let own = restored("mongo-workload").await;
+        assert_eq!(runner(&own), "copy-workload");
+        let account = of_kind(&own, "ServiceAccount");
+        assert_eq!(account["metadata"]["name"], "copy-workload");
+        assert_eq!(account["automountServiceAccountToken"], false);
+
+        let persons = restored("mine").await;
+        assert_eq!(runner(&persons), "mine");
+        assert!(persons.iter().all(|b| b["kind"] != "ServiceAccount"));
+    }
+
     /// The settings of the backups start from what the cluster has: MongoDB counts backups, which
     /// the server turns into days.
     #[tokio::test]

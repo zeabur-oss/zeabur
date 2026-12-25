@@ -51,14 +51,22 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectObjectStorage>, ApiError> {
-    read(
+    let catalog = crate::cluster::catalog::current(&state).await;
+    let mut result = read(
         cluster.as_ref(),
-        &crate::cluster::catalog::current(&state).await.components,
+        &catalog.components,
         &project,
         (state.clock)(),
     )
-    .await
-    .map(Json)
+    .await?;
+    if let Some(patch) = &catalog.store_patch {
+        for store in &mut result.items {
+            if patch.applies_to_store(store.image.as_deref()) {
+                store.patch_version = Some(patch.version.clone());
+            }
+        }
+    }
+    Ok(Json(result))
 }
 
 async fn read(

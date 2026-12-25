@@ -1,11 +1,12 @@
 //! What deleting a root takes besides what it owns: the objects Zeabur made for it.
 //!
 //! - **Made for it.** Zeabur labels what it creates for a database `zeabur.com/database: <name>`:
-//!   its passwords, backup settings, backup schedules and the Job that makes its app user.
+//!   its passwords, backup settings, backup schedules and the Job that makes its app user. What it
+//!   creates for an object store has `zeabur.com/object-storage: <name>`.
 //! - **Not in this list.** An object with an owner reference goes with its owner through the
 //!   garbage collector, and the deletion lists it already.
-//! - **Used by nothing else.** A Secret that another database, or what Zeabur made for one, names
-//!   stays, with the reason.
+//! - **Used by nothing else.** A Secret that another database or object store, or what Zeabur made
+//!   for one, names stays, with the reason.
 //! - **Not listed.** The resources that could not be listed are named in a warning, with the label
 //!   that finds what they hold.
 
@@ -15,22 +16,32 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
+use zeabur_model::kernel::names::{LABEL_DATABASE, LABEL_OBJECT_STORAGE};
 
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
 use crate::json::{ReadError, meta_of};
 use crate::plan::Fetched;
 
-/// The label Zeabur puts on what it creates for a database.
-pub const DATABASE_LABEL: &str = "zeabur.com/database";
+/// The labels Zeabur puts on what it creates for a database or an object store.
+pub const LABELS: [&str; 2] = [LABEL_DATABASE, LABEL_OBJECT_STORAGE];
+
+/// The label of what Zeabur makes for a root `resource`.
+fn label_of(resource: &ResourceRef) -> &'static str {
+    if resource.group == "seaweed.seaweedfs.com" {
+        LABEL_OBJECT_STORAGE
+    } else {
+        LABEL_DATABASE
+    }
+}
 
 /// What the API read to delete a root with what Zeabur made for it.
 #[derive(Debug, Clone, Default)]
 pub struct MadeReads {
-    /// The objects labelled [`DATABASE_LABEL`], of the kinds Zeabur makes for a database.
+    /// The objects with one of [`LABELS`], of the kinds Zeabur makes for a database or a store.
     pub objects: Vec<Fetched>,
-    /// The project's database objects.
-    pub databases: Vec<Fetched>,
+    /// The project's databases and object stores.
+    pub roots: Vec<Fetched>,
     /// The resources that could not be listed.
     pub unlisted: Vec<ResourceRef>,
 }
@@ -44,12 +55,9 @@ pub(crate) struct Made {
     pub warnings: Vec<Warning>,
 }
 
-/// The database an object was made for: its [`DATABASE_LABEL`].
-fn database_of(meta: &ObjectMeta) -> Option<&str> {
-    meta.labels
-        .as_ref()?
-        .get(DATABASE_LABEL)
-        .map(String::as_str)
+/// The root an object was made for, by `label`.
+fn made_for<'a>(meta: &'a ObjectMeta, label: &str) -> Option<&'a str> {
+    meta.labels.as_ref()?.get(label).map(String::as_str)
 }
 
 #[expect(
@@ -93,6 +101,7 @@ pub(crate) fn made(
     resource: &ResourceRef,
     name: &str,
 ) -> Result<Made, ReadError> {
+    let label = label_of(resource);
     let mut out = Made::default();
     let objects: Vec<(&Fetched, ObjectMeta)> = reads
         .objects
@@ -101,21 +110,23 @@ pub(crate) fn made(
         .collect::<Result<_, ReadError>>()?;
     let user = |secret: &str| -> Option<String> {
         let named_by_other = reads
-            .databases
+            .roots
             .iter()
             .filter(|d| !(d.resource == *resource && d.name == name))
             .find(|d| mentions(&d.object, secret))
             .map(|d| d.name.clone());
         named_by_other.or_else(|| {
             objects.iter().find_map(|(o, meta)| {
-                database_of(meta)
-                    .filter(|d| *d != name && mentions(&o.object, secret))
-                    .map(str::to_owned)
+                LABELS
+                    .into_iter()
+                    .filter_map(|other| Some((other, made_for(meta, other)?)))
+                    .find(|made| *made != (label, name) && mentions(&o.object, secret))
+                    .map(|(_, root)| root.to_owned())
             })
         })
     };
     for (object, meta) in &objects {
-        if database_of(meta) != Some(name) || owned(meta) || object.resource == *resource {
+        if made_for(meta, label) != Some(name) || owned(meta) || object.resource == *resource {
             continue;
         }
         let is_secret = object.resource.group.is_empty() && object.resource.resource == "secrets";
@@ -136,7 +147,7 @@ pub(crate) fn made(
     }
     if !reads.unlisted.is_empty() {
         out.warnings.push(Warning::MadeUnlisted {
-            label: format!("{DATABASE_LABEL}={name}"),
+            label: format!("{label}={name}"),
             resources: reads
                 .unlisted
                 .iter()
@@ -170,7 +181,7 @@ mod tests {
                 },
                 name: "db-app".to_owned(),
                 object: json!({"kind": "Secret",
-                    "metadata": {"name": "db-app", "labels": [DATABASE_LABEL]}}),
+                    "metadata": {"name": "db-app", "labels": [LABEL_DATABASE]}}),
             }],
             ..MadeReads::default()
         };
