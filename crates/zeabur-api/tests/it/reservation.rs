@@ -183,6 +183,12 @@ mod tests {
         effects.iter().any(|effect| effect["workload"] == *workload)
     }
 
+    /// The services whose replicas have no other place.
+    fn stuck(plan: &Value) -> Vec<&Value> {
+        let effects = plan["stuck"].as_array().unwrap();
+        effects.iter().map(|effect| &effect["workload"]).collect()
+    }
+
     fn written(plan: &Value) -> Vec<String> {
         plan["writes"]
             .as_array()
@@ -374,7 +380,7 @@ mod tests {
             let chosen =
                 |services: Value| json!({"type": "chosen", "services": services, "now": now});
             let others = plan(&app, chosen(json!([]))).await;
-            assert_eq!(others["stuck"], json!([orders]), "now: {now}");
+            assert_eq!(stuck(&others), [&orders], "now: {now}");
             assert!(
                 !told(&others, "leaving", &orders),
                 "it does not move: {others}"
@@ -382,7 +388,7 @@ mod tests {
             let kept = reserve(&app, chosen(json!([orders]))).await;
             assert_eq!(kept["stuck"], json!([]), "a chosen service comes back here");
             let left_out = plan(&app, chosen(json!([]))).await;
-            assert_eq!(left_out["stuck"], json!([orders]), "now: {now}");
+            assert_eq!(stuck(&left_out), [&orders], "now: {now}");
             assert!(!told(&left_out, "replaced", &orders), "{left_out}");
         }
     }
@@ -395,13 +401,14 @@ mod tests {
         });
         let plan = plan(&app(&cluster), json!({"type": "chosen", "services": []})).await;
         assert_eq!(
-            plan["stuck"],
-            json!([
+            stuck(&plan),
+            [
                 service("Deployment", "api"),
                 service("Deployment", "chart"),
                 service("Deployment", "web"),
                 service("MariaDB", "orders")
-            ]),
+            ]
+            .each_ref(),
             "a pod that nothing starts again has no place to look for"
         );
     }
@@ -443,8 +450,46 @@ mod tests {
         });
         let again = plan(&app, json!({"type": "chosen", "services": [], "now": true})).await;
         assert_eq!(again["staying"], json!([by_hand]));
-        let stuck = again["stuck"].as_array().unwrap();
-        assert!(!stuck.is_empty() && !stuck.contains(&by_hand), "{again}");
+        let stuck = stuck(&again);
+        assert!(!stuck.is_empty() && !stuck.contains(&&by_hand), "{again}");
+    }
+
+    #[tokio::test]
+    async fn a_replica_with_no_other_place_stops_at_once_only_where_something_ends_it() {
+        // `rolling` starts its new pod first; `api` takes the old one down first.
+        let cluster = cluster_with(|shop| {
+            shop.deployments.push(read(deployment(
+                "rolling",
+                &json!({"spec": {"strategy": {"type": "RollingUpdate",
+                    "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}}}),
+            )));
+            shop.pods
+                .push(read(pod("shop", ("Deployment", "rolling"), "vps-3")));
+        });
+        let app = app(&cluster);
+        let (api, rolling) = (
+            service("Deployment", "api"),
+            service("Deployment", "rolling"),
+        );
+        let web = service("Deployment", "web");
+        let chosen = json!({"type": "chosen", "services": [api, rolling], "now": true});
+        reserve(&app, chosen).await;
+        cluster.update(|s| {
+            s.nodes[0].status = read(json!({"conditions": [{"type": "Ready", "status": "False"}]}));
+        });
+        for now in [true, false] {
+            let plan = plan(&app, json!({"type": "chosen", "services": [], "now": now})).await;
+            let stops = |of: &Value| {
+                let effects = plan["stuck"].as_array().unwrap();
+                let effect = effects.iter().find(|effect| effect["workload"] == *of);
+                effect.map(|effect| effect["stops"] == true)
+            };
+            assert_eq!(stops(&rolling), Some(false), "the rollout waits: {plan}");
+            assert_eq!(stops(&api), Some(true), "{plan}");
+            if now {
+                assert_eq!(stops(&web), Some(true), "the taint ends it: {plan}");
+            }
+        }
     }
 
     #[tokio::test]

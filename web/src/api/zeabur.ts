@@ -14339,7 +14339,7 @@ export type ReservationApply = {
  * What happens to a service.
  */
 export type ReservationEffect = {
-  /** It stops for a short time. */
+  /** A replica goes before a new one is ready. */
   stops: boolean
   /** The service. */
   workload: NodeWorkload
@@ -14365,10 +14365,11 @@ export type ReservationPlan = {
   stillAllowed: NodeWorkload[]
   /**
    * The services that lose the node while a replica on it cannot start on another one: its
-   * volume is only here, or no other node takes it now. That replica goes at once with `now`;
-   * a service without a replica on another node stops with it. In none of the lists above.
+   * volume is only here, or no other node takes it now. With `stops` that replica goes at once,
+   * else it runs until it ends; a service without a replica on another node stops with it. In
+   * none of the lists above.
    */
-  stuck: NodeWorkload[]
+  stuck: ReservationEffect[]
   /**
    * What runs on the node outside the projects and does not tolerate the taint: it leaves at
    * once with `now`, else it does not start here again.
