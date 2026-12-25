@@ -4,7 +4,7 @@ import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
-import { formatDate, formatDayTime, formatTime, updatedWords } from "@/lib/format"
+import { formatDate, formatDay, formatDayTime, formatTime, updatedWords } from "@/lib/format"
 import { timeZoneChoice } from "@/lib/stores"
 
 const at = Date.UTC(2026, 9, 21, 12)
@@ -83,5 +83,23 @@ describe("formatTime", () => {
       .formatToParts(new Date(nearMidnight))
       .find((part) => part.type === "timeZoneName")?.value
     expect(formatTime(nearMidnight, "en-US")).toContain(local ?? "")
+  })
+})
+
+describe("formatDay", () => {
+  // 02:00 on 22 October in Taipei, still 21 October in UTC.
+  const now = Date.UTC(2026, 9, 21, 18)
+  const day = (iso: string, zone: string) => formatDay(iso, "en", now, zone)
+
+  test("names yesterday, today and tomorrow in the zone shown", () => {
+    expect(day("2026-10-21T19:00:00Z", "Asia/Taipei")).toBe("Today")
+    expect(day("2026-10-21T10:00:00Z", "Asia/Taipei")).toBe("Yesterday")
+    expect(day("2026-10-21T10:00:00Z", "UTC")).toBe("Today")
+    expect(day("2026-10-22T19:00:00Z", "Asia/Taipei")).toBe("Tomorrow")
+  })
+
+  test("gives any other day its date, and keeps what is not a time", () => {
+    expect(day("2026-10-13T02:00:00Z", "UTC")).toBe("10/13")
+    expect(day("soon", "UTC")).toBe("soon")
   })
 })

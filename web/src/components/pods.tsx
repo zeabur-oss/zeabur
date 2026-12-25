@@ -10,17 +10,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
-import {
-  SummaryCardCount,
-  SummaryCardSince,
-} from "@zeabur-oss/design-system/components/summary-card"
-import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useI18n, useT } from "@/i18n"
-import { formatAgo, formatTime } from "@/lib/format"
+import { useT } from "@/i18n"
 import { podLogsLink, podObjectLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
-import { podHealth, podReason, type Pod } from "@/model/service"
+import { podHealth, podReason, type Health, type Pod } from "@/model/service"
 
 const cellColour = {
   fail: "bg-fail",
@@ -166,9 +160,10 @@ function PodList({
   )
 }
 
-/** The ready count beside a status word; it opens the replicas. */
+/** How many replicas are ready, as a fact's value; it opens the replicas. */
 export function ReplicaCount({
   project,
+  health,
   pods,
   ready,
   desired,
@@ -177,6 +172,7 @@ export function ReplicaCount({
   children,
 }: {
   project: string
+  health: Health
   pods: Pod[]
   ready: number
   desired: number
@@ -188,11 +184,12 @@ export function ReplicaCount({
   const t = useT()
   return (
     <Popover>
-      <PopoverTrigger
-        render={<SummaryCardCount aria-label={t("overview.replicas", ready, desired)} />}
-      >
-        <SwapText variant="number">{`${ready}/${desired}`}</SwapText>
-        <CaretDownIcon aria-hidden="true" />
+      <PopoverTrigger>
+        <span className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-main transition-colors hover:bg-v2-surface-hover">
+          <StatusDot health={health} />
+          {t("overview.replicasReady", ready, desired)}
+          <CaretDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
+        </span>
       </PopoverTrigger>
       <PopoverContent>
         <PodList project={project} pods={pods} primary={primary} onLogs={onLogs} />
@@ -201,27 +198,5 @@ export function ReplicaCount({
         ) : null}
       </PopoverContent>
     </Popover>
-  )
-}
-
-/** When the newest replica started, or when the object was created before any did. */
-export function Started({ pods, created }: { pods: Pod[]; created?: string | null }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const since =
-    pods
-      .map((pod) => pod.createdAt)
-      .filter((at): at is string => !!at)
-      .toSorted()
-      .at(-1) ??
-    created ??
-    undefined
-  if (!since) return null
-  return (
-    <SummaryCardSince>
-      <Tooltip content={formatTime(since, locale)}>
-        <time dateTime={since}>{t("overview.started", formatAgo(since, locale))}</time>
-      </Tooltip>
-    </SummaryCardSince>
   )
 }

@@ -13773,6 +13773,12 @@ export type TaskRun = {
 export type TaskRuns = {
   /** `projects/<project>/services/cronjob/<name>/runs`. */
   id: string
+  /**
+   * When the schedule starts the next one. Absent when the CronJob is suspended, or its
+   * schedule or time zone names no time.
+   * @nullable
+   */
+  nextAt?: string | null
   /** The newest runs first, at most 50. */
   runs: TaskRun[]
 }
@@ -14376,6 +14382,12 @@ export type WorkloadRelease = {
 export type WorkloadReleaseList = {
   /** Newest first. Jobs and CronJobs have none. */
   items: WorkloadRelease[]
+  /**
+   * The time from which every release is listed: Kubernetes removes old ones. Absent when none
+   * was removed.
+   * @nullable
+   */
+  knownSince?: string | null
 }
 
 /**

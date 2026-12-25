@@ -7,15 +7,17 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_graph::controller_of;
-use zeabur_kube::k8s_openapi::api::batch::v1::Job;
+use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
 use zeabur_model::{Health, WorkloadKind};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::not_found;
+use crate::services::cron;
 
 const LIMIT: usize = 50;
 
@@ -71,6 +73,10 @@ pub struct TaskRuns {
     pub id: String,
     /// The newest runs first, at most 50.
     pub runs: Vec<TaskRun>,
+    /// When the schedule starts the next one. Absent when the CronJob is suspended, or its
+    /// schedule or time zone names no time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_at: Option<Timestamp>,
 }
 
 /// A CronJob's runs, newest first.
@@ -89,14 +95,14 @@ pub(crate) async fn runs(
         return Err(not_found(&project, &kind, &name));
     }
     let read = crate::projects::read(cluster.as_ref(), &project, (state.clock)()).await?;
-    if !read
+    let Some(cron_job) = read
         .snapshot
         .cron_jobs
         .iter()
-        .any(|c| c.metadata.name.as_deref() == Some(name.as_str()))
-    {
+        .find(|c| c.metadata.name.as_deref() == Some(name.as_str()))
+    else {
         return Err(not_found(&project, "CronJob", &name));
-    }
+    };
     let mut jobs: Vec<&Job> = read
         .snapshot
         .jobs
@@ -116,7 +122,22 @@ pub(crate) async fn runs(
     Ok(Json(TaskRuns {
         id: format!("projects/{project}/services/cronjob/{name}/runs"),
         runs,
+        next_at: next_at(cron_job, (state.clock)()),
     }))
+}
+
+/// Without a `timeZone` the schedule is in the controller's own zone, which Kubernetes does not
+/// tell; it is taken as UTC, as the pages write it.
+fn next_at(cron_job: &CronJob, now: Timestamp) -> Option<Timestamp> {
+    let spec = cron_job.spec.as_ref()?;
+    if spec.suspend == Some(true) {
+        return None;
+    }
+    let zone = match spec.time_zone.as_deref() {
+        Some(name) => TimeZone::get(name).ok()?,
+        None => TimeZone::UTC,
+    };
+    cron::next(&spec.schedule, &zone, now)
 }
 
 fn run(job: &Job, pods: &[zeabur_kube::k8s_openapi::api::core::v1::Pod]) -> TaskRun {
@@ -126,11 +147,12 @@ fn run(job: &Job, pods: &[zeabur_kube::k8s_openapi::api::core::v1::Pod]) -> Task
             .and_then(|s| s.conditions.as_ref())
             .into_iter()
             .flatten()
-            .any(|c| c.type_ == kind && c.status == "True")
+            .find(|c| c.type_ == kind && c.status == "True")
     };
-    let state = if condition("Failed") {
+    let failed = condition("Failed");
+    let state = if failed.is_some() {
         RunStatus::Failed
-    } else if condition("Complete") {
+    } else if condition("Complete").is_some() {
         RunStatus::Succeeded
     } else {
         RunStatus::Running
@@ -156,7 +178,11 @@ fn run(job: &Job, pods: &[zeabur_kube::k8s_openapi::api::core::v1::Pod]) -> Task
             .and_then(|a| a.get("cronjob.kubernetes.io/instantiate"))
             .is_some_and(|v| v == "manual"),
         started_at: status.and_then(|s| s.start_time.as_ref()).map(|t| t.0),
-        finished_at: status.and_then(|s| s.completion_time.as_ref()).map(|t| t.0),
+        // Only a Job that succeeds has a `completionTime`.
+        finished_at: status
+            .and_then(|s| s.completion_time.as_ref())
+            .or_else(|| failed.and_then(|c| c.last_transition_time.as_ref()))
+            .map(|t| t.0),
         pods: owned
             .into_iter()
             .filter_map(|p| p.metadata.name.clone())
@@ -181,7 +207,8 @@ mod tests {
             "metadata": {"name": "nightly-1",
                 "annotations": {"cronjob.kubernetes.io/instantiate": "manual"}},
             "status": {"startTime": "2026-10-23T03:00:00Z",
-                "conditions": [{"type": "Failed", "status": "True"}]}
+                "conditions": [{"type": "Failed", "status": "True",
+                    "lastTransitionTime": "2026-10-23T03:01:10Z"}]}
         }))
         .unwrap();
         let pod = |name: &str, owner: &str| {
@@ -198,5 +225,9 @@ mod tests {
         assert_eq!(run.health, Health::Fail);
         assert!(run.manual);
         assert_eq!(run.pods, vec!["nightly-1-a"]);
+        assert_eq!(
+            run.finished_at.map(|at| at.to_string()).as_deref(),
+            Some("2026-10-23T03:01:10Z")
+        );
     }
 }
