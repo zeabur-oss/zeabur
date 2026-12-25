@@ -9080,6 +9080,9 @@ export type DrainEffect =
       type: "noOtherNode"
     }
   | {
+      type: "notChecked"
+    }
+  | {
       type: "unmanaged"
     }
   | {
@@ -9123,6 +9126,8 @@ export type DrainedService = {
   effects: DrainEffect[]
   /** Its pods on the node. */
   pods: string[]
+  /** Those of `pods` with an `emptyDir` on disk, whose files the drain deletes. */
+  scratchPods: string[]
   /** What the pods run for. */
   workload: NodeWorkload
 }
@@ -11294,6 +11299,12 @@ export type MaintenanceWarning =
       /** What they run for. */
       workloads: NodeWorkload[]
     }
+  | {
+      type: "serversNotChecked"
+    }
+  | {
+      type: "dataNotChecked"
+    }
 
 /**
  * What a plan changes: the write to send to `apply`.
@@ -11303,6 +11314,8 @@ export type MaintenancePlan = {
   action: NodeAction
   /** Whether the node is cordoned now. */
   cordoned: boolean
+  /** The reads that failed, which leave `warnings` incomplete. */
+  errors: Status[]
   /**
    * For `remove`, what to run on the machine afterwards; empty when the distribution is not
    * one Zeabur knows, and for the other actions.
@@ -14461,6 +14474,12 @@ export type ReservationPlan = {
   /** The services not chosen that may still use the node, because of their own tolerations. */
   stillAllowed: NodeWorkload[]
   /**
+   * The services that lose the node while a replica on it cannot start on another one: its
+   * volume is only here, or no other node takes it now. The write can end that replica, and a
+   * service without a replica on another node stops with it. In none of the lists above.
+   */
+  stuck: NodeWorkload[]
+  /**
    * What runs on the node outside the projects and does not tolerate the taint: it leaves at
    * once with `now`, else it does not start here again.
    */
@@ -17221,7 +17240,7 @@ export const getPreviewNodeDrainUrl = (node: string) => {
 
 /**
  * @summary What draining the node would do to each service on it: which one stops, waits or cannot start
-elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
+elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
  */
 export const previewNodeDrain = async (
   node: string,

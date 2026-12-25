@@ -309,6 +309,7 @@ export const zhCN: Messages = {
   "cluster.versionOf": (version, tested) => `${version}，已测试 ${tested}`,
   "cluster.showMembers": (n) => `显示全部 ${n} 个`,
   "cluster.notChecked": "可读取的部分没有问题，但集群有些部分无法检查。",
+  "cluster.partlyChecked": "集群有些部分无法检查，可能还有其他事项。",
   "cluster.cannotCheck": "无法检查：无法连接集群。",
   "cluster.notRead": "未读取：无法连接集群。",
   "cluster.apiServer": "Kubernetes API",
@@ -328,6 +329,7 @@ export const zhCN: Messages = {
   "node.cordoned": (n, node) => (n === 1 ? `${node} 维护中` : `${n} 台服务器维护中`),
   "node.cordoned.why": "不会放入新的副本，运行中的副本会留在上面。",
   "node.cordoned.fix": "维护完成后，到服务器的页面结束维护。",
+  "node.wrong": (n, node) => (n === 1 ? `${node} 需要处理` : `${n} 台服务器需要处理`),
   "node.noRoom": (n, node) =>
     n === 1 ? `${node} 可能放不下新的副本` : `${n} 台服务器可能放不下新的副本`,
   "node.noRoom.fix": "调低上面服务的预留量，或增加服务器。",
@@ -442,6 +444,10 @@ export const zhCN: Messages = {
   "reserve.quiet": (node) => `不会影响运行中的服务，之后未勾选的服务无法在 ${node} 启动。`,
   "reserve.lost": (n) => `${n} 个副本会永久移除`,
   "reserve.lost.why": "这些副本不属于任何服务，移除后不会重新启动。",
+  "reserve.stuck": (n) => `${n} 个服务的副本无法移到其他服务器`,
+  "reserve.stuck.why": (node) =>
+    `磁盘只在 ${node} 上，或目前没有其他服务器可以运行这些副本。应用后，这些副本可能会停止，停止后就无法重新启动。没有其他副本的服务会停止运行。`,
+  "reserve.stuck.confirm": "我了解这些副本停止后可能无法恢复。",
   "reserve.stops": (n) => `${n} 个服务会短暂中断`,
   "reserve.stops.why": "新的副本就绪之前，没有其他副本可以接手。",
   "reserve.replaced": (n) => `${n} 个服务会更换副本`,
@@ -617,6 +623,7 @@ export const zhCN: Messages = {
   "maint.move": "把副本迁移到其他服务器",
   "maint.move.hint": "适合停机较久，或准备移除服务器。",
   "maint.move.noServer": "目前没有其他服务器可以接收新的副本。",
+  "maint.move.notRead": "读不到其他服务器，暂时无法迁移副本。",
   "maint.move.noTerminal": "迁移副本需要使用 kubectl 终端，但你无法在此集群使用。",
   "maint.move.run": "迁移副本",
   "maint.move.first": "先迁移副本",
@@ -633,17 +640,21 @@ export const zhCN: Messages = {
     `${node} 是唯一负责管理集群的服务器，停机时 Zeabur 也可能无法打开。`,
   "maint.off.noMajority": (node) =>
     `负责管理集群的服务器需要过半数正常运行。少了 ${node} 就不够，Zeabur 也可能无法打开。`,
+  "maint.off.serversNotChecked": (node) => `如果是，${node} 停机时无法打开 Zeabur，也无法部署。`,
   "maint.affects": "迁移副本对服务的影响",
   "maint.affects.none": "这台服务器上没有服务。",
   "maint.checking": "正在检查上面的服务",
   "maint.effect.localVolume": (claim, node) =>
     `磁盘 ${claim} 只在 ${node} 上，所以服务无法迁移，${node} 恢复前会停止运行。`,
-  "maint.effect.noOtherNode": "其他服务器都没有它要求的标签，要等到有符合的服务器才会启动。",
+  "maint.effect.noOtherNode": "目前没有其他服务器可以运行这个服务，要等到有才会启动。",
+  "maint.effect.notChecked": "无法确认其他服务器能不能运行这个服务，迁移后可能无法启动。",
   "maint.effect.held": "这个服务目前不能再少任何副本，迁移时会等其他副本恢复。",
   "maint.effect.heldAlone": "这个服务不能少掉唯一的副本，请先增加副本，否则迁移时会停在这里等待。",
   "maint.effect.turns": (n) => `这个服务一次最多只能少 ${n} 个副本，会分批迁移。`,
   "maint.effect.unmanaged": "删除后不会重建。除非在选项中允许删除，否则命令会停在这里。",
   "maint.effect.interrupted": "其他服务器上没有可用的副本，会短暂中断。",
+  "maint.scratch": (n) => `${n} 个副本的临时空间会清空`,
+  "maint.scratch.why": "迁移副本时会删除里面的文件，磁盘上的文件会保留。",
   "maint.brief": (n) => `${n} 个服务会短暂中断`,
   "maint.brief.why": "其他服务器上没有可用的副本，迁移过去重新启动后才会恢复。",
   "maint.others": (n) => `其他 ${n} 个服务`,
@@ -675,6 +686,9 @@ export const zhCN: Messages = {
   "maint.warn.lastControlPlane": "这是最后一台控制平面服务器，移除后集群会停止运行。",
   "maint.warn.fewControlPlanes": (n) =>
     `移除后只剩 ${n} 台控制平面服务器。少于三台时，只要再有一台故障，控制平面就会停止运行。`,
+  "maint.warn.serversNotChecked":
+    "读不到集群的服务器。这台可能是唯一的服务器，或最后一台控制平面服务器。",
+  "maint.warn.dataNotChecked": "无法确认有没有数据只在这台主机上，移除后可能会丢失。",
   "maint.warn.podsLeft": (n) => `上面还有 ${n} 个副本。`,
   "maint.warn.localVolumes": (services) =>
     `${listZh("zh-CN", services)} 的卷只在这台主机上。移除后，服务无法在其他服务器启动。`,
