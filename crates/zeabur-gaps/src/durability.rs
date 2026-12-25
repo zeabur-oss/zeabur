@@ -77,16 +77,29 @@ fn data_directory(image: &str) -> Option<(&'static str, &'static str)> {
     .or_else(|| (path == "valkey/valkey").then_some(("valkey", "/data")))
 }
 
-/// The data directory of `container` and the software that keeps it, for a known image. `PGDATA`
-/// moves that of `postgres`.
+/// The software of `image` and its data directory, for a known image. `env` has the variables,
+/// each with its value when that is a literal.
+///
+/// `PGDATA` moves the directory of `postgres`; when it is read from elsewhere, the directory is not
+/// known.
+fn directory_with<'a>(
+    image: &str,
+    mut env: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+) -> Option<(&'static str, &'a str)> {
+    let (software, directory) = data_directory(image)?;
+    match env.find(|(name, _)| software == "postgres" && *name == "PGDATA") {
+        Some((_, moved)) => Some((software, moved?)),
+        None => Some((software, directory)),
+    }
+}
+
+/// [`directory_with`] of `container`.
 fn data_of(container: &Container) -> Option<(&'static str, &str)> {
-    let (software, directory) = data_directory(container.image.as_deref()?)?;
-    let moved = container
-        .env
-        .iter()
-        .find(|variable| software == "postgres" && variable.name == "PGDATA")
-        .and_then(|variable| variable.value.as_deref());
-    Some((software, moved.unwrap_or(directory)))
+    let env = container.env.iter();
+    directory_with(
+        container.image.as_deref()?,
+        env.map(|variable| (variable.name.as_str(), variable.value.as_deref())),
+    )
 }
 
 /// Whether a mount at `mount` holds all of `directory`.
@@ -116,12 +129,15 @@ fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
 
 /// The data directory of `image`, an official database image, when none of `mounts` holds it. The
 /// data is then in the container's own filesystem and goes with the container.
+///
+/// `env` has the container's variables, each with its value when that is a literal.
 #[must_use]
 pub fn data_in_container<'a>(
     image: &str,
+    env: impl Iterator<Item = (&'a str, Option<&'a str>)>,
     mut mounts: impl Iterator<Item = &'a str>,
-) -> Option<&'static str> {
-    let (_, directory) = data_directory(image)?;
+) -> Option<&'a str> {
+    let (_, directory) = directory_with(image, env)?;
     (!mounts.any(|path| holds(path, directory))).then_some(directory)
 }
 
@@ -437,14 +453,30 @@ mod tests {
 
     #[test]
     fn only_a_mount_at_or_above_the_directory_keeps_it() {
-        let kept =
-            |mount: &str, image: &str| data_in_container(image, [mount].into_iter()).is_none();
+        let kept = |mount: &str, image: &str| {
+            data_in_container(image, std::iter::empty(), std::iter::once(mount)).is_none()
+        };
         assert!(kept("/var/lib/postgresql", "postgres:17"));
         assert!(kept("/data/", "redis:8"));
         assert!(kept("/", "redis:8"));
         assert!(!kept("/var/lib/postgresql/data", "postgres:18"));
         assert!(!kept("/var/lib/mysql/backup", "mysql:8.4"));
         assert!(!kept("/var/lib/mysql-files", "mysql:8.4"));
+    }
+
+    #[test]
+    fn a_disk_that_holds_pgdata_holds_the_data_of_postgres() {
+        let lost = |value| {
+            data_in_container(
+                "postgres:18",
+                std::iter::once(("PGDATA", value)),
+                std::iter::once("/var/lib/postgresql/data"),
+            )
+        };
+        assert_eq!(lost(Some("/var/lib/postgresql/data/pgdata")), None);
+        assert_eq!(lost(Some("/pgdata")), Some("/pgdata"));
+        // Read from a ConfigMap, so not known.
+        assert_eq!(lost(None), None);
     }
 
     #[test]
