@@ -1,5 +1,5 @@
-// Preparing a server for work on its machine: whether its replicas stay or move, and what a move
-// does to each service. A move is `kubectl drain` in the cluster's kubectl terminal.
+// Preparing a server for work on its machine: whether its replicas stay or move, what is on it, and
+// after a move what is left and what waits. A move is `kubectl drain` in the cluster's kubectl terminal.
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
@@ -7,7 +7,7 @@ import { isUnread, type Schemas } from "@/api/client"
 import { clusterToolsQuery } from "@/api/cluster-tools"
 import {
   applyNodeMaintenance,
-  nodeDrainPreviewQuery,
+  nodeDrainQuery,
   nodeMaintenancePlanQuery,
   nodesQuery,
   refresh,
@@ -19,8 +19,9 @@ import { FormDrawer } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
 import { Entry, FoldedNames, FoldedRows, Sheet } from "@/components/section"
-import { useT, type Translate } from "@/i18n"
+import { useT } from "@/i18n"
 import { openClusterKubectl } from "@/lib/dock"
+import { store } from "@/lib/stores"
 import { defaultDrain, drainCommand, validTimeout, type DrainOptions } from "@/model/drain"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
@@ -29,6 +30,9 @@ import { Label } from "@zeabur-oss/design-system/components/label"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 
 type Choice = "keep" | "move"
+
+/** The last dry run. The drawer closes for its terminal, and opens again as it was. */
+const tried = store<{ node: string; options: DrainOptions } | undefined>(undefined)
 
 /** Why the replicas of `node` cannot move; nothing when they can. */
 export function useMoveBlocker(node: string): { pending: boolean; reason?: string } {
@@ -59,8 +63,10 @@ export function MaintainDrawer({
   onClose: () => void
 }) {
   const t = useT()
-  const [choice, setChoice] = useState<Choice>(start)
-  const [options, setOptions] = useState<DrainOptions>(defaultDrain)
+  const last = tried.get()
+  const before = last?.node === node.name ? last.options : undefined
+  const [choice, setChoice] = useState<Choice>(before ? "move" : start)
+  const [options, setOptions] = useState<DrainOptions>(before ?? defaultDrain)
   const blocker = useMoveBlocker(node.name)
   const plan = useQuery(nodeMaintenancePlanQuery(node.name, "cordon"))
   const keep = useMutation({
@@ -72,11 +78,18 @@ export function MaintainDrawer({
     onSuccess: onClose,
     onSettled: () => void refresh(nodesQuery),
   })
+  const dryRun = () => {
+    tried.set({ node: node.name, options })
+    openClusterKubectl({ command: drainCommand(node.name, options, true), run: true })
+    onClose()
+  }
   const move = (run: boolean) => {
+    tried.set(undefined)
     openClusterKubectl({ command: drainCommand(node.name, options), run })
     onClose()
   }
   const moving = choice === "move"
+  const blocked = blocker.pending || blocker.reason !== undefined
   return (
     <FormDrawer
       title={t("maint.title.maintain", node.name)}
@@ -88,15 +101,18 @@ export function MaintainDrawer({
             {t("plan.cancel")}
           </Button>
           {moving ? (
-            <Button
-              size="sm"
-              disabled={
-                blocker.pending || blocker.reason !== undefined || !validTimeout(options.timeout)
-              }
-              onClick={() => move(true)}
-            >
-              {t("maint.move.run")}
-            </Button>
+            <>
+              <Button variant="outline" size="sm" disabled={blocked} onClick={dryRun}>
+                {t("maint.dryRun")}
+              </Button>
+              <Button
+                size="sm"
+                disabled={blocked || !validTimeout(options.timeout)}
+                onClick={() => move(true)}
+              >
+                {t("maint.move.run")}
+              </Button>
+            </>
           ) : (
             <Button
               size="sm"
@@ -134,7 +150,11 @@ export function MaintainDrawer({
         {keep.isError ? <Problem error={keep.error} /> : null}
         {moving ? (
           <>
-            <Affected node={node.name} />
+            <OnServer
+              node={node.name}
+              deleteScratch={options.deleteEmptydirData}
+              onDeleteScratch={(on) => setOptions({ ...options, deleteEmptydirData: on })}
+            />
             <DrainCommand
               node={node.name}
               options={options}
@@ -194,129 +214,140 @@ const SERVICES_SHOWN = 5
 
 const nameOf = ({ workload: w }: Schemas.DrainedService) => `${w.namespace}/${w.name}`
 
-/** The services a move touches: first those that stop, one by one or for a short time together, then
- * those it waits for, then the others. */
-function Affected({ node }: { node: string }) {
+/** A pod without a controller. */
+const unmanaged = ({ workload }: Schemas.DrainedService) => workload.kind === "Pod"
+
+/** The services a move touches: first those with something to know before it, then the others. */
+function OnServer({
+  node,
+  deleteScratch,
+  onDeleteScratch,
+}: {
+  node: string
+  deleteScratch: boolean
+  onDeleteScratch: (on: boolean) => void
+}) {
   const t = useT()
-  const preview = useQuery(nodeDrainPreviewQuery(node))
-  const services = preview.data?.services ?? []
-  const brief = services.filter(({ effects }) => only(effects, "interrupted"))
-  const waiting = services.filter(({ effects }) => only(effects, "held"))
-  const others = services.filter(({ effects }) => effects.length === 0)
-  const hurt = services.filter((s) => ![...brief, ...waiting, ...others].includes(s))
+  const drain = useQuery(nodeDrainQuery(node))
+  const services = drain.data?.services ?? []
+  const scratch = services.filter(({ emptyDir }) => emptyDir)
+  const told = services.filter(
+    (s) => s.localDisks.length > 0 || s.budgets.length > 0 || unmanaged(s),
+  )
+  const others = services.filter((s) => !told.includes(s))
   return (
     <DrawerSection title={t("maint.affects")}>
-      {preview.isPending ? (
+      {drain.isPending ? (
         <LoadingRows label={t("maint.checking")} rows={3} />
-      ) : isUnread(preview) ? (
-        <Problem error={preview.error} />
+      ) : isUnread(drain) ? (
+        <Problem error={drain.error} />
       ) : (
         <>
           <Sheet>
-            <Touched node={node} services={hurt} />
-            {brief.length > 0 ? (
-              <Entry health="idle" title={t("maint.brief", brief.length)}>
-                <p className="text-pretty text-secondary">{t("maint.brief.why")}</p>
-                <FoldedNames names={brief.map(nameOf)} />
+            <FoldedRows
+              items={told}
+              limit={SERVICES_SHOWN}
+              keyOf={({ workload: w }) => `${w.namespace}/${w.kind}/${w.name}`}
+            >
+              {(service) => (
+                <Entry health="warn" title={<Name of={service.workload} />}>
+                  <Facts node={node} service={service} />
+                </Entry>
+              )}
+            </FoldedRows>
+            {scratch.length > 0 ? (
+              <Entry health="warn" title={t("maint.scratch", scratch.length)}>
+                <p className="text-pretty text-secondary">{t("maint.scratch.why")}</p>
+                <FoldedNames names={scratch.map(nameOf)} />
+                <div className="mt-1 flex items-start gap-2">
+                  <Checkbox
+                    id="drain-scratch"
+                    checked={deleteScratch}
+                    onCheckedChange={(on) => onDeleteScratch(on === true)}
+                  />
+                  <Label htmlFor="drain-scratch">{t("maint.scratch.delete")}</Label>
+                </div>
               </Entry>
             ) : null}
-            <Touched node={node} services={waiting} />
-            <ScratchFiles services={services} />
             {others.length > 0 ? (
-              <Others names={others.map(nameOf)} known={preview.data.podScan === "complete"} />
+              <Entry health="idle" title={t("maint.others", others.length)}>
+                <FoldedNames names={others.map(nameOf)} />
+              </Entry>
             ) : null}
-            {services.length === 0 ? (
+            {services.length === 0 && drain.data.errors.length === 0 ? (
               <p className="px-5 py-4 type-body text-secondary">{t("maint.affects.none")}</p>
             ) : null}
           </Sheet>
-          <p className="type-meta text-pretty text-secondary">{t("maint.move.unchecked")}</p>
-          <UnreadKinds errors={preview.data.errors} />
+          <UnreadKinds errors={drain.data.errors} />
         </>
       )}
     </DrawerSection>
   )
 }
 
-function ScratchFiles({ services }: { services: Schemas.DrainedService[] }) {
+const Name = ({ of }: { of: Schemas.NodeWorkload }) => (
+  <span translate="no">
+    {of.name}
+    <span className="ml-2 font-normal text-secondary">{of.namespace}</span>
+  </span>
+)
+
+function Facts({ node, service }: { node: string; service: Schemas.DrainedService }) {
   const t = useT()
-  const pods = services.flatMap(({ workload, scratchPods }) =>
-    scratchPods.map((pod) => `${workload.namespace}/${pod}`),
-  )
-  if (pods.length === 0) return null
-  return (
-    <Entry health="warn" title={t("maint.scratch", pods.length)}>
-      <p className="text-pretty text-secondary">{t("maint.scratch.why")}</p>
-      <FoldedNames names={pods} />
-    </Entry>
-  )
+  const facts = [
+    service.localDisks.length > 0 && t("maint.fact.localDisks", service.localDisks, node),
+    service.budgets.length > 0 && t("maint.fact.budgets", service.budgets),
+    unmanaged(service) && t("maint.fact.unmanaged"),
+  ].filter((fact) => fact !== false)
+  return facts.map((fact) => (
+    <p key={fact} className="text-pretty text-secondary">
+      {fact}
+    </p>
+  ))
 }
 
-function Touched({ node, services }: { node: string; services: Schemas.DrainedService[] }) {
+/** During the maintenance of `node`: what is still on it, and what waits for a server. */
+export function Leftovers({ node }: { node: string }) {
   const t = useT()
+  const drain = useQuery(nodeDrainQuery(node))
+  if (isUnread(drain)) return <Problem error={drain.error} />
+  if (!drain.data) return null
+  const { services, waiting, waitingPartial, errors } = drain.data
   return (
-    <FoldedRows
-      items={services}
-      limit={SERVICES_SHOWN}
-      keyOf={({ workload: w }) => `${w.namespace}/${w.kind}/${w.name}`}
-    >
-      {({ workload, effects }) => (
-        <Entry
-          health="warn"
-          title={
-            <span translate="no">
-              {workload.name}
-              <span className="ml-2 font-normal text-secondary">{workload.namespace}</span>
-            </span>
-          }
-        >
-          {effects.map((effect) => (
-            <p key={effect.type} className="text-pretty text-secondary">
-              {effectText(t, node, effect)}
-            </p>
-          ))}
-        </Entry>
-      )}
-    </FoldedRows>
+    <>
+      {services.length + waiting.length > 0 || waitingPartial ? (
+        <Sheet>
+          {services.length > 0 ? (
+            <Entry health="idle" title={t("maint.here", services.length)}>
+              <FoldedNames names={services.map(nameOf)} />
+            </Entry>
+          ) : null}
+          <FoldedRows
+            items={waiting}
+            limit={SERVICES_SHOWN}
+            keyOf={({ workload, pod }) => `${workload.namespace}/${pod}`}
+          >
+            {({ workload, message }) => (
+              <Entry health="warn" title={<Name of={workload} />}>
+                <p className="text-pretty text-secondary">{t("maint.waiting")}</p>
+                <p className="type-meta wrap-anywhere text-secondary" translate="no">
+                  {message}
+                </p>
+              </Entry>
+            )}
+          </FoldedRows>
+          {waitingPartial ? (
+            <p className="px-5 py-4 type-body text-secondary">{t("maint.waiting.partial")}</p>
+          ) : null}
+        </Sheet>
+      ) : null}
+      <UnreadKinds errors={errors} />
+    </>
   )
-}
-
-/** The services with nothing against the move. Without every replica read, a stop is not ruled out. */
-function Others({ names, known }: { names: string[]; known: boolean }) {
-  const t = useT()
-  return (
-    <Entry health={known ? "ok" : "idle"} title={t("maint.others", names.length)}>
-      <p className="text-pretty text-secondary">
-        {known ? t("maint.others.stay") : t("maint.others.unknown")}
-      </p>
-      <FoldedNames names={names} shown={0} />
-    </Entry>
-  )
-}
-
-const only = (effects: Schemas.DrainEffect[], wanted: Schemas.DrainEffect["type"]) =>
-  effects.length > 0 && effects.every(({ type }) => type === wanted)
-
-function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): string {
-  switch (effect.type) {
-    case "localVolume":
-      return t("maint.effect.localVolume", effect.claim, node)
-    case "noOtherNode":
-      return t("maint.effect.noOtherNode")
-    case "notChecked":
-      return t("maint.effect.notChecked")
-    case "held":
-      if (effect.disruptionsAllowed > 0) return t("maint.effect.turns", effect.disruptionsAllowed)
-      return t(effect.onlyHere ? "maint.effect.heldAlone" : "maint.effect.held")
-    case "unmanaged":
-      return t("maint.effect.unmanaged")
-    case "interrupted":
-      return t("maint.effect.interrupted")
-  }
 }
 
 const FLAGS = {
   ignoreDaemonsets: "--ignore-daemonsets",
-  deleteEmptydirData: "--delete-emptydir-data",
   force: "--force",
 } as const
 
@@ -344,9 +375,10 @@ function DrainCommand({
       }
     >
       <Command text={drainCommand(node, options)} />
+      <p className="type-meta text-pretty text-secondary">{t("maint.dryRun.hint")}</p>
       {open ? (
         <div className="flex flex-col gap-4">
-          {(["ignoreDaemonsets", "deleteEmptydirData", "force"] as const).map((key) => (
+          {(["ignoreDaemonsets", "force"] as const).map((key) => (
             <div key={key} className="flex items-start gap-2">
               <Checkbox
                 id={`drain-${key}`}

@@ -637,18 +637,14 @@ pub struct NodeView {
     /// absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limits: Option<ResourceList>,
-    /// The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
-    /// mirrors, finished pods and those in `pinnedPods`); absent when pods, or the
-    /// PersistentVolumes their claims use, cannot be listed.
+    /// The pods placed here that `kubectl drain` moves (all but a DaemonSet's, static pods'
+    /// mirrors and finished pods); absent when the pods cannot be listed, or not all of them were
+    /// read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub movable_pods: Option<u64>,
     /// How many of those are being deleted; absent when `movablePods` is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leaving_pods: Option<u64>,
-    /// Pods maintenance leaves here because a volume they use is only on this node, not counted
-    /// in `movablePods`; absent when `movablePods` is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pinned_pods: Option<u64>,
     /// What it uses now, from metrics-server (approximate, for autoscaling); absent without it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<ResourceList>,

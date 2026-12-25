@@ -637,13 +637,12 @@ export const nodeMaintenancePlanQuery = (node: string, action: Schemas.NodeActio
     ...reviewOnce,
   })
 
-/** What draining `node` would meet now: pods a PodDisruptionBudget refuses, pods no other node
- * can take. */
-export const nodeDrainPreviewQuery = (node: string) =>
+/** What is on `node`, and during its maintenance what waits for a server. */
+export const nodeDrainQuery = (node: string) =>
   queryOptions({
-    queryKey: ["node-drain-preview", node],
-    queryFn: async ({ signal }) => await zeabur.previewNodeDrain(node, { signal }),
-    ...reviewOnce,
+    queryKey: ["cluster", "node-drain", node],
+    queryFn: async ({ signal }) => await zeabur.getNodeDrain(node, { signal }),
+    refetchInterval: CLUSTER_POLL,
   })
 
 export async function applyNodeMaintenance(node: string, body: Schemas.MaintenanceApply) {

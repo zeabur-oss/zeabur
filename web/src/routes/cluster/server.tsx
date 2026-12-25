@@ -40,6 +40,7 @@ import {
   useFillText,
 } from "@/routes/cluster/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
+import { Leftovers } from "@/routes/cluster/server-maintain"
 import { ServerSettings } from "@/routes/cluster/server-settings"
 import { Notes } from "@/routes/cluster/servers"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -97,6 +98,7 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   return (
     <>
       <Wrong node={node} data={data} />
+      {node.cordoned ? <Leftovers node={node.name} /> : null}
       <div className="flex flex-col gap-3">
         <Room node={node} />
         {memoryPressure(node) ? (
@@ -118,16 +120,13 @@ const MAINTENANCE = new Set<Schemas.NodeIssueKind>(["cordoned", "draining", "mai
 
 /** Whether its replicas stay, are leaving or have left. */
 function maintenanceText(t: Translate, node: NodeView, kind: Schemas.NodeIssueKind): string {
-  const pinned = node.pinnedPods ?? 0
-  const stays = pinned > 0 ? t("node.pinnedLeft", pinned) : undefined
   if (kind === "draining")
     return t("common.sentences", [
       t("server.leaving", node.movablePods ?? 0),
-      stays,
       t("node.draining.fix"),
     ])
   if (kind === "maintenance")
-    return t("common.sentences", [t("node.maintenance.why"), stays ?? t("node.maintenance.off")])
+    return t("common.sentences", [t("node.maintenance.why"), t("node.maintenance.off")])
   return t("server.kept")
 }
 

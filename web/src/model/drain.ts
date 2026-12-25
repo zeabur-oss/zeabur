@@ -11,7 +11,7 @@ export interface DrainOptions {
 
 export const defaultDrain: DrainOptions = {
   ignoreDaemonsets: true,
-  deleteEmptydirData: true,
+  deleteEmptydirData: false,
   force: false,
   timeout: "",
 }
@@ -22,13 +22,18 @@ export const validTimeout = (timeout: string) =>
 
 const NOT_TOOLS = rules.DrainPodSelector.default
 
-/** The command typed into the kubectl terminal. */
-export function drainCommand(node: string, options: DrainOptions): string {
+/** A dry run tries again every 5 seconds while a budget refuses a pod, so it needs an end. */
+const DRY_RUN = ["--dry-run=server", "--timeout=10s"]
+
+/** The command typed into the kubectl terminal. A dry run evicts nothing. */
+export function drainCommand(node: string, options: DrainOptions, dryRun = false): string {
   const flags = [
     options.ignoreDaemonsets ? "--ignore-daemonsets" : undefined,
     options.deleteEmptydirData ? "--delete-emptydir-data" : undefined,
     options.force ? "--force" : undefined,
-    options.timeout && validTimeout(options.timeout) ? `--timeout=${options.timeout}` : undefined,
-  ].filter((flag) => flag !== undefined)
+    ...(dryRun
+      ? DRY_RUN
+      : [options.timeout && validTimeout(options.timeout) && `--timeout=${options.timeout}`]),
+  ].filter(Boolean)
   return ["kubectl drain", node, ...flags, NOT_TOOLS].join(" ")
 }

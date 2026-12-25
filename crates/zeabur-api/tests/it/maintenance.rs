@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(unread(&planned), ["nodes"]);
     }
 
-    async fn vps3_counts(app: &axum::Router) -> (Value, Value) {
+    async fn left_on_vps3(app: &axum::Router) -> Value {
         let (status, nodes) = send(app, "GET", "/api/v1/cluster/nodes", None).await;
         assert_eq!(status, StatusCode::OK, "{nodes}");
         let vps3 = nodes["items"]
@@ -276,66 +276,74 @@ mod tests {
             .iter()
             .find(|n| n["name"] == "vps-3")
             .unwrap();
-        (vps3["movablePods"].clone(), vps3["pinnedPods"].clone())
+        vps3["movablePods"].clone()
     }
 
-    #[tokio::test]
-    async fn a_pod_whose_volume_only_this_node_has_is_pinned_not_movable() {
-        let cluster = cluster();
-        cluster.update(|s| {
+    /// `db` with its data on a volume only `vps-3` has, and scratch files.
+    fn with_local_data(s: &mut State, running: bool) {
+        if running {
             let mut db = pod("db", Some("StatefulSet"));
-            db.spec.as_mut().unwrap().volumes = Some(vec![
-                serde_json::from_value(
-                    json!({"name": "data", "persistentVolumeClaim": {"claimName": "data-db-0"}}),
-                )
-                .unwrap(),
-            ]);
+            db.spec.as_mut().unwrap().volumes = serde_json::from_value(json!([
+                {"name": "data", "persistentVolumeClaim": {"claimName": "data-db-0"}},
+                {"name": "tmp", "emptyDir": {"medium": "Memory"}}
+            ]))
+            .unwrap();
             s.objects.get_mut("shop").unwrap().pods.push(db);
-            s.served.push(ServedResource::readable(
-                "",
-                "v1",
-                "persistentvolumes",
-                "PersistentVolume",
-                false,
-            ));
+        }
+        s.served.push(ServedResource::readable(
+            "",
+            "v1",
+            "persistentvolumes",
+            "PersistentVolume",
+            false,
+        ));
+        for (name, claim, phase) in [
+            ("pvc-1", "data-db-0", "Bound"),
+            ("pvc-0", "data-old-0", "Released"),
+        ] {
             s.dynamic.push(
                 serde_json::from_value::<DynamicObject>(json!({
                     "apiVersion": "v1", "kind": "PersistentVolume",
-                    "metadata": {"name": "pvc-1"},
-                    "spec": {"claimRef": {"namespace": "shop", "name": "data-db-0"},
+                    "metadata": {"name": name},
+                    "spec": {"claimRef": {"namespace": "shop", "name": claim},
                              "nodeAffinity": {"required": {"nodeSelectorTerms": [
                                  {"matchExpressions": [{"key": "kubernetes.io/hostname",
-                                     "operator": "In", "values": ["vps-3"]}]}]}}}
+                                     "operator": "In", "values": ["vps-3"]}]}]}}},
+                    "status": {"phase": phase}
                 }))
                 .unwrap(),
             );
-        });
-        let app = app(&cluster);
-        assert_eq!(vps3_counts(&app).await, (json!(2), json!(1)));
-
-        cluster.update(|s| {
-            s.forbidden_resources.insert("persistentvolumes".to_owned());
-        });
-        assert_eq!(
-            vps3_counts(&app).await,
-            (Value::Null, Value::Null),
-            "without PersistentVolumes no pod is known to be movable or pinned"
-        );
-        let (_, nodes) = send(&app, "GET", "/api/v1/cluster/nodes", None).await;
-        assert!(
-            nodes["errors"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|u| u["details"]["kind"] == "persistentvolumes"),
-            "{nodes}"
-        );
+        }
     }
 
     #[tokio::test]
-    async fn a_drain_preview_names_the_budget_that_refuses_and_says_what_it_could_not_read() {
+    async fn a_removal_names_the_disk_of_a_database_scaled_to_zero() {
+        let cluster = cluster();
+        cluster.update(|s| with_local_data(s, false));
+        let planned = plan(&app(&cluster), "remove").await;
+        let warnings = planned["warnings"].as_array().unwrap();
+        assert!(
+            warnings.contains(&json!({"type": "localDisks", "disks": ["shop/data-db-0"]})),
+            "{planned}"
+        );
+    }
+
+    async fn drain(cluster: &MemoryCluster) -> Value {
+        let path = "/api/v1/cluster/nodes/vps-3/drain";
+        let (status, body) = send(&app(cluster), "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    #[tokio::test]
+    async fn a_drain_names_what_is_only_on_the_node_and_the_budgets_that_allow_nothing() {
         let cluster = cluster();
         cluster.update(|s| {
+            with_local_data(s, true);
+            let mut terminal = pod("zeabur-tools", None);
+            let labels = terminal.metadata.labels.get_or_insert_default();
+            labels.insert("zeabur.com/tools".to_owned(), "true".to_owned());
+            s.objects.get_mut("shop").unwrap().pods.push(terminal);
             s.served.push(ServedResource::readable(
                 "policy",
                 "v1",
@@ -343,207 +351,82 @@ mod tests {
                 "PodDisruptionBudget",
                 true,
             ));
-            s.dynamic.push(
-                serde_json::from_value::<DynamicObject>(json!({
+            for (name, app, status) in [
+                ("web-budget", "web", json!({"disruptionsAllowed": 0})),
+                ("web-other", "web", json!({"disruptionsAllowed": 1})),
+                ("db-budget", "db", Value::Null),
+            ] {
+                let mut budget = json!({
                     "apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
-                    "metadata": {"name": "web-budget", "namespace": "shop"},
-                    "spec": {"minAvailable": 1, "selector": {"matchLabels": {"app": "web"}}},
-                    "status": {"disruptionsAllowed": 0, "currentHealthy": 1,
-                               "desiredHealthy": 1, "expectedPods": 1}
-                }))
-                .unwrap(),
-            );
+                    "metadata": {"name": name, "namespace": "shop"},
+                    "spec": {"minAvailable": 1, "selector": {"matchLabels": {"app": app}}}
+                });
+                if !status.is_null() {
+                    budget["status"] = status;
+                    for count in ["currentHealthy", "desiredHealthy", "expectedPods"] {
+                        budget["status"][count] = json!(1);
+                    }
+                }
+                s.dynamic.push(serde_json::from_value(budget).unwrap());
+            }
         });
-        let app = app(&cluster);
-        let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let services = body["services"].as_array().unwrap();
-        assert_eq!(services[0]["workload"]["name"], "debug", "{body}");
-        assert_eq!(services[0]["effects"], json!([{"type": "unmanaged"}]));
-        assert_eq!(services[1]["workload"]["name"], "web-5d8", "{body}");
+        let body = drain(&cluster).await;
+        let facts: Vec<Value> = body["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                json!([
+                    s["workload"]["kind"],
+                    s["workload"]["name"],
+                    s["localDisks"],
+                    s["emptyDir"],
+                    s["budgets"]
+                ])
+            })
+            .collect();
         assert_eq!(
-            services[1]["effects"],
-            json!([{"type": "held", "budget": "web-budget", "disruptionsAllowed": 0,
-                    "onlyHere": true}]),
-            "the eviction API refuses its only replica, so it does not stop"
+            facts,
+            [
+                json!(["Pod", "debug", [], false, []]),
+                json!(["ReplicaSet", "web-5d8", [], false, ["web-budget"]]),
+                json!(["StatefulSet", "web-5d8", ["data-db-0"], true, []]),
+            ],
+            "{body}"
         );
-        assert_eq!(body["errors"], json!([]));
 
         cluster.update(|s| {
             s.forbidden_resources
                 .insert("poddisruptionbudgets.policy".to_owned());
         });
-        let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(
-            body["services"][1]["effects"],
-            json!([{"type": "interrupted"}])
-        );
-        let errors = body["errors"].as_array().unwrap();
-        assert!(
-            errors.iter().any(|e| e["code"] == 403
-                && e["details"]["kind"] == "poddisruptionbudgets"
-                && e["details"]["group"] == "policy"),
-            "{body}"
-        );
+        let body = drain(&cluster).await;
+        assert_eq!(unread(&body), ["poddisruptionbudgets"]);
     }
 
     #[tokio::test]
-    async fn only_a_ready_replica_on_another_node_keeps_a_service_running() {
-        for (ready, effects) in [
-            ("False", json!([{"type": "interrupted"}])),
-            ("True", json!([])),
-        ] {
-            let cluster = cluster();
-            cluster.update(|s| {
-                let mut other = pod("web-2", Some("ReplicaSet"));
-                other.spec.as_mut().unwrap().node_name = Some("vps-1".to_owned());
-                other.status = serde_json::from_value(json!({
-                    "phase": "Running", "conditions": [{"type": "Ready", "status": ready}]
-                }))
-                .unwrap();
-                s.objects.get_mut("shop").unwrap().pods.push(other);
-            });
-            let app = app(&cluster);
-            let (_, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
-            let web = body["services"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|s| s["workload"]["name"] == "web-5d8")
-                .unwrap_or_else(|| panic!("{body}"));
-            assert_eq!(web["effects"], effects, "Ready is {ready}");
-            assert_eq!(body["podScan"], "complete");
-        }
-    }
-
-    async fn drained(cluster: &MemoryCluster, name: &str) -> Value {
-        let (status, body) = send(
-            &app(cluster),
-            "GET",
-            "/api/v1/cluster/nodes/vps-3/drain",
-            None,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let services = body["services"].as_array().unwrap();
-        let found = services.iter().find(|s| s["workload"]["name"] == name);
-        found.unwrap_or_else(|| panic!("{body}")).clone()
-    }
-
-    #[tokio::test]
-    async fn a_node_that_does_not_take_the_pod_is_no_place_to_go() {
-        let tainted = |key: &str, effect: &str| {
-            json!({"spec": {"taints": [{"key": key,
-            "value": "vps-1", "effect": effect}]}})
-        };
-        let not_ready = json!({"status": {"conditions": [{"type": "Ready", "status": "False"}]}});
-        let tolerates = json!([{"key": "dedicated", "operator": "Exists"}]);
-        let (stuck, moves) = (
-            json!([{"type": "noOtherNode"}]),
-            json!([{"type": "interrupted"}]),
-        );
-        for (why, other, tolerations, effects) in [
-            ("open", json!({}), json!([]), &moves),
-            ("not ready", not_ready, tolerates.clone(), &stuck),
-            (
-                "reserved",
-                tainted("dedicated", "NoSchedule"),
-                json!([]),
-                &stuck,
-            ),
-            (
-                "reserved now",
-                tainted("dedicated", "NoExecute"),
-                json!([]),
-                &stuck,
-            ),
-            (
-                "tolerated",
-                tainted("dedicated", "NoSchedule"),
-                tolerates,
-                &moves,
-            ),
-            (
-                "only preferred",
-                tainted("dedicated", "PreferNoSchedule"),
-                json!([]),
-                &moves,
-            ),
-            (
-                "full disk",
-                tainted("node.kubernetes.io/disk-pressure", "NoSchedule"),
-                json!([]),
-                &stuck,
-            ),
-        ] {
-            let cluster = cluster();
-            cluster.update(|s| {
-                let mut node = json!(s.nodes[0]);
-                json_patch::merge(&mut node, &other);
-                s.nodes[0] = serde_json::from_value(node).unwrap();
-                let spec = s.objects.get_mut("shop").unwrap().pods[0].spec.as_mut();
-                spec.unwrap().tolerations = serde_json::from_value(tolerations).unwrap();
-            });
-            assert_eq!(
-                &drained(&cluster, "web-5d8").await["effects"],
-                effects,
-                "{why}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_place_that_could_not_be_checked_is_not_called_free() {
+    async fn a_node_in_maintenance_names_the_pods_the_scheduler_finds_no_node_for() {
         let cluster = cluster();
+        let message = "0/2 nodes are available: 1 node(s) were unschedulable.";
         cluster.update(|s| {
-            s.forbidden_resources.insert("persistentvolumes".to_owned());
-            let web = &mut s.objects.get_mut("shop").unwrap().pods[0];
-            web.spec.as_mut().unwrap().volumes = serde_json::from_value(json!([{"name": "data",
-                "persistentVolumeClaim": {"claimName": "data"}}]))
+            let mut waiting = pod("web-2", Some("ReplicaSet"));
+            waiting.spec.as_mut().unwrap().node_name = None;
+            waiting.status = serde_json::from_value(json!({
+                "phase": "Pending", "conditions": [{"type": "PodScheduled", "status": "False",
+                    "reason": "Unschedulable", "message": message}]
+            }))
             .unwrap();
+            s.objects.get_mut("shop").unwrap().pods.push(waiting);
         });
-        assert_eq!(
-            drained(&cluster, "web-5d8").await["effects"],
-            json!([{"type": "notChecked"}])
-        );
-    }
+        assert_eq!(drain(&cluster).await["waiting"], json!([]));
 
-    #[tokio::test]
-    async fn a_drain_names_the_pods_whose_scratch_files_go() {
-        let cluster = cluster();
-        cluster.update(|s| {
-            let pods = &mut s.objects.get_mut("shop").unwrap().pods;
-            let mut memory = pod("web-memory", Some("ReplicaSet"));
-            memory.spec.as_mut().unwrap().volumes =
-                serde_json::from_value(json!([{"name": "shm", "emptyDir": {"medium": "Memory"}}]))
-                    .unwrap();
-            pods.push(memory);
-            pods[0].spec.as_mut().unwrap().volumes =
-                serde_json::from_value(json!([{"name": "cache", "emptyDir": {}}])).unwrap();
-        });
-        assert_eq!(
-            drained(&cluster, "web-5d8").await["scratchPods"],
-            json!(["web"])
-        );
-        assert_eq!(drained(&cluster, "debug").await["scratchPods"], json!([]));
-    }
-
-    #[tokio::test]
-    async fn a_finished_job_is_not_interrupted() {
-        let cluster = cluster();
-        cluster.update(|s| {
-            let mut done = pod("nightly-1", Some("Job"));
-            done.status.as_mut().unwrap().phase = Some("Succeeded".to_owned());
-            s.objects.get_mut("shop").unwrap().pods.push(done);
-        });
         let app = app(&cluster);
-        let (_, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
-        let services = body["services"].as_array().unwrap();
-        assert!(
-            services.iter().all(|s| s["workload"]["kind"] != "Job"),
-            "{body}"
-        );
+        let planned = plan(&app, "cordon").await;
+        let path = "/api/v1/cluster/nodes/vps-3/maintenance/apply";
+        send(&app, "POST", path, Some(&applied(&planned))).await;
+        let body = drain(&cluster).await;
+        assert_eq!(body["waiting"][0]["pod"], "web-2", "{body}");
+        assert_eq!(body["waiting"][0]["message"], message);
+        assert_eq!(body["waitingPartial"], false);
     }
 
     async fn services(app: &axum::Router, node: &str) -> Value {
@@ -646,6 +529,11 @@ mod tests {
             planned["warnings"],
             json!([{"type": "podsLeft", "pods": 2}]),
             "{planned}"
+        );
+        assert_eq!(
+            left_on_vps3(&app).await,
+            Value::Null,
+            "a list that stopped early does not say what is left on a node"
         );
     }
 

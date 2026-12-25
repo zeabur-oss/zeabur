@@ -1,5 +1,4 @@
-//! Whether another node takes a pod that leaves its node: the one answer behind the preview of a
-//! drain and the plan of a reservation.
+//! Whether another node takes a pod that leaves its node: behind the plan of a reservation.
 //!
 //! A node takes a pod when it is ready and not cordoned, the pod tolerates its taints, and it
 //! matches the pod's node selector and required node affinity and that of the pod's volumes. Free
@@ -93,7 +92,7 @@ pub(in crate::cluster) async fn volumes_of(
     }
 }
 
-fn claims(pod: &Pod) -> impl Iterator<Item = &str> {
+pub(super) fn claims(pod: &Pod) -> impl Iterator<Item = &str> {
     pod.spec
         .iter()
         .flat_map(|s| s.volumes.iter().flatten())

@@ -410,7 +410,6 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
         limits: None,
         movable_pods: None,
         leaving_pods: None,
-        pinned_pods: None,
         usage: None,
         memory: None,
         disk: None,
@@ -586,7 +585,11 @@ pub(crate) async fn node_list(
         Err(error) => (BTreeMap::new(), Some(error)),
     };
 
-    let movable = movable_pods(cluster, &nodes, pods.as_ref(), &mut unreadable).await?;
+    // Without every pod, a node with none left is not known to be empty.
+    let movable = pods
+        .as_ref()
+        .filter(|pods| !pods.truncated)
+        .map(|pods| maintenance::count_pods(&pods.pods));
     let mut sums: BTreeMap<String, (Amount, Amount, u64)> = BTreeMap::new();
     if let Some(pods) = &pods {
         for pod in &pods.pods {
@@ -621,7 +624,6 @@ pub(crate) async fn node_list(
                 let counts = movable.get(&item.name).copied().unwrap_or_default();
                 item.movable_pods = Some(counts.moving);
                 item.leaving_pods = Some(counts.leaving);
-                item.pinned_pods = Some(counts.pinned);
             }
         }
         item.usage = usage.get(&item.name).cloned();
@@ -651,25 +653,6 @@ pub(crate) async fn node_list(
         worst: judged.worst,
         items,
     })
-}
-
-/// Each node's pods as maintenance sees them, when the pods were listed; a refused
-/// PersistentVolume list goes into `unreadable`.
-async fn movable_pods(
-    cluster: &dyn zeabur_kube::Cluster,
-    nodes: &[Node],
-    pods: Option<&zeabur_kube::ClusterPods>,
-    unreadable: &mut Vec<Status>,
-) -> Result<Option<BTreeMap<String, maintenance::NodePods>>, ApiError> {
-    let Some(pods) = pods else {
-        return Ok(None);
-    };
-    optional(
-        maintenance::node_pods(cluster, nodes, &pods.pods).await,
-        list_read("", "persistentvolumes", None),
-        unreadable,
-    )
-    .map_err(|e| ApiError::from(e.into_problem("the cluster's PersistentVolumes")))
 }
 
 /// The cluster's version and what it calls for: end of life from the bundled table, version

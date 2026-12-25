@@ -9084,42 +9084,6 @@ export type Draft = {
 }
 
 /**
- * What a drain does to a service. An open set.
- */
-export type DrainEffect =
-  | {
-      /** The PersistentVolumeClaim. */
-      claim: string
-      type: "localVolume"
-      /** The PersistentVolume. */
-      volume: string
-    }
-  | {
-      type: "noOtherNode"
-    }
-  | {
-      type: "notChecked"
-    }
-  | {
-      type: "unmanaged"
-    }
-  | {
-      type: "interrupted"
-    }
-  | {
-      /** The `PodDisruptionBudget`. */
-      budget: string
-      /** The budget's `status.disruptionsAllowed`; zero when no pod may stop now. */
-      disruptionsAllowed: number
-      /**
-       * No replica on another node is ready. With no disruption allowed either, the drain does
-       * not go on until the service has another replica.
-       */
-      onlyHere: boolean
-      type: "held"
-    }
-
-/**
  * The drain flag that leaves Zeabur's terminal pods out.
  */
 export type DrainPodSelector = string
@@ -9140,29 +9104,22 @@ export type NodeWorkload = {
  * A service with pods that a drain evicts.
  */
 export type DrainedService = {
-  /** What happens to it, worst first. Empty when its replicas on other nodes keep running. */
-  effects: DrainEffect[]
+  /** The `PodDisruptionBudget`s that select its pods and allow no disruption now. */
+  budgets: string[]
+  /**
+   * A pod has an `emptyDir`, whose files go with the pod. `kubectl drain` refuses it without
+   * `--delete-emptydir-data`.
+   */
+  emptyDir: boolean
+  /** Its claims bound to a PersistentVolume that only this node has. */
+  localDisks: string[]
   /** Its pods on the node. */
   pods: string[]
-  /** Those of `pods` with an `emptyDir` on disk, whose files the drain deletes. */
-  scratchPods: string[]
-  /** What the pods run for. */
-  workload: NodeWorkload
-}
-
-/**
- * What draining a node would do to the services on it now.
- */
-export type DrainPreview = {
-  /** Reads the person was refused; what they would show is left out. */
-  errors: Status[]
   /**
-   * How much of the pods on the other nodes were read. Unless `complete`, no service has the
-   * `interrupted` effect, and whether it stops is not known.
+   * What the pods run for. A `Pod` has no controller, so nothing creates it again, and
+   * `kubectl drain` refuses it without `--force`.
    */
-  podScan: PodScan
-  /** Each service a drain would move, the ones it hurts first. */
-  services: DrainedService[]
+  workload: NodeWorkload
 }
 
 /**
@@ -11355,9 +11312,9 @@ export type MaintenanceWarning =
       type: "podsLeft"
     }
   | {
-      type: "localVolumes"
-      /** What they run for. */
-      workloads: NodeWorkload[]
+      /** The claims, as `namespace/name`. */
+      disks: string[]
+      type: "localDisks"
     }
   | {
       type: "serversNotChecked"
@@ -11792,6 +11749,35 @@ export type NewBucketForm = {
 }
 
 /**
+ * A pod the scheduler finds no node for.
+ */
+export type WaitingPod = {
+  /** The message of its `PodScheduled` condition, as the scheduler wrote it. */
+  message: string
+  /** Its name. */
+  pod: string
+  /** What it runs for. */
+  workload: NodeWorkload
+}
+
+/**
+ * What is on a node, and what waits for one.
+ */
+export type NodeDrain = {
+  /** Reads the person was refused; what they would show is left out. */
+  errors: Status[]
+  /** Each service with a pod that a drain evicts, by namespace and name. */
+  services: DrainedService[]
+  /**
+   * While the node is cordoned, the pods of the whole cluster that the scheduler finds no node
+   * for. Empty for a node that takes new pods.
+   */
+  waiting: WaitingPod[]
+  /** Not every pod of the cluster was read, so more may wait than `waiting` has. */
+  waitingPartial: boolean
+}
+
+/**
  * What is wrong with a node, in the order it hurts.
  */
 export type NodeIssueKind = (typeof NodeIssueKind)[keyof typeof NodeIssueKind]
@@ -11953,9 +11939,9 @@ export type NodeView = {
   limits?: ResourceList | null
   memory?: MemorySplit | null
   /**
-   * The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
-   * mirrors, finished pods and those in `pinnedPods`); absent when pods, or the
-   * PersistentVolumes their claims use, cannot be listed.
+   * The pods placed here that `kubectl drain` moves (all but a DaemonSet's, static pods'
+   * mirrors and finished pods); absent when the pods cannot be listed, or not all of them were
+   * read.
    * @minimum 0
    * @nullable
    */
@@ -11966,13 +11952,6 @@ export type NodeView = {
   origin: ObjectReference
   /** The operating system image. */
   osImage: string
-  /**
-   * Pods maintenance leaves here because a volume they use is only on this node, not counted
-   * in `movablePods`; absent when `movablePods` is.
-   * @minimum 0
-   * @nullable
-   */
-  pinnedPods?: number | null
   /** Its kstatus readiness. */
   readiness: ObjectReadiness
   requests?: ResourceList | null
@@ -17487,19 +17466,19 @@ export const checkClusterNodes = async (
   })
 }
 
-export const getPreviewNodeDrainUrl = (node: string) => {
+export const getGetNodeDrainUrl = (node: string) => {
   return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/drain`
 }
 
 /**
- * @summary What draining the node would do to each service on it: which one stops, waits or cannot start
-elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
+ * @summary The services a drain of the node would move, with what is only on this node, and the pods that
+wait for a node while it is cordoned. Reads only; refused reads are in `errors`.
  */
-export const previewNodeDrain = async (
+export const getNodeDrain = async (
   node: string,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<DrainPreview> => {
-  return zeaburFetch<DrainPreview>(getPreviewNodeDrainUrl(node), {
+): Promise<NodeDrain> => {
+  return zeaburFetch<NodeDrain>(getGetNodeDrainUrl(node), {
     ...options,
     method: "GET",
   })

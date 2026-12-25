@@ -217,7 +217,7 @@ macro_rules! handlers {
             cluster::admin_asks::terminal_access,
             cluster::maintenance::plan,
             cluster::maintenance::apply,
-            cluster::maintenance::drain::preview,
+            cluster::maintenance::drain::read,
             cluster::node_manifest::get,
             cluster::node_labels::plan,
             cluster::node_labels::apply,
