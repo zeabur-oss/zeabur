@@ -136,6 +136,14 @@ export const serviceSearch = z.pipe(
   })),
 )
 
+/** The search of a project's data page: Disks when `tab` is absent. */
+export const dataSearch = z.pipe(
+  z.object({ tab: choice(["disks", "backups"]) }),
+  z.transform(({ tab }): { tab?: "backups" } => ({
+    tab: tab === "backups" ? tab : undefined,
+  })),
+)
+
 /** A database's tabs, in their order. */
 export const databaseTabs = ["overview", "logs", "files", "backups", "events", "settings"] as const
 export type DatabaseTab = (typeof databaseTabs)[number]

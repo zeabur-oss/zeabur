@@ -169,13 +169,13 @@ export function useWrites(
       const finish = () => {
         if (done.length === 0) return
         const back = async () => {
-          for (const { from, to } of done.toReversed()) {
-            const there = { path: to, folder: from.folder }
-            await (how === "move" ? move(there, from.path, false) : discard(there))
-          }
+          for (const { from, to } of done.toReversed())
+            await move({ path: to, folder: from.folder }, from.path, false)
         }
         const paths = done.map((d) => d.to)
-        did(t(`files.${how}Done`, what(paths), folder), replaced ? undefined : back)
+        // Taking a copy back would delete it, with what was put in it since.
+        const lossless = how === "move" && !replaced
+        did(t(`files.${how}Done`, what(paths), folder), lossless ? back : undefined)
         onPlaced(
           folder,
           done.map((d) => ({ path: d.to, folder: d.from.folder })),
@@ -309,8 +309,6 @@ export function useWrites(
     make,
     upload,
     remove,
-    /** Taking back an earlier change could delete the new contents. */
-    saved: (path: string) => did(t("files.saved", nameOf(path))),
   }
 }
 

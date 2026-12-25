@@ -733,6 +733,7 @@ impl Database {
         Findings {
             schedules: self.backups.schedules.clone(),
             runs: self.backups.runs.clone(),
+            restores: Vec::new(),
             unread: why
                 .map(|error| Unread {
                     provider: self.provider.clone(),

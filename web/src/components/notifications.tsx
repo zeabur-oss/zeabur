@@ -143,6 +143,9 @@ function useChange(project?: string) {
   })
 }
 
+/** Channels that could not be read are not "no channels". */
+const hasNone = ({ channels, errors }: Data) => channels.length === 0 && errors.length === 0
+
 function Channels({ data, project, title }: { data: Data; project?: string; title?: string }) {
   const t = useT()
   const ask = project ? "project" : "cluster"
@@ -152,39 +155,17 @@ function Channels({ data, project, title }: { data: Data; project?: string; titl
   const testing = useChange(project)
   const close = () => setOpen(undefined)
   const plan = (request: Reviewed, name: string) => setOpen({ as: "plan", request, title: name })
-  const add = () => setOpen({ as: "add" })
-  // Channels that could not be read are not "no channels".
-  const none = data.channels.length === 0 && data.errors.length === 0
+  const add = change.open ? () => setOpen({ as: "add" }) : undefined
+  const none = hasNone(data)
   return (
-    <Shell
-      title={title}
-      action={
-        none ? undefined : (
-          <GateTip gate={change} className="ml-auto">
-            <Button size="xs" variant="ghost" className="ml-auto" onClick={add}>
-              <PlusIcon aria-hidden="true" data-icon="inline-start" />
-              {t("notify.add")}
-            </Button>
-          </GateTip>
-        )
-      }
-    >
+    <Shell title={title} action={!none && add ? <AddChannel onAdd={add} /> : undefined}>
       <RulesNote
         rules={data.rules}
         gate={change}
         onApply={() => plan({ op: "rules" }, t("notify.plan.rules"))}
       />
-      {none ? (
-        <Card variant="list">
-          <GroupRow title={t("notify.none")} sub={t("notify.noneHint")}>
-            <GateTip gate={change}>
-              <Button size="sm" variant="outline" onClick={add}>
-                {t("notify.add")}
-              </Button>
-            </GateTip>
-          </GroupRow>
-        </Card>
-      ) : data.channels.length > 0 ? (
+      {none ? <NoChannel onAdd={add} /> : null}
+      {data.channels.length > 0 ? (
         <Card variant="list">
           {data.channels.map((channel) => (
             <ChannelRow
@@ -207,6 +188,31 @@ function Channels({ data, project, title }: { data: Data; project?: string; titl
       <Unusable errors={data.errors} />
       {open ? <OpenDialog open={open} data={data} project={project} onClose={close} /> : null}
     </Shell>
+  )
+}
+
+function AddChannel({ onAdd }: { onAdd: () => void }) {
+  const t = useT()
+  return (
+    <Button size="xs" variant="ghost" className="ml-auto" onClick={onAdd}>
+      <PlusIcon aria-hidden="true" data-icon="inline-start" />
+      {t("notify.add")}
+    </Button>
+  )
+}
+
+function NoChannel({ onAdd }: { onAdd?: () => void }) {
+  const t = useT()
+  return (
+    <Card variant="list">
+      <GroupRow title={t("notify.none")} sub={t("notify.noneHint")}>
+        {onAdd ? (
+          <Button size="sm" variant="outline" onClick={onAdd}>
+            {t("notify.add")}
+          </Button>
+        ) : null}
+      </GroupRow>
+    </Card>
   )
 }
 
@@ -324,7 +330,7 @@ function ChannelRow({
       sub={<ChannelState channel={channel} offered={offered} />}
       lead={rejected ? <StatusDot health="fail" /> : undefined}
     >
-      {channel.managed ? (
+      {channel.managed && (change.open || test.open) ? (
         <span className="flex shrink-0 items-center gap-1">
           {rejected ? (
             <GateTip gate={change}>

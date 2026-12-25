@@ -728,6 +728,16 @@ export const traceQuery = (project: string, kind: string, name: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** What is known of a failure whose cause is not. */
+export const serviceFailureQuery = (project: string, kind: string, name: string) =>
+  queryOptions({
+    queryKey: ["project", project, "failure", kind, name],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceFailure(project, kind.toLowerCase(), name, { signal }),
+    refetchInterval: POLL,
+    refetchIntervalInBackground: false,
+  })
+
 /** How far the current rollout has come; polled while it moves. */
 export const rolloutQuery = (project: string, kind: string, name: string) =>
   queryOptions({
