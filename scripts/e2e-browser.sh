@@ -9,8 +9,8 @@
 # `zeabur-identityctl invite`, and the members the roles test invites through Zeabur. Users of an
 # older run would keep what the code of their day gave them.
 #
-# On a cluster of `--profile full`, a spec that would skip for want of Zeabur Builder, CloudNativePG
-# or the Percona Operator fails instead. Run inside `nix develop`; uses target/dev-cluster
+# On a cluster of `--profile full`, a spec that would skip for want of Zeabur Builder or
+# a database operator fails instead. Run inside `nix develop`; uses target/dev-cluster
 # (kubeconfig, CA, zeabur-identityctl), never the default kubeconfig.
 set -euo pipefail
 
@@ -72,7 +72,7 @@ wait_for "$first" kubectl -n "$first" rollout status deployment/talker --timeout
 wait_for "$second" kubectl -n "$second" rollout status deployment/talker --timeout=180s
 
 # --- Databases, when an operator and the test S3 run here (e2e/full/databases.spec.ts skips otherwise)
-s3_endpoint="" mongodb=""
+s3_endpoint="" mongodb="" mysql="" mariadb=""
 if has_crd clusters.postgresql.cnpg.io; then
   if kubectl -n s3-test get deployment seaweedfs >/dev/null 2>&1; then
     s3_endpoint=http://s3.s3-test.svc:8333
@@ -81,6 +81,8 @@ if has_crd clusters.postgresql.cnpg.io; then
     exit 1
   fi
   has_crd perconaservermongodbs.psmdb.percona.com && mongodb=1
+  has_crd mysqlclusters.moco.cybozu.com && mysql=1
+  has_crd mariadbs.k8s.mariadb.com && mariadb=1
 fi
 
 # --- The browser ----------------------------------------------------------------------------------
@@ -102,6 +104,7 @@ NODE_EXTRA_CA_CERTS="$tls/ca.crt" \
   ZEABUR_E2E_GIT_ADMIN_LINK="$git_admin_link" ZEABUR_E2E_GIT_PRIVATE_ADMIN_LINK="$git_private_admin_link" \
   ZEABUR_E2E_UPLOAD_ADMIN_LINK="$upload_admin_link" \
   ZEABUR_E2E_S3_ENDPOINT="$s3_endpoint" ZEABUR_E2E_MONGODB="$mongodb" \
+  ZEABUR_E2E_MYSQL="$mysql" ZEABUR_E2E_MARIADB="$mariadb" \
   ZEABUR_E2E_DB_KEEP="${ZEABUR_E2E_DB_KEEP:-}" ZEABUR_E2E_PG_VERSION="${ZEABUR_E2E_PG_VERSION:-}" \
   ZEABUR_E2E_NAMESPACE="$first" ZEABUR_E2E_SECOND_NAMESPACE="$second" ZEABUR_E2E_SERVICE=talker \
   bunx playwright test -c playwright.full.config.ts --reporter=line --output="$out/results" "$@"
