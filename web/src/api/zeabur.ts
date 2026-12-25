@@ -9559,6 +9559,41 @@ export type ListedLogHistoryLine =
     }
 
 /**
+ * CPU and memory.
+ */
+export type Resources = {
+  /**
+   * CPU, in millicores.
+   * @minimum 0
+   */
+  cpuMillicores: number
+  /**
+   * Memory, in bytes.
+   * @minimum 0
+   */
+  memoryBytes: number
+}
+
+/**
+ * What the pods of one namespace use now.
+ */
+export type NamespaceUse = Resources & {
+  /** The namespace. */
+  namespace: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedNamespaceUse =
+  | {
+      items: NamespaceUse[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * The name of the pod a sample is of.
  */
 export type SampleMetadata = {
@@ -9774,6 +9809,30 @@ export type ProjectBuildRun = ZeaburBuilderRun & {
 export type ListedProjectBuildRun =
   | {
       items: ProjectBuildRun[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A host that serves a project.
+ */
+export type ProjectDomain = {
+  /** The host. */
+  host: string
+  /**
+   * Its address: `http` only when an Ingress serves it without TLS. For an `HTTPRoute` the
+   * Gateway's listener decides, so it is `https`.
+   */
+  url: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedProjectDomain =
+  | {
+      items: ProjectDomain[]
     }
   | {
       error: Status
@@ -10032,12 +10091,28 @@ export type ServiceSummary = {
  */
 export type ProjectWorkloads = {
   /**
+   * When a person or a tool last changed one of its services, as its timeline says; when it was
+   * created, if none did later.
+   * @nullable
+   */
+  changedAt?: string | null
+  /**
+   * The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
+   * labels, then the shortest. A wildcard is not listed.
+   */
+  domains: ListedProjectDomain
+  /**
    * What `health` does not count, because it could not be read: a kind of workload, the
    * pods, the builds or the databases.
    */
   errors: Status[]
   /** How many of its services and databases are healthy, rolling out, warning or failing. */
   health: ProjectHealth
+  /**
+   * Nothing in it is meant to run: every service is scaled to zero,
+   * every task suspended and every database paused.
+   */
+  paused?: boolean
   /** Its services with their health: sorted by kind, then name, as in the project document. */
   services: ServiceSummary[]
 }
@@ -13010,6 +13085,20 @@ export type ProjectUsage = {
 }
 
 /**
+ * What each namespace uses now.
+ */
+export type ProjectsUsage = {
+  /** `cluster/project-usage`. */
+  id: string
+  /**
+   * Each namespace with a sample, by name. One missing here has none: unknown, not zero. Not
+   * read: `404` when metrics-server is not installed, a refusal, else that it did not answer.
+   */
+  namespaces: ListedNamespaceUse
+  total?: Resources | null
+}
+
+/**
  * A restart of a pod's container.
  */
 export type PrometheusRestart = {
@@ -15727,6 +15816,25 @@ export const listClusterProblems = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProblemList> => {
   return zeaburFetch<ProblemList>(getListClusterProblemsUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectsUsageUrl = () => {
+  return `/api/v1/cluster/project-usage`
+}
+
+/**
+ * Approximate ("meant only for autoscaling purposes"). A person who may not read every namespace
+ * gets the projects they may read. Always `200`: `namespaces` says why metrics-server was not
+ * read.
+ * @summary What the pods of each namespace use now, and what the nodes have.
+ */
+export const getProjectsUsage = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectsUsage> => {
+  return zeaburFetch<ProjectsUsage>(getGetProjectsUsageUrl(), {
     ...options,
     method: "GET",
   })

@@ -74,6 +74,7 @@ pub mod node_manifest;
 pub mod node_services;
 pub mod node_shells;
 pub mod object_store;
+pub mod project_usage;
 pub mod restore_copy;
 pub mod s3;
 pub mod s3_destinations;
