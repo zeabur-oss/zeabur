@@ -288,3 +288,24 @@ test("a disk of a StatefulSet is changed in place, never added or removed", asyn
   await expect(drawer.getByRole("textbox", { name: "Size" })).toBeVisible()
   await expect(drawer.getByRole("button", { name: /disk$/ })).toHaveCount(0)
 })
+
+test("a deletion lists what was made for the service, not that nothing else uses it", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = (await response.json()) as Schemas.Plan
+    plan.warnings.push({
+      type: "deletesOwned",
+      target: { kind: "Cluster", name: "orders" },
+      objects: [{ kind: "Secret", name: "orders-app" }],
+    })
+    await route.fulfill({ response, json: plan })
+  })
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings")
+  await page.getByRole("button", { name: "Delete service" }).click()
+  const review = page.getByRole("dialog")
+  await expect(review).toContainText("Also deletes what was made for orders: secret orders-app.")
+  await expect(review).toContainText("Zeabur selected the objects it made.")
+  await expect(review).not.toContainText(/nothing else uses|Only this service uses/)
+})

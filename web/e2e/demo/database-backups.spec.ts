@@ -145,7 +145,8 @@ test("a restored database says who still reads the original only once that is kn
   await expect(read).toContainText("Reading mysql: importer")
 
   const none = await open({ json: { items: [], errors: [] } })
-  await expect(none).toContainText("No service reads mysql")
+  await expect(none).toContainText("When you no longer need mysql, delete it")
+  await expect(none).not.toContainText("No service reads")
 
   const refused = await open({ status: 403, json: { title: "Forbidden", status: 403 } })
   await expect(refused).toContainText("Can't tell which services use mysql")

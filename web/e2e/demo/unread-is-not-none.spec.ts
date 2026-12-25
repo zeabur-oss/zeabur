@@ -171,3 +171,16 @@ test("the public addresses are not called missing while they are unread", async 
   )
   await expect(page.getByText("Couldn't find it, so Zeabur can't say")).toHaveCount(0)
 })
+
+test("a component says that the services using it are unread", async ({ page }) => {
+  await fail(page, "cluster/components/cloudnative-pg/users")
+  await page.clock.install()
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "CloudNativePG" }).click()
+  await expect(async () => {
+    await page.clock.runFor(10_000)
+    await expect(page.getByRole("dialog", { name: "CloudNativePG" })).toContainText(
+      "Couldn't read which services use it.",
+    )
+  }).toPass()
+})

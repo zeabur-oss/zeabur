@@ -113,3 +113,20 @@ type Workload = Schemas.WorkloadRef
 export const swapToVolume = (workload: Workload, from: string, to: string): Change[] => [
   { op: "swapClaim", workload, from, to },
 ]
+
+type LastBackup =
+  | { said: "lastBackup" | "lastRun"; at: string }
+  | { said: "noBackup" | "backupUnknown"; at?: undefined }
+
+/** What is known of the last backup of `claim`: a stored one, else a run that succeeded. There is
+ * none only when everything that could show one was read. */
+export function lastBackupOf(data: Schemas.ProjectBackups | undefined, claim: string): LastBackup {
+  const found = data?.coverage.find((c) => c.target.kind === "volume" && c.target.name === claim)
+  if (!data || !found) return { said: "backupUnknown" }
+  if (found.restorableTo) return { said: "lastBackup", at: found.restorableTo }
+  const run = found.points.find((p) => p.outcome === "succeeded" && p.finishedAt)?.finishedAt
+  if (run) return { said: "lastRun", at: run }
+  const complete =
+    found.state !== "unknown" && found.errors.length === 0 && data.errors.length === 0
+  return { said: complete && !found.backedUp ? "noBackup" : "backupUnknown" }
+}

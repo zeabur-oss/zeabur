@@ -87,5 +87,35 @@ test("a cluster backup that couldn't be read is not offered to restore the proje
   await page.getByRole("main").getByRole("button", { name: "Delete", exact: true }).click()
   const review = page.getByRole("dialog")
   await expect(review).toContainText("Can't tell whether it has this project")
-  await expect(review).not.toContainText("Can be restored")
+  await expect(review).not.toContainText("cluster backup of this project")
+})
+
+test("the review names the last cluster backup of the project and says which volume is unread", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/lab/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = (await response.json()) as Schemas.Plan
+    for (const warning of plan.warnings)
+      if (warning.type === "deletesProject")
+        Object.assign(warning, {
+          backups: [{ kind: "project", name: "lab", fate: "unknown" }],
+          volumes: [{ claim: "data", volume: "pv-1" }],
+        })
+    await route.fulfill({ response, json: plan })
+  })
+  await page.route("**/api/v1/projects/lab/backups", async (route) => {
+    const response = await route.fetch()
+    const read = (await response.json()) as Schemas.ProjectBackups
+    const coverage = read.coverage.map((c) =>
+      c.target.kind === "namespace" ? { ...c, restorableTo: "2026-10-26T02:00:00Z" } : c,
+    )
+    await route.fulfill({ response, json: { ...read, coverage } })
+  })
+  await page.goto("/projects/lab/settings")
+  await page.getByRole("main").getByRole("button", { name: "Delete", exact: true }).click()
+  const review = page.getByRole("dialog")
+  await expect(review).toContainText(/Last cluster backup of this project ended \w+/)
+  await expect(review).not.toContainText(/can (only )?be restored/i)
+  await expect(review).toContainText("Couldn't read the volume behind data")
 })

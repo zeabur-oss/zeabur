@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  lastBackupOf,
   swapToVolume,
   backupUser,
   newVolumeTarget,
@@ -9,6 +10,7 @@ import {
   volumeBackupForm,
   volumeTargetProblems,
 } from "@/model/volume-backups"
+import type { Schemas } from "@/api/client"
 import { backupSchedule } from "@/test/fixtures"
 
 const target = {
@@ -92,5 +94,55 @@ describe("restoring a volume from a backup point", () => {
         },
       ],
     )
+  })
+})
+
+describe("the last backup a deletion speaks of", () => {
+  const run = (outcome: Schemas.BackupRun["outcome"]): Schemas.BackupRun => ({
+    name: "b",
+    provider: "k8up",
+    outcome,
+    finishedAt: "2026-10-26T02:00:00Z",
+    targets: [],
+  })
+  const refused: Schemas.Status = { code: 403, message: "", reason: "Forbidden" }
+  const last = (own: Partial<Schemas.BackupCoverage>, errors: Schemas.Status[] = []) =>
+    lastBackupOf(
+      {
+        coverage: [
+          {
+            target: { kind: "volume", name: "data" },
+            state: "unscheduled",
+            scheduledBy: [],
+            points: [],
+            backedUp: false,
+            errors: [],
+            ...own,
+          },
+        ],
+        unscheduled: [],
+        schedules: [],
+        providers: [],
+        keysFrom: {},
+        errors,
+      },
+      "data",
+    )
+
+  test("is a stored one, else the last run that succeeded", () => {
+    const at = "2026-10-26T02:00:00Z"
+    expect(last({ restorableTo: at })).toEqual({ said: "lastBackup", at })
+    expect(last({ points: [run("failed"), run("succeeded")] })).toEqual({ said: "lastRun", at })
+  })
+
+  test("is none only when every read that could show one was complete", () => {
+    expect(last({})).toEqual({ said: "noBackup" })
+    for (const unknown of [
+      last({}, [refused]),
+      last({ state: "unknown" }),
+      last({ backedUp: true, points: [run("partiallyFailed")] }),
+      lastBackupOf(undefined, "data"),
+    ])
+      expect(unknown).toEqual({ said: "backupUnknown" })
   })
 })
