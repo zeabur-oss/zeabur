@@ -2849,6 +2849,133 @@ mod tests {
         (installation, step)
     }
 
+    const METRICS_DISK: &str = "vmsingle.spec.storage.resources.requests.storage";
+
+    /// A cluster with the operator's `kind` of store at `size`, on a volume of `held`.
+    fn with_store(kind: &str, size: &str, held: &str, expands: bool) -> (MemoryCluster, Router) {
+        let (resource, name) = match kind {
+            "VMSingle" => ("vmsingles", "vm-victoria-metrics-k8s-stack"),
+            _ => ("vlsingles", "victoria-logs"),
+        };
+        let version = if kind == "VMSingle" { "v1beta1" } else { "v1" };
+        let cluster = cluster();
+        has_crd(
+            &cluster,
+            &format!("{resource}.operator.victoriametrics.com"),
+        );
+        cluster.update(|s| {
+            s.served.push(ServedResource {
+                version: version.to_owned(),
+                ..served("operator.victoriametrics.com", resource, kind, true)
+            });
+            s.served.push(served(
+                "storage.k8s.io",
+                "storageclasses",
+                "StorageClass",
+                false,
+            ));
+        });
+        let disk = |size: &str| json!({"resources": {"requests": {"storage": size}}});
+        let mut claim = disk(held);
+        claim["storageClassName"] = json!("disks");
+        for object in [
+            json!({
+                "apiVersion": format!("operator.victoriametrics.com/{version}"), "kind": kind,
+                "metadata": {
+                    "name": name, "namespace": "observability",
+                    "labels": {(MANAGED_BY): MANAGED_BY_ZEABUR, (COMPONENT): "victoria-logs"},
+                },
+                "spec": {"storage": disk(size)},
+            }),
+            json!({
+                "apiVersion": "v1", "kind": "PersistentVolumeClaim",
+                "metadata": {
+                    "name": format!("{}-{name}", kind.to_lowercase()),
+                    "namespace": "observability",
+                },
+                "spec": claim,
+            }),
+            json!({
+                "apiVersion": "storage.k8s.io/v1", "kind": "StorageClass",
+                "metadata": {"name": "disks"},
+                "provisioner": "example.com/disks", "allowVolumeExpansion": expands,
+            }),
+        ] {
+            put(&cluster, object);
+        }
+        let app = app(&cluster, false);
+        (cluster, app)
+    }
+
+    /// The refusals of the plan that sets the disk of VictoriaMetrics to `size`.
+    async fn metrics_disk(app: &Router, size: &str) -> Value {
+        let values = json!({"victoria-metrics": {"releases": {"k8s-stack": {"vmsingle": {
+            "spec": {"storage": {"resources": {"requests": {"storage": size}}}}}}}}});
+        let request = json!({"action": "install", "values": values});
+        let (status, plan) = component(app, "victoria-metrics", "plan", "", request).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        release_of(&plan, "k8s-stack")["problems"].clone()
+    }
+
+    #[tokio::test]
+    async fn a_store_keeps_its_disk_or_gets_a_larger_one_where_the_class_expands() {
+        let (_, app) = with_store("VMSingle", "5Gi", "5Gi", true);
+        assert_eq!(metrics_disk(&app, "5Gi").await, json!([]));
+        assert_eq!(metrics_disk(&app, "5120Mi").await, json!([]));
+        assert_eq!(metrics_disk(&app, "10Gi").await, json!([]));
+        let (_, app) = with_store("VMSingle", "5Gi", "5Gi", false);
+        assert_eq!(metrics_disk(&app, "5Gi").await, json!([]));
+        // The person made the claim larger by hand, and this plan keeps the store's size.
+        let (_, app) = with_store("VMSingle", "5Gi", "20Gi", true);
+        assert_eq!(metrics_disk(&app, "5Gi").await, json!([]));
+        assert_eq!(metrics_disk(&app, "20Gi").await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_disk_size_that_the_operator_refuses_is_a_problem_of_its_setting() {
+        let (_, app) = with_store("VMSingle", "10Gi", "10Gi", true);
+        let refused = metrics_disk(&app, "5Gi").await;
+        assert_eq!(refused[0]["at"], METRICS_DISK, "{refused}");
+        assert_eq!(
+            refused[0]["summary"],
+            json!({"key": "problem.summary.diskShrinks", "params": {"size": "10Gi"}})
+        );
+
+        let (_, app) = with_store("VMSingle", "5Gi", "5Gi", false);
+        let refused = metrics_disk(&app, "10Gi").await;
+        assert_eq!(refused[0]["at"], METRICS_DISK, "{refused}");
+        assert_eq!(
+            refused[0]["summary"],
+            json!({
+                "key": "problem.summary.diskFixed",
+                "params": {"size": "5Gi", "storageClass": "disks"},
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_step_with_a_refused_disk_size_is_not_written() {
+        // The catalog's log store has a disk of 10Gi.
+        let (cluster, app) = with_store("VLSingle", "5Gi", "5Gi", false);
+        let (status, plan) = call_for(&app, "victoria-logs", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let problems = &release_of(&plan, "logs")["problems"];
+        assert_eq!(problems[0]["at"], "storage", "{plan}");
+        assert!(plan.get("next").is_none(), "{plan}");
+
+        let step = json!({
+            "action": "install", "catalogVersion": catalog_version(), "step": plan["steps"][0],
+        });
+        let path = "/api/v1/cluster/components/victoria-logs/apply";
+        let (status, refused) = send(&app, "POST", path, Some(&step)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(
+            refused["summary"]["key"], "problem.summary.diskFixed",
+            "{refused}"
+        );
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
     #[tokio::test]
     async fn an_inline_release_keeps_its_inputs_in_an_annotation() {
         let cluster = cluster();
