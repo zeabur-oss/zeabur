@@ -57,6 +57,7 @@ export const zhCN: Messages = {
   "shell.signOut": "退出登录",
   "shell.theme": "主题",
   "shell.switchProject": "切换项目",
+  "shell.projectsUnread": "无法读取项目。",
   "column.label": "服务",
   "column.other": "其他对象",
   "column.advanced": "高级",
