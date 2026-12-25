@@ -4404,10 +4404,14 @@ export const zhTW: Messages = {
     `新資料庫的資料停在 ${local}，也就是 UTC ${utc}，之後寫入的不會包含。`,
   "db.restore.plan": (from, name) => `把 ${from} 還原成 ${name}`,
   "db.restore.again": (name) => `再次把備份還原到 ${name}`,
+  "db.restore.againAction": "再次還原",
+  "db.restore.againFrom": (name, at) =>
+    `把${at ? `${latinStart(at)}${at}${latinEnd(at)}的備份` : "同一份備份"}再次還原到 ${name}。`,
   "db.restore.againReplaces": (name) =>
     `備份會取代裡面已有的集合，還原失敗後寫入 ${name} 的資料可能會遺失。`,
   "db.restore.copiedSecret": (from, into) =>
     `備份裡的密碼和 ${from} 相同，所以新資料庫會有自己的機密變數 ${into}，內容和原本的一樣。之後刪除原本的資料庫也不受影響。`,
+  "db.restored.incomplete": "這個資料庫可能是空的，或資料不完整，請先不要把服務指向這裡。",
   "db.restored.check": (name) => `確認你的應用程式使用 ${name} 時運作正常。`,
   "db.restored.remove": (name) => `不再需要 ${name} 時，把它刪除。`,
   "db.restored.open": (name) => `開啟 ${name}`,

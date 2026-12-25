@@ -211,20 +211,34 @@ function OpenDatabase({ project, copy }: CopyProps) {
 }
 
 /** Restores the same backup into `copy` again, when only its restore failed. */
-function TryAgain({ project, copy }: { project: string; copy: Database }) {
-  const t = useT()
+function TryAgain({
+  project,
+  copy,
+  primary,
+}: {
+  project: string
+  copy: Database
+  primary?: boolean
+}) {
+  const { t, locale } = useI18n()
   const planner = useDraftPlanner(project)
   const gate = useGate(project, "changeDatabases")
-  const plan = () =>
+  const plan = () => {
+    const at = copy.restored?.takenAt
+    const says = [
+      t("db.restore.againFrom", copy.name, at ? formatDayTime(at, locale) : undefined),
+      t("db.restore.againReplaces", copy.name),
+    ]
     planner.ask(zeabur.planDatabaseRestoreAgain(project, copy.engine, copy.name), {
       title: t("db.restore.again", copy.name),
-      notes: [t("db.restore.againReplaces", copy.name)],
+      summary: { lines: [says.join(t("common.gap"))], action: t("db.restore.againAction") },
     })
+  }
   return (
     <>
       {copy.restored?.failure ? (
         <GateTip gate={gate}>
-          <Button size="sm" onClick={plan}>
+          <Button variant={primary ? "default" : "secondary"} size="sm" onClick={plan}>
             {t("common.retry")}
           </Button>
         </GateTip>
@@ -362,9 +376,20 @@ export function Restored({ project, database }: { project: string; database: Dat
         <ArrowCounterClockwiseIcon aria-hidden="true" />
         <AlertTitle>{t("restore.db.failed", database.name)}</AlertTitle>
         <AlertDescription>
+          <p>
+            {t("db.restored.incomplete")}
+            {source ? (
+              <>
+                {" "}
+                <Link {...databaseLink(project, source)} className="underline">
+                  {t("db.restored.open", from)}
+                </Link>
+              </>
+            ) : null}
+          </p>
           {failure.message ? <p className="wrap-anywhere">{failure.message}</p> : null}
           <div className="mt-1.5">
-            <TryAgain project={project} copy={database} />
+            <TryAgain project={project} copy={database} primary />
           </div>
         </AlertDescription>
       </Alert>

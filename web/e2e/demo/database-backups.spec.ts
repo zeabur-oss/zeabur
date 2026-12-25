@@ -188,6 +188,8 @@ test("a failed MongoDB restore says why and is tried again from either database"
 
   await page.goto("/projects/lab/databases/mongodb/mongo-restored-1022")
   const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
+  await expect(note).toContainText("may be empty or incomplete")
+  await expect(note.getByRole("link", { name: "Open mongo" })).toBeVisible()
   await expect(note).toContainText("wait for resync to start")
   await expect(note).not.toContainText("delete it")
   await expect(note.getByRole("button", { name: "Try again" })).toBeEnabled()
@@ -200,9 +202,10 @@ test("a failed MongoDB restore says why and is tried again from either database"
     name: "Restore the backup into mongo-restored-1022 again",
   })
   await expect(plan).toContainText("may be lost")
-  await expect(plan).toContainText("mongo-restored-1022-restore-2")
+  await expect(plan).toContainText("The backup from Oct 22")
+  await expect(plan).not.toContainText("PerconaServerMongoDBRestore")
   restored = { from: "mongo", stage: "restoring" }
-  await plan.getByRole("button", { name: "Create" }).click()
+  await plan.getByRole("button", { name: "Restore again" }).click()
   await expect(row).toContainText("Creating mongo-restored-1022")
   await expect(row.getByRole("button", { name: "Try again" })).toHaveCount(0)
 })
