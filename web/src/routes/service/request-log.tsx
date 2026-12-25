@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 
 import { toProblem, type Schemas } from "@/api/client"
-import { capabilitiesQuery, requestLogQuery } from "@/api/queries"
+import { capabilitiesQuery, refresh, requestLogQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { useOpenComponent } from "@/components/component-installs"
 import { Problem } from "@/components/problem"
@@ -43,6 +43,9 @@ import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 type Change = (change: RequestSearch) => void
 
+/** `time` holds the first list's time, so newer requests do not push out the earlier ones. */
+type Asked = { filters: string; limit: number; time?: { from: string; to: string } }
+
 export function RequestLog({
   project,
   service,
@@ -59,12 +62,24 @@ export function RequestLog({
   const t = useT()
   // More requests are asked for one list; another filter or time starts over.
   const filters = JSON.stringify(listParams(search, 0))
-  const [asked, setAsked] = useState({ filters, limit: PAGE })
-  const limit = asked.filters === filters ? asked.limit : PAGE
+  const [asked, setAsked] = useState<Asked>({ filters, limit: PAGE })
+  const { limit, time } = asked.filters === filters ? asked : { limit: PAGE }
+  const queryOf = (chosen: RequestSearch) =>
+    requestLogQuery(project, service.kind, service.name, listParams(chosen, limit))
   const log = useQuery({
-    ...requestLogQuery(project, service.kind, service.name, listParams(search, limit)),
+    ...queryOf({ ...search, ...time }),
     placeholderData: keepPreviousData,
   })
+  const more = ({ start, end }: Schemas.ServiceRequestLog) =>
+    setAsked({
+      filters,
+      limit: Math.min(limit + PAGE, MOST),
+      time: { from: start, to: end },
+    })
+  const newest = () => {
+    setAsked({ filters, limit })
+    void refresh(queryOf(search), true)
+  }
   const error = log.isError ? undefined : unreadError(log.data?.requests)
   const unread = log.isError || error !== undefined
   return (
@@ -90,7 +105,7 @@ export function RequestLog({
               search={search}
               onSearch={onSearch}
               stale={log.isPlaceholderData}
-              onMore={() => setAsked({ filters, limit: Math.min(limit + PAGE, MOST) })}
+              onMore={more}
             />
           ) : (
             <div className="flex flex-1 p-3">
@@ -102,7 +117,7 @@ export function RequestLog({
               variant="ghost"
               size="xs"
               className="ml-auto"
-              onClick={() => void log.refetch()}
+              onClick={newest}
               disabled={log.isFetching}
             >
               <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
@@ -295,7 +310,7 @@ function Listed({
   onSearch: Change
   /** Of the filters chosen before, while the new ones are read. */
   stale: boolean
-  onMore: () => void
+  onMore: (log: Schemas.ServiceRequestLog) => void
 }) {
   const t = useT()
   const requests = listItems(log.requests) ?? []
@@ -323,7 +338,7 @@ function Listed({
       {log.truncated ? (
         <div className="flex justify-center border-t border-main p-3 text-sm text-secondary">
           {log.limit < MOST ? (
-            <Button variant="outline" size="sm" onClick={onMore} disabled={stale}>
+            <Button variant="outline" size="sm" onClick={() => onMore(log)} disabled={stale}>
               {t("requests.earlier")}
             </Button>
           ) : (

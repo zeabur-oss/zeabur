@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test"
+import type { Page, Response } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
@@ -10,12 +10,19 @@ const rows = (page: Page) => list(page).getByRole("listitem")
 const frame = (page: Page) => page.getByRole("tabpanel", { name: "Logs" })
 const failed = (page: Page) => frame(page).getByRole("button", { name: "5xx" })
 
-async function answer(page: Page, change: Partial<Schemas.ServiceRequestLog>) {
-  await page.route("**/services/deployment/web/logs/requests*", async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as Schemas.ServiceRequestLog
-    await route.fulfill({ response, json: { ...body, ...change } })
-  })
+async function answer(page: Page, change: Pick<Schemas.ServiceRequestLog, "requests" | "counts">) {
+  const body: Schemas.ServiceRequestLog = {
+    id: "projects/shop/services/deployment/web/logs/requests",
+    source: { service: "observability/victoria-logs:9428", via: "service-proxy" },
+    start: "2026-10-26T08:00:00Z",
+    end: "2026-10-26T09:00:00Z",
+    limit: 100,
+    truncated: false,
+    ...change,
+  }
+  await page.route("**/services/deployment/web/logs/requests*", (route) =>
+    route.fulfill({ json: body }),
+  )
 }
 
 test("failed requests lead to the logs written during one, and back", async ({ page }) => {
@@ -87,10 +94,22 @@ test("a method and part of a path are typed in one field", async ({ page }) => {
   await expect(rows(page).first()).toBeVisible()
 })
 
-test("earlier requests are added below", async ({ page }) => {
+test("earlier requests are added below, up to the same time until a refresh", async ({ page }) => {
+  const isList = (response: Response) => response.url().includes("/logs/requests?")
+  const read = page.waitForResponse(isList)
   await page.goto(`${web}?tab=logs&source=requests`)
+  const { start, end } = await (await read).json()
   await expect(frame(page)).toContainText("Latest 100 requests")
+
+  const more = page.waitForResponse(isList)
   await page.getByRole("button", { name: "Load earlier requests" }).click()
+  await expect(frame(page)).toContainText("Latest 200 requests")
+  const asked = new URL((await more).url()).searchParams
+  expect([asked.get("from"), asked.get("to")]).toEqual([start, end])
+
+  const again = page.waitForResponse(isList)
+  await frame(page).getByRole("button", { name: "Refresh" }).click()
+  expect(new URL((await again).url()).searchParams.get("range")).toBe("1h")
   await expect(frame(page)).toContainText("Latest 200 requests")
 })
 
@@ -112,7 +131,7 @@ test("what keeps the list empty is said, with what to do", async ({ page }) => {
   await expect(frame(page)).toContainText("The log store did not respond.")
   await expect(frame(page)).toContainText("connection refused")
 
-  await answer(page, { requests: { items: [] }, truncated: false })
+  await answer(page, { requests: { items: [] } })
   await page.reload()
   await expect(frame(page)).toContainText("Requests are not recorded on this cluster")
 })
