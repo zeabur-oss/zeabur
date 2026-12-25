@@ -1225,6 +1225,36 @@ export const en = {
   "overview.seeDeployments": "See deployments",
   "verdict.trouble.unreachable": (domain: string) => `${domain} can't be reached`,
   "verdict.reach.seeDetails": "See details",
+  "uptime.title": (host: string) => `Uptime of ${host}`,
+  "uptime.lead":
+    "The cluster opens this domain every minute. A 2xx response, after redirects, counts as an answer.",
+  "uptime.off":
+    "This domain isn't checked. A domain that asks for a password always fails the check.",
+  "uptime.missing": "Checking a domain needs one more component in the cluster.",
+  "uptime.notRunning": "Prometheus Blackbox Exporter isn't running, so no domain is checked.",
+  "uptime.refused": (why: string) => `VictoriaMetrics did not accept this check: ${why}`,
+  "uptime.now": "Now",
+  "uptime.state.up": "Answers",
+  "uptime.state.down": "Doesn't answer",
+  "uptime.state.waiting": "Waiting for the first check",
+  "uptime.state.unknown": "No recent check",
+  "uptime.state.off": "Not checked",
+  "uptime.duration": "Response time",
+  "uptime.week": "Last 7 days",
+  "uptime.answered": (share: string) => `Answered ${share} of checks`,
+  "uptime.lastFailure": "Last failure",
+  "uptime.noFailure": "None in the last 7 days",
+  "uptime.day": "Last 24 hours",
+  "uptime.failedSteps": (failed: number, all: number) =>
+    failed === 0 ? "No failed check" : `A check failed in ${failed} of ${all} half hours`,
+  "uptime.alerts":
+    "After 2 minutes without an answer, the project's notification channels that receive “Domain down” get a message.",
+  "uptime.others": (list: string) =>
+    `This check also covers ${list}. Edit its YAML to stop checking only this domain.`,
+  "uptime.turnOn": "Turn on",
+  "uptime.on": "Uptime checked",
+  "uptime.failing": "Uptime check failing",
+  "uptime.turnOff": "Turn off",
   "domain.valid": "Valid configuration",
   "domain.pending": "Issuing certificate",
   "domain.elsewhere": "Points elsewhere",
@@ -1288,6 +1318,7 @@ export const en = {
   "net.checkConnection": "Check connection",
   "net.actionsFor": (host: string) => `Actions for ${host}`,
   "net.menu.edit": "Edit domain",
+  "net.menu.uptime": "Uptime check",
   "net.menu.certificate": "HTTPS certificate",
   "net.menu.redirect": "Redirect",
   "net.menu.pages": "Maintenance and error pages",
@@ -1779,6 +1810,8 @@ export const en = {
   "component.down.system-upgrade-controller": "Kubernetes upgrades don't start.",
   "component.down.external-secrets": "Secrets stay as they are and aren't synced.",
   "component.down.database": "Databases keep running, but can't be created, changed or backed up.",
+  "component.down.tailscale-operator": "Services can't be reached through Tailscale.",
+  "component.down.victoria-metrics": "Usage history stops, and no notifications are sent.",
   "components.group.network": "Network",
   "components.group.observability": "Watch your services",
   "components.group.deploy": "Deployments",
@@ -1828,14 +1861,8 @@ export const en = {
   "components.majorUpdate": "Major version",
   "components.updateTo": (version: string) => `Update to ${version}`,
   "components.applyChanges": "Apply changes",
-  "components.manage": "Manage",
-  "components.unstarted": (steps: string) =>
-    `${steps} has not started. Select Continue to install it.`,
-  "components.outdatedNote":
-    "This Zeabur version changed what it adds to this component. Apply changes writes it.",
   "components.installing": "Installing…",
   "components.removing": "Removing…",
-  "components.hide": "Hide",
   "components.progress": (step: number, steps: number) => `Step ${step} of ${steps}`,
   "components.installingCount": (n: number) => `Installing ${n} component${n === 1 ? "" : "s"}`,
   "components.workingCount": (n: number) => `Working on ${n} component${n === 1 ? "" : "s"}`,
@@ -1844,12 +1871,9 @@ export const en = {
   "components.stopped": "Stopped",
   "components.installDone": "Installed",
   "components.installStopped": "Stopped. Open it to see why.",
-  "components.installed": "Installed, and every health check passes.",
   "components.removed": "Removed.",
   "components.untested": (name: string) =>
     `Zeabur Catalog has not tested ${name} on a cluster like this one.`,
-  "components.privileged": (name: string, level: string) =>
-    `${name} runs pods that need the ${level} Pod Security level.`,
   "components.someNodes": (name: string, others: string, selected: boolean) =>
     selected
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
@@ -1859,17 +1883,20 @@ export const en = {
   "components.restartStops": "one member, so it stops for a short time",
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
-  "components.conflicts":
-    "Other tools changed these fields. Zeabur writes this object only after you take the fields over, which replaces their values with Zeabur's.",
-  "components.takingOver": "Zeabur takes these fields over and writes its values.",
-  "components.conflictOwner": (manager: string) => `set by ${manager}`,
-  "components.conflictNow": "Current value",
-  "components.conflictZeabur": "Zeabur's value",
+  "components.conflicts": (n: number) =>
+    `${plural(n, "setting", "settings")} changed with another tool`,
+  "components.conflictOwner": (manager: string, object: string) =>
+    `Changed by ${manager}, in ${object}`,
+  "components.conflictOptional":
+    "An update changes them to Zeabur's settings. It keeps working without the update.",
+  "components.conflictNow": "Now",
+  "components.conflictZeabur": "After",
   "components.conflictController": (managers: string) =>
-    `${managers} writes these fields back when it syncs, so Zeabur's values won't stay. Change them in the repository it syncs from, or install the component with Flux or Argo CD as described below.`,
-  "components.takeOver": "Take over fields",
+    `${managers} will change these values back`,
+  "components.takeOver": "Use Zeabur's settings",
   "components.steps": "Steps",
-  "components.rewrite": (name: string) => `Keeps running, without the settings ${name} added.`,
+  "components.rewrite": (kept: string, name: string) =>
+    `${kept} keeps running. Only the settings ${name} added are removed.`,
   "components.op.apply": "Update",
   "components.op.delete": "Delete",
   "components.checks": "Health checks",
@@ -1891,7 +1918,6 @@ export const en = {
   "components.chart.anchor": "troubleshoot-an-installation",
   "components.chart.help": "Troubleshoot the installation",
   "components.chart.deployed": "Deployed",
-  "components.chart.incomplete": "Incomplete",
   "components.chart.job": "Install job",
   "components.chart.release": "Helm release",
   "components.chart.revision": (revision: number) => `revision ${revision}`,
@@ -1907,13 +1933,6 @@ export const en = {
     "Installed components and services aren't affected. You can install or update components once the connection is back.",
   "components.catalogInMemory": (error: string) =>
     `kept in memory only, so a restart downloads it again: ${error}`,
-  "components.packaged": (by: string, chart: string) =>
-    `A built-in ${by} component. To change its settings, create a HelmChartConfig named ${chart}.`,
-  "components.packagedHow": "Example",
-  "components.valuesWhere":
-    "To change its values, use Manage or the spec.values of its HelmChartConfig. Zeabur writes its HelmChart again.",
-  "components.valuesHow": "How",
-  "components.valuesAnchor": "change-a-components-values",
   "components.memoryIdle": (idle: string) => `Uses about ${idle} of memory when idle.`,
   "components.memoryBuild": (total: string, idle: string) =>
     `Uses about ${total} of memory with one build running, ${idle} when idle.`,
@@ -1922,32 +1941,20 @@ export const en = {
   "components.memoryWork": (total: string, idle: string) =>
     `Uses about ${total} of memory while it works, ${idle} when idle.`,
   "components.packagedAnchor": "change-settings-of-built-in-components",
-  "components.values": "Values",
   "components.required": "Required",
   "components.needsValue": "Fill this in.",
   "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
   "components.generatedSecret": "Leave it empty and Zeabur makes a random value.",
-  "components.defaultsWork":
-    "The defaults are enough to install. You can change these settings later.",
-  "components.fillRequired": "Fill in the required fields first.",
-  "components.advanced": "Advanced",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
   "components.notSet": "Default",
   "components.onePerLine": "One per line.",
   "components.badItem": (item: string) => `“${item}” is not in the right format.`,
-  "components.next": "Next",
-  "components.check": "Review changes",
-  "components.changeValues": "Change values",
   "components.noNamespaces": "No namespaces to choose from.",
   "components.releaseHint":
     "Override other values of the Helm chart in YAML. They are kept in the cluster's HelmChartConfig, where kubectl can change them too.",
   "components.inputsHint": (names: string) =>
     `Values of the inputs ${names}, in YAML, such as storageClass: fast. Zeabur patches the release's objects with them and keeps them in an annotation on those objects.`,
-  "components.value.set": "Set",
-  "components.value.kept": "Kept from the last install",
-  "components.value.generated": "Random, made by Zeabur",
-  "components.value.empty": "Not set",
   "components.unsupported.contributesWithoutChart":
     "Zeabur can't install this because it changes other components' settings but has no Helm chart of its own.",
   "components.unsupported.newerRelease":
@@ -1955,6 +1962,111 @@ export const en = {
   "components.unsupported.unreadable":
     "This version of Zeabur can't read this component in Zeabur Catalog. Update Zeabur first.",
   "components.howToInstall": "How to install",
+  "components.for.d": (n: number) => plural(n, "day", "days"),
+  "components.for.w": (n: number) => plural(n, "week", "weeks"),
+  "components.for.y": (n: number) => plural(n, "year", "years"),
+  "components.view": "View",
+  "crowdsec.works": "Attackers are blocked",
+  "crowdsec.works.why": (n: string) => `CrowdSec has checked ${n} visits since it last started.`,
+  "crowdsec.noVisits": "No visits to check yet",
+  "crowdsec.noVisits.why": "CrowdSec starts checking when someone opens one of your sites.",
+  "crowdsec.notAsked": "Blocking has not started yet",
+  "crowdsec.notAsked.why":
+    "Traefik gets the list of blocked addresses within a minute of starting.",
+  "crowdsec.recording": "Attackers are recorded, not blocked",
+  "crowdsec.recording.why": "Turn on Block attackers in the settings below to turn them away.",
+  "crowdsec.notReading": "New attacks may go unnoticed",
+  "crowdsec.notReading.why":
+    "CrowdSec's agent isn't running on every server that has Traefik, so the visits there go unchecked.",
+  "crowdsec.notBlocking": "Newly blocked addresses still get in",
+  "crowdsec.notBlocking.why": "Traefik isn't set up to ask CrowdSec whom to block.",
+  "crowdsec.notBlocking.since": (ago: string) =>
+    `Traefik last asked CrowdSec whom to block ${ago}. It should ask every minute.`,
+  "crowdsec.noDecisions": "New attackers aren't blocked",
+  "crowdsec.noDecisions.why": "The part of CrowdSec that decides whom to block isn't running.",
+  "crowdsec.unread": "Couldn't check whether CrowdSec works",
+  "crowdsec.unread.why": "CrowdSec didn't answer how many visits it has read.",
+  "crowdsec.blocked": "Blocked now",
+  "crowdsec.none": "No address is blocked right now.",
+  "crowdsec.noMatch": "No blocked address matches.",
+  "crowdsec.search": "Search addresses or reasons",
+  "crowdsec.more": "Only the newest are listed.",
+  "crowdsec.until": (time: string) => `Unblocked ${time}`,
+  "crowdsec.unblock": "Unblock",
+  "crowdsec.allowTitle": (address: string) => `Unblock ${address}`,
+  "crowdsec.allowWhy":
+    "It gets through within a minute, and CrowdSec won't block it for the time you choose.",
+  "crowdsec.allowFor": "Don't block it for",
+  "crowdsec.for.always": "Always",
+  "crowdsec.for.1": "1 day",
+  "crowdsec.for.30": "30 days",
+  "crowdsec.comment": "Note",
+  "crowdsec.commentHint": "Optional. For example, whose address it is.",
+  "crowdsec.allowed": (address: string) => `${address} gets through within a minute`,
+  "crowdsec.attacks": "Latest attacks",
+  "crowdsec.reasonNamed": (words: string, name: string) => `${words} (${name})`,
+  "crowdsec.reason.exploit": "Tried a known vulnerability",
+  "crowdsec.reason.passwords": "Tried many passwords",
+  "crowdsec.reason.attack": "Sent an attack in a request",
+  "crowdsec.reason.probing": "Scanned for pages that don't exist",
+  "crowdsec.reason.tool": "Used a known attack tool",
+  "crowdsec.reason.flood": "Sent too many requests",
+  "components.users": "Used by",
+  "components.usersUnread": "Couldn't read which services use it.",
+  "components.usersUnknown": "Zeabur can't tell which services use it.",
+  "components.usedBy.services": (n: number) =>
+    `${plural(n, "service", "services")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.databases": (n: number) =>
+    `${plural(n, "database", "databases")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.disks": (n: number) =>
+    `${plural(n, "disk", "disks")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.stores": (n: number) =>
+    `${plural(n, "object store", "object stores")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.objects": (n: number) =>
+    `${plural(n, "setting", "settings")} ${n === 1 ? "uses" : "use"} it`,
+  "components.detail.willAlso": "Also installs",
+  "components.bundled": (by: string) => `Installed and updated by ${by}`,
+  "components.bundledNext": (chart?: string) =>
+    chart
+      ? `It updates with Kubernetes. To change its settings, create a HelmChartConfig named ${chart}.`
+      : "It updates with Kubernetes.",
+  "components.byHelm": (by: string) => `Installed with ${by}`,
+  "components.notOurs": "Not installed by Zeabur",
+  "components.helmNext": "Update and remove it the way it was installed.",
+  "components.howToChange": "How to change it",
+  "components.other": "Other settings and YAML",
+  "components.otherRefused":
+    "A value in Other settings and YAML can't be used. Correct it to continue.",
+  "components.installSteps": "Install steps",
+  "components.removalSteps": "Removal steps",
+  "components.back": "Back",
+  "components.useSettings": "Apply",
+  "components.save": "Save changes",
+  "components.reinstall": "Install again",
+  "components.installingHere": "Installing. You can close this.",
+  "components.removingHere": "Removing. You can close this.",
+  "components.calm": "Running services aren't affected",
+  "components.rights": "Needs more rights",
+  "components.rightsAll": (name: string) =>
+    `${name}'s containers can get full rights on the servers.`,
+  "components.rightsMore": (name: string) =>
+    `${name}'s containers have fewer limits than Kubernetes recommends, but can't get full rights on the servers.`,
+  "components.conflictControllerNext":
+    "Change the repository it syncs, or install this component with Flux or Argo CD.",
+  "components.stepFailed": (name: string) => `${name} failed to install`,
+  "components.checkFailed": (name: string) => `${name} failed a health check`,
+  "components.chart.check.imagePull":
+    "Check that the servers can reach the image registry, then install again.",
+  "components.chart.check.fieldConflict":
+    "Find the tool that sets these fields in the logs, remove them there, then install again.",
+  "components.chart.check.timeout":
+    "Check that the servers have enough CPU, memory and disk space, then install again.",
+  "components.chart.check.chartNotFound":
+    "Check that the servers can reach the Helm chart's repository, then install again.",
+  "components.chart.check.gone": "Install again to see why it fails.",
+  "components.chart.check.unreadable": "Look for the cause in the logs, then install again.",
+  "components.chart.check.other": "Look for the cause in the logs, then install again.",
+  "components.chart.outsideNext": "It may work again. Installing again writes Zeabur's settings.",
   "settings.homepage": "Home page",
   "settings.opensInNewTab": "(opens in a new tab)",
   // Objects and YAML
@@ -2707,6 +2819,8 @@ export const en = {
   "title.addPrivate": (name: string) => `Add a private address to ${name}`,
   "title.renameDomain": (from: string, to: string) => `${from} → ${to}`,
   "title.removeDomain": (host: string) => `Remove ${host}`,
+  "title.uptimeOn": (host: string) => `Check whether ${host} answers`,
+  "title.uptimeOff": (host: string) => `Stop checking ${host}`,
   "yaml.edit": "Edit",
   "yaml.editSecret":
     "Values under data are base64-encoded, and stringData is not accepted. To type plain text, edit the secret from a service's variables.",
@@ -3408,6 +3522,7 @@ export const en = {
   "notify.event.backup-failed": "Backup failed",
   "notify.event.volume-almost-full": "Volume almost full",
   "notify.event.certificate": "Certificate expiring or not issued",
+  "notify.event.domain-down": "Domain down",
   "notify.event.node-not-ready": "Node not ready",
   "notify.event.runtime-security": "Runtime security (Falco)",
   "notify.plan.add": (name: string) => `Add channel ${name}`,
@@ -5162,6 +5277,50 @@ export const en = {
     "Run a command from this service on a schedule, such as a nightly cleanup or a report.",
   "tasks.none": "No scheduled tasks",
   "tasks.noneHint": "Add one to run a command from this service at set times.",
+  "scaling.title": "More replicas at some hours",
+  "scaling.hint": "KEDA runs more replicas at the hours you set, and fewer at other times.",
+  "scaling.addHours": "Add hours",
+  "scaling.removeHours": (hours: string) => `Remove ${hours}`,
+  "scaling.days": "Days",
+  "scaling.days.daily": "Every day",
+  "scaling.days.weekdays": "Monday to Friday",
+  "scaling.days.weekend": "Saturday and Sunday",
+  "scaling.from": "From",
+  "scaling.to": "To",
+  "scaling.nextDay": "On the next day.",
+  "scaling.sameTime": "Choose an end that differs from the start.",
+  "scaling.badReplicas": "Enter a whole number from 1 to 1000.",
+  "scaling.badZone": "Enter a time zone such as Europe/Berlin.",
+  "scaling.otherwise": "Replicas at other times",
+  "scaling.otherwiseHint": "With 0, the service stops at other times.",
+  "scaling.maximum": "Most replicas",
+  "scaling.others": (triggers: string[]) =>
+    `The YAML of the ScaledObject has more: ${triggers.join("; ")}.`,
+  "scaling.badMaximum": (least: number) => `Enter a whole number from ${least} to 1000.`,
+  "scaling.hours": (
+    days: string,
+    from: string,
+    to: string,
+    nextDay: boolean,
+    zone: string,
+    replicas: number,
+  ) =>
+    `${days}, ${from} to ${to}${nextDay ? " the next day" : ""} (${zone}): ${plural(replicas, "replica", "replicas")}`,
+  "scaling.cron": (start: string, end: string, zone: string, replicas: number) =>
+    `From cron ${start} to ${end} (${zone}): ${plural(replicas, "replica", "replicas")}`,
+  "scaling.cpu": (percent: string) => `When CPU use is above ${percent}% of what is reserved`,
+  "scaling.memory": (percent: string) => `When memory use is above ${percent}% of what is reserved`,
+  "scaling.events": (source: string) => `On events from ${source}`,
+  "scaling.range": (least: string, most: string) =>
+    least === most ? `KEDA keeps it at ${least}.` : `KEDA keeps it between ${least} and ${most}.`,
+  "scaling.removed": (replicas: string) =>
+    `KEDA no longer changes the replicas. The service keeps ${replicas}.`,
+  "scaling.stopped": "0 for now. KEDA starts it at the hours or events in its settings.",
+  "scaling.state.pending": "KEDA has not checked this yet.",
+  "scaling.state.active": "KEDA adds replicas now.",
+  "scaling.state.idle": "Nothing asks for more replicas now.",
+  "scaling.state.paused": "KEDA is paused for this service.",
+  "scaling.failed": (reason: string) => `KEDA cannot use this: ${reason}`,
   "tasks.add": "Add scheduled task",
   "tasks.paused": "Paused",
   "tasks.badName": (max: number) =>
@@ -5877,6 +6036,9 @@ export const en = {
   "sentence.files.configMapReadOnly.fix": () => "Change them in the config file's editor.",
   "sentence.files.secretReadOnly": (p: P) => `These files come from secret ${p.object}.`,
   "sentence.files.secretReadOnly.fix": () => "Change them in the secret's editor.",
+  "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
+  "sentence.crowdsec.failed.fix": () =>
+    "Check that the Pods in the crowdsec project run, then try again.",
   "sentence.databases.exportFailed": (p: P) => `Couldn't start the dump: ${p.detail}`,
   "sentence.databases.exportFailed.fix": () =>
     "Check that the database is running, then try again.",

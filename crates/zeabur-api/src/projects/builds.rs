@@ -75,6 +75,9 @@ pub enum RejectedCredentials {
 /// How long a request to build again may wait for its run.
 const REBUILD_WINDOW: SignedDuration = SignedDuration::from_mins(2);
 
+/// How long after a build its service may still be waiting for the new image.
+const HANDOVER: SignedDuration = SignedDuration::from_mins(2);
+
 /// Whether `run` came to an end.
 fn finished(run: &ZeaburBuilderRun) -> bool {
     matches!(
@@ -159,12 +162,12 @@ fn judged(build: ZeaburBuilderBuild, runs: Option<&[ProjectBuildRun]>) -> Projec
 /// Whether a build is under way or about to be at `now`: a run not finished, a `Build` with no
 /// image, run or problem yet, or a request to build again, at most [`REBUILD_WINDOW`] old, that no
 /// run has answered yet.
-fn building(builds: &[ProjectBuild], runs: &[ProjectBuildRun], now: Timestamp) -> bool {
-    if runs.iter().any(|r| !finished(&r.run)) {
+fn building(builds: &[&ZeaburBuilderBuild], runs: &[&ZeaburBuilderRun], now: Timestamp) -> bool {
+    if runs.iter().any(|r| !finished(r)) {
         return true;
     }
-    builds.iter().map(|b| &b.build).any(|build| {
-        let newest = runs.iter().map(|r| &r.run).find(|r| r.build == build.name);
+    builds.iter().any(|build| {
+        let newest = runs.iter().find(|r| r.build == build.name);
         if build.latest_image.is_none() && build.problem.is_none() && newest.is_none() {
             return true;
         }
@@ -179,6 +182,15 @@ fn building(builds: &[ProjectBuild], runs: &[ProjectBuildRun], now: Timestamp) -
             && newest
                 .and_then(|r| r.created_at)
                 .is_none_or(|created| created < asked)
+    })
+}
+
+/// Whether a run succeeded within [`HANDOVER`], so its image may not have reached its service yet.
+fn handing_over(runs: &[&ZeaburBuilderRun], now: Timestamp) -> bool {
+    runs.iter().any(|r| {
+        r.phase.as_deref() == Some("Succeeded")
+            && r.finished_at
+                .is_some_and(|at| now.duration_since(at) <= HANDOVER)
     })
 }
 
@@ -272,6 +284,14 @@ async fn sources(cluster: &dyn Cluster, project: &str, now: Timestamp) -> Source
     (builds, runs)
 }
 
+/// What [`apply_build_status`] found besides the services' status.
+pub(crate) struct BuildStatus {
+    /// A build is under way, or its new image is about to reach its service.
+    pub(crate) moving: bool,
+    /// Why the builds could not be read.
+    pub(crate) error: Option<Status>,
+}
+
 /// Gives the services that run a `Build`'s image the build's status and what is wrong with it.
 /// Keep workload diagnoses intact when either list is incomplete. A missing Builder
 /// installation is normal, but a missing run API alongside served Builds is partial.
@@ -280,11 +300,15 @@ pub(crate) async fn apply_build_status(
     project: &str,
     services: &mut [zeabur_model::Service],
     now: Timestamp,
-) -> Option<Status> {
+) -> BuildStatus {
+    let failed = |error| BuildStatus {
+        moving: false,
+        error,
+    };
     let (builds, runs) = match sources(cluster, project, now).await {
         (Ok(builds), Ok(objects)) => (builds, zeabur_builder::runs(&objects)),
-        (Err(status), _) if status.is_not_found() => return None,
-        (Err(status), _) | (_, Err(status)) => return Some(status),
+        (Err(status), _) if status.is_not_found() => return failed(None),
+        (Err(status), _) | (_, Err(status)) => return failed(Some(status)),
     };
     for service in services {
         let failed = zeabur_builder::built_image(service, &builds, &runs);
@@ -296,7 +320,12 @@ pub(crate) async fn apply_build_status(
         }
         service.diagnoses.sort_by_key(|d| d.severity);
     }
-    None
+    let runs: Vec<_> = runs.iter().collect();
+    BuildStatus {
+        moving: building(&builds.iter().collect::<Vec<_>>(), &runs, now)
+            || handing_over(&runs, now),
+        error: None,
+    }
 }
 
 /// The last lines of a container's log a run's phases read.
@@ -477,9 +506,13 @@ async fn read(
         error,
         agent,
         component: crate::cluster::modules::component(catalogue, &zeabur_builder::MODULE),
-        building: runs
-            .items()
-            .is_some_and(|runs| building(&builds, runs, now)),
+        building: runs.items().is_some_and(|runs| {
+            building(
+                &builds.iter().map(|b| &b.build).collect::<Vec<_>>(),
+                &runs.iter().map(|r| &r.run).collect::<Vec<_>>(),
+                now,
+            )
+        }),
         builds,
         runs,
         keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
@@ -582,24 +615,50 @@ mod tests {
     #[test]
     fn building_covers_runs_new_builds_and_fresh_rebuild_requests() {
         let now: Timestamp = "2026-10-23T08:01:00Z".parse().unwrap();
-        let built = |extra: &Value| vec![judged(build(extra), Some(&[]))];
+        let building = |builds: &[ZeaburBuilderBuild], runs: &[ProjectBuildRun]| {
+            let runs: Vec<_> = runs.iter().map(|r| &r.run).collect();
+            building(&builds.iter().collect::<Vec<_>>(), &runs, now)
+        };
+        let built = |extra: &Value| vec![build(extra)];
         let done = run(Some("Succeeded"), None, Some("2026-10-23T07:00:00Z"));
         let image = json!({"latestImage": "r/web:1"});
-        assert!(!building(&built(&image), std::slice::from_ref(&done), now));
-        assert!(building(&built(&image), &[run(None, None, None)], now));
-        assert!(building(&built(&json!({})), &[], now));
+        assert!(!building(&built(&image), std::slice::from_ref(&done)));
+        assert!(building(&built(&image), &[run(None, None, None)]));
+        assert!(building(&built(&json!({})), &[]));
         let failing = json!({"problem": problem("RefNotFound")});
-        assert!(!building(&built(&failing), &[], now));
+        assert!(!building(&built(&failing), &[]));
         let asked = |at: &str| {
             let mut extra = image.clone();
             extra["rebuildRequested"] = json!(at);
             built(&extra)
         };
         let fresh = asked("2026-10-23T08:00:30Z");
-        assert!(building(&fresh, std::slice::from_ref(&done), now));
+        assert!(building(&fresh, std::slice::from_ref(&done)));
         let stale = asked("2026-10-23T07:30:00Z");
-        assert!(!building(&stale, std::slice::from_ref(&done), now));
+        assert!(!building(&stale, std::slice::from_ref(&done)));
         let answered = run(Some("Succeeded"), None, Some("2026-10-23T08:00:40Z"));
-        assert!(!building(&fresh, &[answered], now));
+        assert!(!building(&fresh, &[answered]));
+    }
+
+    #[test]
+    fn a_new_image_is_handed_over_for_a_while_after_its_build() {
+        let now: Timestamp = "2026-10-23T08:05:00Z".parse().unwrap();
+        let ended = |phase: &str, at: &str| {
+            let mut run = run(Some(phase), None, None).run;
+            run.finished_at = Some(at.parse().unwrap());
+            run
+        };
+        assert!(handing_over(
+            &[&ended("Succeeded", "2026-10-23T08:04:00Z")],
+            now
+        ));
+        assert!(!handing_over(
+            &[&ended("Succeeded", "2026-10-23T08:00:00Z")],
+            now
+        ));
+        assert!(!handing_over(
+            &[&ended("Failed", "2026-10-23T08:04:00Z")],
+            now
+        ));
     }
 }

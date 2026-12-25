@@ -35,11 +35,15 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
     },
     onSettled: refreshNodeShells,
   })
+  // Two starts at once would make two shells, and the second would take the tab from the first.
+  const open = () => {
+    if (!start.isPending) start.mutate()
+  }
   const answered = useRef(0)
   useEffect(() => {
     if (answered.current === asked) return
     answered.current = asked
-    if (!start.isPending) start.mutate()
+    open()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- answers the ask, once per ask
   }, [asked])
 
@@ -66,7 +70,7 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
             error={start.error}
             what={t("nodeShell.what")}
             action={
-              <Button size="sm" variant="outline" onClick={() => start.mutate()}>
+              <Button size="sm" variant="outline" onClick={open}>
                 {t("common.retry")}
               </Button>
             }
@@ -80,7 +84,7 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
           pod={pod}
           shown={shown}
           focus={focus}
-          ended={<Ended pod={pod} onReopen={() => start.mutate()} />}
+          ended={<Ended pod={pod} opening={start.isPending} onReopen={open} />}
         />
       ) : review || start.isError ? null : (
         <Starting node={node} />
@@ -97,9 +101,17 @@ type ShellInPodProps = {
   ended: ReactNode
 }
 
+/** The shells, and whether they were read since the caller came on screen: a list from before that
+ * does not have a shell started since, or still has one that ended. */
+function useShells() {
+  const list = useQuery({ ...nodeShellsQuery, refetchOnMount: "always" })
+  const [since] = useState(Date.now)
+  return { list, read: list.dataUpdatedAt >= since }
+}
+
 /** The shell in `pod`, once it runs. Once connected the screen stays, whatever becomes of the pod. */
 function ShellInPod(props: ShellInPodProps) {
-  const list = useQuery(nodeShellsQuery)
+  const { list, read } = useShells()
   const shell = list.data?.shells.find((s) => s.name === props.pod)
   const [entered, setEntered] = useState(false)
   const running = shell?.phase === "running"
@@ -109,8 +121,7 @@ function ShellInPod(props: ShellInPodProps) {
 
   if (list.data && (entered || running)) return <Entered {...props} shells={list.data} />
   if (list.isError) return <Problem error={list.error} />
-  // The list read before the shell was started does not have it.
-  const over = shell ? shell.phase === "ended" : !list.isFetching && !list.isPending
+  const over = shell ? shell.phase === "ended" : read
   return over ? props.ended : <Starting node={props.node} shell={shell} />
 }
 
@@ -170,27 +181,35 @@ function Starting({ node, shell }: { node: string; shell?: NodeShell }) {
 }
 
 /** The server deletes the pod when the session ends; one left behind is removed here. */
-function Ended({ pod, onReopen }: { pod: string; onReopen: () => void }) {
+function Ended({
+  pod,
+  opening,
+  onReopen,
+}: {
+  pod: string
+  opening: boolean
+  onReopen: () => void
+}) {
   const t = useT()
-  const list = useQuery({ ...nodeShellsQuery, refetchOnMount: "always" })
+  const { list, read } = useShells()
   const [removing, setRemoving] = useState(false)
   const left = list.data?.shells.some((s) => s.name === pod)
   return (
     <>
       <EndedBar
         action={
-          list.isFetching ? null : left ? (
+          !read ? null : left ? (
             <Button size="sm" variant="outline" onClick={() => setRemoving(true)}>
               {t("nodeShell.remove")}
             </Button>
           ) : (
-            <Button size="sm" variant="outline" onClick={onReopen}>
+            <Button size="sm" variant="outline" disabled={opening} onClick={onReopen}>
               {t("tools.reopen")}
             </Button>
           )
         }
       >
-        {list.isFetching ? t("nodeShell.ended") : left ? t("nodeShell.left") : t("nodeShell.gone")}
+        {!read ? t("nodeShell.ended") : left ? t("nodeShell.left") : t("nodeShell.gone")}
       </EndedBar>
       {removing ? (
         <NodeShellDialog request={{ op: "remove", pod }} onClose={() => setRemoving(false)} />

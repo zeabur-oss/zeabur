@@ -125,6 +125,8 @@ pub enum AlertmanagerEvent {
     VolumeAlmostFull,
     /// A certificate expires soon or is not issued.
     Certificate,
+    /// A domain does not answer.
+    DomainDown,
     /// A node is not ready.
     NodeNotReady,
     /// Falco saw suspicious behaviour in a container.
@@ -133,7 +135,7 @@ pub enum AlertmanagerEvent {
 
 impl AlertmanagerEvent {
     /// The events a project's channel can receive.
-    pub const PROJECT: [Self; 8] = [
+    pub const PROJECT: [Self; 9] = [
         Self::BuildFailed,
         Self::BuildSucceeded,
         Self::CrashLoop,
@@ -142,6 +144,7 @@ impl AlertmanagerEvent {
         Self::BackupFailed,
         Self::VolumeAlmostFull,
         Self::Certificate,
+        Self::DomainDown,
     ];
     /// The events a cluster channel can receive.
     pub const CLUSTER: [Self; 6] = [
@@ -165,6 +168,7 @@ impl AlertmanagerEvent {
             Self::BackupFailed => "backup-failed",
             Self::VolumeAlmostFull => "volume-almost-full",
             Self::Certificate => "certificate",
+            Self::DomainDown => "domain-down",
             Self::NodeNotReady => "node-not-ready",
             Self::RuntimeSecurity => "runtime-security",
         }

@@ -52,7 +52,8 @@
 //! `ZEABUR_DEMO_K8UP=none` leaves it uninstalled. The cluster lists one S3 destination,
 //! `r2-backups`.
 //! lab's object store `files` answers through an in-memory S3 gateway, so its Files tab browses
-//! and changes bucket `uploads` (uploads in parts are not played).
+//! and changes buckets `uploads` and `products`, the second of more than one page (uploads in parts
+//! are not played).
 //!
 //! Alerting sends shop's deploy failures to Slack and the cluster's node alerts to Telegram; a
 //! second shop channel was rejected by Alertmanager. `ZEABUR_DEMO_ALERTING=none` leaves it
@@ -84,13 +85,14 @@
 //! `ZEABUR_DEMO_RKE2=1` makes the cluster an RKE2 one: the nodes have addresses and a location,
 //! and the control plane runs as static pods.
 //!
-//! The `web` pods have no shell, so their terminal offers a debug container, which starts a moment
-//! after it is added, as do tools pods and node shells. With `ZEABUR_DEMO_RKE2=1`, `vps-2` also has
-//! a node shell Bob left behind, which ended when its time ran out; a node shell's terminal is the
-//! in-memory cluster's echo shell, with a root prompt. `ZEABUR_DEMO_TOOLS=1` hands the session a
-//! made-up token, so the kubectl terminal is offered: a project's, and the whole cluster's from the
-//! Cluster page's header. `ZEABUR_DEMO_EDITED=1` adds Trivy Operator's `HelmChart` as Zeabur wrote
-//! it, with `.spec.version` changed by kubectl, so its plan shows the field conflict.
+//! The `error-pages` pod has no shell, so its terminal offers a debug container, which starts
+//! a moment after it is added, as do tools pods and node shells. With `ZEABUR_DEMO_RKE2=1`, `vps-2`
+//! also has a node shell Bob left behind, which ended when its time ran out; a node shell's
+//! terminal is the in-memory cluster's echo shell, with a root prompt. `ZEABUR_DEMO_TOOLS=1` hands
+//! the session a made-up token, so the kubectl terminal is offered: a project's, and the whole
+//! cluster's from the Cluster page's header. `ZEABUR_DEMO_EDITED=1` adds Trivy Operator's
+//! `HelmChart` as Zeabur wrote it, with `.spec.version` changed by kubectl, so its plan shows the
+//! field conflict.
 //!
 //! Node maintenance: `vps-3` holds Zeabur itself, a bare pod (`lab/debug-toolbox`) and `shop`'s
 //! `db-0` on a local-path volume pinned to it, so the node list counts what a drain would move and
@@ -125,7 +127,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::memory::{MemoryCluster, PrinterColumn, State};
+use zeabur_kube::memory::{MemoryCluster, MemoryFiles, PrinterColumn, State};
 use zeabur_kube::{
     Cluster, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
@@ -908,6 +910,95 @@ fn demo_components() -> Vec<DynamicObject> {
     components
 }
 
+/// A client certificate and its key, as text that says it is neither.
+fn demo_certificate() -> BTreeMap<String, Vec<u8>> {
+    ["client.crt", "client.key"]
+        .map(|name| {
+            let text =
+                format!("-----BEGIN DEMO-----\nThe demo has no real {name}.\n-----END DEMO-----\n");
+            (name.to_owned(), text.into_bytes())
+        })
+        .into()
+}
+
+/// What the pods of `shop` hold: a Node.js program in `/app` with its mounted files, and a
+/// database's disk.
+fn pod_files() -> BTreeMap<String, MemoryFiles> {
+    let system = || {
+        let mut files = MemoryFiles::default();
+        for folder in ["bin", "dev", "home", "lib", "proc", "sys", "usr", "var"] {
+            files.directory(&format!("/{folder}"));
+        }
+        files
+            .directory("/tmp")
+            .file("/etc/hosts", "127.0.0.1  localhost\n::1        localhost\n")
+            .file("/etc/resolv.conf", "nameserver 10.43.0.10\n");
+        files
+    };
+    let mut app = system();
+    app.working_dir = Some("/app".to_owned());
+    app.directory("/app/node_modules")
+        .directory("/app/src")
+        .file("/app/public/index.html", "<!doctype html>\n<title>Shop</title>\n<div id=\"root\"></div>\n")
+        .file("/app/public/favicon.ico", vec![0_u8; 15_406])
+        .file(
+            "/app/package.json",
+            "{\n  \"name\": \"web\",\n  \"version\": \"1.4.2\",\n  \"scripts\": {\n    \"start\": \"node server.js\"\n  }\n}\n",
+        )
+        .file(
+            "/app/server.js",
+            "import { createServer } from \"node:http\"\n\nconst port = process.env.PORT ?? 3000\n\ncreateServer(handler).listen(port, () => {\n  console.log(`listening on ${port}`)\n})\n",
+        )
+        .file(
+            "/app/config/app.yaml",
+            "theme: light\nitemsPerPage: 24\ncheckout:\n  guest: true\n",
+        )
+        .file("/app/src/handler.js", "export function handler(req, res) {\n  res.end(\"ok\")\n}\n")
+        .file("/app/public/logo.png", PIXEL)
+        .file("/data/uploads/ana.png", PIXEL)
+        .file("/data/uploads/ben.png", PIXEL)
+        .file("/data/import.csv", "sku,price\nA-100,42.50\nA-101,18.00\n")
+        .file("/data/video.mp4", vec![0_u8; 24_000_000])
+        .file("/app/flags.json", "{\n  \"newCheckout\": true\n}\n")
+        .file("/app/certs/client.crt", "hidden")
+        .file("/app/certs/client.key", "hidden");
+    let mut database = system();
+    database
+        .file("/data/PG_VERSION", "18\n")
+        .file(
+            "/data/postgresql.conf",
+            "listen_addresses = '*'\nmax_connections = 100\nshared_buffers = 128MB\n",
+        )
+        .directory("/data/base")
+        .file(
+            "/data/pg_wal/000000010000000000000004",
+            vec![0_u8; 2_000_000],
+        );
+    let mut redis = system();
+    redis.file("/data/dump.rdb", vec![0_u8; 48_000]);
+    let mut mongo = system();
+    mongo
+        .file("/data/db/WiredTiger", "WiredTiger\nWiredTiger 12.0.0\n")
+        .file("/data/db/storage.bson", vec![0_u8; 114])
+        .file("/data/db/collection-0.wt", vec![0_u8; 36_000_000])
+        .file("/data/db/index-1.wt", vec![0_u8; 4_300_000])
+        .file(
+            "/data/db/journal/WiredTigerLog.0000000001",
+            vec![0_u8; 1_000_000],
+        );
+    let mut pods: BTreeMap<String, MemoryFiles> = BTreeMap::from([
+        ("shop/db-0".to_owned(), database),
+        ("shop/redis-0".to_owned(), redis),
+    ]);
+    for pod in ["web-7c9d8-abcde", "web-7c9d8-fghij", "worker-84c2d-h7j6k"] {
+        pods.insert(format!("shop/{pod}"), app.clone());
+    }
+    for member in 0..3 {
+        pods.insert(format!("shop/sessions-rs0-{member}"), mongo.clone());
+    }
+    pods
+}
+
 fn state() -> State {
     let namespace = |name: &str, adopted: bool| -> Namespace {
         let labels = if adopted {
@@ -1000,6 +1091,16 @@ fn state() -> State {
             ServedResource::readable("upgrade.cattle.io", "v1", "plans", "Plan", true),
             ServedResource::readable("longhorn.io", "v1beta2", "volumes", "Volume", true),
             ServedResource::readable("longhorn.io", "v1beta2", "replicas", "Replica", true),
+            ServedResource {
+                verbs: ["create", "delete", "get", "list"].map(str::to_owned).to_vec(),
+                ..ServedResource::readable(
+                    "operator.victoriametrics.com",
+                    "v1beta1",
+                    "vmprobes",
+                    "VMProbe",
+                    true,
+                )
+            },
             ServedResource {
                 verbs: ["create", "delete", "get", "list"].map(str::to_owned).to_vec(),
                 ..ServedResource::readable(
@@ -1201,6 +1302,18 @@ fn state() -> State {
         .chain(velero_served())
         .chain(k8up_served())
         .chain(alerting_served())
+        .chain([ServedResource {
+            verbs: ["create", "delete", "get", "list", "patch"]
+                .map(str::to_owned)
+                .to_vec(),
+            ..ServedResource::readable(
+                "keda.sh",
+                "v1alpha1",
+                "scaledobjects",
+                "ScaledObject",
+                true,
+            )
+        }])
         .chain([ServedResource {
             verbs: ["create", "get", "list", "patch"].map(str::to_owned).to_vec(),
             ..ServedResource::readable(
@@ -1552,6 +1665,13 @@ fn state() -> State {
                     "usage": {"sizeBytes": 734_003_200, "objectCount": 1284}}
             })),
             from(json!({
+                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "Bucket",
+                "metadata": {"name": "products", "namespace": "lab"},
+                "spec": {"clusterRef": {"name": "files"}, "reclaimPolicy": "Retain"},
+                "status": {"phase": "Ready", "bucketName": "products",
+                    "usage": {"sizeBytes": 96_468_992, "objectCount": 1340}}
+            })),
+            from(json!({
                 "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
                 "metadata": {"name": "server", "namespace": "system-upgrade"},
                 "spec": {"channel": "https://update.k3s.io/v1-release/channels/v1.34",
@@ -1641,6 +1761,8 @@ fn state() -> State {
                     ),
                 ]),
             ),
+            ("shop/web-certs".to_owned(), demo_certificate()),
+            ("shop/worker-certs".to_owned(), demo_certificate()),
             (
                 "shop/shared-keys".to_owned(),
                 BTreeMap::from([
@@ -1796,6 +1918,91 @@ fn autoscalers(state: &mut State) {
         "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"},
             "updatePolicy": {"updateMode": "Off"}}
     })));
+}
+
+/// KEDA has more webhooks on workdays and while a queue is long, and starts the daily rollup only
+/// at night.
+fn scaling(state: &mut State) {
+    let scaled = |namespace: &str, name: &str, spec: Value, active: &str| -> DynamicObject {
+        from(json!({
+            "apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject",
+            "metadata": {"name": name, "namespace": namespace, "resourceVersion": "1",
+                "labels": {"app.kubernetes.io/name": name, "zeabur.com/service": name}},
+            "spec": spec,
+            "status": {"conditions": [{"type": "Ready", "status": "True"},
+                                      {"type": "Active", "status": active}]}
+        }))
+    };
+    let hours = |start: &str, end: &str, replicas: &str| {
+        json!({"type": "cron", "metadata": {"timezone": "Asia/Taipei", "start": start,
+            "end": end, "desiredReplicas": replicas}})
+    };
+    state.dynamic.push(scaled(
+        "payments",
+        "webhooks",
+        json!({"scaleTargetRef": {"name": "webhooks"}, "minReplicaCount": 2, "maxReplicaCount": 8,
+            "triggers": [hours("0 9 * * 1-5", "0 18 * * 1-5", "4"),
+                {"type": "rabbitmq", "metadata": {"queueName": "deliveries", "mode": "QueueLength",
+                    "value": "50"}, "authenticationRef": {"name": "rabbitmq"}}]}),
+        "True",
+    ));
+    state.dynamic.push(scaled(
+        "analytics",
+        "rollup-daily",
+        json!({"scaleTargetRef": {"name": "rollup-daily"}, "minReplicaCount": 0,
+            "maxReplicaCount": 1, "triggers": [hours("0 2 * * *", "0 4 * * *", "1")]}),
+        "False",
+    ));
+}
+
+/// The shop's main domain is checked; the exporter runs where Zeabur Catalog installs it.
+fn uptime(state: &mut State) {
+    use zeabur_modules::blackbox_exporter::{EXPORTER, probe};
+    let (namespace, name) = EXPORTER;
+    state.dynamic.push(from(json!({
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": name, "namespace": namespace, "resourceVersion": "1"},
+        "spec": {"selector": {"matchLabels": {"app": name}}, "template": {}},
+        "status": {"replicas": 1, "availableReplicas": 1}
+    })));
+    let mut checked = probe("shop", CHECKED, &format!("https://{CHECKED}"));
+    checked.metadata.namespace = Some("shop".to_owned());
+    checked.metadata.resource_version = Some("1".to_owned());
+    state.dynamic.push(from(json!(checked)));
+}
+
+/// The domain whose check has a history in the sample store.
+const CHECKED: &str = "shop.example.com";
+
+/// What the sample store has of [`CHECKED`]: it answers now, and failed for an hour 9 hours ago.
+fn uptime_samples(namespace: &str, promql: &str, start: i64, end: i64, step: i64) -> Value {
+    let metric = json!({"instance": format!("https://{CHECKED}")});
+    let outage = end - 9 * 3600;
+    let answer = |kind: &str, series: Value| {
+        let result = if namespace == "shop" {
+            vec![series]
+        } else {
+            Vec::new()
+        };
+        json!({"status": "success", "data": {"resultType": kind, "result": result}})
+    };
+    if start > 0 {
+        let values: Vec<Value> = (start..=end)
+            .step_by(usize::try_from(step).unwrap_or(1))
+            .map(|t| json!([t, if (t - outage).abs() < 1800 { "0" } else { "1" }]))
+            .collect();
+        return answer("matrix", json!({"metric": metric, "values": values}));
+    }
+    let value = if promql.contains("timestamp") {
+        outage.to_string()
+    } else if promql.contains("probe_duration_seconds") {
+        "0.182".to_owned()
+    } else if promql.contains("avg_over_time") {
+        "0.9942".to_owned()
+    } else {
+        "1".to_owned()
+    };
+    answer("vector", json!({"metric": metric, "value": [end, value]}))
 }
 
 /// A project `archive` whose Namespace is being deleted, held by a database's finalizer.
@@ -2614,6 +2821,10 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
     let (start, end, step) = (number("start"), number("end"), number("step").max(1));
     let promql = params.get("query").map_or("", String::as_str);
     let namespace = label(promql, "namespace=\"");
+    if promql.contains("probe_") {
+        let end = end.max(number("time"));
+        return Ok(uptime_samples(namespace, promql, start, end, step));
+    }
     if promql.contains("service_request") {
         return Ok(requests(
             promql,
@@ -3179,6 +3390,147 @@ fn rke2(s: &mut State) {
                 "state": {"running": {}}}]}
         })));
     }
+}
+
+/// CrowdSec beside Traefik, with what its `cscli` answers: seven addresses blocked.
+fn crowdsec(s: &mut State) {
+    let namespace = "crowdsec";
+    s.dynamic.push(component_workload(
+        namespace,
+        "crowdsec-lapi",
+        &json!({"k8s-app": "crowdsec", "type": "lapi", "helm.sh/chart": "crowdsec-0.24.3"}),
+    ));
+    s.dynamic.push(from(json!({
+        "apiVersion": "traefik.io/v1alpha1", "kind": "Middleware",
+        "metadata": {"name": "bouncer", "namespace": namespace},
+        "spec": {"plugin": {"crowdsec-bouncer": {"enabled": true}}}
+    })));
+    let pod = |namespace: &str, name: &str, labels: Value| -> Pod {
+        from(json!({
+            "metadata": {"name": name, "namespace": namespace, "labels": labels},
+            "spec": {"nodeName": "vps-1", "containers": [{"name": "main", "image": "example"}]},
+            "status": {"phase": "Running", "containerStatuses": [{"name": "main", "ready": true,
+                "restartCount": 0, "image": "example", "imageID": "", "state": {"running": {}}}]}
+        }))
+    };
+    let part = |part: &str| json!({"k8s-app": "crowdsec", "type": part});
+    let objects = |namespace: &str, pods: Vec<Pod>| NamespaceObjects {
+        namespace: namespace.to_owned(),
+        pods,
+        ..NamespaceObjects::default()
+    };
+    s.objects.insert(
+        namespace.to_owned(),
+        objects(
+            namespace,
+            vec![
+                pod(namespace, "crowdsec-lapi-0", part("lapi")),
+                pod(namespace, "crowdsec-agent-0", part("agent")),
+            ],
+        ),
+    );
+    // The agent reads the log of the Traefik on its node.
+    let traefik = s
+        .objects
+        .get_mut("kube-system")
+        .into_iter()
+        .flat_map(|objects| &mut objects.pods)
+        .filter(|pod| {
+            let name = pod.metadata.name.as_deref();
+            name.is_some_and(|name| name.starts_with("traefik-"))
+        });
+    for spec in traefik.filter_map(|pod| pod.spec.as_mut()) {
+        spec.node_name.get_or_insert_with(|| "vps-1".to_owned());
+    }
+    // The API compares these with its own clock.
+    let now = Timestamp::now();
+    let alerts: Vec<Value> = [
+        (
+            "203.0.113.24",
+            "NL",
+            "crowdsecurity/http-probing",
+            "3h48m0s",
+            12,
+        ),
+        (
+            "198.51.100.7",
+            "US",
+            "crowdsecurity/http-bf-wordpress_bf",
+            "3h21m0s",
+            39,
+        ),
+        (
+            "203.0.113.180",
+            "BR",
+            "crowdsecurity/http-cve-2021-41773",
+            "2h55m0s",
+            65,
+        ),
+        (
+            "2001:db8:4f::19",
+            "DE",
+            "crowdsecurity/http-sensitive-files",
+            "2h10m0s",
+            110,
+        ),
+        (
+            "198.51.100.91",
+            "FR",
+            "crowdsecurity/http-bad-user-agent",
+            "1h34m0s",
+            146,
+        ),
+        (
+            "192.0.2.66",
+            "VN",
+            "crowdsecurity/http-path-traversal-probing",
+            "52m0s",
+            188,
+        ),
+        (
+            "192.0.2.140",
+            "SG",
+            "crowdsecurity/http-crawl-non_statics",
+            "11m0s",
+            229,
+        ),
+    ]
+    .into_iter()
+    .map(|(address, country, scenario, left, minutes)| {
+        json!({
+            "scenario": scenario, "source": {"scope": "Ip", "value": address, "cn": country},
+            "created_at": (now - SignedDuration::from_mins(minutes)).to_string(),
+            "decisions": [{"duration": left, "scenario": scenario, "scope": "Ip",
+                "value": address, "type": "ban", "simulated": false}]
+        })
+    })
+    .collect();
+    let lapi = "crowdsec/crowdsec-lapi-0";
+    let agent = "crowdsec/crowdsec-agent-0 cscli metrics show acquisition -o json";
+    let answers = [
+        (lapi.to_owned(), json!([])),
+        (
+            format!("{lapi} cscli decisions list --limit 100 -o json"),
+            json!(alerts),
+        ),
+        (
+            format!("{lapi} cscli alerts list --limit 20 -o json"),
+            json!(alerts),
+        ),
+        (
+            format!("{lapi} cscli bouncers list -o json"),
+            json!([{"name": "traefik", "type": "Crowdsec-Bouncer-Traefik-Plugin", "revoked": false, "last_pull": now.to_string()}]),
+        ),
+        (
+            agent.to_owned(),
+            json!({"acquisition": {"file:/var/log/containers/traefik.log": {"reads": 48_213}}}),
+        ),
+    ];
+    s.stream_output.extend(
+        answers
+            .into_iter()
+            .map(|(command, answer)| (command, answer.to_string().into_bytes())),
+    );
 }
 
 /// One S3 destination on the cluster's list, `r2-backups`, whose keys shop's Redis volume backups
@@ -4140,6 +4492,8 @@ async fn main() -> std::io::Result<()> {
     let mut state = state();
     object_storage_keys(&mut state);
     autoscalers(&mut state);
+    scaling(&mut state);
+    uptime(&mut state);
     docs_build_pod(&mut state);
     if std::env::var_os("ZEABUR_DEMO_DELETING").is_some() {
         deleting(&mut state);
@@ -4165,6 +4519,7 @@ async fn main() -> std::io::Result<()> {
         maintenance(s);
         storage(s);
         s3_destinations(s);
+        crowdsec(s);
         // A debug container's patch tests the pod's uid.
         for (namespace, objects) in &mut s.objects {
             for pod in &mut objects.pods {
@@ -4182,7 +4537,8 @@ async fn main() -> std::io::Result<()> {
                 .get_or_insert_with(|| format!("node-{name}"));
         }
         s.without_shell
-            .extend(["shop/web-7c9d8-abcde", "shop/web-7c9d8-fghij"].map(str::to_owned));
+            .insert("shop/error-pages-5d4f7-k2m9x".to_owned());
+        s.files = pod_files();
         DISKS.get_or_init(|| disks(&mut s.objects));
     });
     if std::env::var("ZEABUR_DEMO_FORBID")
@@ -4300,9 +4656,8 @@ const PIXEL: &[u8] = &[
     0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-/// Plays the S3 gateway of lab's `files` store for bucket `uploads`, in memory: listings by
-/// folder, reads, writes, copies and deletes. It takes any signature; uploads in parts are not
-/// played.
+/// Plays the S3 gateway of lab's `files` store, in memory: listings by folder in pages, reads,
+/// writes, copies and deletes. It takes any signature; uploads in parts are not played.
 async fn fake_s3() -> std::io::Result<String> {
     use std::fmt::Write as _;
     use std::sync::{Mutex, PoisonError};
@@ -4320,19 +4675,46 @@ async fn fake_s3() -> std::io::Result<String> {
 
     fn list(
         objects: &BTreeMap<String, (Vec<u8>, &str, &str)>,
+        bucket: &str,
         query: &BTreeMap<String, String>,
     ) -> String {
+        let below = format!("{bucket}/");
         let prefix = query.get("prefix").cloned().unwrap_or_default();
+        let after = query.get("continuation-token").cloned().unwrap_or_default();
+        let most = query
+            .get("max-keys")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(1000_usize);
+        let mut last = String::new();
+        let mut entries = 0_usize;
+        let mut more = false;
         let grouped = query.contains_key("delimiter");
         let mut contents = String::new();
         let mut folders = std::collections::BTreeSet::new();
-        for (key, (bytes, _, modified)) in objects.range(prefix.clone()..) {
-            let Some(rest) = key.strip_prefix(&prefix) else {
+        for (path, (bytes, _, modified)) in objects.range(format!("{below}{prefix}")..) {
+            let Some((key, rest)) = path
+                .strip_prefix(&below)
+                .and_then(|key| Some((key, key.strip_prefix(&prefix)?)))
+            else {
                 break;
             };
-            match rest.split_once('/').filter(|_| grouped) {
-                Some((folder, _)) => {
-                    folders.insert(format!("{prefix}{folder}/"));
+            let group = rest
+                .split_once('/')
+                .filter(|_| grouped)
+                .map(|(folder, _)| format!("{prefix}{folder}/"));
+            let entry = group.as_deref().unwrap_or(key);
+            if entry <= after.as_str() || entry == last {
+                continue;
+            }
+            if entries == most {
+                more = true;
+                break;
+            }
+            entries += 1;
+            entry.clone_into(&mut last);
+            match group {
+                Some(folder) => {
+                    folders.insert(folder);
                 }
                 None => {
                     let _ignored = write!(
@@ -4351,7 +4733,17 @@ async fn fake_s3() -> std::io::Result<String> {
                 escape(&folder)
             );
         }
-        format!("<ListBucketResult>{contents}<IsTruncated>false</IsTruncated></ListBucketResult>")
+        let token = if more {
+            format!(
+                "<NextContinuationToken>{}</NextContinuationToken>",
+                escape(&last)
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">{contents}<IsTruncated>{more}</IsTruncated>{token}</ListBucketResult>"
+        )
     }
 
     #[expect(
@@ -4370,7 +4762,8 @@ async fn fake_s3() -> std::io::Result<String> {
             form_urlencoded::parse(raw.unwrap_or_default().as_bytes())
                 .map(|(k, v)| (k.into_owned(), v.into_owned()))
                 .collect();
-        let key = path.split_once('/').map_or("", |(_, key)| key).to_owned();
+        let (bucket, name) = path.split_once('/').unwrap_or((path.as_str(), ""));
+        let key = format!("{bucket}/{name}");
         let mut objects = held.lock().unwrap_or_else(PoisonError::into_inner);
         let missing = || {
             (
@@ -4379,13 +4772,14 @@ async fn fake_s3() -> std::io::Result<String> {
             )
                 .into_response()
         };
-        match (method, key.as_str()) {
-            (Method::GET, "") => list(&objects, &query).into_response(),
+        match (method, name) {
+            (Method::GET, "") => list(&objects, bucket, &query).into_response(),
             (Method::POST, "") => {
                 let text = String::from_utf8_lossy(&body);
                 for part in text.split("<Key>").skip(1) {
                     if let Some((key, _)) = part.split_once("</Key>") {
-                        objects.remove(&key.replace("&lt;", "<").replace("&amp;", "&"));
+                        let key = key.replace("&lt;", "<").replace("&amp;", "&");
+                        objects.remove(&format!("{bucket}/{key}"));
                     }
                 }
                 "<DeleteResult></DeleteResult>".into_response()
@@ -4396,13 +4790,7 @@ async fn fake_s3() -> std::io::Result<String> {
                     .and_then(|v| v.to_str().ok())
                     .map(|source| {
                         form_urlencoded::parse(
-                            format!(
-                                "k={}",
-                                source
-                                    .trim_start_matches('/')
-                                    .trim_start_matches("uploads/")
-                            )
-                            .as_bytes(),
+                            format!("k={}", source.trim_start_matches('/')).as_bytes(),
                         )
                         .map(|(_, v)| v.into_owned())
                         .collect::<String>()
@@ -4443,13 +4831,13 @@ async fn fake_s3() -> std::io::Result<String> {
 
     let readme = b"# uploads\n\nFiles the storefront keeps: avatars people upload, monthly order exports\nand invoices. The storefront writes them; nothing here is edited by hand.\n";
     let orders = b"order,placed,total\n10421,2026-10-01,42.50\n10422,2026-10-01,18.00\n10423,2026-10-02,96.20\n";
-    let held: Objects = Arc::new(Mutex::new(BTreeMap::from([
+    let mut objects = BTreeMap::from([
         (
-            "README.md".to_owned(),
+            "uploads/README.md".to_owned(),
             (readme.to_vec(), "text/markdown", "2026-09-14T08:12:00.000Z"),
         ),
         (
-            "avatars/".to_owned(),
+            "uploads/avatars/".to_owned(),
             (
                 Vec::new(),
                 "binary/octet-stream",
@@ -4457,23 +4845,23 @@ async fn fake_s3() -> std::io::Result<String> {
             ),
         ),
         (
-            "avatars/ana.png".to_owned(),
+            "uploads/avatars/ana.png".to_owned(),
             (PIXEL.to_vec(), "image/png", "2026-10-20T16:40:00.000Z"),
         ),
         (
-            "avatars/ben.png".to_owned(),
+            "uploads/avatars/ben.png".to_owned(),
             (PIXEL.to_vec(), "image/png", "2026-10-22T11:05:00.000Z"),
         ),
         (
-            "exports/orders-2026-09.csv".to_owned(),
+            "uploads/exports/orders-2026-09.csv".to_owned(),
             (orders.repeat(40), "text/csv", "2026-10-01T00:05:00.000Z"),
         ),
         (
-            "exports/orders-2026-10.csv".to_owned(),
+            "uploads/exports/orders-2026-10.csv".to_owned(),
             (orders.to_vec(), "text/csv", "2026-10-26T00:05:00.000Z"),
         ),
         (
-            "invoices/2026/INV-1042.pdf".to_owned(),
+            "uploads/invoices/2026/INV-1042.pdf".to_owned(),
             (
                 [0x25, 0x50, 0x44, 0x46, 0xFF, 0x00].repeat(9000),
                 "application/pdf",
@@ -4481,14 +4869,21 @@ async fn fake_s3() -> std::io::Result<String> {
             ),
         ),
         (
-            "robots.txt".to_owned(),
+            "uploads/robots.txt".to_owned(),
             (
                 b"User-agent: *\nDisallow: /\n".to_vec(),
                 "text/plain",
                 "2026-09-14T08:12:00.000Z",
             ),
         ),
-    ])));
+    ]);
+    objects.extend((1..=1340).map(|n| {
+        (
+            format!("products/{n:04}.png"),
+            (PIXEL.to_vec(), "image/png", "2026-10-12T07:30:00.000Z"),
+        )
+    }));
+    let held: Objects = Arc::new(Mutex::new(objects));
     let router = axum::Router::new()
         .route("/{*path}", axum::routing::any(gateway))
         .with_state(held);
