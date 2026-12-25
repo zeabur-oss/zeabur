@@ -435,6 +435,15 @@ impl Planner<'_> {
                 format!("The nodes of a {kind} cannot be chosen here."),
             ));
         }
+        if choice_of(&current, &resource.api_version(), &kind, servers).is_none() {
+            return Err(error(
+                ErrorKind::Invalid,
+                "custom_servers",
+                format!(
+                    "{name} has rules for its nodes that a choice would lose. Change its YAML."
+                ),
+            ));
+        }
         let wanted = with_choice(&current, &resource.api_version(), &kind, choice, servers)?;
         let operations = edit_operations(&current, &wanted);
         if operations.is_empty() {

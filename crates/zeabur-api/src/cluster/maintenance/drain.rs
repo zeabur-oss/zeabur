@@ -84,6 +84,9 @@ pub enum DrainEffect {
         budget: String,
         /// The budget's `status.disruptionsAllowed`; zero when no pod may stop now.
         disruptions_allowed: i32,
+        /// No replica on another node is ready. With no disruption allowed either, the drain does
+        /// not go on until the service has another replica.
+        only_here: bool,
     },
 }
 
@@ -190,21 +193,15 @@ fn judge(node: &Node, pods: &[Pod], around: &Around) -> Result<Vec<DrainedServic
     let mut services: BTreeMap<NodeWorkload, (Vec<String>, BTreeSet<DrainEffect>)> =
         BTreeMap::new();
     let mut read = Vec::new();
-    let mut running: BTreeMap<NodeWorkload, i32> = BTreeMap::new();
     for pod in pods {
-        let workload = NodeWorkload::of(&ClusterPod::of(pod)?);
-        if is_running(pod) {
-            *running.entry(workload.clone()).or_default() += 1;
-        }
-        read.push((workload, pod));
+        read.push((NodeWorkload::of(&ClusterPod::of(pod)?), pod));
     }
     for (workload, pod) in read {
         let alone = around
             .elsewhere
             .as_ref()
             .is_some_and(|counts| !counts.contains_key(&workload));
-        let here = running.get(&workload).copied().unwrap_or_default();
-        let effects = effects(node, pod, alone, here, around);
+        let effects = effects(node, pod, alone, pods, around);
         let (names, all) = services.entry(workload).or_default();
         names.push(pod.metadata.name.clone().unwrap_or_default());
         all.extend(effects);
@@ -225,8 +222,8 @@ fn judge(node: &Node, pods: &[Pod], around: &Around) -> Result<Vec<DrainedServic
 }
 
 /// What evicting `pod` from `node` does to its service. `alone` when the service has no ready
-/// replica on another node; `here` is how many of its pods run on this one.
-fn effects(node: &Node, pod: &Pod, alone: bool, here: i32, around: &Around) -> Vec<DrainEffect> {
+/// replica on another node; `pods` are all that the drain evicts.
+fn effects(node: &Node, pod: &Pod, alone: bool, pods: &[Pod], around: &Around) -> Vec<DrainEffect> {
     let namespace = pod.metadata.namespace.as_deref().unwrap_or_default();
     let host = hostname(node);
     let local = around.volumes.as_ref().and_then(|volumes| {
@@ -251,15 +248,17 @@ fn effects(node: &Node, pod: &Pod, alone: bool, here: i32, around: &Around) -> V
     let held = around
         .budgets
         .as_ref()
-        .and_then(|budgets| refusing(pod, here, budgets))
+        .and_then(|budgets| refusing(pod, pods, budgets))
         .map(|(budget, disruptions_allowed)| DrainEffect::Held {
             budget,
             disruptions_allowed,
+            only_here: alone,
         });
     let last = if controller_of(&pod.metadata).is_none() {
         Some(DrainEffect::Unmanaged)
     } else {
-        (alone && stuck.is_none()).then_some(DrainEffect::Interrupted)
+        // A budget that holds the drain keeps a replica up until another one is ready.
+        (alone && stuck.is_none() && held.is_none()).then_some(DrainEffect::Interrupted)
     };
     [stuck, held, last].into_iter().flatten().collect()
 }
@@ -268,24 +267,29 @@ fn is_running(pod: &Pod) -> bool {
     pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Running")
 }
 
-/// The `PodDisruptionBudget` that refuses evicting `pod` and the service's other pods here at
-/// once, `here` in all, with its `disruptionsAllowed`. The eviction API checks budgets only for a
+/// The `PodDisruptionBudget` that refuses evicting `pod` at once with the others of `pods` that it
+/// selects, with its `disruptionsAllowed`. The eviction API checks budgets only for a
 /// running pod; a budget with no selector selects nothing, one with an empty selector every pod of
 /// its namespace [k8s-pdb].
 ///
 /// [k8s-pdb]: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#arbitrary-controllers-and-selectors
-fn refusing(pod: &Pod, here: i32, budgets: &[PodDisruptionBudget]) -> Option<(String, i32)> {
+fn refusing(pod: &Pod, pods: &[Pod], budgets: &[PodDisruptionBudget]) -> Option<(String, i32)> {
     if !is_running(pod) {
         return None;
     }
-    let labels = pod.metadata.labels.clone().unwrap_or_default();
+    let none = BTreeMap::new();
     budgets.iter().find_map(|budget| {
         if budget.metadata.namespace != pod.metadata.namespace {
             return None;
         }
         let selector = budget.spec.as_ref()?.selector.as_ref()?;
         let allowed = budget.status.as_ref().map_or(0, |s| s.disruptions_allowed);
-        (selector::matches(selector, &labels) && allowed < here)
+        let selected = |p: &Pod| {
+            p.metadata.namespace == pod.metadata.namespace
+                && selector::matches(selector, p.metadata.labels.as_ref().unwrap_or(&none))
+        };
+        let here = pods.iter().filter(|p| is_running(p) && selected(p)).count();
+        (selected(pod) && usize::try_from(allowed).unwrap_or_default() < here)
             .then(|| (budget.metadata.name.clone().unwrap_or_default(), allowed))
     })
 }
@@ -384,6 +388,7 @@ mod tests {
         DrainEffect::Held {
             budget: budget.to_owned(),
             disruptions_allowed: 0,
+            only_here: false,
         }
     }
 
@@ -407,6 +412,7 @@ mod tests {
         let turns = DrainEffect::Held {
             budget: "web-budget".to_owned(),
             disruptions_allowed: 1,
+            only_here: false,
         };
         assert_eq!(
             effects_on(&pods, &around(budgets)),
@@ -451,9 +457,14 @@ mod tests {
             claim: "data-db-0".to_owned(),
             volume: "pvc-1".to_owned(),
         };
+        let held_alone = DrainEffect::Held {
+            budget: "db-budget".to_owned(),
+            disruptions_allowed: 0,
+            only_here: true,
+        };
         assert_eq!(
             effects_on(&[db], &around),
-            [("db".to_owned(), vec![local, held("db-budget")])]
+            [("db".to_owned(), vec![local, held_alone])]
         );
     }
 

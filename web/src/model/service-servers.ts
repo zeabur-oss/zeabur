@@ -168,5 +168,11 @@ export function changedChoice({ servers, choice }: Servers, form: ServersForm): 
 export const namesSome = ({ dataOn }: Servers, form: ServersForm) =>
   !dataOn && !isEmpty(form) && (form.by === "labels" || !form.all)
 
+/** The data keeps the service on its server, and the choice allows that server: nothing to change. */
+export function isSettled({ servers, dataOn }: Servers, form: ServersForm): boolean {
+  const server = servers.find(({ name }) => name === dataOn)
+  return server !== undefined && isTaken(server, form)
+}
+
 export const canUseLabels = ({ dataOn, servers }: Servers, form: ServersForm) =>
   !dataOn && (form.by === "labels" || labelsOf(servers).length > 0)

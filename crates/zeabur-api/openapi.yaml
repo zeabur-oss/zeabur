@@ -14408,6 +14408,7 @@ components:
         required:
         - budget
         - disruptionsAllowed
+        - onlyHere
         - type
         properties:
           budget:
@@ -14417,6 +14418,11 @@ components:
             type: integer
             format: int32
             description: The budget's `status.disruptionsAllowed`; zero when no pod may stop now.
+          onlyHere:
+            type: boolean
+            description: |-
+              No replica on another node is ready. With no disruption allowed either, the drain does
+              not go on until the service has another replica.
           type:
             type: string
             enum:
@@ -24249,6 +24255,7 @@ components:
       - stillAllowed
       - staying
       - system
+      - zeabur
       properties:
         leaving:
           type: array
@@ -24292,6 +24299,9 @@ components:
           items:
             $ref: "#/components/schemas/ClusterWrite"
           description: The writes, in order; empty when the node already is as asked.
+        zeabur:
+          type: boolean
+          description: Zeabur is one of `system`.
     ReservationRequest:
       oneOf:
       - type: object
@@ -26157,6 +26167,7 @@ components:
       - reserved
       - ready
       - cordoned
+      - here
       properties:
         cordoned:
           type: boolean
@@ -26168,6 +26179,9 @@ components:
           format: int64
           description: The memory that no pod reserves, in bytes; absent when pods cannot be listed.
           minimum: 0
+        here:
+          type: boolean
+          description: A replica runs here now.
         labels:
           type: object
           description: The labels people gave it, and those the service's choice names.
@@ -26189,8 +26203,8 @@ components:
           - boolean
           - "null"
           description: |-
-            Whether a replica runs here already, or fits in what no pod reserves; absent when
-            `freeMemory` is.
+            Whether another replica fits in what no pod reserves; never when that is nothing. Absent
+            when `freeMemory` is.
     ServiceServers:
       type: object
       description: The nodes a service may use.

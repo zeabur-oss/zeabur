@@ -455,9 +455,11 @@ export const zhCN: Messages = {
     "已经在这台运行的副本不受影响，例如运行到一半的定时任务。新的副本会在其他服务器启动。",
   "reserve.system": "会影响这台的系统组件",
   "reserve.system.now": (node) =>
-    `这些组件会立即停止，也无法再在 ${node} 上启动。需要这些组件的功能，例如监控或存储，在这台可能会失效。`,
+    `这些组件会立即停止，也无法再在 ${node} 上启动。域名指向这台的网站、监控或磁盘可能会失效。`,
   "reserve.system.later": (node) =>
-    `这些组件会继续运行，但更新或重启后，就无法再在 ${node} 上启动。需要这些组件的功能，例如监控或存储，到时在这台可能会失效。`,
+    `这些组件会继续运行，但更新或重启后，就无法再在 ${node} 上启动。到时域名指向这台的网站、监控或磁盘可能会失效。`,
+  "reserve.system.zeabur": "其中包含 Zeabur，这个页面可能会短暂没有响应。",
+  "reserve.system.zeaburLater": "其中包含 Zeabur，到时这个页面可能会短暂没有响应。",
   "labels.title": "标签",
   "labels.none": "没有标签，服务可以按标签选择服务器",
   "labels.of": (node) => `${node} 的标签`,
@@ -640,9 +642,10 @@ export const zhCN: Messages = {
   "maint.affects.none": "这台服务器上没有服务。",
   "maint.checking": "正在检查上面的服务",
   "maint.effect.localVolume": (claim, node) =>
-    `卷 ${claim} 只在 ${node} 上，所以服务无法迁移，${node} 恢复前会停止运行。`,
+    `磁盘 ${claim} 只在 ${node} 上，所以服务无法迁移，${node} 恢复前会停止运行。`,
   "maint.effect.noOtherNode": "其他服务器都没有它要求的标签，要等到有符合的服务器才会启动。",
   "maint.effect.held": "这个服务目前不能再少任何副本，迁移时会等其他副本恢复。",
+  "maint.effect.heldAlone": "这个服务不能少掉唯一的副本，请先增加副本，否则迁移时会停在这里等待。",
   "maint.effect.turns": (n) => `这个服务一次最多只能少 ${n} 个副本，会分批迁移。`,
   "maint.effect.unmanaged": "删除后不会重建。除非在选项中允许删除，否则命令会停在这里。",
   "maint.effect.interrupted": "其他服务器上没有可用的副本，会短暂中断。",
@@ -5069,6 +5072,7 @@ export const zhCN: Messages = {
   "runsOn.server.free": (amount) => `还有 ${amount} 内存`,
   "runsOn.server.reserved": "保留给指定的服务",
   "runsOn.server.about": (reasons) => reasons.join("，"),
+  "runsOn.server.here": "正在这台运行",
   "runsOn.server.gone": "已经不在集群里",
   "runsOn.otherwise": "这些服务器都不能用时",
   "runsOn.otherwise.wait": "等待恢复",

@@ -456,9 +456,11 @@ export const zhTW: Messages = {
     "已經在這台執行的副本不受影響，例如執行到一半的排程工作。新的副本會在其他伺服器啟動。",
   "reserve.system": "會影響這台的系統元件",
   "reserve.system.now": (node) =>
-    `這些元件會立即停止，也無法再於 ${node} 啟動。需要這些元件的功能，例如監控或儲存空間，在這台可能會失效。`,
+    `這些元件會立即停止，也無法再於 ${node} 啟動。網域指向這台的網站、監控或磁碟可能會失效。`,
   "reserve.system.later": (node) =>
-    `這些元件會繼續執行，但更新或重新啟動後，就無法再於 ${node} 啟動。需要這些元件的功能，例如監控或儲存空間，到時在這台可能會失效。`,
+    `這些元件會繼續執行，但更新或重新啟動後，就無法再於 ${node} 啟動。到時網域指向這台的網站、監控或磁碟可能會失效。`,
+  "reserve.system.zeabur": "其中包含 Zeabur，這個頁面可能會短暫沒有回應。",
+  "reserve.system.zeaburLater": "其中包含 Zeabur，到時這個頁面可能會短暫沒有回應。",
   "labels.title": "標籤",
   "labels.none": "沒有標籤，服務可以依標籤選擇伺服器",
   "labels.of": (node) => `${node} 的標籤`,
@@ -641,9 +643,10 @@ export const zhTW: Messages = {
   "maint.affects.none": "這台伺服器上沒有服務。",
   "maint.checking": "正在檢查上面的服務",
   "maint.effect.localVolume": (claim, node) =>
-    `磁碟區 ${claim} 只在 ${node} 上，所以服務無法移動，${node} 恢復前會停止運作。`,
+    `磁碟 ${claim} 只在 ${node} 上，所以服務無法移動，${node} 恢復前會停止運作。`,
   "maint.effect.noOtherNode": "其他伺服器都沒有它要求的標籤，要等到有符合的伺服器才會啟動。",
   "maint.effect.held": "這個服務目前不能再少任何副本，移走時會等其他副本恢復。",
+  "maint.effect.heldAlone": "這個服務不能少掉唯一的副本，請先增加副本，否則移走時會停在這裡等待。",
   "maint.effect.turns": (n) => `這個服務一次最多只能少 ${n} 個副本，會分批移走。`,
   "maint.effect.unmanaged": "刪除後不會重建。除非在選項中允許刪除，否則指令會停在這裡。",
   "maint.effect.interrupted": "其他伺服器上沒有可用的副本，會短暫中斷。",
@@ -5087,6 +5090,7 @@ export const zhTW: Messages = {
   "runsOn.server.free": (amount) => `還有 ${amount} 記憶體`,
   "runsOn.server.reserved": "保留給指定的服務",
   "runsOn.server.about": (reasons) => reasons.join("，"),
+  "runsOn.server.here": "正在這台執行",
   "runsOn.server.gone": "已經不在叢集裡",
   "runsOn.otherwise": "這些伺服器都不能用時",
   "runsOn.otherwise.wait": "等待恢復",

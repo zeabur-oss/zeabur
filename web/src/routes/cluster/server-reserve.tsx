@@ -148,7 +148,7 @@ function Consequences({
   node,
   limited,
   request,
-  plan: { replaced, leaving, lost, stillAllowed, staying, system },
+  plan: { replaced, leaving, lost, stillAllowed, staying, system, zeabur },
 }: {
   node: string
   limited: boolean
@@ -177,6 +177,19 @@ function Consequences({
       />
       <Effect
         warn
+        services={system}
+        title={() => t("reserve.system")}
+        why={
+          <>
+            {t(request.now ? "reserve.system.now" : "reserve.system.later", node)}
+            {zeabur
+              ? ` ${t(request.now ? "reserve.system.zeabur" : "reserve.system.zeaburLater")}`
+              : null}
+          </>
+        }
+      />
+      <Effect
+        warn
         services={names(stops)}
         title={(n) => t("reserve.stops", n)}
         why={t("reserve.stops.why")}
@@ -200,12 +213,6 @@ function Consequences({
         services={staying}
         title={(n) => t("reserve.staying", n)}
         why={t("reserve.staying.why")}
-      />
-      <Effect
-        warn
-        services={system}
-        title={() => t("reserve.system")}
-        why={request.now ? t("reserve.system.now", node) : t("reserve.system.later", node)}
       />
     </Sheet>
   )

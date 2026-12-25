@@ -66,10 +66,12 @@ pub struct ServiceServer {
     /// The memory that no pod reserves, in bytes; absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub free_memory: Option<u64>,
-    /// Whether a replica runs here already, or fits in what no pod reserves; absent when
-    /// `freeMemory` is.
+    /// Whether another replica fits in what no pod reserves; never when that is nothing. Absent
+    /// when `freeMemory` is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub room: Option<bool>,
+    /// A replica runs here now.
+    pub here: bool,
 }
 
 /// The kinds whose nodes a person can choose.
@@ -196,12 +198,10 @@ pub(crate) async fn get(
                     .any(|c| c.type_ == "Ready" && c.status == "True"),
                 cordoned: view.cordoned,
                 free_memory: free,
-                room: free.map(|free| {
-                    let runs_here = own
-                        .iter()
-                        .any(|p| p.node_name.as_deref() == Some(server.name.as_str()));
-                    runs_here || need.is_none_or(|need| need <= free)
-                }),
+                room: free.map(|free| free > 0 && need.is_none_or(|need| need <= free)),
+                here: own
+                    .iter()
+                    .any(|p| p.node_name.as_deref() == Some(server.name.as_str())),
             }
         })
         .collect();

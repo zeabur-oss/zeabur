@@ -8611,6 +8611,11 @@ export type DrainEffect =
       budget: string
       /** The budget's `status.disruptionsAllowed`; zero when no pod may stop now. */
       disruptionsAllowed: number
+      /**
+       * No replica on another node is ready. With no disruption allowed either, the drain does
+       * not go on until the service has another replica.
+       */
+      onlyHere: boolean
       type: "held"
     }
 
@@ -13823,6 +13828,8 @@ export type ReservationPlan = {
   system: NodeWorkload[]
   /** The writes, in order; empty when the node already is as asked. */
   writes: ClusterWrite[]
+  /** Zeabur is one of `system`. */
+  zeabur: boolean
 }
 
 /**
@@ -14263,6 +14270,8 @@ export type ServiceServer = {
    * @nullable
    */
   freeMemory?: number | null
+  /** A replica runs here now. */
+  here: boolean
   /** The labels people gave it, and those the service's choice names. */
   labels: ServiceServerLabels
   /** Its name. */
@@ -14272,8 +14281,8 @@ export type ServiceServer = {
   /** It takes only services that tolerate a taint someone set. */
   reserved: boolean
   /**
-   * Whether a replica runs here already, or fits in what no pod reserves; absent when
-   * `freeMemory` is.
+   * Whether another replica fits in what no pod reserves; never when that is nothing. Absent
+   * when `freeMemory` is.
    * @nullable
    */
   room?: boolean | null

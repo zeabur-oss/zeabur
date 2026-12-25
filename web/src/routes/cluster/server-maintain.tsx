@@ -283,9 +283,8 @@ function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): st
     case "noOtherNode":
       return t("maint.effect.noOtherNode")
     case "held":
-      return effect.disruptionsAllowed === 0
-        ? t("maint.effect.held")
-        : t("maint.effect.turns", effect.disruptionsAllowed)
+      if (effect.disruptionsAllowed > 0) return t("maint.effect.turns", effect.disruptionsAllowed)
+      return t(effect.onlyHere ? "maint.effect.heldAlone" : "maint.effect.held")
     case "unmanaged":
       return t("maint.effect.unmanaged")
     case "interrupted":

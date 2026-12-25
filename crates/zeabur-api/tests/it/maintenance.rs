@@ -306,8 +306,9 @@ mod tests {
         assert_eq!(services[1]["workload"]["name"], "web-5d8", "{body}");
         assert_eq!(
             services[1]["effects"],
-            json!([{"type": "interrupted"},
-                   {"type": "held", "budget": "web-budget", "disruptionsAllowed": 0}])
+            json!([{"type": "held", "budget": "web-budget", "disruptionsAllowed": 0,
+                    "onlyHere": true}]),
+            "the eviction API refuses its only replica, so it does not stop"
         );
         assert_eq!(body["errors"], json!([]));
 

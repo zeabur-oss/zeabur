@@ -58,6 +58,7 @@ test("a service whose data is on one server stays there", async ({ page }) => {
   await expect(other).not.toBeChecked()
   await expect(other).toBeDisabled()
   await expect(drawer.getByText("Does not have this service's data").first()).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Add to changes" })).toHaveCount(0)
 })
 
 test("a person who cannot view servers reads why there is no choice", async ({ page }) => {

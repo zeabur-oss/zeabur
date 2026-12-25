@@ -184,6 +184,8 @@ pub struct ReservationPlan {
     /// What runs on the node outside the projects and does not tolerate the taint: it leaves at
     /// once with `now`, else it does not start here again.
     pub system: Vec<NodeWorkload>,
+    /// Zeabur is one of `system`.
+    pub zeabur: bool,
 }
 
 /// What happens to a service.
@@ -523,6 +525,7 @@ pub(crate) async fn plan(
                 still_allowed: Vec::new(),
                 staying: Vec::new(),
                 system: Vec::new(),
+                zeabur: false,
             }));
         }
         ReservationRequest::Chosen { services, now } => (services, now),
@@ -557,6 +560,7 @@ pub(crate) async fn plan(
         still_allowed: changes.still_allowed,
         staying: on_node.staying,
         system: on_node.system,
+        zeabur: on_node.zeabur,
     }))
 }
 
@@ -708,6 +712,7 @@ struct On {
     lost: Vec<NodeWorkload>,
     staying: Vec<NodeWorkload>,
     system: Vec<NodeWorkload>,
+    zeabur: bool,
 }
 
 impl On {
@@ -730,6 +735,7 @@ impl On {
         let mut lost = Vec::new();
         let mut staying = BTreeSet::new();
         let mut system = BTreeSet::new();
+        let mut zeabur = false;
         for pod in &now.pods {
             let tolerations = pod.spec.as_ref().and_then(|s| s.tolerations.as_deref());
             let stays = tolerated(tolerations.unwrap_or_default(), target);
@@ -743,6 +749,7 @@ impl On {
             }
             if !now.projects.contains(&service.namespace) {
                 system.insert(service);
+                zeabur |= is_zeabur(pod);
             } else if evicts && chosen.contains(&service) {
                 pods.push(tolerating(pod, target));
             } else if evicts && service.kind == "Pod" {
@@ -778,8 +785,18 @@ impl On {
             lost,
             staying: staying.into_iter().collect(),
             system: system.into_iter().collect(),
+            zeabur,
         })
     }
+}
+
+/// Whether the pod runs Zeabur itself, by the name its chart gives (`deploy/chart/zeabur`).
+fn is_zeabur(pod: &Pod) -> bool {
+    let labels = pod.metadata.labels.as_ref();
+    labels.is_some_and(|l| {
+        l.get("app.kubernetes.io/name")
+            .is_some_and(|n| n == "zeabur")
+    })
 }
 
 /// The write that puts the toleration of `taint` first in those of the running pod `pod`.

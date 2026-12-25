@@ -505,9 +505,12 @@ export const en = {
     "Replicas already running here, such as a scheduled job, are left alone. New ones start on other servers.",
   "reserve.system": "System parts on this server are affected",
   "reserve.system.now": (node: string) =>
-    `They stop on ${node} at once and cannot start there again. Features that need them, such as metrics or volumes, can stop working there.`,
+    `They stop on ${node} at once and cannot start there again. Sites whose domain points to this server, metrics or volumes can stop working.`,
   "reserve.system.later": (node: string) =>
-    `They keep running, but cannot start on ${node} again after an update or a restart. Features that need them, such as metrics or volumes, can then stop working there.`,
+    `They keep running, but cannot start on ${node} again after an update or a restart. Then sites whose domain points to this server, metrics or volumes can stop working.`,
+  "reserve.system.zeabur": "Zeabur is one of them, so this page may not answer for a short time.",
+  "reserve.system.zeaburLater":
+    "Zeabur is one of them, so this page may then not answer for a short time.",
   "labels.title": "Labels",
   "labels.none": "No labels. Services can choose servers by label.",
   "labels.of": (node: string) => `Labels of ${node}`,
@@ -701,11 +704,13 @@ export const en = {
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",
   "maint.effect.localVolume": (claim: string, node: string) =>
-    `Its volume ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
+    `Its disk ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
   "maint.effect.noOtherNode":
     "No other server meets the server labels it needs. It stays stopped until one does.",
   "maint.effect.held":
     "It cannot lose another replica now. The move waits until its other replicas are back.",
+  "maint.effect.heldAlone":
+    "It cannot lose its only replica. Add another replica first, or the move waits here.",
   "maint.effect.turns": (n: number) =>
     n === 1
       ? "Only 1 of its replicas can stop at a time. The move takes them in turns."
@@ -5603,6 +5608,7 @@ export const en = {
   /** One line: only the first reason starts with a capital. */
   "runsOn.server.about": (reasons: string[]) =>
     reasons.map((r, i) => (i === 0 ? r : r.charAt(0).toLowerCase() + r.slice(1))).join(", "),
+  "runsOn.server.here": "Runs here now",
   "runsOn.server.gone": "No longer in the cluster",
   "runsOn.otherwise": "When none of them can be used",
   "runsOn.otherwise.wait": "Wait for one",

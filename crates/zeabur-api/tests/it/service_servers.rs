@@ -115,16 +115,16 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|s| json!([s["name"], s["room"], s["reserved"]]))
+            .map(|s| json!([s["name"], s["room"], s["here"]]))
             .collect();
         assert_eq!(
             said,
             [
-                json!(["vps-1", true, false]),
+                json!(["vps-1", false, true]),
                 json!(["vps-2", false, false]),
-                json!(["vps-3", true, true]),
+                json!(["vps-3", true, false]),
             ],
-            "a node that has a replica has room for it"
+            "room is for one more replica"
         );
     }
 
@@ -169,6 +169,18 @@ mod tests {
             body["preview"]["rollouts"][0]["workload"]["name"], "web",
             "the plan says that the replicas are replaced: {body}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_choice_does_not_replace_rules_it_cannot_show() {
+        let apart = json!({"affinity": {"nodeAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [
+                {"matchExpressions": [{"key": "disk", "operator": "NotIn", "values": ["hdd"]}]}]}}}});
+        let cluster = cluster(&apart);
+        assert_eq!(servers(&cluster).await["choice"], json!(null));
+        let (status, body) = plan(&cluster, json!({"type": "all"})).await;
+        assert!(status.is_client_error(), "{body}");
+        assert!(body.to_string().contains("custom_servers"), "{body}");
     }
 
     #[tokio::test]

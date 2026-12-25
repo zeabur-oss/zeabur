@@ -31,8 +31,8 @@ test("a move names what it stops and what cannot move, and shows its command", a
   await expect(drawer.getByRole("button", { name: "Start maintenance" })).toBeEnabled()
 
   await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
-  await expect(drawer).toContainText("Its volume data-db-0 is only on vps-3.")
-  await expect(drawer).toContainText("cannot lose another replica now")
+  await expect(drawer).toContainText("Its disk data-db-0 is only on vps-3.")
+  await expect(drawer).toContainText("cannot lose its only replica")
   await expect(drawer).toContainText("analytics/collector")
   await expect(drawer).not.toContainText(/DaemonSet|PodDisruptionBudget/)
   const command = drawer.getByText("kubectl drain vps-3")
@@ -159,6 +159,7 @@ test("reserving a server says what stops, and sends the changes shown", async ({
   await expect(entry(/moves out now/)).toContainText("analytics/alerts")
   await expect(entry(/removed for good/)).toContainText("lab/debug-toolbox")
   await expect(entry(/System parts/)).toContainText("kube-system/metrics-server")
+  await expect(entry(/System parts/)).toContainText("Sites whose domain points to this server")
   await review.getByRole("button", { name: "Back" }).click()
   await expect(drawer.getByRole("checkbox", { name: /^alerts/ })).not.toBeChecked()
   await drawer.getByRole("button", { name: "Review changes" }).click()

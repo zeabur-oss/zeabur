@@ -18,6 +18,7 @@ import {
   concludes,
   isEmpty,
   isPlain,
+  isSettled,
   isTaken,
   labelsOf,
   namesSome,
@@ -88,6 +89,7 @@ export function ServersRow({
           title={t("runsOn.of", name)}
           initial={form}
           invalid={isEmpty}
+          fixed={isSettled(data, form)}
           saveLabel={saveLabel}
           onSave={(next) => onChoose(data, changedChoice(data, next))}
           onClose={() => setOpen(false)}
@@ -351,6 +353,7 @@ function useServerWords({ dataOn, everywhere }: Servers, form: ServersForm) {
       form.by === "labels" && !isTaken(server, form) && t("runsOn.server.mismatch"),
       reserved && t(everywhere ? "reserve.fixed.everywhere" : "runsOn.server.reserved"),
       cordoned && t("node.word.cordoned"),
+      server.here && t("runsOn.server.here"),
       space(server),
     ]
     return t(

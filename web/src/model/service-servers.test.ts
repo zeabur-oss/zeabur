@@ -20,6 +20,7 @@ const server = (name: string, more: Partial<Schemas.ServiceServer> = {}) => ({
   ready: true,
   cordoned: false,
   room: true,
+  here: false,
   ...more,
 })
 const servers = [
