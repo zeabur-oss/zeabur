@@ -852,7 +852,7 @@ export const zhTW: Messages = {
   "table.domain": "網域",
   "table.actions": "操作",
   "services.search": "搜尋名稱、映像檔或網域",
-  "services.attention": "需要處理",
+  "services.unhealthy": "異常",
   "services.healthy": "正常",
   "services.type": "類型",
   "services.allTypes": "所有類型",

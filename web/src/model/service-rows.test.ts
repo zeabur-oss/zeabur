@@ -5,7 +5,7 @@ import {
   rowHealthy,
   rowKey,
   rowName,
-  rowNeedsAttention,
+  rowUnhealthy,
   rowsOf,
   rowType,
   rowUsage,
@@ -26,7 +26,7 @@ test("databases are rows next to the workloads, sorted by status with them", () 
     { network },
   )
   expect(rows.map(rowName)).toEqual(["orders", "web"])
-  expect(rowNeedsAttention(rows[0])).toBe(true)
+  expect(rowUnhealthy(rows[0])).toBe(true)
   expect(rowHealthy(rows[1])).toBe(true)
 })
 
@@ -107,7 +107,7 @@ test("a database sorts by its own restarts", () => {
   expect(sortRows(rows, "restarts", false, { network }).map(rowName)).toEqual(["pg", "web"])
 })
 
-test("the fold keeps every row that needs attention in the list", () => {
+test("the fold keeps every unhealthy row in the list", () => {
   const healthy = Array.from({ length: 30 }, (_, i) => service({ name: `s${i}` }))
   const broken = service({ name: "broken", status: { health: "fail", word: "failed" } })
   expect(foldedLength(rowsOf(healthy, []))).toBe(20)

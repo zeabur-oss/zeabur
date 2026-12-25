@@ -34,8 +34,7 @@ export const rowName = ({ service, database }: Row) =>
 const rowHealth = ({ service, database }: Row): Health =>
   database ? database.status.health : statusOf(service).health
 
-export const rowNeedsAttention = (row: Row) =>
-  rowHealth(row) === "fail" || rowHealth(row) === "warn"
+export const rowUnhealthy = (row: Row) => rowHealth(row) === "fail" || rowHealth(row) === "warn"
 
 export const rowHealthy = (row: Row) => rowHealth(row) === "ok" || rowHealth(row) === "idle"
 
@@ -106,6 +105,6 @@ export function sortRows(
 /** Rows listed before the button that shows the rest. */
 const FIRST_ROWS = 20
 
-/** How many of `rows` to list while folded: a row that needs attention is never left out. */
+/** How many of `rows` to list while folded: an unhealthy row is never left out. */
 export const foldedLength = (rows: readonly Row[]) =>
-  Math.min(rows.length, Math.max(FIRST_ROWS, rows.findLastIndex(rowNeedsAttention) + 1))
+  Math.min(rows.length, Math.max(FIRST_ROWS, rows.findLastIndex(rowUnhealthy) + 1))

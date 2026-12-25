@@ -28,7 +28,7 @@ import {
   isNumberSort,
   rowKey,
   rowHealthy,
-  rowNeedsAttention,
+  rowUnhealthy,
   rowRestarts,
   rowsOf,
   rowType,
@@ -114,7 +114,7 @@ export function ServicesTable({
           }}
           status={search.status}
           type={search.type}
-          attention={all.filter(rowNeedsAttention).length}
+          unhealthy={all.filter(rowUnhealthy).length}
           numbers={numbers}
           order={order}
         />
@@ -280,7 +280,7 @@ function useMatching(
           ...domainsOf(data, service).map((d) => d.host),
         ]
   return rows.filter((row) => {
-    if (status === "attention" && !rowNeedsAttention(row)) return false
+    if (status === "unhealthy" && !rowUnhealthy(row)) return false
     if (status === "healthy" && !rowHealthy(row)) return false
     if (type && rowType(data, row) !== type) return false
     return !needle || words(row).join(" ").toLowerCase().includes(needle)
@@ -293,7 +293,7 @@ function Tools({
   onQuery,
   status,
   type,
-  attention,
+  unhealthy,
   numbers,
   order: { sort, reversed, set },
 }: {
@@ -301,7 +301,7 @@ function Tools({
   onQuery: (value: string) => void
   status: ProjectSearch["status"]
   type: ProjectSearch["type"]
-  attention: number
+  unhealthy: number
   numbers: NumberSort[]
   order: Order
 }) {
@@ -323,11 +323,11 @@ function Tools({
         options={[
           { value: "all", label: t("common.all") },
           {
-            value: "attention",
+            value: "unhealthy",
             label: (
               <>
-                {t("services.attention")}
-                <span className="tabular-nums opacity-60">{attention}</span>
+                {t("services.unhealthy")}
+                <span className="tabular-nums opacity-60">{unhealthy}</span>
               </>
             ),
           },

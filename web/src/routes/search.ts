@@ -339,7 +339,7 @@ export const projectsSearch = z.object({
 })
 export type ProjectsSearch = z.output<typeof projectsSearch>
 
-const statusFilters = ["attention", "healthy"] as const
+const statusFilters = ["unhealthy", "healthy"] as const
 const typeFilters = ["domain", "internal", "data", "jobs"] as const satisfies readonly RowType[]
 const sortKeys = [
   "name",

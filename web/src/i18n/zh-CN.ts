@@ -851,7 +851,7 @@ export const zhCN: Messages = {
   "table.domain": "域名",
   "table.actions": "操作",
   "services.search": "搜索名称、镜像或域名",
-  "services.attention": "需要处理",
+  "services.unhealthy": "异常",
   "services.healthy": "正常",
   "services.type": "类型",
   "services.allTypes": "所有类型",

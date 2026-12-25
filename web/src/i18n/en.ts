@@ -925,7 +925,7 @@ export const en = {
   "table.domain": "Domain",
   "table.actions": "Actions",
   "services.search": "Search by name, image or domain",
-  "services.attention": "Needs attention",
+  "services.unhealthy": "Unhealthy",
   "services.healthy": "Healthy",
   "services.type": "Type",
   "services.allTypes": "All types",
