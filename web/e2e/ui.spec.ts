@@ -495,7 +495,7 @@ test("Refresh next to the update time asks the cluster again, also after a faile
   await expect(refresh).toBeEnabled()
 })
 
-test("a service with no traffic check reads Running, explained on its page and folded in Suggestions", async ({
+test("a service with no traffic check reads Running, explained on its page and in Suggestions", async ({
   page,
 }) => {
   test.skip(!unchecked, "ZEABUR_E2E_UNCHECKED is not set")
@@ -508,16 +508,10 @@ test("a service with no traffic check reads Running, explained on its page and f
   await expect(row.first()).toContainText("Running")
   await expect(row.first()).not.toContainText("traffic check")
 
-  await page.getByRole("button", { name: "View suggestions" }).click()
-  const drawer = page.getByRole("dialog")
-  const folded = drawer
-    .getByRole("listitem")
-    .filter({ hasText: /services? ha(s|ve) no traffic check/ })
-  await expect(folded).toHaveCount(1)
-  await expect(folded).not.toContainText("Warning")
-  await folded.getByRole("button", { name: "Show services" }).click()
-  await expect(folded.getByRole("link", { name, exact: true })).toBeVisible()
-  await page.keyboard.press("Escape")
+  await page.getByRole("link", { name: "View suggestions" }).click()
+  const checks = page.getByRole("listitem").filter({ hasText: /ha(s|ve) no traffic check/ })
+  await expect(checks).toHaveCount(1)
+  await expect(checks).toContainText(name)
 
   await page.goto(`${project}/services/${unchecked}`)
   const hint = page.getByRole("button", { name: /^No traffic check is set/ })
@@ -967,27 +961,21 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   await expect(logsPod(page)).toHaveAccessibleName(new RegExp(`^Replica ${failing}`))
 })
 
-test("the project's suggestions list what it misses, and a fix is planned and applied", async ({
+test("the project's suggestions list what it misses, and one confirmation sets it", async ({
   page,
 }) => {
-  await page.goto(project)
-  await page.getByRole("button", { name: "View suggestions" }).click()
-  const missing = page.getByRole("dialog", { name: "Missing setup" })
-  const limits = missing
-    .getByRole("listitem")
-    .filter({ hasText: `${editor} sets no CPU or memory` })
+  // Only the suggestions of the service this test changes.
+  await page.goto(`${project}/suggestions?service=Deployment%2F${editor}`)
+  const limits = page.getByRole("listitem").filter({ hasText: `${editor} has no memory limit` })
   await expect(limits).toBeVisible({ timeout: 30_000 })
-  await expect(limits.getByRole("link", { name: /Resource Management/ })).toHaveAttribute(
+  await limits.getByRole("button", { name: "Set limits" }).click()
+  const drawer = page.getByRole("dialog", { name: "Set memory limits" })
+  await expect(drawer.getByRole("link", { name: /Resource Management/ })).toHaveAttribute(
     "href",
     /^https:\/\/kubernetes\.io\//,
   )
-  await limits.getByRole("button", { name: "Fix" }).click()
-  await confirmPlan(
-    page,
-    `Set CPU and memory for ${editor}`,
-    "Save resources",
-    /Reserved CPU [\d.]+ cores?, Reserved memory [\d.]+ \S+, Maximum memory [\d.]+ \S+\./,
-  )
+  await drawer.getByRole("button", { name: "Apply to 1 service" }).click()
+  await expect(drawer).toHaveCount(0, { timeout: 30_000 })
   await expect(limits).toHaveCount(0, { timeout: 15_000 })
 })
 

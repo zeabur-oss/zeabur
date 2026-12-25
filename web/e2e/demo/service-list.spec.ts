@@ -8,6 +8,7 @@ test("a project with many services can be searched and filtered by type", async 
   const link = (name: string) => table.getByRole("link", { name, exact: true })
   const search = page.getByRole("searchbox", { name: "Search by name, image or domain" })
 
+  await expect(search).toBeVisible()
   await page.keyboard.press("/")
   await expect(search).toBeFocused()
   await search.fill("StatefulSet")

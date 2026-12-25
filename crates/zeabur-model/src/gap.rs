@@ -393,9 +393,13 @@ impl Gap {
     /// What a person skips the rule for: the service, else the object, as `Kind/name`.
     #[must_use]
     pub fn about(&self) -> String {
-        self.service
-            .clone()
-            .unwrap_or_else(|| format!("{}/{}", self.subject.kind, self.subject.name))
+        // A service's id ends in its kind and its name.
+        let service = self.service.as_deref().and_then(|id| {
+            let mut parts = id.rsplit('/');
+            let (name, kind) = (parts.next()?, crate::WorkloadKind::parse(parts.next()?)?);
+            Some(format!("{}/{name}", kind.as_str()))
+        });
+        service.unwrap_or_else(|| format!("{}/{}", self.subject.kind, self.subject.name))
     }
 }
 

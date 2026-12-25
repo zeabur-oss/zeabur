@@ -2589,8 +2589,8 @@ mod tests {
             (&open["group"], &open["skipped"]),
             (&json!("outage"), &json!(false))
         );
-        let about = open["about"].as_str().unwrap();
-        skip(Some(format!("resource-limits/{about}")));
+        assert_eq!(open["about"], "Deployment/web");
+        skip(Some("resource-limits/Deployment/web".to_owned()));
         assert_eq!(limits().await["skipped"], true);
         skip(None);
         assert_eq!(limits().await["skipped"], false);

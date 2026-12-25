@@ -2276,6 +2276,8 @@ export const en = {
   "project.viewSuggestions": "View suggestions",
   "project.backupsFailing": (n: number) =>
     n === 1 ? "A backup is failing" : `${n} backups are failing`,
+  "project.andEverythingIn": (name: string) => `everything in ${name}`,
+  "project.everythingIn": (name: string) => `Everything in ${name}`,
   "project.andWholeProject": "the whole project",
   "project.lastRun": (time: string) => `last attempt ${time}`,
   "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
@@ -3077,7 +3079,7 @@ export const en = {
   "diagnosis.action.logs": "Open logs",
   "diagnosis.action.memory": "Change memory",
   "diagnosis.action.healthChecks": "Health checks",
-  "diagnosis.action.networking": "Networking",
+  "diagnosis.action.networking": "View domains",
   "diagnosis.action.events": "Open events",
   "diagnosis.action.replicas": "Change replicas",
   "diagnosis.action.reservation": "Change reservation",

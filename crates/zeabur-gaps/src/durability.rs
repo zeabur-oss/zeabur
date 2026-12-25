@@ -139,7 +139,7 @@ impl Rule for EphemeralData {
 
     fn check(&self, input: &Input<'_>) -> Vec<Gap> {
         let mut gaps = Vec::new();
-        for service in &input.project.services {
+        for service in input.services() {
             for container in service.containers.iter().filter(|c| !c.init) {
                 let Some((software, directory)) =
                     container.image.as_deref().and_then(data_directory)

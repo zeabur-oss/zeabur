@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use zeabur_graph::{Snapshot, ingress_backends};
+use zeabur_graph::{OwnerGraph, Snapshot, ingress_backends};
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, StoreFence, project_policy};
 use zeabur_model::kernel::names::GatewayRef;
@@ -33,6 +33,15 @@ pub struct Input<'a> {
     pub services_readable: bool,
     /// Facts about the cluster the project runs in.
     pub cluster: &'a ClusterTraits,
+}
+
+impl<'a> Input<'a> {
+    /// The project's services without the runs of a schedule: the settings of a run are those of
+    /// its `CronJob`.
+    pub fn services(&self) -> impl Iterator<Item = &'a Service> {
+        let services = self.project.services.iter();
+        services.filter(|service| !OwnerGraph::is_owned_job(&service.workload))
+    }
 }
 
 /// Facts about the cluster that rules depend on, found by whoever builds the [`Input`].
@@ -263,7 +272,7 @@ impl Rule for ResourceLimits {
 
     fn check(&self, input: &Input<'_>) -> Vec<Gap> {
         let mut gaps = Vec::new();
-        for service in &input.project.services {
+        for service in input.services() {
             for container in service.containers.iter().filter(|c| !c.init) {
                 let resources = container.resources.clone().unwrap_or_default();
                 let missing: Vec<&str> = [
@@ -1053,23 +1062,24 @@ mod tests {
         if let (Some(app), Some(set)) = (app.as_object_mut(), container.as_object()) {
             app.extend(set.clone());
         }
+        let deployment = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "api"},
+            "spec": {"selector": {"matchLabels": {"app": "api"}},
+                "template": {"metadata": {"labels": {"app": "api"}},
+                    "spec": {"containers": [app]}}}});
+        let service = json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "api"},
+            "spec": {"selector": {"app": "api"}, "ports": ports}});
+        found_in(rule, [deployment, service])
+    }
+
+    fn found_in(rule: &dyn Rule, objects: impl IntoIterator<Item = Value>) -> Vec<Gap> {
         let mut snapshot = Snapshot {
             namespace: "shop".to_owned(),
             ..Snapshot::default()
         };
-        snapshot
-            .insert(json!({"apiVersion": "apps/v1", "kind": "Deployment",
-                "metadata": {"name": "api"},
-                "spec": {"selector": {"matchLabels": {"app": "api"}},
-                    "template": {"metadata": {"labels": {"app": "api"}},
-                        "spec": {"containers": [app]}}}}))
-            .unwrap();
-        snapshot
-            .insert(
-                json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "api"},
-                "spec": {"selector": {"app": "api"}, "ports": ports}}),
-            )
-            .unwrap();
+        for object in objects {
+            snapshot.insert(object).unwrap();
+        }
         let project = zeabur_graph::project(&snapshot);
         rule.check(&Input {
             project: &project,
@@ -1078,6 +1088,22 @@ mod tests {
             services_readable: true,
             cluster: &ClusterTraits::default(),
         })
+    }
+
+    #[test]
+    fn a_run_of_a_schedule_has_no_suggestions_of_its_own() {
+        let template = json!({"spec": {"restartPolicy": "Never",
+            "containers": [{"name": "report", "image": "report:1"}]}});
+        let schedule = json!({"apiVersion": "batch/v1", "kind": "CronJob",
+            "metadata": {"name": "report", "uid": "1"},
+            "spec": {"schedule": "0 2 * * *", "jobTemplate": {"spec": {"template": template}}}});
+        let run = json!({"apiVersion": "batch/v1", "kind": "Job",
+            "metadata": {"name": "report-29331480", "ownerReferences": [{"apiVersion": "batch/v1",
+                "kind": "CronJob", "name": "report", "uid": "1", "controller": true}]},
+            "spec": {"template": template}});
+        let gaps = found_in(&ResourceLimits, [schedule, run]);
+        let about: Vec<_> = gaps.iter().map(|gap| gap.service.as_deref()).collect();
+        assert_eq!(about, [Some("projects/shop/services/cronjob/report")]);
     }
 
     fn api() -> WorkloadRef {
@@ -1128,7 +1154,7 @@ mod tests {
 
     #[test]
     fn a_memory_limit_leaves_room_above_the_use_and_never_moves_a_set_value() {
-        let suggested = |container: &serde_json::Value, used: Option<u64>| {
+        let suggested = |container: &Value, used: Option<u64>| {
             let mut gaps = found(&ResourceLimits, container, &json!([{"port": 80}]));
             suggest_memory_by_use(&mut gaps, |_, _| used);
             let Fix::SetResources { values, .. } = gaps.remove(0).fix else {

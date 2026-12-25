@@ -195,7 +195,7 @@ test("the project page shows its services while the suggestions are still being 
     .getByRole("table", { name: "Services" })
     .or(page.getByRole("list", { name: "Services" }))
   await expect(services).toBeVisible()
-  const suggestions = page.getByRole("button", { name: "View suggestions" })
+  const suggestions = page.getByRole("link", { name: "View suggestions" })
   await expect(suggestions).toHaveCount(0)
   release()
   await expect(suggestions).toBeVisible()

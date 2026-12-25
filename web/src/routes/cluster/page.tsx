@@ -54,8 +54,10 @@ function Suggestions() {
   const items = gaps.data?.items ?? []
   if (items.length === 0) return null
   return (
-    <Section id="cluster-gaps" title={t("gap.title")} count={items.length}>
-      <ClusterGaps gaps={items} />
+    <Section id="cluster-gaps" title={t("gap.title")}>
+      <Sheet>
+        <ClusterGaps gaps={items} />
+      </Sheet>
     </Section>
   )
 }

@@ -56,13 +56,19 @@ export function NeedsAttention(props: Props) {
 
 function WithBackups(props: Props) {
   const read = useBackupRows(props.project, props.data, props.unreadable)
-  const lines = useBackupLines(read.rows, failingCoverage(read.data?.coverage ?? []))
+  const outside = useOutside(props.project)
+  const lines = useBackupLines(read.rows, failingCoverage(read.data?.coverage ?? []), outside?.name)
   return <Attention {...props} backups={lines} />
 }
 
 /** One line for each place that stops several backups, as the Data page says it, then one for the
  * rest. */
-function useBackupLines(rows: (DatabaseRow | DiskRow)[], coverage: Coverage[]): BackupLine[] {
+function useBackupLines(
+  rows: (DatabaseRow | DiskRow)[],
+  coverage: Coverage[],
+  /** The namespace, when it is not a project. */
+  outside?: string,
+): BackupLine[] {
   const { t, locale } = useI18n()
   const stopped = outages(rows)
   const said = new Set(stopped.flatMap((outage) => outage.rows))
@@ -77,9 +83,11 @@ function useBackupLines(rows: (DatabaseRow | DiskRow)[], coverage: Coverage[]): 
       .map((c) => disks.get(c.target.name)?.name ?? c.target.name),
   ]
   // The whole project comes last in a list, where it reads as part of the sentence.
-  const names = others.some((c) => c.target.kind === "namespace")
-    ? [...found, t(found.length > 0 ? "project.andWholeProject" : "dataBackups.whole")]
-    : found
+  const alone = found.length === 0
+  const all = outside
+    ? t(alone ? "project.everythingIn" : "project.andEverythingIn", outside)
+    : t(alone ? "dataBackups.whole" : "project.andWholeProject")
+  const names = others.some((c) => c.target.kind === "namespace") ? [...found, all] : found
   const last = others
     .flatMap((c) => lastOf(c)?.finishedAt ?? [])
     .toSorted()

@@ -2918,14 +2918,19 @@ fn pod_metrics(pods: &[DemoPod]) -> Vec<DynamicObject> {
             let mut noise = Noise::new(&format!("live:{}", pod.name));
             let cpu = cpu_request * cpu_share * noise.next().mul_add(0.6, 0.7);
             let memory = memory_limit * memory_share * noise.next().mul_add(0.04, 0.95);
+            let mut containers = vec![json!({"name": pod.app, "usage": {
+                "cpu": format!("{:.0}n", cpu * 1e6),
+                "memory": format!("{:.0}Ki", memory / 1024.0)
+            }})];
+            // The container without a memory limit, whose suggested limit rests on its use.
+            if pod.namespace == "shop" && pod.app == "db" {
+                containers.push(json!({"name": "backup-agent",
+                    "usage": {"cpu": "3m", "memory": "190Mi"}}));
+            }
             from(json!({
                 "apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics",
                 "metadata": {"name": pod.name, "namespace": pod.namespace},
-                "timestamp": minutes_ago(0), "window": "15.012s",
-                "containers": [{"name": pod.app, "usage": {
-                    "cpu": format!("{:.0}n", cpu * 1e6),
-                    "memory": format!("{:.0}Ki", memory / 1024.0)
-                }}]
+                "timestamp": minutes_ago(0), "window": "15.012s", "containers": containers
             }))
         })
         .collect()

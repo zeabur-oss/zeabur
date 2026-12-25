@@ -11,7 +11,7 @@ import { Problem } from "@/components/problem"
 import { Section } from "@/components/section"
 import { useT } from "@/i18n"
 import { aboutOne, groups, isBroken, rowsOf } from "@/model/suggestions"
-import { serviceTitle } from "@/model/service"
+import { serviceId, serviceTitle } from "@/model/service"
 import {
   Empty,
   EmptyDescription,
@@ -118,7 +118,7 @@ function OnlyOne({
   service: string
 }) {
   const t = useT()
-  const found = document?.services.find((s) => s.id === service)
+  const found = document?.services.find((s) => serviceId(s) === service)
   return (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 type-body text-main">
       {t(

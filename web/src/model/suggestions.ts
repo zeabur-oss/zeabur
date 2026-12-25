@@ -75,7 +75,7 @@ export const onlyRequests = (row: SuggestionRow) =>
 export interface Setting {
   key: string
   gap: Listed
-  /** The container, when its service has several in the list. */
+  /** The container, when its service has several. */
   container?: string
 }
 
@@ -121,7 +121,7 @@ export function stepOf(row: SuggestionRow, project: Project | undefined, t: Tran
       return {
         as: "set",
         type: first.fix.type as SetType,
-        settings: settable.map((gap) => settingOf(gap, settable)),
+        settings: settable.map((gap) => settingOf(gap, project)),
         rest,
       }
   }
@@ -133,12 +133,13 @@ export function stepOf(row: SuggestionRow, project: Project | undefined, t: Tran
   return form ? { as: "open", form } : { as: "look" }
 }
 
-function settingOf(gap: Listed, all: Listed[]): Setting {
+function settingOf(gap: Listed, project?: Project): Setting {
   const container = containerOf(gap)
+  const containers = project?.services.find((s) => s.id === gap.service)?.containers
   return {
     key: `${gap.about}/${container}`,
     gap,
-    container: all.filter((other) => other.about === gap.about).length > 1 ? container : undefined,
+    container: (containers?.filter((c) => !c.init).length ?? 0) > 1 ? container : undefined,
   }
 }
 
