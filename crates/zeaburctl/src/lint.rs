@@ -19,7 +19,7 @@ use zeabur_api::gaps::{GapList, ListedGap};
 use zeabur_api::views::{ProjectDocument, ProjectList};
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_model::{Diagnosis, DiagnosisSeverity, Gap, GapRule, Severity};
+use zeabur_model::{Diagnosis, DiagnosisSeverity, Gap, Severity};
 
 use crate::doctor::{detail, examine_failure, gap_finding, gap_fix, rule, with_params};
 use crate::failure::Failure;
@@ -336,6 +336,7 @@ mod tests {
     use zeabur_api::access::SingleCluster;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{NamespaceObjects, ServedResource};
+    use zeabur_model::GapRule;
 
     use super::*;
     use crate::failure;
