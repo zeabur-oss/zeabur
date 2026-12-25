@@ -2473,6 +2473,8 @@ export const en = {
   "plan.replan": "Review again",
   // What an apply that stopped part way had done
   "effects.title": (title: string) => `Not finished: ${title}`,
+  "effects.unknownTitle": (title: string) => `Can't tell if applied: ${title}`,
+  "effects.unknown": "Zeabur didn't respond, so this change may or may not be applied.",
   "effects.list": "What was done",
   "effects.done.create": "Created",
   "effects.done.patch": "Changed",
@@ -5466,6 +5468,8 @@ export const en = {
   "fixer.clusterAdmin": "This needs a cluster administrator.",
   "fixer.clusterAdmin.lead": "This needs a cluster administrator: ",
   "diagnosis.copy": "Copy diagnosis",
+  "diagnosis.copied":
+    "Diagnosis copied. Logs are copied as they are, so check them before you paste.",
   "diagnosis.copyFailed": "Couldn't copy the diagnosis. Try again.",
   "wrongPort.use": (port: number) => `Use port ${port}`,
   "wrongPort.plan": (service: string, port: number) => `Use port ${port} for ${service}`,

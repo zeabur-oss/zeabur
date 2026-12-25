@@ -20,7 +20,9 @@ export function UploadProgress({ project, build }: { project: string; build: str
     return (
       <Alert variant="destructive" role="alert" className="mt-2 max-w-prose">
         <AlertDescription>
-          <span className="block font-medium">{t(`upload.failed.${state.stage}`)}</span>
+          <span className="block font-medium">
+            {t(state.unknown ? "effects.unknown" : `upload.failed.${state.stage}`)}
+          </span>
           <span className="block" lang="en" translate="no">
             {state.problem.detail}
           </span>

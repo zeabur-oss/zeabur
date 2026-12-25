@@ -2253,6 +2253,8 @@ export const zhTW: Messages = {
   "plan.replan": "重新檢查",
   // What an apply that stopped part way had done
   "effects.title": (title) => `沒有全部完成：${title}`,
+  "effects.unknownTitle": (title) => `不確定是否已套用：${title}`,
+  "effects.unknown": "Zeabur 沒有回應，這個變更可能已經套用，也可能還沒有。",
   "effects.list": "已經做了什麼",
   "effects.done.create": "已建立",
   "effects.done.patch": "已修改",
@@ -4973,6 +4975,7 @@ export const zhTW: Messages = {
   "fixer.clusterAdmin": "這需要叢集管理員處理。",
   "fixer.clusterAdmin.lead": "這需要叢集管理員處理：",
   "diagnosis.copy": "複製診斷",
+  "diagnosis.copied": "已複製診斷，內含原始日誌，貼上前先看一遍。",
   "diagnosis.copyFailed": "無法複製診斷，請再試一次。",
   "wrongPort.use": (port) => `改用連接埠 ${port}`,
   "wrongPort.plan": (service, port) => `${service} 改用連接埠 ${port}`,
