@@ -165,7 +165,7 @@ mod tests {
             .expect("the exec stream hangs")
     }
 
-    fn denied<T>(answer: Result<T, FileError>) -> bool {
+    fn denied<T>(answer: &Result<T, FileError>) -> bool {
         matches!(
             answer,
             Err(FileError::Failed {
@@ -181,7 +181,7 @@ mod tests {
             s.stream_error.insert("shop/web".to_owned(), long_error());
         });
         let removed = soon(files::remove(web(&cluster), &path("/data"))).await;
-        assert!(denied(removed));
+        assert!(denied(&removed));
     }
 
     #[tokio::test]
@@ -189,7 +189,7 @@ mod tests {
         let cluster = with_pod(|s| {
             s.stream_error.insert("shop/web".to_owned(), long_error());
         });
-        assert!(denied(upload(&cluster, 1, vec![Ok(vec![0])]).await));
+        assert!(denied(&upload(&cluster, 1, vec![Ok(vec![0])]).await));
     }
 
     /// Uploads `chunks`, announced as `size` bytes, as `/data/b.bin`.
@@ -257,7 +257,7 @@ mod tests {
         });
         let file = path("/data/a.txt");
         let download = soon(files::download(web(&cluster), &file, 10)).await;
-        assert!(denied(download));
+        assert!(denied(&download));
     }
 
     #[tokio::test]
