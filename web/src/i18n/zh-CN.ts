@@ -4790,6 +4790,8 @@ export const zhCN: Messages = {
   "sentence.members.resetSelf.fix": () => "改从账号页添加通行密钥，或请其他管理员处理。",
   "sentence.members.removeSelf": () => "你不能移除自己",
   "sentence.members.removeSelf.fix": () => "请其他管理员移除你。",
+  "sentence.members.notAllRead": (p) =>
+    `无法读取 ${p.name} 所有的登录方式和登录状态，所以没有移除任何东西`,
   "sentence.members.olderLink": (p) => `已生成给 ${p.name} 的新链接，但旧链接可能还能用`,
   "sentence.members.olderLink.fix": () => "再生成一次新链接，旧链接就会失效。",
   "sentence.members.noIssuer": () => "未设置 Zeabur Identity 的地址",

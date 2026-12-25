@@ -414,6 +414,48 @@ mod tests {
             .collect()
     }
 
+    /// Removes `bob`'s sign-ins both ways, with something of the members unread, and expects a
+    /// refusal that wrote nothing.
+    async fn removes_nothing_of_bob(cluster: &MemoryCluster) {
+        let link = "/api/v1/members/bob/setup-links";
+        let reset = json!({"reset": true});
+        let (status, problem) = call(cluster, "POST", link, Some(&reset)).await;
+        assert!(!status.is_success(), "{problem}");
+        assert_eq!(problem["summary"]["key"], "members.notAllRead", "{problem}");
+        let (status, problem, _) =
+            change(cluster, json!({"op": "remove", "username": "bob"})).await;
+        assert!(!status.is_success(), "{problem}");
+        assert_eq!(problem["summary"]["key"], "members.notAllRead", "{problem}");
+        assert_eq!(writes(cluster), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn nothing_is_removed_when_a_kind_of_sign_in_could_not_be_read() {
+        for kind in ["grants", "invitations"] {
+            let cluster = signed_in("zeabur:ada");
+            cluster.update(|s| {
+                s.forbidden_in_namespaces
+                    .insert(format!("{kind}.identity.zeabur.com"));
+            });
+            removes_nothing_of_bob(&cluster).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_is_removed_when_a_session_or_a_credential_is_not_understood() {
+        for kind in ["Grant", "Credential", "Invitation"] {
+            let cluster = signed_in("zeabur:ada");
+            cluster.update(|s| {
+                for object in &mut s.dynamic {
+                    if object.types.as_ref().is_some_and(|t| t.kind == kind) {
+                        object.data["spec"] = json!({"user": "bob", "future": {}});
+                    }
+                }
+            });
+            removes_nothing_of_bob(&cluster).await;
+        }
+    }
+
     #[tokio::test]
     async fn a_new_link_ends_the_earlier_ones_and_leaves_one() {
         let cluster = signed_in("zeabur:ada");

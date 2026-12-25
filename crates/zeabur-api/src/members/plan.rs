@@ -673,6 +673,7 @@ async fn remove(
     let Some(user) = directory.user(username) else {
         return Err(no_member(username));
     };
+    directory.all_read(namespace, username)?;
     let mut computed = Computed::default();
     let holder = Holder::member(username);
     let current = access::bindings_for(cluster, &holder).await?;
