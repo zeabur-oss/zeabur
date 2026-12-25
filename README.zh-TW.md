@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/cover-zh-TW-dark.avif">
-  <img alt="Zeabur：在自己的主機上，照 Zeabur 的方式部署。從 Git、Docker Compose 或應用程式範本部署，就執行起來。" src="docs/images/cover-zh-TW-light.avif">
+  <img alt="Zeabur 開源版：沒有 DevOps，也能放心讓 AI 部署。下方是面板上的部署紀錄，每個舊版本都有回滾按鈕。" src="docs/images/cover-zh-TW-light.avif">
 </picture>
 
 <!-- Language names are written in their own script. -->
@@ -10,26 +10,47 @@
 
 # Zeabur 開源版
 
-**在自己的主機上，用熟悉的 Zeabur 方式部署服務**。專案、服務、網域、環境變數和應用程式範本，都是你在 Zeabur 熟悉的用法。主機向哪家租、選哪個方案，由你自己決定。
+**沒有 DevOps，也能放心讓 AI 部署**。用 Claude Code 或 Codex 把服務部署到你的主機，它改了什麼，在 Zeabur 開源版的面板上都看得到。服務出錯時，面板會寫出原因和處理方式，也能回滾到先前的部署。一台主機就能開始，也不用先學 Kubernetes。
 
-## 用過 Zeabur？
+## 用 AI 安裝
 
-這些和 Zeabur 一樣：
+把提示詞貼到 Claude Code 或 Codex，AI 會先列出安裝計畫，等你同意才動手。
 
-- **專案和服務**：一個專案放一組相關的服務，打開專案就看到每個服務的狀態。
-- **部署方式**：從 Git、Docker Compose、Docker 映像檔或應用程式範本部署，也能直接上傳資料夾。
-- **網域和環境變數**：幫服務加上網域，在服務頁修改環境變數。
-- **日誌和回滾**：看服務的日誌，新版本有問題時回到上一個版本。
+```text
+讀 https://oss.zeabur.com/zh-TW/prompts/vps-cluster.md，把 Zeabur 開源版裝到我的主機上。
+如果我還沒有主機，先照 https://oss.zeabur.com/zh-TW/prompts/create-hosts.md 報價給我；如果主機已經裝好 Kubernetes，改照 https://oss.zeabur.com/zh-TW/docs/zeabur/install/existing-cluster.md 安裝。
+每次改動之前先告訴我要做什麼，等我同意。建立管理員帳號的連結交給我，不要自己開啟。
+```
 
-不一樣的地方：
+AI 會做哪些事、哪些要由你來做，見[交給 Agent 安裝或搬家](https://oss.zeabur.com/zh-TW/docs/zeabur/install/agent/)。
 
-- **主機是你的**：服務在你自己的主機上執行，費用依你選的雲端服務或機房計算。
-- **由你維護**：升級 Zeabur 開源版、備份資料和維護主機，都由你或你的團隊負責。
-- **跑在 Kubernetes 上**：Kubernetes 是在一台或多台主機上執行容器的開源系統，Zeabur 開源版就裝在它上面。全新的主機先用 [Zeatend](https://oss.zeabur.com/zh-TW/docs/zeabur/install/one-command/) 裝好 Kubernetes。
+## 自己動手安裝
 
-[從 Zeabur 搬家到自己的主機](https://oss.zeabur.com/zh-TW/docs/zeabur/get-started/from-zeabur-com/)列出這些功能在文件的哪一頁，以及從哪裡開始。文件的每個步驟都附截圖。
+- 有一台全新的 Linux 主機：[用 Zeatend 安裝](https://oss.zeabur.com/zh-TW/docs/zeabur/install/one-command/)
+- 已經在跑 Kubernetes 叢集：[把 Zeabur 開源版裝進既有叢集](https://oss.zeabur.com/zh-TW/docs/zeabur/install/existing-cluster/)
+- 只想在自己的電腦上看叢集，不在叢集裡裝任何東西：[Zeabur Desktop](https://oss.zeabur.com/zh-TW/docs/zeabur/install/desktop/)
+
+主機是你的，費用直接付給主機商，升級和備份也由你或你的團隊負責。Zeabur 開源版裝在 Kubernetes 上，這是在一台或多台主機上執行容器的開源系統，全新的主機會由 Zeatend 先裝好 Kubernetes。
 
 ## 能幫你做什麼
+
+**部署**
+
+- **從現有的程式碼開始**：[推上 GitHub](https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/git/) 就自動建置並上線，也能匯入 [Docker Compose](https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/compose/)、使用[映像檔](https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/image/)或[上傳資料夾](https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/upload/)。
+- **應用程式和資料庫**：從[範本](https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/templates/)部署 n8n 這類應用程式，或建立 PostgreSQL、MySQL 等[資料庫](https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/databases/)。
+- **網域和 HTTPS**：綁好[網域](https://oss.zeabur.com/zh-TW/docs/zeabur/configure/domains/)後，憑證會自動申請並更新。
+
+**維運**
+
+- **查看服務出錯的原因**：服務頁會寫出[哪裡出錯、該怎麼處理](https://oss.zeabur.com/zh-TW/docs/zeabur/cluster/diagnosis/)，也能把診斷複製到 AI 對話接著問。
+- **進一步檢查**：在瀏覽器看[日誌、開終端機](https://oss.zeabur.com/zh-TW/docs/zeabur/configure/logs-terminal/)，並比較 CPU 和記憶體的用量與上限。
+- **和同事一起管理**：用連結[邀請成員](https://oss.zeabur.com/zh-TW/docs/zeabur/cluster/members/)，再替每個專案分別選每個人的權限。
+
+**復原**
+
+- **新版有問題就回滾**：從[部署紀錄](https://oss.zeabur.com/zh-TW/docs/zeabur/configure/restart-rollback/)選一個舊版本，看過會改什麼再套用。
+- **從備份還原資料**：[資料庫和檔案](https://oss.zeabur.com/zh-TW/docs/zeabur/cluster/backups/)可以依排程備份到 S3。
+- **主機故障時服務會移走**：把[三台主機組成叢集](https://oss.zeabur.com/zh-TW/docs/zeabur/cluster/nodes/)後，其中一台故障時，資料不在那台主機磁碟上的服務會移到另外兩台。
 
 <table>
 <tr>
@@ -48,24 +69,15 @@
 
 <sub>截圖取自內建的示範資料（`cargo run -p zeabur-api --example demo`），由 `scripts/docs-shots.sh readme` 拍攝，畫面是英文版。</sub>
 
-## 開始使用
+## 其他使用方式
 
-依手上的環境選一頁開始，每一頁都帶你走到用通行密鑰登入 Zeabur 開源版：
+`zeaburctl ui` 會用你的 kubeconfig（`kubectl` 連到叢集用的設定檔）在瀏覽器打開 Zeabur 開源版，見 [zeaburctl](https://oss.zeabur.com/zh-TW/docs/zeabur/reference/zeaburctl/)。
 
-- 想讓 Claude Code 或 Codex 代勞：[交給 Agent 安裝或搬家](https://oss.zeabur.com/zh-TW/docs/zeabur/install/agent/)
-- 有一台全新的 Linux 伺服器：[用 Zeatend 安裝](https://oss.zeabur.com/zh-TW/docs/zeabur/install/one-command/)
-- 已經在跑 Kubernetes 叢集：[把 Zeabur 開源版裝進既有叢集](https://oss.zeabur.com/zh-TW/docs/zeabur/install/existing-cluster/)
-- 正在用 Zeabur，想把服務搬過來：[從 Zeabur 搬家到自己的主機](https://oss.zeabur.com/zh-TW/docs/zeabur/get-started/from-zeabur-com/)
-
-只想在自己的電腦上看看叢集？`zeaburctl ui` 會用你的 kubeconfig（`kubectl` 連到叢集用的設定檔）在瀏覽器打開 Zeabur 開源版，見 [zeaburctl](https://oss.zeabur.com/zh-TW/docs/zeabur/reference/zeaburctl/)。
-
-想讓 Agent 使用 Zeabur 開源版，請加入 `zeabur-oss` skill，這個儲存庫只有這一個 skill：
+已經裝好 Zeabur 開源版，想讓 Agent 使用時，請加入 `zeabur-oss` skill，這個儲存庫只有這一個 skill：
 
 ```sh
 npx skills add zeabur-oss/zeabur
 ```
-
-詳見[交給 Agent 安裝或搬家](https://oss.zeabur.com/zh-TW/docs/zeabur/install/agent/)。
 
 [發行檔與驗證](https://oss.zeabur.com/zh-TW/docs/zeabur/reference/releases/)說明每個版本包含哪些檔案，以及怎麼驗證。
 
