@@ -314,6 +314,7 @@ export const zhTW: Messages = {
   "cluster.versionOf": (version, tested) => `${version}，已測試 ${tested}`,
   "cluster.showMembers": (n) => `顯示全部 ${n} 個`,
   "cluster.notChecked": "可讀取的部分沒有問題，但叢集有些部分無法檢查。",
+  "cluster.partlyChecked": "叢集有些部分無法檢查，可能還有其他項目。",
   "cluster.cannotCheck": "無法檢查：無法連上叢集。",
   "cluster.notRead": "未讀取：無法連上叢集。",
   "cluster.apiServer": "Kubernetes API",
@@ -333,6 +334,7 @@ export const zhTW: Messages = {
   "node.cordoned": (n, node) => (n === 1 ? `${node} 維護中` : `${n} 台伺服器維護中`),
   "node.cordoned.why": "不會放入新的副本，執行中的副本會留在上面。",
   "node.cordoned.fix": "維護完成後，到伺服器的頁面結束維護。",
+  "node.wrong": (n, node) => (n === 1 ? `${node} 需要處理` : `${n} 台伺服器需要處理`),
   "node.noRoom": (n, node) =>
     n === 1 ? `${node} 可能放不下新的副本` : `${n} 台伺服器可能放不下新的副本`,
   "node.noRoom.fix": "調低上面服務的保留量，或新增伺服器。",
@@ -447,6 +449,12 @@ export const zhTW: Messages = {
   "reserve.quiet": (node) => `不會影響執行中的服務，之後未勾選的服務無法在 ${node} 啟動。`,
   "reserve.lost": (n) => `${n} 個副本會永久移除`,
   "reserve.lost.why": "這些副本不屬於任何服務，移除後不會重新啟動。",
+  "reserve.stuck": (n) => `${n} 個服務無法在其他伺服器啟動`,
+  "reserve.stuck.now": (node) =>
+    `磁碟只在 ${node} 上，或目前沒有其他伺服器可以執行這些服務。套用後會立即停止，而且無法重新啟動。`,
+  "reserve.stuck.later": (node) =>
+    `磁碟只在 ${node} 上，或目前沒有其他伺服器可以執行這些服務。停止後就無法重新啟動。`,
+  "reserve.stuck.confirm": "我了解這些服務停止後可能無法恢復。",
   "reserve.stops": (n) => `${n} 個服務會短暫中斷`,
   "reserve.stops.why": "新的副本就緒之前，沒有其他副本可以接手。",
   "reserve.replaced": (n) => `${n} 個服務會更換副本`,
@@ -622,6 +630,7 @@ export const zhTW: Messages = {
   "maint.move": "把副本移到其他伺服器",
   "maint.move.hint": "適合停機較久，或準備移除伺服器。",
   "maint.move.noServer": "目前沒有其他伺服器可以接收新的副本。",
+  "maint.move.notRead": "讀不到其他伺服器，暫時無法移走副本。",
   "maint.move.noTerminal": "移走副本要用 kubectl 終端機，但你無法在此叢集使用。",
   "maint.move.run": "移走副本",
   "maint.move.first": "先移走副本",
@@ -638,17 +647,21 @@ export const zhTW: Messages = {
     `${node} 是唯一負責管理叢集的伺服器，停機時 Zeabur 也可能無法開啟。`,
   "maint.off.noMajority": (node) =>
     `負責管理叢集的伺服器要有過半數運作。少了 ${node} 就不夠，Zeabur 也可能無法開啟。`,
+  "maint.off.serversNotChecked": (node) => `如果是，${node} 停機時無法開啟 Zeabur，也無法部署。`,
   "maint.affects": "移走副本對服務的影響",
   "maint.affects.none": "這台伺服器上沒有服務。",
   "maint.checking": "正在檢查上面的服務",
   "maint.effect.localVolume": (claim, node) =>
     `磁碟 ${claim} 只在 ${node} 上，所以服務無法移動，${node} 恢復前會停止運作。`,
-  "maint.effect.noOtherNode": "其他伺服器都沒有它要求的標籤，要等到有符合的伺服器才會啟動。",
+  "maint.effect.noOtherNode": "目前沒有其他伺服器可以執行這個服務，要等到有才會啟動。",
+  "maint.effect.notChecked": "無法確認其他伺服器能不能執行這個服務，移走後可能無法啟動。",
   "maint.effect.held": "這個服務目前不能再少任何副本，移走時會等其他副本恢復。",
   "maint.effect.heldAlone": "這個服務不能少掉唯一的副本，請先增加副本，否則移走時會停在這裡等待。",
   "maint.effect.turns": (n) => `這個服務一次最多只能少 ${n} 個副本，會分批移走。`,
   "maint.effect.unmanaged": "刪除後不會重建。除非在選項中允許刪除，否則指令會停在這裡。",
   "maint.effect.interrupted": "其他伺服器上沒有可用的副本，會短暫中斷。",
+  "maint.scratch": (n) => `${n} 個副本的暫存空間會清空`,
+  "maint.scratch.why": "移走副本時會刪除裡面的檔案，磁碟上的檔案會保留。",
   "maint.brief": (n) => `${n} 個服務會短暫中斷`,
   "maint.brief.why": "其他伺服器上沒有可用的副本，移過去重新啟動後才會恢復。",
   "maint.others": (n) => `其他 ${n} 個服務`,
@@ -680,6 +693,9 @@ export const zhTW: Messages = {
   "maint.warn.lastControlPlane": "這是最後一台控制平面伺服器，移除後叢集會停止運作。",
   "maint.warn.fewControlPlanes": (n) =>
     `移除後只剩 ${n} 台控制平面伺服器。少於三台時，只要再有一台故障，控制平面就會停止運作。`,
+  "maint.warn.serversNotChecked":
+    "讀不到叢集的伺服器。這台可能是唯一的伺服器，或最後一台控制平面伺服器。",
+  "maint.warn.dataNotChecked": "無法確認有沒有資料只在這台主機上，移除後可能會遺失。",
   "maint.warn.podsLeft": (n) => `上面還有 ${n} 個副本。`,
   "maint.warn.localVolumes": (services) =>
     `${listZh("zh-TW", services)} 的磁碟區只在這台主機上。移除後，服務無法在其他伺服器啟動。`,
